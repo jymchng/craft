@@ -36,7 +36,9 @@ Rules (these restate PRD 3.2 invariants as design constraints):
    the server records `(principal, key) -> result` for a bounded window. Session mutations
    that edit shared fields carry `expected_version` (optimistic concurrency).
 5. **Tool executions are state machines persisted before and after side effects**:
-   `requested -> approved -> running -> completed | failed | needs_intervention`. A tool execution
+   `requested -> awaiting_approval (optional) -> approved -> running -> completed | failed |
+   cancelled | needs_intervention` (denied or expired approvals end in `failed` or `cancelled`
+   as defined in `execution-architecture.md`). A tool execution
    found `running` after a crash is never re-executed automatically unless its tool declares
    it idempotent; otherwise it becomes `needs_intervention` (PRD 7.4, 34.8).
 6. **Pending approvals are rows**, not promises. They survive client disconnects, daemon

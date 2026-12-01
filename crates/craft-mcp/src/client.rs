@@ -433,11 +433,10 @@ impl McpClient {
         let never = CancellationToken::new();
         let cancel = cancel.unwrap_or(&never);
         let cancellable = method != methods::INITIALIZE;
+        // An answer that already arrived wins over a close that followed it
+        // (a server may answer and exit), hence the answer is polled first.
         let outcome = tokio::select! {
             biased;
-            () = cancel.cancelled() => Err(McpError::Cancelled),
-            () = shared.closed.cancelled() => Err(McpError::Closed(shared.reason())),
-            () = tokio::time::sleep(timeout) => Err(McpError::Timeout(timeout)),
             r = async {
                 shared
                     .send_value(
@@ -447,6 +446,9 @@ impl McpClient {
                     .await?;
                 rx.await.unwrap_or_else(|_| Err(McpError::Closed(shared.reason())))
             } => r,
+            () = cancel.cancelled() => Err(McpError::Cancelled),
+            () = shared.closed.cancelled() => Err(McpError::Closed(shared.reason())),
+            () = tokio::time::sleep(timeout) => Err(McpError::Timeout(timeout)),
         };
         if cancellable && matches!(outcome, Err(McpError::Cancelled | McpError::Timeout(_))) {
             let reason = if matches!(outcome, Err(McpError::Cancelled)) {

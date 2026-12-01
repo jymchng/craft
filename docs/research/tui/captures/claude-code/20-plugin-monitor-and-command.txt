@@ -1,0 +1,36 @@
+
+❯ /toyplug:ping one two
+  ⎿  1 agent type available
+  ⎿  2 skills available
+
+● Skill(toyplug:ping)
+  ⎿  Loaded skill
+
+● Monitor event: tick 2 of 3 at 19:13:26 · Toy plugin monitor: three ticks
+
+● pong one two
+
+✻ Churned for 15s · done 7:13 PM
+
+● Monitor event: tick 3 of 3 at 19:13:46 · Toy plugin monitor: three ticks
+
+  Thought for 13s (ctrl+o to expand)
+
+● Monitor event: tick 3 of 3.
+
+✻ Baked for 24s · done 7:14 PM
+
+● Monitor event: ticker finished · Toy plugin monitor: three ticks
+
+● Monitor "Toy plugin monitor: three ticks" stream ended
+
+● Ticker finished.
+
+✻ Churned for 11s · done 7:14 PM
+
+──────────────────────────────────────────────────────────────────────────────────────────────────────────── trybranch ─
+❯ 
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  [sb] gpt-6-luna | ctx 3% | sandbox-cc
+  ⏸ manual mode on · ← N agents
+

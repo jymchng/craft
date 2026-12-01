@@ -1,0 +1,40 @@
+● Auto mode can't check actions in this session. Its safety check runs on the server, and your requests go
+  through 127.0.0.1:18765, which doesn't pass it through. Actions that need the check now ask for your approval.
+  To work without these prompts, switch permission mode with Shift+Tab. To use auto mode, ask whoever runs
+  127.0.0.1:18765 to pass Claude Code's server-side safety check through:
+  https://code.claude.com/docs/en/permission-modes#server-side-classifier-review
+
+● ABC
+
+✻ Sautéed for 10s · done 5:48 PM
+
+❯ /mcp__toy__greet bob
+
+● hello bob
+
+✻ Cogitated for 6s · done 5:49 PM
+
+❯ Use the Monitor tool to watch the command: bash tools/ticker.sh 5 4   -- after starting it, stop and wait; when each
+  event arrives reply with one short line.
+
+  Thought for 6s (ctrl+o to expand)
+
+  Thought for 10s (ctrl+o to expand)
+
+● Monitor(ticker events)
+
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+ Monitor
+ ticker events
+╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌
+ bash tools/ticker.sh 5 4
+╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌
+ This command requires approval
+
+ Do you want to proceed?
+ ❯ 1. Yes
+   2. Yes, and don't ask again for Bash(bash tools/ticker.sh 5 4)
+   3. No
+
+ Esc to cancel · Tab to amend
+

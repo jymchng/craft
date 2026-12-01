@@ -1,0 +1,12 @@
+
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  Goal
+  1m · 1 turn · 1k tokens
+
+  ✔ Goal achieved
+    the file notes.txt exists in the current directory
+
+  /goal <condition> to set another goal
+
+  Esc to close
+

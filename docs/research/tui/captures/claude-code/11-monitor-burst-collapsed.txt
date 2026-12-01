@@ -1,0 +1,14 @@
+● Monitor event: burst line 1 · burst
+
+● Monitor "burst" stream ended
+
+  Thought for 58s (ctrl+o to expand)
+
+✻ Churned for 59s · done 6:27 PM
+
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+❯ 
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  [sb] gpt-6-luna | ctx 2% | sandbox-cc
+  ⏸ manual mode on · ← N agents
+

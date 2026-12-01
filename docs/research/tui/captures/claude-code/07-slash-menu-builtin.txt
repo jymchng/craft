@@ -1,0 +1,81 @@
+/add-dir Add a working directory
+/auto-mode-setup Teach auto mode about your environment
+/autocompact Set how full the context gets before auto-summarizing
+/background Send this session to the background and free the terminal
+/branch Create a branch of the current conversation at this point
+/btw Ask a side question without interrupting Claude
+/bug Report a bug or share your session
+/cd Move this session to a new working directory
+/clear Start a new session with empty context; loops carry over, and the old one stay…
+/color Set the prompt bar color for this session
+/compact Free up context by summarizing the conversation so far
+/config Open settings
+/context Show what fills the context
+/copy Copy the last response to clipboard (/copy 2 for the one before)
+/diff Toggle the diff panel showing uncommitted changes
+/effort Set the model's effort level
+/exit Exit the CLI
+/export Export this session to a file or clipboard 
+/fast Toggle fast mode (Opus 5.5) 
+/feedback Send feedback to Anthropic or report a bug 
+/focus Toggle focus view: just your prompt, summary, and response 
+/fork Copy this conversation into a new background session and keep working here
+/goal Set a goal Claude checks before stopping 
+/help Show help and available commands 
+/hooks View hook configurations for tool events 
+/ide Manage IDE integrations and show status 
+/keybindings Open your keyboard shortcuts file 
+/list-agents List subagents, teammates, and other Claude sessions you can message 
+/login Sign in with your Anthropic account 
+/logout Sign out from your Anthropic account 
+/mcp Manage MCP servers 
+/memory Edit CLAUDE.md files and memory settings 
+/mobile Show QR code to download the Claude mobile app 
+/model Switch model (currently gpt-6-luna) 
+/output-style List output styles or switch to one 
+/permissions Manage allow and deny tool permission rules 
+/plan Turn on plan mode or view the plan 
+/plugin Manage Claude Code plugins 
+/powerup Learn Claude Code features in short lessons 
+/radio Listen to Claude FM lo-fi radio 
+/recap Generate a one-line session recap now 
+/release-notes View release notes 
+/reload-plugins Activate pending plugin changes in the current session 
+/reload-skills Pick up skills added or changed on disk during this session 
+/rename Rename the current conversation 
+/resume Resume a previous session 
+/rewind Restore earlier code, conversation, or both 
+/sandbox ◯ sandbox disabled (⏎ to configure) 
+/skills List available skills 
+/status Show version, account, model, MCP servers, and setup warnings 
+/stickers Check Claude Code sticker availability 
+/subtask Send a subagent off with your full context; its result comes back here 
+/tasks View and manage this session's background work 
+/terminal-setup Set up Shift+Enter for newlines 
+/theme Change the theme 
+/tui Set the terminal UI renderer (classic | fullscreen) 
+/usage Show session cost, plan usage, and activity stats 
+/workflows Browse running and completed workflows 
+/hello Say hello to the named thing (sandbox custom command) (project) 
+/shout Rewrites a sentence in upper case. Use when the user asks to shout something. …
+/batch Plan a large change; background agents each open a PR 
+/claude-api Build and debug apps that use the Claude API 
+/code-review Review the current diff or a PR for bugs 
+/dataviz Chart and dashboard design guidance 
+/debug Turn on debug logging and investigate problems 
+/deep-research [dynamic workflow] Deep research harness — fan-out web searches, fetch sources…
+/doctor Health-check your setup and fix issues: installation, unused extensions, dupli…
+/fewer-permission-prompts Pre-approve safe read-only commands based on your usage 
+/init Initialize a new CLAUDE.md file with codebase documentation 
+/insights Generate a report analyzing your Claude Code sessions 
+/loop Repeat a prompt or command on an interval (e.g. /loop 5m /foo) 
+/plugin-authoring Write a mod: a live pane, view or behaviour change in Claude Code 
+/run Launch this project’s app to see your change working 
+/run-skill-generator Create a skill that knows how to run this project’s app 
+/security-review Complete a security review of the pending changes on the current branch 
+/simplify Clean up the changed code without changing behavior 
+/statusline Set up the status line 
+/team-onboarding Help teammates ramp on Claude Code with a guide from your usage 
+/update-config Change settings: hooks, permissions, environment variables 
+/verify Try your change and report if it works 
+/workflow-authoring Load the reference for writing Workflow tool scripts 

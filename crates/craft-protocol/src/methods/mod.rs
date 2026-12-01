@@ -44,32 +44,46 @@ use crate::jsonrpc::{self, RequestId, RequestMeta, RpcError};
 mod agent;
 mod auth;
 mod catalog;
+mod checkpoint;
 mod client;
 mod diagnostics;
 mod event;
+mod execution;
+mod governance;
+mod invocation;
 mod item;
 mod permission;
 mod process;
 mod project;
+mod replay;
 mod runtime;
 mod session;
 mod system;
+mod trace;
+mod transcript;
 mod turn;
 mod workspace;
 
 pub use agent::*;
 pub use auth::*;
 pub use catalog::*;
+pub use checkpoint::*;
 pub use client::*;
 pub use diagnostics::*;
 pub use event::*;
+pub use execution::*;
+pub use governance::*;
+pub use invocation::*;
 pub use item::*;
 pub use permission::*;
 pub use process::*;
 pub use project::*;
+pub use replay::*;
 pub use runtime::*;
 pub use session::*;
 pub use system::*;
+pub use trace::*;
+pub use transcript::*;
 pub use turn::*;
 pub use workspace::*;
 
@@ -87,6 +101,10 @@ pub struct DeleteResult {
     /// True when something was deleted; false when it was already gone
     /// (deletes are idempotent).
     pub deleted: bool,
+}
+
+pub(crate) fn is_false(value: &bool) -> bool {
+    !*value
 }
 
 /// Deserializes `Option<Option<T>>` so that an absent field is `None`
@@ -184,6 +202,11 @@ pub struct MethodSpec {
     pub access: AccessRequirement,
     /// Idempotency class.
     pub idempotency: Idempotency,
+    /// Capability (and matching principal grant) the method needs in addition
+    /// to `access`, or `None`. Debugging, replay and payload methods are gated
+    /// this way so that access to a session never implies access to its
+    /// diagnostics: see [`Method::required_capability`].
+    pub capability: Option<&'static str>,
 }
 
 impl MethodSpec {
@@ -234,7 +257,7 @@ macro_rules! define_methods {
             #[must_use]
             pub const fn spec(self) -> MethodSpec {
                 match self {
-                    $( Self::$variant => MethodSpec { method: self, access: $access, idempotency: $idem }, )+
+                    $( Self::$variant => MethodSpec { method: self, access: $access, idempotency: $idem, capability: required_capability(self) }, )+
                 }
             }
         }
@@ -524,9 +547,116 @@ define_methods! {
     DiagnosticsRun => "diagnostics.run", DiagnosticsRunParams, DiagnosticsResult, A::Admin, I::ReadOnly;
     /// `diagnostics.session`
     DiagnosticsSession => "diagnostics.session", DiagnosticsSessionParams, DiagnosticsResult, A::Observer, I::ReadOnly;
+    /// `diagnostics.export`: sanitized-by-default diagnostic bundle.
+    DiagnosticsExport => "diagnostics.export", DiagnosticsExportParams, DiagnosticsExportResult, A::Observer, I::Keyed;
+    // ---- transcript (PRD 04 section 5) ----
+    /// `transcript.get`: cursor, sequence and anchor based transcript reads.
+    TranscriptGet => "transcript.get", TranscriptGetParams, TranscriptGetResult, A::Observer, I::ReadOnly;
+    /// `transcript.get_message`
+    TranscriptGetMessage => "transcript.get_message", TranscriptGetMessageParams, TranscriptGetMessageResult, A::Observer, I::ReadOnly;
+    // ---- execution ----
+    /// `execution.list`
+    ExecutionList => "execution.list", ExecutionListParams, ExecutionListResult, A::Observer, I::ReadOnly;
+    /// `execution.get`
+    ExecutionGet => "execution.get", ExecutionGetParams, ExecutionGetResult, A::Observer, I::ReadOnly;
+    /// `execution.timeline`: unified, filterable chronological timeline.
+    ExecutionTimeline => "execution.timeline", ExecutionTimelineParams, ExecutionTimelineResult, A::Observer, I::ReadOnly;
+    // ---- provider / tool inspection ----
+    /// `provider_invocation.list`
+    ProviderInvocationList => "provider_invocation.list", ProviderInvocationListParams, ProviderInvocationListResult, A::Observer, I::ReadOnly;
+    /// `provider_invocation.get`: with the retry-attempt chain.
+    ProviderInvocationGet => "provider_invocation.get", ProviderInvocationGetParams, ProviderInvocationGetResult, A::Observer, I::ReadOnly;
+    /// `tool_invocation.list`
+    ToolInvocationList => "tool_invocation.list", ToolInvocationListParams, ToolInvocationListResult, A::Observer, I::ReadOnly;
+    /// `tool_invocation.get`
+    ToolInvocationGet => "tool_invocation.get", ToolInvocationGetParams, ToolInvocationGetResult, A::Observer, I::ReadOnly;
+    // ---- trace ----
+    /// `trace.get`
+    TraceGet => "trace.get", TraceGetParams, TraceGetResult, A::Observer, I::ReadOnly;
+    /// `span.get`
+    SpanGet => "span.get", SpanGetParams, SpanGetResult, A::Observer, I::ReadOnly;
+    // ---- checkpoint ----
+    /// `checkpoint.list`
+    CheckpointList => "checkpoint.list", CheckpointListParams, CheckpointListResult, A::Observer, I::ReadOnly;
+    /// `checkpoint.get`
+    CheckpointGet => "checkpoint.get", CheckpointGetParams, CheckpointResult, A::Observer, I::ReadOnly;
+    /// `checkpoint.create`: explicit, user-requested checkpoint.
+    CheckpointCreate => "checkpoint.create", CheckpointCreateParams, CheckpointResult, A::Editor, I::Keyed;
+    // ---- replay (PRD 04 section 11) ----
+    /// `replay.create`: create a replay manifest; executes nothing.
+    ReplayCreate => "replay.create", ReplayCreateParams, ReplayManifestResult, A::Editor, I::Keyed;
+    /// `replay.get`
+    ReplayGet => "replay.get", ReplayGetParams, ReplayManifestResult, A::Observer, I::ReadOnly;
+    /// `replay.timeline`: original and replayed executions side by side.
+    ReplayTimeline => "replay.timeline", ReplayTimelineParams, ReplayTimelineResult, A::Observer, I::ReadOnly;
+    /// `replay.start`: run a created replay.
+    ReplayStart => "replay.start", ReplayStartParams, ReplayManifestResult, A::Editor, I::Keyed;
+    /// `replay.cancel`
+    ReplayCancel => "replay.cancel", ReplayCancelParams, ReplayManifestResult, A::Editor, I::Natural;
+    /// `replay.compare`: structural comparison with the original.
+    ReplayCompare => "replay.compare", ReplayCompareParams, ReplayCompareResult, A::Observer, I::ReadOnly;
+    // ---- artifact payload reads and data governance (PRD 04 section 14) ----
+    /// `artifact.read`: bounded range read, authorized separately from the session.
+    ArtifactRead => "artifact.read", ArtifactReadParams, ArtifactReadResult, A::Observer, I::ReadOnly;
+    /// `retention.get`: retention rules and capture policy of a scope.
+    RetentionGet => "retention.get", RetentionGetParams, RetentionResult, A::Authenticated, I::ReadOnly;
+    /// `retention.set`
+    RetentionSet => "retention.set", RetentionSetParams, RetentionResult, A::Owner, I::Natural;
+    /// `redaction.request`: explicit, audited redaction or deletion.
+    RedactionRequest => "redaction.request", RedactionRequestParams, RedactionRequestResult, A::Owner, I::Natural;
+}
+
+/// The capability (and equally named principal grant) a method needs beyond its
+/// [`AccessRequirement`], if any.
+///
+/// | Capability | Methods |
+/// |---|---|
+/// | `transcript.read` | `transcript.*`, `execution.list`, `execution.get` |
+/// | `debug.inspect` | `execution.timeline`, `provider_invocation.*`, `tool_invocation.*`, `checkpoint.*`, `replay.get`, `replay.timeline`, `replay.compare` |
+/// | `trace.read` | `trace.get`, `span.get` |
+/// | `replay.create` | `replay.create` |
+/// | `replay.run` | `replay.start`, `replay.cancel` |
+/// | `artifact.read` | `artifact.read` |
+/// | `diagnostics.export` | `diagnostics.export` |
+///
+/// A server answers a call whose capability the client did not negotiate with
+/// `-32009 unsupported_capability`, and a call from a principal lacking the
+/// grant with `-32002 authorization`.
+const fn required_capability(method: Method) -> Option<&'static str> {
+    use crate::capabilities::names;
+    match method {
+        Method::TranscriptGet
+        | Method::TranscriptGetMessage
+        | Method::ExecutionList
+        | Method::ExecutionGet => Some(names::TRANSCRIPT_READ),
+        Method::ExecutionTimeline
+        | Method::ProviderInvocationList
+        | Method::ProviderInvocationGet
+        | Method::ToolInvocationList
+        | Method::ToolInvocationGet
+        | Method::CheckpointList
+        | Method::CheckpointGet
+        | Method::CheckpointCreate
+        | Method::ReplayGet
+        | Method::ReplayTimeline
+        | Method::ReplayCompare => Some(names::DEBUG_INSPECT),
+        Method::TraceGet | Method::SpanGet => Some(names::TRACE_READ),
+        Method::ReplayCreate => Some(names::REPLAY_CREATE),
+        Method::ReplayStart | Method::ReplayCancel => Some(names::REPLAY_RUN),
+        Method::ArtifactRead => Some(names::ARTIFACT_READ),
+        Method::DiagnosticsExport => Some(names::DIAGNOSTICS_EXPORT),
+        _ => None,
+    }
 }
 
 impl Method {
+    /// The capability (and equally named principal grant) the method needs in
+    /// addition to its access requirement; see [`MethodSpec::capability`].
+    #[must_use]
+    pub const fn required_capability(self) -> Option<&'static str> {
+        required_capability(self)
+    }
+
     /// The namespace: the part of the name before the first dot.
     #[must_use]
     pub fn namespace(self) -> &'static str {

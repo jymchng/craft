@@ -1,0 +1,95 @@
+{
+  "invocation": {
+    "schema_version": 1,
+    "id": "pvi_01JPVI2",
+    "session_id": "ses_01JSESSION",
+    "execution_id": "exn_01JEXEC",
+    "turn_id": "trn_01JTURN",
+    "agent_id": "agt_01JROOT",
+    "provider": "anthropic",
+    "model": "claude-sonnet-5-5",
+    "endpoint": "messages",
+    "status": "completed",
+    "streaming": true,
+    "attempt": 2,
+    "root_invocation_id": "pvi_01JPVI1",
+    "previous_invocation_id": "pvi_01JPVI1",
+    "retry_reason": "overloaded",
+    "retry_policy": "exponential_backoff",
+    "backoff_ms": 1000,
+    "parameters": {
+      "max_tokens": 4096,
+      "temperature": 0.2
+    },
+    "input_message_ids": [
+      "msg_01JMSG0041",
+      "msg_01JMSG0042"
+    ],
+    "tool_definitions": [
+      "read_file",
+      "run_command"
+    ],
+    "started_at": "2026-12-01T10:00:03Z",
+    "completed_at": "2026-12-01T10:00:09Z",
+    "time_to_first_token_ms": 420,
+    "latency_ms": 5800,
+    "http_status": 200,
+    "provider_request_id": "req_abc123",
+    "finish_reason": "tool_use",
+    "usage": {
+      "reported": {
+        "input_tokens": 1500,
+        "output_tokens": 210
+      },
+      "estimated": {
+        "input_tokens": 1490,
+        "output_tokens": 205
+      },
+      "cost": {
+        "currency": "USD",
+        "micros": 9300
+      }
+    },
+    "normalized_request": {
+      "artifact_id": "art_01JNREQ",
+      "media_type": "application/json",
+      "size_bytes": 5120,
+      "sensitivity": "standard"
+    },
+    "normalized_response": {
+      "artifact_id": "art_01JNRES",
+      "media_type": "application/json",
+      "size_bytes": 2048,
+      "sensitivity": "standard"
+    },
+    "raw_captured": true,
+    "capture_level": "diagnostic",
+    "trace_id": "4bf92f3577b34da6a3ce929d0e0e4736",
+    "span_id": "00f067aa0ba902b7"
+  },
+  "attempts": [
+    {
+      "invocation_id": "pvi_01JPVI1",
+      "attempt": 1,
+      "status": "failed",
+      "started_at": "2026-12-01T10:00:01Z",
+      "completed_at": "2026-12-01T10:00:02Z",
+      "http_status": 529,
+      "error": {
+        "kind": "provider_failure",
+        "message": "provider overloaded",
+        "retryable": true
+      }
+    },
+    {
+      "invocation_id": "pvi_01JPVI2",
+      "attempt": 2,
+      "status": "completed",
+      "started_at": "2026-12-01T10:00:03Z",
+      "completed_at": "2026-12-01T10:00:09Z",
+      "retry_reason": "overloaded",
+      "backoff_ms": 1000,
+      "http_status": 200
+    }
+  ]
+}

@@ -130,10 +130,57 @@ const PRD_NAMESPACES: &[&str] = &[
     "event",
 ];
 
+/// Namespaces added by the PRD 04 debugging, replay and governance surface.
+const DEBUGGING_NAMESPACES: &[&str] = &[
+    "transcript",
+    "execution",
+    "provider_invocation",
+    "tool_invocation",
+    "trace",
+    "span",
+    "checkpoint",
+    "replay",
+    "retention",
+    "redaction",
+];
+
+/// PRD 04 section 13 methods (REST routes mapped to JSON-RPC names).
+const PRD04_REQUIRED: &[&str] = &[
+    "transcript.get",
+    "transcript.get_message",
+    "execution.list",
+    "execution.get",
+    "execution.timeline",
+    "provider_invocation.list",
+    "provider_invocation.get",
+    "tool_invocation.list",
+    "tool_invocation.get",
+    "trace.get",
+    "span.get",
+    "checkpoint.list",
+    "checkpoint.get",
+    "checkpoint.create",
+    "replay.create",
+    "replay.get",
+    "replay.timeline",
+    "replay.start",
+    "replay.cancel",
+    "replay.compare",
+    "diagnostics.export",
+    "artifact.read",
+    "retention.get",
+    "retention.set",
+    "redaction.request",
+];
+
 #[test]
 fn registry_covers_every_prd_method() {
     let registered: BTreeSet<&str> = Method::ALL.iter().map(|m| m.as_str()).collect();
-    for name in PRD_REQUIRED.iter().chain(EXTRA_REQUIRED) {
+    for name in PRD_REQUIRED
+        .iter()
+        .chain(EXTRA_REQUIRED)
+        .chain(PRD04_REQUIRED)
+    {
         assert!(
             registered.contains(name),
             "method `{name}` is not registered"
@@ -149,11 +196,14 @@ fn every_prd_namespace_has_methods() {
             "namespace `{ns}` has no methods"
         );
     }
-    // Every registered method belongs to a documented namespace (plus diagnostics).
+    // Every registered method belongs to a documented namespace (plus diagnostics
+    // and the PRD 04 debugging namespaces).
     for m in Method::ALL {
         let ns = m.namespace();
         assert!(
-            PRD_NAMESPACES.contains(&ns) || ns == "diagnostics",
+            PRD_NAMESPACES.contains(&ns)
+                || ns == "diagnostics"
+                || DEBUGGING_NAMESPACES.contains(&ns),
             "method {m} uses undocumented namespace {ns}"
         );
     }

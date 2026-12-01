@@ -9,7 +9,9 @@ none has privileged access (PRD 9, 10, AC-014, AC-017).
   golden fixtures in `crates/craft-protocol/tests/fixtures` are sufficient.
 * Companion documents: [requests.md](requests.md) (method reference),
   [events.md](events.md) (events, replay, ordering), [errors.md](errors.md),
-  [compatibility.md](compatibility.md).
+  [compatibility.md](compatibility.md),
+  [debugging-and-replay.md](debugging-and-replay.md) (transcript, inspection,
+  replay and diagnostic-export flows).
 
 ## Design rules
 
@@ -85,9 +87,14 @@ opaque.
 | `con_` | connection | `tok_` | API token record |
 | `sub_` | subscription | `pol_` | policy rule |
 | `exe_` | executor | `wrk_` | worker |
+| `exn_` | execution | `msg_` | transcript entry |
+| `pvi_` | provider invocation | `tli_` | tool invocation |
+| `rpl_` | replay | | |
 
-Correlation ids and idempotency keys are un-prefixed tokens (1-128 printable
-ASCII characters, no whitespace).
+Correlation ids, idempotency keys, **trace ids** and **span ids** are un-prefixed
+tokens (1-128 printable ASCII characters, no whitespace). Servers that use
+OpenTelemetry send W3C trace ids (32 lowercase hex characters) and span ids (16),
+so they can be pasted into external trace viewers unchanged.
 
 ## Connection lifecycle
 
@@ -180,6 +187,13 @@ unknown ones are preserved and ignored.
 | `interactive_approval` | Answers server-initiated `permission.request`. |
 | `runtime.inspect` | Wants runtime telemetry such as `runtime.heartbeat`. |
 | `markdown` | Renders Markdown. |
+| `transcript.read` | Reads the durable transcript and executions (`transcript.*`, `execution.list/get`); receives `message.*` events. |
+| `debug.inspect` | Inspects timelines, provider and tool invocations, checkpoints and replay results; receives fine-grained debugging events (`provider.request.*`, `provider.first_token`, `provider.retry.scheduled`, `permission.evaluated`, `worker.*`, `checkpoint.*`, `replay.*`). |
+| `replay.create` | May create replays. |
+| `replay.run` | May start and cancel replays. |
+| `artifact.read` | May read artifact content in bounded ranges. |
+| `diagnostics.export` | May export sanitized diagnostic bundles. |
+| `trace.read` | May inspect traces and spans. |
 
 Example (mobile client, PRD 19.3):
 
@@ -189,7 +203,18 @@ Example (mobile client, PRD 19.3):
  "capabilities":["message.input","notifications","permission.approve","session.attach","session.subscribe"]}
 ```
 
+The last seven capabilities belong to the debugging surface (PRD 04). A capability
+says that client and server *speak* a feature; whether the **principal may use it**
+is a separate grant of the same name that the server enforces, so access to a
+session never implies access to its transcript internals, traces, artifacts or
+exports. Raw provider payloads need one more grant, `raw_payload.read`, which is
+never negotiated (see [requests.md](requests.md#debugging-replay-and-governance-methods-prd-04)).
+
 Rules enforced through `craft_protocol::capabilities`:
+
+* methods that need a capability (`Method::required_capability`) fail with `-32009`
+  when it was not negotiated (`require_capability`, `CapabilitySet::allows_method`,
+  `ServerCapabilities::offers_method`);
 
 * events a client cannot use are withheld (`accepts_event_type`);
 * items needing a missing capability are still delivered with `raw` as fallback
@@ -207,6 +232,25 @@ optional `raw` `{media_type, content}` serialized fallback. Kinds: `user_message
 `image_input`, `attachment`, `error`, `status_update`. Typed payload structs live
 in `craft_protocol::dto` (`ItemPayload::decode`). A client that cannot render a
 kind shows `item.raw` (or `Item::fallback_text`).
+
+## Debugging, replay and governance (PRD 04)
+
+Beyond conversation items, the protocol exposes the **transcript**
+(`transcript.*`: stable `msg_` entries with a lifecycle, sequence positions in the
+session event space, per-agent addressing and multimodal artifact references),
+**executions** (`execution.*`), a unified filterable **timeline**, provider and
+tool **inspectors** (`provider_invocation.*`, `tool_invocation.*`: retry chains,
+reported-versus-estimated usage, permission decisions, replay policy), **traces**
+(`trace.get`, `span.get`), **checkpoints**, **replay** (`replay.*`), sanitized
+**diagnostic export** and **data governance** (`retention.*`, `redaction.request`,
+bounded `artifact.read`). Concepts and flows: [debugging-and-replay.md](debugging-and-replay.md).
+Methods: [requests.md](requests.md). Events: [events.md](events.md).
+
+Key rules: payloads are artifacts read in bounded ranges; capture level
+(`minimal`/`standard`/`diagnostic`) is explicit and visible
+(`retention.get` returns the effective capture policy); sanitization is the
+default; every record carries `schema_version`; unknown enum values degrade to
+`unknown`.
 
 ## Session tree
 

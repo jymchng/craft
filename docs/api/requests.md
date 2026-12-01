@@ -268,6 +268,7 @@ request never undoes persisted effects; to stop agent work use `session.interrup
 |---|---|---|---|---|---|
 | `artifact.get` | `ArtifactGetParams` | `ArtifactGetResult` | session observer | `read_only` | Metadata, plus a byte range of content when `include_content`. |
 | `artifact.list` | `ArtifactListParams` | `ArtifactListResult` | session observer | `read_only` |  |
+| `artifact.read` | `ArtifactReadParams` | `ArtifactReadResult` | session observer + `artifact.read` | `read_only` | Bounded range read (default 64 KiB, max 1 MiB). Separate grant from session access; `diagnostic`/`raw` artifacts also need `raw_payload.read` (`-32029`). Unreadable content: `-32030`. |
 
 ### `event.*`
 
@@ -284,7 +285,108 @@ request never undoes persisted effects; to stop agent work use `session.interrup
 |---|---|---|---|---|---|
 | `diagnostics.run` | `DiagnosticsRunParams` | `DiagnosticsResult` | admin | `read_only` | Areas: sessions, workers, database, events, processes, providers, mcp. |
 | `diagnostics.session` | `DiagnosticsSessionParams` | `DiagnosticsResult` | session observer | `read_only` | Actionable findings for one session (AC-021). |
+| `diagnostics.export` | `DiagnosticsExportParams` | `DiagnosticsExportResult` | session observer + `diagnostics.export` | `keyed` | Sanitized by default. `capture_level: diagnostic` or `include_raw` need `raw_payload.read`; `include_raw` also needs a `reason`. Read the bundle with `artifact.read`. |
 
+
+### Debugging, replay and governance methods (PRD 04)
+
+The methods below expose the transcript, executions, provider and tool
+inspection, traces, checkpoints, replay, diagnostic export and data governance.
+They are **additive** within protocol version 1 ([compatibility.md](compatibility.md)).
+Walk-through: [debugging-and-replay.md](debugging-and-replay.md).
+
+Session access is **not** enough. Each method names a capability in the access
+column (for example `session observer + debug.inspect`); the same name is the principal grant the server
+enforces:
+
+| Needs | Methods | Failure |
+|---|---|---|
+| capability `transcript.read` | `transcript.*`, `execution.list`, `execution.get` | `-32009` if not negotiated, `-32002` if not granted |
+| capability `debug.inspect` | `execution.timeline`, `provider_invocation.*`, `tool_invocation.*`, `checkpoint.*`, `replay.get`, `replay.timeline`, `replay.compare` | same |
+| capability `trace.read` | `trace.get`, `span.get` | same |
+| capability `replay.create` | `replay.create` | same |
+| capability `replay.run` | `replay.start`, `replay.cancel` | same |
+| capability `artifact.read` | `artifact.read` | same |
+| capability `diagnostics.export` | `diagnostics.export` | same |
+| grant `raw_payload.read` (grant only, not negotiated) | raw/diagnostic artifacts in `artifact.read`; `diagnostics.export` with `include_raw` or `capture_level: diagnostic`; raw payload references in `provider_invocation.get` | `-32029 raw_payload_access_denied` |
+
+Rules shared by these methods:
+
+* **No unbounded payloads.** Records carry sanitized summaries and `ArtifactRef`s;
+  content is fetched with `artifact.read` in ranges of at most 1 MiB.
+* **Opaque cursors** (`cursor`/`limit`/`next_cursor`) as everywhere else;
+  `transcript.get` additionally returns `prev_cursor` and `head_event_sequence`.
+* **Ordering is by event sequence**, never timestamps.
+* Methods addressed by a bare id (`execution_id`, `invocation_id`, `trace_id`,
+  `span_id`, `checkpoint_id`, `replay_id`, `artifact_id`) are authorized against
+  the **owning session**; ids the caller may not see yield `-32004 not_found`.
+* `replay.create`, `replay.start`, `checkpoint.create` and `diagnostics.export`
+  are `keyed`: send an idempotency key.
+* `retention.get` / `retention.set` take `scope` (`global`, `project`, `session`)
+  plus the matching `project_id` / `session_id`; `global` needs an administrator.
+
+### `transcript.*`
+
+| Method | Params | Result | Auth / access | Idempotency | Notes |
+|---|---|---|---|---|---|
+| `transcript.get` | `TranscriptGetParams` | `TranscriptGetResult` | session observer + `transcript.read` | `read_only` | Anchors (at most one): `after_sequence`, `from_sequence`/`to_sequence`, `around_message_id`, `around_event_id`, `latest`; or an opaque `cursor`. `agent_id` selects one agent's own transcript; child agents are never merged implicitly. Returns `head_event_sequence` for gap-free live continuation. |
+| `transcript.get_message` | `TranscriptGetMessageParams` | `TranscriptGetMessageResult` | session observer + `transcript.read` | `read_only` | One entry in its current lifecycle state (redacted entries have no content). |
+
+### `execution.*`
+
+| Method | Params | Result | Auth / access | Idempotency | Notes |
+|---|---|---|---|---|---|
+| `execution.list` | `ExecutionListParams` | `ExecutionListResult` | session observer + `transcript.read` | `read_only` | Failed executions stay listed after a later one succeeds. |
+| `execution.get` | `ExecutionGetParams` | `ExecutionGetResult` | session observer + `transcript.read` | `read_only` | Includes counters (turns, provider/tool invocations, errors, usage). |
+| `execution.timeline` | `ExecutionTimelineParams` | `ExecutionTimelineResult` | session observer + `debug.inspect` | `read_only` | Unified chronological timeline ordered by event sequence. Filters: execution, agent, worker, event type, provider, tool, severity, time range. |
+
+### `provider_invocation.*`
+
+| Method | Params | Result | Auth / access | Idempotency | Notes |
+|---|---|---|---|---|---|
+| `provider_invocation.list` | `ProviderInvocationListParams` | `ProviderInvocationListResult` | session observer + `debug.inspect` | `read_only` | Retries are separate records (`attempt`, `root_invocation_id`); `first_attempts_only` collapses chains. |
+| `provider_invocation.get` | `ProviderInvocationGetParams` | `ProviderInvocationGetResult` | session observer + `debug.inspect` | `read_only` | Includes the full retry-attempt chain. Raw payload references only for principals holding `raw_payload.read`; content only via `artifact.read`. |
+
+### `tool_invocation.*`
+
+| Method | Params | Result | Auth / access | Idempotency | Notes |
+|---|---|---|---|---|---|
+| `tool_invocation.list` | `ToolInvocationListParams` | `ToolInvocationListResult` | session observer + `debug.inspect` | `read_only` | Filter by tool, status, side-effect class, parent invocation. |
+| `tool_invocation.get` | `ToolInvocationGetParams` | `ToolInvocationGetResult` | session observer + `debug.inspect` | `read_only` | Permission decision, approval history, replay policy and side-effect class. Large input/output are artifact references. |
+
+### `trace.*` and `span.*`
+
+| Method | Params | Result | Auth / access | Idempotency | Notes |
+|---|---|---|---|---|---|
+| `trace.get` | `TraceGetParams` | `TraceGetResult` | session observer + `trace.read` | `read_only` | Summary with critical path, slowest and failed spans; spans are paged. |
+| `span.get` | `SpanGetParams` | `SpanGetResult` | session observer + `trace.read` | `read_only` | One span, optionally with its direct children. |
+
+### `checkpoint.*`
+
+| Method | Params | Result | Auth / access | Idempotency | Notes |
+|---|---|---|---|---|---|
+| `checkpoint.list` | `CheckpointListParams` | `CheckpointListResult` | session observer + `debug.inspect` | `read_only` | Newest first. |
+| `checkpoint.get` | `CheckpointGetParams` | `CheckpointResult` | session observer + `debug.inspect` | `read_only` | Metadata, integrity state, hash and incomplete-operation classification. |
+| `checkpoint.create` | `CheckpointCreateParams` | `CheckpointResult` | session editor + `debug.inspect` | `keyed` | Explicit, user-requested checkpoint. |
+
+### `replay.*`
+
+| Method | Params | Result | Auth / access | Idempotency | Notes |
+|---|---|---|---|---|---|
+| `replay.create` | `ReplayCreateParams` | `ReplayManifestResult` | session editor + `replay.create` | `keyed` | Creates a manifest only; executes nothing. Inapplicable overrides are rejected (`validation`). The manifest states whether provider calls and side effects are possible. |
+| `replay.get` | `ReplayGetParams` | `ReplayManifestResult` | session observer + `debug.inspect` | `read_only` |  |
+| `replay.timeline` | `ReplayTimelineParams` | `ReplayTimelineResult` | session observer + `debug.inspect` | `read_only` | Original and replayed executions side by side with divergence points and timing deltas. |
+| `replay.start` | `ReplayStartParams` | `ReplayManifestResult` | session editor + `replay.run` | `keyed` | Needs `confirm_side_effects: true` when the manifest says `side_effects_possible`, else `-32028 replay_not_allowed`. |
+| `replay.cancel` | `ReplayCancelParams` | `ReplayManifestResult` | session editor + `replay.run` | `natural` | Idempotent; stops a running replay. Never touches original history. |
+| `replay.compare` | `ReplayCompareParams` | `ReplayCompareResult` | session observer + `debug.inspect` | `read_only` | Structural comparison under a configurable policy; divergences are bounded. |
+
+### `retention.*` and `redaction.*`
+
+| Method | Params | Result | Auth / access | Idempotency | Notes |
+|---|---|---|---|---|---|
+| `retention.get` | `RetentionGetParams` | `RetentionResult` | authenticated | `read_only` | Explicit and effective retention rules and capture policy of a scope (`global`, `project`, `session`). |
+| `retention.set` | `RetentionSetParams` | `RetentionResult` | owner | `natural` | Patch semantics. `confirm: true` required when a change shortens retention (data is purged). Raising capture above the effective level needs an administrator. |
+| `redaction.request` | `RedactionRequestParams` | `RedactionRequestResult` | owner | `natural` | Destructive: `confirm: true`, `reason` and 1..=500 targets. History envelopes and sequences are kept; the outcome lists caveats about copies the server cannot reach. |
 
 ## Server-initiated requests and notifications
 

@@ -1,0 +1,17 @@
+{
+  "jsonrpc": "2.0",
+  "id": 13,
+  "error": {
+    "code": -32029,
+    "message": "raw provider payloads need the raw_payload.read grant",
+    "data": {
+      "kind": "raw_payload_access_denied",
+      "retryable": false,
+      "correlation_id": "cor-artifact-1",
+      "details": {
+        "required_grant": "raw_payload.read",
+        "artifact_id": "art_01JRAWREQ"
+      }
+    }
+  }
+}

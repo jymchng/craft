@@ -1,0 +1,34 @@
+{
+  "jsonrpc": "2.0",
+  "id": 12,
+  "method": "replay.create",
+  "params": {
+    "session_id": "ses_01JSESSION",
+    "mode": "provider_reexecution",
+    "source": {
+      "execution_id": "exn_01JEXEC"
+    },
+    "config": {
+      "provider": "openai",
+      "model": "gpt-5",
+      "parameters": {
+        "temperature": 0.0
+      },
+      "allow_side_effects": false,
+      "preserve_timing": false,
+      "comparison": {
+        "text": "normalized_whitespace",
+        "tool_calls": true,
+        "finish_reasons": true,
+        "statuses": true,
+        "token_usage": false
+      }
+    },
+    "label": "does gpt-5 pick the same tools?"
+  },
+  "meta": {
+    "correlation_id": "cor-replay-1",
+    "idempotency_key": "idem-replay-1",
+    "protocol_version": 1
+  }
+}

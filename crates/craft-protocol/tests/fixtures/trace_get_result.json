@@ -1,0 +1,67 @@
+{
+  "trace": {
+    "schema_version": 1,
+    "trace_id": "4bf92f3577b34da6a3ce929d0e0e4736",
+    "session_id": "ses_01JSESSION",
+    "execution_id": "exn_01JEXEC",
+    "root_span_id": "00f067aa0ba902b7",
+    "started_at": "2026-12-01T10:00:00Z",
+    "ended_at": "2026-12-01T10:00:51Z",
+    "duration_ms": 51000,
+    "span_count": 3,
+    "error_count": 1,
+    "critical_path": [
+      "00f067aa0ba902b7",
+      "b7ad6b7169203331"
+    ],
+    "slowest_spans": [
+      "b7ad6b7169203331"
+    ],
+    "failed_spans": [
+      "b7ad6b7169203331"
+    ]
+  },
+  "spans": [
+    {
+      "schema_version": 1,
+      "span_id": "00f067aa0ba902b7",
+      "trace_id": "4bf92f3577b34da6a3ce929d0e0e4736",
+      "name": "turn",
+      "kind": "internal",
+      "status": "error",
+      "session_id": "ses_01JSESSION",
+      "execution_id": "exn_01JEXEC",
+      "started_at": "2026-12-01T10:00:00Z",
+      "ended_at": "2026-12-01T10:00:51Z",
+      "duration_ms": 51000
+    },
+    {
+      "schema_version": 1,
+      "span_id": "b7ad6b7169203331",
+      "trace_id": "4bf92f3577b34da6a3ce929d0e0e4736",
+      "parent_span_id": "00f067aa0ba902b7",
+      "name": "tool.execution",
+      "kind": "internal",
+      "status": "error",
+      "status_message": "command exited with status 101",
+      "agent_id": "agt_01JROOT",
+      "started_at": "2026-12-01T10:00:10Z",
+      "ended_at": "2026-12-01T10:00:51Z",
+      "duration_ms": 41000,
+      "attributes": {
+        "tool": "run_command",
+        "exit_code": 101
+      },
+      "links": [
+        {
+          "kind": "tool_invocation",
+          "id": "tli_01JTLI1"
+        },
+        {
+          "kind": "event",
+          "id": "evt_01J0188"
+        }
+      ]
+    }
+  ]
+}

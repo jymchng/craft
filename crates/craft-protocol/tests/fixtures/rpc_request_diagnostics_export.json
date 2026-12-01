@@ -1,0 +1,18 @@
+{
+  "jsonrpc": "2.0",
+  "id": 14,
+  "method": "diagnostics.export",
+  "params": {
+    "session_id": "ses_01JSESSION",
+    "sections": [
+      "transcript",
+      "events"
+    ],
+    "capture_level": "diagnostic",
+    "include_raw": true,
+    "reason": "debugging provider 529 handling, ticket CRAFT-123"
+  },
+  "meta": {
+    "idempotency_key": "idem-export-1"
+  }
+}

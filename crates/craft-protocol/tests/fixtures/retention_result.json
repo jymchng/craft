@@ -1,0 +1,42 @@
+{
+  "scope": "session",
+  "session_id": "ses_01JSESSION",
+  "retention": {
+    "schema_version": 1,
+    "raw_provider_payloads": {
+      "mode": "expire_after_days",
+      "days": 7
+    }
+  },
+  "effective_retention": {
+    "schema_version": 1,
+    "transcript": {
+      "mode": "keep_forever"
+    },
+    "events": {
+      "mode": "keep_forever"
+    },
+    "traces": {
+      "mode": "expire_after_days",
+      "days": 30
+    },
+    "raw_provider_payloads": {
+      "mode": "expire_after_days",
+      "days": 7
+    },
+    "tool_outputs": {
+      "mode": "expire_after_days",
+      "days": 90
+    },
+    "orphan_artifact_grace_days": 3
+  },
+  "effective_capture": {
+    "schema_version": 1,
+    "level": "standard",
+    "raw_provider_payloads": false,
+    "raw_provider_streams": false,
+    "tool_io": false,
+    "source_scope": "global"
+  },
+  "revision": 4
+}

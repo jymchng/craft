@@ -28,7 +28,10 @@ use std::fmt;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
 use crate::dto::ItemKind;
+use crate::error::{ErrorData, ErrorKind};
 use crate::events::{EventEnvelope, event_types};
+use crate::jsonrpc::RpcError;
+use crate::methods::Method;
 use crate::version::VersionRange;
 
 /// Well-known capability names.
@@ -65,6 +68,64 @@ pub mod names {
     pub const RUNTIME_INSPECT: &str = "runtime.inspect";
     /// Client renders Markdown in messages.
     pub const MARKDOWN: &str = "markdown";
+    /// Client reads the durable transcript (`transcript.*`, `execution.list`,
+    /// `execution.get`, `message.*` events). Also a server-side grant.
+    pub const TRANSCRIPT_READ: &str = "transcript.read";
+    /// Client inspects debugging data: timelines, provider and tool
+    /// invocations, checkpoints, replay results and fine-grained
+    /// debugging events (`provider.request.*`, `worker.*`, ...).
+    pub const DEBUG_INSPECT: &str = "debug.inspect";
+    /// Client may create replays (`replay.create`).
+    pub const REPLAY_CREATE: &str = "replay.create";
+    /// Client may start and cancel replays (`replay.start`, `replay.cancel`).
+    pub const REPLAY_RUN: &str = "replay.run";
+    /// Client may read artifact content (`artifact.read`).
+    pub const ARTIFACT_READ: &str = "artifact.read";
+    /// Client may export sanitized diagnostic bundles (`diagnostics.export`).
+    pub const DIAGNOSTICS_EXPORT: &str = "diagnostics.export";
+    /// Client may inspect traces and spans (`trace.get`, `span.get`).
+    pub const TRACE_READ: &str = "trace.read";
+
+    /// Every well-known capability name.
+    pub const ALL: &[&str] = &[
+        SESSION_ATTACH,
+        SESSION_SUBSCRIBE,
+        SESSION_CREATE,
+        PERMISSION_APPROVE,
+        MESSAGE_INPUT,
+        NOTIFICATIONS,
+        STREAMING,
+        RICH_DIFF,
+        IMAGES,
+        TERMINAL,
+        AUDIO_INPUT,
+        FILE_UPLOAD,
+        EDITOR_INTEGRATION,
+        INTERACTIVE_APPROVAL,
+        RUNTIME_INSPECT,
+        MARKDOWN,
+        TRANSCRIPT_READ,
+        DEBUG_INSPECT,
+        REPLAY_CREATE,
+        REPLAY_RUN,
+        ARTIFACT_READ,
+        DIAGNOSTICS_EXPORT,
+        TRACE_READ,
+    ];
+}
+
+/// Principal-level grants that are **not** negotiated capabilities.
+///
+/// A capability says "this client and server speak this feature"; a grant says
+/// "this principal may use it". The seven debugging capabilities double as
+/// grants of the same name. Raw payload access is stricter and has its own
+/// grant: access to a session never implies it (PRD 04 section 14.3).
+pub mod grants {
+    /// Needed in addition to `artifact.read` to read artifacts whose
+    /// [`ArtifactSensitivity`](crate::dto::ArtifactSensitivity) is `diagnostic`
+    /// or `raw`, and to export raw payloads with `diagnostics.export`. Denial is
+    /// reported as `raw_payload_access_denied` (`-32029`).
+    pub const RAW_PAYLOAD_READ: &str = "raw_payload.read";
 }
 
 /// Maximum length of a capability string.
@@ -196,6 +257,29 @@ impl CapabilitySet {
         Self(self.0.intersection(&other.0).cloned().collect())
     }
 
+    /// Whether a client or server with this set may use `method`: true unless
+    /// the method needs a capability (see [`Method::required_capability`]) that
+    /// is missing.
+    #[must_use]
+    pub fn allows_method(&self, method: Method) -> bool {
+        method
+            .required_capability()
+            .is_none_or(|capability| self.contains(capability))
+    }
+
+    /// Wire names of the registry methods this set allows, in registry order.
+    /// Servers can use it to fill [`ServerCapabilities::methods`] from their
+    /// feature set.
+    #[must_use]
+    pub fn available_methods(&self) -> Vec<&'static str> {
+        Method::ALL
+            .iter()
+            .copied()
+            .filter(|method| self.allows_method(*method))
+            .map(Method::as_str)
+            .collect()
+    }
+
     /// Capabilities in `required` that this set lacks.
     #[must_use]
     pub fn missing(&self, required: &Self) -> Vec<Capability> {
@@ -267,6 +351,34 @@ impl<'de> Deserialize<'de> for CapabilitySet {
     }
 }
 
+/// Checks that the negotiated capability set covers `method`.
+///
+/// This is the *feature* check. It says nothing about whether the principal is
+/// *allowed* to use the feature: that is a separate grant of the same name,
+/// enforced by the server (`-32002 authorization`; `-32029
+/// raw_payload_access_denied` for raw payloads).
+///
+/// # Errors
+///
+/// `-32009 unsupported_capability` with `details` `{capability, missing,
+/// method}` when the capability was not negotiated.
+pub fn require_capability(method: Method, negotiated: &CapabilitySet) -> Result<(), RpcError> {
+    match method.required_capability() {
+        Some(capability) if !negotiated.contains(capability) => Err(RpcError::from_kind(
+            ErrorKind::UnsupportedCapability,
+            format!("`{method}` needs the `{capability}` capability, which was not negotiated"),
+        )
+        .with_error_data(
+            &ErrorData::new(ErrorKind::UnsupportedCapability).with_details(serde_json::json!({
+                "capability": capability,
+                "missing": [capability],
+                "method": method.as_str(),
+            })),
+        )),
+        _ => Ok(()),
+    }
+}
+
 /// How a client should present something given its capabilities.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Renderability {
@@ -299,6 +411,28 @@ pub fn event_type_requirement(event_type: &str) -> Option<&'static str> {
         | event_types::TOOL_EXECUTION_OUTPUT
         | event_types::PROCESS_OUTPUT => Some(names::STREAMING),
         event_types::RUNTIME_HEARTBEAT => Some(names::RUNTIME_INSPECT),
+        event_types::MESSAGE_CREATED
+        | event_types::MESSAGE_UPDATED
+        | event_types::MESSAGE_FINALIZED
+        | event_types::MESSAGE_REDACTED => Some(names::TRANSCRIPT_READ),
+        event_types::PROVIDER_REQUEST_PREPARED
+        | event_types::PROVIDER_REQUEST_SENT
+        | event_types::PROVIDER_FIRST_TOKEN
+        | event_types::PROVIDER_RETRY_SCHEDULED
+        | event_types::PERMISSION_EVALUATED
+        | event_types::WORKER_ASSIGNED
+        | event_types::WORKER_LEASE_ACQUIRED
+        | event_types::WORKER_LEASE_RENEWED
+        | event_types::WORKER_LEASE_EXPIRED
+        | event_types::WORKER_LOST
+        | event_types::WORKER_RECOVERED
+        | event_types::CHECKPOINT_CREATED
+        | event_types::CHECKPOINT_RESTORED
+        | event_types::REPLAY_CREATED
+        | event_types::REPLAY_STARTED
+        | event_types::REPLAY_COMPLETED
+        | event_types::REPLAY_FAILED
+        | event_types::REPLAY_DIVERGED => Some(names::DEBUG_INSPECT),
         _ => None,
     }
 }
@@ -357,6 +491,25 @@ pub struct Deprecation {
     /// Free-form explanation.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub note: Option<String>,
+}
+
+impl ServerCapabilities {
+    /// Whether the server offers `method`: it is enumerated in `methods` (an
+    /// empty list means "not enumerated": every registry method the features
+    /// allow) and the server advertises the capability the method needs.
+    #[must_use]
+    pub fn offers_method(&self, method: Method) -> bool {
+        let enumerated =
+            self.methods.is_empty() || self.methods.iter().any(|m| m == method.as_str());
+        enumerated && self.features.allows_method(method)
+    }
+
+    /// Whether the server offers the debugging surface at all
+    /// (`debug.inspect`).
+    #[must_use]
+    pub fn offers_debugging(&self) -> bool {
+        self.features.contains(names::DEBUG_INSPECT)
+    }
 }
 
 /// Capabilities and limits advertised by the server (`system.capabilities`,

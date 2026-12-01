@@ -83,6 +83,16 @@ pub enum ErrorKind {
     Unavailable,
     /// Unclassified internal server error.
     Internal,
+    /// The requested replay is not permitted: the mode or configuration would
+    /// cause side effects that were not explicitly confirmed, the source history
+    /// is unavailable, or replay is disabled by policy.
+    ReplayNotAllowed,
+    /// The caller may access the session but lacks the separate grant needed
+    /// for raw or diagnostic payloads (`raw_payload.read`).
+    RawPayloadAccessDenied,
+    /// An artifact exists in the record but its content cannot be served
+    /// (expired by retention, deleted, redacted, or in offline storage).
+    ArtifactUnavailable,
     /// A kind this client version does not know about.
     #[serde(other)]
     Unknown,
@@ -114,6 +124,9 @@ impl ErrorKind {
             Self::ProtocolFailure => ErrorCode::ProtocolFailure,
             Self::RecoveryFailure => ErrorCode::RecoveryFailure,
             Self::ConfigurationFailure => ErrorCode::ConfigurationFailure,
+            Self::ReplayNotAllowed => ErrorCode::ReplayNotAllowed,
+            Self::RawPayloadAccessDenied => ErrorCode::RawPayloadAccessDenied,
+            Self::ArtifactUnavailable => ErrorCode::ArtifactUnavailable,
             Self::Internal | Self::Unknown => ErrorCode::InternalError,
         }
     }
@@ -188,6 +201,12 @@ pub enum ErrorCode {
     RecoveryFailure,
     /// `-32027`: configuration failure.
     ConfigurationFailure,
+    /// `-32028`: replay not allowed.
+    ReplayNotAllowed,
+    /// `-32029`: raw payload access denied.
+    RawPayloadAccessDenied,
+    /// `-32030`: artifact content unavailable.
+    ArtifactUnavailable,
     /// A code outside the craft-defined set.
     Other(i64),
 }
@@ -195,7 +214,7 @@ pub enum ErrorCode {
 impl ErrorCode {
     /// All craft-defined codes (standard and application), in numeric order of
     /// definition. Useful for documentation generation and exhaustive tests.
-    pub const ALL: [Self; 26] = [
+    pub const ALL: [Self; 29] = [
         Self::ParseError,
         Self::InvalidRequest,
         Self::MethodNotFound,
@@ -222,6 +241,9 @@ impl ErrorCode {
         Self::ProtocolFailure,
         Self::RecoveryFailure,
         Self::ConfigurationFailure,
+        Self::ReplayNotAllowed,
+        Self::RawPayloadAccessDenied,
+        Self::ArtifactUnavailable,
     ];
 
     /// Returns the numeric wire value.
@@ -254,6 +276,9 @@ impl ErrorCode {
             Self::ProtocolFailure => -32025,
             Self::RecoveryFailure => -32026,
             Self::ConfigurationFailure => -32027,
+            Self::ReplayNotAllowed => -32028,
+            Self::RawPayloadAccessDenied => -32029,
+            Self::ArtifactUnavailable => -32030,
             Self::Other(code) => code,
         }
     }
@@ -288,6 +313,9 @@ impl ErrorCode {
             -32025 => Self::ProtocolFailure,
             -32026 => Self::RecoveryFailure,
             -32027 => Self::ConfigurationFailure,
+            -32028 => Self::ReplayNotAllowed,
+            -32029 => Self::RawPayloadAccessDenied,
+            -32030 => Self::ArtifactUnavailable,
             other => Self::Other(other),
         }
     }
@@ -321,6 +349,9 @@ impl ErrorCode {
             Self::DatabaseFailure => ErrorKind::DatabaseFailure,
             Self::RecoveryFailure => ErrorKind::RecoveryFailure,
             Self::ConfigurationFailure => ErrorKind::ConfigurationFailure,
+            Self::ReplayNotAllowed => ErrorKind::ReplayNotAllowed,
+            Self::RawPayloadAccessDenied => ErrorKind::RawPayloadAccessDenied,
+            Self::ArtifactUnavailable => ErrorKind::ArtifactUnavailable,
             Self::Other(_) => ErrorKind::Unknown,
         }
     }
@@ -355,6 +386,9 @@ impl ErrorCode {
             Self::ProtocolFailure => "protocol_failure",
             Self::RecoveryFailure => "recovery_failure",
             Self::ConfigurationFailure => "configuration_failure",
+            Self::ReplayNotAllowed => "replay_not_allowed",
+            Self::RawPayloadAccessDenied => "raw_payload_access_denied",
+            Self::ArtifactUnavailable => "artifact_unavailable",
             Self::Other(_) => "other",
         }
     }

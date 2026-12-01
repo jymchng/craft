@@ -44,6 +44,9 @@ environment values never appear in errors.
 | `-32040`..`-32099` | reserved for future craft codes |
 | anything else | not used by craft; surfaced as `ErrorCode::Other(i64)` |
 
+`-32028`..`-32030` were appended by the debugging and replay addition and are
+additive within protocol version 1.
+
 Codes are never reassigned. Clients must treat unknown codes and unknown `kind`
 strings (`ErrorKind::Unknown`) as generic failures, using `retryable`.
 
@@ -77,6 +80,9 @@ strings (`ErrorKind::Unknown`) as generic failures, using `retryable`.
 | `-32025` | `protocol_failure` | `protocol_failure` | no | Protocol-level violation not covered by a standard JSON-RPC code (for example a response that violates event ordering rules). | free-form |
 | `-32026` | `recovery_failure` | `recovery_failure` | no | Runtime or session recovery failed; operator action may be required. | `{runtime_id?, session_id?}` |
 | `-32027` | `configuration_failure` | `configuration_failure` | no | Invalid or missing server configuration. | `{key?}` |
+| `-32028` | `replay_not_allowed` | `replay_not_allowed` | no | The replay is not permitted: it may cause side effects that were not confirmed (`replay.start` without `confirm_side_effects`), the source history or checkpoint is unavailable, or replay is disabled by policy. | `{replay_id?, reason, mode?}` where `reason` is `side_effects_not_confirmed`, `source_unavailable` or `disabled_by_policy` |
+| `-32029` | `raw_payload_access_denied` | `raw_payload_access_denied` | no | The caller may access the session but lacks the separate `raw_payload.read` grant needed for raw or diagnostic payloads (`artifact.read` of a `raw`/`diagnostic` artifact, `diagnostics.export` with `include_raw` or `capture_level: diagnostic`). | `{required_grant: "raw_payload.read", artifact_id?}` |
+| `-32030` | `artifact_unavailable` | `artifact_unavailable` | no | The artifact record exists but its content cannot be served: expired by retention, deleted, redacted, or in offline storage. The referencing record keeps its `fallback_text` or summary. | `{artifact_id, reason}` where `reason` is `expired`, `deleted`, `redacted` or `offline` |
 
 ## Client handling guidance
 
@@ -93,6 +99,9 @@ strings (`ErrorKind::Unknown`) as generic failures, using `retryable`.
 | `-32011` | Show "upgrade the client/server" using `details.hint`; do not retry. |
 | `-32021`, `-32024` with `retryable` | Retry with exponential backoff and jitter only for `read_only`/`natural`/keyed requests. |
 | `-32022`, `-32023` | Tool/execution failures are never retried automatically (they may be destructive). |
+| `-32028` | Show the reason. For `side_effects_not_confirmed`, ask the user, then resend `replay.start` with `confirm_side_effects: true`; otherwise do not retry. |
+| `-32029` | Hide or disable raw-payload views; offer the sanitized normalized view (`normalized_request` / `normalized_response`). Do not retry. |
+| `-32030` | Show the record's fallback text or a placeholder ("content no longer available"); do not retry. |
 
 ## Rust API
 

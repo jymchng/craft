@@ -1,0 +1,99 @@
+Agent hub with rows at four sizes (second pass). Rows are the study's own shell jobs:
+one pinned and stopped, two working, six stopped (the Completed group).
+The first working row prints a long status line to show truncation; a working row's glyph is mid-animation in each capture.
+
+=== 120x40
+ ▐▛███▛█   Claude Code v2.1.333
+▝▜██████▀  New sessions: gpt-6-luna · xhigh effort · ~/.cache/craft-ux-research/sandbox
+ ▝▝   ▝▝   2 working · 7 completed
+
+  Pinned
+  ∙ for i in…                  stopped                                                                                5m
+
+  Working
+  · for i in…                  craft-ux-probe building the widget step 8 of the long task with a rather long statu…  11s
+❯ ✻ echo craft-ux-probe wait…  craft-ux-probe waiting                                                                 8s
+
+  Completed
+  ∙ for i in…                  stopped                                                                                5m
+  ∙ for i in…                  stopped                                                                                5m
+  ∙ for i in…                  stopped                                                                                5m
+  ∙ for i in…                  stopped                                                                               11m
+  ∙ for i in…                  stopped                                                                               11m
+  ∙ echo craft-ux-probe sile…  stopped                                                                               11m
+
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+❯ describe a task for a new session
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  gpt-6-luna · enter to open · space to reply · ctrl+x to remove · ? for shortcuts
+
+=== 160x50
+ ▐▛███▛█   Claude Code v2.1.333
+▝▜██████▀  New sessions: gpt-6-luna · xhigh effort · ~/.cache/craft-ux-research/sandbox
+ ▝▝   ▝▝   2 working · 7 completed
+
+  Pinned
+  ∙ for i in…                  stopped                                                                                                                        5m
+
+  Working
+  ✶ for i in…                  craft-ux-probe building the widget step 10 of the long task with a rather long status line for truncation tests               13s
+❯ ✻ echo craft-ux-probe wait…  craft-ux-probe waiting                                                                                                        10s
+
+  Completed
+  ∙ for i in…                  stopped                                                                                                                        5m
+  ∙ for i in…                  stopped                                                                                                                        5m
+  ∙ for i in…                  stopped                                                                                                                        5m
+  ∙ for i in…                  stopped                                                                                                                       11m
+  ∙ for i in…                  stopped                                                                                                                       11m
+  ∙ echo craft-ux-probe sile…  stopped                                                                                                                       11m
+
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+❯ describe a task for a new session
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  gpt-6-luna · enter to open · space to reply · ctrl+x to remove · ? for shortcuts
+
+=== 80x24
+ ▐▛███▛█   Claude Code v2.1.333
+▝▜██████▀  New sessions: gpt-6-luna · xhigh effort
+ ▝▝   ▝▝   ~/.cache/craft-ux-research/sandbox
+           2 working · 7 completed
+
+  Pinned
+  ∙ for i in…                  stopped                                        5m
+
+  Working
+  ✶ for i in…                  craft-ux-probe building the widget step 12 …  15s
+❯ ✻ echo craft-ux-probe wait…  craft-ux-probe waiting                        12s
+
+  Completed
+  ∙ for i in…                  stopped                                        5m
+  ∙ for i in…                  stopped                                        5m
+  ∙ for i in…                  stopped                                        5m
+  ∙ for i in…                  stopped                                       11m
+  ∙ for i in…                  stopped                                       11m
+
+────────────────────────────────────────────────────────────────────────────────
+❯ describe a task for a new session
+────────────────────────────────────────────────────────────────────────────────
+  gpt-6-luna · enter to open · space to reply · ctrl+x to remove · ? for shortc…
+
+=== 60x20
+2 working · 7 completed
+
+  Pinned
+  ∙ for i in…                  stopped                    5m
+
+  Working
+  * for i in…                  craft-ux-probe building…  16s
+❯ ✻ echo craft-ux-probe wait…  craft-ux-probe waiting    14s
+
+  Completed
+  ∙ for i in…                  stopped                    5m
+  ∙ for i in…                  stopped                    5m
+  ∙ for i in…                  stopped                    5m
+  ∙ for i in…                  stopped                   11m
+
+────────────────────────────────────────────────────────────
+❯ describe a task for a new session
+────────────────────────────────────────────────────────────
+  gpt-6-luna · enter to open · space to reply · ? for short…

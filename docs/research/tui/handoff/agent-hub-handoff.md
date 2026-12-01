@@ -1,11 +1,15 @@
 # Handoff — Agent Hub research (`claude agents`)
 
 - Date: 2026-12-01
-- From: TUI UX researcher (work stopped on request, wrap-up only)
-- Branch / worktree: `worktree-agent-ad76c19af7c6afa4c` at
-  `/root/rust_projects/craft/.claude/worktrees/agent-ad76c19af7c6afa4c`
-- Partial deliverable: `docs/tui/agent-hub-research.md` (sections marked `TODO` are unfinished)
-- Scrubbed capture: `docs/tui/research-captures/62-agent-hub-layout.txt`
+- From: TUI UX researcher (first pass), updated by the second pass (see §10, which supersedes §6
+  and §7 where they differ)
+- Branch / worktree of the first pass: `worktree-agent-ad76c19af7c6afa4c`; second pass:
+  `worktree-agent-aa2bcdb083eeb14ae` at
+  `/root/rust_projects/craft/.claude/worktrees/agent-aa2bcdb083eeb14ae`
+- Deliverable: `docs/tui/agent-hub-research.md` (sections 1-12 written, including §10
+  "Recommended Craft agent hub")
+- Captures: `docs/tui/research-captures/62-agent-hub-layout.txt`, `63-agent-hub-empty-state.txt`,
+  `64-agent-hub-rows-four-sizes.txt`
 - Background reading: `docs/tui/ux-research.md`, `docs/tui/animation-research.md`
 
 This file is self-contained: a new researcher can continue from it without the previous session.
@@ -202,3 +206,59 @@ Example: `python3 -I emu.py h6-shell --grep 'craft-ux-probe tick' --mark enter3 
   `tipLifetimeShownCounts`, `tipsHistory`, `tipsHistoryByCommand`. The user's other live sessions
   write the same file, so not every change is attributable to the study.
 - Left in place on request: `/root/.cache/craft-ux-research/` (sandbox, scripts, recordings).
+
+## 10. Second pass (state at the end)
+
+### Done
+
+- Official documentation read in full (agent view page with version history, keybindings `Agents`
+  context, terminal notification channel, remote control, cross-session messaging, sub-agents,
+  worktrees, accessibility, run-agents-in-parallel) and `--help` of attach, logs, stop, respawn, rm,
+  daemon. All unobservable features are inventoried as Documented rows in the research document.
+- Safe scoping trick: `claude agents --cwd <dir>` lists only sessions started under `<dir>`. With
+  `<dir>` = the sandbox every visible row is the study's own (verify with `claude agents --json --cwd
+  <dir>`: 0 entries before probes). An empty sibling directory (`sandbox-empty`) gives the empty
+  state. Scripts added in `/root/.cache/craft-ux-research/bin/`: `launch-hub2 <window> [args]`,
+  `dispatch "<cmd>" [window]` (shell job), `gsamp.py` / `gsamp2.py` / `gact.py` (glyph sampling
+  and per-row activity buckets), `hstop.py` (stops only sandbox entries), `mkcaps.py`.
+- Observed: empty state at four sizes, group collapse (`Completed 7`), Alt+arrow group jumps, pin,
+  Tab popup (agent definitions, not subagents), idle hub writes (0 bytes in 15 s empty, 20 s
+  stopped rows), which rows animate (only those with recent output), write rate and bytes per
+  animating row, selection-move cost, reduced motion through an inline `--settings` override,
+  unstable row order, age cadence (2 s, then per minute).
+- Section 10 of the research document is written (flow, groups, row layout, keymap, peek and
+  approve from the hub, dispatch, notifications, animation spec, narrow rules, 15 missing daemon
+  capabilities, phased plan).
+
+### Still blocked: model-backed background agents
+
+The orchestrating session's own transient supervisor (`claude daemon run --origin transient`, one of
+its workers is the orchestrator itself) runs the user's probes and lacks the gateway variables. The
+coordinator relayed the owner's consent to (1) use an isolated `CLAUDE_CONFIG_DIR=
+/root/.cache/craft-ux-research/claude-config` (own supervisor, gateway variables set) or (2) restart
+the supervisor with `--keep-workers`. The permission system denied the launch of (1) and it was not
+retried or worked around. Do **not** restart the transient supervisor: it hosts the orchestrator.
+To continue: the user must allow the isolated launch (a Bash permission rule or a direct message),
+then run `launch-iso <window> agents --model gpt-6-luna` (script exists, types the six variables
+plus `CLAUDE_CONFIG_DIR`), complete onboarding inside the isolated directory, confirm with `ps` that
+a second supervisor started and the existing one was not touched, hash `~/.claude/settings.json`
+before and after, and verify the list in §11 of the research document (needs-input, permission
+from peek, reply, attach and `←` round trip with draft and scroll, notifications, several
+model-backed rows animating). A hub in the isolated directory shows only its own sessions, which
+also removes the privacy risk of the user's rows.
+
+### State of the study's footprint
+
+- Pre-existing entries seen: 7 at the start of the second pass, 8 afterwards (one appeared
+  during the pass); none opened, messaged, stopped, renamed, pinned, reordered or removed; none
+  recorded.
+- Probes (all sandbox shell jobs with the marker `craft-ux-probe`): 12 across the pass, all stopped
+  and removed (`hclean.py`: final listing 0 study entries, 8 others). No probe process remains.
+- `~/.claude/settings.json`: sha256 `3634f3e2…` at start and end (a different value with an extra
+  `editorMode` key was seen once mid-pass and had reverted; not written by the study).
+  `~/.claude.json`: no key added or removed; changed keys are the usual counters and caches
+  (`autoModeEnvSetup`, `btwUseCount`, `cachedFeatureFlags*`, `cachedGrowthBook*`,
+  `cachedUsageUtilization`, `closedIssuesLastChecked`, `numStartups`, `pluginUsage`, `projects`,
+  `promptQueueUseCount`, `tip*`), written by the user's other live sessions as well.
+- The `--settings` inline override was used once (reduced motion); no settings file was edited.
+- tmux server `craft-ux` killed; no isolated configuration directory was created.

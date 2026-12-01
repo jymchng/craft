@@ -1,0 +1,92 @@
+Agent hub (claude agents) captures, second pass.
+The hub was opened with --cwd scoped to a directory that holds only the study's own sessions, so every row shown was created by the study.
+Claude Code 2.1.333, tmux 3.6. Empty state: the hub scoped to an empty directory.
+
+=== empty state, 120x40
+ ▐▛███▛█   Claude Code v2.1.333
+▝▜██████▀  New sessions: gpt-6-luna · xhigh effort · ~/.cache/craft-ux-research/sandbox-empty
+ ▝▝   ▝▝   nothing running
+
+  Needs input
+  Sessions that have a question or need your decision land here
+
+  Working
+  Sessions at work, even after you exit. New ones default to a git worktree
+
+  Completed
+  Finished sessions wait here for you to review
+
+  A different way to work with Claude: hand off a bigger task than you would chat through, and Claude organizes it in
+  the sections above so you know when it needs you.
+
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+❯ describe a task for a new session
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  gpt-6-luna · ? for shortcuts
+
+=== empty state, 160x50
+ ▐▛███▛█   Claude Code v2.1.333
+▝▜██████▀  New sessions: gpt-6-luna · xhigh effort · ~/.cache/craft-ux-research/sandbox-empty
+ ▝▝   ▝▝   nothing running
+
+  Needs input
+  Sessions that have a question or need your decision land here
+
+  Working
+  Sessions at work, even after you exit. New ones default to a git worktree
+
+  Completed
+  Finished sessions wait here for you to review
+
+  A different way to work with Claude: hand off a bigger task than you would chat through, and Claude organizes it in the sections above so you know when it
+  needs you.
+
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+❯ describe a task for a new session
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  gpt-6-luna · ? for shortcuts
+
+=== empty state, 80x24
+ ▐▛███▛█   Claude Code v2.1.333
+▝▜██████▀  New sessions: gpt-6-luna · xhigh effort
+ ▝▝   ▝▝   ~/.cache/craft-ux-research/sandbox-empty
+           nothing running
+
+  Needs input
+  Sessions that have a question or need your decision land here
+
+  Working
+  Sessions at work, even after you exit. New ones default to a git worktree
+
+  Completed
+  Finished sessions wait here for you to review
+
+  A different way to work with Claude: hand off a bigger task than you would
+  chat through, and Claude organizes it in the sections above so you know when
+  it needs you.
+
+────────────────────────────────────────────────────────────────────────────────
+❯ describe a task for a new session
+────────────────────────────────────────────────────────────────────────────────
+  gpt-6-luna · ? for shortcuts
+
+=== empty state, 60x20
+Claude Code v2.1.333
+New sessions: gpt-6-luna · xhigh effort
+~/.cache/craft-ux-research/sandbox-empty
+nothing running
+
+  Needs input
+  Sessions that have a question or need your decision land
+  here
+
+  Working
+
+  A different way to work with Claude: hand off a bigger
+  task than you would chat through, and Claude organizes it
+  in the sections above so you know when it needs you.
+
+────────────────────────────────────────────────────────────
+❯ describe a task for a new session
+────────────────────────────────────────────────────────────
+  gpt-6-luna · ? for shortcuts

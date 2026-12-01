@@ -97,10 +97,19 @@ pub struct SkillInfo {
     /// Why the skill is unavailable.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub problem: Option<String>,
-    /// Lock-file integrity: `verified`, `mismatch`, `no_lock_entry`,
-    /// `no_lock_file` or `unverified`.
+    /// Lock state, in the `skills` CLI vocabulary: `tracked` (matches the
+    /// lock), `modified` (changed since installation), `untracked` (not in a
+    /// lock), `unverifiable` (version 1 lock, empty hash, unreadable or
+    /// non-UTF-8 files) or `pending` (not hashed yet). Clients must accept
+    /// unknown values.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub integrity: Option<String>,
+    /// `source` of the lock entry (a path or URL; informational, never fetched).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub lock_source: Option<String>,
+    /// `sourceType` of the lock entry (`github`, `local`, ...).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub lock_source_type: Option<String>,
     /// Hint for the arguments the skill expects (`argument-hint`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub argument_hint: Option<String>,
@@ -135,6 +144,21 @@ pub struct ShadowedSkillInfo {
     pub path: String,
     /// Directory of the skill used instead.
     pub shadowed_by: String,
+}
+
+/// A lock entry whose skill is not installed (`skill.list` `missing`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MissingSkillInfo {
+    /// Name in the lock.
+    pub name: String,
+    /// `project` (`skills-lock.json`) or `user` (`.skill-lock.json`).
+    pub scope: DefinitionScope,
+    /// `source` of the entry.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source: Option<String>,
+    /// `sourceType` of the entry.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source_type: Option<String>,
 }
 
 /// A problem found while loading skills (`skill.list`).

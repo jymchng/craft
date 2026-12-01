@@ -6,8 +6,13 @@
       "scope": "project",
       "trusted": false,
       "available": true,
-      "integrity": "verified",
-      "allowed_tools": ["fs_read", "shell(git diff:*)"],
+      "integrity": "tracked",
+      "lock_source": "craft-fixtures/skills",
+      "lock_source_type": "github",
+      "allowed_tools": [
+        "fs_read",
+        "shell(git diff:*)"
+      ],
       "path": "/home/dev/repo/.agents/skills/code-review",
       "size_bytes": 214
     },
@@ -17,7 +22,7 @@
       "scope": "user",
       "trusted": true,
       "available": true,
-      "integrity": "no_lock_file",
+      "integrity": "untracked",
       "argument_hint": "[topic]",
       "user_invocable_only": true,
       "path": "/home/dev/.agents/skills/notes",
@@ -30,7 +35,9 @@
       "trusted": false,
       "available": false,
       "problem": "the files do not match skills-lock.json (expected 0000000000000000000000000000000000000000000000000000000000000000, found 3cd27978287f07b7d74f09ed67cfa4d2e4f1d4b734cecf6c71c7a143a893877e)",
-      "integrity": "mismatch",
+      "integrity": "modified",
+      "lock_source": "craft-fixtures/skills",
+      "lock_source_type": "github",
       "path": "/home/dev/repo/.agents/skills/tampered",
       "size_bytes": 120
     }
@@ -41,6 +48,14 @@
       "scope": "project",
       "path": "/home/dev/repo/.claude/skills/code-review",
       "shadowed_by": "/home/dev/repo/.agents/skills/code-review"
+    }
+  ],
+  "missing": [
+    {
+      "name": "removed-skill",
+      "scope": "project",
+      "source": "craft-fixtures/skills",
+      "source_type": "github"
     }
   ],
   "problems": [

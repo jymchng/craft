@@ -13,7 +13,8 @@ update and remove skills with the CLI; Craft discovers, validates, verifies and 
 ```bash
 # Into the current project (.agents/skills/<name>/, recorded in skills-lock.json):
 npx skills add <source> -a universal
-# For every project of this user (~/.config/agents/skills/<name>/):
+# For every project of this user (lands in ~/.agents/skills/<name>/ with skills@1.9.1,
+# although the CLI docs name ~/.config/agents/skills/; Craft reads both):
 npx skills add <source> -a universal -g
 ```
 
@@ -49,9 +50,12 @@ Locations, highest precedence first:
 |---|---|---|
 | 1 | `<workspace>/.agents/skills/` | project |
 | 2 | each extra project directory, in order (default `<workspace>/.claude/skills/`; can be switched off) | project |
-| 3 | `$XDG_CONFIG_HOME/agents/skills/` (default `~/.config/agents/skills/`) | user |
-| 4 | `~/.agents/skills/` | user |
-| 5 | built-in skills | builtin |
+| 3 | `~/.agents/skills/` (where `npx skills add -g` installs for `universal` and the other `.agents/skills` agents) | user |
+| 4 | `$XDG_CONFIG_HOME/agents/skills/` (default `~/.config/agents/skills/`, the documented global path) | user |
+| 5 | `$CLAUDE_CONFIG_DIR/skills/` (default `~/.claude/skills/`, the `claude-code` global target) | user |
+| 6 | built-in skills | builtin |
+
+Behaviour observed with `skills@1.9.1` is recorded in `docs/research/skills-cli-study.md`.
 
 * Each location is walked **at most three levels deep** (`<root>/<name>/`,
   `<root>/<category>/<name>/`, `<root>/<c1>/<c2>/<name>/`), entries in byte order, level by level:
@@ -59,6 +63,11 @@ Locations, highest precedence first:
 * A directory containing `SKILL.md` is a skill and is not descended into, so a `SKILL.md` nested
   inside a skill (for example in its examples) is never a separate skill.
 * Entries starting with `.` are skipped.
+* **Duplicates by real path:** `-a claude-code -a universal` writes a real copy to
+  `.agents/skills/<name>` and a relative symlink `.claude/skills/<name>` to it. Skill
+  directories are identified by their canonical path, so the same directory reached twice is
+  loaded once (an `info` `duplicate_directory` problem), not reported as a name collision.
+* Skills are keyed by their front-matter `name`; the directory name is kept for diagnostics.
 * **Name collisions:** the first skill in precedence order wins; the others are reported as
   shadowed (`skill.list` `shadowed`). In an **untrusted** workspace the trusted sources win
   instead (user, built-in, then project), so a repository cannot hijack the name of a skill the
@@ -90,21 +99,43 @@ The daemon trusts no workspace by default; `craft-daemon --trust-project-skills`
 workspace. Embedders pass a `SkillTrust` (`UntrustedProjects`, `AllProjects`,
 `Workspaces(set)`).
 
-## Integrity
+## Integrity (lock state)
 
-`skills-lock.json` (version 2) at the workspace root records a `computedHash` per project skill.
-Craft computes the same hash (the algorithm of the CLI README, "Lock File Content Hash": all files
-except `metadata.json` and the `.git`, `__pycache__`, `__pypackages__` folders; symlinks count as
-their target when it is inside the skill; CRLF to LF for text files; paths sorted by UTF-8 bytes;
-`path NUL length NUL content` into one SHA-256; lowercase hex) and reports:
+Two lock files are read, never written:
+
+| Lock | Location | Format | Applies to |
+|---|---|---|---|
+| project | `<workspace>/skills-lock.json` | version 2, `computedHash` | project skills |
+| user level | `$XDG_STATE_HOME/skills/.skill-lock.json`, else `~/.agents/.skill-lock.json` | version 3, `skillFolderHash` | user skills |
+
+Craft computes the CLI's hash (README "Lock File Content Hash", cross-checked against the CLI in
+`docs/research/skills-cli-study.md` section 4 and tested with its edge-case vector): every file of the
+skill folder except entries named `metadata.json` (file or directory) and the `.git`,
+`__pycache__`, `__pypackages__` directories; a symlink counts as its target under the link's name
+when the target is inside the skill (broken, looping and escaping links are skipped); CRLF to LF
+for files without a NUL byte (a lone CR is kept); paths sorted by UTF-8 bytes; `path NUL length
+NUL content` into one SHA-256; lowercase hex. A skill with a non-UTF-8 file name cannot be hashed.
+
+`skill.list` reports the state in the CLI's vocabulary:
 
 | `integrity` | Meaning |
 |---|---|
-| `verified` | the files match the lock |
-| `mismatch` | the files changed since installation; **the skill is unavailable** (policy `IntegrityPolicy::Enforce`, the default) or available with a warning (`Warn`) |
-| `no_lock_entry` | there is a lock file but no entry for the skill |
-| `no_lock_file` | no lock file applies (none in the workspace, or a user-level skill) |
-| `unverified` | the entry cannot be checked (version 1 lock, empty hash, unreadable files) |
+| `tracked` | the files match the lock |
+| `modified` | the files changed since installation; **the skill is unavailable** (policy `IntegrityPolicy::Enforce`, the default) or available with a warning (`Warn`) |
+| `untracked` | not in a lock (no entry, or no lock file) |
+| `unverifiable` | the entry cannot be checked (version 1 lock, empty hash, unreadable or non-UTF-8 files) |
+| `pending` | there is a lock entry but the files have not been hashed yet |
+
+Lock entries without an installed skill are listed in `missing`. The lock's `source` and
+`sourceType` are shown (`lock_source`, `lock_source_type`); Craft never fetches a source. A
+matching hash means "unchanged since the CLI wrote the lock", not "reviewed".
+
+**Hashing is lazy and off the prompt path.** Scanning never hashes. `skill.list` (on a blocking
+thread) hashes the skills that are `pending` and caches each result by
+`(canonical directory, newest mtime, total size, file count)`; a changed file makes the skill
+`pending` again. Enforcement therefore applies once a skill has been verified: a skill that has
+never been listed since it changed is used with state `pending`. Prompt building only consults the
+cache (one skill in the study was 25 MB and 949 files).
 
 Fix a mismatch with `npx skills install` (restore) or `npx skills update`.
 
@@ -155,15 +186,19 @@ caps each snippet (`snippet_max_bytes`, default 16 KiB; a cut body says where th
 
 * `skill.list` (`CatalogScopeParams`: `session_id` or `workspace_id` selects the workspace) returns
   `items` (`SkillInfo` with `scope`, `trusted`, `available`, `problem`, `integrity`,
-  `argument_hint`, `allowed_tools`, `user_invocable_only`, `path`, `size_bytes`), `shadowed`,
-  `problems` and `workspace_trusted`. It rescans.
+  `argument_hint`, `allowed_tools`, `user_invocable_only`, `path`, `size_bytes`, `lock_source`,
+  `lock_source_type`), `shadowed`, `missing`, `problems` and `workspace_trusted`. It rescans and
+  verifies pending lock hashes.
+* Descriptions and argument hints are sanitized (terminal escape sequences and control
+  characters removed, whitespace collapsed) before they are listed or put into a prompt.
 * `turn.start` accepts `skills: [{name, arguments?}]` (at most 16, no duplicates). The activation
   is stored on the turn, so a resumed turn uses the same skills. Unknown or unavailable names are
   logged and ignored.
 
 ## What Craft does not do
 
-* No installing, updating or removing skills (use `npx skills`), no network access for skills.
+* No installing, updating or removing skills (use `npx skills`), no network access for skills,
+  never shelling out to `npx skills`, never writing `skills-lock.json` or `.skill-lock.json`.
 * No file watching; no automatic reloads in the background.
 * No execution of bundled scripts by Craft itself.
 * No permissions from skills: `allowed-tools` never widens or pre-approves.

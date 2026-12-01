@@ -88,7 +88,7 @@ async fn an_installed_skill_is_listed_and_activated_per_turn() {
     assert_eq!(skill.name, "release-check");
     assert_eq!(json!(skill.scope), json!("project"));
     assert!(skill.trusted && skill.available);
-    assert_eq!(skill.integrity.as_deref(), Some("no_lock_file"));
+    assert_eq!(skill.integrity.as_deref(), Some("untracked"));
     assert_eq!(skill.argument_hint.as_deref(), Some("[version]"));
     assert_eq!(listed.workspace_trusted, Some(true));
     let user_only = client

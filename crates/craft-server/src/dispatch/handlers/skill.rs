@@ -9,11 +9,14 @@
 use std::path::PathBuf;
 
 use craft_application::ports::{
-    ShadowedSkill, SkillCatalog, SkillListing, SkillProblem, SkillProvenance, SkillSummary,
+    MissingSkill, ShadowedSkill, SkillCatalog, SkillListing, SkillProblem, SkillProvenance,
+    SkillSummary,
 };
 use craft_application::services::ServiceError;
 use craft_domain::ids::{SessionId, WorkspaceId};
-use craft_protocol::dto::{DefinitionScope, ShadowedSkillInfo, SkillInfo, SkillProblemInfo};
+use craft_protocol::dto::{
+    DefinitionScope, MissingSkillInfo, ShadowedSkillInfo, SkillInfo, SkillProblemInfo,
+};
 use craft_protocol::methods::{CatalogScopeParams, Request, Response, SkillListResult};
 
 use super::Call;
@@ -41,6 +44,8 @@ fn info(s: &SkillSummary) -> SkillInfo {
         available: s.available,
         problem: s.problem.clone(),
         integrity: Some(s.integrity.clone()),
+        lock_source: s.lock_source.clone(),
+        lock_source_type: s.lock_source_type.clone(),
         argument_hint: s.argument_hint.clone(),
         allowed_tools: s.allowed_tools.clone(),
         user_invocable_only: s.user_invocable_only,
@@ -55,6 +60,15 @@ fn shadowed(s: &ShadowedSkill) -> ShadowedSkillInfo {
         scope: scope(s.provenance),
         path: s.path.display().to_string(),
         shadowed_by: s.shadowed_by.display().to_string(),
+    }
+}
+
+fn missing(m: &MissingSkill) -> MissingSkillInfo {
+    MissingSkillInfo {
+        name: m.name.clone(),
+        scope: scope(m.provenance),
+        source: m.source.clone(),
+        source_type: m.source_type.clone(),
     }
 }
 
@@ -73,6 +87,7 @@ pub(crate) fn list_result(listing: &SkillListing, with_workspace: bool) -> Skill
     SkillListResult {
         items: listing.skills.iter().map(info).collect(),
         shadowed: listing.shadowed.iter().map(shadowed).collect(),
+        missing: listing.missing.iter().map(missing).collect(),
         problems: listing
             .problems
             .iter()

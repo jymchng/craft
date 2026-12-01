@@ -33,7 +33,9 @@ fn summary(name: &str, provenance: SkillProvenance, trusted: bool) -> SkillSumma
         trusted,
         available: true,
         problem: None,
-        integrity: "verified".to_owned(),
+        integrity: "tracked".to_owned(),
+        lock_source: Some("owner/repo".to_owned()),
+        lock_source_type: Some("github".to_owned()),
         argument_hint: Some("[file]".to_owned()),
         allowed_tools: vec!["fs_read".to_owned()],
         user_invocable_only: false,
@@ -61,6 +63,12 @@ impl SkillCatalog for FakeCatalog {
                 path: PathBuf::from("/ws/.agents/skills/notes"),
                 provenance: SkillProvenance::Project,
                 shadowed_by: PathBuf::from("/skills/notes"),
+            }],
+            missing: vec![craft_application::ports::MissingSkill {
+                name: "gone".to_owned(),
+                provenance: SkillProvenance::Project,
+                source: None,
+                source_type: Some("local".to_owned()),
             }],
             problems: vec![SkillProblem {
                 severity: "error".to_owned(),
@@ -109,7 +117,10 @@ async fn skill_list_without_a_workspace_lists_user_skills() {
     assert_eq!(notes["scope"], "user");
     assert_eq!(notes["trusted"], true);
     assert_eq!(notes["available"], true);
-    assert_eq!(notes["integrity"], "verified");
+    assert_eq!(notes["integrity"], "tracked");
+    assert_eq!(notes["lock_source_type"], "github");
+    assert_eq!(v["missing"][0]["name"], "gone");
+    assert_eq!(v["missing"][0]["scope"], "project");
     assert_eq!(notes["argument_hint"], "[file]");
     assert_eq!(notes["allowed_tools"], json!(["fs_read"]));
     assert_eq!(notes["path"], "/skills/notes");
@@ -144,7 +155,7 @@ async fn skill_list_rejects_bad_and_foreign_ids() {
     let e = fx
         .err("skill.list", json!({"session_id": "wks_nope"}))
         .await;
-    assert_err(&e, -32602, "invalid_params");
+    ns_support::assert_invalid_params(&e);
     let unknown = craft_domain::ids::WorkspaceId::new().to_string();
     let e = fx.err("skill.list", json!({"workspace_id": unknown})).await;
     assert_err(&e, -32004, "not_found");

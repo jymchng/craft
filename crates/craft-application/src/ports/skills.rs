@@ -41,9 +41,14 @@ pub struct SkillSummary {
     pub available: bool,
     /// Why the skill is unavailable.
     pub problem: Option<String>,
-    /// Lock-file integrity label (`verified`, `mismatch`, `no_lock_entry`,
-    /// `no_lock_file`, `unverified`).
+    /// Lock state in the `skills` CLI vocabulary: `tracked` (matches the
+    /// lock), `modified`, `untracked` (not in a lock), `unverifiable`, or
+    /// `pending` (not hashed yet).
     pub integrity: String,
+    /// `source` of the lock entry.
+    pub lock_source: Option<String>,
+    /// `sourceType` of the lock entry (`github`, `local`, ...).
+    pub lock_source_type: Option<String>,
     /// Argument hint for clients (`argument-hint`).
     pub argument_hint: Option<String>,
     /// Declared `allowed-tools` (only ever used to narrow a turn's tools).
@@ -93,10 +98,25 @@ pub struct SkillListing {
     pub skills: Vec<SkillSummary>,
     /// Skills hidden by name collisions.
     pub shadowed: Vec<ShadowedSkill>,
+    /// Lock entries without an installed skill (the CLI's `missing`).
+    pub missing: Vec<MissingSkill>,
     /// Loading problems.
     pub problems: Vec<SkillProblem>,
     /// Whether project skills of the workspace are trusted.
     pub workspace_trusted: bool,
+}
+
+/// A lock entry whose skill is not installed.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct MissingSkill {
+    /// Name in the lock.
+    pub name: String,
+    /// Project lock or user-level lock.
+    pub provenance: SkillProvenance,
+    /// `source` of the entry.
+    pub source: Option<String>,
+    /// `sourceType` of the entry.
+    pub source_type: Option<String>,
 }
 
 /// What a reload changed.
@@ -117,7 +137,8 @@ pub struct SkillReload {
 pub trait SkillCatalog: Send + Sync + Debug {
     /// Every skill visible from `workspace` (user and built-in skills only
     /// when `None`). Implementations rescan the locations, so skills installed
-    /// since the last call appear.
+    /// since the last call appear, and verify lock hashes (lazily, cached);
+    /// this is the one place hashing happens.
     async fn list(&self, workspace: Option<&Path>) -> PortResult<SkillListing>;
 
     /// One skill (from the last scan; scans when nothing is loaded yet).

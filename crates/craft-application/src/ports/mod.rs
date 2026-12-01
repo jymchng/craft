@@ -72,8 +72,8 @@ pub use session::{
     ArchivedFilter, ParentFilter, SessionFilter, SessionQuery, SessionRepo, SessionSortKey,
 };
 pub use skills::{
-    ShadowedSkill, SkillCatalog, SkillListing, SkillProblem, SkillProvenance, SkillReload,
-    SkillSummary,
+    MissingSkill, ShadowedSkill, SkillCatalog, SkillListing, SkillProblem, SkillProvenance,
+    SkillReload, SkillSummary,
 };
 #[cfg(feature = "observability")]
 pub use telemetry::RedactingTelemetrySink;

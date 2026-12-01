@@ -3,7 +3,9 @@
 //! `SkillCatalog` (`skill.list`).
 //!
 //! The registry does synchronous, bounded file I/O; every call runs it on a
-//! blocking thread and awaits it (no detached work). Project skills are read
+//! blocking thread and awaits it (no detached work). Only `skill.list`
+//! (`SkillCatalog::list` / `reload`) hashes skill directories; the prompt
+//! path (`SkillProvider`) only scans and uses cached hashes. Project skills are read
 //! from the workspace root on the daemon's host file system.
 
 use std::collections::BTreeSet;
@@ -11,7 +13,7 @@ use std::path::{Path, PathBuf};
 
 use async_trait::async_trait;
 use craft_application::ports::{
-    PortError, PortResult, ShadowedSkill, SkillCatalog, SkillListing, SkillProblem,
+    MissingSkill, PortError, PortResult, ShadowedSkill, SkillCatalog, SkillListing, SkillProblem,
     SkillProvenance, SkillReload, SkillSummary,
 };
 use craft_domain::names::{SkillId, ToolId};
@@ -45,6 +47,8 @@ fn summary(e: &SkillEntry) -> Option<SkillSummary> {
         available: s.available(),
         problem: s.problem.clone(),
         integrity: s.integrity.label().to_owned(),
+        lock_source: s.lock_source.clone(),
+        lock_source_type: s.lock_source_type.clone(),
         argument_hint: s.manifest.argument_hint.clone(),
         allowed_tools: s.manifest.allowed_tools.clone(),
         user_invocable_only: s.manifest.disable_model_invocation,
@@ -85,6 +89,16 @@ fn listing(set: &SkillSet) -> SkillListing {
                     provenance: provenance(s.hidden_provenance),
                     shadowed_by: s.winner.clone(),
                 })
+            })
+            .collect(),
+        missing: set
+            .missing
+            .iter()
+            .map(|m| MissingSkill {
+                name: m.name.clone(),
+                provenance: provenance(m.provenance),
+                source: m.source.clone(),
+                source_type: m.source_type.clone(),
             })
             .collect(),
         problems: set.diagnostics.iter().map(problem).collect(),
@@ -205,7 +219,7 @@ impl SkillCatalog for SkillsAdapter {
     async fn list(&self, workspace: Option<&Path>) -> PortResult<SkillListing> {
         let ws: Option<PathBuf> = workspace.map(Path::to_path_buf);
         self.blocking(move |r| {
-            let _ = r.reload(ws.as_deref());
+            let _ = r.reload_and_verify(ws.as_deref());
             listing(&r.resolve_for(ws.as_deref()))
         })
         .await
@@ -225,7 +239,7 @@ impl SkillCatalog for SkillsAdapter {
     async fn reload(&self, workspace: Option<&Path>) -> PortResult<SkillReload> {
         let ws: Option<PathBuf> = workspace.map(Path::to_path_buf);
         self.blocking(move |r| {
-            let report = r.reload(ws.as_deref());
+            let report = r.reload_and_verify(ws.as_deref());
             SkillReload {
                 added: report.added,
                 removed: report.removed,
@@ -308,7 +322,7 @@ mod tests {
             .unwrap();
         assert_eq!(listing.skills.len(), 1);
         assert!(listing.skills[0].trusted);
-        assert_eq!(listing.skills[0].integrity, "no_lock_file");
+        assert_eq!(listing.skills[0].integrity, "untracked");
         write_skill(dir.path(), "fmt", "", "Format.");
         let reload = SkillCatalog::reload(&adapter, Some(dir.path()))
             .await

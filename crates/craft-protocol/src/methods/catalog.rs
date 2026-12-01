@@ -3,8 +3,8 @@
 use serde::{Deserialize, Serialize};
 
 use crate::dto::{
-    Artifact, ArtifactContent, ModelInfo, ProviderInfo, ShadowedSkillInfo, SkillInfo,
-    SkillProblemInfo, ToolInfo, WorkflowInfo,
+    Artifact, ArtifactContent, MissingSkillInfo, ModelInfo, ProviderInfo, ShadowedSkillInfo,
+    SkillInfo, SkillProblemInfo, ToolInfo, WorkflowInfo,
 };
 use crate::ids::{ArtifactId, ProjectId, SessionId, TurnId, WorkspaceId};
 use crate::pagination::{PageInfo, PageRequest};
@@ -78,6 +78,9 @@ pub struct SkillListResult {
     /// Skills hidden by another skill of the same name.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub shadowed: Vec<ShadowedSkillInfo>,
+    /// Lock entries whose skill is not installed (the CLI's `missing`).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub missing: Vec<MissingSkillInfo>,
     /// Problems found while loading (invalid `SKILL.md`, integrity
     /// mismatches, ignored symlinks, ...).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]

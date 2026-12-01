@@ -274,6 +274,7 @@ async fn serve(cli: &Cli, config: CraftConfig, paths: CraftPaths) -> Result<Exit
     };
     let skills = craft_skills::SkillsConfig::default()
         .with_user_roots(craft_skills::user_roots_from_process_env())
+        .with_user_lock(craft_skills::user_lock_from_process_env())
         .with_trust(trust);
     let mut builder = Daemon::builder(config, paths)
         .listen(cli.listen())

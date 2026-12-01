@@ -75,6 +75,9 @@ fn skill_fixtures_roundtrip() {
     assert!(result.items[1].user_invocable_only);
     assert!(!result.items[2].available);
     assert_eq!(result.shadowed.len(), 1);
+    assert_eq!(result.missing.len(), 1);
+    assert_eq!(result.items[0].integrity.as_deref(), Some("tracked"));
+    assert_eq!(result.items[0].lock_source_type.as_deref(), Some("github"));
     assert_eq!(result.workspace_trusted, Some(false));
     // The pre-skills shape (name, description, scope) still decodes, with
     // the defaults of the added fields.

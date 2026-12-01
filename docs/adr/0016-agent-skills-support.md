@@ -27,7 +27,10 @@ that CLI simply appear in Craft, and clients can list and activate them.
    on the skills crate.
 2. **No package manager.** Installing, updating and removing stay with the CLI. Craft reads the
    CLI's install locations: project `.agents/skills/` (plus configurable extra directories,
-   default `.claude/skills/`), user `$XDG_CONFIG_HOME/agents/skills/` and `~/.agents/skills/`.
+   default `.claude/skills/`), user `~/.agents/skills/` (where the CLI actually installs
+   globally), `$XDG_CONFIG_HOME/agents/skills/` (the documented path) and `~/.claude/skills/`.
+   Directories are deduplicated by canonical path (the CLI links `.claude/skills/<name>` to
+   `.agents/skills/<name>`).
    Precedence is project, user, built-in, except in untrusted workspaces where trusted sources
    win (a repository cannot hijack the name of a user's skill). Each location is walked at most
    three levels deep in byte order; a shallower `SKILL.md` shadows nested ones; symlinks are
@@ -44,9 +47,16 @@ that CLI simply appear in Craft, and clients can list and activate them.
    field by field, so every problem becomes an actionable diagnostic and unknown fields are
    preserved.
 4. **Integrity.** The lock hash is implemented exactly as the CLI README specifies (tested
-   against its three vectors and, read-only, against a real installation). A mismatch makes a
-   project skill unavailable by default (`IntegrityPolicy::Enforce`; `Warn` keeps it usable).
-   Version 1 locks and empty hashes are reported as `unverified`.
+   against its three vectors, the edge-case vector of the hands-on study
+   `docs/research/skills-cli-study.md`, and, read-only, a real installation). Both the project
+   lock (`skills-lock.json`, v2, `computedHash`) and the user-level lock (`.skill-lock.json`, v3,
+   `skillFolderHash`) are read, never written. States use the CLI's vocabulary (`tracked`,
+   `modified`, `untracked`, `unverifiable`, `missing`) plus `pending`. Hashing is lazy: scans
+   never hash, `skill.list` verifies pending skills and caches by directory metadata, so prompts
+   are never built behind a multi-megabyte hash. A verified mismatch makes a skill unavailable by
+   default (`IntegrityPolicy::Enforce`, the owner's requirement; `Warn` keeps it usable, which the
+   study recommends because hand-editing a skill is a normal workflow). Version 1 locks, empty
+   hashes and non-UTF-8 file names are `unverifiable`.
 5. **Trust is a caller input.** `SkillTrust` (`UntrustedProjects` by default, `AllProjects`,
    `Workspaces(set)`) is decided by the operator (`craft-daemon --trust-project-skills`).
    Untrusted project skills are listed with `trusted: false` and are never put into the model's

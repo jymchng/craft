@@ -69,7 +69,8 @@ pub use page::{
 };
 pub use recovery::{CheckpointStore, RedactionStore, ReplayStore, SnapshotStore};
 pub use replay::{
-    KeyNameSanitizer, NoReplayRuntime, PayloadSanitizer, REDACTED_MARKER, ReplayRuntime,
+    KeyNameSanitizer, NoReplayRuntime, PayloadSanitizer, REDACTED_MARKER, ReplayPlan, ReplayRecords,
+    ReplayRuntime,
     is_sensitive_key,
 };
 pub use runtime::{LeaseRepo, RuntimeRepo, WorkerRepo};

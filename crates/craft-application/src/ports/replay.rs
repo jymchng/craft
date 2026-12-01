@@ -14,8 +14,14 @@
 
 use std::fmt;
 
-use craft_domain::entities::ReplayMode;
+use async_trait::async_trait;
+use craft_domain::entities::{
+    Execution, Item, ProviderInvocation, ReplayManifest, ReplayMode, ToolExecution,
+};
+use craft_domain::ids::{ExecutionId, ToolExecutionId};
 use serde_json::Value;
+
+use super::error::PortResult;
 
 /// Which replay modes the execution plane can run.
 pub trait ReplayRuntime: Send + Sync + fmt::Debug {
@@ -34,6 +40,42 @@ impl ReplayRuntime for NoReplayRuntime {
     fn supports(&self, _mode: ReplayMode) -> bool {
         false
     }
+}
+
+/// Everything the execution plane needs to run one replay execution: the
+/// manifest, the conversation prefix the replay starts from and the recorded
+/// records of the source execution (provider attempts, tool invocations and
+/// transcript items). Read-only; produced by the control plane.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ReplayPlan {
+    /// The replay.
+    pub manifest: ReplayManifest,
+    /// The replayed (source) execution.
+    pub source_execution: Execution,
+    /// Source items **before** the replayed turn, ordinal order: the
+    /// conversation the replay continues.
+    pub prefix: Vec<Item>,
+    /// Items of the replayed turn(s), ordinal order (recorded responses and
+    /// tool results are reconstructed from them when payloads were not
+    /// captured).
+    pub source_items: Vec<Item>,
+    /// Provider attempts of the source execution, start order.
+    pub source_invocations: Vec<ProviderInvocation>,
+    /// Tool invocations of the source execution, request order.
+    pub source_tools: Vec<ToolExecution>,
+}
+
+/// The control plane's read side for replay executions, consumed by the
+/// replay-aware turn runner (it never reads repositories itself).
+#[async_trait]
+pub trait ReplayRecords: Send + Sync + fmt::Debug {
+    /// The plan of the replay that owns `execution`; `None` when `execution`
+    /// is not a replay execution (the runner then runs the turn normally).
+    async fn plan_for_execution(&self, execution: &ExecutionId) -> PortResult<Option<ReplayPlan>>;
+
+    /// A tool invocation record of a replay execution (approval-gated
+    /// re-execution reads its gate record on resume). `None` when absent.
+    async fn tool_execution(&self, id: &ToolExecutionId) -> PortResult<Option<ToolExecution>>;
 }
 
 /// Redaction for exported diagnostic data.

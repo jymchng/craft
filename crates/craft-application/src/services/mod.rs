@@ -13,6 +13,7 @@ pub mod approval;
 pub mod attachment;
 pub mod context;
 pub mod control;
+pub mod debug;
 pub mod diagnostics;
 pub mod error;
 pub mod event;
@@ -40,6 +41,10 @@ pub use context::{
     ServiceContext, ServiceLimits, SubscriptionLimits,
 };
 pub use control::StopOutcome;
+pub use debug::{
+    CreateReplay, DebugService, ExportRequest, ExportSection, ExportedBundle, ReplayService,
+    SpanView, TimelineQuery, TraceView,
+};
 pub use diagnostics::{
     ChildSummary, DiagnosticsService, Finding, InspectOptions, SessionInspection, Severity, Subject,
 };

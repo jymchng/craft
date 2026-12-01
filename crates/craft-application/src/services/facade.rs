@@ -61,6 +61,7 @@ use std::sync::Arc;
 use super::approval::{ApprovalService, ApprovalSweeper, SweeperHandle};
 use super::attachment::{AttachmentService, ServerCapabilities};
 use super::context::ServiceContext;
+use super::debug::{DebugService, ReplayService};
 use super::diagnostics::DiagnosticsService;
 use super::event::EventService;
 use super::hub::SubscriptionHub;
@@ -98,6 +99,10 @@ pub struct Services {
     pub recovery: RecoveryService,
     /// Health checks and inspection.
     pub diagnostics: DiagnosticsService,
+    /// Replay manifests, execution and comparison (PRD 04 §11).
+    pub replay: ReplayService,
+    /// Timelines, traces, explicit checkpoints and diagnostic export.
+    pub debug: DebugService,
 }
 
 impl Services {
@@ -122,6 +127,8 @@ impl Services {
             orchestration: OrchestrationService::new(Arc::clone(&ctx)),
             recovery: RecoveryService::new(Arc::clone(&ctx)),
             diagnostics: DiagnosticsService::new(Arc::clone(&ctx)),
+            replay: ReplayService::new(Arc::clone(&ctx)),
+            debug: DebugService::new(Arc::clone(&ctx)),
             hub,
             ctx,
         }
@@ -134,6 +141,29 @@ impl Services {
     #[must_use]
     pub fn start_relay(&self) -> RelayHandle {
         OutboxRelay::start(Arc::clone(&self.ctx), Arc::clone(&self.hub))
+    }
+
+    /// Install the debugging collaborators: the execution plane's replay
+    /// capability, the export sanitizer and the artifact store bundles are
+    /// written to. Compositions that install the replay-aware turn runner
+    /// call this; without it executing replay modes are refused.
+    #[must_use]
+    pub fn with_debugging(
+        mut self,
+        runtime: Option<Arc<dyn crate::ports::ReplayRuntime>>,
+        sanitizer: Option<Arc<dyn crate::ports::PayloadSanitizer>>,
+        artifacts: Option<Arc<dyn crate::ports::ArtifactStore>>,
+    ) -> Self {
+        if let Some(r) = runtime {
+            self.replay = self.replay.with_runtime(r);
+        }
+        if let Some(s) = sanitizer {
+            self.debug = self.debug.with_sanitizer(s);
+        }
+        if let Some(a) = artifacts {
+            self.debug = self.debug.with_artifacts(a);
+        }
+        self
     }
 
     /// Start the approval-expiry sweeper. The caller owns the handle.

@@ -166,22 +166,39 @@ async fn record_event(ctx: &ServiceContext, event: ProcessEvent) {
     }
 }
 
+/// Attempts of the read-decide-write loop in [`persist_record`].
+const PERSIST_ATTEMPTS: u32 = 4;
+
 /// Create the record, or move the stored one forward. A terminal stored
 /// record is never replaced.
+///
+/// Two writers persist the same process: the request handler (so that the
+/// record exists when `process.start` / `process.stop` answer) and the
+/// recorder (the manager's lifecycle reports). Both go through here, and a
+/// lost compare-and-set is simply re-read: whoever comes second finds the
+/// state already as new as its own, or moves it forward.
 async fn persist_record(ctx: &ServiceContext, record: ProcessRecord) -> Result<(), PortError> {
     let repo = &ctx.ports.processes;
-    match repo.get(&record.id).await {
-        Ok(stored) => {
-            if stored.status.is_terminal() || stored.status == record.status {
-                return Ok(());
+    let mut attempt = 0;
+    loop {
+        attempt += 1;
+        let written = match repo.get(&record.id).await {
+            Ok(stored) => {
+                if stored.status.is_terminal() || stored.status == record.status {
+                    return Ok(());
+                }
+                repo.update(record.clone(), stored.status).await
             }
-            repo.update(record, stored.status).await
+            Err(PortError::NotFound { .. }) => repo.create(record.clone()).await,
+            Err(e) => return Err(e),
+        };
+        match written {
+            Ok(()) => return Ok(()),
+            Err(e) if e.is_race() && attempt < PERSIST_ATTEMPTS => {
+                tokio::task::yield_now().await;
+            }
+            Err(e) => return Err(e),
         }
-        Err(PortError::NotFound { .. }) => match repo.create(record).await {
-            Ok(()) | Err(PortError::AlreadyExists { .. }) => Ok(()),
-            Err(e) => Err(e),
-        },
-        Err(e) => Err(e),
     }
 }
 

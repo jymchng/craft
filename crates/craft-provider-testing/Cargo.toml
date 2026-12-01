@@ -34,6 +34,7 @@ url = { workspace = true }
 [dev-dependencies]
 proptest = { workspace = true }
 tempfile = { workspace = true }
+# --- transport/common dev-dependencies ---
 # --- provider (dev) ---
 craft-config = { workspace = true }
 tokio = { workspace = true, features = ["test-util"] }

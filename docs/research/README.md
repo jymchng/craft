@@ -48,12 +48,10 @@ Supporting material:
 
 | Document | Subject | Status |
 |---|---|---|
-| skills-cli-study.md | `npx skills` CLI (skills@1.9.1): commands, install targets, `skills-lock.json` v2 hash, hands-on with a copy of the owner's skills | in progress |
+| [skills-cli-study.md](skills-cli-study.md) | `npx skills` CLI (skills@1.9.1): commands, install targets, `skills-lock.json` v2 hash (independently reproduced), telemetry, implications for `craft-skills`; evidence in [skills-cli/](skills-cli/) | complete |
 
-Findings recorded in `prds/02-wave-plan.md` (status log) until the study lands:
-generic `universal` target installs to `.agents/skills/` (project) and
-`~/.config/agents/skills/` (global); local-path sources supported; documented
-lock hash with test vectors; telemetry off via `DISABLE_TELEMETRY=1`.
+Correction found hands-on: global `universal` installs land in `~/.agents/skills/`,
+not `~/.config/agents/skills/` as the package docs say.
 
 ## Where findings become decisions
 

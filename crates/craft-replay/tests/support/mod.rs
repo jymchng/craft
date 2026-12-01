@@ -165,7 +165,50 @@ impl ToolHost for CountingToolHost {
         rec.complete(now).unwrap();
         let gateway = self.gateway.lock().unwrap().clone();
         if let (Some(g), Some(token)) = (gateway, ctx.principal.fencing) {
+            let id = rec.id;
+            let tool_id = rec.tool_id.clone();
             g.put_tool_execution(&token, rec, None).await?;
+            // Like the production host: the lifecycle is announced as events.
+            let mk = |payload: craft_domain::events::EventPayload| {
+                let mut e = craft_domain::events::NewEvent::new(
+                    ctx.session_id,
+                    payload,
+                    ctx.correlation_id,
+                    ctx.causation_id.unwrap_or_default(),
+                    now,
+                )
+                .unwrap()
+                .with_turn(ctx.turn_id)
+                .with_runtime(token.runtime_id, token.generation);
+                if let Some(x) = ctx.execution_id {
+                    e = e.with_execution(x);
+                }
+                if let Some((t, sp)) = ctx.trace {
+                    e = e.with_trace(t, sp);
+                }
+                e
+            };
+            use craft_domain::events::payloads::{
+                ToolExecutionCompletedPayload, ToolExecutionStartedPayload,
+            };
+            let events = vec![
+                mk(craft_domain::events::EventPayload::ToolExecutionStarted(
+                    ToolExecutionStartedPayload {
+                        tool_execution_id: id,
+                        tool_id,
+                        input_summary: "{}".to_owned(),
+                    },
+                )),
+                mk(craft_domain::events::EventPayload::ToolExecutionCompleted(
+                    ToolExecutionCompletedPayload {
+                        tool_execution_id: id,
+                        duration_ms: 0,
+                        truncated: false,
+                        output_artifact_id: None,
+                    },
+                )),
+            ];
+            g.publish_events(&token, events, Default::default()).await?;
         }
         Ok(ToolDisposition::Completed(ToolOutcome::text(
             ToolOutcomeStatus::Succeeded,

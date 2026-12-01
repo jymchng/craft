@@ -1017,6 +1017,7 @@ impl ReplayService {
     /// the n-th of the replay. Divergences are attached to the row of the
     /// replayed (or original) entry that refers to their provider
     /// invocation, tool invocation or item.
+    #[allow(clippy::too_many_arguments)]
     pub async fn timeline(
         &self,
         principal: &Principal,

@@ -1,0 +1,28 @@
+---
+source: crates/craft-tui/src/screens/agents/tests.rs
+expression: screen
+---
+craft · agents
+1 need you · 1 running · 1 failed · 2 idle
+new sessions: background · the server's default workspace · first line becomes …
+  Needs you 1
+▶ ▲ Migrate billing schema               waiting for approval:…  approval     0s
+  Running 1
+── ▲ Shell command ─────────────────────────────────────────────────────────────
+ ⚠ HIGH RISK: read the request before approving
+ session ses_11
+   run psql -f migrate.sql
+   command: psql -f migrate.sql
+   1. Approve once
+ ▶ 2. Reject
+ Up/Down select, Enter confirm, 1-2 focus, c comment, Esc decide later
+
+
+
+
+
+
+────────────────────────────────────────────────────────────────────────────────
+❯ describe a task; Enter starts it as a new background session
+Enter open  ? help  Space peek  Alt+Down group  Alt+p pin  Alt+r rename  Alt+x …
+no session · 1 approval(s) · connected                                   F1 help

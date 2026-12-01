@@ -452,7 +452,9 @@ fn render_list(
     }
     // The empty state explains the hub near the bottom, if there is room.
     let height = usize::from(area.height);
-    if rows.is_empty() && out.len() + 3 <= height && area.height >= 8 {
+    let (columns, lines_total) = ctx.state.ui.terminal.size;
+    let small = SizeClass::of(columns, lines_total) == SizeClass::Small;
+    if rows.is_empty() && !small && out.len() + 3 <= height {
         let explanation = "Every session of the daemon is listed here, attached or not. Type a \
                            task below and press Enter to start one in the background; in a \
                            conversation, Left twice on an empty composer comes back here.";
@@ -684,7 +686,12 @@ fn render_hints(ctx: &RenderContext<'_>, frame: &mut Frame<'_>, area: Rect) {
     }
     let hub = &ctx.state.ui.hub;
     let k = |command: &str, fallback: &str| key_of(ctx, command, fallback);
-    let hints: Vec<String> = if hub.rename.is_some() {
+    let hints: Vec<String> = if layout::peek_mode(&ctx.state.ui) == PeekMode::Prompt {
+        vec![
+            "the approval prompt above has the keys".to_owned(),
+            "Esc decides later".to_owned(),
+        ]
+    } else if hub.rename.is_some() {
         vec!["Enter save".to_owned(), "Esc cancel".to_owned()]
     } else if hub.filtering {
         vec![

@@ -80,15 +80,24 @@ impl<'a> View<'a> {
         }
     }
 
-    /// The selectable line `steps` selectable lines away (clamped).
-    fn step(&self, steps: isize) -> Option<HubKey> {
+    /// The selectable line `steps` selectable lines away (clamped). With
+    /// `rows_only` (the peek is open) headers are skipped: the peek moves
+    /// from session to session.
+    fn step(&self, steps: isize, rows_only: bool) -> Option<HubKey> {
         let selectable: Vec<usize> = (0..self.lines.len())
-            .filter(|i| self.key(*i).is_some())
+            .filter(|i| match self.lines.get(*i) {
+                Some(HubLine::Row(_)) => true,
+                Some(HubLine::Note(_)) | None => false,
+                Some(_) => !rows_only,
+            })
             .collect();
         let current = selectable
             .iter()
             .position(|i| *i >= self.selected)
             .unwrap_or(0);
+        // From a line that is skipped, the first step lands on the next row.
+        let on_skipped = !selectable.contains(&self.selected);
+        let steps = if on_skipped && steps > 0 { steps - 1 } else { steps };
         let target = current
             .saturating_add_signed(steps)
             .min(selectable.len().saturating_sub(1));
@@ -383,8 +392,13 @@ impl Screen for AgentsScreen {
                     )];
                 }
             }
-            UiAction::Move(delta) => return Self::select(ui, view.step(*delta)),
-            UiAction::Page(pages) => return Self::select(ui, view.step(pages.saturating_mul(page))),
+            UiAction::Move(delta) => {
+                let peek = ui.hub.peek;
+                return Self::select(ui, view.step(*delta, peek));
+            }
+            UiAction::Page(pages) => {
+                return Self::select(ui, view.step(pages.saturating_mul(page), false));
+            }
             UiAction::First | UiAction::Last if !input_empty => {
                 let code = if matches!(action, UiAction::First) {
                     KeyCode::Home

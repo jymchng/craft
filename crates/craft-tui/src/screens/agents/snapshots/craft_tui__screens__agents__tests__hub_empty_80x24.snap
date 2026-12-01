@@ -1,0 +1,28 @@
+---
+source: crates/craft-tui/src/screens/agents/tests.rs
+expression: screen
+---
+craft · agents
+nothing running
+new sessions: background · the server's default workspace · first line becomes …
+  Needs you
+    Sessions waiting for an approval or an answer land here
+  Running
+    Sessions at work keep running when no client is attached
+  Idle
+    Finished sessions wait here for a next prompt
+
+
+
+
+
+
+
+
+  Every session of the daemon is listed here, attached or not. Type a task
+  below and press Enter to start one in the background; in a conversation,
+  Left twice on an empty composer comes back here.
+────────────────────────────────────────────────────────────────────────────────
+❯ describe a task; Enter starts it as a new background session
+Enter open  ? help  Space peek  Alt+Down group  Alt+p pin  Alt+r rename  Alt+x …
+no session · connected                                                   F1 help

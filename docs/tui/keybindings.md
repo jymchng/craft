@@ -26,6 +26,7 @@ when this file and the code disagree
 | Expand everything | Ctrl+O |
 | Expand one item | Ctrl+Up / Ctrl+Down to focus it, Enter |
 | Sessions, tasks, approvals | Ctrl+S, Ctrl+T, Alt+A |
+| Every session at a glance (agent hub) | Left twice on an empty composer, `/hub`, `craft agents` |
 | Any command | F2 or Ctrl+G |
 | Help | F1 |
 
@@ -43,6 +44,7 @@ when this file and the code disagree
 | `component:search` | the search field of the session browser |
 | `component:palette` | the command palette |
 | `component:form` | the new-session form |
+| `screen:agents` | the agent hub (its dispatch input has the focus: no `component:list`, so printable keys are text) |
 | `screen:<route>` | that overlay is open |
 
 A key that no binding claims is text for the focused input.
@@ -159,6 +161,13 @@ Notes:
 * In the approval prompt a **digit** chooses an option at once, except for a
   high-risk request, where it moves the focus and Enter confirms. `a`, `s`
   and `r` approve once, approve for the session (when offered) and reject.
+* **Left** in the composer is a cursor movement. On an empty composer the
+  first press shows `Press ← again for the agent list` for 3 s and a second
+  press within that window detaches from the session (it keeps running) and
+  shows the agent hub; any other key cancels the hint
+  (`left_opens_hub = false` turns this off). In the hub, `Space`, `Right`,
+  `Home`, `End` and `?` act on the list only while the input is empty;
+  otherwise they edit the input. See [`design.md`](design.md) §15.
 * Up and Down in the composer move in the completion popup when it is open,
   between focused transcript items when one is focused, and in the text
   otherwise (history at the first and last line).

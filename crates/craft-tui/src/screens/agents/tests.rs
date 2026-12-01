@@ -42,6 +42,34 @@ fn list(h: &mut Harness, sessions: &[Session]) {
     }
 }
 
+/// Answers every pending read: the list with `sessions`, everything else
+/// empty, so that no request stays in flight.
+fn settle(h: &mut Harness, sessions: &[Session]) {
+    list(h, sessions);
+    let settled = |r: &ClientRequest| {
+        matches!(
+            r,
+            ClientRequest::ListApprovals
+                | ClientRequest::ListSessionApprovals { .. }
+                | ClientRequest::ListWorkspaces
+                | ClientRequest::PeekTranscript { .. }
+        )
+    };
+    while let Some((id, request)) = h.take_request(settled) {
+        let data = match request {
+            ClientRequest::ListSessions => ResponseData::Sessions(sessions.to_vec()),
+            ClientRequest::ListWorkspaces => ResponseData::Workspaces(Vec::new()),
+            ClientRequest::PeekTranscript { .. } => ResponseData::History(HistoryPage {
+                entries: Vec::new(),
+                has_more_before: false,
+                cursor: None,
+            }),
+            _ => ResponseData::Approvals(Vec::new()),
+        };
+        h.respond(id, data);
+    }
+}
+
 fn board() -> Vec<Session> {
     let mut running = row("ses_10", "Fix flaky checkout test", "running", 4);
     running.attached_clients = 2;
@@ -60,7 +88,7 @@ fn hub_with(sessions: &[Session]) -> Harness {
     let mut h = Harness::new();
     h.event(TuiEvent::Terminal(TerminalEvent::Resize(80, 24)));
     h.action(TuiAction::navigate(routes::AGENTS));
-    list(&mut h, sessions);
+    settle(&mut h, sessions);
     h.effects.clear();
     h
 }
@@ -514,13 +542,10 @@ fn stop_on_an_idle_row_asks_before_archiving() {
 
 fn with_approval(sessions: &[Session]) -> Harness {
     let mut h = hub_with(sessions);
+    h.action(ClientAction::HubPoll);
+    list(&mut h, sessions);
     let (id, _) = h
         .take_request(|r| matches!(r, ClientRequest::ListSessionApprovals { .. }))
-        .or_else(|| {
-            h.action(ClientAction::HubPoll);
-            list(&mut h, sessions);
-            h.take_request(|r| matches!(r, ClientRequest::ListSessionApprovals { .. }))
-        })
         .expect("approvals of the waiting session are listed");
     let mut approval = approval_dto("ses_11", "apr_1", "run psql -f migrate.sql");
     approval.request_payload_summary = Some(json!({"command": "psql -f migrate.sql"}));
@@ -554,7 +579,7 @@ fn peek_shows_the_transcript_and_follows_the_selection() {
         .take_request(|r| matches!(r, ClientRequest::PeekTranscript { session_id } if session_id.as_str() == "ses_10"))
         .expect("transcript.get latest");
     let entry = serde_json::from_value(json!({
-        "id": "msg_1", "session_id": "ses_10", "kind": "assistant_message", "state": "final",
+        "id": "msg_1", "session_id": "ses_10", "kind": "assistant_message", "state": "finalized",
         "sequence": 3, "updated_sequence": 3, "created_at": "2026-12-01T10:00:00Z",
         "fallback_text": "The flaky test raced the token refresh."
     }))
@@ -654,7 +679,9 @@ fn count(h: &Harness, predicate: impl Fn(&ClientRequest) -> bool) -> usize {
 fn polling_runs_only_while_the_hub_is_visible() {
     let mut h = Harness::new();
     h.state.ui.prefs.refresh_secs = 3_600;
+    // The general refresh (start-up) is answered; it is not the hub's.
     h.event(TuiEvent::Timer(now()));
+    settle(&mut h, &board());
     h.effects.clear();
     // Hidden: a minute of ticks sends nothing.
     for step in 1..=240 {
@@ -672,6 +699,7 @@ fn polling_runs_only_while_the_hub_is_visible() {
             polls += 1;
             h.respond(id, ResponseData::Sessions(board()));
         }
+        settle(&mut h, &board());
     }
     assert!((5..=7).contains(&polls), "{polls} polls in 10 s");
     // Hidden again (an opened conversation): polling stops.

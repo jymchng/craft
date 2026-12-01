@@ -290,8 +290,11 @@ fn the_poll_interval_backs_off_and_slows_when_unfocused() {
     assert_eq!(hub.poll_interval_secs(2, true), MAX_POLL_BACKOFF_SECS);
 }
 
-fn arbitrary_sessions() -> impl Strategy<Value = Vec<(usize, u64, Option<usize>, usize, bool, bool, i64)>> {
-    // (status, last sequence, parent index, pending approvals, seen, pinned, minutes)
+/// (status, last sequence, parent index, pending approvals, seen, pinned,
+/// minutes since creation)
+type Spec = (usize, u64, Option<usize>, usize, bool, bool, i64);
+
+fn arbitrary_sessions() -> impl Strategy<Value = Vec<Spec>> {
     proptest::collection::vec(
         (
             0..STATUSES.len(),

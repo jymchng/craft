@@ -322,6 +322,10 @@ a new session in the same project and workspace and says so.
 | Status and configuration | `/status`, `/config` | connection, session, notification log; the configuration in effect |
 | Help | F1, `/help` | keys and commands, generated from the registries |
 
+The **agent hub** is not an overlay: it is a second primary screen that
+replaces the conversation (`Left` twice on an empty composer, `/hub`, or
+`craft agents`); see §15.
+
 Opening a child session remembers the parent; `/back` returns to it. The
 header shows `child N` while inside a child. Fork (`/fork`), archive
 (`/archive`) and execution mode (`/mode`, `/background`, `/foreground`) act
@@ -496,3 +500,173 @@ Reading the numbers:
 | Unsequenced stream updates (`SessionEvent::Stream`) | deltas arrive as durable `item.delta` events; the intake adapter (`client::intake`) and `StreamEvent::Delta` are ready for the live channel |
 | Awaitable connection state, server-wide notification stream | a 250 ms housekeeping tick and a periodic refresh |
 | Model context window with the session | no context-usage segment |
+
+The agent hub has its own list in §15.8.
+
+## 15. Agent hub (phase 0)
+
+The design is [`agent-hub-research.md`](agent-hub-research.md) §10; this
+section describes what is implemented (phase 0 of §10.13: today's protocol,
+polling while visible). Code: `screens::agents` (screen, `layout`,
+`render`), `state::hub` (UI state and the pure derivation of rows),
+`dispatch::hub` (the `←` flow, polling, actions).
+
+### 15.1 Flow
+
+| From | Key | Effect |
+|---|---|---|
+| Conversation, empty composer (no popup, search or transcript focus) | `Left` | hint `Press ← again for the agent list` for 3 s; any other key cancels it |
+| Conversation, within the 3 s | `Left` | `session.detach` (if attached), the subscription closes with its final `event.ack`, the draft, cursor, scroll and expansions are parked, the hub shows with the row selected and a banner `left "<title>" — still running` |
+| Conversation, text in the composer | `Left` | cursor movement only |
+| Anywhere | `/hub`, palette "Agent hub" | the same as the double `Left` (works with a draft in place) |
+| Hub | `Enter` / `Right` on a row | the ordinary open path: `session.attach`, `event.snapshot`, `session.subscribe(after_sequence)`; the parked state of that session comes back when this TUI process parked it |
+| Hub reached from a conversation | `Esc` (nothing else to close) | back to that conversation (attached again) |
+| `craft agents` (`Entry::Agents`) | `Esc` (nothing else to close) | leaves the TUI; sessions keep running |
+
+Detaching never stops anything: no interrupt, cancel or terminate is sent
+(tested). `left_opens_hub = false` turns the double press off. Paste never
+arms it (a paste is not a key event); burst detection of scripted keys is not
+implemented (key events carry no timestamps).
+
+### 15.2 Groups and rows
+
+Groups, in order: `Pinned` (only when something is pinned), `Needs you`,
+`Running`, `Failed` (only when not empty), `Idle`. The group of a session is
+derived by `state::hub::group_of` from `Session.status`, its pending
+approvals (`permission.list` per waiting session) and this client's "seen"
+marker; pins override the group. Archived sessions are not listed (the
+sessions browser, Ctrl+S, finds them).
+
+| Group | Sessions | Order (stable) |
+|---|---|---|
+| Needs you | `waiting_for_approval`, `waiting_for_input`, any session with a pending approval, `failed`/`interrupted` not yet seen | oldest wait first (approval `created_at`, else `updated_at`) |
+| Running | `running`, `queued`, `recovering`, a `created` session with a turn or dispatched from this hub | creation time, then id |
+| Failed | `failed`, seen | newest first |
+| Idle | `completed`, `created` without a turn, `interrupted` seen | last activity, newest first |
+
+"Seen" is client-local: the first session list after start is the baseline
+(old failures are not news), and opening or peeking a session marks it seen.
+Rows never move because a session printed output. Child sessions (a parent
+that is loaded) are rows of their own only when they need the user or are
+pinned; `Tab` lists the others under their parent.
+
+Row columns: selection pointer, state glyph, title (`min(28, 40 %)`, 24 on
+small terminals; the `came from` row in bold), attachment badge `● n`
+(ASCII `n open`; 80 columns and wider), the literal activity words
+(`waiting for approval: <action>`, `running`, `starting`, `done`,
+`failed`, ...; hidden below 12 columns), the reason chip of `Needs you`
+rows (`approval`, `approval ×2`, `question`, `failed`, `interrupted`), the
+child count `↳n` (from the loaded list), the mode `bg`/`sched` (120 columns
+and wider), the workspace name (160x50 and wider) and the age, right aligned:
+waiting since the oldest approval, running since creation, the frozen run
+time of finished rows, nothing for a session that never ran. The counts line
+reads `2 need you · 3 running · 1 failed · 12 idle`, or `nothing running`.
+
+### 15.3 Keys (scope `screen:agents`)
+
+The dispatch input has the focus, so printable keys are text; the hub has no
+`component:list` scope. `Space`, `Right`, `Home`, `End` and `?` act on the
+list only while the input is empty.
+
+| Key | Command | Effect |
+|---|---|---|
+| Up / Down, PageUp / PageDown, Home / End | `ui.*` | move over rows and group headers |
+| Alt+Up / Alt+Down | `agents.group_prev` / `agents.group_next` | previous / next group header |
+| Enter | `agents.enter` | text in the input: start it as a session; else open the row, fold or unfold a group, or unfold `… N more` |
+| Right | `agents.open` | open the row |
+| Space | `agents.peek` | open or close the peek panel (on a waiting row it opens the approval prompt) |
+| Tab | `agents.children` | list the child sessions under the row |
+| Alt+p | `agents.pin` | pin or unpin (client-local) |
+| Alt+r | `agents.rename` | edit the title; Enter saves (`session.update` with `expected_revision`), Esc cancels |
+| Alt+x | `agents.stop` | a working row: `session.interrupt`, and a second press within 2 s asks to archive; an idle row: asks to archive (`session.archive`, reversible) |
+| Ctrl+f | `agents.find` | filter the loaded rows by title, id or state words; Enter keeps the filter, Esc clears it |
+| ? | `agents.help` | help (input empty) |
+| Esc | `ui.cancel` | close the peek, clear the filter, clear the input, then return or leave (§15.1) |
+| Ctrl+C | `app.clear_or_quit` | clear the input, then the double press leaves |
+
+### 15.4 Peek, approvals and dispatch
+
+The peek panel shows the status, mode, attachments, age and id of the
+selected row, its pending approvals, its child sessions (`session.tree`,
+asked only when the loaded list shows children) and the newest transcript
+entries (`transcript.get latest`, eight entries, fetched again only when the
+session's `last_event_sequence` moved). It takes 40 % of the rows (all of
+them under 24 rows); moving the selection moves the peek.
+
+On a row with a pending approval the peek opens **the approval prompt of the
+conversation** (`screens::conversation::prompt`) in the panel: the same
+options, the same `a`/`s`/`r`/`c`/digit keys, the same rule that a digit
+only focuses a high-risk option and Enter confirms. In the hub the prompt
+gets every row but three; **approving is refused when the whole request does
+not fit** (`dispatch::hub::hub_prompt_fits`): the notice says to open the
+session or enlarge the terminal, and rejecting still works. A decision is
+followed by an immediate poll, so the row leaves `Needs you` at once; a
+decision made by another client shows on the next poll.
+
+Dispatch: `Enter` with text sends `session.create` (title from the first
+line, `execution_mode: background`, the workspace and project of the session
+the hub was reached from) and, when it returns, `turn.start` with an
+idempotency key. The row appears as `starting` in `Running` and is selected;
+the hub stays. Under three characters nothing is sent and the text stays. A
+failed `session.create` or first turn puts the text back in the input. A
+line starting with `/` runs that command instead.
+
+### 15.5 Polling
+
+Only while the hub is visible (current screen, or under an overlay) and the
+terminal is at least 40x10: `session.list` (up to three pages of 200, cached
+up to 500 rows) every `hub_refresh_secs` (2 s; 10 s unfocused; doubling up to
+30 s after failures), then one `permission.list { session_id }` per
+`waiting_for_approval` session (at most 32), then the peeked transcript when
+it moved. Every action of the hub is followed by an immediate poll. A poll
+that brings nothing new does not repaint. When the hub is hidden it sends
+nothing (the general background refresh of `refresh_secs` is unchanged).
+
+### 15.6 Motion
+
+One clock and one phase for every row: the hub spinner
+(`AnimationSpecs::hub_spinner`, 160 ms per Unicode frame, 240 ms ASCII,
+320 ms unfocused) is `frames[elapsed / step mod N]`, so all moving rows show
+the same glyph and one paint updates them. Only visible `running` or
+`recovering` rows whose `last_activity_at` is under 5 s old move, at most 12
+(`MAX_ANIMATED_ROWS`, first in display order); the others show a steady `◐`
+(ASCII `~`), `queued` a dim `◇`. `Needs you` rows show a steady `▲`. When no
+row moves no frame is scheduled: an empty hub or a hub of finished rows paints
+nothing. Ages are redrawn only when a visible label changes (2-second steps
+under a minute, then per minute, then 5-minute steps). `reduced` shows a
+static `•`, `off` the steady glyph; neither depends on the clock.
+
+### 15.7 Sizes
+
+| Size | Hub |
+|---|---|
+| 160x50 and wider | three header lines (title, defaults, counts), mode and workspace columns |
+| 120x40 | three header lines, mode column |
+| 80x24 | counts and defaults lines, attachment badge, banner |
+| 60x20 | counts line only; title field 24; activity hidden below 12 columns; glyph and age always shown; the peek replaces the list; hints cut with `…` (Enter and `?` first) |
+
+`Needs you`, `Running`, `Pinned` and `Failed` are listed in full; when the
+list does not fit, `Idle` takes the rows left and ends in `… N more` (Enter
+unfolds it and the list scrolls). The empty state lists `Needs you`,
+`Running` and `Idle` with a description each and a short explanation; at 20
+rows only the `Needs you` and `Running` headers remain.
+
+### 15.8 Missing capabilities (agent-hub-research §10.12)
+
+| Hub feature | Phase 0 behaviour | Needs (§10.12) |
+|---|---|---|
+| Push freshness without polling, notification dedupe across clients | polling while visible; no terminal notifications, no flash on entering `Needs you` | 1 daemon-wide durable feed |
+| Approvals of every session in one call | one `permission.list` per waiting session (bounded at 32) | 2 cross-session `permission.list` |
+| `Needs you` for failures not yet seen, counts identical in every client | client-local "seen" markers, lost on another machine or restart | 3 per-principal attention and seen state |
+| Pins shared between clients, manual order (`Shift+Up/Down`), persisted group mode | pins in memory (`TuiConfig::hub_pins` in, `App::hub_pins` out); no reordering; no directory view (`Alt+g`) | 4 per-principal preferences |
+| Dispatch into a fresh git worktree (`/isolate`) | sessions are created in the workspace the hub was reached from | 5 atomic worktree isolation |
+| Shell-job rows (`!`) | not available | 6 session-less managed processes |
+| Readable titles from a dispatch line | the first line of the text | 7 daemon-side titles |
+| Activity column for every row | literal words from `Session.status`; the transcript only in the peek | 8 daemon-kept activity line |
+| Cost and token columns | omitted | 9 per-session usage |
+| Replying to a running or waiting session from the peek | not offered: open the session | 10 answering `waiting_for_input` (and a reply input in the peek) |
+| Approve for the session/workspace from the peek | only the scopes the request lists in `request_payload_summary.offered_scopes`, as in the conversation | 11 offered scopes and grant outcome |
+| Child count without loading children | counted from the loaded session list; `session.tree` only for the peeked row | 12 `Session.child_count` |
+| `craft agents --workspace <path>` | the hub lists every session | 14 workspace path filter |
+| Terminal title `N need you · craft agents`, footer hint `← N need you` in a conversation | not implemented (the conversation does not poll other sessions) | 1, 3 |
+| Archive every row of a group, terminate (`Alt+Shift+x`), dispatch-and-attach, `Alt+1..9` | not implemented | (client work, later phase) |

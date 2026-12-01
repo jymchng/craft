@@ -152,3 +152,287 @@ Notes that matter for tooling:
 - **Mode default** (`Source`, `defaultInstallMode`, `remove.mjs:5668`): `copy` when every target
   resolves to the same skills directory, otherwise `symlink`. `--copy` forces copy everywhere, and
   then the lock entry carries `"installMode": "copy"`.
+
+## 3. Hands-on log
+
+Every block is a trimmed excerpt; the full cleaned transcript is named in each heading.
+`<copy>` is `$STUDY/ai-skills-copy`. All commands ran as
+`npx --yes skills@1.9.1 <args>` through `scripts/sk.sh` (section 1).
+
+### 3.1 Discovery: five skills, or six with `--full-depth` (`transcripts/01-*`)
+
+```
+$ skills add <copy> --list
+  project-website / python-project / typescript-application / vulnerabilities-scan / webapp-project
+$ skills add <copy> --list --full-depth
+  ... the same five, plus: std
+```
+
+What happened and why (`Source`, `discoverSkills`, `remove.mjs:2713`):
+
+1. If the source root has a `SKILL.md` it is the one skill (unless `--full-depth`).
+2. Otherwise the CLI scans, one or three levels deep, these "priority" directories under the
+   source: the root, `skills/`, `skills/.curated`, `skills/.experimental`, `skills/.system`, every
+   agent project skills directory (`.agents/skills`, `.claude/skills`, `.opencode/skills`, ...),
+   directories named by a `skills.sh` config, and plugin manifests. A directory containing
+   `SKILL.md` is a skill and is not descended into.
+3. Only if that finds nothing, or `--full-depth` is set, does it walk the whole tree (depth 5,
+   skipping `node_modules`, `.git`, `dist`, `build`, `__pycache__`).
+4. A skill whose name is already seen is dropped (first wins); duplicates are also detected by the
+   real path of `SKILL.md`.
+
+`github-workflows/std/SKILL.md` sits two levels below the root, outside every priority directory,
+so it needs `--full-depth` (or `-s std`, which retries with full depth when the requested name is
+missing: `resolveSkills`, `remove.mjs:6324`).
+
+The copy's own `.agents/skills/*` (five older installs) did not show up as duplicates: because the
+source contains a `skills-lock.json` that names them, `isInstalledProjectSkill` filters out skills
+found under agent directories whose names are in the source's own lock.
+
+Full-depth scanning also reached
+`python-project/template/skills/{{project_name}}/SKILL.md`, a template whose frontmatter is not a
+valid skill (the unquoted `{{project_name}}` parses as a YAML map). It was skipped; the only visible
+trace is a Node `Keys with collection values will be stringified` warning.
+
+### 3.2 (a) Universal project install (`transcripts/02-add-universal.txt`)
+
+```
+$ skills add <copy> --full-depth --skill '*' -a universal -y
+  Installation Summary:  ./.agents/skills/<name>   universal: Universal      (x6)
+  Installed 6 skills:    <name> (copied) -> ./.agents/skills/<name>           (x6)
+```
+
+Result (`trees/universal-only.txt`, `transcripts/` counts via `scripts/`):
+
+```
+d ./.agents/skills/{project-website,python-project,std,typescript-application,vulnerabilities-scan,webapp-project}
+f ./skills-lock.json
+```
+
+- Six real directories, no symlinks, no `.claude/`, no other directory created.
+- Files copied byte for byte with permission bits kept (`chmod(dest, src.mode & 0o777)`), symlinks
+  dereferenced. `vulnerabilities-scan`: 1015 source files, 949 installed (the 66 missing are the
+  four `__pycache__` trees); the other five have identical counts. File count and sizes of the six
+  are in `survey/skills-structure.txt`.
+- `std` installs as `.agents/skills/std/`: the install directory is the sanitized frontmatter
+  `name` (`sanitizeName`: lower-case, runs of anything outside `[a-z0-9._]` become `-`, leading and
+  trailing `.`/`-` stripped, 255 max), not the source folder name.
+
+`skills-lock.json` written next to the project (`locks/project-universal.skills-lock.json`):
+
+```json
+{
+  "version": 2,
+  "skills": {
+    "project-website": {
+      "source": "../ai-skills-copy",
+      "sourceType": "local",
+      "computedHash": "60a532f144fd98558451dae5d70524a32a82d301a7ad69b7593e13ad99eafd2f"
+    },
+    "...": "five more entries with the same three keys"
+  }
+}
+```
+
+All six entries (identical `source` and `sourceType`; full file in
+`locks/project-universal.skills-lock.json`):
+
+| Skill | `computedHash` |
+|---|---|
+| project-website | `60a532f144fd98558451dae5d70524a32a82d301a7ad69b7593e13ad99eafd2f` |
+| python-project | `cc40317d1aefe9d8be605f53c005ac2e1504fc3178229879bbaadb318a9d1863` |
+| std | `b92c406c46844c0c63b0de39cc862528e460ffbdf027b940132ad686d3dff0ff` |
+| typescript-application | `b5a253c0ffedbc3549727d1c1a8f11debf1b790270563a08768043948da69c6e` |
+| vulnerabilities-scan | `e8c2ac64d012eaf9bdc8554505a2c323a3eaae41aa8e28bb4cde9228fdecf26c` |
+| webapp-project | `c077074b3e87fede3e026f32f2610d387c2b1604f3a54e3a9bfc073bd5ff7124` |
+
+Lock facts (`Observed` unless noted):
+
+- Keys are sorted; the file is rewritten atomically (temp file plus rename) under a `.lock` mutex
+  file (`Source`).
+- For a local source `source` is stored relative to the lock's directory (`../ai-skills-copy`);
+  `readLocalLock` resolves it back to an absolute path when reading (`Source`, `remove.mjs:2394`).
+  A source outside the project therefore yields a machine-specific lock.
+- There is **no `skillPath`** for local entries, so a nested skill such as `std` is re-found by
+  name on restore.
+- `computedHash` is computed over the **source** folder (`sourceSkillHash`, `remove.mjs:6806`), not
+  over what was written. For a faithful copy the two agree (section 4); with `--rename` the hash
+  covers the rewritten `SKILL.md`.
+- `installMode: "copy"` appears only when copy mode was requested explicitly with `--copy`
+  (`transcripts/33-add-json.txt`), not when it was the default.
+- Entries written by an older CLI (`version: 1`) are migrated on read: kept only if the legacy hash
+  still matches the installed folder, else the hash is empty and the skill reads as modified
+  (`Source`).
+
+### 3.3 list, check, update on that project (`transcripts/04-*`, `05-*`, `06-*`)
+
+```
+$ skills list
+Project Skills
+std   ./.agents/skills/std
+  Agents: not linked  Source: $STUDY/ai-skills-copy
+...
+$ skills check            ->  Checking for skill updates...  No project skills to update.
+$ skills update -p -y     ->  Checking for skill updates...  No project skills to update.
+```
+
+- `list` prints `Agents: not linked` for a universal-only install: no *named* agent has a link.
+  `list --json` (`transcripts/04b-list-json.txt`) gives `name, path, scope, agents[], source,
+  sourceUrl, sourceType, renamedFrom, status`; `status` is one of `tracked`, `modified`,
+  `untracked`, `missing`.
+- `check` and `update` skip every `sourceType: "local"` entry (`getProjectSkillsForUpdate`,
+  `cli.mjs:1723`). For global scope they instead list the skills as "cannot be checked
+  automatically (Local path)" with the advice `npx skills add <path> -g -y`
+  (`transcripts/23-*`, `24-*`).
+- `list` marks skills by name through the lock but also finds ones the lock does not know:
+  a hand-made `.agents/skills/handmade/SKILL.md` and a symlinked skill directory
+  (`.agents/skills/linked -> ../../real-elsewhere/linked`) both appeared as `untracked`, and the
+  symlinked one is listed under its frontmatter `name` (`linked-skill`), with the folder name only
+  in `path` (`transcripts/36-list-untracked.txt`).
+
+### 3.4 Drift, restore and frozen mode (`transcripts/07-*`..`10-*`, `41-*`..`43-*`)
+
+1. Appended one line to the installed `std/SKILL.md`. `list` then printed
+   `std ... modified (differs from the lock)`. My own script computed a different hash for exactly
+   that skill and the locked hash for the other five.
+2. `experimental_install -a universal --dry-run`: "5 skills already installed (use --force to
+   reinstall); std does not match skills-lock.json; would restore the locked version".
+3. `experimental_install -a universal`: restored `std` from the recorded local source; the edit was
+   gone and the hash matched again. "Already installed" is decided by hash, not by existence.
+4. Tampered the lock (`std.computedHash` set to 64 zeros), then
+   `experimental_install --frozen-lockfile --force`: fails with "Cannot install with
+   --frozen-lockfile because skills-lock.json is not up to date: std has changed since
+   skills-lock.json was written", exit 1, and the failure applies to every skill from the same
+   source (all six reported failed) because they are restored as one group.
+
+### 3.5 (b) Agent-specific install: `claude-code` (`transcripts/11-*`, `14-*`, `33-*`)
+
+**claude-code alone** (`trees/claude-code-only.txt`):
+
+```
+$ skills add <copy> --full-depth --skill '*' -a claude-code -y
+d ./.claude/skills/{project-website,python-project,std,typescript-application,vulnerabilities-scan,webapp-project}
+f ./skills-lock.json          # no .agents/ directory at all
+```
+
+Six real directories under `.claude/skills/`; lock entries identical to the universal run (the
+hash is of the source). `list` shows `Agents: Claude Code` and the path `./.claude/skills/<name>`.
+Claude Code creates its project skills directory by default (`createProjectSkillsDirByDefault`);
+most other non-universal agents are skipped when their root directory (`.cursor/`, ...) does not
+already exist, unless named explicitly with `-a`.
+
+**claude-code plus universal** (`trees/claude-code+universal-symlink.txt`):
+
+```
+$ skills add <copy> --full-depth --skill '*' -a claude-code -a universal -y
+  ./.agents/skills/<name>
+    universal: Universal
+    symlink -> Claude Code
+l ./.claude/skills/project-website ../../.agents/skills/project-website      (x6)
+d ./.agents/skills/<name>                                                      (real copies)
+```
+
+Canonical store: `.agents/skills/<name>/` real directory; `.claude/skills/<name>` is a **relative
+symlink to the directory** (`../../.agents/skills/<name>`). No lock field marks this mode
+(`installMode` is absent).
+
+**`--copy` with both targets** (`trees/copy-two-agents.txt`, `transcripts/33-add-json.txt`): two
+independent real copies, `.agents/skills/std/` and `.claude/skills/std/`, lock entry carries
+`"installMode": "copy"`. The `--json` result is an array of
+`{name, status, source, ref, hash, path, scope, agents[], mode, security}`; `hash` equals the lock's
+`computedHash`, `security` is `null` for local sources, and `path` is the **last** agent's path, so
+parse `agents` and `mode`, not `path`.
+
+On a failed symlink (for example on Windows without developer mode) the CLI silently falls back to
+a copy and says so (`symlinkFailed`; `Source`). A consumer cannot assume an agent-directory entry is
+a symlink even when two targets were requested.
+
+### 3.6 remove (`transcripts/16-*`..`18-*`)
+
+- `remove std -y` on the claude-code+universal project removed both `.agents/skills/std` and the
+  `.claude/skills/std` symlink and dropped the lock entry.
+- `remove python-project -a claude-code -y` removed the claude link **and the canonical copy and the
+  lock entry**. Reason (`Source`, `removeInstalledSkills`, `remove.mjs:7854-7873`): the canonical
+  copy is kept only if some *other detected* agent still has the skill, and an agent counts as
+  detected only if its configuration directory exists. In the sandbox none did. On a machine where
+  `~/.codex` exists the result may differ. Do not rely on `-a` to keep the shared copy.
+- `remove --all` removed the remaining four, left empty `.agents/skills/` and `.claude/skills/`
+  directories, and left `{"version": 2, "skills": {}}` in `skills-lock.json`.
+- A name is matched through `sanitizeName` against folder names and lock keys, then against the
+  lock's `source`, which is how "remove everything from a source" works.
+- `remove --all` only touches lock-tracked skills (untracked ones are reported and skipped). A skill
+  directory outside a dot-folder (for example `skills/` or `agent/skills/`) that is untracked, overlaps
+  its recorded source, or no longer matches the locked hash is kept with
+  `SKILLS_REMOVE_UNMANAGED_DIR_KEPT` (`isUnmanagedProjectDir`, `Source`).
+
+### 3.7 Global scope (`transcripts/19-*`..`25-*`, `trees/sandbox-home-global.txt`)
+
+```
+$ skills add <copy> --full-depth --skill '*' -a universal -g -y
+  ~/.agents/skills/<name>   universal: Universal     (x6)
+```
+
+- Universal global install wrote **`$HOME/.agents/skills/<name>/`**, real copies. Nothing was
+  created under `$XDG_CONFIG_HOME` (`~/.config/agents` does not exist), although `docs/agents.md`
+  lists `~/.config/agents/skills/` as the global path for `universal`, `amp` and `replit`.
+  Cause (`Source`): `getAgentBaseDir` returns the canonical directory (`homedir()/.agents/skills`)
+  for any agent whose `skillsDir` is `.agents/skills` and that `readsCanonicalGlobally`, and
+  `installSkillForAgent` returns right after writing it; the `globalSkillsDir` field is used only
+  when scanning and removing. So for every agent in that family a global install lands in
+  `~/.agents/skills`, whatever the docs table says. Only `antigravity` and `antigravity-cli`
+  opt out (`globalReadsCanonical: false`, `~/.gemini/config/skills`).
+- `-a claude-code -g` wrote real copies to `$CLAUDE_CONFIG_DIR/skills/<name>` (default
+  `~/.claude/skills/`); copy mode writes only the agent's own directory, although the summary box
+  printed `~/.agents/skills/<name>` as the canonical name. `-a claude-code -a universal -g` wrote
+  `~/.agents/skills/<name>/` plus the relative symlink
+  `~/.claude/skills/<name> -> ../../.agents/skills/<name>`.
+- **Global lock**, a different file with a different schema (version 3, `skillFolderHash`,
+  `installedAt`, `updatedAt`, `dismissed`, optionally `lastSelectedAgents`): `$XDG_STATE_HOME/skills/.skill-lock.json`
+  when `XDG_STATE_HOME` is set, else `~/.agents/.skill-lock.json` (both observed;
+  `locks/global-default-location.skill-lock.json`). For a local source `source` and `sourceUrl`
+  are absolute paths. Its `skillFolderHash` for local sources equals the project lock's
+  `computedHash` (same algorithm, section 4).
+- Global `list -g` shows the same `tracked`/`untracked` vocabulary; hash drift is **not** checked
+  in global scope (`if (!scope) ... getLockedSkillState`, `cli.mjs:1386`).
+- `remove std -g -y` removed `~/.agents/skills/std`, `~/.claude/skills/std` and the global lock
+  entry.
+
+### 3.8 Other commands (`transcripts/34-*`, `35-*`, `32-*`)
+
+- `init demo-skill` wrote `demo-skill/SKILL.md` with a `name`/`description` frontmatter and a short
+  body skeleton (`When to use`, `Instructions`). Nothing else.
+- `use <copy> --full-depth -s std` printed an 8.7 KB prompt: a fixed preamble, the `SKILL.md` in a
+  `<SKILL.md>` element, and, when the skill has other files, "Supporting files for this skill were
+  downloaded to: `$TMPDIR/skills-use-XXXXXX/std`". The temp directory was left behind.
+- A skill folder containing a file whose name is not valid UTF-8 failed to install
+  (`ENOENT ... stat '.../bad�.txt'`), wrote no lock entry and exited 0
+  (`transcripts/32-add-edge2.txt`). Node decodes names lossily, so the CLI cannot even stat such a
+  file. A Rust implementation must decide for itself what a non-UTF-8 name means; it cannot
+  reproduce this input's hash because the reference cannot compute one.
+- With symlinks in the source, the copy step emits `[SKILLS_BROKEN_SYMLINK]`,
+  `[SKILLS_SYMLINK_OUTSIDE_SKILL]` and `[SKILLS_SYMLINK_CYCLE]` warnings and skips those entries;
+  in-tree file and directory symlinks are dereferenced into real files
+  (`transcripts/31-add-edge.txt`).
+
+### 3.9 Network behaviour (`network/`, `transcripts/37-*`)
+
+A guard module (`scripts/netguard.mjs`) was preloaded into every Node process with npm offline; it
+replaces `fetch`, `net.Socket#connect` and `dns.lookup` with logging stubs that fail. A local
+lifecycle of nine commands was run twice:
+
+| Command (local source) | blocked attempts, telemetry ON | telemetry OFF (`DISABLE_TELEMETRY=1 DO_NOT_TRACK=1`) |
+|---|---|---|
+| `add ... -a claude-code -a universal -y` | 0 | 0 |
+| `add ... -g -a universal -y` | 0 | 0 |
+| `list` | 0 | 0 |
+| `check` | 1 | 0 |
+| `update -p -y` | 1 | 0 |
+| `check -g` | 1 | 0 |
+| `remove std -y` | 1 | 0 |
+| `remove python-project -g -y` | 1 | 0 |
+| `remove --all` | 1 | 0 |
+
+Every blocked attempt was one `GET https://www.skills.sh/tele/t?...` (query elided in the log; it
+carries the event name, version, agent list and skill names per `track()` in `remove.mjs:3518`). For
+a local `add` no telemetry event is sent because `getOwnerRepo` is `null` for local sources.
+Nothing ever contacted the GitHub API, a git host, or the audit endpoint for a local source.

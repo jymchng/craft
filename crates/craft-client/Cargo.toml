@@ -1,0 +1,38 @@
+[package]
+name = "craft-client"
+description = "Official Rust SDK for the craft protocol: transports, typed API, replayable subscriptions with automatic reconnection."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[features]
+default = []
+# HTTP request/response transport (`POST` per message, no streaming).
+http = ["dep:reqwest"]
+# TLS (`wss://`, `https://`) through rustls.
+tls = ["tokio-tungstenite/rustls-tls-webpki-roots"]
+
+[dependencies]
+# AC-014: the only craft crate this SDK may depend on.
+craft-protocol = { workspace = true, features = ["uuid"] }
+async-trait = { workspace = true }
+futures = { workspace = true }
+reqwest = { workspace = true, optional = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+thiserror = { workspace = true }
+tokio = { workspace = true }
+tokio-tungstenite = { workspace = true }
+tokio-util = { workspace = true }
+tracing = { workspace = true }
+url = { workspace = true }
+
+[dev-dependencies]
+proptest = { workspace = true }
+tokio = { workspace = true, features = ["test-util"] }

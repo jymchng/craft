@@ -230,3 +230,31 @@ Scheduling (§19) stays a separate subsystem: the workflow engine only exposes p
   - the compatibility matrix column.
 
   The client e2e engineer covers a live daemon smoke test through `openai_compatible`.
+
+### 2026-12-01: parity implementation continues and coverage is measured
+
+- **Owner request:** "Continue to implement feature parity with claude code and use tarpaulin to measure test coverage".
+- **Reference:** the parity matrix in `docs/tui/claude-code-parity.md` (278 rows, work packages WP1–WP10).
+- **Work-package owners:**
+  - **In flight:**
+    - WP1 approvals/modes: approvals engineer.
+    - WP2/WP3 workspace and model/context: session-controls engineer and workspace inspector.
+    - WP9 agents (subagent parity, gaps G1–G9 from `docs/research/tui/claude-code-subagents.md`): orchestration engineer.
+    - WP10 skills: skills engineer. MCP is merged.
+    - WP7 TUI config wiring: client e2e engineer.
+  - **New:**
+    - WP8 headless `craft -p`, output formats, `--continue`/`--resume`, exit codes.
+    - WP4 rewind with a git-independent file snapshot store and `/rewind`.
+    - WP6 TUI transcript and composer ergonomics.
+  - **Queued:** WP5 background work and Monitor (`process.logs`/stop, durable monitor record, promote a running tool to background).
+- **Coverage:** `cargo-tarpaulin` 0.35.4 (llvm engine), measured per crate.
+  - Config is `tarpaulin.toml`.
+  - The report goes to `docs/development/coverage.md`.
+  - A non-blocking CI job enforces per-crate floors.
+  - Cheap unit tests close the worst gaps in the domain, protocol, application and storage crates.
+
+Agent Hub verification is complete (§13 of `docs/tui/agent-hub-research.md`).
+
+**Leftover for the owner (not touched by agents):**
+- Probe job `b3628b76` in the isolated config `/root/.cache/craft-ux-research/claude-config`. Remove it with `CLAUDE_CONFIG_DIR=… claude rm b3628b76`.
+- That config's supervisor is still running (pid 7209), plus an orphaned pty-host (pids 4092916 and 4093003).

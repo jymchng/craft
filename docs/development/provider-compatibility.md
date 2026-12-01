@@ -114,10 +114,15 @@ Measured with `server_connection_reuse` (5 sequential calls through one adapter)
 | Calls | Before | After |
 |---|---|---|
 | buffered, both adapters | 1 connection | 1 connection |
-| streamed, anthropic | 5 connections | 1 connection |
-| streamed, openai_compatible | 5 connections | 1 connection |
-| streamed, end of body 20 ms after the terminal event | 5 | 1 |
-| streamed, body never ends (2 calls) | 2 | 2 (each stream ends about 250 ms after `Finish` instead of at the idle timeout) |
+| streamed, anthropic (end of body right after the terminal event) | 2 connections | 1 connection |
+| streamed, openai_compatible (same) | 2 connections | 1 connection |
+| streamed, end of body 20 ms after the terminal event, both adapters | 5 | 1 |
+| streamed, body never ends (2 calls), both adapters | 2 (stream ended at once after `Finish`) | 2 (stream ends 250 ms after `Finish`, about 290-380 ms measured on a loaded machine) |
+
+"Before" depended on timing: with the end of the body in the same read as the terminal event the
+old adapter sometimes left a reusable connection (2 connections for 5 calls), with any delay never.
+Live, every successful stream of the OpenAI-compatible recordings ends `clean`
+(`recorded_openai::recorded_streams_end_cleanly_after_done`).
 
 ### Router metadata
 

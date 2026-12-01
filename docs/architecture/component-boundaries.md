@@ -166,6 +166,22 @@ Properties to check mechanically (`scripts/check-crate-deps.sh`, ADR 0007):
 | `craft-protocol` | Method params/results, event payloads, errors, envelope in separate modules; no domain imports | Dependency check |
 | `craft-tools` | Tools never call `std::process`/`tokio::process` or `std::fs` directly for workspace operations; they use `Executor` | Clippy `disallowed-methods` plus review (PRD 34.7) |
 
+## 5.1 Ports implemented in `craft-application` (Wave 1c)
+
+The `craft-application::ports` module is the single boundary infrastructure crates
+implement. Trait names in the table above are now real: `EventStore`, `OutboxStore`,
+`UnitOfWork`, `ApprovalSink`, `WorkerGateway`, `EventPublisher`, `ProviderUsageSink`,
+`TelemetrySink`, `ArtifactStore`, `TranscriptStore`, `CheckpointStore`, `SnapshotStore`,
+`ReplayStore`, plus one repository per aggregate (`SessionRepo`, `TurnRepo`, `ItemRepo`,
+`RuntimeRepo`, `WorkerRepo`, `LeaseRepo`, `AttachmentRepo`, `ClientRepo`, `ExecutionRepo`,
+`ProviderInvocationRepo`, `ToolExecutionRepo`, `ProcessRepo`, `ApprovalRepo`, `PolicyRepo`,
+`DelegationRepo`, `UsageRepo`, `ConfigStore`, `IdempotencyStore`, tenancy repos). The
+control-plane/execution-plane split is visible in the types: execution-plane code sees only
+`WorkerGateway` (every method fenced by a `FencingToken` validated atomically with the write)
+and domain types. See ADR 0011 for the unit-of-work and outbox design, and
+`craft_application::contract` for the suites every backend must pass. The in-memory backend
+(`memory` feature) implements all repository ports for tests.
+
 ## 6. Reconciliation checklist (for the later verification pass)
 
 - [ ] Replace "planned" labels with actual status per crate.

@@ -1,0 +1,10 @@
+project-website: installed files=111 links=0 | source files=111 | pycache dirs in install=0 in source=0
+python-project: installed files=44 links=0 | source files=44 | pycache dirs in install=0 in source=0
+std: installed files=25 links=0 | source files=25 | pycache dirs in install=0 in source=0
+typescript-application: installed files=222 links=0 | source files=222 | pycache dirs in install=0 in source=0
+vulnerabilities-scan: installed files=949 links=0 | source files=1015 | pycache dirs in install=0 in source=4
+webapp-project: installed files=232 links=0 | source files=232 | pycache dirs in install=0 in source=0
+-rw-r--r-- project/.agents/skills/std/scripts/classify_issues.py
+-rw-r--r-- project/.agents/skills/std/scripts/validate_skill.py
+-rw-r--r-- ai-skills-copy/github-workflows/std/scripts/classify_issues.py
+-rw-r--r-- ai-skills-copy/github-workflows/std/scripts/validate_skill.py

@@ -202,7 +202,7 @@ $ skills add <copy> --full-depth --skill '*' -a universal -y
   Installed 6 skills:    <name> (copied) -> ./.agents/skills/<name>           (x6)
 ```
 
-Result (`trees/universal-only.txt`, `transcripts/` counts via `scripts/`):
+Result (`trees/universal-only.txt`, `survey/install-file-counts.txt`):
 
 ```
 d ./.agents/skills/{project-website,python-project,std,typescript-application,vulnerabilities-scan,webapp-project}
@@ -633,3 +633,236 @@ Observations:
 - **Skills assume a host.** The three `compatibility` strings describe tool requirements; the
   `description` strings are written as trigger conditions ("Use when ..."). Neither field is
   machine-structured.
+
+## 6. Implications for `craft-skills`
+
+These follow from the observations above. They are proposals for the crate design, not decisions;
+items that need a product decision are in 6.7.
+
+### 6.1 Using the CLI with craft today
+
+Craft needs no integration to consume what the CLI installs. From a project root:
+
+```
+npx skills add ~/ai-skills --full-depth --skill '*' -a universal -y     # project, real copies in .agents/skills/
+npx skills add ~/ai-skills --full-depth --skill '*' -a universal -g -y  # user level, lands in ~/.agents/skills/
+```
+
+`--full-depth` is required to get `std`. Use `-a universal` so the result is a real directory per
+skill and nothing is written under another tool's dot-directory. `skills-lock.json` is then a
+committed record of what was installed and its hash. A Claude-Code-only install
+(`-a claude-code`) puts the skills in `.claude/skills/`, which craft can also read (6.2).
+
+The craft repository has an untracked `.agents/` directory of its own; this study did not touch it.
+Installing there is the owner's decision (6.7).
+
+### 6.2 Discovery paths and precedence
+
+What a skill-aware agent platform has to read in order to see what `npx skills` installs
+(`Observed` for rows marked O, `Source` for S):
+
+| Scope | Directory | Written by CLI when | Evidence |
+|---|---|---|---|
+| Project | `<project>/.agents/skills/<name>/` | any universal target, `-a universal`, `-a codex`/`cursor`/`gemini-cli`/... (shared dir); canonical store for symlink mode | O |
+| Project | `<project>/.claude/skills/<name>/` | `-a claude-code` (copy or symlink to the canonical dir) | O |
+| Project | `<project>/<agent skillsDir>/<name>/` for the other agents (for example `.goose/skills`, `.continue/skills`, per `docs/agents.md`) | their own `-a` | S |
+| Global | `~/.agents/skills/<name>/` | any `.agents/skills` agent with `-g`, and `-a universal -g` | O |
+| Global | `~/.config/agents/skills/` (`$XDG_CONFIG_HOME/agents/skills`) | **not written by 1.9.1**; the package docs list it for `amp`, `replit`, `universal`; other tools may use it | S (and doc mismatch) |
+| Global | `$CLAUDE_CONFIG_DIR/skills/` (default `~/.claude/skills/`) | `-a claude-code -g` | O |
+
+Recommendations:
+
+1. **Read `.agents/skills/` first-class** in project and global scope. It is the interoperable store
+   and the only one the owner's skills need. Treat `.claude/skills/` as a compatible second source
+   rather than a Claude-only one, since it holds the same bytes (copy) or is a link to the same
+   directory.
+2. **Also read `~/.config/agents/skills/`** (honouring `XDG_CONFIG_HOME`), read-only. The CLI's own
+   docs say that is where the `universal` family lives, observed behaviour says `~/.agents/skills`.
+   Reading both costs one `stat` and protects against the docs being right for another CLI
+   version or tool.
+3. **Precedence** (a proposal, the CLI defines none because it never resolves names at runtime):
+   project over global; within a scope `.agents/skills` over `.claude/skills` over any
+   craft-specific directory; the first definition of a name wins and later ones are reported as
+   shadowed diagnostics in `skill.list`, never silently dropped. The CLI's discovery does the same
+   first-wins by `name` and also dedupes by the real path of `SKILL.md`.
+4. **Dedupe by canonical path first.** In symlink mode the same skill appears at
+   `.agents/skills/x` and `.claude/skills/x` (a symlink to it). Resolve with `realpath` and count it
+   once, or the second visit looks like a name collision.
+5. **Key a skill by its frontmatter `name`, and also keep the folder name.** The installed folder is
+   `sanitizeName(name)`; `list` shows the frontmatter name; the lock is keyed by the name that was
+   installed (which `--rename` can change). A symlinked folder `linked` containing `name:
+   linked-skill` is a valid case (section 3.3). Report both, and decide collision on the
+   frontmatter name.
+6. **Discovery depth.** Skills in an install directory are exactly one level down
+   (`<dir>/<name>/SKILL.md`). Do not scan recursively below that: skill bundles contain
+   `template/` trees and nested `SKILL.md` files (section 5.2) that are not skills of their own.
+   The CLI itself needs `--full-depth` only for source repositories, never for install directories.
+7. **Hidden entries.** The CLI scanner (`scanInstalledSkillNames`) ignores directory names that begin
+   with `.`; do the same so `.system` or `.curated` folders are not mistaken for skills.
+
+### 6.3 Parsing
+
+- Accept the frontmatter regexp the CLI uses (optional BOM, `\r?\n`). Require `name` and
+  `description` as non-empty strings; skip the skill with a structured diagnostic (path, reason)
+  otherwise, as the CLI does; never fail the whole listing for one bad skill.
+- Strip terminal escape sequences and collapse newlines in `name` and `description` before they are
+  stored, shown or put in a prompt. The CLI does this (`sanitizeMetadata`) because the values are
+  untrusted input that ends up in a terminal and, for craft, in a model's context.
+- Ignore unknown fields; keep a pass-through map (`compatibility`, `license`, `argument-hint`,
+  `metadata`) rather than a closed struct, so the next field does not need a protocol change.
+  `metadata.internal` should hide a skill from listings by default.
+- Size limits are a craft decision: observed bodies are up to 32 KB, descriptions up to 1005
+  characters (a 1024 limit would not have rejected any), bundles up to 25 MB.
+
+### 6.4 Symlink handling
+
+- The CLI's own invariant is "a symlink inside a skill is followed only if its target is inside the
+  skill's real root; broken, looping and escaping links are skipped with a warning". Use the same
+  rule for every file read on behalf of a skill (`references/...`, `scripts/...`), and compare
+  **real** paths, not lexical ones.
+- A skill directory may itself be a symlink: to its canonical copy (symlink mode), or to a checkout
+  elsewhere (the user's own `linked` case). Following it is expected; the "inside the skill root"
+  check must then use the symlink's resolved root.
+- Do not assume an entry in a second directory is a symlink: failed symlinks fall back to copies
+  and `--copy` always copies.
+- Relative symlink targets are relative to the link's directory (`../../.agents/skills/<name>`);
+  a project moved or copied as a whole keeps working, one copied without its `.agents/` does not.
+- Never write through a skill symlink.
+
+### 6.5 Lock verification and trust
+
+What the lock gives and does not give:
+
+- **Gives**: for each skill the CLI installed, a SHA-256 over its file set, so craft can tell
+  `tracked` (matches), `modified` (differs), `missing` (in lock, not on disk) and `untracked` (on
+  disk, not in lock), plus a provenance string (`source`, `sourceType`; for git sources also
+  `ref`, `commit`). The algorithm is fully specified (section 4) and I reproduced it from the
+  README alone.
+- **Does not give**: authenticity. The lock sits in the project beside the skills (and in `~` for
+  global) and is writable by whoever can write the skills. A matching hash means "unchanged since
+  the CLI wrote this lock", not "reviewed" or "from a trusted publisher". The CLI's own message says
+  "Review skills before use; they run with full agent permissions".
+
+Proposed behaviour for `craft-skills`:
+
+1. Parse `skills-lock.json` v2 (`version`, `skills{name -> {source, sourceType, computedHash, ...}}`).
+   Unknown fields are preserved by the CLI (`skillName`, `installMode`, `subagents`, `via`, `commit`,
+   `sourceUrl`, `ref`, `skillPath`), so ignore, do not reject. Reject `version` other than 1 or 2
+   with a diagnostic. Treat v1 as unverifiable (its hash is a different algorithm).
+2. Expose a **verification state per skill** on `skill.list`: `tracked`, `modified`, `untracked`,
+   `missing`, `unverifiable` (empty hash, v1, non-UTF-8 path, read error), with the lock's
+   `sourceType` and `source`. This mirrors the CLI's vocabulary so users see the same words in both
+   tools.
+3. **Compute the hash lazily and off the request path.** One skill is 25 MB and 949 files; the CLI
+   recomputes everything on each `list`. Compute on first `skill.list` of a session or on an
+   explicit verify call, in a blocking-pool task with cancellation, cache by
+   `(path, newest mtime, total size)`, and never hash on a prompt-building path.
+4. **Treat state as a trust input, not a gate.** `modified` and `untracked` skills are
+   user-authored or hand-edited content. Existing craft policy already says skill text is
+   "user-authored, untrusted" and cannot grant permissions (`docs/extensions/skills-hook.md`); keep
+   that, and surface the state in the client so the user can decide what to enable. Do not refuse to
+   load a modified skill by default: hand-editing a skill is a normal workflow (the owner's lock was
+   stale for `python-project` simply because the author kept working).
+5. **Never execute anything for verification.** Hashing reads files only. Skill `scripts/` run
+   only through the normal tool and approval path (craft-tools, craft-permissions), with the skill
+   directory as untrusted content like any other repository file.
+6. **Do not log skill content or the model-visible `description` at info level**; log name, path,
+   state and hash prefix.
+
+### 6.6 What `craft-skills` should not do
+
+- **Do not shell out to `npx skills`** for discovery, verification or `skill.list`. It needs Node
+  >= 22.20 and network for the first run, its `check`/`update`/`remove` send telemetry unless the
+  environment disables it, it auto-detects the host agent from environment variables and changes
+  behaviour, its exit code is 0 on some failures, and its discovery of nested skills depends on a
+  flag. If craft ever offers install/update, wrap it deliberately with the isolation used here
+  (`env -i`, `DISABLE_TELEMETRY=1`, `DO_NOT_TRACK=1`), `--json`, and result parsing instead of exit
+  codes.
+- **Do not write `skills-lock.json`, `.agents/skills/` or `~/.agents/.skill-lock.json`** in the
+  first version. Read-only support avoids a second writer racing the CLI (it uses a `.lock` mutex
+  file and an atomic rename, which craft would have to honour).
+- **Do not recurse for skills inside skill folders**, and do not treat `AGENTS.md` / `CLAUDE.md`
+  inside a skill as project instructions (section 5.2).
+- **Do not trust the lock's `source` as an authority**, and do not fetch it. For `local` entries it
+  is a path (relative to the lock) that may not exist on another machine; for git entries it is a
+  URL that craft must never fetch automatically.
+- **Do not reproduce the CLI's `remove` semantics** (it can delete the shared canonical copy when
+  `-a` names one agent, section 3.6).
+- **Do not hash or load whole skill directories into memory**; stream files.
+- **Do not depend on the symlink layout** (6.4) or on the documented global path (6.2).
+
+### 6.7 Documented versus observed
+
+| Claim in the package docs | Observed | Consequence |
+|---|---|---|
+| Symlink is the default and recommended install method (`docs/commands.md`) | Default is **copy** when all targets share one directory (the universal-only case); symlink only with two or more distinct skills directories; `--copy` forces copy | Do not expect links under `.agents/skills/` |
+| Global path of `universal`, `amp`, `replit` is `~/.config/agents/skills/` (`docs/agents.md`) | Global install lands in `~/.agents/skills/`; `~/.config/agents` never created | Read both |
+| `--agent` limits removal to those agents | `remove -a claude-code` also removed the canonical copy and the lock entry when no other agent was detected | Treat `-a` on remove as unsafe |
+| README: lock hash "covers the files the CLI installs into `.agents/skills/<name>`" | The recorded value is computed from the **source** folder and equals the installed copy only because the copy is faithful (true in every case tested). `--rename` rewrites `SKILL.md` and the hash follows | Verify the installed files, which is what craft sees |
+| `update` keeps skills current | Does nothing for `local` sources in either scope | Local skills are refreshed only by re-running `add` / `experimental_install` |
+| Installation fails loudly | Exit 0 with "Failed to install" (non-UTF-8 name) | Parse output, not exit code |
+| `add` finds all skills in a repo | Misses nested ones such as `github-workflows/std` without `--full-depth` | Use `--full-depth` or `-s <name>` |
+
+### 6.8 Open questions
+
+1. **Does craft read `.claude/skills/`**, or only `.agents/skills/` and craft's own directory? Section
+   6.2 recommends reading both; the cost is that a Claude-Code-only user sees skills in craft too.
+   Product decision.
+2. **Name collisions across scopes and sources**: first-wins with a shadow diagnostic (proposed), or
+   an error? And does a project skill with the same name as a global one replace it entirely or only
+   its description?
+3. **Activation model.** How does a skill reach the model: description list in the system prompt
+   with the body loaded through a tool call, or inlined? The body sizes (8 to 32 KB) and the
+   router-style `references/` layout fit the first; `SkillProvider::skill_snippets`
+   (`docs/extensions/skills-hook.md`) currently returns text snippets for named `SkillId`s.
+   `AgentProfile.skills` names skills explicitly; what makes a skill implicitly available?
+4. **Relative references.** Who resolves `references/foo.md` for the agent: the file tools with the
+   skill directory added to the read allow-list, or a dedicated `skill.read` method? This decides
+   what the permission broker sees for reads outside the workspace (`~/.agents/skills` is outside
+   the project).
+5. **Scripts.** Skills ship Python and shell under `scripts/`. Should craft run them at all, and if
+   so through which approval class? None of the six needs more than reading plus ordinary tool use,
+   but all four with scripts describe running them.
+6. **Which frontmatter fields does craft honour**: `argument-hint`, `compatibility` (informational?),
+   `license`, `metadata.internal`? Fields outside `name`/`description` are used by 3 of 6 skills.
+7. **Size and count limits** for skill discovery in a large home directory, and for the lazy
+   hash cache (6.5.3).
+8. **Lock state in the protocol.** Is `tracked/modified/untracked/missing/unverifiable` part of
+   `skill.list`'s public schema now, or an extension? It must be a versioned enum with an unknown
+   fallback.
+9. **Windows and macOS.** Not tested: NFC/NFD names, case-insensitive disks, junctions
+   (`createSymlink` uses a junction on Windows), `\` separators.
+10. **Version drift.** Everything here is `skills@1.9.1`, whose docs and behaviour already disagree
+    (6.7). Re-run `scripts/` against newer releases before depending on a detail; the global lock
+    schema (`version: 3`) and the `experimental_*` commands are explicitly unstable.
+11. **Git and URL sources, `find`, `experimental_sync`**, private-repo flows and the audit endpoint
+    were deliberately not run. Their lock fields (`commit`, `ref`, `sourceUrl`, `skillPath`,
+    `wellKnownDigest`) are known from source only.
+
+## 7. Evidence index
+
+Everything the conclusions rely on is in `docs/research/skills-cli/` (scrubbed: sandbox paths
+replaced by `$STUDY`, `$SANDBOX_HOME`, `$AI_SKILLS`, `$CRAFT`; process ids by `PID`; no secrets or
+credentials were read or recorded).
+
+| Path | Content |
+|---|---|
+| `scripts/sk.sh`, `scripts/skg.sh`, `scripts/run.sh` | The isolation wrapper (`env -i`, sandbox `HOME`/`XDG_*`/`TMPDIR`/npm cache, telemetry off), the same with the network guard and npm offline, and the transcript cleaner |
+| `scripts/netguard.mjs` | The `NODE_OPTIONS=--import` module that blocks and logs `fetch`, socket connects and DNS |
+| `scripts/skillhash.py`, `scripts/verify_lock.py`, `scripts/variants.py`, `scripts/make_fixture.py`, `scripts/vectors.sh` | Independent hash implementation, lock comparer, negative-control variants, edge fixture builder, README vector check |
+| `scripts/survey_skills.py`, `scripts/mentions.sh`, `scripts/counts.sh` | The structure-only survey behind section 5 and the install-versus-source file counts |
+| `scripts/netrun2.sh`, `scripts/fingerprint.sh`, `scripts/copy.sh` | The per-command network-attempt run, the before/after fingerprint, and the read-only copy of the owner's repository |
+| `transcripts/01..51-*.txt` | Cleaned command transcripts, numbered in the order of section 3 |
+| `locks/*.json` | The project locks written for universal, claude-code, copy-two-agents and the edge fixture; the owner's pre-existing lock; the global lock |
+| `trees/*.txt` | `find` listings (type, path, symlink target) of each resulting install |
+| `digests/readme-vectors.txt` | The three README vectors against my implementation |
+| `digests/verify-*.txt` | Per-install hash comparison (universal, claude-code, global, edge, owner's lock) |
+| `digests/edge-fixture-files.txt` | Every file the edge fixture contributes (path, normalised length) and every skipped entry with the reason |
+| `digests/edge-fixture-variants.txt` | The ten wrong-algorithm controls |
+| `network/telemetry-on.txt`, `network/telemetry-off.txt` | Blocked-attempt counts per command |
+| `survey/` | Frontmatter and bundle structure; body mention counts |
+| `mtimes/before.txt`, `mtimes/after.txt` | Fingerprints of the paths that had to stay untouched |
+
+To reproduce: build the sandbox with `scripts/sk.sh` (edit the `S=` root), copy the skills source
+into it, and run the commands in the transcript headers. The CLI itself is fetched by
+`npx --yes skills@1.9.1`.

@@ -294,6 +294,86 @@ async fn invalid_tool_arguments_are_a_parse_error() {
     assert!(!e.to_string().contains("{\"a\""));
 }
 
+/// LiteLLM (and other proxies in front of Anthropic-format upstreams) report prompt
+/// cache writes as well as reads: `prompt_tokens_details.cache_creation_tokens` /
+/// `cache_write_tokens` and the top-level `cache_creation_input_tokens` /
+/// `cache_read_input_tokens`. Reads and writes both reach `Usage`, buffered and
+/// streamed; OpenAI's own `cached_tokens` keeps its meaning.
+#[tokio::test]
+async fn cache_reads_and_writes_reported_by_proxies_are_extracted() {
+    let usages = [
+        (
+            "litellm details",
+            json!({"prompt_tokens": 20, "completion_tokens": 4, "total_tokens": 24,
+                   "completion_tokens_details": {"reasoning_tokens": 0, "text_tokens": 4},
+                   "prompt_tokens_details": {"cached_tokens": 3, "cache_write_tokens": 5, "text_tokens": 12, "cache_creation_tokens": 5},
+                   "cache_creation_input_tokens": 5, "cache_read_input_tokens": 3}),
+            Some(3),
+            Some(5),
+        ),
+        (
+            "top-level only",
+            json!({"prompt_tokens": 20, "completion_tokens": 4, "total_tokens": 24,
+                   "cache_creation_input_tokens": 2, "cache_read_input_tokens": 4}),
+            Some(4),
+            Some(2),
+        ),
+        (
+            "openai",
+            json!({"prompt_tokens": 20, "completion_tokens": 4, "total_tokens": 24,
+                   "prompt_tokens_details": {"cached_tokens": 8}}),
+            Some(8),
+            None,
+        ),
+        (
+            "none",
+            json!({"prompt_tokens": 20, "completion_tokens": 4, "total_tokens": 24}),
+            None,
+            None,
+        ),
+    ];
+    for (what, usage, read, write) in usages {
+        let body = json!({"id": "chatcmpl-1", "object": "chat.completion", "model": "gpt-4o",
+            "choices": [{"index": 0, "finish_reason": "stop",
+                         "message": {"role": "assistant", "content": "hi",
+                                     "provider_specific_fields": {"citations": null, "thinking_blocks": null}}}],
+            "usage": usage});
+        let t = ScriptedTransport::new(vec![Step::json(200, body.to_string().into_bytes())]);
+        let r = provider(&t)
+            .complete(req("gpt-4o"), &CallContext::new())
+            .await
+            .unwrap();
+        let u = r.usage.unwrap();
+        assert_eq!((u.input_tokens, u.output_tokens), (20, 4), "{what}");
+        assert_eq!(
+            (u.cache_read_tokens, u.cache_write_tokens),
+            (read, write),
+            "{what} (complete)"
+        );
+
+        let sse = format!(
+            "data: {}\n\ndata: {}\n\ndata: {}\n\ndata: [DONE]\n\n",
+            json!({"id": "c", "model": "gpt-4o", "choices": [{"index": 0, "delta": {"role": "assistant", "content": "hi"}}]}),
+            json!({"id": "c", "choices": [{"index": 0, "delta": {}, "finish_reason": "stop"}]}),
+            json!({"id": "c", "choices": [], "usage": usage}),
+        );
+        let t = ScriptedTransport::new(vec![Step::sse(sse.into_bytes(), 11)]);
+        let r = provider(&t)
+            .stream(req("gpt-4o"), &CallContext::new())
+            .await
+            .unwrap()
+            .collect_response()
+            .await
+            .unwrap();
+        let u = r.usage.unwrap();
+        assert_eq!(
+            (u.cache_read_tokens, u.cache_write_tokens),
+            (read, write),
+            "{what} (stream)"
+        );
+    }
+}
+
 #[tokio::test]
 async fn malformed_json_is_a_parse_error() {
     let e = complete_err(Step::json(200, fixture("openai", "malformed.json"))).await;

@@ -280,11 +280,17 @@ pub(super) struct WireUsage {
     total_tokens: Option<u64>,
     prompt_tokens_details: Option<PromptDetails>,
     completion_tokens_details: Option<CompletionDetails>,
+    /// Anthropic-style counters some proxies (LiteLLM) add at the top level.
+    cache_read_input_tokens: Option<u64>,
+    cache_creation_input_tokens: Option<u64>,
 }
 
 #[derive(Debug, Deserialize)]
 struct PromptDetails {
     cached_tokens: Option<u64>,
+    /// Prompt-cache writes, as LiteLLM reports them (both spellings occur).
+    cache_creation_tokens: Option<u64>,
+    cache_write_tokens: Option<u64>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -306,7 +312,15 @@ impl WireUsage {
         if let Some(t) = self.total_tokens {
             u.total_tokens = t;
         }
-        u.cache_read_tokens = self.prompt_tokens_details.and_then(|d| d.cached_tokens);
+        // `prompt_tokens` already includes cached tokens (OpenAI semantics, kept by
+        // LiteLLM), so reads and writes are reported alongside, never added.
+        let details = self.prompt_tokens_details.as_ref();
+        u.cache_read_tokens = details
+            .and_then(|d| d.cached_tokens)
+            .or(self.cache_read_input_tokens);
+        u.cache_write_tokens = details
+            .and_then(|d| d.cache_creation_tokens.or(d.cache_write_tokens))
+            .or(self.cache_creation_input_tokens);
         u.reasoning_tokens = self
             .completion_tokens_details
             .and_then(|d| d.reasoning_tokens);

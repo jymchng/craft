@@ -1,0 +1,480 @@
+//! The multiline composer: a small, dependency-free text editor model.
+//!
+//! It is pure state (no terminal access): keys are applied through methods and
+//! the UI reads [`Editor::lines`] and [`Editor::cursor`]. Pasted text goes
+//! through [`Editor::insert_str`], which normalises line endings and strips
+//! control characters, so a bracketed paste can never inject key commands.
+//!
+//! Bounds: the text is capped at [`MAX_INPUT_BYTES`] and the history at
+//! [`HISTORY_CAPACITY`] entries.
+
+use crate::app::ring::RingBuffer;
+
+/// Hard cap on the composer content (bytes). Larger pastes are truncated.
+pub const MAX_INPUT_BYTES: usize = 256 * 1024;
+/// Submitted inputs remembered for history navigation.
+pub const HISTORY_CAPACITY: usize = 200;
+
+/// Multiline text buffer with a cursor and submission history.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Editor {
+    lines: Vec<String>,
+    row: usize,
+    /// Cursor column in characters (not bytes) within `lines[row]`.
+    col: usize,
+    history: RingBuffer<String>,
+    /// Index into `history` while browsing; `None` when editing fresh text.
+    history_pos: Option<usize>,
+    /// The draft that was being typed when history browsing started.
+    stash: Option<String>,
+}
+
+impl Default for Editor {
+    fn default() -> Self {
+        Self {
+            lines: vec![String::new()],
+            row: 0,
+            col: 0,
+            history: RingBuffer::new(HISTORY_CAPACITY),
+            history_pos: None,
+            stash: None,
+        }
+    }
+}
+
+fn byte_index(line: &str, col: usize) -> usize {
+    line.char_indices().nth(col).map_or(line.len(), |(i, _)| i)
+}
+
+impl Editor {
+    /// The lines of the buffer (always at least one).
+    #[must_use]
+    pub fn lines(&self) -> &[String] {
+        &self.lines
+    }
+
+    /// Cursor position as `(row, column in characters)`.
+    #[must_use]
+    pub fn cursor(&self) -> (usize, usize) {
+        (self.row, self.col)
+    }
+
+    /// The whole text, lines joined with `\n`.
+    #[must_use]
+    pub fn text(&self) -> String {
+        self.lines.join("\n")
+    }
+
+    /// True when the buffer holds no character at all.
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
+        self.lines.len() == 1 && self.lines[0].is_empty()
+    }
+
+    /// Size of the text in bytes.
+    #[must_use]
+    pub fn len_bytes(&self) -> usize {
+        self.lines.iter().map(String::len).sum::<usize>() + self.lines.len().saturating_sub(1)
+    }
+
+    /// Replaces the content and puts the cursor at the end.
+    pub fn set_text(&mut self, text: &str) {
+        self.lines = vec![String::new()];
+        self.row = 0;
+        self.col = 0;
+        self.insert_str(text);
+    }
+
+    /// Empties the buffer (history is kept).
+    pub fn clear(&mut self) {
+        self.lines = vec![String::new()];
+        self.row = 0;
+        self.col = 0;
+        self.history_pos = None;
+        self.stash = None;
+    }
+
+    fn line_chars(&self, row: usize) -> usize {
+        self.lines.get(row).map_or(0, |l| l.chars().count())
+    }
+
+    /// Inserts one character at the cursor. Control characters are ignored.
+    /// Returns false when the size cap rejected it.
+    pub fn insert_char(&mut self, ch: char) -> bool {
+        if ch == '\n' {
+            return self.newline();
+        }
+        if ch.is_control() || self.len_bytes() + ch.len_utf8() > MAX_INPUT_BYTES {
+            return false;
+        }
+        let at = byte_index(&self.lines[self.row], self.col);
+        self.lines[self.row].insert(at, ch);
+        self.col += 1;
+        true
+    }
+
+    /// Inserts text (typed or pasted). `\r\n` and `\r` become `\n`, tabs become
+    /// four spaces and other control characters are dropped. Returns false when
+    /// the size cap truncated the insertion.
+    pub fn insert_str(&mut self, text: &str) -> bool {
+        let mut complete = true;
+        let mut previous_cr = false;
+        for ch in text.chars() {
+            let ok = match ch {
+                '\r' => self.newline(),
+                '\n' if previous_cr => true,
+                '\n' => self.newline(),
+                '\t' => (0..4).all(|_| self.insert_char(' ')),
+                c if c.is_control() => true,
+                c => self.insert_char(c),
+            };
+            previous_cr = ch == '\r';
+            if !ok {
+                complete = false;
+                break;
+            }
+        }
+        complete
+    }
+
+    /// Splits the current line at the cursor.
+    pub fn newline(&mut self) -> bool {
+        if self.len_bytes() + 1 > MAX_INPUT_BYTES {
+            return false;
+        }
+        let at = byte_index(&self.lines[self.row], self.col);
+        let rest = self.lines[self.row].split_off(at);
+        self.lines.insert(self.row + 1, rest);
+        self.row += 1;
+        self.col = 0;
+        true
+    }
+
+    /// Deletes the character before the cursor (joining lines at column 0).
+    pub fn backspace(&mut self) {
+        if self.col > 0 {
+            let at = byte_index(&self.lines[self.row], self.col - 1);
+            self.lines[self.row].remove(at);
+            self.col -= 1;
+        } else if self.row > 0 {
+            let line = self.lines.remove(self.row);
+            self.row -= 1;
+            self.col = self.line_chars(self.row);
+            self.lines[self.row].push_str(&line);
+        }
+    }
+
+    /// Deletes the character under the cursor (joining lines at the end).
+    pub fn delete(&mut self) {
+        if self.col < self.line_chars(self.row) {
+            let at = byte_index(&self.lines[self.row], self.col);
+            self.lines[self.row].remove(at);
+        } else if self.row + 1 < self.lines.len() {
+            let next = self.lines.remove(self.row + 1);
+            self.lines[self.row].push_str(&next);
+        }
+    }
+
+    /// Deletes the word before the cursor (within the line).
+    pub fn delete_word_back(&mut self) {
+        if self.col == 0 {
+            self.backspace();
+            return;
+        }
+        let chars: Vec<char> = self.lines[self.row].chars().collect();
+        let mut start = self.col;
+        while start > 0 && chars[start - 1].is_whitespace() {
+            start -= 1;
+        }
+        while start > 0 && !chars[start - 1].is_whitespace() {
+            start -= 1;
+        }
+        let from = byte_index(&self.lines[self.row], start);
+        let to = byte_index(&self.lines[self.row], self.col);
+        self.lines[self.row].replace_range(from..to, "");
+        self.col = start;
+    }
+
+    /// Deletes from the cursor to the end of the line.
+    pub fn kill_to_end(&mut self) {
+        let at = byte_index(&self.lines[self.row], self.col);
+        self.lines[self.row].truncate(at);
+    }
+
+    /// Moves the cursor one character left (wrapping to the previous line).
+    pub fn move_left(&mut self) {
+        if self.col > 0 {
+            self.col -= 1;
+        } else if self.row > 0 {
+            self.row -= 1;
+            self.col = self.line_chars(self.row);
+        }
+    }
+
+    /// Moves the cursor one character right (wrapping to the next line).
+    pub fn move_right(&mut self) {
+        if self.col < self.line_chars(self.row) {
+            self.col += 1;
+        } else if self.row + 1 < self.lines.len() {
+            self.row += 1;
+            self.col = 0;
+        }
+    }
+
+    /// Moves one line up. Returns false when already on the first line.
+    pub fn move_up(&mut self) -> bool {
+        if self.row == 0 {
+            return false;
+        }
+        self.row -= 1;
+        self.col = self.col.min(self.line_chars(self.row));
+        true
+    }
+
+    /// Moves one line down. Returns false when already on the last line.
+    pub fn move_down(&mut self) -> bool {
+        if self.row + 1 >= self.lines.len() {
+            return false;
+        }
+        self.row += 1;
+        self.col = self.col.min(self.line_chars(self.row));
+        true
+    }
+
+    /// Moves to the start of the line.
+    pub fn move_home(&mut self) {
+        self.col = 0;
+    }
+
+    /// Moves to the end of the line.
+    pub fn move_end(&mut self) {
+        self.col = self.line_chars(self.row);
+    }
+
+    /// Takes the text out of the editor (leaving it empty) and records it in
+    /// the history. Returns `None` when the text is blank.
+    pub fn take(&mut self) -> Option<String> {
+        let text = self.text();
+        if text.trim().is_empty() {
+            return None;
+        }
+        self.remember(&text);
+        self.clear();
+        Some(text)
+    }
+
+    /// Adds an entry to the history (consecutive duplicates are skipped).
+    pub fn remember(&mut self, text: &str) {
+        if self.history.back().is_none_or(|last| last != text) {
+            self.history.push(text.to_owned());
+        }
+    }
+
+    /// Number of remembered inputs.
+    #[must_use]
+    pub fn history_len(&self) -> usize {
+        self.history.len()
+    }
+
+    /// Replaces the content with the previous history entry. Returns false at
+    /// the oldest entry or when the history is empty.
+    pub fn history_prev(&mut self) -> bool {
+        let next = match self.history_pos {
+            None if self.history.is_empty() => return false,
+            None => self.history.len() - 1,
+            Some(0) => return false,
+            Some(pos) => pos - 1,
+        };
+        if self.history_pos.is_none() {
+            self.stash = Some(self.text());
+        }
+        self.show_history(next);
+        true
+    }
+
+    /// Moves towards newer history; past the newest entry the stashed draft is
+    /// restored. Returns false when not browsing.
+    pub fn history_next(&mut self) -> bool {
+        let Some(pos) = self.history_pos else {
+            return false;
+        };
+        if pos + 1 < self.history.len() {
+            self.show_history(pos + 1);
+        } else {
+            let draft = self.stash.take().unwrap_or_default();
+            self.set_text(&draft);
+            self.history_pos = None;
+        }
+        true
+    }
+
+    fn show_history(&mut self, pos: usize) {
+        let text = self.history.get(pos).cloned().unwrap_or_default();
+        self.set_text(&text);
+        self.history_pos = Some(pos);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use proptest::prelude::*;
+
+    use super::*;
+
+    #[test]
+    fn typing_and_multiline_editing() {
+        let mut editor = Editor::default();
+        assert!(editor.is_empty());
+        editor.insert_str("héllo");
+        editor.newline();
+        editor.insert_str("world");
+        assert_eq!(editor.text(), "héllo\nworld");
+        assert_eq!(editor.cursor(), (1, 5));
+        editor.move_up();
+        editor.move_home();
+        editor.delete();
+        assert_eq!(editor.text(), "éllo\nworld");
+        editor.move_end();
+        editor.delete();
+        assert_eq!(editor.text(), "élloworld");
+        editor.backspace();
+        assert_eq!(editor.text(), "éllworld");
+    }
+
+    #[test]
+    fn backspace_joins_lines() {
+        let mut editor = Editor::default();
+        editor.insert_str("ab\ncd");
+        editor.move_home();
+        editor.backspace();
+        assert_eq!(editor.text(), "abcd");
+        assert_eq!(editor.cursor(), (0, 2));
+    }
+
+    #[test]
+    fn paste_normalises_newlines_and_strips_controls() {
+        let mut editor = Editor::default();
+        assert!(editor.insert_str("a\r\nb\rc\td\u{1b}[31m\u{7}"));
+        assert_eq!(editor.text(), "a\nb\nc    d[31m");
+    }
+
+    #[test]
+    fn paste_is_capped() {
+        let mut editor = Editor::default();
+        let big = "x".repeat(MAX_INPUT_BYTES + 10);
+        assert!(!editor.insert_str(&big));
+        assert_eq!(editor.len_bytes(), MAX_INPUT_BYTES);
+    }
+
+    #[test]
+    fn word_and_line_kill() {
+        let mut editor = Editor::default();
+        editor.insert_str("cargo test --all");
+        editor.delete_word_back();
+        assert_eq!(editor.text(), "cargo test ");
+        editor.delete_word_back();
+        assert_eq!(editor.text(), "cargo ");
+        editor.move_home();
+        editor.kill_to_end();
+        assert!(editor.is_empty());
+    }
+
+    #[test]
+    fn history_round_trip_restores_draft() {
+        let mut editor = Editor::default();
+        editor.insert_str("first");
+        assert_eq!(editor.take().as_deref(), Some("first"));
+        editor.insert_str("second");
+        assert_eq!(editor.take().as_deref(), Some("second"));
+        editor.insert_str("draft");
+        assert!(editor.history_prev());
+        assert_eq!(editor.text(), "second");
+        assert!(editor.history_prev());
+        assert_eq!(editor.text(), "first");
+        assert!(!editor.history_prev());
+        assert!(editor.history_next());
+        assert!(editor.history_next());
+        assert_eq!(editor.text(), "draft");
+        assert!(!editor.history_next());
+    }
+
+    #[test]
+    fn blank_input_is_not_taken() {
+        let mut editor = Editor::default();
+        editor.insert_str("  \n ");
+        assert_eq!(editor.take(), None);
+        assert_eq!(editor.history_len(), 0);
+    }
+
+    #[derive(Debug, Clone)]
+    enum Op {
+        Char(char),
+        Paste(String),
+        Newline,
+        Backspace,
+        Delete,
+        Left,
+        Right,
+        Up,
+        Down,
+        Home,
+        End,
+        WordBack,
+        Kill,
+        Take,
+        Prev,
+        Next,
+    }
+
+    fn op() -> impl Strategy<Value = Op> {
+        prop_oneof![
+            any::<char>().prop_map(Op::Char),
+            ".{0,12}".prop_map(Op::Paste),
+            Just(Op::Newline),
+            Just(Op::Backspace),
+            Just(Op::Delete),
+            Just(Op::Left),
+            Just(Op::Right),
+            Just(Op::Up),
+            Just(Op::Down),
+            Just(Op::Home),
+            Just(Op::End),
+            Just(Op::WordBack),
+            Just(Op::Kill),
+            Just(Op::Take),
+            Just(Op::Prev),
+            Just(Op::Next),
+        ]
+    }
+
+    proptest! {
+        #[test]
+        fn cursor_stays_inside_the_text(ops in proptest::collection::vec(op(), 0..200)) {
+            let mut editor = Editor::default();
+            for op in ops {
+                match op {
+                    Op::Char(c) => { editor.insert_char(c); }
+                    Op::Paste(s) => { editor.insert_str(&s); }
+                    Op::Newline => { editor.newline(); }
+                    Op::Backspace => editor.backspace(),
+                    Op::Delete => editor.delete(),
+                    Op::Left => editor.move_left(),
+                    Op::Right => editor.move_right(),
+                    Op::Up => { editor.move_up(); }
+                    Op::Down => { editor.move_down(); }
+                    Op::Home => editor.move_home(),
+                    Op::End => editor.move_end(),
+                    Op::WordBack => editor.delete_word_back(),
+                    Op::Kill => editor.kill_to_end(),
+                    Op::Take => { editor.take(); }
+                    Op::Prev => { editor.history_prev(); }
+                    Op::Next => { editor.history_next(); }
+                }
+                let (row, col) = editor.cursor();
+                prop_assert!(row < editor.lines().len());
+                prop_assert!(col <= editor.lines()[row].chars().count());
+                prop_assert!(editor.lines().iter().all(|l| !l.contains('\n')));
+            }
+        }
+    }
+}

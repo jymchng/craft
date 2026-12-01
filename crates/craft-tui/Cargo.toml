@@ -12,9 +12,10 @@ workspace = true
 
 # Dependency rule (AC-014/AC-017): the TUI depends ONLY on craft-client and
 # craft-protocol among craft crates. Never on domain/application/runtime/storage.
+# Enforced by tests/no_internal_deps.rs.
 [dependencies]
 craft-client = { workspace = true }
-craft-protocol = { workspace = true }
+craft-protocol = { workspace = true, features = ["uuid"] }
 crossterm = { workspace = true }
 ratatui = { workspace = true }
 futures = { workspace = true }
@@ -25,7 +26,9 @@ tokio = { workspace = true }
 tokio-util = { workspace = true }
 tracing = { workspace = true }
 # Append further dependencies below.
+chrono = { workspace = true }
 
 [dev-dependencies]
 proptest = { workspace = true }
 tempfile = { workspace = true }
+tokio = { workspace = true, features = ["test-util"] }

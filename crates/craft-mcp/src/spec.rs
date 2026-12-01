@@ -70,8 +70,12 @@ fn globs(name: &str, field: &str, patterns: &[String]) -> Result<GlobSet, McpErr
         .map_err(|e| McpError::Config(format!("mcp server `{name}`: {field}: {e}")))
 }
 
+/// Longest configurable timeout (one day): keeps every derived deadline far
+/// from `Duration` overflow.
+const MAX_TIMEOUT_SECS: u64 = 24 * 60 * 60;
+
 fn secs(n: u64) -> Duration {
-    Duration::from_secs(n.max(1))
+    Duration::from_secs(n.clamp(1, MAX_TIMEOUT_SECS))
 }
 
 impl ServerSpec {

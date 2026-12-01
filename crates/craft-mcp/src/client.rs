@@ -45,6 +45,8 @@ use crate::transport::{Inbound, OutKind, Outgoing, Transport, TransportSpec};
 
 /// Capacity of the transport-to-dispatcher channel.
 const INBOUND_CAPACITY: usize = 256;
+/// Answers to server requests waiting to be sent.
+const REPLY_CAPACITY: usize = 16;
 /// Capacity of the notice channel (notices are coalescable hints).
 const NOTICE_CAPACITY: usize = 8;
 /// Bound on sending a `notifications/cancelled` or a reply to the server.
@@ -212,10 +214,17 @@ impl Shared {
     }
 }
 
+async fn reply_loop(shared: Arc<Shared>, mut replies: mpsc::Receiver<Value>) {
+    while let Some(reply) = replies.recv().await {
+        shared.reply(reply).await;
+    }
+}
+
 async fn dispatch(
     shared: Arc<Shared>,
     mut inbound: mpsc::Receiver<Inbound>,
     notices: mpsc::Sender<ServerNotice>,
+    replies: mpsc::Sender<Value>,
 ) {
     let reason = loop {
         let Some(item) = inbound.recv().await else {
@@ -266,7 +275,10 @@ async fn dispatch(
                         "this client does not support the method",
                     )
                 };
-                shared.reply(reply).await;
+                // Answered by the replier task, so a server flooding requests
+                // cannot stall the routing of its own responses; excess
+                // requests are dropped (the server times them out).
+                let _ = replies.try_send(reply);
             }
         }
     };
@@ -292,6 +304,7 @@ impl Drop for PendingGuard<'_> {
 pub struct McpClient {
     shared: Arc<Shared>,
     dispatcher: JoinHandle<()>,
+    replier: JoinHandle<()>,
     init: InitializeResult,
     notices: Mutex<Option<mpsc::Receiver<ServerNotice>>>,
     request_timeout: Duration,
@@ -310,6 +323,7 @@ impl fmt::Debug for McpClient {
 impl Drop for McpClient {
     fn drop(&mut self) {
         self.dispatcher.abort();
+        self.replier.abort();
     }
 }
 
@@ -349,10 +363,18 @@ impl McpClient {
             logs: options.logs,
         });
         let (notice_tx, notice_rx) = mpsc::channel(NOTICE_CAPACITY);
-        let dispatcher = tokio::spawn(dispatch(Arc::clone(&shared), in_rx, notice_tx));
+        let (reply_tx, reply_rx) = mpsc::channel(REPLY_CAPACITY);
+        let dispatcher = tokio::spawn(dispatch(
+            Arc::clone(&shared),
+            in_rx,
+            notice_tx,
+            reply_tx,
+        ));
+        let replier = tokio::spawn(reply_loop(Arc::clone(&shared), reply_rx));
         let mut client = Self {
             shared,
             dispatcher,
+            replier,
             init: InitializeResult::default(),
             notices: Mutex::new(Some(notice_rx)),
             request_timeout: options.request_timeout,
@@ -690,6 +712,7 @@ impl McpClient {
         self.shared.mark_closed("killed");
         self.shared.transport.kill();
         self.dispatcher.abort();
+        self.replier.abort();
     }
 
     /// Close the connection: pending requests fail, the transport closes
@@ -698,5 +721,6 @@ impl McpClient {
         self.shared.mark_closed("closed by the client");
         self.shared.transport.close(grace).await;
         self.dispatcher.abort();
+        self.replier.abort();
     }
 }

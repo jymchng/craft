@@ -17,6 +17,7 @@
 use std::fmt;
 use std::path::PathBuf;
 use std::process::Stdio;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex as StdMutex, PoisonError};
 use std::time::Duration;
 
@@ -114,6 +115,9 @@ pub(crate) struct StdioTransport {
     tasks: StdMutex<JoinSet<()>>,
     stop: CancellationToken,
     write_timeout: Duration,
+    /// The process group was killed after the leader was reaped: nothing is
+    /// left to kill (and the group id must not be signalled again).
+    group_done: AtomicBool,
 }
 
 enum Line {
@@ -243,14 +247,12 @@ async fn read_stderr(stderr: tokio::process::ChildStderr, logs: Arc<LogRing>, li
     let mut reader = BufReader::with_capacity(16 * 1024, stderr);
     let mut line = Vec::new();
     while let Ok(true) = read_log_line(&mut reader, &mut line, line_bytes).await {
-        let text = String::from_utf8_lossy(&line);
-        tracing::debug!(target: "craft_mcp::server_stderr", line = %logs_line_preview(&text), "MCP server stderr");
-        logs.push("stderr", &text);
+        logs.push("stderr", &String::from_utf8_lossy(&line));
+        // Only the redacted, sanitized copy is ever logged.
+        if let Some(stored) = logs.last() {
+            tracing::debug!(target: "craft_mcp::server_stderr", line = %stored, "MCP server stderr");
+        }
     }
-}
-
-fn logs_line_preview(s: &str) -> String {
-    crate::sanitize::one_line(s, 200)
 }
 
 #[cfg(unix)]
@@ -327,6 +329,7 @@ impl StdioTransport {
             tasks: StdMutex::new(tasks),
             stop,
             write_timeout,
+            group_done: AtomicBool::new(false),
         })
     }
 
@@ -356,25 +359,35 @@ impl Transport for StdioTransport {
                     "writing to the server failed: {e}"
                 )))
             }
-            Err(_) => Err(McpError::Closed(
-                "the server does not read its stdin".to_owned(),
-            )),
+            Err(_) => {
+                // A partial line may have been written: never write after it.
+                *guard = None;
+                Err(McpError::Closed(
+                    "the server does not read its stdin".to_owned(),
+                ))
+            }
         }
     }
 
     async fn close(&self, grace: Duration) {
-        // 1. Close stdin: a well-behaved server exits.
-        drop(self.stdin.lock().await.take());
-        if let Some(mut child) = self.child.lock().await.take() {
-            let exited = Self::reap(&mut child, grace).await;
+        // 1. Close stdin: a well-behaved server exits. A writer blocked on a
+        // full pipe may hold the lock; do not wait for it beyond the grace.
+        if let Ok(mut stdin) = tokio::time::timeout(grace, self.stdin.lock()).await {
+            drop(stdin.take());
+        }
+        // The child stays in its slot until it is reaped, so an abort of this
+        // future still leaves `kill`/`Drop` something to kill.
+        let mut slot = self.child.lock().await;
+        if let Some(child) = slot.as_mut() {
+            let exited = Self::reap(child, grace).await;
             #[cfg(unix)]
             if let Some(pid) = self.pid {
                 if !exited {
                     // 2. SIGTERM the group, 3. SIGKILL it.
                     signal_group(pid, nix::sys::signal::Signal::SIGTERM);
-                    if !Self::reap(&mut child, grace).await {
+                    if !Self::reap(child, grace).await {
                         signal_group(pid, nix::sys::signal::Signal::SIGKILL);
-                        let _ = Self::reap(&mut child, Duration::from_secs(2)).await;
+                        let _ = Self::reap(child, Duration::from_secs(2)).await;
                     }
                 }
                 // Whatever the leader left behind in its group goes too.
@@ -384,7 +397,10 @@ impl Transport for StdioTransport {
             if !exited {
                 let _ = child.kill().await;
             }
+            self.group_done.store(true, Ordering::SeqCst);
         }
+        *slot = None;
+        drop(slot);
         self.stop.cancel();
         let mut tasks =
             std::mem::take(&mut *self.tasks.lock().unwrap_or_else(PoisonError::into_inner));
@@ -394,9 +410,11 @@ impl Transport for StdioTransport {
 
     fn kill(&self) {
         self.stop.cancel();
+        // Independent of the child slot (a close in progress holds it): kill
+        // the group unless a completed close already did.
         #[cfg(unix)]
-        if let (Some(pid), Ok(guard)) = (self.pid, self.child.try_lock())
-            && guard.is_some()
+        if let Some(pid) = self.pid
+            && !self.group_done.swap(true, Ordering::SeqCst)
         {
             signal_group(pid, nix::sys::signal::Signal::SIGKILL);
         }

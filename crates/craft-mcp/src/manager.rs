@@ -163,6 +163,8 @@ struct SlotInfo {
 struct Run {
     token: CancellationToken,
     finished: CancellationToken,
+    task: tokio::task::AbortHandle,
+    stopping: bool,
 }
 
 /// One configured server: its spec, state, connection and tools.
@@ -172,6 +174,8 @@ pub(crate) struct ServerSlot {
     pub(crate) limits: McpLimits,
     state: watch::Sender<McpServerState>,
     client: RwLock<Option<Arc<McpClient>>>,
+    /// The latest connection, also while it is being closed (kill fallback).
+    connection: Mutex<std::sync::Weak<McpClient>>,
     /// Registered name -> (name on the server, fingerprint).
     tools: Mutex<BTreeMap<String, (String, u64)>>,
     logs: Arc<LogRing>,
@@ -191,7 +195,14 @@ impl ServerSlot {
             .clone()
     }
 
+    fn connection(&self) -> Option<Arc<McpClient>> {
+        lock(&self.connection).upgrade()
+    }
+
     fn set_client(&self, client: Option<Arc<McpClient>>) {
+        if let Some(c) = &client {
+            *lock(&self.connection) = Arc::downgrade(c);
+        }
         *self.client.write().unwrap_or_else(PoisonError::into_inner) = client;
     }
 
@@ -314,6 +325,7 @@ impl McpManager {
                 limits: deps.limits.clone(),
                 state: watch::Sender::new(initial),
                 client: RwLock::new(None),
+                connection: Mutex::new(std::sync::Weak::new()),
                 tools: Mutex::new(BTreeMap::new()),
                 logs: Arc::new(LogRing::new(
                     deps.limits.log_ring_lines,
@@ -380,28 +392,48 @@ impl McpManager {
         if !slot.spec.config.enabled {
             return Err(McpError::Disabled(name.to_owned()));
         }
+        // Lock order: tasks, then run. The shutdown flag is checked under the
+        // tasks lock, which `shutdown` takes after setting it, so no
+        // supervisor can be spawned into a set that shutdown never joins.
+        let mut tasks = lock(&self.inner.tasks);
         if self.inner.shutting_down.load(Ordering::SeqCst) {
             return Err(McpError::ShuttingDown);
         }
         let mut run = lock(&slot.run);
-        if run.as_ref().is_some_and(|r| !r.finished.is_cancelled()) {
-            return Ok(());
+        if let Some(r) = run.as_ref()
+            && !r.finished.is_cancelled()
+        {
+            // One supervisor per server, ever: a stopping one must finish
+            // before a new one may start.
+            return if r.stopping {
+                Err(McpError::Unavailable {
+                    server: name.to_owned(),
+                    state: "stopping".to_owned(),
+                })
+            } else {
+                Ok(())
+            };
         }
         let token = self.inner.root.child_token();
         let finished = CancellationToken::new();
-        *run = Some(Run {
-            token: token.clone(),
-            finished: finished.clone(),
-        });
-        drop(run);
         lock(&slot.info).restarts = 0;
         slot.set_state(McpServerState::Connecting);
-        let ctx = Arc::clone(&self.inner.ctx);
-        let mut tasks = lock(&self.inner.tasks);
         while tasks.try_join_next().is_some() {}
-        tasks.spawn(async move {
-            let _finished = finished.drop_guard();
-            supervise(ctx, slot, token).await;
+        let task = {
+            let ctx = Arc::clone(&self.inner.ctx);
+            let slot = Arc::clone(&slot);
+            let token = token.clone();
+            let finished = finished.clone();
+            tasks.spawn(async move {
+                let _finished = finished.drop_guard();
+                supervise(ctx, slot, token).await;
+            })
+        };
+        *run = Some(Run {
+            token,
+            finished,
+            task,
+            stopping: false,
         });
         Ok(())
     }
@@ -414,19 +446,32 @@ impl McpManager {
     /// Unknown server.
     pub async fn stop(&self, name: &str) -> Result<(), McpError> {
         let slot = self.slot(name)?;
-        let run = lock(&slot.run).take();
-        if let Some(run) = run {
-            run.token.cancel();
+        // The run stays in the slot (marked stopping) until its supervisor
+        // has finished, so no second supervisor can start meanwhile.
+        let handles = lock(&slot.run).as_mut().map(|r| {
+            r.stopping = true;
+            (r.token.clone(), r.finished.clone(), r.task.clone())
+        });
+        if let Some((token, finished, task)) = handles {
+            token.cancel();
             let bound = self.close_grace() * 2 + Duration::from_secs(3);
-            if tokio::time::timeout(bound, run.finished.cancelled())
+            if tokio::time::timeout(bound, finished.cancelled())
                 .await
                 .is_err()
             {
                 tracing::warn!(server = %name, "MCP server did not stop in time; killing it");
-                if let Some(c) = slot.take_client() {
+                // Kill through the connection even if the supervisor already
+                // detached it from the slot, then abort the supervisor.
+                if let Some(c) = slot.connection() {
                     c.kill();
                 }
-                slot.unregister_all(&self.inner.ctx.deps.registry);
+                task.abort();
+                let _ = tokio::time::timeout(Duration::from_secs(2), finished.cancelled()).await;
+            }
+            slot.unregister_all(&self.inner.ctx.deps.registry);
+            let mut run = lock(&slot.run);
+            if run.as_ref().is_some_and(|r| r.finished.is_cancelled()) {
+                *run = None;
             }
         }
         if slot.spec.config.enabled {
@@ -633,7 +678,7 @@ impl McpManager {
             while tasks.join_next().await.is_some() {}
         }
         for slot in inner.slots.values() {
-            if let Some(c) = slot.take_client() {
+            if let Some(c) = slot.take_client().or_else(|| slot.connection()) {
                 c.kill();
             }
             slot.unregister_all(&inner.ctx.deps.registry);

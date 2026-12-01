@@ -393,7 +393,7 @@ mod tests {
             "extra": [1, 2, 3]
         }))
         .unwrap();
-        assert_eq!(r.capabilities.tools.unwrap().list_changed, true);
+        assert!(r.capabilities.tools.unwrap().list_changed);
         assert!(r.capabilities.prompts.is_some());
         assert!(r.capabilities.resources.is_none());
         assert_eq!(r.server_info.name, "s");

@@ -50,6 +50,8 @@ use crate::sanitize::{multi_line, one_line};
 /// timeout, so the client's own timeout (which notifies the server) fires
 /// first.
 const BACKSTOP_SLACK: Duration = Duration::from_secs(5);
+/// Progress notifications surfaced per call; the rest are dropped.
+const MAX_PROGRESS_EVENTS: usize = 256;
 /// Deepest input schema accepted.
 const MAX_SCHEMA_DEPTH: usize = 32;
 
@@ -149,7 +151,7 @@ impl McpTool {
                 SideEffectClass::Unknown
             })
             .mode(ExecutionMode::LongRunning)
-            .timeout(timeout, timeout + BACKSTOP_SLACK);
+            .timeout(timeout, timeout.saturating_add(BACKSTOP_SLACK));
         Ok(Self {
             meta,
             remote_name: info.name.clone(),
@@ -233,10 +235,18 @@ impl Tool for McpTool {
             },
         );
         tokio::pin!(call);
+        let mut progress_events = 0usize;
         let result = loop {
             tokio::select! {
                 r = &mut call => break r,
-                Some(p) = rx.recv() => ctx.output.emit(StreamKind::Stderr, progress_line(&p)),
+                Some(p) = rx.recv() => {
+                    progress_events += 1;
+                    if progress_events <= MAX_PROGRESS_EVENTS {
+                        ctx.output.emit(StreamKind::Stderr, progress_line(&p));
+                    } else if progress_events == MAX_PROGRESS_EVENTS + 1 {
+                        ctx.output.emit(StreamKind::Stderr, "[further progress omitted]\n");
+                    }
+                }
             }
         };
         let result = result.map_err(|e| tool_error(server, e))?;

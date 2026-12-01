@@ -282,7 +282,7 @@ fn walk_value(
                                 &p,
                                 format!("`{k}` looks like a secret but a literal value is configured"),
                             )
-                            .with_hint(format!("move it to the matching credential map, e.g. `{k} = {{ env = \"VAR\" }}` under `{}_refs`", path.rsplit('.').next().unwrap_or("env"))),
+                            .with_hint(format!("move it to the matching credential map, e.g. `{k} = {{ env = \"VAR\" }}` under `{}`", match path.rsplit('.').next() { Some("headers") => "header_refs", _ => "env_refs" })),
                             &p,
                             origin_of,
                         ));
@@ -657,6 +657,12 @@ mod tests {
         );
         assert_eq!(d.len(), 1);
         assert_eq!(d[0].path, "mcp.servers[0].env.GITHUB_TOKEN");
+        let d = structure(
+            "[[mcp.servers]]\nname=\"m\"\n[mcp.servers.headers]\nAuthorization = \"Bearer abc\"\nX-Client = \"ok\"\n",
+        );
+        assert_eq!(d.len(), 1, "{d:?}");
+        assert_eq!(d[0].path, "mcp.servers[0].headers.Authorization");
+        assert!(d[0].hint.as_deref().unwrap().contains("header_refs"));
     }
 
     #[test]

@@ -3,7 +3,7 @@
 
 use std::sync::Arc;
 
-use craft_application::ports::{ConfigStore, ToolHost};
+use craft_application::ports::{ConfigStore, ToolHost, WorkerGateway};
 use craft_application::services::ServiceContext;
 use craft_config::CraftConfig;
 use craft_domain::ids::UserId;
@@ -30,7 +30,8 @@ pub struct Tools {
     pub broker: Arc<PermissionBroker>,
 }
 
-/// Build broker, registry and tool runtime.
+/// Build broker, registry and tool runtime. `live` is the fenced gateway the
+/// tools' live output (`tool.execution.output`) is delivered through.
 ///
 /// # Errors
 ///
@@ -43,6 +44,7 @@ pub fn build(
     execution: &Execution,
     redactor: &Arc<Redactor>,
     metrics: &MetricsRegistry,
+    live: Arc<dyn WorkerGateway>,
 ) -> Result<Tools, DaemonError> {
     let documents: Arc<dyn ConfigStore> = Arc::new(storage.store.clone());
     let rules = configured_rules(&config.permissions, UserId::new(), ctx.now())
@@ -77,9 +79,9 @@ pub fn build(
     .clock(Arc::clone(&ctx.clock))
     .redactor(Arc::clone(redactor))
     .metrics(Arc::new(metrics.clone()))
-    .event_publisher(Arc::new(StoreEventPublisher::new(Arc::clone(
-        &ctx.ports.events,
-    ))))
+    .event_publisher(Arc::new(
+        StoreEventPublisher::new(Arc::clone(&ctx.ports.events)).with_live_path(live),
+    ))
     .build()
     .map_err(|e| DaemonError::compose("the tool runtime", e))?;
     runtime.register_process_manager(

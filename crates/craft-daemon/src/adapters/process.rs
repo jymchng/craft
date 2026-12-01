@@ -13,9 +13,16 @@
 //! written first and the event append is idempotent, so a crash in between
 //! loses at most the event, never the state.
 //!
-//! `process.output` is **not** persisted from here: output stays in the
-//! manager's bounded log buffer (and its optional spill file). Persisting every
-//! chunk would let one chatty process flood a session's event log.
+//! `process.output` is **not** persisted: output stays in the manager's
+//! bounded log buffer (and its optional spill file), and persisting every
+//! chunk would let one chatty process flood a session's event log. The
+//! recorder offers each chunk to the subscription hub's `EphemeralSink`
+//! instead (ADR 0015): streaming subscribers of the session receive it live in
+//! `stream.notify`, with `stream_seq` counting the process's chunks from 1 and
+//! `offset` the manager's byte offset of the chunk in the process's output.
+//! No fencing token is involved: managed processes belong to the daemon
+//! (control plane), not to a worker, and the recorder only forwards what the
+//! manager itself reported for a process it started in that session.
 //!
 //! # Security
 //!
@@ -31,18 +38,22 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use async_trait::async_trait;
-use craft_application::ports::{AppendOptions, PortError};
+use std::collections::HashMap;
+
+use craft_application::ports::{AppendOptions, EphemeralEvent, EphemeralSink, PortError};
 use craft_application::services::{Principal, ServiceContext, ServiceError, ServiceResult};
 use craft_domain::authz::Operation;
 use craft_domain::entities::{ErrorInfo, ProcessRecord};
 use craft_domain::events::EventPayload;
 use craft_domain::events::payloads::{
-    ProcessExitedPayload, ProcessFailedPayload, ProcessStartedPayload, ProcessTerminatedPayload,
+    OutputStream, ProcessExitedPayload, ProcessFailedPayload, ProcessOutputPayload,
+    ProcessStartedPayload, ProcessTerminatedPayload,
 };
 use craft_domain::idempotency::IdempotencyKey;
 use craft_domain::ids::{ProcessId, RuntimeId, SessionId};
 use craft_execution::{
     Actor, ExecutionError, ProcessEvent, ProcessManager, ProcessSpec, Signal, StartRequest,
+    StreamKind,
 };
 use craft_server::ProcessControl;
 use craft_server::ports::StartProcess;
@@ -57,7 +68,78 @@ const PROCESS_FAILED_CODE: &str = "process.failed";
 
 // ---- recorder ----------------------------------------------------------------
 
-/// Persists process lifecycle reported by the `ProcessManager`.
+/// Processes whose output is streamed at once. The manager's own limits keep
+/// the live count far below this; it only bounds the table if lifecycle
+/// reports were lost.
+const MAX_LIVE_PROCESSES: usize = 4096;
+
+/// Live output of the processes the recorder has seen start.
+struct LiveOutput {
+    sink: Arc<dyn EphemeralSink>,
+    /// Session and chunks offered so far, per running process.
+    processes: HashMap<ProcessId, (SessionId, u64)>,
+}
+
+impl LiveOutput {
+    fn started(&mut self, session: SessionId, process: ProcessId) {
+        if self.processes.len() >= MAX_LIVE_PROCESSES && !self.processes.contains_key(&process) {
+            // Lifecycle reports were lost somewhere: forget an arbitrary entry
+            // rather than grow without bound.
+            if let Some(victim) = self.processes.keys().next().copied() {
+                self.processes.remove(&victim);
+            }
+        }
+        self.processes.entry(process).or_insert((session, 0));
+    }
+
+    fn ended(&mut self, process: ProcessId) {
+        self.processes.remove(&process);
+    }
+
+    /// Offer one chunk to the session's live watchers. Best effort.
+    fn offer(
+        &mut self,
+        ctx: &ServiceContext,
+        process: ProcessId,
+        offset: u64,
+        stream: StreamKind,
+        text: String,
+    ) {
+        let Some((session, chunks)) = self.processes.get_mut(&process) else {
+            // Output of a process this recorder never saw start: its session
+            // is unknown, so it cannot be delivered to anyone.
+            return;
+        };
+        *chunks += 1;
+        let payload = EventPayload::ProcessOutput(ProcessOutputPayload {
+            process_id: process,
+            stream: match stream {
+                StreamKind::Stdout => OutputStream::Stdout,
+                StreamKind::Stderr => OutputStream::Stderr,
+            },
+            chunk_index: *chunks,
+            text,
+        });
+        let cmd = ctx.system_command("process.output");
+        let Ok(event) = ctx.event(&cmd, *session, payload) else {
+            return;
+        };
+        if let Err(e) = self
+            .sink
+            .offer(EphemeralEvent::new(event, *chunks).with_offset(offset))
+        {
+            tracing::debug!(
+                component = "daemon",
+                process_id = %process,
+                error = %e,
+                "process output refused by the live sink"
+            );
+        }
+    }
+}
+
+/// Persists process lifecycle reported by the `ProcessManager` and streams
+/// process output to live watchers.
 #[derive(Debug)]
 pub struct ProcessEventRecorder {
     task: JoinHandle<()>,
@@ -66,23 +148,32 @@ pub struct ProcessEventRecorder {
 
 impl ProcessEventRecorder {
     /// Spawn the recorder task. It ends when `events` closes (the manager is
-    /// gone) or [`shutdown`](Self::shutdown) is called.
+    /// gone) or [`shutdown`](Self::shutdown) is called. Output chunks are
+    /// offered to `live` (the subscription hub in a daemon).
     #[must_use]
-    pub fn start(ctx: Arc<ServiceContext>, mut events: mpsc::Receiver<ProcessEvent>) -> Self {
+    pub fn start(
+        ctx: Arc<ServiceContext>,
+        mut events: mpsc::Receiver<ProcessEvent>,
+        live: Arc<dyn EphemeralSink>,
+    ) -> Self {
         let cancel = CancellationToken::new();
         let stop = cancel.clone();
         let task = tokio::spawn(async move {
+            let mut live = LiveOutput {
+                sink: live,
+                processes: HashMap::new(),
+            };
             loop {
                 tokio::select! {
                     biased;
                     event = events.recv() => match event {
-                        Some(event) => record_event(&ctx, event).await,
+                        Some(event) => record_event(&ctx, &mut live, event).await,
                         None => break,
                     },
                     () = stop.cancelled() => {
                         // Drain what the manager already reported.
                         while let Ok(event) = events.try_recv() {
-                            record_event(&ctx, event).await;
+                            record_event(&ctx, &mut live, event).await;
                         }
                         break;
                     }
@@ -107,9 +198,10 @@ impl ProcessEventRecorder {
     }
 }
 
-async fn record_event(ctx: &ServiceContext, event: ProcessEvent) {
+async fn record_event(ctx: &ServiceContext, live: &mut LiveOutput, event: ProcessEvent) {
     let (record, payload, kind) = match event {
         ProcessEvent::Started { record } => {
+            live.started(record.session_id, record.id);
             let payload = EventPayload::ProcessStarted(ProcessStartedPayload {
                 process_id: record.id,
                 command: record.command.clone(),
@@ -120,6 +212,7 @@ async fn record_event(ctx: &ServiceContext, event: ProcessEvent) {
             (record, payload, "started")
         }
         ProcessEvent::Exited { record } => {
+            live.ended(record.id);
             let payload = EventPayload::ProcessExited(ProcessExitedPayload {
                 process_id: record.id,
                 exit_code: record.exit_code.unwrap_or_default(),
@@ -127,6 +220,7 @@ async fn record_event(ctx: &ServiceContext, event: ProcessEvent) {
             (record, payload, "exited")
         }
         ProcessEvent::Terminated { record } => {
+            live.ended(record.id);
             let payload = EventPayload::ProcessTerminated(ProcessTerminatedPayload {
                 process_id: record.id,
                 signal: record.signal,
@@ -134,14 +228,23 @@ async fn record_event(ctx: &ServiceContext, event: ProcessEvent) {
             (record, payload, "terminated")
         }
         ProcessEvent::Failed { record, reason } => {
+            live.ended(record.id);
             let payload = EventPayload::ProcessFailed(ProcessFailedPayload {
                 process_id: record.id,
                 error: ErrorInfo::new(PROCESS_FAILED_CODE, reason),
             });
             (record, payload, "failed")
         }
-        // Output stays in the manager's log buffer (see the module docs).
-        ProcessEvent::Output { .. } => return,
+        // Live only; the manager's log buffer keeps it (see the module docs).
+        ProcessEvent::Output {
+            process_id,
+            offset,
+            stream,
+            text,
+        } => {
+            live.offer(ctx, process_id, offset, stream, text);
+            return;
+        }
     };
     let session = record.session_id;
     let process = record.id;

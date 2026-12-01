@@ -81,8 +81,8 @@ late binding, no global and no `unsafe`.
 | 3 | `compose::runtime::supervisor` | `RuntimeSupervisor` | **ports only**, process manager |
 | 4 | `compose` | `ServiceContext`, `Services` | ports, supervisor (as `TurnScheduler` + `RuntimeControl`), workspace ops |
 | 5 | `compose::providers` | `ProviderRegistry`, `ProviderRouter` | configuration, redactor |
-| 6 | `compose::tools` | `PermissionBroker` over `DurableApprovalSink`, `ToolRegistry` with the built-ins, `ToolRuntime` | service context, executors, artifacts |
-| 7 | `compose::runtime::worker` | `AgentRunner`, `StoreGateway`, `WorkerHost`; registers the worker | providers, tools, supervisor |
+| 6 | `compose::runtime::store_gateway`, `compose::tools` | the one fenced `StoreGateway` (with the hub as its `EphemeralSink`); `PermissionBroker` over `DurableApprovalSink`, `ToolRegistry` with the built-ins, `ToolRuntime` whose `StoreEventPublisher` delivers live output through that gateway | service context, executors, artifacts |
+| 7 | `compose::runtime::worker` | `AgentRunner`, the gateway wrapped in `UsageAccountingGateway`, `WorkerHost`; registers the worker | providers, tools, supervisor |
 | 8 | `compose` | `ProcessEventRecorder`, `ManagedProcessControl` | service context, process manager |
 
 The apparent cycle "services need the supervisor, the supervisor needs the services" does not
@@ -108,9 +108,9 @@ lives in the composition root.
 | `LogAuditSink` | `craft_permissions::AuditSink` | structured logs | Never logs targets |
 | `StoreUsageSink` | `ports::ProviderUsageSink` | `UsageRepo` | Idempotent per provider attempt |
 | `UsageAccountingGateway` | `ports::WorkerGateway` decorator | `UsageRepo` | Fills a completed turn's usage from the recorded attempts (`TurnEnd::Completed` carries none) |
-| `StoreEventPublisher` | `ports::EventPublisher` | `EventStore` | Durable event types are appended (with the caller's fencing token); the relay fans out. Ephemeral stream types (`tool.execution.output`, ...) are never stored and are dropped until the live sink is attached (`HOOK(ephemeral-sink)`) |
+| `StoreEventPublisher` | `ports::EventPublisher` | `EventStore`, the worker's `StoreGateway` | Durable event types are appended (with the caller's fencing token); the relay fans out. Ephemeral stream types (`tool.execution.output`, ...) are never stored: they go through the **same** `StoreGateway` the worker uses (`publish_events`), which validates the caller's fencing token with its cached verdict (ADR 0015 point 4), assigns `stream_seq` (the tool's `chunk_index`) and byte offsets per tool execution, and offers them to the hub's `EphemeralSink`. Updates without a fencing token are dropped and counted |
 | `ManagedProcessControl` | `craft_server::ProcessControl` | `ProcessManager` | Authorizes against the session; cwd confined to the workspace |
-| `ProcessEventRecorder` | owned task | `ProcessRepo`, `EventStore` | Persists process lifecycle; output stays in the manager's log buffer |
+| `ProcessEventRecorder` | owned task | `ProcessRepo`, `EventStore`, hub `EphemeralSink` | Persists process lifecycle; output stays in the manager's log buffer and is offered live as `process.output` (`stream_seq` per process from 1, the manager's byte offset), never stored. No fencing token: managed processes belong to the daemon, not to a worker |
 
 ### Providers
 
@@ -209,14 +209,19 @@ flowchart TD
     C --> D["listeners valid? stale socket removed"]
     D --> E["open SQLite (migrations), artifact store"]
     E --> F["compose (section 1)"]
-    F --> G["startup recovery pass"]
+    F --> F2["resolve [server.auth] token (env / private file)"]
+    F2 --> G["startup recovery pass"]
     G --> H["start outbox relay and approval sweeper"]
-    H --> I["bind unix socket (and TCP), serve"]
+    H --> H2["open the durable token store, import the configured token"]
+    H2 --> I["bind unix socket (and TCP), serve"]
     I --> J["write pid file"]
     J --> K["install SIGTERM / SIGINT handlers"]
 ```
 
-Steps A to F are `DaemonBuilder::build`; G to K are `Daemon::start`. The lock is taken before
+Steps A to F2 are `DaemonBuilder::build`; G to K are `Daemon::start`. With
+`[server.auth] mode = "token"`, a token reference that cannot be resolved (missing variable,
+file readable by group or others, keyring) stops the start; with `mode = "none"` it is only
+warned about. The lock is taken before
 the database is opened: two daemons must never run migrations or recovery on the same data.
 
 The recovery pass is `RuntimeSupervisor::recover_on_startup`, which runs
@@ -233,15 +238,22 @@ Triggered by `SIGTERM` / `SIGINT`, by `system.shutdown` over the protocol, or by
 
 ```mermaid
 flowchart LR
-    S1["server: stop accepting, refuse new requests,<br/>notify clients, drain in-flight,<br/>close connections, remove socket"] -->
-    S2["supervisor: stop assigning,<br/>cancel and park running turns,<br/>process manager per policy"] -->
+    S1["server drain: stop accepting,<br/>refuse new requests, notify clients<br/>(subscriptions keep delivering)"] -->
+    S2["supervisor: stop assigning,<br/>cancel and park running turns (persisted),<br/>process manager per policy"] -->
     S3["process recorder: drain"] -->
-    S4["outbox relay: drain; sweeper: stop"] -->
-    S5["executors: release"] -->
-    S6["SQLite: WAL checkpoint, close"] -->
-    S7["remove pid file (and socket)"] -->
-    S8["release the lock"]
+    S4["outbox relay: flush committed events to the hub"] -->
+    S5["server close: flush subscriptions,<br/>close connections, remove socket"] -->
+    S6["outbox relay and sweeper: stop"] -->
+    S7["executors: release"] -->
+    S8["SQLite: WAL checkpoint, close"] -->
+    S9["remove pid file (and socket)"] -->
+    S10["release the lock"]
 ```
+
+This is the CLAUDE.md §8.2 order: stop accepting, stop assigning, persist (park), bounded
+completion, then close. A client that stays subscribed receives the events that park its turn
+(`runtime.recovering`, `session.status_changed`) and the final process lifecycle events
+**before** its connection closes (tested: `e2e_shutdown`).
 
 * A turn interrupted by shutdown is **not** finalized: it stays `running`, its session becomes
   `recovering`, and the next daemon resumes it (or stops for a human if a side effect is
@@ -249,27 +261,24 @@ flowchart LR
 * **Second signal: fast path.** Every remaining step gets a short grace (500 ms) instead of its
   share of the deadline; storage is still checkpointed and closed. The process then exits with
   code 5. Whatever was cut short is recovered by the next start.
-* `system.shutdown` makes the server shut itself down first; the daemon observes
-  `ServerHandle::closed()` and continues with step 2. Both triggers therefore take one path.
-
-**Deviation from CLAUDE.md §8.2 ordering.** `craft-server` shuts down as one bounded step: it has
-no separate "drain" and "close" phases. Connections are therefore closed *before* turns are
-parked, not after. Clients are told (`system.notice`, `shutting_down`) and read the park events
-from durable history when they reconnect; nothing is lost. Parking turns while clients are still
-connected needs a two-phase `ServerHandle` (`drain()` then `close()`).
+* `system.shutdown`: the daemon builds its server with `managed_shutdown(true)`, so the request
+  only drains the server; the daemon observes `ServerHandle::shutdown_requested()` and runs the
+  sequence above. Every trigger therefore takes one path.
+* **Managed processes** are handled inside the supervisor step (`[shutdown] process_policy`),
+  before the relay flush, so their final `process.*` events also reach connected subscribers.
 
 ### Task ownership
 
 | Task | Owner | Stops on |
 |---|---|---|
-| server accept loops, connections | `ServerHandle` | shutdown step 1 |
+| server accept loops, connections | `ServerHandle` | shutdown steps 1 (accepting) and 5 (connections) |
 | supervisor consumer and monitor | `RuntimeSupervisor` | step 2 |
 | worker actor, heartbeat, one task per turn | `WorkerHost` | step 2 (the supervisor signals its workers) |
 | managed process supervisors | `ProcessManager` | step 2, per `[shutdown] process_policy` |
 | process event recorder | `ProcessEventRecorder` | step 3 |
-| outbox relay | `RelayHandle` | step 4 |
-| approval sweeper | `SweeperHandle` | step 4 |
-| `system.shutdown` watcher, signal listener | `DaemonHandle` | step 7 |
+| outbox relay | `RelayHandle` | flushed in step 4, stopped in step 6 |
+| approval sweeper | `SweeperHandle` | step 6 |
+| `system.shutdown` watcher, signal listener | `DaemonHandle` | step 9 |
 
 Every channel between them is bounded. A panic inside a turn task is caught by the worker host,
 fails that turn with `runtime.panic` (the panic message is logged, never persisted) and affects
@@ -283,8 +292,10 @@ nothing else (tested: `e2e_isolation`).
   are both configured.
 * **Secrets.** Provider keys are resolved at start, held in `Secret<String>`, registered with the
   one `Redactor` shared by logs, provider adapters, tools and the broker, and never written to a
-  record, an event or the pid file. API tokens for TCP clients live in memory only (see
-  limitations).
+  record, an event or the pid file. API tokens are stored as salted SHA-256 digests in the
+  `api_tokens` table (`DurableTokenStore`); the token is shown once at creation. The configured
+  `[server.auth] token` is resolved at start (a `file` must be `0600`), registered with the
+  redactor, imported as a salted digest and never logged.
 * **Workspace boundary.** The executor serves only directories of recorded workspaces. Directories
   are admitted from the durable `Workspace` record, never from a path supplied by a client or the
   model. Routing is by root, not by caller: confinement of a session to *its own* workspace is the
@@ -311,7 +322,9 @@ exercised. Every test has its own temporary root and socket.
 | `e2e_multiclient` | Identical ordered streams; client leaves mid-turn; replay after reconnect; unattended turn; idempotent `turn.start`; fork; inspection without attachment | AC-002, AC-003, AC-004, AC-005, AC-006, AC-011, AC-019, AC-024 |
 | `e2e_restart` | Pending approval across a graceful restart; exclusive instance lock | AC-008, AC-009, AC-013; Phase 4 exit |
 | `e2e_crash` | Real process: `kill -9` during a side-effecting tool; `SIGTERM`; `system.shutdown`; second process refused; `--check` | AC-007, AC-008, AC-022 (logical state) |
-| `e2e_shutdown` | A turn running at shutdown is parked and resumed by the next daemon; a second shutdown request takes the fast path | AC-008; CLAUDE.md §8.2 |
+| `e2e_shutdown` | A turn running at shutdown is parked and resumed by the next daemon; a subscribed client receives the park events before its connection closes; a second shutdown request takes the fast path | AC-008; CLAUDE.md §8.2 |
+| `e2e_live_output` | `shell_run` output reaches a `streaming` subscriber as `stream.notify` while the tool runs (never stored), `tool.execution.completed` follows; managed process output streams as `process.output` | ADR 0015 |
+| `e2e_tokens` | Minted tokens and revocations survive a restart; revocation closes live connections; `[server.auth] token` imported from a private file and listed as `config` | PRD §21 |
 | `e2e_processes` | `process.start` / `list` / `get` / `stop` through the protocol; working directory confined to the workspace; lifecycle persisted as `process.*` events | PRD 01 §7.6 |
 | `e2e_children` | `agent.spawn`, independent child turn, parent unaffected by a failing child | AC-012 (partial) |
 | `e2e_isolation` | A panicking turn fails alone | CLAUDE.md §8.3 |
@@ -321,9 +334,8 @@ The full table, with honest status per criterion, is `docs/development/acceptanc
 
 ## 5. Known limitations
 
-* **Shutdown order**: connections close before turns are parked (see above).
-* **API tokens are not durable**: the server's `MemoryTokenStore` is used; tokens created with
-  `auth.token.create` are lost at restart, and `[server.auth] token` is not imported.
+* **Configured token**: only `[server.auth] token` (one reference, `env` or `file`) is imported;
+  keyring references are refused.
 * **One in-process worker.** The out-of-process `craft-worker` is not wired; the worker host
   already uses only the transport-agnostic `WorkerGateway` / `WorkerEndpoint` interfaces.
 * **Executor isolation is per daemon, not per session** (see security notes).

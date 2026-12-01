@@ -78,8 +78,8 @@ pub struct WorkerParts<'a> {
     pub config: &'a CraftConfig,
     /// Application ports.
     pub ports: &'a Ports,
-    /// Application services (the gateway's live-delivery sink lives there).
-    pub services: &'a Services,
+    /// The fenced gateway (see [`store_gateway`]).
+    pub gateway: StoreGateway,
     /// Usage records (not part of [`Ports`]).
     pub usage: Arc<dyn UsageRepo>,
     /// Domain clock.
@@ -134,34 +134,42 @@ fn default_profile(
     Ok(profile)
 }
 
-/// Build the worker's only way to the control plane: the fenced
-/// [`StoreGateway`], decorated with turn usage accounting.
+/// The fenced [`StoreGateway`] over the application ports, with the
+/// application's subscription hub as its live-delivery sink.
 ///
-/// This is the single place the gateway is constructed. `services` is passed
-/// so that the live-delivery sink (the application's subscription hub) can be
-/// attached here without touching any caller.
+/// This is the single place the gateway is constructed. The same value (its
+/// clones share one ephemeral router and one fence cache) backs both the
+/// worker ([`build_gateway`]) and the tool layer's live output
+/// (`StoreEventPublisher::with_live_path`), so tool output is fenced and
+/// sequenced exactly like the agent loop's own stream updates.
 #[must_use]
-pub fn build_gateway(
+pub fn store_gateway(
     ports: &Ports,
     services: &Services,
-    factory: &EventFactory,
+    clock: &Arc<dyn Clock>,
+    ids: &Arc<dyn IdGenerator>,
     lease_ttl: chrono::Duration,
-    usage: Arc<dyn UsageRepo>,
-) -> Arc<dyn WorkerGateway> {
-    // Ephemeral stream frames (`item.delta`, ...) go to live subscribers
-    // through the subscription hub; they are never written to the event store
-    // (ADR 0015).
+) -> StoreGateway {
+    // Ephemeral stream frames (`item.delta`, `tool.execution.output`, ...) go
+    // to live subscribers through the subscription hub; they are never
+    // written to the event store (ADR 0015).
     let sink: Arc<dyn EphemeralSink> = services.events.hub().clone();
-    let store_gateway = StoreGateway::new(
+    StoreGateway::new(
         ports.clone(),
-        factory.clone(),
+        EventFactory::new(Arc::clone(clock), Arc::clone(ids)),
         GatewayConfig {
             lease_ttl,
             ..GatewayConfig::default()
         },
     )
-    .with_ephemeral_sink(sink);
-    Arc::new(UsageAccountingGateway::new(Arc::new(store_gateway), usage))
+    .with_ephemeral_sink(sink)
+}
+
+/// The worker's only way to the control plane: `gateway` (see
+/// [`store_gateway`]), decorated with turn usage accounting.
+#[must_use]
+pub fn build_gateway(gateway: StoreGateway, usage: Arc<dyn UsageRepo>) -> Arc<dyn WorkerGateway> {
+    Arc::new(UsageAccountingGateway::new(Arc::new(gateway), usage))
 }
 
 /// Build the agent runner, the fenced gateway and the in-process worker host,
@@ -210,13 +218,7 @@ pub async fn worker(parts: WorkerParts<'_>) -> Result<Arc<WorkerHost>, DaemonErr
     }
 
     let factory = EventFactory::new(Arc::clone(parts.clock), Arc::clone(parts.ids));
-    let gateway = build_gateway(
-        parts.ports,
-        parts.services,
-        &factory,
-        parts.supervisor_config.lease_ttl,
-        parts.usage,
-    );
+    let gateway = build_gateway(parts.gateway, parts.usage);
 
     let host = WorkerHost::start(
         HostDeps {

@@ -168,13 +168,29 @@ pub async fn build(
     let services = Services::new(Arc::clone(&ctx));
 
     let providers = providers::build(config, &redactor, Some(&metrics)).await?;
-    let tools = tools::build(config, &ctx, &storage, &execution, &redactor, &metrics)?;
+    // One fenced gateway for the worker and the tools' live output.
+    let gateway = runtime::store_gateway(
+        &storage.ports,
+        &services,
+        &clock,
+        &ids,
+        supervisor_config.lease_ttl,
+    );
+    let tools = tools::build(
+        config,
+        &ctx,
+        &storage,
+        &execution,
+        &redactor,
+        &metrics,
+        Arc::new(gateway.clone()),
+    )?;
 
     let usage: Arc<dyn UsageRepo> = Arc::new(storage.store.clone());
     let worker = runtime::worker(runtime::WorkerParts {
         config,
         ports: &storage.ports,
-        services: &services,
+        gateway,
         usage,
         clock: &clock,
         ids: &ids,
@@ -195,7 +211,11 @@ pub async fn build(
         Arc::clone(&execution.process_manager),
         execution.admission.clone(),
     ));
-    let process_recorder = ProcessEventRecorder::start(Arc::clone(&ctx), execution.process_events);
+    let process_recorder = ProcessEventRecorder::start(
+        Arc::clone(&ctx),
+        execution.process_events,
+        services.events.hub().clone(),
+    );
 
     Ok(Composition {
         store: storage.store,

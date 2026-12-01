@@ -8,44 +8,52 @@
 //! 2. take the exclusive instance lock (a second daemon stops here);
 //! 3. verify the runtime directory belongs to the daemon's user;
 //! 4. remove a dead socket, refuse a live or foreign one;
-//! 5. open storage (migrations) and compose every subsystem.
+//! 5. resolve the configured API token reference (`[server.auth] token`);
+//! 6. open storage (migrations) and compose every subsystem.
 //!
 //! [`Daemon::start`]:
 //!
-//! 6. startup recovery pass (`RuntimeSupervisor::recover_on_startup`, which
+//! 7. startup recovery pass (`RuntimeSupervisor::recover_on_startup`, which
 //!    runs `RecoveryService::recover`): fence what the previous incarnation
 //!    left, keep pending approvals pending, mark interrupted side effects for
 //!    intervention, resume what is safe;
-//! 7. start the outbox relay and the approval sweeper;
-//! 8. bind and serve (unix socket, optional TCP);
-//! 9. write the pid file (only now: its presence means "serving").
+//! 8. start the outbox relay and the approval sweeper;
+//! 9. open the durable API token store, import the configured token, bind
+//!    and serve (unix socket, optional TCP);
+//! 10. write the pid file (only now: its presence means "serving").
 //!
 //! # Shutdown
 //!
 //! Triggered by `SIGTERM` / `SIGINT`, by `system.shutdown`, or by the
-//! embedder; all three run [`DaemonHandle::shutdown`], bounded by one deadline:
+//! embedder; all three run [`DaemonHandle::shutdown`], bounded by one deadline
+//! (CLAUDE.md §8.2):
 //!
-//! 1. **server**: stop accepting, refuse new requests, notify clients, drain
-//!    in-flight requests, close connections, remove the socket;
+//! 1. **server, drain**: stop accepting connections, refuse new requests,
+//!    notify clients (`system.notice`, `shutting_down`). In-flight requests
+//!    and subscriptions keep running;
 //! 2. **supervisor**: stop assigning turns, cancel running turns and park
-//!    them (`recovering`, never `completed`), shut the process manager down
-//!    according to `[shutdown] process_policy`;
-//! 3. **process recorder**: drain reported process lifecycle;
-//! 4. **relay and sweeper**: deliver what is committed, stop;
-//! 5. **executors**: release;
-//! 6. **storage**: WAL checkpoint, close;
-//! 7. remove the pid file (and the socket if it is still there);
-//! 8. release the instance lock.
+//!    them with their state persisted (`recovering`, never `completed`),
+//!    then apply `[shutdown] process_policy` to managed processes;
+//! 3. **process recorder**: persist the process lifecycle reported so far;
+//! 4. **relay flush**: deliver every committed event (the park and process
+//!    events above) to the subscription hub;
+//! 5. **server, close**: subscriptions write what is queued for them, then
+//!    connections close (the writer flushes first); the socket is removed. A
+//!    subscribed client therefore receives the events that describe the
+//!    shutdown before its connection ends;
+//! 6. **relay and sweeper**: stop;
+//! 7. **executors**: release;
+//! 8. **storage**: WAL checkpoint, close;
+//! 9. remove the pid file (and the socket if it is still there);
+//! 10. release the instance lock.
+//!
+//! Managed processes are handled inside the supervisor step (2), before the
+//! flush, so that their final lifecycle events reach subscribers too.
 //!
 //! A second signal during shutdown takes the fast path: every remaining step
 //! gets a short grace instead of its share of the deadline. Durable state is
 //! consistent after every step, so whatever is cut short is recovered by the
-//! next start.
-//!
-//! The server shuts down as one bounded step (it has no separate "drain" and
-//! "close" phases), which is why connections close before turns are parked.
-//! Clients are told (`system.notice`, `shutting_down`) and read the park
-//! events from durable history when they reconnect.
+//! next start, and clients read what they missed from durable history.
 
 use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
@@ -57,7 +65,7 @@ use craft_application::services::{RelayHandle, SweeperHandle};
 use craft_config::{CraftConfig, CraftPaths};
 use craft_observability::{MetricsRegistry, Redactor};
 use craft_runtime::supervisor::StartupReport;
-use craft_server::{Server, ServerConfig, ServerHandle};
+use craft_server::{ConfigToken, DurableTokenStore, Server, ServerConfig, ServerHandle};
 use tokio::sync::Mutex;
 use tokio::task::JoinHandle;
 use tokio::time::Instant;
@@ -186,6 +194,8 @@ impl DaemonBuilder {
         }
 
         let composition = compose::build(&self.config, &self.paths, self.compose).await?;
+        let config_tokens =
+            compose::server::config_tokens(&self.config, &composition.redactor).await?;
         Ok(Daemon {
             config: self.config,
             paths: self.paths,
@@ -194,6 +204,7 @@ impl DaemonBuilder {
             handle_signals: self.handle_signals,
             lock,
             composition,
+            config_tokens,
         })
     }
 }
@@ -208,6 +219,8 @@ pub struct Daemon {
     handle_signals: bool,
     lock: DaemonLock,
     composition: Composition,
+    /// Resolved `[server.auth] token` (imported when serving starts).
+    config_tokens: Vec<ConfigToken>,
 }
 
 impl Daemon {
@@ -252,6 +265,7 @@ impl Daemon {
             handle_signals,
             lock,
             composition,
+            config_tokens,
         } = self;
         let started_at = Utc::now();
         let signal = ShutdownSignal::new();
@@ -273,6 +287,7 @@ impl Daemon {
         match Self::bring_up(
             &mut running,
             server_config,
+            config_tokens,
             &paths,
             started_at,
             handle_signals,
@@ -311,6 +326,7 @@ impl Daemon {
     async fn bring_up(
         running: &mut Running,
         server_config: ServerConfig,
+        config_tokens: Vec<ConfigToken>,
         paths: &CraftPaths,
         started_at: chrono::DateTime<Utc>,
         handle_signals: bool,
@@ -351,14 +367,21 @@ impl Daemon {
             "startup recovery finished"
         );
 
-        // 7. owned background tasks.
+        // 8. owned background tasks.
         running.relay = Some(composition.services.start_relay());
         running.sweeper = Some(composition.services.start_approval_sweeper());
 
-        // 8. serve.
+        // 9. serve, with durable API tokens. The daemon runs the shutdown
+        // sequence itself (the server's two phases around the supervisor).
+        let tokens = DurableTokenStore::open(Arc::new(composition.store.clone()))
+            .await
+            .map_err(|e| DaemonError::compose("the API token store", e))?;
         let server = Server::builder()
             .services(composition.services.clone())
             .config(server_config)
+            .token_store(Arc::new(tokens))
+            .config_tokens(config_tokens)
+            .managed_shutdown(true)
             .process_control(Arc::clone(&composition.process_control))
             .metrics_registry(composition.metrics.clone())
             .build()
@@ -369,20 +392,21 @@ impl Daemon {
         let local_addr = server.local_addr();
         running.server = Some(server.clone());
 
-        // 9. pid file, now that we are listening.
+        // 10. pid file, now that we are listening.
         running.pid = Some(PidFile::write(
             &paths.pid_file(),
             &PidInfo::current(started_at, &running.socket_path),
         )?);
 
-        // `system.shutdown` stops the server by itself; finish the job.
+        // `system.shutdown` only drains the server (managed shutdown): run the
+        // ordered sequence.
         let signal = running.signal.clone();
         let stop = running.stop.clone();
         running.tasks.push(tokio::spawn(async move {
             tokio::select! {
                 () = stop.cancelled() => {}
-                _ = server.closed() => {
-                    tracing::info!(component = "daemon", "server closed (system.shutdown); shutting down");
+                _ = server.shutdown_requested() => {
+                    tracing::info!(component = "daemon", "system.shutdown requested; shutting down");
                     signal.request_graceful();
                 }
             }
@@ -471,6 +495,25 @@ impl Running {
         outcome
     }
 
+    /// The server's close phase, bounded by `budget` (and by the server's own
+    /// drain deadline).
+    async fn close_server(
+        &self,
+        server: &ServerHandle,
+        budget: Duration,
+        report: &mut ShutdownReport,
+        cut: &mut bool,
+    ) {
+        let drain = server.shared().config.shutdown_deadline;
+        match self
+            .bounded("server", budget, server.close(drain.min(budget)))
+            .await
+        {
+            Some(r) => report.server = Some(r),
+            None => *cut = true,
+        }
+    }
+
     async fn stop_all(&mut self, deadline: Duration) -> ShutdownReport {
         let started = Instant::now();
         let remaining = |reserve: Duration| {
@@ -482,17 +525,16 @@ impl Running {
         let mut report = ShutdownReport::default();
         let mut cut = false;
 
-        // 1. server: stop accepting, drain, close connections, remove socket.
-        if let Some(server) = self.server.take() {
-            let drain = server.shared().config.shutdown_deadline;
-            let budget = remaining(STORAGE_RESERVE);
-            match self
-                .bounded("server", budget, server.shutdown(drain.min(budget)))
-                .await
-            {
-                Some(r) => report.server = Some(r),
-                None => cut = true,
-            }
+        // 1. server, drain: stop accepting and refusing new requests; clients
+        // stay connected and subscribed.
+        let server = self.server.take();
+        if let Some(server) = &server {
+            let drained = server.begin_drain();
+            tracing::debug!(
+                component = "daemon",
+                notified = drained.connections_notified,
+                "server draining"
+            );
         }
 
         if let Some(composition) = self.composition.take() {
@@ -505,7 +547,8 @@ impl Running {
                 ..
             } = composition;
 
-            // 2. supervisor: stop assigning, park running turns, processes.
+            // 2. supervisor: stop assigning, park running turns (persisted),
+            // processes per policy.
             let budget = remaining(STORAGE_RESERVE);
             match self
                 .bounded(
@@ -533,7 +576,27 @@ impl Running {
                 cut = true;
             }
 
-            // 4. relay (drains committed events), then sweeper.
+            // 4. relay flush: every committed event reaches the hub, and so
+            // the subscribers that are still connected.
+            if let Some(relay) = &self.relay {
+                let budget = remaining(STORAGE_RESERVE);
+                match self.bounded("relay flush", budget, relay.drain()).await {
+                    Some(Ok(_)) => {}
+                    Some(Err(e)) => {
+                        tracing::warn!(component = "daemon", error = %e, "relay flush failed");
+                    }
+                    None => cut = true,
+                }
+            }
+
+            // 5. server, close: flush subscriptions, close connections, remove
+            // the socket.
+            if let Some(server) = &server {
+                self.close_server(server, remaining(STORAGE_RESERVE), &mut report, &mut cut)
+                    .await;
+            }
+
+            // 6. relay, then sweeper.
             if let Some(relay) = self.relay.take() {
                 let budget = remaining(STORAGE_RESERVE);
                 report.relay_graceful = self
@@ -561,7 +624,7 @@ impl Running {
                 report.sweeper_graceful = true;
             }
 
-            // 5. executors.
+            // 7. executors.
             let budget = remaining(STORAGE_RESERVE);
             if let Some(failures) = self
                 .bounded("executors", budget, executors.shutdown_all())
@@ -572,7 +635,7 @@ impl Running {
                 }
             }
 
-            // 6. storage: checkpoint and close. Everything that writes has
+            // 8. storage: checkpoint and close. Everything that writes has
             // stopped; what was cut short is dropped here, which aborts its
             // tasks before the pools close.
             drop(worker);
@@ -584,12 +647,16 @@ impl Running {
             .await
             .is_ok();
         } else {
+            if let Some(server) = &server {
+                self.close_server(server, remaining(STORAGE_RESERVE), &mut report, &mut cut)
+                    .await;
+            }
             report.relay_graceful = true;
             report.sweeper_graceful = true;
             report.storage_closed = true;
         }
 
-        // 7. lifecycle files.
+        // 9. lifecycle files.
         self.stop.cancel();
         for task in self.tasks.drain(..) {
             task.abort();
@@ -608,7 +675,7 @@ impl Running {
         let _ = socket::clear_stale_socket(&self.socket_path);
         report.socket_removed = !self.socket_path.exists();
 
-        // 8. the lock, last.
+        // 10. the lock, last.
         if let Some(lock) = self.lock.take() {
             lock.release();
         }

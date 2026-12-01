@@ -3,7 +3,11 @@
 //! * a turn that is running when the daemon shuts down is parked, not
 //!   completed, and the next daemon resumes it;
 //! * a second shutdown request takes the fast path and still leaves the
-//!   directories reusable.
+//!   directories reusable;
+//! * a client that stays subscribed during the shutdown receives the events
+//!   that park its turn (`runtime.recovering`) **before** its connection
+//!   closes: the server drains, the supervisor parks, the relay flushes, and
+//!   only then are connections closed.
 
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
@@ -11,7 +15,9 @@ mod support;
 
 use std::time::Duration;
 
+use craft_client::SessionEvent;
 use craft_provider_testing::server::emulation::{Reply, StreamOptions};
+use futures::StreamExt;
 use serde_json::json;
 use support::{
     connect, events_until, git_repo, mock, params, scenario, start, start_turn, stop, subscribe,
@@ -150,5 +156,74 @@ async fn a_second_shutdown_request_takes_the_fast_path() {
     // The lock was released and the data is intact: a new daemon starts.
     let next = start(root.path(), config()).await;
     stop(&next).await;
+    provider.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_subscriber_receives_the_park_events_before_its_connection_closes() {
+    let slow = "An answer that the shutdown interrupts. ".repeat(60);
+    let provider = mock()
+        .stream_reply_with(
+            Reply::text(&slow),
+            StreamOptions::new()
+                .chunk_size(4)
+                .event_delay(Duration::from_millis(50)),
+        )
+        .build()
+        .await
+        .unwrap();
+    let root = tempfile::tempdir().unwrap();
+    let repo = git_repo(&[]);
+    let daemon = start(
+        root.path(),
+        support::config(root.path(), &provider.openai_base_url(), vec![]),
+    )
+    .await;
+    let client = connect(daemon.socket_path()).await;
+    let s = scenario(&client, repo.path(), "watched-shutdown").await;
+    let mut sub = subscribe(&client, &s.session_id, 0).await;
+    start_turn(&client, &s.session_id, "Take your time.").await;
+    events_until(&mut sub, "provider.first_token").await;
+
+    // Shut down while the client is still subscribed, and keep reading.
+    let deadline = Duration::from_secs(20);
+    let shutting = {
+        let daemon = daemon.clone();
+        tokio::spawn(async move { daemon.shutdown(deadline).await })
+    };
+    let mut after: Vec<String> = Vec::new();
+    within("the subscription to end", async {
+        while let Some(next) = sub.next().await {
+            match next {
+                Ok(SessionEvent::Event(e)) => after.push(e.event_type),
+                Ok(SessionEvent::Stream(_) | SessionEvent::Live { .. }) => {}
+                // Connection lost (closed by the server) or ended.
+                Ok(_) | Err(_) => break,
+            }
+        }
+    })
+    .await;
+    let report = within("shutdown", shutting).await.unwrap();
+
+    assert!(
+        after.iter().any(|t| t == "runtime.recovering"),
+        "the park events must reach the subscriber before the connection closes: {after:?}"
+    );
+    assert!(
+        !after.iter().any(|t| t == "turn.completed"),
+        "a shutdown never completes the turn: {after:?}"
+    );
+    assert!(report.clean, "{report:?}");
+    let server = report.server.as_ref().expect("the server was closed");
+    assert!(server.subscriptions_flushed, "{server:?}");
+    assert!(report.elapsed < deadline, "{report:?}");
+    let supervisor = report.supervisor.as_ref().expect("the supervisor stopped");
+    assert!(
+        supervisor.runtimes_marked_for_recovery >= 1,
+        "{supervisor:?}"
+    );
+
+    drop(sub);
+    drop(client);
     provider.shutdown().await;
 }

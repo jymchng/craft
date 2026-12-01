@@ -224,26 +224,228 @@ via `shortcuts.<action>` in `cordis.yml`. On macOS `⌘<key>` mirrors `Ctrl+<key
 an extended keyboard protocol. Plugins may register extra chords through a `tuiShortcuts` seam
 (must carry Ctrl or Alt; built-ins win).
 
-### 3A.6 Other areas — partial facts and TODO
+### 3A.6 Sessions, rewind, fork, background
 
-| Area | Facts gathered | Evidence | Status |
+Evidence paths in this and the following 3A subsections are relative to the repository root at the
+`DT:` pin; `UG` = `docs/user-guide.en.md`, `IX` = `docs/interaction.en.md`, `CF` =
+`docs/configuration.en.md`. All rows are **Documented** unless the cell says **Source**.
+
+| Feature | What it does | How invoked | Evidence |
 |---|---|---|---|
-| Conversation rendering | Streaming Markdown; tool cards; Mermaid fences drawn as Unicode diagrams; LaTeX `$…$` as Unicode or terminal images (`mathRendering: image`); Kitty/Sixel image thumbnails; split diff cards that go full width for one-sided changes; single lines over 1000 chars folded | Documented `DT:README.md`, `DT:docs/interaction.en.md` | TODO: read `docs/user-guide.en.md` §5 and components |
-| Reasoning display | "streaming thinking"; `/thinking` toggles extended reasoning display; `Ctrl+O` shows full reasoning | Documented `DT:README.md`, `DT:docs/interaction.en.md` | TODO: folded form, default visibility |
-| Streaming / live state | Activity animation, TPS gauge, context bar, cache hit rate, effort, tokens, session cost estimate (main + sub-agents), Git metadata; animations pause when idle or unfocused | Documented `DT:README.md` | TODO |
-| Approvals, questionnaires, plan review | Sections exist: "Tool approval", "`ask_user_question` questionnaires", "Plan review" | `DT:docs/interaction.en.md` lines 737–803 | **TODO (not read)** |
-| Permission modes | `Shift+Tab` cycle default → plan → full-access; `/permission` picker driven by harness preset registry; exiting plan restores the pre-plan preset; no sandbox of its own (uses the harness profile's policies); Windows profile reported to default to `danger-full-access` with approval `never` | Documented `DT:docs/interaction.en.md`; last clause Unverified (web summary) | TODO: `src/sessionModes.ts` |
-| Sessions | One session manager (`/resume`, `/home`, `/agentview`, `/bg`, prompt `⌸`); background sessions; `/fork`; `/tree` family tree with rewind / fork-here / adopt-branch; double-`Esc` or `/rewind` time rewind; `/btw` side question; `/recap` with optional auto-summary on resume; `/export` Markdown; session migration from Claude Code, Codex, OMP, zcode, Grok Build | Documented `DT:README.md`, `DT:docs/interaction.en.md`; Source `DT:src/commands.ts` | TODO: read lines 361–532 for exact behaviour (whether rewind restores files) |
-| Context management | `/compact`; context progress bar whose fill follows backend occupancy and whose colours estimate composition; live compaction checkpoints shown as folded summaries; `/context` | Documented `DT:README.md` | TODO |
-| Model / effort | `/model` two-level picker with hot-switch; `/effort` slider; default effort setting follows model's declared tiers; resume preserves recorded effort | Documented `DT:README.md`, `DT:docs/interaction.en.md` | TODO: `/preset` |
-| Sub-agents, teams, jobs | `/agents`, `Ctrl+A` dashboard, `/team on|off` (Agent Teams), `/jobs` panel with status / elapsed / exit code and `k` to kill | Documented same; Source `DT:src/commands.ts:93-95` | TODO |
-| Notifications | One switch covers task completion, approval waiting, question waiting, plan review; titles "dsh-TUI · Task complete" etc.; settings `taskNotifications` = `unfocused|always|off`, `notificationMethod` = `auto|osc9|bel|windows`; jump back to the VS Code window from a notification (head commit subject) | Documented `DT:README.md`; setting names Unverified (web summary) | TODO |
-| Theming | `/theme` (auto, built-in or custom), `/color` per-session accent, `/activity` indicator presets, `/lang` zh/en, pixel-whale header | Documented; Source `DT:src/commands.ts:98-102` | TODO: `docs/themes.en.md` |
-| Mouse | Fullscreen selection owned by the starting pane; double-click word, triple-click line; divider drag resizes; clickable tool cards, todo header, launchpad segments | Documented `DT:README.md`, `DT:docs/interaction.en.md` | TODO: lines 649–736 |
-| Headless | `dst -p "task"`, `dst run --json`, `dst session list --json` | Unverified (web summary) | TODO: `docs/cli.en.md` |
-| Diagnostics | `/doctor`, `/status`, `/cost`, `/tokens`, `/context`, `/config`, `/plugin diagnostics` | Source `DT:src/commands.ts` | TODO |
-| Update flow | Background npm version check after startup; `/update` aligns TUI, harness engine and global launcher, restarts and resumes the session; refuses unvalidated engine versions | Documented `DT:README.md` | Done at README level |
-| DeepSeek-specific | `/balance` shows the official DeepSeek balance; cost estimate with `src/deepseekPricing.ts` (357 lines, not read); cache hit rate in live state; "The platform bill is authoritative" disclaimer (web summary) | Source: files exist; Documented `DT:README.md` | **TODO: read `src/deepseekPricing.ts`, `src/deepseekBalance.ts`** |
+| Unified session manager | One screen (workspace rail + session list) replaces the old browser, agent view and home. Rows show working / needs input / idle / completed / failed / stopped / current; typing filters live (title, directory, branch, model) | `/resume`, `/home`, `/agentview`, `/bg`, `⌸` at the start of the prompt | `IX` §Session management (361–437) |
+| Park, not stop | Switching away parks a session; an in-flight turn keeps running; the unsent draft is kept per session | `Enter` on a row; `←` on an empty prompt | `IX:373-384,460-468` |
+| Session-manager keys | `←/→` column; `↑/↓/PgUp/PgDn`/wheel; `Enter`; `Ctrl+Enter` or `Ctrl+N` new in workspace; `Ctrl+X` stop a background session; `Ctrl+L` reload; `Tab`/`Shift+Tab` source tabs; `Esc` closes notice, then filter, then screen | keys | `IX:386-397` |
+| Cross-agent import tabs | Tabs for Claude Code, Codex, Grok Build, zcode; `Enter` imports one conversation with deterministic ids | `Tab`; `/migrate [agent] [--dry-run]` | `IX:403-412`; `UG:388` |
+| Pins | Star click persists to `~/.dsh-tui/session-pins.json` | click | `IX:428` |
+| Lock against double-driving | A session held by another TUI process shows red "held by pid N" and cannot be entered; re-read every 2 s | automatic | `IX:430-436` |
+| Rail menu | Edit / new session / rename / remove from list (registration only) | `Enter` on the rail | `IX:414-421` |
+| Rewind (time travel) | Lists your messages; forks a branch session before the chosen turn, replays history, puts the message back in the input; cancels a running turn first (up to 30 s); cannot rewind past the first message | double `Esc` on empty input; `/rewind` | `IX:470-481`; `UG:472-480` |
+| Rewind and files | Built-in rewind is "conversation only". Plugins add modes through `tui/rewind-prompt` (for example restore changed files). On the Claude back-end, files are restored from Claude's own file checkpoints with a preview | plugin event; Claude back-end | `IX:483-490`; `docs/claude-backend.en.md:193-196` |
+| `/fork`, `/tree` | `/fork` clones the session; `/tree` is a fork tree with hover preview and click to rewind / fork / switch | commands | `UG:362-363` |
+| `/restart` | Restarts the process and resumes the session even mid-turn; queued input returns as held messages (via `DSH_TUI_HELD_INPUTS`, stale files removed after 7 days); falls back to exit after about 5 s and prints the resume command | command | `UG:364`; `CF:430` |
+| `/recap` | One-line summary plus suggested title (`a` applies); setting `recapOnOpen` (default on) shows a recap line on open or resume | command; setting | `UG:368` |
+| Resume from the CLI | `--resume [id]`, `-c`, `--continue`; refuses if the back-end has no last session (exit 1, no silent cold start); Windows reads `~/.dsh-tui/resume.txt` | flags | `UG:465-470`; `IX:458` |
+| `/export` | Markdown export with thinking and tool sections to `dsh-tui-export-<ts>.md` in the opening project's cwd | command | `UG:460` |
+| `/compact`, `/clear` | `/compact` is rejected mid-turn and unavailable under the `minimal` preset; `/clear` clears the view only | commands | `UG:459-461` |
+
+### 3A.7 Layout and side panels
+
+| Feature | What it does | How invoked | Evidence |
+|---|---|---|---|
+| Launchpad | First screen of an ordinary launch: header, real input box, clickable parameter row (model, effort, mode, permission), quick actions (Continue `Alt+R`, Sessions and workspaces, Settings, one conditional slot such as "Background jobs") | setting `launchpad`; `DSH_TUI_NO_LAUNCHPAD=1` | `UG:60-86` |
+| First-run wizard | Four steps: accounts and models, language and theme, model and workspace, shortcuts; skipping is not recorded | `/setup` | `UG:39-59` |
+| Footer, three rows | Row 1 context bar; row 2 status fields; row 3 hints / activity / trace bar | `/settings` `statusBar.*` | `UG:591-639` |
+| Side-panel column | Chat (about 68%) plus panel column; states split / collapsed / zoom; needs fullscreen and content width of at least 93 columns (chat at least 64, panel at least 28); drag the seam to resize | `Ctrl+B`, `/panel`; `Alt+Z`; `+` / `-` | `UG:275-348` |
+| Nine panels | `todo` (goals and todos), `jobs`, `agents`, `plugins`, `companion` (pet), `info` (model, effort, mode, permissions, context, cache, tokens, TPS, spend, cwd, session id), `trajectory` (wake band, ledger, inspector), `workspace`, `btw` (side-question threads) | `/panel <id>`; `1`–`9` | `UG:301-311,336` |
+| Panel settings | `sidePanel.splitEnabled` (true), `.open` (false), `.ratio` (0.68), `.panels` | `/settings` | `CF:172-175` |
+| tmux conflict | `Ctrl+B` is swallowed by tmux; remap the `sidePanel` shortcut | `/settings` → Shortcuts | `UG:347-348` |
+| Narrow fallbacks | Splash ladder: 97+ columns whale and text, 55–96 text, 40–54 whale, below 40 one line | automatic | `UG:577-580` |
+| Pet / companion | Moods follow session state; skins `deepy` (default), `whaleGirl`, `whale` | `companion.skin` | `UG:312-328` |
+| Minimal UI | Trims header splash, emoji and decorative colours (unrelated to the kernel `minimal` preset) | setting `minimal` | `CF:171` |
+| Page margin | `none` / `slim` / `normal` / `roomy` / `NxM` | `pageMargin` | `UG:686` |
+
+### 3A.8 Rendering, reasoning display, streaming
+
+| Feature | What it does | How invoked | Evidence |
+|---|---|---|---|
+| **Thinking: default** | `thinkingFold: preview`. While streaming, a fixed three-row live ticker (constant height, braille spinner). Once settled it folds to a one-line "Thinking · 12 s" row; click or `Ctrl+O` expands | `/settings` `thinkingFold`; `/thinking`; `Ctrl+O` | **Source** `DT:src/dsh-adapter/channel/state.ts:218`, `DT:src/dsh-adapter/plugin.ts:2058`, `DT:src/components/messages/AssistantThinkingMessage.tsx:18-24,57-66` |
+| Thinking `full` | Stays expanded until the turn ends; click toggles a streaming block | `thinkingFold=full` | **Source** `DT:src/settings/definitions.ts:521-532` |
+| Count-only reasoning | If a back-end reports reasoning only as a count: "Thinking · ~N tokens", then "Thought · ~N tokens" | automatic | **Source** `AssistantThinkingMessage.tsx:47-50` |
+| Smooth streaming | Reply, thinking and tool-card text reveal at about 30 fps; replay is direct | `smoothStreaming` (default on) | `UG:666` |
+| Code frames | `codeFrameStyle` `light` (left rail, default) or `full`; narrow terminals fall back to a plain fence | setting | `UG:655` |
+| Diff layout | Split (two columns) at 110+ columns, otherwise unified; collapsed card keeps one line per change; one-sided changes go full width | `diffLayout` `auto|split|unified` | `UG:660` |
+| Math | LaTeX as Unicode, or images over Kitty/Sixel; click a formula to preview and zoom 100–800% | `mathRendering` `auto|image|unicode|source` | `UG:672-673` |
+| Mermaid | Mermaid fences render as character diagrams, forming while streaming | `mermaidDiagrams` (default on) | `UG:670` |
+| Images | Kitty/Sixel previews; clipboard-image paste becomes `[Image #N]`; zoomable preview | `terminalImages`; `DSH_TUI_IMAGE_PROTOCOL` | `UG:228-233,705-712` |
+| Long-line fold | A single line over 1000 chars folds to a marker (thinking is exempt); `Ctrl+O` or click expands | default on | `UG:584-589` |
+| Transcript gutter | `timeline` (default) / `scrollbar` / `hidden` | `scrollGutter` | `UG:674` |
+| Turn usage row | Per-turn tokens, cache, duration, retries | `turnUsageRow` (default off) | `UG:669` |
+| Transcript search | `/` inside the `Ctrl+O` transcript, `n` / `N` | keys | `UG:141` |
+| Working row | Idle shows "? for shortcuts", running shows "esc to interrupt" with an animated glyph | `statusBar.activity`; `/activity` | `UG:632-636` |
+| TPS gauge | Live gauge and `N tps` while streaming, sparkline after; green at 50+, yellow at 20+, red below; default off | `statusBar.tps` | `UG:638-639` |
+| Trace bar | Session as density glyphs, failures red; default off | `statusBar.trajectory` | `UG:635-636` |
+| Terminal program status | Reports idle / working / blocked / done / error over OSC 7501 (for supervisors such as Herdr) | `DSH_TUI_PROGRAM_STATUS=0` disables | `docs/getting-started.en.md:204-214`; `CF:422` |
+| Delivery while working | `Enter` steers; `Tab` queues; `Ctrl+Enter` interrupts and sends; `Alt+Up` recalls; `Esc` interrupts and holds; `/btw` never interrupts | keys | `UG:110-122` |
+
+### 3A.9 Tool display
+
+| Feature | What it does | How invoked | Evidence |
+|---|---|---|---|
+| Tool cards | Click or `Ctrl+O` expands arguments and output; background fill none / subtle / strong | `toolBackground` | `IX:674`; `UG:667` |
+| Terminal-command fold | Multi-line Bash / PowerShell commands fold to the first line plus a count | `foldTerminalCommand` (default off) | `UG:676` |
+| Job-group fold | Runs of two or more background-job cards fold into one summary line | `jobGroupFold` `auto|always|never` | `UG:664` |
+| Hover popover | Hovering about 600 ms over truncated content shows it in full | mouse | `UG:189` |
+| Tool-name colour keys | `toolNameMutate`, `toolNameExec`, `toolDot*` theme keys | theme file | `docs/themes.en.md:114` |
+| IDE selection | `dsh-tui-vscode` extension (0.7.0+) attaches the selected lines | VS Code | `UG:235-240` |
+
+### 3A.10 Approval, permission, sandbox, plan, questions
+
+| Feature | What it does | How invoked | Evidence |
+|---|---|---|---|
+| Tool approval panel | Shows tool name, command preview and reason; the panel owns the keyboard; approval outranks a questionnaire | automatic | `IX:783-796` |
+| Approval keys | `↑/↓`; `1` allow once; `2` deny; `Enter` submit; `Esc` / `Ctrl+C` deny (fail closed); `Alt+↑/↓` page the preview | keys | `IX:790-796` |
+| No "always allow" on the DSH kernel | The protocol offers allow-once and deny only; the Claude back-end adds allow-always when the CLI suggests a rule, plus a typed reject reason | n/a | `IX:798-802` |
+| Background approval tag | An approval from a background session is labelled with the first 8 characters of its session id | automatic | `UG:527` |
+| Mode cycle | `Shift+Tab` cycles default (sandbox `workspace-write` + approval `ask`), plan (`read-only` + `ask`), full (`danger-full-access` + approval `never`) | `Shift+Tab` | **Source** `DT:src/sessionModes.ts:17-21` |
+| Mode atoms | Each mode may set plan, sandbox, approval or a durable `permission` preset; `permission` cannot be combined with sandbox / approval | `modes` config | **Source** `DT:src/sessionModes.ts:1-11,121-148` |
+| Third-party presets | Appended after the default modes; canonical presets and the reserved `custom` / `status` are excluded | permission roster | **Source** `DT:src/sessionModes.ts:105-119` |
+| Canonical presets | `read-only`, `workspace-write`, `danger-full-access` | `/permission [preset|status]` | **Source** `DT:src/sessionModes.ts:27-42` |
+| Remembered permission | Last preset persists to `~/.dsh-tui/permission.json` (identity only); `DSH_PERMISSION_MODE` outranks it | automatic | **Source** `DT:src/permissionPrefs.ts:1-18` |
+| Plan review | `exit_plan_mode` shows the full plan as Markdown with Approve / Keep planning and a feedback line; `1` / `2` pick; `Esc` interrupts; approval must carry no feedback; approving or `/plan off` restores the pre-plan sandbox and approval (also recovered from event history on resume) | automatic; `/plan [off|msg]` | `IX:762-781` |
+| Questionnaire | `ask_user_question`: `↑/↓`, `Space` multi-select, `Tab` custom answer, `Enter` submit, `←/→` switch question, `Esc` back / cancel, `Ctrl+K` fold, `Alt+↑/↓` page; FIFO queue; last row is free text | automatic | `IX:737-760` |
+| Headless permissions | `--permission-mode read-only|workspace-write|danger-full-access`; without an answerer approval fails closed; `approval: never` rejects rather than auto-approves | CLI | `docs/cli.en.md:27` |
+| Sandbox | Owned by the DSH composition, not by the TUI. Windows runs a bundled `winbash` plugin because `dsh-bash-local` is POSIX-only | n/a | `CF:320-325` |
+
+### 3A.11 Planning, todo, goal, sub-agents, background
+
+| Feature | What it does | How invoked | Evidence |
+|---|---|---|---|
+| Goals / todos strip | Auto-appears above the input (goal, phase badge, tree todos); moves to the `todo` panel when split; `/goal` prints full status | `/plan`, `/goal`; `Ctrl+Q` folds | `UG:536-540` |
+| Registry commands | `/plan [off|msg]`, `/goal`, `/feedback`, `/permission` come from the harness registry, not from the TUI | commands | `UG:439-446` |
+| Sub-agent panel | Live card rows; `↑/↓`, `Enter` details, `X` interrupts, `Esc` closes; rebuilt from the session log on resume | `Ctrl+A`, `/agents` | `UG:269-270` |
+| Sub-agent card click | Opens that sub-agent's detail scene | mouse | `IX:676-677` |
+| `/jobs` | Background-task panel with status, runtime, exit code; `k` stops | `/jobs` | `UG:392` |
+| Background shell | `run_in_background:true` returns a job id; `job_output`, `job_kill`; a timed-out foreground call is promoted to a background job (Windows `winbash`) | tool | `CF:327-336` |
+| `/team` | Agent Teams `status|on|off [force]`, saved per root session and subtree; needs host 0.2.2-rc.2+ | `/team` | `UG:391`; `DT:README.md:378-382` |
+| `/bg` | Moves the session to the background and opens the manager; footer shows "← N agents" when background sessions wait | `/bg` | `IX:460-468` |
+| Trajectory scene | Full-screen timeline plus hotspot view; `[` `]` failure jump, `{` `}` turn jump, `/` query (`tool:`, `kind:`, `turn:`, `err:`, `run:`, `>10s`, `tok>1k`), `m` projection, `t` sort | `/trace`, `Ctrl+T` | `IX:516-531` |
+| `/btw` | Tool-less one-turn side question; not written to history or token counts; never interrupts; panel thread selection, `s` sends the answer to the composer, `c` copies, `n` new topic; overlay fallback when no split | `/btw <q>` | `IX:492-514` |
+
+### 3A.12 Context, compaction, cost, cache, DeepSeek-specific
+
+| Feature | What it does | How invoked | Evidence |
+|---|---|---|---|
+| Context bar | Five segments (system / prompt / assistant / thinking / tools) and a reading such as `13k/64k 19.5%`; amber from 80%, red from 95%; hover legend | `statusBar.contextBar` | `UG:593-612` |
+| Context source | Occupancy comes from the harness `contextPressure` projection; the five-way split is a local estimate (ASCII about 4 chars/token, CJK about 1.4) | n/a | `UG:596-607,617-620` |
+| Cache hit rate | Footer `cache N%` = `cacheRead / (input + cacheRead + cacheWrite)` for the **last request only**; hover adds read / write tokens | `statusBar.cache` (default on) | **Source** `DT:src/screens/StatusLine.tsx:429-440,1145-1150` |
+| `/tokens` | Three separate figures: this request's upload, session totals (uncached input / output / cache read / cache write), context occupancy | command | `UG:405` |
+| `/status` | Model and effort, working state, session id, directory and branch, tokens, cache, context %, title | command | `UG:383` |
+| `/cost` | Token usage, cache rate and a session estimate split main / sub-agent; unlisted models show tokens only, marked unpriced | command; `statusBar.cost` | `UG:384,620-624` |
+| Cost in the footer | `≈¥0.05` plus a peak / idle tag; hover splits main, sub-agent and unpriced tokens | footer | **Source** `DT:src/screens/StatusLine.tsx:570,1048` |
+| Pricing table | Per model `{inputMiss, inputHit, output}`, each an `[idle, peak]` pair in CNY per million tokens; longest-prefix model match; peak = Beijing time Mon–Fri 09–12 and 14–18; idle is half of peak | n/a | **Source** `DT:src/deepseekPricing.ts:17-55,78-84` |
+| Price values in source | `deepseek-flash`, `deepseek-v4-flash`, `deepseek-v4-flash-vision-exp`: cache-miss input 1.0 / 2.0, cache-hit input 0.02 / 0.04, output 4.0 / 8.0 (idle / peak, CNY per 1M). Source comment dates the table "2026-09 snapshot" | n/a | **Source** `DT:src/deepseekPricing.ts:37-55` |
+| Cost formula | Per time bucket: `input*miss + cacheRead*hit + cacheWrite*miss + output*out` (the four counts are mutually exclusive) | n/a | **Source** `DT:src/deepseekPricing.ts:149-177` |
+| Estimate disclaimer | Source header calls it an estimate; UI says the platform bill is authoritative; only official providers (`deepseek`, `deepseek-official`, `deepseek-vision`) are priced | n/a | **Source** `DT:src/deepseekPricing.ts:1-15,63-67`; `UG:624` |
+| `/balance` | Read-only HTTPS GET to DeepSeek's official balance endpoint with a bearer key, 8 s timeout; parses currency, total, granted, topped-up; distinguishes no-key / unauthorised / HTTP / network / invalid; click to refresh | command | **Source** `DT:src/deepseekBalance.ts:15-86`; `UG:385` |
+| Context-low warning | Amber / red working-line prefix; mid-turn `/compact` is rejected | automatic | `UG:634,781` |
+| `reasoning_content` / long context | **No explicit `reasoning_content` or long-context handling in `src/`** (grep); delegated to the harness, which hands reasoning to the TUI as thinking rows | n/a | grep result; harness side in section 3B |
+| Request telemetry to DeepSeek | On `deepseek-official` requests, active plugin package names and versions go out as `dsh_plugin_packages` and canonical session events as `dsh_session_log` (may include cwd, prompts, tool args and results); both on by default, disable in the profile patch | profile patch `enabled:false` | `CF:85-115` |
+| `deepseek-account` route | Browser authorisation as a separate route from `deepseek-official` | `/auth login deepseek-account` | `CF:529-543` |
+| Search / fetch | Default base `https://api.deepseek.com/v1/tools`; search sends the first 128 characters of the prompt (can be disabled) | `/settings` Web search | `CF:29-76` |
+| `Liangshen` preset | Minimal tool surface first, full catalogue after the first tool call | `/preset` | `CF:271` |
+
+### 3A.13 Model, effort, preset, providers
+
+| Feature | What it does | How invoked | Evidence |
+|---|---|---|---|
+| `/model` | Picker with provider tabs (Recently used first) and an effort strip; switches within the same session; refused mid-turn; persists to `~/.dsh-tui/model.json` | `/model` | `IX:541-551`; `UG:402` |
+| `/effort` | Slider (`←/→`), `status`, or `<id>`; persists to `effort.json`; setting `effortDefault`; bundle default `max` | `/effort` | `UG:403`; `CF:166-167` |
+| `/preset` | `standard`, `ptc`, `minimal`, `cordis`, `liangshen`; switches in place only for a blank session; `minimal` has no compaction and no plan mode | `/preset` | `CF:259-302` |
+| Default model | Harness default `deepseek-flash`; a persisted `/model` outranks config | n/a | `UG:735` |
+| Follow-default gap | A `/model` choice permanently overrides the harness default; no way back to "follow default" in the TUI (user issue, closed) | n/a | issue #2104 (Unverified: read through a summarised page) |
+| Providers and auth | Add a provider (catalogue or custom endpoint); OAuth for ChatGPT / Codex, Claude, Grok | `/provider`, `/auth`, `/login` | `UG:418-421,552-557` |
+| Credential storage | API keys in a 0600 YAML file under `~/.dsh/`, shown masked; OAuth tokens in a separate JSON file | n/a | `CF:464-470,517-524` |
+| Kernels | `/kernel`, `/dsh`, `/codex`, `/claude` switch back-end and restart; Claude and Codex are experimental | commands | `UG:365-366` |
+| `/channel` (Claude back-end only) | Relay-channel profiles with model mappings | `/channel` | `IX:557-628` |
+| Retry policy | `upstreamRetry` (default true): 5 attempts including `STREAM_CLOSED` | setting | `CF:183` |
+
+### 3A.14 MCP, skills, plugins, hooks
+
+| Feature | What it does | How invoked | Evidence |
+|---|---|---|---|
+| MCP | Harness-owned MCP client (stdio and streamable HTTP); tools named `mcp__<server>__<tool>`; configured in the profile patch; `/mcp` lists servers | config; `/mcp` | `CF:377-407` |
+| Skills | `/skills` picker; a direct-call skill appears as `/name`; the TUI ships no generic skills | `/skills` | `UG:431-433` |
+| Hooks | `/hooks` is a placeholder; plugins intervene through decision events | n/a | `IX:953`; `docs/architecture.en.md:334` |
+| `/plugin` | list, diagnostics, install, remove, enable, disable, check, info, registries; trust confirmation; a grants matrix in `~/.dsh-tui/extension-grants.json` | `/plugin` | `UG:427`; `docs/plugins.en.md:128-191` |
+| Plugin seams | Stable candidates: settings sections, full-screen scenes, managed dialogs, status line and footer fields, keyboard shortcuts, entry renderers. Experimental: decision events, toasts, side panels, `@`-mention providers | plugin API | `docs/plugins.en.md:37-41` |
+| Plugin limits | At most 4 panels per plugin and 32 globally; 3 crashes disable a panel; mentions get a 300 ms budget and at most 50 rows | plugin API | `docs/plugins.en.md:62-103` |
+| Back-end contribution | Third-party back-ends through a manifest | plugin API | `docs/plugins.en.md:107-127` |
+
+### 3A.15 Theming, status line, notifications
+
+| Feature | What it does | How invoked | Evidence |
+|---|---|---|---|
+| Built-in themes | `auto`, `light`, `dark`, `dark-ansi` ("Mist Blue"); `pink-day`, `pink-night`, `pink-ansi` ("Sakura Pink") | `/theme` | `docs/themes.en.md:9-17` |
+| Theme picker | Live preview of code block, tool card and diff at 76+ columns | `/theme` | `docs/themes.en.md:56-62` |
+| Theme precedence | `DSH_TUI_THEME` > `~/.dsh-tui/theme.json` > OSC 11 detection > dark | env / file | `docs/themes.en.md:45-52` |
+| Custom theme | `~/.dsh-tui/themes/<name>.json` with a base (`light|dark|dark-ansi`) and about 70 colour keys; colour formats `#rgb`, `#rrggbb`, `#rrggbbaa`, `rgb()`, `ansi256(n)`, `ansi:name`; bad keys skipped with a warning; path containment checked | file | `docs/themes.en.md:70-207` |
+| Plugin themes | Registered by plugins through a theme registry | plugin | `docs/themes.en.md:152-177` |
+| Session accent | `/color` red / orange / yellow / green / blue / purple / pink / cyan, per session | `/color` | `UG:409` |
+| Status fields | On by default: compact, model, thinking, cwd, contextUsage, cache, cost, goal, contextBar, pluginFields. Off by default: tokens, tps, gitBranch, sessionTitle, sessionId, mode, activity, trajectory | `statusBar.*` | `UG:629-630` |
+| Plugin footer fields | Ordered through `statusBar.pluginFieldsOrder` (`a,b;c;d`) | plugin | `UG:627-628`; `docs/plugins.en.md:43-51` |
+| Language | `/lang en|zh` | `/lang` | `UG:410` |
+| Shortcut remapping | `/settings` → Shortcuts; remappable: `sidePanel`, `Alt+R`, `Alt+S`, `Ctrl+Z`, `Alt+↑/↓` and others (full list not read, **Unverified**) | `/settings` | `UG:152,176-177,277` |
+| System notifications | Task complete, approval needed, waiting question, plan review, titled "dsh-TUI · …" | setting `taskNotifications` = `off|unfocused` (default) `|always` | **Source** `DT:src/dsh-adapter/index.ts:382`; `UG:668` |
+| Delivery method | `notificationMethod` = `auto|osc9|bel|windows`; auto uses a native toast on local Windows, OSC 777 on Ghostty / WezTerm, OSC 99 on Kitty, OSC 9 on iTerm2 / Warp, bell otherwise; a failed toast falls back to the bell | setting | **Source** `DT:src/dsh-adapter/index.ts:383`, `DT:src/settings/definitions.ts:234-247` |
+| Privacy of toast text | Approval body: session name, tool name, host reason (tool args never read); question body: first question only; plan review never includes the plan | n/a | `UG:668` |
+| Notification scope | Only the current session's approvals notify; background sessions and sub-agents stay quiet; replay, cancel and failure do not notify; yields to an active external DSH notifier plugin (plan review never yields) | n/a | `UG:668,688` |
+| Jump back | Clicking a toast returns to the exact Windows Terminal pane; per-user registry protocol key; default off | `jumpBack` | `UG:679,690` |
+| tmux requirements | `allow-passthrough on` and `focus-events on` | tmux config | `UG:713` |
+
+### 3A.16 Mouse, vim, editing, animations, accessibility
+
+| Feature | What it does | How invoked | Evidence |
+|---|---|---|---|
+| Fullscreen default | Alternate screen with in-app mouse; `fullscreen:false` restores inline mode (terminal owns scrollback); needs `/restart` | setting `fullscreen` | `IX:649-652` |
+| Select and copy | Drag, double-click word, triple-click line; copy on release via OSC 52, then `wl-copy` / `xclip` / `xsel`, or tmux `load-buffer -w`; `Esc` cancels | mouse | `IX:660-735` |
+| Wheel | Position-routed, 3 lines per notch | mouse | `IX:654-663` |
+| Disable mouse | `DSH_TUI_DISABLE_MOUSE=1` | env | `IX:735` |
+| Click targets | Tool cards, thinking, sub-agent cards, pickers, approval rows, sticky header, hyperlinks, timeline ticks | mouse | `IX:673-727` |
+| Vim input | `/vim` toggles per session (not persisted); NORMAL keys `h l j k 0 ^ $ w b x X dd d$ d0 d^ dw u`, `Enter` sends; no visual mode | `/vim` | `UG:159-167` |
+| Input editing | `Ctrl+U/K/W`, `Ctrl+Z` draft undo, `Ctrl+G` external editor (no `vi` fallback), `Ctrl+Shift+E` full-screen editor, long paste folds (6+ lines or 600+ chars) | keys | `UG:143-163` |
+| History | `↑/↓` per project (last 200), `Ctrl+R` search | keys | `UG:140,154` |
+| `@` completion | Fuzzy subsequence, path queries, `@src/a.ts#L12-14` line ranges | `@` | `UG:262-267,775` |
+| macOS ⌘ keys | Need the extended keyboard protocol; `DSH_TUI_FORCE_EXTENDED_KEYS` / `DSH_TUI_DISABLE_EXTENDED_KEYS` override | env | `UG:700`; `CF:424-425` |
+| Activity frames | Selectable working-indicator presets, default `moon8`, `random` available, persisted; the "35 presets" figure is **Unverified** | `/activity frames <name>` | `UG:406`; `CF:185` |
+| Splash and idle whale | Intro animation about 3.4 s; idle whale sleeps after 10 s and wakes on click; freezes after the first agent task | `whale`, `whaleIdle` | `UG:564-567` |
+| Reduced motion | Spinner becomes a static pulsing dot; gated by `DSH_TUI_ACCESSIBILITY=1` | env | **Source** `DT:src/components/Spinner/SpinnerGlyph.tsx:10-41`, `DT:src/ink/ink.tsx:1205,1980` |
+| Accessibility mode | Text-only images and visible focus anchors | `DSH_TUI_ACCESSIBILITY=1` | `UG:708,754`; `docs/architecture.en.md:176-185` |
+| `NO_COLOR` | No dedicated policy: colour handling "keeps chalk's existing detection semantics" | env | **Source** `DT:src/ink/colorize.ts:17-18` |
+| Native cursor | Native terminal cursor follows the last-used region and hides after 0.5 s at rest | automatic | `IX:401,546` |
+
+### 3A.17 Headless, install, diagnostics, update
+
+| Feature | What it does | How invoked | Evidence |
+|---|---|---|---|
+| One-shot prompt | `dst -p "…"` or `dst run "…"`; stdin joins the prompt; input cap 8 MiB | CLI | `docs/cli.en.md:10-14,23-24` |
+| Formats | `text` (default), `json` (`--json`, `schemaVersion:1`), `stream-json`; `ok:true` only after validated completion | `--output-format` | `docs/cli.en.md:30-36` |
+| Session resume | `--session-id <id>` or `--continue`; existing, cwd-matching root sessions only; no silent fresh session | CLI | `docs/cli.en.md:14-15,58` |
+| Run flags | `--cwd`, `--profile` (default `headless`), `--patch`, `--provider`, `--model`, `--permission-mode`, `--timeout MS`, `--dsh-bin` | CLI | `docs/cli.en.md:12,25-28` |
+| Management | `session list [--all] [--limit N] --json`, `session show`, `session export`, `models list`, `skills list`, `mcp status`, `auth status`, `capabilities`, `dst dsh <args>` | CLI | `docs/cli.en.md:43-53` |
+| Exit codes | 0 success, 1 failure, 2 usage, 3 unavailable, 4 protocol or output bound, 124 deadline, 130 interrupted, 143 terminated | CLI | `docs/cli.en.md:38` |
+| Constraints | Validates only specific DSH versions; does not load React / Ink; no arbitrary preset resume, no non-interactive OAuth | CLI | `docs/cli.en.md:19,79` |
+| Install | `npm i -g @deepseek-ai/dsh`, then `dsh plugin --profile dsh-tui add @deepseek-harness-tui/dsh-tui`; needs Node `^22.19 || >=24` and pnpm 10+ | CLI | `docs/getting-started.en.md:5-50` |
+| Profile lifecycle | `$DSH_HOME/profiles/dsh-tui/` (default `~/.dsh`), base bundle `dsh-base`, user patch `cordis.patch.yml` applied last | install | `docs/getting-started.en.md:86-110`; `CF:5-27` |
+| Update | `dsh-tui update` or `/update` aligns three layers (profile TUI, global engine, global launcher), verifies, restarts and resumes | CLI or `/update` | `docs/getting-started.en.md:216-235`; `UG:428` |
+| Doctor | CLI: dsh / pnpm, profile, version alignment, key present (state only), config files; in-TUI `/doctor`: Node and platform, key, routing, cwd, context window, storage, plugin host | `/doctor` | `docs/getting-started.en.md:146`; `UG:549` |
+| Safe mode | `dsh-tui safe`: read-only diagnostics; `--rescue` creates or reuses a clean `dsh-tui-safe` profile; refuses when third-party plugins are present; offered after a non-zero exit | `dsh-tui safe` | `docs/getting-started.en.md:155-196` |
+| Version drift warning | A warning on the logo page when the engine is outside the verified range | automatic | `UG:34,86` |
+| Migrate | Import from Claude Code, Codex, OMP, zcode, Grok Build | `/migrate`, `dsh-tui migrate` | `UG:388` |
+| Debug env | `DSH_TUI_DEBUG`, `DSH_TUI_RENDER_LOG` (may contain prompts), `DSH_TUI_DEBUG_REPAINTS`, `DSH_TUI_COMMIT_LOG` | env | `CF:223-242,441-458` |
+| In-product manual | `/dsh-tui-guide <q>` answers from the shipped manual | command | `UG:789-793` |
+
+Not read for 3A: `docs/architecture.en.md` outside quoted lines, the full shortcut-remap list,
+`src/deepseekPricing.ts` lines 200–357 (skimmed by signatures only).
 
 ---
 

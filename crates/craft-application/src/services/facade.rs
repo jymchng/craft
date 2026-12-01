@@ -11,7 +11,8 @@
 //!
 //! ```
 //! # #[cfg(feature = "memory")]
-//! # async fn demo() {
+//! # #[tokio::main(flavor = "current_thread")]
+//! # async fn main() {
 //! use craft_application::services::testing::Harness;
 //! use craft_application::services::{CreateSession, Services, StartTurn};
 //!
@@ -51,6 +52,8 @@
 //! let report = relay.shutdown_default().await;
 //! assert!(report.graceful);
 //! # }
+//! # #[cfg(not(feature = "memory"))]
+//! # fn main() {}
 //! ```
 
 use std::sync::Arc;

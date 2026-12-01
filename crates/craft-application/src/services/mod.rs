@@ -30,24 +30,7 @@ pub mod testing;
 pub mod transitions;
 pub mod turn;
 
-pub use approval::{
-    ApprovalService, ApprovalSweeper, DecisionResult, SweepReport, SweeperHandle,
-};
-pub use diagnostics::{
-    ChildSummary, DiagnosticsService, Finding, InspectOptions, SessionInspection, Severity, Subject,
-};
-pub use event::{EventPage, EventService};
-pub use facade::Services;
-pub use hub::{
-    CloseReason, EphemeralEvent, ResyncReason, SubscribeRequest, Subscription, SubscriptionFilter,
-    SubscriptionFrame, SubscriptionHub,
-};
-pub use orchestration::{
-    ChildInspection, ChildStop, ChildView, CollectedResult, OrchestrationService, SpawnChild,
-};
-pub use recovery::{REQUIRES_INTERVENTION_CODE, RecoveryReport, RecoveryService};
-pub use relay::{OutboxRelay, RelayHandle, RelaySink, ShutdownReport};
-pub use snapshot::SessionSnapshotView;
+pub use approval::{ApprovalService, ApprovalSweeper, DecisionResult, SweepReport, SweeperHandle};
 pub use attachment::{
     AttachRequest, AttachResult, AttachmentService, ClientCapabilities, ClientHello, Negotiated,
     Presence, Registration, ServerCapabilities,
@@ -57,16 +40,31 @@ pub use context::{
     ServiceContext, ServiceLimits, SubscriptionLimits,
 };
 pub use control::StopOutcome;
+pub use diagnostics::{
+    ChildSummary, DiagnosticsService, Finding, InspectOptions, SessionInspection, Severity, Subject,
+};
 pub use error::{ErrorKind, ServiceError, ServiceResult};
+pub use event::{EventPage, EventService};
 pub use external::{
     ApprovalPolicyEngine, ControlAck, DomainRulesOnly, PolicyVerdict, RuntimeControl, SteerInput,
     TurnScheduler, WorkspaceOps, WorkspaceProvision, WorkspaceSource,
+};
+pub use facade::Services;
+pub use hub::{
+    CloseReason, EphemeralEvent, ResyncReason, SubscribeRequest, Subscription, SubscriptionFilter,
+    SubscriptionFrame, SubscriptionHub,
+};
+pub use orchestration::{
+    ChildInspection, ChildStop, ChildView, CollectedResult, OrchestrationService, SpawnChild,
 };
 pub use principal::{Grant, Principal, SessionAccess};
 pub use project::{
     CreateProject, CreateWorkspace, ProjectNeed, ProjectPatch, ProjectService, WorkspaceService,
 };
+pub use recovery::{REQUIRES_INTERVENTION_CODE, RecoveryReport, RecoveryService};
+pub use relay::{OutboxRelay, RelayHandle, RelaySink, ShutdownReport};
 pub use session::{CreateSession, ForkRequest, SessionPatch, SessionService};
+pub use snapshot::SessionSnapshotView;
 pub use turn::{
     MAX_INPUT_BYTES, StartDisposition, StartTurn, StartedTurn, SteerOutcome, TurnService,
 };

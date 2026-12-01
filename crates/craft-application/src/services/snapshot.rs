@@ -82,7 +82,10 @@ pub async fn build_snapshot(
             earliest_available,
         });
     }
-    Err(ServiceError::conflict("could not take a snapshot at a stable event position").as_race())
+    Err(
+        ServiceError::conflict("could not take a snapshot at a stable event position")
+            .marked_race(),
+    )
 }
 
 async fn recent_turns(ctx: &ServiceContext, session: &SessionId) -> ServiceResult<Vec<Turn>> {

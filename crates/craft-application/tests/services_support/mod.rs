@@ -63,6 +63,11 @@ impl Kit {
             .value
     }
 
+    /// Current stored session.
+    pub async fn session_ref(&self, id: SessionId) -> Session {
+        SessionRepo::get(&self.h.store, &id).await.unwrap().value
+    }
+
     /// Wire types of all persisted events of a session, in order.
     pub fn event_types(&self, session: &SessionId) -> Vec<EventType> {
         self.h

@@ -1022,3 +1022,30 @@ only because fewer rows were active at any instant.
   `47s · ↓ 25 tokens`, `50s · ↓ 246 tokens`, `1m 1s · ↓ 302 tokens`); the glyph stepped about every
   100-200 ms when it moved (same six glyphs) but stalled for up to 20 s between writes on the loaded
   host, so cadence figures are upper bounds on regularity, not a design target.
+
+### 13.8 Detach while a turn runs, scroll, `Alt+digit`, question dialog
+
+**[Observed]** (`90-…` to `95-…`)
+
+- **Turn continues after `←`.** In an attached session a new prompt started a turn (footer `auto
+  mode on · ← 1 agent · esc to interrupt`: the `← N agents` count exists and counts sessions
+  waiting on the user; `90-…`). A single `←` on the empty composer returned to the hub while the turn
+  ran. For the next 75 s the hub showed the row in `Working` (`Reading long.txt`, age `13m` = time
+  since creation) and the counts line `1 awaiting input · 1 working` (`91-…`); re-attaching
+  showed the same turn still running (`Generating… (1m 43s · ↓ 619 tokens)`, `92-…`). Detaching never
+  interrupted the turn.
+- **Scroll position is kept.** After scrolling the attached transcript up (`PgUp` twice; a `1 new
+  message (ctrl+End) ↓` marker appears at the bottom, `93-…`), `Ctrl+Z` to the hub and `Enter` back
+  gave the identical scrolled view and marker (`94-…`). Together with the draft (§13.5) the
+  conversation view state lives in the session's own process, not in the hub.
+- **`Alt+1` [Observed]** in the hub attached directly to the first row of the list (here the
+  `Needs input` row), landing on its pending dialog. Inside an attached view `Alt+1` did nothing.
+- **A question as a dialog in the attached view** (`95-…`): `☐ Filename` header, the question, the
+  choices with their descriptions, `3. Type something.`, `4. Chat about this`, footer `Enter to
+  select · ↑/↓ to navigate · Esc to cancel`. After answering in the attached view the hub row
+  went to `Working` but kept the question text as its activity (`Should I name the fil…`) for a
+  while, a stale summary until the next model-written update.
+- **Row summary source [Observed].** Each job's `state.json` carries a model-written `detail`
+  (the row activity), `intent` (first prompt), `name` with `nameSource: auto`, `tokens`, `tempo`
+  (`idle`, `blocked`), `inFlight` and `timeline.jsonl` entries (`at`, `state`, `detail`, `text`)
+  written at working-state changes about every 25-60 s; a finished job keeps `output.result`.

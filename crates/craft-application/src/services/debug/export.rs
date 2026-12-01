@@ -243,7 +243,9 @@ pub(crate) async fn build(
                 .filter(|e| req.execution_id.is_none_or(|x| x == e.id)),
         );
         match p.next_cursor {
-            Some(c) if executions.len() < MAX_RECORDS => page = PageRequest::after(c, MAX_PAGE_LIMIT),
+            Some(c) if executions.len() < MAX_RECORDS => {
+                page = PageRequest::after(c, MAX_PAGE_LIMIT)
+            }
             _ => break,
         }
     }
@@ -271,12 +273,22 @@ pub(crate) async fn build(
                         let first = ctx
                             .ports
                             .transcript
-                            .page(&req.session_id, TranscriptAnchor::Before(Ordinal::FIRST.next()), 1, &TranscriptFilter::default())
+                            .page(
+                                &req.session_id,
+                                TranscriptAnchor::Before(Ordinal::FIRST.next()),
+                                1,
+                                &TranscriptFilter::default(),
+                            )
                             .await?;
                         let mut rest = ctx
                             .ports
                             .transcript
-                            .page(&req.session_id, anchor, MAX_PAGE_LIMIT, &TranscriptFilter::default())
+                            .page(
+                                &req.session_id,
+                                anchor,
+                                MAX_PAGE_LIMIT,
+                                &TranscriptFilter::default(),
+                            )
                             .await?;
                         let mut items = first.items;
                         items.append(&mut rest.items);
@@ -285,10 +297,17 @@ pub(crate) async fn build(
                     } else {
                         ctx.ports
                             .transcript
-                            .page(&req.session_id, anchor, MAX_PAGE_LIMIT, &TranscriptFilter::default())
+                            .page(
+                                &req.session_id,
+                                anchor,
+                                MAX_PAGE_LIMIT,
+                                &TranscriptFilter::default(),
+                            )
                             .await?
                     };
-                    let Some(last) = page.last_ordinal() else { break };
+                    let Some(last) = page.last_ordinal() else {
+                        break;
+                    };
                     for item in page.items {
                         if req.execution_id.is_some() && item.execution_id != req.execution_id {
                             continue;
@@ -304,9 +323,8 @@ pub(crate) async fn build(
                     }
                     if !page.has_more_after || records.len() >= MAX_EXPORT_ITEMS {
                         if page.has_more_after {
-                            warnings.push(format!(
-                                "transcript truncated at {MAX_EXPORT_ITEMS} items"
-                            ));
+                            warnings
+                                .push(format!("transcript truncated at {MAX_EXPORT_ITEMS} items"));
                         }
                         break;
                     }
@@ -333,7 +351,9 @@ pub(crate) async fn build(
                         .events
                         .read_range(&req.session_id, after, through, MAX_PAGE_LIMIT, &filter)
                         .await?;
-                    let Some(last) = batch.last().map(|e| e.sequence) else { break };
+                    let Some(last) = batch.last().map(|e| e.sequence) else {
+                        break;
+                    };
                     for ev in batch {
                         from_seq.get_or_insert(ev.sequence.get());
                         through_seq = Some(ev.sequence.get());
@@ -352,9 +372,7 @@ pub(crate) async fn build(
                             "span_id": env.span_id.map(|t| t.to_string()),
                             "correlation_id": env.correlation_id.to_string(),
                         });
-                        if !minimal
-                            && let Value::Object(m) = &mut v
-                        {
+                        if !minimal && let Value::Object(m) = &mut v {
                             m.insert(
                                 "payload".to_owned(),
                                 env.payload.to_value().unwrap_or(Value::Null),
@@ -384,12 +402,21 @@ pub(crate) async fn build(
                                 drop_keys(&mut v, &["raw_request", "raw_response"]);
                             }
                             if minimal {
-                                drop_keys(&mut v, &["normalized_request", "normalized_response", "request_params"]);
+                                drop_keys(
+                                    &mut v,
+                                    &[
+                                        "normalized_request",
+                                        "normalized_response",
+                                        "request_params",
+                                    ],
+                                );
                             }
                             records.push(v);
                         }
                         match p.next_cursor {
-                            Some(c) if records.len() < MAX_RECORDS => page = PageRequest::after(c, MAX_PAGE_LIMIT),
+                            Some(c) if records.len() < MAX_RECORDS => {
+                                page = PageRequest::after(c, MAX_PAGE_LIMIT)
+                            }
                             _ => break,
                         }
                     }
@@ -412,7 +439,9 @@ pub(crate) async fn build(
                             records.push(v);
                         }
                         match p.next_cursor {
-                            Some(c) if records.len() < MAX_RECORDS => page = PageRequest::after(c, MAX_PAGE_LIMIT),
+                            Some(c) if records.len() < MAX_RECORDS => {
+                                page = PageRequest::after(c, MAX_PAGE_LIMIT)
+                            }
                             _ => break,
                         }
                     }
@@ -421,15 +450,23 @@ pub(crate) async fn build(
             ExportSection::Traces => {
                 let mut page = PageRequest::first(MAX_PAGE_LIMIT);
                 loop {
-                    let p = ctx.ports.spans.list_by_session(&req.session_id, &page).await?;
+                    let p = ctx
+                        .ports
+                        .spans
+                        .list_by_session(&req.session_id, &page)
+                        .await?;
                     records.extend(
                         p.items
                             .iter()
-                            .filter(|s| req.execution_id.is_none() || s.execution_id == req.execution_id)
+                            .filter(|s| {
+                                req.execution_id.is_none() || s.execution_id == req.execution_id
+                            })
                             .map(to_json),
                     );
                     match p.next_cursor {
-                        Some(c) if records.len() < MAX_RECORDS => page = PageRequest::after(c, MAX_PAGE_LIMIT),
+                        Some(c) if records.len() < MAX_RECORDS => {
+                            page = PageRequest::after(c, MAX_PAGE_LIMIT)
+                        }
                         _ => break,
                     }
                 }
@@ -445,13 +482,18 @@ pub(crate) async fn build(
                         if let (Value::Object(m), Ok(payload)) = (&mut v, c.payload()) {
                             m.insert("content_hash".to_owned(), to_json(&payload.content_hash));
                             m.insert("execution_id".to_owned(), to_json(&payload.execution_id));
-                            m.insert("runtime_version".to_owned(), to_json(&payload.runtime_version));
+                            m.insert(
+                                "runtime_version".to_owned(),
+                                to_json(&payload.runtime_version),
+                            );
                             m.insert("pending_work".to_owned(), to_json(&payload.pending_work));
                         }
                         records.push(v);
                     }
                     match p.next_cursor {
-                        Some(c) if records.len() < MAX_RECORDS => page = PageRequest::after(c, MAX_PAGE_LIMIT),
+                        Some(c) if records.len() < MAX_RECORDS => {
+                            page = PageRequest::after(c, MAX_PAGE_LIMIT)
+                        }
                         _ => break,
                     }
                 }
@@ -459,10 +501,16 @@ pub(crate) async fn build(
             ExportSection::Replays => {
                 let mut page = PageRequest::first(MAX_PAGE_LIMIT);
                 loop {
-                    let p = ctx.ports.replays.list_by_session(&req.session_id, &page).await?;
+                    let p = ctx
+                        .ports
+                        .replays
+                        .list_by_session(&req.session_id, &page)
+                        .await?;
                     records.extend(p.items.iter().map(to_json));
                     match p.next_cursor {
-                        Some(c) if records.len() < MAX_RECORDS => page = PageRequest::after(c, MAX_PAGE_LIMIT),
+                        Some(c) if records.len() < MAX_RECORDS => {
+                            page = PageRequest::after(c, MAX_PAGE_LIMIT)
+                        }
                         _ => break,
                     }
                 }
@@ -555,12 +603,14 @@ pub(crate) async fn export(
             ));
         }
         if req.reason.as_deref().is_none_or(|r| r.trim().is_empty()) {
-            return Err(ServiceError::validation("reason", "required with include_raw"));
+            return Err(ServiceError::validation(
+                "reason",
+                "required with include_raw",
+            ));
         }
     }
-    let store = artifacts.ok_or_else(|| {
-        ServiceError::unsupported("diagnostic export needs an artifact store")
-    })?;
+    let store = artifacts
+        .ok_or_else(|| ServiceError::unsupported("diagnostic export needs an artifact store"))?;
     let built = build(ctx, sanitizer.as_ref(), req, generator_version).await?;
     let media = if req.ndjson {
         "application/x-ndjson"

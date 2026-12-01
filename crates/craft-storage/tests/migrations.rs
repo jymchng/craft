@@ -133,6 +133,7 @@ async fn fresh_database_has_every_prd_table() {
         "outbox",
         "idempotency_keys",
         "retention",
+        "spans",
     ] {
         assert!(tables.iter().any(|n| n == t), "missing table {t}");
     }

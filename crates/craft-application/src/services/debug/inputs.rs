@@ -32,7 +32,11 @@ fn push_artifact(out: &mut Vec<ArtifactRef>, seen: &mut BTreeSet<String>, a: Opt
 /// is the version of the craft build that will run the replay.
 #[must_use]
 #[allow(clippy::too_many_lines)]
-pub fn capture(record: &ExecutionRecord, mode: ReplayMode, current_runtime: &str) -> CapturedInputs {
+pub fn capture(
+    record: &ExecutionRecord,
+    mode: ReplayMode,
+    current_runtime: &str,
+) -> CapturedInputs {
     let mut out = CapturedInputs::default();
     let mut seen = BTreeSet::new();
     let ex = &record.execution;
@@ -55,8 +59,14 @@ pub fn capture(record: &ExecutionRecord, mode: ReplayMode, current_runtime: &str
         inputs.original_model = Some(first.model_id.clone());
     }
     inputs.source_runtime_version = Some(ex.runtime_version.clone());
-    inputs.configuration_snapshot.clone_from(&ex.configuration_snapshot);
-    push_artifact(&mut out.artifacts, &mut seen, ex.configuration_snapshot.as_ref());
+    inputs
+        .configuration_snapshot
+        .clone_from(&ex.configuration_snapshot);
+    push_artifact(
+        &mut out.artifacts,
+        &mut seen,
+        ex.configuration_snapshot.as_ref(),
+    );
 
     let missing = &mut out.missing;
     if record.truncated {
@@ -91,8 +101,16 @@ pub fn capture(record: &ExecutionRecord, mode: ReplayMode, current_runtime: &str
     let mut without_request = 0usize;
     let mut failed_attempts = 0usize;
     for inv in &record.invocations {
-        push_artifact(&mut out.artifacts, &mut seen, inv.normalized_request.as_ref());
-        push_artifact(&mut out.artifacts, &mut seen, inv.normalized_response.as_ref());
+        push_artifact(
+            &mut out.artifacts,
+            &mut seen,
+            inv.normalized_request.as_ref(),
+        );
+        push_artifact(
+            &mut out.artifacts,
+            &mut seen,
+            inv.normalized_response.as_ref(),
+        );
         match inv.status {
             ProviderInvocationStatus::Completed => {
                 if inv.normalized_response.is_none() {
@@ -125,7 +143,14 @@ pub fn capture(record: &ExecutionRecord, mode: ReplayMode, current_runtime: &str
         push_artifact(&mut out.artifacts, &mut seen, t.input_artifact.as_ref());
         push_artifact(&mut out.artifacts, &mut seen, t.output_artifact.as_ref());
         let has_result = record.tool_result(&t.id).is_some() || t.output_artifact.is_some();
-        if !has_result || !matches!(t.status, ToolExecutionStatus::Completed | ToolExecutionStatus::Failed | ToolExecutionStatus::Denied) {
+        if !has_result
+            || !matches!(
+                t.status,
+                ToolExecutionStatus::Completed
+                    | ToolExecutionStatus::Failed
+                    | ToolExecutionStatus::Denied
+            )
+        {
             missing.push(format!(
                 "tool invocation {} ({}) has no recorded result (status {}); replay cannot return its output",
                 t.id, t.tool_id, t.status

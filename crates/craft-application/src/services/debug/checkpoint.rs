@@ -23,7 +23,9 @@ use craft_domain::events::payloads::CheckpointCreatedPayload;
 use craft_domain::ids::{CheckpointId, ExecutionId, SessionId};
 use craft_domain::state::ProviderInvocationStatus;
 
-use crate::ports::{AppendOptions, MAX_PAGE_LIMIT, PageRequest, TranscriptAnchor, TranscriptFilter};
+use crate::ports::{
+    AppendOptions, MAX_PAGE_LIMIT, PageRequest, TranscriptAnchor, TranscriptFilter,
+};
 use crate::services::context::{CommandCtx, ServiceContext};
 use crate::services::error::{ServiceError, ServiceResult};
 
@@ -90,7 +92,12 @@ pub(crate) async fn create_explicit(
     let latest = ctx
         .ports
         .transcript
-        .page(session, TranscriptAnchor::Latest, 1, &TranscriptFilter::default())
+        .page(
+            session,
+            TranscriptAnchor::Latest,
+            1,
+            &TranscriptFilter::default(),
+        )
         .await?;
     if let Some(last) = latest.items.last() {
         payload.transcript_position.last_item_id = Some(last.id);
@@ -105,7 +112,12 @@ pub(crate) async fn create_explicit(
             has_recorded_result: t.has_recorded_result(),
         });
     }
-    for p in ctx.ports.provider_invocations.list_incomplete(session).await? {
+    for p in ctx
+        .ports
+        .provider_invocations
+        .list_incomplete(session)
+        .await?
+    {
         if p.status != ProviderInvocationStatus::Completed {
             payload.pending_work.push(PendingWork {
                 kind: OperationKind::ProviderRequest,

@@ -124,8 +124,12 @@ messages are addressed with `agent_id`; `include_child_agents` interleaves them.
   values inline, else `input_ref` / `output_ref`), duration, exit code, error,
   execution backend, **permission decision** (outcome, policy, reason), approval
   history, **side-effect class** and **replay policy**.
-* `trace.get` / `span.get`: trace summary with critical path, slowest and failed
-  spans; spans with sanitized attributes and `links`.
+* `trace.get` / `span.get`: trace summary with critical path (from the root,
+  following the child that ends last), slowest and failed spans; spans with
+  sanitized attributes and `links`. Spans come from the local trace store:
+  `agent.turn` (the turn), `provider.invocation` (one per attempt, kind
+  `client`), `tool.execution` (one per call) and `approval.wait`. A trace is
+  visible to whoever may read its session, otherwise it is `not_found`.
 
 **Reading payloads.** `artifact.read {artifact_id, offset?, length?, reason?}`
 returns at most 1 MiB per call (default 64 KiB) with `has_more` and
@@ -139,7 +143,12 @@ schema version, runtime version, content hash, validity (`valid`, `corrupt`,
 `incompatible`) and **incomplete operations** classified as `safely_retryable`,
 `reconstructable`, `requires_intervention` or `cannot_resume`. craft never claims
 that an arbitrary shell process can resume after a restart. `checkpoint.create`
-creates an explicit checkpoint.
+creates an explicit checkpoint (trigger `explicit`): a sealed payload of the
+**durable** state at the session's event head (execution, transcript position,
+in-flight provider and tool operations as incomplete operations, workspace). It
+never captures a running runtime's in-memory state; the runtime's own
+checkpoints keep going through its fenced path. The `label` is echoed in the
+result but not persisted.
 
 ## Replay
 
@@ -155,12 +164,45 @@ Modes state what they may do; the manifest repeats it as
 | `branch` | a new execution from a checkpoint or turn | yes | possible |
 | `comparative` | nothing; compares two executions | no | no |
 
-A replay is **independent**: it creates its own execution and never overwrites the
-original transcript or events. Tools declare a replay policy
+A replay is **independent**: it lives in its own **replay session** (tagged
+`replay`, `metadata.replay` names the replay and its source), created by
+`replay.create`. The replay session holds the `replay.*` events and, for
+executing modes, the replay execution (`replay_execution_id`, kind `replay` or
+`branch`, parent = the source execution). The source session is never written:
+not its transcript, not its events, not its revision. Subscribe to the replay
+session (`execution.get {replay_execution_id}` names it) to follow a replay
+live. Executing replays run as ordinary turns on a worker: fenced, observable
+with every method, cancellable with `replay.cancel` (or `turn.cancel`), recovered
+after a restart like any turn. Tools declare a replay policy
 (`replay_recorded_result`, `reexecute_read_only`, `reexecute_with_approval`,
 `never_reexecute`, `custom`); tools with unknown side effects replay their
 recorded result. Re-executing a side-effecting tool needs `allow_side_effects` in
 the config and `confirm_side_effects` when starting.
+
+**Confirmation.** `replay.start` needs `confirm_side_effects: true` whenever the
+replay may have effects outside craft's own storage: `provider_reexecution`
+(provider calls: cost and data egress), `tool_reexecution` and `branch`.
+Otherwise it fails with `-32028 replay_not_allowed`
+(`details.reason = side_effects_not_confirmed`). `side_effects_possible` and
+`provider_calls_possible` in the manifest say which kind of effect.
+
+**Tool policies during replay.** Policy precedence: `config.tool_policies`, then
+`config.default_tool_policy`, then the recorded invocation's own policy. Only
+`tool_reexecution` ever runs a tool again: `reexecute_read_only` re-runs
+read-only/deterministic tools; `reexecute_with_approval` on a tool that may have
+external effects needs `allow_side_effects` and then creates a **normal approval**
+(`permission.*`, in the replay session): the replay turn waits for it.
+`never_reexecute`, `replay_recorded_result`, `custom`, unknown side effects and
+irreversible tools always return the recorded result. A call the replayed model
+makes that has no recorded counterpart is never executed
+(`replay.no_recorded_result`).
+
+**Lifecycle.** `inspection` and `comparative` complete inside `replay.start`.
+Executing modes return `running`; the server finishes them when their turn ends
+(periodically and on every `replay.get` / `.timeline` / `.compare`): divergences
+are appended as `replay.diverged`, then `replay.completed`. A cancelled replay
+reports status `cancelled`. Executing modes need the replay-aware runtime the
+daemon installs; a server without it answers `-32009` for them.
 
 `replay.create` rejects overrides that do not apply to the mode (for example a
 model override for `inspection`) instead of silently ignoring them.
@@ -193,7 +235,9 @@ sequenceDiagram
 ```
 
 **Divergence.** Comparison is structural, not only textual: assistant output
-(`exact`, `normalized_whitespace` or ignored), tool-call sequence and arguments,
+(`exact`, `normalized_whitespace`, `normalized_whitespace` with
+`text_similarity_threshold_percent` (word-overlap similarity at least that
+percentage), or `ignore`), tool-call sequence and arguments,
 finish reasons, execution and child-agent statuses, token usage, latency within a
 tolerance, errors and the final result. `Divergence` carries both sides
 (`original`, `replayed`) and `links` to the exact request, response, transcript
@@ -203,6 +247,14 @@ is impossible (a deleted file, an expired payload) the manifest lists it in
 `missing_dependencies`.
 
 ## Diagnostic export
+
+Sections: `session`, `executions`, `transcript`, `events`,
+`provider_invocations`, `tool_invocations`, `traces`, `checkpoints`, `replays`
+(`logs` is skipped with a warning: logs are not stored per session). At
+`minimal` content is dropped (item and event payloads, tool input); `standard`
+keeps sanitized content and normalized payload references; raw payload
+references appear only with `include_raw`. Every value is passed through the
+server's secret redactor; `redaction.values_redacted` counts replaced values.
 
 `diagnostics.export {session_id, sections?, capture_level?, include_raw?, reason?}`
 produces a bundle artifact and returns `DiagnosticBundleInfo` (sections, sequence

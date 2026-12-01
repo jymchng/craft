@@ -205,7 +205,9 @@ pub fn severity_of(event_type: &str, payload: &Value) -> TimelineSeverity {
 }
 
 fn parse<T: std::str::FromStr>(v: &Value, key: &str) -> Option<T> {
-    v.get(key).and_then(Value::as_str).and_then(|s| s.parse().ok())
+    v.get(key)
+        .and_then(Value::as_str)
+        .and_then(|s| s.parse().ok())
 }
 
 fn short(v: &Value, key: &str) -> Option<String> {
@@ -339,7 +341,10 @@ fn entry(event: &Event, payload: &Value, loaded: &Loaded) -> TimelineEntry {
         .and_then(|e| e.get("code"))
         .and_then(Value::as_str)
     {
-        details.push(format!("error={}", code.chars().take(64).collect::<String>()));
+        details.push(format!(
+            "error={}",
+            code.chars().take(64).collect::<String>()
+        ));
     }
     let summary = if details.is_empty() {
         event_type.clone()
@@ -377,14 +382,18 @@ impl TimelineQuery {
             wanted.is_empty() || v.as_ref().is_some_and(|v| wanted.contains(v))
         };
         (self.execution_ids.is_empty()
-            || e.execution_id.is_some_and(|x| self.execution_ids.contains(&x)))
+            || e.execution_id
+                .is_some_and(|x| self.execution_ids.contains(&x)))
             && any(&self.agent_ids, &e.agent_id)
             && (self.worker_ids.is_empty()
                 || e.worker_id.is_some_and(|w| self.worker_ids.contains(&w)))
             && any(&self.providers, &e.provider)
             && any(&self.tools, &e.tool)
             && (self.types.is_empty() || self.types.iter().any(|p| type_matches(p, &e.event_type)))
-            && !self.exclude_types.iter().any(|p| type_matches(p, &e.event_type))
+            && !self
+                .exclude_types
+                .iter()
+                .any(|p| type_matches(p, &e.event_type))
             && self.min_severity.is_none_or(|m| e.severity >= m)
             && self.since.is_none_or(|s| e.occurred_at >= s)
             && self.until.is_none_or(|u| e.occurred_at < u)
@@ -440,7 +449,10 @@ pub(crate) async fn timeline(
                 .events
                 .read_range(
                     session,
-                    (after > 0).then(|| Sequence::new(after)).transpose().map_err(ServiceError::internal)?,
+                    (after > 0)
+                        .then(|| Sequence::new(after))
+                        .transpose()
+                        .map_err(ServiceError::internal)?,
                     Some(head_seq),
                     CHUNK,
                     &filter,
@@ -489,7 +501,10 @@ pub(crate) async fn timeline(
                 .events
                 .read_range(
                     session,
-                    (lo > 0).then(|| Sequence::new(lo)).transpose().map_err(ServiceError::internal)?,
+                    (lo > 0)
+                        .then(|| Sequence::new(lo))
+                        .transpose()
+                        .map_err(ServiceError::internal)?,
                     Some(through),
                     CHUNK,
                     &filter,

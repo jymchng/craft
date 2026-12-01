@@ -16,6 +16,17 @@ table of PRD 01 section 20.2 plus the tables the ports need (`leases`, `executio
 `provider_invocations`, `replay_manifests`, `redactions`, `outbox`, `idempotency_keys`,
 `retention`, `event_streams`, `events_archive`, `event_batches`, `session_tags`).
 
+Version 3 (`0003_spans.sql`) adds the local trace store `spans` (PRD 04 6.2): one row per
+span, identity `(trace_id, span_id)` as canonical lowercase hex, typed columns for the trace,
+parent, session and start time, the `SpanRecord` in `doc`. It only adds a table and indexes, so
+it is independent of version 2 (API tokens) and applies on top of either. `SpanStore::record`
+is an upsert that merges with the stored row (`SpanRecord::merged_with`: earliest start, an
+end is never lost, an error status is sticky) in one write transaction. Listings are keyset
+paginated on `(started_at, span_id)`. `ReplayStore::list_by_status` (the replay reconciler's
+input) uses the existing `replay_manifests` columns. `ExecutionRepo::create` accepts a parent
+execution in another session only for replay/branch executions carrying a `replay_id`
+(`Execution::for_replay`, ADR 0019).
+
 ```mermaid
 erDiagram
     projects ||--o{ workspaces : "FK"

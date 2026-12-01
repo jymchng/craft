@@ -32,7 +32,8 @@ pub use export::{
 pub use inputs::{CapturedInputs, capture};
 pub use records::ExecutionRecord;
 pub use replay::{
-    CreateReplay, MAX_DIVERGENCE_EVENTS, REPLAY_CANCELLED, REPLAY_SESSION_TAG,
+    CreateReplay, MAX_DIVERGENCE_EVENTS, RECONCILE_BATCH, RECONCILE_INTERVAL, REPLAY_CANCELLED,
+    REPLAY_SESSION_TAG, ReconcilerHandle,
     ReplayComparisonReport, ReplayService, ReplayTimelinePage, ReplayTimelineRow, TimelineSide,
 };
 pub use timeline::{
@@ -151,8 +152,8 @@ impl DebugService {
             .authorize_session(principal, &session, Operation::Get)
             .await
             .map_err(|_| ServiceError::not_found("trace", trace))?;
-        let overview = trace::overview(*trace, &all)
-            .ok_or_else(|| ServiceError::not_found("trace", trace))?;
+        let overview =
+            trace::overview(*trace, &all).ok_or_else(|| ServiceError::not_found("trace", trace))?;
         let (spans, next_cursor) = if include_spans {
             let p = self.ctx.ports.spans.list_trace(trace, page).await?;
             (
@@ -263,8 +264,10 @@ impl DebugService {
         if req.include_raw || req.capture == craft_domain::entities::CapturePolicy::Diagnostic {
             principal.require_raw_payload()?;
         }
-        Ok(export::build(&self.ctx, self.sanitizer.as_ref(), req, &self.version)
-            .await?
-            .bytes)
+        Ok(
+            export::build(&self.ctx, self.sanitizer.as_ref(), req, &self.version)
+                .await?
+                .bytes,
+        )
     }
 }

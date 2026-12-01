@@ -41,9 +41,9 @@ impl ExecutionRecord {
     /// The recorded tool result item of a tool invocation.
     #[must_use]
     pub fn tool_result(&self, id: &ToolExecutionId) -> Option<&Item> {
-        self.items.iter().find(|i| {
-            matches!(&i.payload, ItemPayload::ToolResult(r) if r.tool_execution_id == *id)
-        })
+        self.items.iter().find(
+            |i| matches!(&i.payload, ItemPayload::ToolResult(r) if r.tool_execution_id == *id),
+        )
     }
 
     /// Text of the user message(s) that started the trigger turn.

@@ -269,6 +269,7 @@ connected needs a two-phase `ServerHandle` (`drain()` then `close()`).
 | process event recorder | `ProcessEventRecorder` | step 3 |
 | outbox relay | `RelayHandle` | step 4 |
 | approval sweeper | `SweeperHandle` | step 4 |
+| replay reconciler (finishes replays whose turn ended; `docs/architecture/replay.md`) | `ReconcilerHandle` | step 4 |
 | `system.shutdown` watcher, signal listener | `DaemonHandle` | step 7 |
 
 Every channel between them is bounded. A panic inside a turn task is caught by the worker host,

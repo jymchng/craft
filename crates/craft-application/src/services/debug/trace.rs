@@ -100,7 +100,11 @@ pub fn overview(trace_id: TraceId, spans: &[SpanRecord]) -> Option<TraceOverview
         span_count: u32::try_from(spans.len()).unwrap_or(u32::MAX),
         error_count: u32::try_from(failed.len()).unwrap_or(u32::MAX),
         critical_path,
-        slowest_spans: by_duration.iter().take(SLOWEST).map(|s| s.span_id).collect(),
+        slowest_spans: by_duration
+            .iter()
+            .take(SLOWEST)
+            .map(|s| s.span_id)
+            .collect(),
         failed_spans: failed.iter().map(|s| s.span_id).collect(),
     })
 }
@@ -205,6 +209,9 @@ mod tests {
         assert_eq!(o.failed_spans, vec![b.span_id]);
         assert_eq!(o.duration_ms, Some(100));
         let ordered: Vec<SpanId> = tree_order(spans).iter().map(|s| s.span_id).collect();
-        assert_eq!(ordered, vec![root.span_id, a.span_id, b.span_id, b1.span_id]);
+        assert_eq!(
+            ordered,
+            vec![root.span_id, a.span_id, b.span_id, b1.span_id]
+        );
     }
 }

@@ -342,7 +342,13 @@ pub fn compare_records(
                     &mut divs,
                     kind,
                     format!("response {pos} exists only in the original execution"),
-                    Some(side(original, format!("response {pos}: {:?}", names(a)), Some(a), a.calls.first(), None)),
+                    Some(side(
+                        original,
+                        format!("response {pos}: {:?}", names(a)),
+                        Some(a),
+                        a.calls.first(),
+                        None,
+                    )),
                     Some(side(replay, "no response".to_owned(), None, None, None)),
                 );
             }
@@ -358,7 +364,13 @@ pub fn compare_records(
                     kind,
                     format!("response {pos} exists only in the replayed execution"),
                     Some(side(original, "no response".to_owned(), None, None, None)),
-                    Some(side(replay, format!("response {pos}: {:?}", names(b)), Some(b), b.calls.first(), None)),
+                    Some(side(
+                        replay,
+                        format!("response {pos}: {:?}", names(b)),
+                        Some(b),
+                        b.calls.first(),
+                        None,
+                    )),
                 );
             }
             (Some(a), Some(b)) => {
@@ -377,8 +389,20 @@ pub fn compare_records(
                         &mut divs,
                         DivergenceKind::FinishReason,
                         format!("response {pos}: finish reason {fa} vs {fb}"),
-                        Some(side(original, format!("finish_reason={fa}"), Some(a), None, Some(json!(fa)))),
-                        Some(side(replay, format!("finish_reason={fb}"), Some(b), None, Some(json!(fb)))),
+                        Some(side(
+                            original,
+                            format!("finish_reason={fa}"),
+                            Some(a),
+                            None,
+                            Some(json!(fa)),
+                        )),
+                        Some(side(
+                            replay,
+                            format!("finish_reason={fb}"),
+                            Some(b),
+                            None,
+                            Some(json!(fb)),
+                        )),
                     );
                 }
                 if settings.tool_calls {
@@ -394,12 +418,21 @@ pub fn compare_records(
                                 push(
                                     &mut divs,
                                     DivergenceKind::ToolArguments,
-                                    format!(
-                                        "response {pos}: arguments of `{}` differ",
-                                        ca.tool_id
-                                    ),
-                                    Some(side(original, format!("{} arguments", ca.tool_id), Some(a), Some(ca), None)),
-                                    Some(side(replay, format!("{} arguments", cb.tool_id), Some(b), Some(cb), None)),
+                                    format!("response {pos}: arguments of `{}` differ", ca.tool_id),
+                                    Some(side(
+                                        original,
+                                        format!("{} arguments", ca.tool_id),
+                                        Some(a),
+                                        Some(ca),
+                                        None,
+                                    )),
+                                    Some(side(
+                                        replay,
+                                        format!("{} arguments", cb.tool_id),
+                                        Some(b),
+                                        Some(cb),
+                                        None,
+                                    )),
                                 );
                             } else if settings.statuses {
                                 let (ta, tb) = (
@@ -416,20 +449,48 @@ pub fn compare_records(
                                             "response {pos}: `{}` ended {ta} vs {tb}",
                                             ca.tool_id
                                         ),
-                                        Some(side(original, format!("status={ta}"), Some(a), Some(ca), Some(json!(ta.as_str())))),
-                                        Some(side(replay, format!("status={tb}"), Some(b), Some(cb), Some(json!(tb.as_str())))),
+                                        Some(side(
+                                            original,
+                                            format!("status={ta}"),
+                                            Some(a),
+                                            Some(ca),
+                                            Some(json!(ta.as_str())),
+                                        )),
+                                        Some(side(
+                                            replay,
+                                            format!("status={tb}"),
+                                            Some(b),
+                                            Some(cb),
+                                            Some(json!(tb.as_str())),
+                                        )),
                                     );
                                 }
                             }
                         }
                     } else {
-                        let at = na.iter().zip(&nb).position(|(x, y)| x != y).unwrap_or(na.len().min(nb.len()));
+                        let at = na
+                            .iter()
+                            .zip(&nb)
+                            .position(|(x, y)| x != y)
+                            .unwrap_or(na.len().min(nb.len()));
                         push(
                             &mut divs,
                             DivergenceKind::ToolCallSequence,
                             format!("response {pos}: tool calls {na:?} vs {nb:?}"),
-                            Some(side(original, format!("tools={na:?}"), Some(a), a.calls.get(at), Some(json!(na)))),
-                            Some(side(replay, format!("tools={nb:?}"), Some(b), b.calls.get(at), Some(json!(nb)))),
+                            Some(side(
+                                original,
+                                format!("tools={na:?}"),
+                                Some(a),
+                                a.calls.get(at),
+                                Some(json!(na)),
+                            )),
+                            Some(side(
+                                replay,
+                                format!("tools={nb:?}"),
+                                Some(b),
+                                b.calls.get(at),
+                                Some(json!(nb)),
+                            )),
                         );
                     }
                 }
@@ -441,8 +502,20 @@ pub fn compare_records(
                         &mut divs,
                         DivergenceKind::AssistantOutput,
                         format!("response {pos}: assistant text differs"),
-                        Some(side(original, format!("{} chars", a.text.chars().count()), Some(a), None, None)),
-                        Some(side(replay, format!("{} chars", b.text.chars().count()), Some(b), None, None)),
+                        Some(side(
+                            original,
+                            format!("{} chars", a.text.chars().count()),
+                            Some(a),
+                            None,
+                            None,
+                        )),
+                        Some(side(
+                            replay,
+                            format!("{} chars", b.text.chars().count()),
+                            Some(b),
+                            None,
+                            None,
+                        )),
                     );
                 }
                 if divs.len() == before {
@@ -463,8 +536,20 @@ pub fn compare_records(
             &mut divs,
             DivergenceKind::ExecutionStatus,
             format!("execution ended {a} vs {b}"),
-            Some(side(original, format!("status={a}"), None, None, Some(json!(a.as_str())))),
-            Some(side(replay, format!("status={b}"), None, None, Some(json!(b.as_str())))),
+            Some(side(
+                original,
+                format!("status={a}"),
+                None,
+                None,
+                Some(json!(a.as_str())),
+            )),
+            Some(side(
+                replay,
+                format!("status={b}"),
+                None,
+                None,
+                Some(json!(b.as_str())),
+            )),
         );
     }
     let (fa, fb) = (original.final_text(), replay.final_text());
@@ -482,19 +567,44 @@ pub fn compare_records(
             &mut divs,
             DivergenceKind::FinalResult,
             "final assistant output differs".to_owned(),
-            Some(side(original, format!("{} chars", fa.as_deref().map_or(0, |s| s.chars().count())), None, None, None)),
-            Some(side(replay, format!("{} chars", fb.as_deref().map_or(0, |s| s.chars().count())), None, None, None)),
+            Some(side(
+                original,
+                format!("{} chars", fa.as_deref().map_or(0, |s| s.chars().count())),
+                None,
+                None,
+                None,
+            )),
+            Some(side(
+                replay,
+                format!("{} chars", fb.as_deref().map_or(0, |s| s.chars().count())),
+                None,
+                None,
+                None,
+            )),
         );
     }
     let (ea, eb) = (errors(original), errors(replay));
-    c.error_delta = Some(i32::try_from(eb).unwrap_or(i32::MAX) - i32::try_from(ea).unwrap_or(i32::MAX));
+    c.error_delta =
+        Some(i32::try_from(eb).unwrap_or(i32::MAX) - i32::try_from(ea).unwrap_or(i32::MAX));
     if settings.statuses && ea != eb {
         push(
             &mut divs,
             DivergenceKind::Error,
             format!("{ea} failed operations vs {eb}"),
-            Some(side(original, format!("errors={ea}"), None, None, Some(json!(ea)))),
-            Some(side(replay, format!("errors={eb}"), None, None, Some(json!(eb)))),
+            Some(side(
+                original,
+                format!("errors={ea}"),
+                None,
+                None,
+                Some(json!(ea)),
+            )),
+            Some(side(
+                replay,
+                format!("errors={eb}"),
+                None,
+                None,
+                Some(json!(eb)),
+            )),
         );
     }
     if let (Some(ta), Some(tb)) = (tokens(original), tokens(replay)) {
@@ -504,8 +614,20 @@ pub fn compare_records(
                 &mut divs,
                 DivergenceKind::TokenUsage,
                 format!("total tokens {ta} vs {tb}"),
-                Some(side(original, format!("tokens={ta}"), None, None, Some(json!(ta)))),
-                Some(side(replay, format!("tokens={tb}"), None, None, Some(json!(tb)))),
+                Some(side(
+                    original,
+                    format!("tokens={ta}"),
+                    None,
+                    None,
+                    Some(json!(ta)),
+                )),
+                Some(side(
+                    replay,
+                    format!("tokens={tb}"),
+                    None,
+                    None,
+                    Some(json!(tb)),
+                )),
             );
         }
     }
@@ -518,8 +640,20 @@ pub fn compare_records(
                     &mut divs,
                     DivergenceKind::Latency,
                     format!("provider latency {la} ms vs {lb} ms (tolerance {tol}%)"),
-                    Some(side(original, format!("latency_ms={la}"), None, None, Some(json!(la)))),
-                    Some(side(replay, format!("latency_ms={lb}"), None, None, Some(json!(lb)))),
+                    Some(side(
+                        original,
+                        format!("latency_ms={la}"),
+                        None,
+                        None,
+                        Some(json!(la)),
+                    )),
+                    Some(side(
+                        replay,
+                        format!("latency_ms={lb}"),
+                        None,
+                        None,
+                        Some(json!(lb)),
+                    )),
                 );
             }
         }

@@ -56,8 +56,8 @@ use super::inputs::capture;
 use super::records::{ExecutionRecord, load_execution};
 use super::timeline::{TimelineEntry, TimelineQuery, timeline};
 use crate::ports::{
-    AppendOptions, NoReplayRuntime, PortResult, Precondition, ReplayPlan,
-    ReplayRecords, ReplayRuntime, TranscriptAnchor, TranscriptFilter, WriteBatch,
+    AppendOptions, NoReplayRuntime, PortResult, Precondition, ReplayPlan, ReplayRecords,
+    ReplayRuntime, TranscriptAnchor, TranscriptFilter, WriteBatch,
 };
 use crate::services::context::{CommandCtx, ServiceContext};
 use crate::services::error::{ServiceError, ServiceResult};
@@ -343,7 +343,11 @@ impl ReplayService {
                 .executions
                 .list_by_session(session, &page)
                 .await?;
-            if let Some(e) = p.items.iter().find(|e| e.value.trigger_turn_id == Some(turn)) {
+            if let Some(e) = p
+                .items
+                .iter()
+                .find(|e| e.value.trigger_turn_id == Some(turn))
+            {
                 return Ok(Some(e.value.id));
             }
             match p.next_cursor {
@@ -495,7 +499,9 @@ impl ReplayService {
                 )));
             }
             let replay_session = m.replay_session_id.ok_or_else(|| {
-                ServiceError::conflict("the replay has no replay session (created by an older build)")
+                ServiceError::conflict(
+                    "the replay has no replay session (created by an older build)",
+                )
             })?;
             match m.mode {
                 ReplayMode::Inspection => self.finish_without_execution(&cmd, m, Vec::new()).await,
@@ -524,7 +530,9 @@ impl ReplayService {
         divergences: Vec<Divergence>,
     ) -> ServiceResult<ReplayManifest> {
         let ctx = &self.ctx;
-        let sid = m.replay_session_id.ok_or_else(|| ServiceError::internal("no replay session"))?;
+        let sid = m
+            .replay_session_id
+            .ok_or_else(|| ServiceError::internal("no replay session"))?;
         let now = ctx.now();
         m.start(None, now)?;
         let mut events = vec![ctx.event(
@@ -550,7 +558,10 @@ impl ReplayService {
                 divergence_count: m.divergence_count,
             }),
         )?);
-        ctx.ports.replays.update(m.clone(), ReplayStatus::Created).await?;
+        ctx.ports
+            .replays
+            .update(m.clone(), ReplayStatus::Created)
+            .await?;
         ctx.ports
             .events
             .append(&sid, events, AppendOptions::default())
@@ -615,7 +626,16 @@ impl ReplayService {
         exec.source_checkpoint_id = m.source_checkpoint_id;
 
         let ordinal = Ordinal::FIRST;
-        let item_ordinal = ctx.ports.items.next_ordinal(&sid).await?;
+        // The replay turn's input takes the replayed turn's original ordinal,
+        // so the source prefix (ordinals below it) and the replay session's
+        // items form one increasing sequence for the agent loop.
+        let next = ctx.ports.items.next_ordinal(&sid).await?;
+        let aligned = m
+            .inputs
+            .prefix_before_ordinal
+            .and_then(|o| Ordinal::new(o).ok())
+            .unwrap_or(next);
+        let item_ordinal = aligned.max(next);
         let mut turn = Turn::new(sid, ordinal, None, None, now);
         let mut item = Item::new(
             sid,
@@ -633,7 +653,10 @@ impl ReplayService {
 
         // Claim the replay first: a concurrent start loses here.
         m.start(Some(exec.id), now)?;
-        ctx.ports.replays.update(m.clone(), ReplayStatus::Created).await?;
+        ctx.ports
+            .replays
+            .update(m.clone(), ReplayStatus::Created)
+            .await?;
 
         let mut s = session.value;
         s.updated_at = now;
@@ -698,10 +721,17 @@ impl ReplayService {
         if let Err(e) = ctx.ports.uow.commit(batch).await {
             let mut failed = m.clone();
             let _ = failed.fail(
-                ErrorInfo::new("replay.start_failed", "the replay execution could not be created"),
+                ErrorInfo::new(
+                    "replay.start_failed",
+                    "the replay execution could not be created",
+                ),
                 ctx.now(),
             );
-            let _ = ctx.ports.replays.update(failed, ReplayStatus::Running).await;
+            let _ = ctx
+                .ports
+                .replays
+                .update(failed, ReplayStatus::Running)
+                .await;
             return Err(e.into());
         }
         if let Err(e) = ctx.collab.scheduler.enqueue(&sid, &turn.id).await {
@@ -729,7 +759,10 @@ impl ReplayService {
         let cmd = ctx.command(principal, "replay.cancel");
         ctx.traced(&cmd, m.replay_session_id, async {
             if m.status.is_terminal() {
-                return Err(ServiceError::conflict(format!("replay is already {}", m.status)));
+                return Err(ServiceError::conflict(format!(
+                    "replay is already {}",
+                    m.status
+                )));
             }
             if let Some(exec) = m.target_execution_id
                 && let Ok(e) = ctx.ports.executions.get(&exec).await
@@ -749,8 +782,12 @@ impl ReplayService {
                     .await?;
                 }
             }
-            self.fail(&cmd, id, ErrorInfo::new(REPLAY_CANCELLED, reason.unwrap_or("cancelled by request")))
-                .await
+            self.fail(
+                &cmd,
+                id,
+                ErrorInfo::new(REPLAY_CANCELLED, reason.unwrap_or("cancelled by request")),
+            )
+            .await
         })
         .await
     }
@@ -808,7 +845,14 @@ impl ReplayService {
             Ok(e) => e.value,
             Err(e) if e.kind() == crate::ports::PortErrorKind::NotFound => {
                 return self
-                    .fail(&cmd, id, ErrorInfo::new("replay.execution_missing", "the replay execution does not exist"))
+                    .fail(
+                        &cmd,
+                        id,
+                        ErrorInfo::new(
+                            "replay.execution_missing",
+                            "the replay execution does not exist",
+                        ),
+                    )
                     .await;
             }
             Err(e) => return Err(e.into()),
@@ -822,7 +866,11 @@ impl ReplayService {
         }
         if turn.status == TurnStatus::Cancelled {
             return self
-                .fail(&cmd, id, ErrorInfo::new(REPLAY_CANCELLED, "the replay turn was cancelled"))
+                .fail(
+                    &cmd,
+                    id,
+                    ErrorInfo::new(REPLAY_CANCELLED, "the replay turn was cancelled"),
+                )
                 .await;
         }
         let source = load_execution(ctx, &m.source_execution_id).await?;
@@ -861,7 +909,12 @@ impl ReplayService {
             done = done.with_execution(e);
         }
         events.push(done);
-        match ctx.ports.replays.update(m.clone(), ReplayStatus::Running).await {
+        match ctx
+            .ports
+            .replays
+            .update(m.clone(), ReplayStatus::Running)
+            .await
+        {
             Ok(()) => {}
             // Someone else (a concurrent reconcile or a cancel) finished it.
             Err(e) if e.kind() == crate::ports::PortErrorKind::Conflict => {
@@ -1040,8 +1093,13 @@ fn align(
     side: TimelineSide,
 ) -> Vec<ReplayTimelineRow> {
     let row = |o: Option<TimelineEntry>, r: Option<TimelineEntry>| {
-        let timing_delta_ms = match (o.as_ref().and_then(|e| e.duration_ms), r.as_ref().and_then(|e| e.duration_ms)) {
-            (Some(a), Some(b)) => Some(i64::try_from(b).unwrap_or(i64::MAX) - i64::try_from(a).unwrap_or(i64::MAX)),
+        let timing_delta_ms = match (
+            o.as_ref().and_then(|e| e.duration_ms),
+            r.as_ref().and_then(|e| e.duration_ms),
+        ) {
+            (Some(a), Some(b)) => {
+                Some(i64::try_from(b).unwrap_or(i64::MAX) - i64::try_from(a).unwrap_or(i64::MAX))
+            }
             _ => None,
         };
         ReplayTimelineRow {
@@ -1053,8 +1111,12 @@ fn align(
         }
     };
     match side {
-        TimelineSide::Original => return original.into_iter().map(|e| row(Some(e), None)).collect(),
-        TimelineSide::Replayed => return replayed.into_iter().map(|e| row(None, Some(e))).collect(),
+        TimelineSide::Original => {
+            return original.into_iter().map(|e| row(Some(e), None)).collect();
+        }
+        TimelineSide::Replayed => {
+            return replayed.into_iter().map(|e| row(None, Some(e))).collect();
+        }
         TimelineSide::Both => {}
     }
     // Key each entry by (event type, occurrence index of that type).
@@ -1119,8 +1181,13 @@ fn attach_divergences(rows: &mut [ReplayTimelineRow], divergences: Vec<Divergenc
             .iter()
             .position(|r| {
                 r.divergence.is_none()
-                    && (r.replayed.as_ref().is_some_and(|e| refers_to(e, d.replayed.as_ref()))
-                        || r.original.as_ref().is_some_and(|e| refers_to(e, d.original.as_ref())))
+                    && (r
+                        .replayed
+                        .as_ref()
+                        .is_some_and(|e| refers_to(e, d.replayed.as_ref()))
+                        || r.original
+                            .as_ref()
+                            .is_some_and(|e| refers_to(e, d.original.as_ref())))
             })
             .or_else(|| rows.iter().rposition(|r| r.divergence.is_none()));
         if let Some(p) = pos {
@@ -1191,5 +1258,80 @@ impl ReplayRecords for ReplayService {
             Err(e) if e.kind() == crate::ports::PortErrorKind::NotFound => Ok(None),
             Err(e) => Err(e),
         }
+    }
+}
+
+/// Default interval of the replay reconciler.
+pub const RECONCILE_INTERVAL: std::time::Duration = std::time::Duration::from_millis(500);
+/// Running replays reconciled per pass.
+pub const RECONCILE_BATCH: u32 = 64;
+
+impl ReplayService {
+    /// Start the periodic reconciler (finishes replays whose turn ended,
+    /// including replays left running by a restart), owned by the returned
+    /// handle. Nothing is spawned unless this is called.
+    #[must_use]
+    pub fn start_reconciler(&self, interval: std::time::Duration) -> ReconcilerHandle {
+        let cancel = tokio_util::sync::CancellationToken::new();
+        let mut tasks = tokio::task::JoinSet::new();
+        let svc = self.clone();
+        let token = cancel.clone();
+        tasks.spawn(async move {
+            loop {
+                tokio::select! {
+                    () = token.cancelled() => break,
+                    () = tokio::time::sleep(interval) => {
+                        if let Err(e) = svc.reconcile_running(RECONCILE_BATCH).await {
+                            tracing::warn!(
+                                component = "application",
+                                operation = "replay.reconcile",
+                                error = %e,
+                                "replay reconciliation failed"
+                            );
+                        }
+                    }
+                }
+            }
+        });
+        ReconcilerHandle { cancel, tasks }
+    }
+}
+
+/// Owner of the replay reconciler task. Dropping it cancels and aborts the
+/// task.
+#[derive(Debug)]
+pub struct ReconcilerHandle {
+    cancel: tokio_util::sync::CancellationToken,
+    tasks: tokio::task::JoinSet<()>,
+}
+
+impl ReconcilerHandle {
+    /// Whether the task is still running.
+    #[must_use]
+    pub fn is_running(&self) -> bool {
+        !self.tasks.is_empty()
+    }
+
+    /// Signal shutdown and wait up to `deadline`; `false` when the task had
+    /// to be aborted.
+    pub async fn shutdown(mut self, deadline: std::time::Duration) -> bool {
+        self.cancel.cancel();
+        let drained = tokio::time::timeout(deadline, async {
+            while self.tasks.join_next().await.is_some() {}
+        })
+        .await
+        .is_ok();
+        if !drained {
+            self.tasks.abort_all();
+            while self.tasks.join_next().await.is_some() {}
+        }
+        drained
+    }
+}
+
+impl Drop for ReconcilerHandle {
+    fn drop(&mut self) {
+        self.cancel.cancel();
+        self.tasks.abort_all();
     }
 }

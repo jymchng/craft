@@ -637,6 +637,7 @@ impl MockedProviderServerBuilder {
             max_request_body: self.max_request_body,
             unmatched_status: self.unmatched_status,
             accept_errors: AtomicUsize::new(0),
+            connections_accepted: AtomicUsize::new(0),
         });
         let supervisor = tokio::spawn(supervise(listener, Arc::clone(&shared)));
         Ok(MockedProviderServer::from_parts(

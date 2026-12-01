@@ -63,6 +63,8 @@ pub(crate) struct Shared {
     pub max_request_body: usize,
     pub unmatched_status: u16,
     pub accept_errors: AtomicUsize,
+    /// TCP connections accepted so far.
+    pub connections_accepted: AtomicUsize,
 }
 
 /// What the supervisor observed while it ran.
@@ -113,6 +115,7 @@ pub(crate) async fn supervise(listener: TcpListener, shared: Arc<Shared>) -> Sup
             Some(joined) = set.join_next(), if !set.is_empty() => report.note(joined),
             accepted = listener.accept() => match accepted {
                 Ok((stream, _peer)) => {
+                    shared.connections_accepted.fetch_add(1, Ordering::SeqCst);
                     let alive = shared.tasks.token();
                     let shared = Arc::clone(&shared);
                     set.spawn(async move {

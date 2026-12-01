@@ -874,6 +874,93 @@ async fn stream_falls_back_before_first_event() {
     assert_eq!(tb.request_count(), 1);
 }
 
+fn routing_metadata(r: &craft_provider::ChatResponse) -> (serde_json::Value, serde_json::Value) {
+    (
+        r.provider_metadata
+            .get("routed_provider")
+            .cloned()
+            .unwrap_or_default(),
+        r.provider_metadata
+            .get("routed_attempt")
+            .cloned()
+            .unwrap_or_default(),
+    )
+}
+
+/// A streamed response carries the same routing metadata as a buffered one: the
+/// router emits it as a `ProviderMetadata` event just before `Finish`, so the
+/// accumulated `ChatResponse` says which provider answered and on which attempt.
+#[tokio::test(start_paused = true)]
+async fn streamed_responses_carry_the_same_routing_metadata_as_complete() {
+    // (primary steps, backup steps) per call; the expected route.
+    let cases: [(fn(bool) -> Vec<Step>, fn(bool) -> Vec<Step>, &str, i64); 3] = [
+        (
+            |s| vec![if s { stream_ok() } else { ok_body() }],
+            |_| vec![],
+            "p",
+            1,
+        ),
+        (
+            |s| vec![err500(), err500(), if s { stream_ok() } else { ok_body() }],
+            |_| vec![],
+            "p",
+            3,
+        ),
+        (
+            |_| vec![err500(), err500(), err500()],
+            |s| vec![if s { stream_ok() } else { ok_body() }],
+            "b",
+            4,
+        ),
+    ];
+    for (i, (primary, backup, provider, attempt)) in cases.into_iter().enumerate() {
+        let mut got = Vec::new();
+        for streaming in [false, true] {
+            let tp = ScriptedTransport::new(primary(streaming));
+            let tb = ScriptedTransport::new(backup(streaming));
+            let fx = fixture_with(vec![openai("p", &tp), openai("b", &tb)]);
+            let router = fx
+                .builder()
+                .default_binding(ProviderBinding::new(pid("p")))
+                .fallback_chain(vec![FallbackTarget::new(pid("b"))])
+                .build()
+                .unwrap();
+            let resp = if streaming {
+                let events: Vec<StreamEvent> = router
+                    .stream(req(), &CallContext::new())
+                    .await
+                    .unwrap()
+                    .map(Result::unwrap)
+                    .collect()
+                    .await;
+                let n = events.len();
+                assert!(
+                    matches!(&events[n - 1], StreamEvent::Finish { .. }),
+                    "case {i}: {events:?}"
+                );
+                assert!(
+                    matches!(&events[n - 2], StreamEvent::ProviderMetadata(m) if m.contains_key("routed_provider") && m.contains_key("routed_attempt")),
+                    "case {i}: routing metadata must precede Finish: {events:?}"
+                );
+                let mut acc = craft_provider::StreamAccumulator::new();
+                for ev in events {
+                    acc.push(ev).unwrap();
+                }
+                acc.finish().unwrap()
+            } else {
+                router.complete(req(), &CallContext::new()).await.unwrap()
+            };
+            got.push(routing_metadata(&resp));
+        }
+        assert_eq!(got[0], got[1], "case {i}: stream and complete disagree");
+        assert_eq!(
+            got[0],
+            (serde_json::Value::from(provider), serde_json::Value::from(attempt)),
+            "case {i}"
+        );
+    }
+}
+
 #[tokio::test(start_paused = true)]
 async fn dropping_a_routed_stream_closes_the_connection_and_reports_cancelled() {
     let t = ScriptedTransport::new(vec![Step::sse_then_hang(

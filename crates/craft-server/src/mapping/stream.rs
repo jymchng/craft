@@ -60,11 +60,7 @@ pub fn stream_update(frame: &EphemeralEvent) -> HandlerResult<StreamUpdate> {
     let event = &frame.event;
     let mut update = StreamUpdate {
         kind: event.event_type.to_string(),
-        turn_id: event
-            .turn_id
-            .as_ref()
-            .map(wire::<TurnId>)
-            .transpose()?,
+        turn_id: event.turn_id.as_ref().map(wire::<TurnId>).transpose()?,
         item_id: None,
         tool_execution_id: None,
         process_id: None,
@@ -175,7 +171,10 @@ mod tests {
         assert_eq!(u.item_id.as_ref().unwrap().as_str(), item.to_string());
         assert_eq!(u.turn_id.as_ref().unwrap().as_str(), turn.to_string());
         let p: ItemDeltaPayload = u.payload_as().unwrap();
-        assert_eq!((p.field.as_str(), p.offset, p.delta.as_str()), ("text", 3, "lo"));
+        assert_eq!(
+            (p.field.as_str(), p.offset, p.delta.as_str()),
+            ("text", 3, "lo")
+        );
         assert_eq!(p.item_id, u.item_id.unwrap());
         // The wire form survives a serde roundtrip (what a client receives).
         let wire = serde_json::to_value(stream_update(&frame).unwrap()).unwrap();

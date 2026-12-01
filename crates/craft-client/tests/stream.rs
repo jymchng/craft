@@ -283,7 +283,10 @@ async fn reconnect_drops_in_flight_deltas_and_the_tracker_rebuilds_from_durable_
         panic!("expected a stream update, got {ev:?}");
     };
     assert_eq!(u.stream_seq, 5);
-    assert!(u.gap, "after a reconnect the first update announces the loss");
+    assert!(
+        u.gap,
+        "after a reconnect the first update announces the loss"
+    );
     assert_eq!(tracker.apply_session_event(&ev), vec![id.clone()]);
     assert_eq!(tracker.state(&id), Some(TextState::NeedsRefetch));
     assert_eq!(tracker.text(&id), Some("Hello"), "no invented text");
@@ -297,7 +300,11 @@ async fn reconnect_drops_in_flight_deltas_and_the_tracker_rebuilds_from_durable_
     }))
     .unwrap();
     assert_eq!(tracker.apply_item(&snapshot), Some(id.clone()));
-    assert_eq!(tracker.text(&id), Some("Hello world"), "parked delta spliced");
+    assert_eq!(
+        tracker.text(&id),
+        Some("Hello world"),
+        "parked delta spliced"
+    );
     assert_eq!(tracker.state(&id), Some(TextState::Streaming));
     assert!(tracker.needs_refetch().is_empty());
 

@@ -436,7 +436,11 @@ impl EphemeralRouter {
         st.streams.retain(|_, s| s.touched > cut);
     }
 
-    fn place(&self, event: &NewEvent, key: StreamKey) -> Result<(Placed, Option<Sequence>), Dropped> {
+    fn place(
+        &self,
+        event: &NewEvent,
+        key: StreamKey,
+    ) -> Result<(Placed, Option<Sequence>), Dropped> {
         let mut st = self.lock();
         st.tick += 1;
         let touched = st.tick;
@@ -526,8 +530,7 @@ impl EphemeralRouter {
             return Err(Dropped::NoSink);
         };
         debug_assert!(
-            event.known_type().map(EventType::durability)
-                == Some(EventDurability::EphemeralStream)
+            event.known_type().map(EventType::durability) == Some(EventDurability::EphemeralStream)
         );
         let Some(key) = StreamKey::of(&event.payload) else {
             return Err(Dropped::Rejected);
@@ -683,7 +686,11 @@ mod tests {
         // Byte offsets: "Hé" is 3 bytes, "llo" 3.
         assert_eq!(
             placed(&rec),
-            vec![(1, Some(0), false), (2, Some(3), false), (3, Some(6), false)]
+            vec![
+                (1, Some(0), false),
+                (2, Some(3), false),
+                (3, Some(6), false)
+            ]
         );
         // A redelivery of the last delta keeps its offset; an older one is stale.
         router.route(delta(s, item, 3, " wörld")).unwrap();
@@ -709,7 +716,11 @@ mod tests {
         router.route(delta(s, item.id, 3, "h")).unwrap();
         assert_eq!(
             placed(&rec),
-            vec![(1, Some(0), false), (2, Some(3), false), (3, Some(7), false)]
+            vec![
+                (1, Some(0), false),
+                (2, Some(3), false),
+                (3, Some(7), false)
+            ]
         );
     }
 
@@ -738,7 +749,11 @@ mod tests {
         router.route(delta(s, item.id, 6, "kl")).unwrap();
         assert_eq!(
             placed(&rec),
-            vec![(1, Some(0), false), (5, Some(8), true), (6, Some(10), false)]
+            vec![
+                (1, Some(0), false),
+                (5, Some(8), true),
+                (6, Some(10), false)
+            ]
         );
         assert_eq!(router.stats().unplaced, 2);
     }
@@ -780,11 +795,17 @@ mod tests {
                 }),
             )
         };
-        router.route(chunk(1, OutputStream::Stdout, "out1")).unwrap();
+        router
+            .route(chunk(1, OutputStream::Stdout, "out1"))
+            .unwrap();
         router.route(chunk(2, OutputStream::Stderr, "err")).unwrap();
-        router.route(chunk(3, OutputStream::Stdout, "out2")).unwrap();
+        router
+            .route(chunk(3, OutputStream::Stdout, "out2"))
+            .unwrap();
         // Chunk 4 is lost; 5 still flows, flagged.
-        router.route(chunk(5, OutputStream::Stdout, "out3")).unwrap();
+        router
+            .route(chunk(5, OutputStream::Stdout, "out3"))
+            .unwrap();
         assert_eq!(
             router.route(chunk(5, OutputStream::Stdout, "out3")),
             Err(Dropped::Stale)
@@ -828,7 +849,10 @@ mod tests {
             .into_iter()
             .map(|e| (e.stream_seq, e.offset, e.anchor.map(Sequence::get)))
             .collect();
-        assert_eq!(got, vec![(1, None, None), (2, None, Some(7)), (1, None, Some(7))]);
+        assert_eq!(
+            got,
+            vec![(1, None, None), (2, None, Some(7)), (1, None, Some(7))]
+        );
     }
 
     #[test]

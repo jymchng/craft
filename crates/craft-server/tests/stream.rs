@@ -130,7 +130,10 @@ async fn until_live(conn: &Conn) -> Vec<EventBatch> {
     let mut seen = Vec::new();
     loop {
         let (method, params) = next_note(conn).await;
-        assert_eq!(method, "event.notify", "nothing ephemeral before the marker");
+        assert_eq!(
+            method, "event.notify",
+            "nothing ephemeral before the marker"
+        );
         let batch: EventBatch = serde_json::from_value(params).unwrap();
         let marker = batch.phase == craft_protocol::events::SubscriptionPhase::Live
             && batch.events.is_empty();
@@ -198,7 +201,10 @@ async fn a_streaming_client_gets_stream_notify_between_event_batches_and_others_
     assert_eq!(method, "event.notify");
     let batch: EventBatch = serde_json::from_value(params).unwrap();
     batch.validate().unwrap();
-    assert_eq!(batch.after_sequence, head, "stream updates never move the cursor");
+    assert_eq!(
+        batch.after_sequence, head,
+        "stream updates never move the cursor"
+    );
     assert_eq!(batch.through_sequence, head + 1);
     assert_eq!(batch.events.len(), 1);
 
@@ -314,10 +320,7 @@ async fn stream_updates_do_not_leak_across_sessions_and_stop_on_unsubscribe() {
     let got = stream_updates(&on_a, 1).await;
     assert_eq!(got[0].stream_seq, 1);
     assert!(
-        !drain(&on_b)
-            .await
-            .iter()
-            .any(|(m, _)| m == "stream.notify"),
+        !drain(&on_b).await.iter().any(|(m, _)| m == "stream.notify"),
         "session b must not see session a's stream"
     );
 
@@ -339,12 +342,7 @@ async fn stream_updates_do_not_leak_across_sessions_and_stop_on_unsubscribe() {
     .await;
     assert!(gone.is_ok(), "the bridge unregisters from the hub");
     assert_eq!(producer_a.delta("nobody listens"), 0);
-    assert!(
-        !drain(&on_a)
-            .await
-            .iter()
-            .any(|(m, _)| m == "stream.notify")
-    );
+    assert!(!drain(&on_a).await.iter().any(|(m, _)| m == "stream.notify"));
     ts.shutdown().await;
 }
 
@@ -446,7 +444,8 @@ async fn a_slow_streaming_client_loses_updates_but_keeps_its_connection_and_dura
     let dropped = tokio::time::timeout(WAIT, async {
         loop {
             let text = ts.handle.shared().metrics.registry().render_prometheus();
-            if text.contains(r#"craft_server_stream_updates_total{outcome="dropped_slow_consumer"}"#)
+            if text
+                .contains(r#"craft_server_stream_updates_total{outcome="dropped_slow_consumer"}"#)
             {
                 return;
             }
@@ -593,7 +592,11 @@ async fn sse_delivers_stream_updates_as_a_named_event_without_an_id() {
     // Let both streams pass their live marker before anything is produced.
     tokio::time::sleep(Duration::from_millis(200)).await;
     let mut producer = Producer::new(&ts, session);
-    assert_eq!(producer.delta("Hel"), 1, "only the streaming SSE connection");
+    assert_eq!(
+        producer.delta("Hel"),
+        1,
+        "only the streaming SSE connection"
+    );
     tokio::time::sleep(Duration::from_millis(50)).await;
     bump(&ts, &session).await;
     tokio::time::sleep(Duration::from_millis(50)).await;

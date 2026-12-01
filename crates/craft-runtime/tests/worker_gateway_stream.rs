@@ -134,7 +134,11 @@ impl Rig {
         let ports = &self.stack.ports;
         let mut rt = ports.runtimes.get(&self.token.runtime_id).await.unwrap();
         rt.begin_recovery().unwrap();
-        ports.runtimes.update(rt.clone(), rt.generation).await.unwrap();
+        ports
+            .runtimes
+            .update(rt.clone(), rt.generation)
+            .await
+            .unwrap();
         ports
             .runtimes
             .bump_generation(&self.token.runtime_id, rt.generation, WorkerId::new())
@@ -152,9 +156,8 @@ async fn ephemeral_types_go_to_the_sink_and_durable_types_to_the_store() {
 
     // One mixed batch, the way the agent loop flushes a delta with the
     // durable events that follow it.
-    let stored = r
-        .gw
-        .publish_events(
+    let stored =
+        r.gw.publish_events(
             &r.token,
             vec![
                 r.delta(item.id, 1, "Hel"),
@@ -170,9 +173,8 @@ async fn ephemeral_types_go_to_the_sink_and_durable_types_to_the_store() {
     assert_eq!(stored[0].sequence.get(), head_before + 1);
 
     // An ephemeral-only batch persists nothing and consumes no sequence.
-    let stored = r
-        .gw
-        .publish_events(
+    let stored =
+        r.gw.publish_events(
             &r.token,
             vec![r.delta(item.id, 3, " world")],
             AppendOptions::default(),
@@ -189,7 +191,11 @@ async fn ephemeral_types_go_to_the_sink_and_durable_types_to_the_store() {
         got.iter()
             .map(|e| (e.stream_seq, e.offset, e.gap))
             .collect::<Vec<_>>(),
-        vec![(1, Some(0), false), (2, Some(3), false), (3, Some(5), false)]
+        vec![
+            (1, Some(0), false),
+            (2, Some(3), false),
+            (3, Some(5), false)
+        ]
     );
     for e in &got {
         assert_eq!(e.session_id, r.session);
@@ -306,9 +312,8 @@ async fn a_stale_token_delivers_nothing() {
 
     r.supersede().await;
     let before = r.stack.events(r.session).await.len();
-    let err = r
-        .gw
-        .publish_events(
+    let err =
+        r.gw.publish_events(
             &r.token,
             vec![r.delta(item.id, 2, "b")],
             AppendOptions::default(),
@@ -317,9 +322,8 @@ async fn a_stale_token_delivers_nothing() {
         .unwrap_err();
     assert!(is_fenced(&err), "{err}");
     // A mixed batch from the stale worker: nothing delivered, nothing stored.
-    let err = r
-        .gw
-        .publish_events(
+    let err =
+        r.gw.publish_events(
             &r.token,
             vec![
                 r.delta(item.id, 2, "b"),
@@ -408,20 +412,18 @@ async fn stream_events_of_another_session_or_runtime_are_rejected() {
             }),
         )
         .unwrap();
-    let err = r
-        .gw
-        .publish_events(&r.token, vec![foreign], AppendOptions::default())
-        .await
-        .unwrap_err();
+    let err =
+        r.gw.publish_events(&r.token, vec![foreign], AppendOptions::default())
+            .await
+            .unwrap_err();
     assert!(is_fenced(&err), "{err}");
 
     let mut misattributed = r.delta(ItemId::new(), 1, "x");
     misattributed.runtime_id = Some(craft_domain::ids::RuntimeId::new());
-    let err = r
-        .gw
-        .publish_events(&r.token, vec![misattributed], AppendOptions::default())
-        .await
-        .unwrap_err();
+    let err =
+        r.gw.publish_events(&r.token, vec![misattributed], AppendOptions::default())
+            .await
+            .unwrap_err();
     assert!(is_fenced(&err), "{err}");
     assert!(r.sink.take().is_empty());
     r.stack.shutdown_all().await;

@@ -166,11 +166,7 @@ impl StreamUpdate {
             .item_id
             .as_ref()
             .map(ItemId::as_str)
-            .or_else(|| {
-                self.tool_execution_id
-                    .as_ref()
-                    .map(ToolExecutionId::as_str)
-            })
+            .or_else(|| self.tool_execution_id.as_ref().map(ToolExecutionId::as_str))
             .or_else(|| self.process_id.as_ref().map(ProcessId::as_str))
             .or_else(|| self.delegation_id.as_ref().map(DelegationId::as_str))?;
         Some(format!("{}|{id}", self.kind))
@@ -393,10 +389,7 @@ mod tests {
         );
         let mut flagged = update("item.delta", "itm_a", 9);
         flagged.gap = true;
-        assert_eq!(
-            s.observe(&flagged),
-            StreamObservation::Loss { expected: 9 }
-        );
+        assert_eq!(s.observe(&flagged), StreamObservation::Loss { expected: 9 });
     }
 
     #[test]

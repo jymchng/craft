@@ -200,8 +200,7 @@ fn unknown_kinds_and_missing_optionals_are_tolerated() {
     assert_eq!(seq.observe(&params.updates[1]), StreamObservation::Fresh);
 
     // `updates` itself may be absent (an empty keep-alive from a future server).
-    let empty: StreamNotifyParams =
-        serde_json::from_value(json!({"session_id": "ses_1"})).unwrap();
+    let empty: StreamNotifyParams = serde_json::from_value(json!({"session_id": "ses_1"})).unwrap();
     assert!(empty.updates.is_empty());
 }
 

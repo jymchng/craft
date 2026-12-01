@@ -49,7 +49,9 @@ impl Rig {
             .hub
             .subscribe(
                 &self.h.owner,
-                SubscribeRequest::new(sid).capabilities(caps).with_ephemeral(),
+                SubscribeRequest::new(sid)
+                    .capabilities(caps)
+                    .with_ephemeral(),
             )
             .await
             .unwrap();
@@ -176,7 +178,10 @@ async fn a_stalled_subscriber_is_bounded_and_never_delays_durable_frames() {
     let mut healthy_seen = 0usize;
     for i in 1..=5000u64 {
         r.offer(r.sid, item, i);
-        assert!(stalled.buffered_len().1 <= CAP, "ephemeral queue is bounded");
+        assert!(
+            stalled.buffered_len().1 <= CAP,
+            "ephemeral queue is bounded"
+        );
         assert_eq!(stalled.buffered_len().0, 0, "durable queue is untouched");
         healthy_seen += ephemeral(drain(&mut healthy)).len();
     }
@@ -299,18 +304,17 @@ async fn durable_and_ephemeral_frames_interleave_without_reordering_durable_ones
     let mut stream_seen = Vec::new();
     for round in 1..=20u64 {
         r.offer(r.sid, item, round);
-        let ev = r
-            .h
-            .ctx
-            .ports
-            .events
-            .append(
-                &r.sid,
-                vec![turn_queued(&r.h, r.sid)],
-                AppendOptions::default(),
-            )
-            .await
-            .unwrap();
+        let ev =
+            r.h.ctx
+                .ports
+                .events
+                .append(
+                    &r.sid,
+                    vec![turn_queued(&r.h, r.sid)],
+                    AppendOptions::default(),
+                )
+                .await
+                .unwrap();
         r.hub.publish(&ev);
         for f in drain(&mut sub) {
             match f {

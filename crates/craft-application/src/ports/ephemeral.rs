@@ -264,7 +264,10 @@ mod tests {
     fn keys_and_indices_follow_the_payload() {
         let s = SessionId::new();
         let d = delta(s, 7);
-        assert!(matches!(StreamKey::of(&d.payload), Some(StreamKey::Item(_))));
+        assert!(matches!(
+            StreamKey::of(&d.payload),
+            Some(StreamKey::Item(_))
+        ));
         assert_eq!(StreamKey::producer_index(&d.payload), Some(7));
         let progress = EventPayload::AgentProgress(AgentProgressPayload {
             delegation_id: DelegationId::new(),

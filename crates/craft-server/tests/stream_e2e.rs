@@ -381,7 +381,13 @@ async fn the_sdk_reconstructs_streamed_text_and_then_sees_the_durable_completion
         .ctx
         .ports
         .events
-        .read_range(&session, None, None, MAX_PAGE_LIMIT, &EventFilter::default())
+        .read_range(
+            &session,
+            None,
+            None,
+            MAX_PAGE_LIMIT,
+            &EventFilter::default(),
+        )
         .await
         .unwrap();
     assert!(

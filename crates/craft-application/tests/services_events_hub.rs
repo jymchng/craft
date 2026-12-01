@@ -447,10 +447,7 @@ async fn telemetry_and_durable_types_cannot_be_published_ephemerally() {
     // Producers number updates from 1.
     let err = r
         .hub
-        .publish_ephemeral(EphemeralEvent::new(
-            delta(&r.h, r.sid, ItemId::new(), 1),
-            0,
-        ))
+        .publish_ephemeral(EphemeralEvent::new(delta(&r.h, r.sid, ItemId::new(), 1), 0))
         .unwrap_err();
     assert_eq!(err.kind(), ErrorKind::Validation);
     assert_eq!(r.hub.ephemeral_stats().published, 0);

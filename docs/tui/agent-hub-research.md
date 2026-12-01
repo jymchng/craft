@@ -1,7 +1,8 @@
 # Craft TUI — Agent Hub research (`claude agents`) and the Craft agent hub
 
-- Status: **complete for what could be observed without a model-backed background agent.** Items
-  that need such an agent are labelled **Documented** and listed in §11. Continuation notes:
+- Status: **complete.** Sections 1-12 come from two passes without a model-backed agent; the third
+  pass (§13) used an isolated hub with a working gateway and verified the items formerly listed
+  as unverified (status in §11). Continuation notes:
   `docs/research/tui/handoff/agent-hub-handoff.md`
 - Date: 2026-12-01
 - Scope: the Claude Code 2.1.333 "agent view" opened by `claude agents`, its relationship to the
@@ -106,7 +107,7 @@ Shell jobs do not need a model and ran normally.
 | Interactive sessions in the list | **[Observed]** A conversation that has not been backgrounded appears in `--json` (`kind: interactive`, `status: idle`) but has no row. Its footer shows `← N agents`. **[Documented]** "Interactive sessions you have open in other terminals don't appear until you background them." |
 | New-session defaults | **[Observed]** Header line `New sessions: <model> · <effort> · <directory>`. Opened directly with `--model` it showed the requested model; opened via "←" it showed the user's default, not the session's. **[Documented]** `/model`, `/effort`, `/fast` typed in the dispatch input change the defaults for the next dispatches (per window, not persisted). Permission mode of a dispatched session depends on how the hub was opened (a hub opened with "←" inherits the source session's mode unless the target directory's `defaultMode` says otherwise and is not more permissive). |
 | Transition | **[Observed]** No animation either way: a short `opening… · esc` status, then clear and one full paint (0.9–2.9 kB) within about 120–200 ms. |
-| Draft and scroll on return | **Not verified** (needs a model-backed session). **[Documented]** Unsent text in the composer *cancels* the switch, so a draft is never carried; the conversation's task list moves with it; on attach "Claude posts a short recap of what happened while you were away". |
+| Draft and scroll on return | **[Observed] (§13.5, §13.8)** In the hub's attach, an unsent draft and the scrolled position both survived `Ctrl+Z` to the hub and `Enter` back (they live in the session process). **[Documented]** Unsent text in the composer *cancels* the switch from a conversation to the background, so a draft is never carried by that path; the conversation's task list moves with it; on attach "Claude posts a short recap of what happened while you were away" (a `※ recap:` line was seen under a finished turn, §13.4). |
 
 ---
 
@@ -178,8 +179,8 @@ Shell jobs do not need a model and ran normally.
 | Parallel jobs | Many jobs at once, one row each | — | Observed (nine at once) |
 | Job failure | Glyph becomes a coloured dot; activity `exit 3 — <last line>`; row moves to `Completed` | — | Observed |
 | Peek | Bordered panel above the footer: the sentence the row truncates (the exact question for a waiting session, the result for a finished one, the full status for a working one), linked pull requests, `waiting 3m` for a blocked session, and a reply input. `↑`/`↓` peek at adjacent rows; `→` attaches | `Space` (toggle) | Observed (layout); content rules Documented |
-| Reply from peek | A reply to a working session joins its message queue (`/model /effort /rename /usage` run at once; other commands wait for the turn end); `/stop` alone stops it; `!`-prefixed text runs a shell command; a reply to a shell job goes to its terminal as typed input; an undeliverable reply is saved and sent as the next prompt unless it starts with `!` or `/` | type, `Enter` | Documented; not verified |
-| Answer from peek | A question with choices lists numbered choices (press the number with an empty input, then `Enter`) or accepts free text; a question without choices accepts text and offers a suggested reply (`Tab` fills it); **a permission prompt or other dialog (sandbox, MCP input request, `/install-github-app`) cannot be answered by reply: attach with `→`** | — | Documented; not verified |
+| Reply from peek | A reply to a working session joins its message queue (`/model /effort /rename /usage` run at once; other commands wait for the turn end); `/stop` alone stops it; `!`-prefixed text runs a shell command; a reply to a shell job goes to its terminal as typed input; an undeliverable reply is saved and sent as the next prompt unless it starts with `!` or `/` | type, `Enter` | **Observed (§13.1, §13.2, §13.7)**: running agent: the reply is steering and joins the turn; finished agent: starts a new turn in the same row; fork waiting for a first prompt: starts it; `/stop` ends the session process (`∙ stopped`) |
+| Answer from peek | A question with choices lists numbered choices (press the number with an empty input, then `Enter`) or accepts free text; a question without choices accepts text and offers a suggested reply (`Tab` fills it); **a permission prompt or other dialog (sandbox, MCP input request, `/install-github-app`) cannot be answered by reply: attach with `→`** | — | **Observed (§13.2, §13.3)**: numbered choices work from the peek (the number fills the input, `Enter` sends); the permission prompt shows `enter to open and answer`; suggested replies not seen |
 | Open / attach | Finished shell job: full-screen output ending `— done · Ctrl+Z to return —`. **[Documented]** a model session opens as a full interactive session with a recap | `Enter`, `→`; back with `Ctrl+Z` or "←" | Shell job Observed |
 | Rename | Name cell becomes an inline field; the name persists across supervisor restarts | `Ctrl+R`, text, `Enter` (`Esc` cancels) | Observed |
 | Pin | Row moves to `Pinned`; **[Documented]** a pinned session's process is also kept running while idle (others are stopped after about an hour unattached and resume on attach) | `Ctrl+T` | Observed |
@@ -272,8 +273,9 @@ bindings on the same key. Craft's equivalent is the `screen:agents` scope (§10.
   (`/mcp`, `/install-github-app`) also land in `Needs input`.
 - **[Documented]** After a shutdown, a session that was waiting on the user stays under
   `Needs input`; others show failed (within 48 h) or stopped (older).
-- Not observed: ordering inside groups beyond the finding in §8 (row order is not stable), unread
-  markers (none documented), behaviour when an agent starts needing input while the hub is open.
+- Observed in the third pass (§13.5): with the default configuration no bell or desktop
+  notification is emitted when an agent starts needing input or finishes while the hub is open;
+  the group, counts line and terminal title carry the signal. Unread markers: none seen.
 
 ---
 
@@ -301,7 +303,7 @@ single intervals carry up to ~100 ms of jitter; load average 12–15). Raw recor
 | Open / return | Clear plus one full paint (883 and 2894 bytes) | Observed |
 | "←" from a session | Seven writes, 3.0 kB, hub painted 0.6 s after the key; no transition effect | Observed |
 | Hints | `Press ← again to background` stays 3.0 s | Observed |
-| Needs-input pulse, shimmer, state-change flash | None seen on shell-job rows; model sessions not tested | Not verified |
+| Needs-input pulse, shimmer, state-change flash | None on shell-job rows; none on model-backed rows either (static `✻` in colour 220, one write at arrival) | Observed (§13.6) |
 
 Terminal modes used by the hub: alternate screen (`?1049h`), erase display, absolute cursor
 addressing, mouse reporting (`?1000h ?1002h ?1003h ?1006h`), bracketed paste, focus reporting.
@@ -318,7 +320,7 @@ No synchronized-output sequences under tmux 3.6.
 | Does work survive closing the hub? | Shell jobs kept running and their rows were present in a second hub; entries remained in `--json` after every hub was closed | Observed |
 | Do two terminals show the same entries? | Yes: the hub opened directly and the hub reached with "←" in another pane listed the same rows and counts | Observed |
 | Is the environment of the launching terminal used? | No for the supervisor: jobs inherit the supervisor's environment, which is why the gateway was missing (§1.3). **[Documented]** `PATH` and a gateway base URL are forwarded from the dispatching shell only in narrow cases, never persisted | Observed / Documented |
-| Does a turn continue after "←"? | Documented yes (with the waiting rules in §2); here it stopped for the gateway reason | Documented; not verified |
+| Does a turn continue after "←"? | Yes: a running turn kept running while the hub was shown and was still running on re-attach | Observed (§13.8) |
 | Agents needing permission with no UI open | They wait in `Needs input` and keep their process; the dialog needs an attach | Documented |
 | Idle reaping, reboot, sleep | Idle unattached finished sessions are stopped after about an hour and resume on attach (pin to prevent); sleep is survived; shutdown stops sessions (failed within 48 h, stopped after); the supervisor's own death stops sessions about a minute later unless `claude agents` is run | Documented |
 | Single owner of a conversation | Only one process may have a stopped session's conversation open (`Can't open — this session is running in another terminal`) | Documented |
@@ -721,38 +723,56 @@ states what the repository has now (checked against `craft-protocol` and the han
 
 ---
 
-## 11. Not verified
+## 11. Verification status
 
-- **Everything requiring a model-backed background agent** (§1.3): working → needs-input
-  transitions, permission prompts and their `waitingFor` value, replies and `/stop` from the peek
-  panel, numbered choices and suggested replies, attaching to a live agent and detaching (`←`,
-  `Ctrl+Z`), the turn continuing after "←", the `Background this session?` dialog, the "Still
-  backgrounding…" waiting states, returning with `Enter`/`Esc` and what is restored (draft,
-  scroll), the attach recap, subagent behaviour inside a session, completion and needs-input
-  notifications, the `← N agents` footer count, `/fork`, `/resume` picker, pull-request labels,
-  row summaries, animation of model-backed rows (shimmer, needs-input pulse, shared phase with
-  several agents), and the reorder keys on distinguishable rows.
-- **What consent is needed.** The project owner's consent to run a model-backed agent was relayed
-  by the coordinator (preferred method: a separate configuration directory,
-  `CLAUDE_CONFIG_DIR=/root/.cache/craft-ux-research/claude-config`, with the six gateway
-  variables, so a separate supervisor starts with the gateway; fallback: restart the user's
-  supervisor with `--keep-workers`). The environment's permission system denied the launch of the
-  isolated instance, and the study's brief had named an alternative configuration directory as
-  out of bounds without the owner's own consent, so it was **not retried and not worked around**.
-  To verify these items the user (not an agent message) must allow that launch, for example with a
-  permission rule for the isolated-config command, or confirm in a direct message.
-- Exactly when one "←" is enough: the first press showed a confirmation hint in the first
-  pass; the documentation says a single press suffices from v2.1.196 except right after deleting
-  prompt text or moving through history. Not re-tested.
-- "←" while a permission prompt is open (documented: waits).
-- Mouse interaction; group-collapse persistence; the `Alt+digit` attach; `Shift+↑/↓` reorder
-  (rows were indistinguishable in the observation); the 48-hour `Enter` twice rule; `/resume`.
-- Platform: Linux, tmux 3.6, under `tmux-256color` only.
-- Configuration state: the sha256 of `~/.claude/settings.json` was `3634f3e2…` at the start and
-  again at the end (unchanged). A hash taken once in the middle of the pass showed a different
-  value with an extra top-level key `editorMode`; it had reverted by the end. The study never wrote
-  the file (the hub was started with an inline `--settings` override only); other live sessions
-  share it, so the transient change is reported, not attributed.
+The first two passes had no model-backed agent (§1.3); the third pass (§13) used an isolated hub
+the project owner started with its own supervisor and verified everything below marked
+**Observed (§13.x)**.
+
+### 11.1 Verified in the third pass (Observed)
+
+| Item that was unverified | Result | Where |
+|---|---|---|
+| Working → needs-input transition, needs-input rows, how a question surfaces | Row moves to `Needs input` in one write; activity `answer: …` / `approve …`; counts line and terminal title change; question answered **from the peek** with a number or text | §13.2, §13.3 |
+| Permission prompt from a background agent | Not answerable from the peek (`❯ enter to open and answer`); attach required; subagent prompts bubble up to the parent | §13.2, §13.4 |
+| Reply from the peek to a running agent / to a finished agent / to a fork | Running: joins the turn (steering). Finished: starts a new turn in the same row. Fork waiting for its first prompt: starts it. `/stop` ends the session process (`∙ stopped`) | §13.1, §13.2, §13.7, §13.9 |
+| Attach, return, what is restored | `Enter` attaches (3 s redraw), `Ctrl+Z` or `←` returns; draft and scroll position are kept (they live in the session process) | §13.5, §13.8 |
+| `←` round trip, turn continuing while detached | Turn kept running while the hub was shown | §13.8 |
+| Subagents: rows, browsing | Not rows; task panel under the footer with `↓` / `Enter` / `x`; nested agents collapse into `(+1)`; nesting to depth 2 worked | §13.4 |
+| `/fork` | New background row with `⑂`, blocked on its first prompt | §13.7 |
+| Notifications and attention routing | No bell and no desktop notification in the stream with the default configuration; title and counts only; footer `← N agents` exists but refreshes slowly | §13.5 |
+| Status vocabulary of model-backed rows | Same four groups; `∙` (process gone) vs `✻` (alive); `working`/`blocked` in `state.json` | §13.2, §13.5 |
+| Animations of model-backed rows | Same glyph cycle and shared phase as shell rows; cost measured with 1/3/5 rows; row age is irregular; no needs-input animation | §13.6 |
+| What persists after the hub is closed | See §13.9 | §13.9 |
+| Reorder keys | `Shift+↑` works | §13.7 |
+| `Alt+digit` | Attaches the n-th row of the list | §13.8 |
+
+### 11.2 Still not verified, with the reason
+
+- The first-press `Press ← again to background` flow and the hand-off to a new session id for a
+  conversation **started outside the hub**: it needs a separate `claude` conversation process, and
+  this pass was restricted to the one owner-started hub. The earlier pass observed the hint and
+  the hand-off; the return path from that case was therefore observed only through the hub's own
+  attach (`Enter`/`Ctrl+Z`/`←`).
+- Reopening the hub in the same configuration directory after quitting: the pass was not allowed
+  to start a second Claude Code process, so only the supervisor's behaviour after the quit was
+  observed (§13.9).
+- The documented notification channel (`preferredNotifChannel`, bell or desktop notification) in
+  a configuration where it is set; the isolated configuration had no `settings.json`.
+- Pull-request labels and `Ready for review` (no repository remote in the sandbox), row summaries
+  at turn end beyond what `state.json` shows, the `Background this session?` dialog, `Ctrl+Enter`
+  dispatch-and-open, mouse interaction, the 48-hour `Enter`-twice rule, `/resume` picker,
+  `defaultToAgentsView`, `Ctrl+S` directory view with model rows, `x` (stop) in the task panel.
+- A failing subagent beyond the refused-in-auto-mode case (`Error: Auto mode is unavailable …`) and
+  deeper nesting than depth 2.
+- Gateway constraints that shaped the study: `auto` mode cannot run (its check does not pass the
+  gateway), so permission prompts needed `manual` or `accept edits` mode set inside an attached
+  session; text arrives in blocks; `/compact` fails.
+- Platform: Linux, tmux 3.6, `tmux-256color`, a 65x30 window in the third pass (120x40 earlier);
+  host load average 12-15, so single intervals carry up to a second of jitter.
+- Configuration state (earlier passes): `~/.claude/settings.json` sha256 `3634f3e2…` at start and
+  end; a hash taken once mid-pass showed an extra `editorMode` key and had reverted. The third pass
+  did not touch `~/.claude` at all.
 
 ---
 

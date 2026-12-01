@@ -1,1 +1,921 @@
-//! hub service (placeholder, filled in by its workstream).
+//! [`SubscriptionHub`]: multi-client live fan-out with gap-free replay.
+//!
+//! The hub is a **delivery mechanism only**. The durable event store is
+//! authoritative (ADR 0003); everything the hub pushes live is also readable
+//! from the store, and a subscriber that falls behind is told so explicitly
+//! rather than being silently skipped.
+//!
+//! # Replay-to-live handoff
+//!
+//! [`SubscriptionHub::subscribe`] runs *register, then read*:
+//!
+//! 1. authorize (`Operation::Subscribe`);
+//! 2. **register** the live receiver (a bounded per-subscriber queue) with the
+//!    hub, so every event published from now on is buffered;
+//! 3. read the committed **high-watermark** `H` from the store;
+//! 4. resolve the cursor against `(earliest, H)`: an invalid or expired cursor
+//!    is a typed error, `after == H` goes straight to live;
+//! 5. replay `(after, H]` from the **durable store** in pages
+//!    ([`SubscriptionLimits::replay_page`](super::SubscriptionLimits)), lazily,
+//!    as the consumer calls [`Subscription::next`];
+//! 6. deliver the buffered live events with `sequence > H`, dropping
+//!    duplicates (`<=` the last delivered sequence).
+//!
+//! Why there is no gap: an event committed before step 3 has `sequence <= H`
+//! and is replayed from the store; an event committed after step 3 is
+//! published after commit (outbox relay), hence after step 2, hence buffered.
+//! Events near the boundary may appear in both sets and are de-duplicated. If
+//! the live stream itself shows a hole (relay restart, missed wake-up) a
+//! *gap marker* makes the subscriber re-read the missing range from the store
+//! instead of trusting the channel.
+//!
+//! # Backpressure
+//!
+//! Each subscriber owns a bounded queue guarded by a `std::sync::Mutex`
+//! (never held across `.await`). Publishing never blocks: when a queue is
+//! full the subscription is **terminated** with
+//! [`SubscriptionFrame::ResyncRequired`] carrying the last position the
+//! consumer processed, followed by [`SubscriptionFrame::Closed`]. Durable events
+//! are never dropped silently and memory per subscriber is bounded by
+//! `buffer` events plus `ephemeral_buffer` ephemeral frames.
+//!
+//! # Ephemeral frames
+//!
+//! Stream deltas (`item.delta`, `tool.execution.output`, `process.output`,
+//! `agent.progress`) are delivered live only through
+//! [`SubscriptionHub::publish_ephemeral`], into a separate small queue. When it
+//! is full the oldest frame of the *same stream* is dropped (coalesced), or the
+//! oldest overall. They are never persisted by the hub and never required to
+//! reconstruct state: the finalizing durable event carries the full content.
+//! Telemetry-only event types are never delivered.
+//!
+//! # Capabilities
+//!
+//! [`required_capability`] names the client capability needed to render an
+//! event type. Events a client cannot render are **skipped** in replay and live
+//! delivery (they stay readable through `EventService::read_range`). Skipping
+//! durable events means a capability-limited stream is a *subsequence* of the
+//! log; the `sequence` on each delivered event still identifies its position.
+
+use std::collections::{HashMap, VecDeque};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex, MutexGuard};
+
+use async_trait::async_trait;
+use craft_domain::authz::Operation;
+use craft_domain::entities::{CapabilitySet, ClientCapability};
+use craft_domain::events::{
+    Event, EventCategory, EventDurability, EventKind, EventPayload, EventType, NewEvent,
+    resolve_cursor,
+};
+use craft_domain::ids::{SessionId, TurnId};
+use craft_domain::sequence::Sequence;
+use futures::future::BoxFuture;
+use tokio::sync::Notify;
+
+use super::context::ServiceContext;
+use super::error::{ErrorKind, ServiceError, ServiceResult};
+use super::principal::Principal;
+use super::relay::{RelaySink, RelaySinkError};
+use crate::ports::EventFilter;
+
+// ---- public value types -----------------------------------------------------
+
+/// A live-only, unsequenced stream frame (a delta or output chunk).
+#[derive(Debug, Clone, PartialEq)]
+pub struct EphemeralEvent {
+    /// Session the frame belongs to.
+    pub session_id: SessionId,
+    /// Durable position the frame was emitted after (the producer's view of
+    /// the head), when known.
+    pub anchor: Option<Sequence>,
+    /// The frame. Its type must have [`EventDurability::EphemeralStream`].
+    pub event: NewEvent,
+}
+
+/// Which events a subscription wants.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct SubscriptionFilter {
+    /// Only these event types (empty: all).
+    pub types: Vec<EventKind>,
+    /// Only these categories (empty: all). Unknown (opaque) event types match
+    /// only when this list is empty.
+    pub categories: Vec<EventCategory>,
+    /// Only events of this turn.
+    pub turn_id: Option<TurnId>,
+}
+
+impl SubscriptionFilter {
+    /// Whether `event` passes the filter.
+    #[must_use]
+    pub fn matches(&self, event: &Event) -> bool {
+        let env = &event.envelope;
+        (self.types.is_empty() || self.types.contains(&env.event_type))
+            && (self.categories.is_empty()
+                || env
+                    .known_type()
+                    .is_some_and(|t| self.categories.contains(&t.category())))
+            && self.turn_id.is_none_or(|t| env.turn_id == Some(t))
+    }
+
+    fn matches_new(&self, event: &NewEvent) -> bool {
+        (self.types.is_empty() || self.types.contains(&event.event_type))
+            && (self.categories.is_empty()
+                || event
+                    .known_type()
+                    .is_some_and(|t| self.categories.contains(&t.category())))
+            && self.turn_id.is_none_or(|t| event.turn_id == Some(t))
+    }
+
+    fn store_filter(&self) -> EventFilter {
+        EventFilter {
+            types: self.types.clone(),
+            turn_id: self.turn_id,
+            execution_id: None,
+            exclude_ephemeral: false,
+        }
+    }
+}
+
+/// The capability a client needs to render `t`, if any.
+///
+/// * ephemeral stream frames need [`ClientCapability::Streaming`];
+/// * `permission.requested` needs [`ClientCapability::Approvals`] (a client
+///   that cannot answer approvals is not shown prompts it cannot act on; the
+///   session status event still tells it the session is waiting).
+#[must_use]
+pub const fn required_capability(t: EventType) -> Option<ClientCapability> {
+    match t.durability() {
+        EventDurability::EphemeralStream => return Some(ClientCapability::Streaming),
+        EventDurability::TelemetryOnly | EventDurability::Durable => {}
+    }
+    match t {
+        EventType::PermissionRequested => Some(ClientCapability::Approvals),
+        _ => None,
+    }
+}
+
+/// Parameters of [`SubscriptionHub::subscribe`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SubscribeRequest {
+    /// Session to follow.
+    pub session_id: SessionId,
+    /// Resume after this sequence (exclusive); `None` replays from the start.
+    pub after_sequence: Option<Sequence>,
+    /// Event filter.
+    pub filter: SubscriptionFilter,
+    /// What the client can render; `None` means everything (SDK / CLI).
+    pub capabilities: Option<CapabilitySet>,
+    /// Whether to receive ephemeral stream frames (also needs `Streaming`).
+    pub include_ephemeral: bool,
+}
+
+impl SubscribeRequest {
+    /// Follow `session_id` from the beginning with no filter.
+    #[must_use]
+    pub fn new(session_id: SessionId) -> Self {
+        Self {
+            session_id,
+            after_sequence: None,
+            filter: SubscriptionFilter::default(),
+            capabilities: None,
+            include_ephemeral: false,
+        }
+    }
+
+    /// Resume after `seq`.
+    #[must_use]
+    pub fn after(mut self, seq: Sequence) -> Self {
+        self.after_sequence = Some(seq);
+        self
+    }
+
+    /// Restrict events.
+    #[must_use]
+    pub fn filter(mut self, filter: SubscriptionFilter) -> Self {
+        self.filter = filter;
+        self
+    }
+
+    /// Declare client capabilities.
+    #[must_use]
+    pub fn capabilities(mut self, caps: CapabilitySet) -> Self {
+        self.capabilities = Some(caps);
+        self
+    }
+
+    /// Receive ephemeral frames.
+    #[must_use]
+    pub fn with_ephemeral(mut self) -> Self {
+        self.include_ephemeral = true;
+        self
+    }
+}
+
+/// Why a subscription asks the client to resynchronize.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ResyncReason {
+    /// The consumer fell behind its bounded buffer.
+    SlowConsumer,
+    /// History could not be read from the store (expired, archived, backend
+    /// failure): fetch a snapshot and resubscribe.
+    HistoryUnavailable,
+}
+
+/// Why a subscription ended.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum CloseReason {
+    /// Preceded by a `ResyncRequired` frame.
+    Resync,
+    /// The session was deleted.
+    SessionDeleted,
+    /// The hub closed the session's subscriptions.
+    SessionClosed(String),
+    /// The consumer called [`Subscription::close`].
+    Unsubscribed,
+}
+
+/// One item of a subscription stream.
+#[derive(Debug, Clone, PartialEq)]
+pub enum SubscriptionFrame {
+    /// A durable, sequenced event.
+    Event(Event),
+    /// A live-only stream frame.
+    Ephemeral(EphemeralEvent),
+    /// The consumer must resubscribe `after` this sequence (or fetch a
+    /// snapshot). The stream ends with `Closed` next.
+    ResyncRequired {
+        /// Last position the consumer processed.
+        from_sequence: Option<Sequence>,
+        /// Why.
+        reason: ResyncReason,
+    },
+    /// The stream is over; `next` returns `None` afterwards.
+    Closed {
+        /// Why.
+        reason: CloseReason,
+    },
+}
+
+// ---- test hook ---------------------------------------------------------------
+
+/// Points inside `subscribe`/replay where a test may interleave producers.
+#[doc(hidden)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum InterleavePoint {
+    /// Receiver registered, high-watermark not yet read.
+    AfterRegister,
+    /// High-watermark read, replay not yet started.
+    AfterHighWatermark,
+    /// One replay page was read from the store.
+    AfterReplayPage,
+}
+
+/// Deterministic-scheduler hook used by the adversarial handoff tests.
+#[doc(hidden)]
+pub trait InterleaveHook: Send + Sync {
+    /// Called at `point`; may run arbitrary producer work.
+    fn at(&self, point: InterleavePoint) -> BoxFuture<'_, ()>;
+}
+
+// ---- shared state ------------------------------------------------------------
+
+fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
+    m.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
+#[derive(Debug)]
+enum LiveItem {
+    Event(Box<Event>),
+    /// Events `(after, through]` were not seen live: re-read them.
+    Gap {
+        after: Option<Sequence>,
+        through: Sequence,
+    },
+}
+
+#[derive(Debug, Default)]
+struct SubState {
+    live: VecDeque<LiveItem>,
+    ephemeral: VecDeque<EphemeralEvent>,
+    /// Highest sequence the publisher side has seen for this subscriber
+    /// (matching the filter or not).
+    high_seen: Option<Sequence>,
+    first_seen: Option<Sequence>,
+    baseline_set: bool,
+    terminated: bool,
+    closing: Option<CloseReason>,
+}
+
+impl SubState {
+    /// The sequence the next publish should carry, once known.
+    fn expected(&self) -> Option<Sequence> {
+        match self.high_seen {
+            Some(h) => Some(h.next()),
+            None if self.baseline_set => Some(Sequence::FIRST),
+            None => None,
+        }
+    }
+}
+
+struct SubShared {
+    id: u64,
+    session: SessionId,
+    filter: SubscriptionFilter,
+    capabilities: Option<CapabilitySet>,
+    include_ephemeral: bool,
+    cap: usize,
+    eph_cap: usize,
+    state: Mutex<SubState>,
+    notify: Notify,
+}
+
+impl std::fmt::Debug for SubShared {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("SubShared")
+            .field("id", &self.id)
+            .field("session", &self.session)
+            .finish_non_exhaustive()
+    }
+}
+
+impl SubShared {
+    fn can_render(&self, t: Option<EventType>) -> bool {
+        match (t.and_then(required_capability), &self.capabilities) {
+            (Some(cap), Some(set)) => set.contains(&cap),
+            _ => true,
+        }
+    }
+
+    fn wants(&self, event: &Event) -> bool {
+        self.filter.matches(event) && self.can_render(event.envelope.known_type())
+    }
+
+    fn terminate(st: &mut SubState) {
+        st.terminated = true;
+        st.live.clear();
+        st.ephemeral.clear();
+    }
+
+    /// Producer side: offer a durable event.
+    fn push_event(&self, ev: &Event) {
+        let mut st = lock(&self.state);
+        if st.terminated || st.closing.is_some() {
+            return;
+        }
+        let seq = ev.sequence;
+        let gap = match st.expected() {
+            Some(exp) if seq < exp => return, // duplicate
+            Some(exp) if seq > exp => Some(Gap {
+                after: exp.get().checked_sub(1).and_then(|n| Sequence::new(n).ok()),
+                through: Sequence::new(seq.get().saturating_sub(1)).unwrap_or(seq),
+            }),
+            _ => None,
+        };
+        if st.first_seen.is_none() {
+            st.first_seen = Some(seq);
+        }
+        st.high_seen = Some(seq);
+        if let Some(g) = gap {
+            st.live.push_back(LiveItem::Gap {
+                after: g.after,
+                through: g.through,
+            });
+        }
+        if self.wants(ev) {
+            st.live.push_back(LiveItem::Event(Box::new(ev.clone())));
+        }
+        if matches!(ev.envelope.known_type(), Some(EventType::SessionDeleted)) {
+            st.closing = Some(CloseReason::SessionDeleted);
+        }
+        if st.live.len() > self.cap {
+            Self::terminate(&mut st);
+        }
+        drop(st);
+        self.notify.notify_one();
+    }
+
+    fn push_ephemeral(&self, frame: &EphemeralEvent) {
+        if !self.include_ephemeral
+            || !self.can_render(frame.event.known_type())
+            || !self.filter.matches_new(&frame.event)
+        {
+            return;
+        }
+        let mut st = lock(&self.state);
+        if st.terminated || st.closing.is_some() {
+            return;
+        }
+        if st.ephemeral.len() >= self.eph_cap.max(1) {
+            let key = coalesce_key(&frame.event);
+            let victim = st
+                .ephemeral
+                .iter()
+                .position(|f| coalesce_key(&f.event) == key)
+                .unwrap_or(0);
+            st.ephemeral.remove(victim);
+        }
+        st.ephemeral.push_back(frame.clone());
+        drop(st);
+        self.notify.notify_one();
+    }
+
+    /// Consumer side: the high-watermark `h` is known; anything published
+    /// before it was read is either `<= h` (replayed) or must be repaired.
+    fn set_baseline(&self, h: Option<Sequence>) {
+        let mut st = lock(&self.state);
+        let expected_first = h.map_or(Sequence::FIRST, Sequence::next);
+        if let Some(f) = st.first_seen
+            && f > expected_first
+        {
+            let through = Sequence::new(f.get().saturating_sub(1)).unwrap_or(f);
+            st.live.push_front(LiveItem::Gap { after: h, through });
+        }
+        st.high_seen = st.high_seen.max(h);
+        st.baseline_set = true;
+        if st.live.len() > self.cap {
+            Self::terminate(&mut st);
+        }
+    }
+}
+
+struct Gap {
+    after: Option<Sequence>,
+    through: Sequence,
+}
+
+/// Key under which ephemeral frames of one logical stream coalesce.
+fn coalesce_key(e: &NewEvent) -> (EventKind, String) {
+    let id = match &e.payload {
+        EventPayload::ItemDelta(p) => p.item_id.to_string(),
+        EventPayload::ToolExecutionOutput(p) => p.tool_execution_id.to_string(),
+        EventPayload::ProcessOutput(p) => p.process_id.to_string(),
+        EventPayload::AgentProgress(p) => p.delegation_id.to_string(),
+        _ => String::new(),
+    };
+    (e.event_type.clone(), id)
+}
+
+struct HubInner {
+    ctx: Arc<ServiceContext>,
+    sessions: Mutex<HashMap<SessionId, Vec<Arc<SubShared>>>>,
+    next_id: AtomicU64,
+    hook: Mutex<Option<Arc<dyn InterleaveHook>>>,
+}
+
+impl HubInner {
+    fn unregister(&self, shared: &SubShared) {
+        let mut map = lock(&self.sessions);
+        if let Some(v) = map.get_mut(&shared.session) {
+            v.retain(|s| s.id != shared.id);
+            if v.is_empty() {
+                map.remove(&shared.session);
+            }
+        }
+    }
+
+    fn subscribers(&self, session: &SessionId) -> Vec<Arc<SubShared>> {
+        lock(&self.sessions)
+            .get(session)
+            .cloned()
+            .unwrap_or_default()
+    }
+
+    async fn hook(&self, point: InterleavePoint) {
+        let hook = lock(&self.hook).clone();
+        if let Some(h) = hook {
+            h.at(point).await;
+        }
+    }
+}
+
+// ---- the hub -----------------------------------------------------------------
+
+/// Fan-out of committed events to subscribers. Cheap to share (`Arc`).
+pub struct SubscriptionHub {
+    inner: Arc<HubInner>,
+}
+
+impl std::fmt::Debug for SubscriptionHub {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("SubscriptionHub").finish_non_exhaustive()
+    }
+}
+
+impl SubscriptionHub {
+    /// A hub reading history through `ctx`'s event store.
+    #[must_use]
+    pub fn new(ctx: Arc<ServiceContext>) -> Arc<Self> {
+        Arc::new(Self {
+            inner: Arc::new(HubInner {
+                ctx,
+                sessions: Mutex::new(HashMap::new()),
+                next_id: AtomicU64::new(1),
+                hook: Mutex::new(None),
+            }),
+        })
+    }
+
+    /// Install a scheduler hook (tests only).
+    #[doc(hidden)]
+    pub fn set_interleave_hook(&self, hook: Option<Arc<dyn InterleaveHook>>) {
+        *lock(&self.inner.hook) = hook;
+    }
+
+    /// Number of live subscriptions of `session`.
+    #[must_use]
+    pub fn subscriber_count(&self, session: &SessionId) -> usize {
+        lock(&self.inner.sessions).get(session).map_or(0, Vec::len)
+    }
+
+    /// Total subscriptions (all sessions).
+    #[must_use]
+    pub fn total_subscribers(&self) -> usize {
+        lock(&self.inner.sessions).values().map(Vec::len).sum()
+    }
+
+    /// Producer side: offer committed events. Idempotent (duplicates are
+    /// dropped per subscriber by sequence), never blocks, never fails.
+    /// Telemetry-only types are ignored.
+    pub fn publish(&self, events: &[Event]) {
+        for ev in events {
+            if ev
+                .envelope
+                .known_type()
+                .is_some_and(|t| t.durability() == EventDurability::TelemetryOnly)
+            {
+                continue;
+            }
+            for sub in self.inner.subscribers(&ev.session_id()) {
+                sub.push_event(ev);
+            }
+        }
+    }
+
+    /// Producer side: offer a live-only stream frame.
+    ///
+    /// Fails with `validation` for any event type that is not
+    /// [`EventDurability::EphemeralStream`] (durable events must go through the
+    /// store; telemetry-only events are never delivered).
+    pub fn publish_ephemeral(&self, frame: EphemeralEvent) -> ServiceResult<()> {
+        if frame.event.session_id != frame.session_id {
+            return Err(ServiceError::validation(
+                "session_id",
+                "frame session does not match its event",
+            ));
+        }
+        match frame.event.known_type().map(EventType::durability) {
+            Some(EventDurability::EphemeralStream) => {}
+            _ => {
+                return Err(ServiceError::validation(
+                    "event_type",
+                    "only ephemeral stream event types may be published live-only",
+                ));
+            }
+        }
+        for sub in self.inner.subscribers(&frame.session_id) {
+            sub.push_ephemeral(&frame);
+        }
+        Ok(())
+    }
+
+    /// Close every subscription of `session` after it drains its queue.
+    pub fn close_session(&self, session: &SessionId, reason: &str) {
+        for sub in self.inner.subscribers(session) {
+            let mut st = lock(&sub.state);
+            if st.closing.is_none() {
+                st.closing = Some(CloseReason::SessionClosed(reason.to_owned()));
+            }
+            drop(st);
+            sub.notify.notify_one();
+        }
+    }
+
+    /// Subscribe: register, read the high-watermark, validate the cursor and
+    /// return a handle that replays from the store and then goes live. See the
+    /// module docs for the algorithm.
+    pub async fn subscribe(
+        &self,
+        principal: &Principal,
+        req: SubscribeRequest,
+    ) -> ServiceResult<Subscription> {
+        let ctx = &self.inner.ctx;
+        let cmd = ctx.command(principal, "event.subscribe");
+        ctx.traced(
+            &cmd,
+            Some(req.session_id),
+            self.subscribe_inner(principal, req),
+        )
+        .await
+    }
+
+    async fn subscribe_inner(
+        &self,
+        principal: &Principal,
+        req: SubscribeRequest,
+    ) -> ServiceResult<Subscription> {
+        let ctx = self.inner.ctx.clone();
+        ctx.authorize_session(principal, &req.session_id, Operation::Subscribe)
+            .await?;
+        let limits = ctx.limits.subscription;
+        let shared = Arc::new(SubShared {
+            id: self.inner.next_id.fetch_add(1, Ordering::Relaxed),
+            session: req.session_id,
+            filter: req.filter,
+            capabilities: req.capabilities,
+            include_ephemeral: req.include_ephemeral,
+            cap: limits.buffer.max(1),
+            eph_cap: limits.ephemeral_buffer.max(1),
+            state: Mutex::new(SubState::default()),
+            notify: Notify::new(),
+        });
+        // 1. Register FIRST. From here on every publish is buffered.
+        {
+            let mut map = lock(&self.inner.sessions);
+            let subs = map.entry(req.session_id).or_default();
+            if subs.len() >= limits.max_per_session {
+                if subs.is_empty() {
+                    map.remove(&req.session_id);
+                }
+                return Err(ServiceError::new(
+                    ErrorKind::RateLimited,
+                    "too many subscriptions for this session",
+                )
+                .with_detail("limit", limits.max_per_session as u64));
+            }
+            subs.push(shared.clone());
+        }
+        // The handle unregisters on drop, including on every early return.
+        let mut sub = Subscription {
+            hub: self.inner.clone(),
+            shared,
+            after: req.after_sequence,
+            delivered_through: req.after_sequence,
+            reading: None,
+            settle: None,
+            page: VecDeque::new(),
+            frames: VecDeque::new(),
+            finished: false,
+        };
+        self.inner.hook(InterleavePoint::AfterRegister).await;
+        // 2. Read the committed high-watermark.
+        let session = req.session_id;
+        let head = ctx.ports.events.last_sequence(&session).await?;
+        self.inner.hook(InterleavePoint::AfterHighWatermark).await;
+        let earliest = ctx
+            .ports
+            .events
+            .earliest_available_sequence(&session)
+            .await?;
+        // 3. Typed cursor errors.
+        let resolution = resolve_cursor(req.after_sequence, earliest, head);
+        if let Some(err) =
+            ServiceError::from_cursor_resolution(req.after_sequence, resolution, head)
+        {
+            return Err(err);
+        }
+        // 4. Baseline for live gap detection; replay (after, H] lazily.
+        sub.shared.set_baseline(head);
+        if let Some(through) = head
+            && req.after_sequence.is_none_or(|a| a < through)
+        {
+            sub.reading = Some(ReadRange {
+                after: req.after_sequence,
+                through,
+            });
+        }
+        Ok(sub)
+    }
+}
+
+enum Next {
+    Live(LiveItem),
+    Ephemeral(Box<EphemeralEvent>),
+    Close(CloseReason),
+    Idle,
+}
+
+#[derive(Debug, Clone, Copy)]
+struct ReadRange {
+    after: Option<Sequence>,
+    through: Sequence,
+}
+
+// ---- the subscription handle ---------------------------------------------------
+
+/// A client's view of one session's events: replay, then live.
+///
+/// Dropping (or [`close`](Self::close)) unregisters from the hub.
+/// [`next`](Self::next) is cancel-safe.
+pub struct Subscription {
+    hub: Arc<HubInner>,
+    shared: Arc<SubShared>,
+    after: Option<Sequence>,
+    /// Highest sequence processed (delivered or deliberately skipped).
+    delivered_through: Option<Sequence>,
+    reading: Option<ReadRange>,
+    settle: Option<Sequence>,
+    page: VecDeque<Event>,
+    frames: VecDeque<SubscriptionFrame>,
+    finished: bool,
+}
+
+impl std::fmt::Debug for Subscription {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Subscription")
+            .field("session", &self.shared.session)
+            .field("delivered_through", &self.delivered_through)
+            .finish_non_exhaustive()
+    }
+}
+
+impl Drop for Subscription {
+    fn drop(&mut self) {
+        self.hub.unregister(&self.shared);
+    }
+}
+
+impl Subscription {
+    /// The session followed.
+    #[must_use]
+    pub fn session_id(&self) -> SessionId {
+        self.shared.session
+    }
+
+    /// The cursor the subscription started from.
+    #[must_use]
+    pub const fn started_after(&self) -> Option<Sequence> {
+        self.after
+    }
+
+    /// Highest sequence processed so far (resume cursor).
+    #[must_use]
+    pub const fn delivered_through(&self) -> Option<Sequence> {
+        self.delivered_through
+    }
+
+    /// Events + ephemeral frames currently buffered for this subscriber
+    /// (bounded by the configured buffers).
+    #[must_use]
+    pub fn buffered_len(&self) -> (usize, usize) {
+        let st = lock(&self.shared.state);
+        (st.live.len(), st.ephemeral.len())
+    }
+
+    /// Stop the subscription; the next [`next`](Self::next) yields
+    /// `Closed { Unsubscribed }` once.
+    pub fn close(&mut self) {
+        self.hub.unregister(&self.shared);
+        self.page.clear();
+        self.reading = None;
+        self.frames.clear();
+        if !self.finished {
+            self.frames.push_back(SubscriptionFrame::Closed {
+                reason: CloseReason::Unsubscribed,
+            });
+        }
+    }
+
+    fn resync(&mut self, reason: ResyncReason) {
+        self.frames.push_back(SubscriptionFrame::ResyncRequired {
+            from_sequence: self.delivered_through,
+            reason,
+        });
+        self.frames.push_back(SubscriptionFrame::Closed {
+            reason: CloseReason::Resync,
+        });
+        self.page.clear();
+        self.reading = None;
+    }
+
+    fn deliverable(&self, ev: &Event) -> bool {
+        self.shared.wants(ev)
+    }
+
+    /// The next frame, or `None` after `Closed`.
+    pub async fn next(&mut self) -> Option<SubscriptionFrame> {
+        loop {
+            if let Some(f) = self.frames.pop_front() {
+                if matches!(f, SubscriptionFrame::Closed { .. }) {
+                    self.finished = true;
+                }
+                return Some(f);
+            }
+            if self.finished {
+                return None;
+            }
+            if lock(&self.shared.state).terminated {
+                self.resync(ResyncReason::SlowConsumer);
+                continue;
+            }
+            // Replay / gap-repair page in progress.
+            if let Some(ev) = self.page.pop_front() {
+                if self.deliverable(&ev) {
+                    self.delivered_through = Some(ev.sequence);
+                    return Some(SubscriptionFrame::Event(ev));
+                }
+                self.delivered_through = self.delivered_through.max(Some(ev.sequence));
+                continue;
+            }
+            if self.reading.is_none()
+                && let Some(t) = self.settle.take()
+            {
+                self.delivered_through = self.delivered_through.max(Some(t));
+            }
+            if let Some(range) = self.reading {
+                self.read_page(range).await;
+                continue;
+            }
+            // Live.
+            let item = {
+                let mut st = lock(&self.shared.state);
+                if let Some(i) = st.live.pop_front() {
+                    Next::Live(i)
+                } else if let Some(e) = st.ephemeral.pop_front() {
+                    Next::Ephemeral(Box::new(e))
+                } else if let Some(r) = st.closing.clone() {
+                    Next::Close(r)
+                } else {
+                    Next::Idle
+                }
+            };
+            match item {
+                Next::Live(LiveItem::Event(ev)) => {
+                    let ev = *ev;
+                    if self.delivered_through.is_some_and(|d| ev.sequence <= d) {
+                        continue;
+                    }
+                    self.delivered_through = Some(ev.sequence);
+                    return Some(SubscriptionFrame::Event(ev));
+                }
+                Next::Live(LiveItem::Gap { after, through }) => {
+                    let after = after.max(self.delivered_through);
+                    if after.is_none_or(|a| a < through) {
+                        self.reading = Some(ReadRange { after, through });
+                    }
+                }
+                Next::Ephemeral(e) => return Some(SubscriptionFrame::Ephemeral(*e)),
+                Next::Close(reason) => {
+                    self.frames.push_back(SubscriptionFrame::Closed { reason });
+                }
+                Next::Idle => self.shared.notify.notified().await,
+            }
+        }
+    }
+
+    async fn read_page(&mut self, range: ReadRange) {
+        let ctx = &self.hub.ctx;
+        let limit = ctx.limits.subscription.replay_page.max(1);
+        let filter = self.shared.filter.store_filter();
+        let res = ctx
+            .ports
+            .events
+            .read_range(
+                &self.shared.session,
+                range.after,
+                Some(range.through),
+                limit,
+                &filter,
+            )
+            .await;
+        match res {
+            Ok(events) => {
+                let full = events.len() >= limit as usize;
+                match (full, events.last()) {
+                    (true, Some(last)) => {
+                        self.reading = Some(ReadRange {
+                            after: Some(last.sequence),
+                            through: range.through,
+                        });
+                    }
+                    _ => {
+                        self.reading = None;
+                        self.settle = Some(range.through);
+                    }
+                }
+                self.page = events.into();
+                self.hub.hook(InterleavePoint::AfterReplayPage).await;
+            }
+            Err(e) => {
+                tracing::warn!(
+                    component = "application",
+                    operation = "event.replay",
+                    session_id = %self.shared.session,
+                    error = %e,
+                    "replay read failed; asking the client to resynchronize"
+                );
+                self.resync(ResyncReason::HistoryUnavailable);
+            }
+        }
+    }
+}
+
+// ---- relay sink ----------------------------------------------------------------
+
+#[async_trait]
+impl RelaySink for SubscriptionHub {
+    async fn deliver(&self, events: &[Event]) -> Result<(), RelaySinkError> {
+        self.publish(events);
+        Ok(())
+    }
+}

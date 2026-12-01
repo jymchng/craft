@@ -2150,87 +2150,203 @@ script; the keybinding and slash figures count command ids, not rows). "Observed
 
 ---
 
-## 3. Distinctive features worth considering for Craft (preliminary)
+## 3. Distinctive features worth considering for Craft
 
-Based on source only. Each item names the evidence section.
+Ordered by relevance to Craft. Items 1–5 are the areas the study brief singled out (OpenCode being a server plus
+attachable clients, like Craft). Each names its evidence section. "Craft has" refers to the protocol facts in
+`prds/02-wave-plan.md` (sessions, turns, items, approvals with scopes, session tree and child agents, processes,
+execution mode, `stream.notify` deltas, durable replay, fork).
 
-1. **Steer versus queue for prompts sent mid-turn.** `return` while the agent works *steers* (delivered before the
-   agent's next model call); `<leader>return` *queues* (delivered when the agent goes idle, one at a time). Queued
-   prompts sit in a one-line dock above the composer, can be promoted, deleted or pulled back into the composer, and
-   an empty `return` promotes the first one (§2.5 topic 2). Why it matters: it gives the user two explicit, visible
-   delivery semantics instead of a single ambiguous queue, and it is a server-side inbox, so every client sees it.
-2. **Undo as a staged, reversible revert.** `/undo` interrupts, stages a revert at the last user message, removes
-   those messages from the transcript, shows a banner with the affected files and `+`/`-` counts, and returns the
-   prompt text to the composer. `/redo` clears the stage; sending a new prompt commits it (§2.6 topic 11). Why it
-   matters: the destructive step is deferred until the user moves on, and file restoration is part of the same
-   operation as conversation rewind.
-3. **Interrupt take-back.** Interrupting before the model produced any text or tool call removes the message and
-   puts the prompt back in the composer (§2.5 topic 14). Small, but it removes a common annoyance.
-4. **Root session answers for the whole tree.** Permission requests and forms of every descendant session surface in
-   the root session's view; a child view is read-only, has no prompt, and shows a picker instead (§2.6 topic 6).
-   Rejecting a child's request opens a feedback field ("Tell OpenCode what to do differently") (§2.6 topic 7).
-5. **One picker for all background work.** The composer picker has tabs Subagents / Shell / Scripts / Terminals with
-   live counts in the footer, per-row interrupt or kill on `ctrl+d`, and `down` as the single entry key (§2.6
-   topics 6 and 14).
-6. **Move blocking tools to the background** with `ctrl+b`, with a hint that appears after 3 s of a running shell
-   tool (§2.6 topic 2).
-7. **Transcript verbosity levels with activity summaries.** At the default `low` level every run of tools and
-   thoughts collapses to one line of counts ("3 commands, 2 edits, 4 reads"); a tool waiting on a permission stays
-   visible below the collapsed group (§2.6 topic 5).
-8. **Diff viewer as a dockable panel** with four sources (`All`, `Committed`, `Uncommitted`, `Last turn`), a file
-   tree, split/unified by width, hunk and file navigation, per-file "reviewed" marks, and a base-branch picker
-   (§2.6 topic 13).
-9. **Session tabs** with unread markers, reopen-closed, back/forward history, a vertical rail, and state shared
-   live between TUI processes through lock-protected, watched state files; "viewed" is tracked on the server
-   (§2.7 groups F and K).
-10. **Embedded persistent terminal pane.** A server-side PTY with snapshot and replay, shown in a resizable right
-    pane; the terminal survives closing the pane. Under an experiment the TUI also exposes `open_terminal` and
-    `write_terminal` to the agent as MCP tools (§2.6 topic 14, §2.7 group K).
+### 3.1 The five focus areas
+
+1. **Multi-client attach with a shared, server-owned session** (§2.9.2, §2.8 row 22).
+   - Any number of TUIs, a web UI, `run` and ACP attach to one `serve` process; there is no `attach` command, only
+     `--server <url>`. The server owns execution; a client exiting only detaches. A pending permission is visible in
+     every client, the first reply wins, and the others drop the prompt (observed).
+   - Tab strip and attention markers (`!`) are shared between local TUIs through state files; "viewed" is a durable
+     server event.
+   - What is missing and where Craft can do better: no presence, no "answered by", no durable replay in the stream the
+     TUI uses (the live feed is explicitly volatile; the durable log is an `experimental` endpoint nobody in the TUI
+     uses), per-subscriber overflow kills the stream, two servers can share one database. Craft's durable replay and
+     cursor semantics already cover the gap; a cheap win is to show who answered an approval and to mark a session
+     "needs attention" server-side so every client agrees.
+   - Pairing UX worth copying: one-time link plus QR, 5-minute code, 30-day browser session.
+2. **Child sessions and subagent navigation** (§2.8 rows 13–14, §2.10.2, §2.6 topic 6).
+   - Subagents are *always background*: the tool returns a child session id at once; the parent gets a result message
+     each time the child goes idle; follow-ups can target an existing child; default depth limit is 1.
+   - The **root session answers approvals for the whole tree** (observed): a child's shell request appears in the
+     parent's prompt, so the user never has to open the child to unblock it. Rejecting a child's request opens a
+     feedback field.
+   - One picker for background work (`down` on an empty composer): tabs Subagents / Shell / Terminals with live
+     counts in the footer (`↓ 1 subagent`), per-row interrupt, a read-only child view, `up` or `escape` back. A
+     transcript row `↳ General finished · <title>` marks completion.
+   - Gaps: `session.child.next/previous` are defined but unimplemented; the sidebar and context numbers regress in
+     child views (issues #48548, #64044); parent cost excludes subagent cost (#45417).
+3. **Staged, reversible undo with file restore** (§2.8 row 12, §2.10.4).
+   - `/undo` stages a revert: files are restored from a shadow git object store taken around every model step, the
+     transcript hides the messages, the prompt returns to the composer, a banner lists affected files with counts
+     (`D third.txt -1`). `/redo` clears the stage; sending a new prompt commits it. Server API: stage, clear, commit.
+     Rejected while the session runs. Works only in git projects.
+   - Risks: database growth (the revert cell dominated a 687 MB database, #55282), a reverted turn still sent to the
+     model (#54150, V), double-escape interrupt deleting many messages (#66824, V), `git add .` cost on very large
+     repositories (#3176, V1).
+   - Craft lacks this entirely; it is the largest daemon-side gap this study identifies (§5).
+4. **Share** (§2.10.4). OpenCode 2.x **removed** session sharing (no endpoint, event or handler; `/docs/share/` is a
+   404; only the config keys `share`, `enterprise.url`, and the keybind ids remain). Replacement is export:
+   `/export` (Markdown or JSON, thinking and tools optional, clipboard or file) and `opencode session export|import
+   --sanitize`. Lesson for Craft: do not spend protocol surface on hosted sharing; a sanitised export/import pair is
+   enough. Privacy complaints about default sharing and off-network title generation (#10416, #17188) explain why.
+5. **Agent switching** (§2.8 row 6, §2.10.2).
+   - `shift+tab` cycles primary agents (`build`, `plan`, custom ones); the selection is a **durable session event**
+     (`session.agent.selected`) rendered as a transcript row, and a second row records that the instruction set
+     changed (`Instructions updated: core/agent`). `/agents` or `ctrl+x a` opens a picker; `@agent` mentions in the
+     composer call subagents.
+   - **Plan is not a separate engine**: it is a permission preset (`edit * deny`, allow only under
+     `~/.opencode/plan/`) plus injected instructions, with the tool error rewritten to a friendly message. That is the
+     cheapest known design for a plan mode and maps directly onto Craft's approval scopes and execution modes.
+   - Per-agent model and permissions, `steps`, colour, hidden and disabled flags, custom agents as markdown files.
+   - Model switching is also durable (`session.model.selected`); `F2` cycles recent models.
+
+### 3.2 Other distinctive features
+
+6. **Steer versus queue for prompts sent mid-turn.** `return` while the agent works *steers* (delivered before the
+   next model call); `<leader>return` *queues* (delivered when idle, one at a time). Queued prompts sit in a one-line
+   dock, can be promoted, deleted or pulled back, an empty `return` promotes the first. It is a **server-side durable
+   inbox** (items `user`, `synthetic`, `compaction`, `move`, each with a delivery kind; `PATCH` changes the delivery),
+   so every client sees it, and message ids make prompts idempotent (§2.10.4, §2.5 topic 2).
+7. **Interrupt take-back.** Interrupting before the model produced any text or tool call removes the message and puts
+   the prompt back in the composer (§2.5 topic 14).
+8. **Move blocking tools to the background** with `ctrl+b`; hint appears after a few seconds of a running shell tool
+   (observed, §2.8 row 10); jobs have a REST surface and cancel endpoint (§2.10.2).
+9. **Transcript verbosity levels with activity summaries.** At the default `low` level every run of tools collapses
+   to counts (`+ 1 command, 1 read`, observed); a tool waiting for a permission stays visible below the group
+   (§2.6 topic 5).
+10. **Diff viewer as a dockable panel** with sources All, Committed, Uncommitted, Last turn, Base; file tree,
+    split or unified by width, per-file "reviewed" marks (§2.6 topic 13, observed `All · vs main`). "Last turn" needs
+    per-turn file diffs, which the revert snapshots provide.
 11. **Layered, fully rebindable command system.** Every action is a command id with a default binding, a palette
-    entry and often a slash name; a leader key (`ctrl+x`) keeps the default map away from terminal and editor keys;
-    palette toggles write the config file, which is watched and applied live (§2.2–§2.4).
-12. **`/btw` side question.** A one-shot answer from the session's context that is not added to the conversation
-    (§2.5 topic 12).
-13. **Typed form UI for the question tool and MCP elicitation**: single- and multi-select, free text with format
-    validation, a "type your own answer" row, a review tab, and an "external action" field that asks the user to
-    open a URL and acknowledge (§2.6 topic 8).
-14. **Editor context without an extension of its own.** The TUI reads the IDE lock files and websocket that Claude
-    Code's IDE extensions publish, or Zed's local database, and sends the active file or selection as a synthetic
-    message before the prompt (§2.5 topic 10).
-15. **Paste handling.** Placeholders for pastes of 3+ lines or 150+ characters that expand on click, on re-paste,
-    on send and before the external editor; pasted or dropped file paths become attachments; images and PDFs become
-    numbered chips (§2.5 topic 6).
-16. **Session relocation.** `/cd` moves a live session to another directory, `/worktrees` creates or selects a git
-    worktree, and a session whose directory vanished gets a recovery prompt instead of an error (§2.5 topic 13,
-    §2.6 topic 20).
-17. **Private or shared server from the same binary.** `--standalone` (child server with a stdin lease),
-    the default managed background service, or `--server <url>`; a reconnect overlay distinguishes "Restarting
-    service…" from "Connection lost…" (§2.1, §2.7 group K).
-18. **Crash screen** with a pre-filled issue report, independent of the theme (§2.6 topic 20).
+    entry and often a slash name; a leader key (`ctrl+x`) keeps the default map off terminal and editor keys; palette
+    shows bindings in leader notation; toggles write `cli.json`, which is watched and applied live (§2.2–§2.4).
+12. **`/btw` side question**: one-shot answer from session context, not added to the conversation (§2.5 topic 12).
+13. **Typed form UI** for the `question` tool and MCP elicitation: single and multi select, free text with format
+    validation, "type your own answer", review tab, "external action" step (§2.6 topic 8).
+14. **Editor context without an extension of its own**: the TUI reads Claude Code IDE lock files and websocket or
+    Zed's database and sends the active file or selection as a synthetic message (§2.5 topic 10).
+15. **Paste handling**: placeholders for 3+ lines or 150+ characters that expand on click, on re-paste, on send and
+    before the external editor; pasted or dropped paths become attachments; images and PDFs become numbered chips
+    (§2.5 topic 6).
+16. **Session relocation**: `/cd` moves a live session (as an inbox item), `/worktrees` creates or selects a git
+    worktree, a vanished directory gets a recovery prompt (§2.5 topic 13).
+17. **Private or shared server from the same binary**: `--standalone` with a stdin lease, the default managed
+    service found through one registration file with a PID-and-version health check, or `--server <url>`; a
+    reconnect overlay says `Connection lost…  Reconnecting to the server automatically.` (observed once during
+    attach; §2.9.1).
+18. **Server restart recovery**: execution claims are durable; at boot unreleased claims resume with a synthetic
+    "The server restarted while you were working…" message, up to 10 attempts (§2.9.2). Compare Craft's explicit
+    recovery rules.
+19. **Compaction**: automatic with a background pre-summary started 60 000 tokens before the ceiling while the
+    prompt cache is still warm; manual `/compact`; structured summary rendered in the transcript (observed, §2.10.4).
+20. **Embedded persistent terminal pane** (server-side PTY with snapshot and replay, survives closing the pane;
+    optional agent tools `open_terminal`/`write_terminal`) (§2.6 topic 14).
+21. **Crash screen** with a pre-filled issue report; **`tui.*` events** (`tui.prompt.append`, `tui.session.select`,
+    `tui.toast.show`, `tui.command.execute`) let an API client remote-control a running TUI (§2.10.5).
+22. **Monochrome ASCII mini mode** and a scrollback-based interface for low-capability terminals and SSH (§2.9.4).
+23. **Fuzzy slash/palette search over name, alias and description** with frecency boosting for file entries
+    (§2.8 row 4; `component/prompt/autocomplete.tsx:578`).
 
-Things that look weaker than expected (source-derived, not complaints from users):
+### 3.3 Where Craft is already ahead or different
 
-- No presence or conflict indication when two clients drive one session (§2.7 group K).
+- Durable, cursor-addressed event replay for every client (OpenCode's TUI relies on a volatile stream and
+  re-reads projected messages).
+- Approvals with scopes are first-class protocol objects in Craft; OpenCode's pending requests live in server memory
+  and are lost on restart.
+- No hosted-share surface, no 26-formatter or LSP surface to maintain.
+
+### 3.4 Things that look weaker than expected (source-derived or observed; not user complaints)
+
+- No presence or conflict indication when two clients drive one session (§2.9.2).
 - Expanding tool output, groups and thinking rows is mouse-only (§2.6 "Not found").
 - Reconnect retries every 1 s with no backoff (§2.7 group K).
-- `session.child.next` / `previous` and the which-key bindings are defined but have no implementation (§2.4).
+- `session.child.next` / `previous` and the which-key bindings are defined but have no implementation (confirmed in
+  this pass: only `session.child.first` and `session.parent` are registered, `routes/session/index.tsx:1534,1552`).
 - A fully typed no-argument built-in such as `/models`, submitted with the suggestion list closed, is sent to the
   model as text (§2.5 topic 17).
 - API keys are typed into an unmasked field (§2.7 group Q).
+- `/help` is one line (observed) and `/status` shows only MCP.
+- "Always allow" for `edit` states the scope as the whole action for the project (observed text), with no way to see
+  or reset saved approvals in the TUI although the API lists them.
 
 ---
 
 ## 4. Weaknesses and complaints from users
 
-`TODO`. A delegated pass was collecting issues from `anomalyco/opencode` (search themes: flicker, scrolling, copy and
-selection, mouse, tmux/ssh, leader conflicts, memory and CPU in long sessions, undo/revert, compaction, permission
-prompts, sidebar, theme transparency, clipboard, Windows, IME/CJK, multi-client attach, session list performance,
-V2 migration, background service). Its report had not arrived when the study was stopped. Raw search output from that
-pass may exist under `/root/.cache/craft-tui-research/web-notes/` (`issues*.out`, `view*.out`); it was not reviewed.
+All **Reported** unless marked. Counts are comments/reactions at 2026-12-01; the repository has 4195 open issues.
+Era: pre-1.0 = Go/Bubble Tea TUI (mid-2025); V1 = 1.x OpenTUI (2025-11 to 2026); V2 = 2.x. **V** = issue body read,
+**S** = search snippet only. "NP" = closed as not planned; many V1 issues were bulk-closed between 2026-08 and
+2026-10 as not planned or duplicate, so "closed" does not mean fixed. URLs are
+`https://github.com/anomalyco/opencode/issues/<n>`.
+
+| # | Theme | Issues (state, comments/reactions, era) | Label |
+|---|---|---|---|
+| 1 | "Copied to clipboard" toast but the clipboard is unchanged | #4283 (closed NP, 162/138, V1); #13984 (closed dup, 67/43); #7048; #24713 | V, V, S, S |
+| 2 | Clipboard fails over SSH + tmux | #15907 (closed, 10/12, V1); #50208 (open, 10/1, V2 2.0.11) | V, V |
+| 3 | Forced copy-on-select, no opt-out (V2 added `terminal.copy`) | #10490 (closed, 20/37); #2845 (12/30); #22030 | V, S, S |
+| 4 | Mouse capture blocks native selection (multiplexers, Windows Terminal, VS Code); only an all-or-nothing switch; `"mouse": false` makes the wheel send arrows into prompt history | #7926 (closed NP, 12/24); #43676 (open); #5046; #63753 (V2 2.2.7); #35295 | V, V, V, V, S |
+| 5 | Terminal not restored on exit: mouse-tracking garbage, bracketed paste, alt-screen | #6912 (closed, 14/21, Windows); #20458; #32336 | V, V, V |
+| 6 | tmux breakage: dead input, raw SGR text, hangs on theme detection, layout corruption, typing lag | #16351 (24/13); #24475 (OSC theme query blocks, opentui 0.1.103); #24358; #34782 (tmux 3.7); #8484 (WSL2) | V ×5 |
+| 7 | Shift+Enter newline unreliable | #1505 (129/104); #9836 (28/81); #63629 (V2 2.2.7, tmux + Kitty); #43222 | V, V, V, S |
+| 8 | Keybinds broken or conflicting; documented bindings that do nothing | #4997 (35/43); #6245 (`ctrl+p` vs VS Code); #51694 (open, V2: which-key has no registered command); #64415 (open, V2: `cli.json` keybinds not hot-reloaded, Home/End not remappable); #61991 (V2 2.2.5: `input.undo`/`input.redo` dead); #59873 | V ×5, S |
+| 9 | High CPU and slow rendering, worse in long sessions | #811 (84/14); #6172 (O(n) text buffer); #30086 (55/37); #4804 | V, V, V, S |
+| 10 | Memory leaks and OOM | #20695 "Memory Megathread" (150/173, V1); #16697; #5363 ("70gb"); #51761 (V2, 24-28 GB OOM); #61313 (open, V2: transcript heap grows with the full session log) | V, V, S, V, V |
+| 11 | Unbounded local database growth | #33356 (closed NP, 47/14: `event` table 13 GB+); #55282 (open: `session.revert` cell is 78 % of a 687 MB database) | V, S |
+| 12 | Scrolling: forced auto-scroll while streaming, touchpad feel, freezes while streaming (V2 added `session.submit_scroll`) | #7648 (13/28); #2795; #36043 (no delta batching); #11645; #9846 | V, V, V, S, S |
+| 13 | Resize: full transcript re-render, crashes, invisible panes | #54112 (open, V2); #66301 (Windows `setRawMode` errno 32); #51945; #51167 | V, V, S, S |
+| 14 | Flicker, blank screen, disappearing text after the OpenTUI rewrite | #3935; #3776 (57/5); #42264 (tree-sitter worker stack overflow blanks streaming text); #4905 | V, V, V, S |
+| 15 | SSH: unreadable rendering, crash on disconnect | #54565 (open, V2 2.0.26); #64184 (uncaught EIO, V2 2.3.0); #39923 | V, V, S |
+| 16 | `/undo` does not revert files or leaves wrong context; interrupt destroys history | #5474 (31/23); #4704 (23/22); #54150 (open, V2: reverted turn still sent to the model); #66824 (V2 2.4.2, `severity:high`: double-Esc deletes many messages); #56667; #39736 | V ×4, S, S |
+| 17 | Snapshot system hammers Git on big repositories | #3176 (closed NP, 23/39: `git add .` on 45 GB / 54K files) | V |
+| 18 | Compaction: threshold not configurable, agent stops after compaction, summaries clutter the transcript (V2 added `compaction.buffer`) | #8140 (21/82); #13217; #56435 (open, V2); #11314; #38851 | V, V, V, S, S |
+| 19 | Permission UX | #50600 ("Allow always" durable with no opt-out or reset); #44007 (open: `--auto` stalls background tabs); #17076 (multi-file patch approval shows only the first diff); #16367 (serve + attach hangs when a rule is `ask`) | V ×4 |
+| 20 | Multiple clients / attach semantics | #10564 (attach did not show pending permissions, V1); #22794 ("only ONE TUI?"); #51014 (open: every TUI instance fires the same notification); #47998 (open: saved tabs shared between local and remote servers) | V ×4 |
+| 21 | V2 background-service lifecycle | #54267 (open, 14/4: managed service port already in use); #58111 (healthy service killed after host sleep); #51213 (resumes sessions another server is running); #36688 (TUI crash during post-update restart, reconnect budget about 16 s); #60839 (window returns to the start screen after sleep); #43845; #50246 | V ×5, S, S |
+| 22 | `cli.json` handling (V2) | #45067 (saving replaces a symlinked file); #56318 (one invalid field silently discards the whole config); #63672 (wants project-local settings); #63864 | V, V, S, S |
+| 23 | Sidebar and subagent visibility regressions in V2 | #48548 (sidebar missing in subagent sessions); #64044 (no model or context usage in the subagent view); #45417 (session cost excludes subagent cost) | V, V, S |
+| 24 | Themes: system theme, opacity and transparency, runtime re-apply | #3688 (38/20); #4027 (Ghostty opacity); #11866; #61598 (open, V2 2.2.5: theme stale after palette switch); #10661 | V ×4, S |
+| 25 | IME / CJK input | #8652 (shortcuts dead under Korean IME); #54301 (Windows, streaming preedit duplicates text); #39632 (may be desktop/web); #14761; #2013 | V, V, V, S, S |
+| 26 | Windows | #22003 (exiting the TUI closes the terminal window); #6912; #66301; #7316; #13800; #631 | V, S, S, S |
+| 27 | Notifications and sound: nothing under tmux or SSH; ALSA errors corrupt the screen | #60678 (open, V2 2.2.1); #63239 (disabled when `SSH_*` is set); #41763 (16/4); #29099; #51221 | V, V, V, S, S |
+| 28 | Image paste fails silently without a clipboard tool (WSL) | #49895 (open, 9/3, V2); #4077; #13322; #48628 | V, S, S, S |
+| 29 | Long-requested TUI features | #4714 find in transcript (closed completed 2026-11-27, 47/85); #1764 vim motions in input (NP, 36/198); #3845 Markdown tables; #40508 Mermaid/LaTeX (open) | V, V, V, S |
+| 30 | Slow startup | #14965 (19/21, V1); #7979 (Windows); #22784 | V, S, S |
+| 31 | V2 migration and parity gaps | #38528 (open, 13/55: LSP and formatter services not ported); #52184 (no V2 release notes); #63954 (`/sessions` no longer focuses the current session since 2.3.0); #51209 (composer not exposed to plugins); #52766 | V, V, V, S, S |
+| 32 | Privacy and sharing defaults | #10416 (NP, 63/85: session titles computed off-network); #17188 (wants sharing disabled by default); #287 | V, V, S |
+| 33 | Client polls `http://localhost:8000/health` every 30 s | #45172 (open, 4/9) | V |
+
+External discussion (**Reported**): Hacker News "OpenCode – Open source AI coding agent"
+(`news.ycombinator.com/item?id=47460525`, 1274 points, about March 2026, V1 era; first 100k of 314k characters read):
+does not respect standard terminal themes or low-colour setups and hijacks copy/paste; keypad Enter does not submit;
+1 GB+ RAM for a TUI and out-of-memory on a 512 MB VPS; scrolling glitchy compared with Codex and Claude Code; clears the
+screen on exit and keeps history out of scrollback. A New Stack article on the V2 shared service returned 403
+(not read); search snippets only say V2 public beta began in July 2026 with confusion about stability and missing
+release notes.
+
+Weaknesses from this study's own evidence:
+
+| # | Weakness | Evidence |
+|---|---|---|
+| a | Multi-client: no presence, no "answered by", volatile live stream, overflow kills the subscriber, the durable log is experimental and unused by the TUI | Source (§2.9.2) |
+| b | Pending permissions are only in server memory, so a service restart drops them; "Allow always" has no preview of the exact pattern for `edit` and no reset in the TUI | Source, Observed (§2.8 row 8) |
+| c | Revert depends on git and on a shadow object store that grows without a retention story | Source, Reported (#55282) |
+| d | LSP diagnostics and formatter feedback are absent in V2; a formatter failure is only logged | Source, Documented (§2.10.5) |
+| e | Two server processes can share one database; only the registered one sweeps restart claims | Source, Observed (§2.8 row 25) |
+| f | Keybind table has dead ids (`child.next/previous`, which-key, `session.share/unshare`) and heavy key overloading (`ctrl+d`, `<leader>q`, `alt+up/down`) | Source, Documented |
+| g | Docs disagree with code: unknown keybind ids are "ignored" (docs) but an error (source); `/compact` and `/init` are in the TUI but not on the TUI doc page | Documented vs Source |
+| h | Terminal robustness issues in themes 4–7, 13–15 stem from the OpenTUI renderer, Kitty keyboard protocol and mouse capture; Craft's own renderer choices decide whether it inherits them | Reported |
+| i | Memory and CPU grow with session length because the TUI mounts and keeps the whole transcript (#61313, #20695) | Reported |
 
 ---
 
-## 5. Mapping hints for Craft (preliminary)
+## 5. Mapping hints for Craft
 
 "Client" = can be built in the Craft TUI on the protocol as it is. "Daemon" = needs a protocol or daemon capability.
 Craft facts used: the TUI is a protocol client (sessions, turns, items, approvals with scopes, session tree and child
@@ -2238,64 +2354,73 @@ agents, processes, execution mode, capability negotiation, `stream.notify` delta
 compaction, durable model switching, workspace file listing, policy listing and undo/revert of file changes
 (`prds/02-wave-plan.md`, "Capability backlog").
 
-| OpenCode feature | Craft needs |
-|---|---|
-| Leader key, layered modes, rebindable command ids, palette, slash names from one command table | Client |
-| Config file watched and applied live; palette toggles that write it | Client |
-| Verbosity levels, activity grouping, thinking collapse | Client (derived from items) |
-| Sticky scroll, "Jump to latest", mount budget, scroll-anchor restore per session | Client |
-| Paste placeholders, path-to-attachment, external editor, prompt history and stash | Client; attachments need a protocol way to send files or images |
-| `@` file mentions | **Daemon**: workspace file listing/search (backlog item) |
-| `@agent` mentions, agent picker and `shift+tab` cycle | Client if agents are listed by the protocol; plan agent needs **Daemon** plan mode (backlog) |
-| Steer versus queue, queued dock, promote/cancel | **Daemon**: a durable per-session inbox with delivery kinds and events |
-| Interrupt (double `escape`) | Client on existing turn cancellation; take-back needs revert (below) |
-| `/undo`, `/redo`, revert banner with file list | **Daemon**: staged revert with snapshot/restore and stage/clear/commit operations (backlog) |
-| `/fork` (full or before a message) | Client; fork exists. "Before message" needs a fork point parameter |
-| `/compact` | **Daemon**: manual compaction (backlog) |
-| Model picker, variants, speed, recents and favourites | Recents/favourites are client state. Switching the model of a live session durably is **Daemon** (backlog) |
-| Permission prompt (once / always / reject, pattern preview, reject with feedback, full-screen diff) | Client on approvals with scopes. "Always" pattern preview needs the daemon to send the patterns it would save; feedback needs a reply message field |
-| Root session answers approvals for descendants | Client if approval events carry the session tree position; otherwise small **Daemon** addition |
-| `--auto` / autoaccept indicator | Maps to execution mode; Client |
-| Child-session navigation, subagent picker, per-child interrupt | Client on session tree; per-child interrupt needs cancel-by-session |
-| Shell tab, background shells, `ctrl+b` backgrounding, shell output dialog | Processes exist; "move a blocking tool to the background" is a **Daemon** operation |
-| Embedded terminal pane with replay | **Daemon**: persistent PTY with snapshot, cursor replay and controller hand-over; large |
-| Diff viewer: branch / committed / uncommitted | **Daemon**: VCS diff endpoint; "Last turn" needs per-turn file diffs |
-| Sidebar context, tokens, cost | Client if usage is on turn items; model context limit must be exposed |
-| MCP status, toasts on failure or needs-auth | **Daemon**: MCP server status events |
-| Session tabs, unread markers | Tabs are client state; unread needs a server-side "viewed" marker to be consistent across clients |
-| `/cd`, worktrees, location-missing recovery | **Daemon**: session move and worktree operations |
-| `/btw` | **Daemon**: one-shot generate from session context without appending |
-| Form / question tool, MCP elicitation | **Daemon**: form request/reply items (may map onto approvals or a new item kind) |
-| Editor context from IDE lock files | Client |
-| Reconnect overlay, resync | Client; Craft's durable replay is stronger than OpenCode's volatile stream |
-| `--standalone` versus shared service versus `--server` | Launcher/daemon lifecycle; mostly exists conceptually |
-| Policy listing | No OpenCode TUI equivalent was found beyond the permission prompt; `/status` content is in §2.7 group M |
+| OpenCode feature | Craft needs | Notes |
+|---|---|---|
+| Leader key, layered modes, rebindable command ids, palette with bindings, slash names from one command table | Client | Single command registry feeding palette, slash popup and keymap |
+| Config file watched and applied live; palette toggles that write it | Client | |
+| Verbosity levels, activity grouping (`+ 1 edit`), thinking collapse | Client (derived from items) | |
+| Sticky scroll, "Jump to latest", mount budget, scroll-anchor restore per session | Client | Avoid #61313-style unbounded transcript memory |
+| Paste placeholders, path-to-attachment, external editor, prompt history and stash | Client; attachments need a protocol way to send files or images | |
+| `@` file mentions, `@file#20-45` ranges | **Daemon**: workspace file listing/search (backlog item) | |
+| Agent picker and `shift+tab` cycle | Client if agents are listed by the protocol | Selection should be a durable session event rendered as a transcript row |
+| **Plan mode** | **Daemon**: a named agent/mode = permission preset + instruction injection; the TUI only cycles it | Copy OpenCode's design: `edit` deny except a plan directory; instructions swap recorded as an item |
+| Steer versus queue, queued dock, promote/cancel, take-back | **Daemon**: durable per-session inbox with delivery kinds, idempotent ids and events | Fits Craft's turn model; also makes multi-client prompt visibility consistent |
+| Interrupt (double `escape`) | Client on existing turn cancellation; take-back needs revert | |
+| `/undo`, `/redo`, revert banner with file list | **Daemon**: snapshot store (outside the user's repository), stage / clear / commit operations, busy rejection, events | Largest gap. Decide retention and non-git behaviour up front (OpenCode: conversation-only outside git) |
+| `/fork` (full or before a message) | Client; fork exists. "Before message" needs a fork point parameter | |
+| `/compact` | **Daemon**: manual compaction (backlog) | Add reason `auto|manual` to the event; background pre-summary is optional |
+| Model picker, variants, speed, recents and favourites | Recents/favourites are client state. Durable switch is **Daemon** (backlog) | Record selection as a session event, as OpenCode does |
+| Permission prompt (once / always / reject, diff preview, reject with feedback, fullscreen) | Client on approvals with scopes. "Always" needs the daemon to send the pattern it would save; feedback needs a reply message field | Make the saved scope visible; offer a reset UI (policy listing, backlog) |
+| Root session answers approvals for descendants | Client if approval events carry the session-tree position; otherwise small **Daemon** addition | Observed to be the key usability win for subagents |
+| `--auto` / autoaccept indicator | Execution mode; Client | OpenCode keeps it client-side (stalls background tabs, #44007): prefer a daemon mode |
+| Child-session navigation, subagent picker, per-child interrupt, completion row | Client on session tree; per-child interrupt needs cancel-by-session | Child view must keep sidebar and usage (avoid #48548, #64044) |
+| Subagents as always-background jobs with a report on idle | Daemon policy (already modelled by child agents) | |
+| Shell tab, background shells, `ctrl+b` backgrounding, shell output dialog | Processes exist; "move a blocking tool to the background" is a **Daemon** operation | |
+| Embedded terminal pane with replay | **Daemon**: persistent PTY with snapshot, cursor replay and controller hand-over; large | Low priority |
+| Diff viewer: branch / committed / uncommitted / last turn | **Daemon**: VCS diff endpoint; "Last turn" needs per-turn file diffs (comes free with revert snapshots) | |
+| Sidebar context, tokens, cost | Client if usage is on turn items; the model context limit must be exposed | Include child-session cost |
+| MCP status, toasts on failure or needs-auth | **Daemon**: MCP server status events | |
+| Session tabs, unread markers | Tabs are client state; unread/attention needs a server-side "viewed" marker (durable event) to be consistent across clients | Prefer server-side attention state over shared client files |
+| Multi-client attach | Craft's protocol already supports it; add presence ("also attached: 1 web"), "answered by", and first-answer-wins feedback | Craft's durable replay makes reconnect stronger than OpenCode's volatile feed |
+| `serve`, `pair`, QR link, embedded web UI, unauthenticated asset serving | Launcher/daemon lifecycle plus auth; optional | One-time code + long-lived browser session is a good pairing model |
+| `--standalone` (private server with stdin lease) versus shared service versus `--server` | Launcher/daemon lifecycle; mostly exists conceptually | Registration file with PID and version check is a simple discovery contract |
+| `run` headless with NDJSON events | Client of the same protocol; keep an event-name set stable | OpenCode answers only its own session tree's approvals and auto-rejects otherwise |
+| `/cd`, worktrees, location-missing recovery | **Daemon**: session move and worktree operations | |
+| `/btw` | **Daemon**: one-shot generate from session context without appending | |
+| Form / question tool, MCP elicitation | **Daemon**: form request/reply items (may map onto approvals or a new item kind) | |
+| Custom commands as markdown with `$ARGUMENTS`; MCP prompts as `server:prompt` commands | **Daemon** lists commands; Client renders | `!`cmd`` interpolation outside the permission flow is a risk to avoid |
+| Share | **Not needed**; provide sanitised export/import | |
+| LSP diagnostics, formatter feedback | Out of scope for now | OpenCode V2 itself dropped them |
+| Editor context from IDE lock files | Client | |
+| Reconnect overlay, resync | Client; Craft's durable replay is stronger | Add backoff (OpenCode retries every second) |
+| Policy listing | OpenCode exposes saved approvals (`GET /api/permission/saved`) and managed policies, but the TUI has no screen for them | Craft's backlog item can start from the same two lists |
 
 ---
 
 ## 6. Open questions and unverified items
 
-1. **Interactive behaviour is unobserved.** Everything about what the screen looks like is derived from source.
-2. **Custom provider activation.** With a provider defined in the isolated `opencode.json`
-   (`providers.<id>` with `env`, `package: "@opencode/ai/providers/anthropic-compatible"`, `settings.baseURL`,
-   `models`), `GET /api/config` showed the provider parsed correctly, but `GET /api/provider`, `GET /api/model`,
-   `GET /api/integration` and `opencode models --standalone` all returned empty lists. Not resolved. Candidates:
-   `OPENCODE_DISABLE_MODELS_FETCH=1` leaving the catalog empty and blocking provider assembly; the credential
-   environment variable not reaching the `serve --stdio` child; the list endpoints needing a location parameter; a
-   credential having to be stored through `opencode auth login`.
-3. **Which file stores the TUI config keys** of §2.2 (`cli.json`? a `tui` block?) and its project-level counterpart.
-4. **Service discovery and multi-client semantics on the server**: how the default launch finds the managed service,
-   what happens to a running turn when the last TUI exits, who may answer a permission when two clients are attached.
-5. **Revert mechanics**: where snapshots live and how file restore is done (`packages/core/src/snapshot.ts`).
-6. **Plan agent**: how it is restricted and how the TUI presents it; no plan-specific TUI code was reported.
-7. **Share**: the TUI says "session sharing was removed" while `packages/core/src/config/normalize.ts` still carries
-   a `share` config field; server-side state not checked.
-8. **LSP and formatters in the TUI**: only the three-error diagnostics summary on edit and write results was found.
+1. **Mouse, selection, clipboard, notifications, IME, resize and update flows** were not exercised in the hands-on
+   part (tmux `send-keys` only); all statements about them are source-derived or Reported.
+2. **Raw API versus TUI model list.** In the isolated `--standalone` environment the TUI showed the configured
+   provider and completed turns while `opencode api GET /api/provider|model|command|plugin` returned empty lists.
+   Cause not established (§2.8).
+3. **Leader timing and `@opentui/keymap` internals** (default `leader.timeout` is 2000 in V1 docs; V2 docs give none).
+4. **What a running turn does when the last TUI exits** in the default managed-service mode: mini detaches only and
+   the server has no client tie, so the turn should continue (Source), but this was not run to completion.
+5. **Idle shutdown of the managed service**: none found; services unload per project after 60 minutes idle.
+6. **Plan agent edge cases**: a model that ignores the instructions is still stopped by the permission deny (Source);
+   not tested with a model that attempts the write.
+7. **Share**: the config keys `share` and `enterprise.url` remain in the schema with no consumer; whether a hosted
+   share service still exists outside the repository is unknown.
+8. **Revert on non-git directories**: documented as conversation-only; not exercised.
 9. **OpenTUI internals**: textarea key handling, OSC 8 links, notification sequences, theme-mode detection,
-   clipboard backends, leader timing.
-10. **Mini interface** (`packages/tui/src/mini`): not read.
-11. **Docs cross-check and user complaints**: not done.
-12. Spot-check the delegated tables before quoting exact constants; a short list of surprising claims worth
-    re-verifying first: "Page up/down moves half the transcript height" (§2.6 topic 20), "no which-key
-    implementation" (§2.7 group Q), "child next/previous keys unimplemented" (§2.6 topic 6), "frecency has no
-    effect on ranking" (§2.5 topic 17).
+   clipboard backends.
+10. **Docs versus source**: unknown keybind ids (ignored per docs, error in source); `/compact` and `/init` missing from
+    the TUI doc page; `https://opencode.ai/theme.json` is 404.
+11. **The live `cli.json` schema may be newer than v2.4.3** (251 ids in the schema, 241 in the docs table).
+12. Spot-checks done in this pass: "child next/previous unimplemented" **confirmed** (only `first` and `parent` are
+    registered); "no which-key implementation" **confirmed** (only definitions in `config/keybind.ts`); "frecency has no
+    effect on ranking" **refuted for file and reference entries** (`score * (1 + frecencyScore)` at
+    `component/prompt/autocomplete.tsx:578`; slash entries have no path and so no frecency); "`/init` and `/review`
+    absent" **refuted** (server commands). Still unchecked: "page up/down moves half the transcript height".
+13. Spot-check the delegated tables before quoting exact constants.

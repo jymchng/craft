@@ -2,7 +2,9 @@
 
 Source: markdown copies of official docs pages in `/tmp/cc-docs-fetch/`. Doc slug = file name without `.md`. Only doc-stated facts.
 
-## CLI launch flags and subcommands
+Verification (2026-12-01): every page named below was re-fetched live from `https://code.claude.com/docs/en/<slug>.md`; the 96 pages in `/tmp/cc-docs-fetch/` were byte-identical to the live copies. Section headers carry `Verified 2026-12-01 against <slug>` where key claims (flags, setting keys, env vars, defaults, limits, key bindings) were grepped against the live page. The CLI-flag section was checked in both directions: every flag in the `cli-reference` flag table appears here, and the only digest flags absent from `cli-reference` (`--capacity`, `--spawn`, `--sandbox`) belong to `remote-control`. The last two sections (settings keys, environment variables) were added in this pass.
+
+## CLI launch flags and subcommands - Verified 2026-12-01 against cli-reference
 
 | Feature | What it does (<= 30 words, precise) | How invoked (key / slash command / CLI flag / setting key / env var) | Doc slug |
 | :- | :- | :- | :- |
@@ -128,7 +130,7 @@ Source: markdown copies of official docs pages in `/tmp/cc-docs-fetch/`. Doc slu
 | `--version` | Prints version number. | `--version`, `-v` | cli-reference |
 | `--worktree` | Starts in isolated git worktree at `<repo>/.claude/worktrees/<name>` (name generated if omitted); `#<number>` or PR/MR URL branches from it (GitLab MR v2.1.233+). | `--worktree [name]`, `-w` | cli-reference |
 
-## Headless / print mode
+## Headless / print mode - Verified 2026-12-01 against headless
 
 | Feature | What it does (<= 30 words, precise) | How invoked (key / slash command / CLI flag / setting key / env var) | Doc slug |
 | :- | :- | :- | :- |
@@ -175,7 +177,7 @@ Source: markdown copies of official docs pages in `/tmp/cc-docs-fetch/`. Doc slu
 | Continue / resume in `-p` | Continue latest or specific conversation; session ID found across all projects; `.jsonl` transcript path accepted. | `--continue`; `--resume <id\|path>` | headless |
 | System prompt in `-p` | Append or replace system prompt; replacing also drops the git status snapshot. | `--append-system-prompt`, `--system-prompt` | headless |
 
-## Model, effort, thinking and fast mode
+## Model, effort, thinking and fast mode - Verified 2026-12-01 against model-config, fast-mode
 
 | Feature | What it does (<= 30 words, precise) | How invoked (key / slash command / CLI flag / setting key / env var) | Doc slug |
 | :- | :- | :- | :- |
@@ -216,7 +218,7 @@ Source: markdown copies of official docs pages in `/tmp/cc-docs-fetch/`. Doc slu
 | Fixed thinking budget | On Opus 4.6 / Sonnet 4.6 only, reverts adaptive reasoning to fixed budget. | `CLAUDE_CODE_DISABLE_ADAPTIVE_THINKING=1`; `MAX_THINKING_TOKENS` | model-config |
 | 1M context | Fable, Sonnet 5+, Haiku 5.5, Opus 4.7+ run 1M by default; Opus 4.6 / Sonnet 4.6 need `[1m]` suffix with plan-dependent access (usage credits on some plans). | `/model opus[1m]`, `/model claude-opus-4-6[1m]` | model-config |
 | Turn off 1M context | Keeps 200K window; removes `[1m]` variants from picker. | `CLAUDE_CODE_DISABLE_1M_CONTEXT=1` | model-config |
-| Auto-compact window | Sets how full context gets before compaction; min 100K; forms `200000`, `500k`, `1M`, bare `200` = 200,000; saved per model (v2.1.288+). | `/autocompact <value\|auto>`; `--autocompact`; `autoCompactWindow`; `CLAUDE_CODE_AUTO_COMPACT_WINDOW` | model-config |
+| Auto-compact window | Sets how full context gets before compaction; min 100K; forms `200000`, `500k`, `1M`, bare `200` = 200,000 (`CLAUDE_CODE_AUTO_COMPACT_WINDOW` accepts suffixed values such as `200k` only from v2.1.304); saved per model (v2.1.288+). | `/autocompact <value\|auto>`; `--autocompact`; `autoCompactWindow`; `CLAUDE_CODE_AUTO_COMPACT_WINDOW` | model-config |
 | Default compaction thresholds | Native-1M models compact at about 967K tokens; 4.6 models without `[1m]` at 200K; idle compaction via `idleCompaction` setting. | automatic | model-config |
 | Assumed window override | Sets context window Claude Code assumes for unrecognized/gateway model IDs. | `CLAUDE_CODE_MAX_CONTEXT_TOKENS`; `modelOverrides`; `CLAUDE_CODE_DISABLE_UNKNOWN_MODEL_WINDOW_ENFORCEMENT=1` | model-config |
 | Check current model | Shown in status line (if configured) and `/status` with account info. | `/status` | model-config |
@@ -233,7 +235,7 @@ Source: markdown copies of official docs pages in `/tmp/cc-docs-fetch/`. Doc slu
 | Fast mode disable / check overrides | Disables fast mode entirely or skips client-side availability checks. | `CLAUDE_CODE_DISABLE_FAST_MODE=1`; `CLAUDE_CODE_SKIP_FAST_MODE_NETWORK_ERRORS=1`; `CLAUDE_CODE_SKIP_FAST_MODE_ORG_CHECK=1` | fast-mode |
 | Agent Platform fast messages | `Using standard speed on Fable 5.2 · fast mode wasn't available`; `Fast mode paused: ... trying again in 30m` (v2.1.323+). | `VERTEX_REGION_CLAUDE_FABLE_5_2=global` | fast-mode |
 
-## Cost, usage and rate-limit UI
+## Cost, usage and rate-limit UI - Verified 2026-12-01 against costs, context-window
 
 | Feature | What it does (<= 30 words, precise) | How invoked (key / slash command / CLI flag / setting key / env var) | Doc slug |
 | :- | :- | :- | :- |
@@ -263,7 +265,7 @@ Source: markdown copies of official docs pages in `/tmp/cc-docs-fetch/`. Doc slu
 | `/memory` | Opens and edits loaded CLAUDE.md and auto memory files. | `/memory` | context-window |
 | `/clear` | Starts fresh context between unrelated tasks. | `/clear` | context-window |
 
-## Terminal setup, notifications, title, progress bar, themes, width cap, paste handling
+## Terminal setup, notifications, title, progress bar, themes, width cap, paste handling - Verified 2026-12-01 against terminal-config, settings-reference
 
 | Feature | What it does (<= 30 words, precise) | How invoked (key / slash command / CLI flag / setting key / env var) | Doc slug |
 | :- | :- | :- | :- |
@@ -305,7 +307,7 @@ Source: markdown copies of official docs pages in `/tmp/cc-docs-fetch/`. Doc slu
 | Paste cache | Paste content kept under `~/.claude/paste-cache/` for history recall; expired paste triggers a notification and placeholder removal or cancelled submission. | `cleanupPeriodDays` | terminal-config |
 | Vim prompt editing | Vim-style NORMAL/VISUAL subset; Enter still submits in INSERT; `o`/`O` or Ctrl+J for newline; two-key INSERT remap to Escape. | `/config` Editor mode; `editorMode: "vim"`; `vimInsertModeRemaps` | terminal-config |
 
-## Accessibility, screen-reader mode, reduced motion
+## Accessibility, screen-reader mode, reduced motion - Verified 2026-12-01 against accessibility
 
 | Feature | What it does (<= 30 words, precise) | How invoked (key / slash command / CLI flag / setting key / env var) | Doc slug |
 | :- | :- | :- | :- |
@@ -329,7 +331,7 @@ Source: markdown copies of official docs pages in `/tmp/cc-docs-fetch/`. Doc slu
 | Known limitations | Not auto-enabled by a running screen reader; costs announced only at exit; `-p` unchanged; leave attached background session with Left Arrow on empty prompt or Ctrl+Z. | n/a | accessibility |
 | VS Code announcements | VS Code extension chat panel announces conversation activity to screen readers without settings. Requires v2.1.236+. | automatic | accessibility |
 
-## Voice dictation
+## Voice dictation - Verified 2026-12-01 against voice-dictation
 
 | Feature | What it does (<= 30 words, precise) | How invoked (key / slash command / CLI flag / setting key / env var) | Doc slug |
 | :- | :- | :- | :- |
@@ -354,7 +356,7 @@ Source: markdown copies of official docs pages in `/tmp/cc-docs-fetch/`. Doc slu
 | Failure pause | Three failures within 10 seconds pause dictation: `Voice input is failing repeatedly and has been paused`. | automatic | voice-dictation |
 | Usage accounting | Transcription consumes no Claude messages or tokens and does not count toward `/usage` limits. | n/a | voice-dictation |
 
-## IDE integration as seen from the terminal
+## IDE integration as seen from the terminal - Verified 2026-12-01 against vs-code, jetbrains (key bindings and setting names grepped; JetBrains networking rows not re-read)
 
 | Feature | What it does (<= 30 words, precise) | How invoked (key / slash command / CLI flag / setting key / env var) | Doc slug |
 | :- | :- | :- | :- |
@@ -387,7 +389,7 @@ Source: markdown copies of official docs pages in `/tmp/cc-docs-fetch/`. Doc slu
 | `/terminal-setup` for VS Code-family | Installs Shift+Enter binding and adjusts GPU acceleration and wheel sensitivity in VS Code, Cursor, Devin Desktop terminals. | `/terminal-setup` | terminal-config |
 | IDE theme token | `ide` color token controls the IDE connection indicator. | theme `overrides.ide` | terminal-config |
 
-## Remote Control, cloud (web) sessions, teleport, mobile, desktop handoff, deep links, session sharing
+## Remote Control, cloud (web) sessions, teleport, mobile, desktop handoff, deep links, session sharing - Verified 2026-12-01 against remote-control, claude-code-on-the-web, desktop, deep-links, share-sessions (spot-check)
 
 | Feature | What it does (<= 30 words, precise) | How invoked (key / slash command / CLI flag / setting key / env var) | Doc slug |
 | :- | :- | :- | :- |
@@ -413,7 +415,7 @@ Source: markdown copies of official docs pages in `/tmp/cc-docs-fetch/`. Doc slu
 | Second-terminal notice | Resuming in a second terminal prints `Remote Control not started here` and leaves it off there. | `/remote-control` to move | remote-control |
 | Disable Remote Control | Refuses server, flag, auto-start and in-session toggle. | `disableRemoteControl` | remote-control |
 | Trusted Devices | Requires enrolled device and sign-in at most 18 hours old (biometric step-up) to view or steer sessions; off by default. | claude.ai setting; `/login` enrolls terminal | remote-control |
-| Mobile push notifications | `/config` toggles **Push when Claude decides** and **Push when actions required**; `No mobile registered` warning; skipped while typing in terminal. | `/config`; `agentPushNotifEnabled`; `inputNeededNotifEnabled`; `CLAUDE_CLIENT_PRESENCE_FILE` | remote-control |
+| Mobile push notifications | `/config` toggles **Push when Claude decides** and **Push when actions required**; `No mobile registered` warning; skipped while typing in terminal. | `/config`; `agentPushNotifEnabled`; `inputNeededNotifEnabled`; `CLAUDE_CLIENT_PRESENCE_FILE` | remote-control, settings-reference |
 | Remote limits | One remote session per interactive process; process must keep running; server exits after roughly 10 minutes offline; 403 retries up to three minutes. | n/a | remote-control |
 | Forwarded dialog expiry | Non-permission forwarded dialogs close after five minutes by default. Requires v2.1.224+. | `dialogExpiry`; `CLAUDE_CODE_USER_DIALOG_TIMEOUT_MS` | remote-control |
 | Commands from mobile/web | Work: `/compact`, `/clear`, `/context`, `/usage`, `/exit`, `/usage-credits`, `/recap`, `/reload-plugins`; argument forms of `/model`, `/effort`, `/fast`, `/color`, `/rename`, `/mcp`, `/config key=value`, `/autocompact`, `/advisor`, `/output-style`, `/focus`. Local-only: `/plugin`, `/resume`. | slash commands | remote-control |
@@ -451,7 +453,7 @@ Source: markdown copies of official docs pages in `/tmp/cc-docs-fetch/`. Doc slu
 | Share session | Share cloud or Remote Control session by link from **Share**: **Private**, **Team** (Team/Enterprise) or **Public** (Pro/Max/Ultra); recipients see full transcript and tool results; not live. | claude.ai/code **Share** | share-sessions |
 | Share controls | **Require repository access** and **Show your name** under Settings > Privacy; set back to **Private** to stop; org can disable sharing. | claude.ai settings | share-sessions |
 
-## Goal / loop / scheduled tasks / workflows
+## Goal / loop / scheduled tasks / workflows - Verified 2026-12-01 against goal, scheduled-tasks, routines, workflows
 
 | Feature | What it does (<= 30 words, precise) | How invoked (key / slash command / CLI flag / setting key / env var) | Doc slug |
 | :- | :- | :- | :- |
@@ -477,7 +479,7 @@ Source: markdown copies of official docs pages in `/tmp/cc-docs-fetch/`. Doc slu
 | One-time reminder | Natural-language request schedules a single-fire task that deletes itself. | e.g. `remind me at 3pm to ...` | scheduled-tasks |
 | Cron tools | `CronCreate` (5-field cron, prompt, recurring or once), `CronList`, `CronDelete`; 8-character task IDs; up to 50 tasks per session. | tools | scheduled-tasks |
 | Task rows | Row under `CronCreate`/`CronList` calls shows schedule and e.g. `next run 10:21 AM`. Requires v2.1.299+. | automatic | scheduled-tasks |
-| Scheduling behaviour | Fires between turns in local timezone; jitter delays recurring tasks (up to 30 minutes); `:00`/`:30` one-shots up to 90 seconds early; no catch-up. | automatic | scheduled-tasks |
+| Scheduling behaviour | Fires between turns in local timezone; recurring tasks start late by up to half the gap to the next run, at most 30 minutes (`*/5 * * * *`, i.e. `/loop 5m`, starts 4 min 45 s after the previous run instead); one-shots at `:00`/`:30` run up to 90 seconds early; no catch-up. | automatic | scheduled-tasks |
 | Task expiry and resume | Recurring tasks expire after 30 days (7 before v2.1.330); restored on `--resume`/`--continue` unless expired; lost with `Exit and stop tasks`. | automatic | scheduled-tasks |
 | Loop keepalive | Optional extra iteration about 20 minutes after a self-paced loop stops scheduling. | `CLAUDE_CODE_LOOP_KEEPALIVE` | scheduled-tasks |
 | Disable scheduler | Disables `CronCreate` and `/loop`; scheduled tasks stop firing. | `CLAUDE_CODE_DISABLE_CRON=1` | scheduled-tasks |
@@ -498,5 +500,422 @@ Source: markdown copies of official docs pages in `/tmp/cc-docs-fetch/`. Doc slu
 | Stalled agent restart | Stalled agent restarts up to five times; name gains `(retry 1)`, detail shows `attempt 2 (stalled)`. | `CLAUDE_ASYNC_AGENT_STALL_TIMEOUT_MS`; `stallMs` | workflows |
 | Size guideline | `unrestricted`, `small` (<5), `medium` (<10, default), `large` (<50) agents; `Running in background` line names size. | `/config` Dynamic workflow size; `workflowSizeGuideline` | workflows |
 | Turn workflows off | Removes `/workflows`, workflow commands, `ultracode` trigger and Ultracode toggle. | `/config` Dynamic workflows; `disableWorkflows`; `CLAUDE_CODE_DISABLE_WORKFLOWS=1` | workflows |
+| Loop expiry and cap | Recurring loops and tasks end 30 days after creation (they fire once more, then delete themselves); a loop you do not cancel also ends then. 8-character task IDs; up to 50 per session. | automatic | scheduled-tasks |
+| Persisted session tasks | With feature-flag fetching off, a task you ask to keep across sessions is stored in the project; while the file holds tasks `CronList`/`CronDelete` stay available even with the scheduler disabled. | `.claude/scheduled_tasks.json` | scheduled-tasks |
+| Scheduling options compared | Cloud scheduled tasks (formerly routines; Anthropic-managed or self-hosted environment, no open session needed, fresh clone), Desktop scheduled tasks (your machine), `/loop` (your machine, needs open session, restored on `--resume`). | see rows below | scheduled-tasks |
+| Cloud scheduled task | Saved prompt plus repositories plus connectors that runs in the cloud on triggers: schedule (preset or cron, UTC unless `CRON_TZ=`; hour-exact runs may start minutes late; one-off timestamps), API (token), GitHub events. Research preview. Limits: 100 scheduled runs/hour per account; Run now/API/rerun 30 per hour per task. | `/schedule`; web `claude.ai/code/routines` | routines |
+| `/schedule` subcommands | Conversational create (`/schedule daily PR review at 9am`, one-offs in natural language), `/schedule list`, `/schedule update`, `/schedule run`, run-history questions. GitHub trigger from CLI needs v2.1.225. | `/schedule ...` | routines |
+
+## Settings keys that affect the TUI - Verified 2026-12-01 against settings-reference
+
+Generated from the `settings-reference` index table (key, description, category, scope), grouped by the doc's own categories; descriptions shortened. `Scope` is the doc's column: `Any file` means user, project, local or managed; `User or managed` means project files cannot set it. Categories omitted as not TUI-facing: Sandbox settings, Authentication and providers, Enterprise and managed settings, Git and attribution, Privacy and telemetry, Updates and versioning. Per-key detail (values, defaults) is in the `### \`key\`` sections of the page and was not re-read.
+
+### Settings: Interface and terminal
+
+| Setting key | What it does | Scope | Doc slug |
+| :- | :- | :- | :- |
+| `askUserQuestionTimeout` | Let an unanswered question auto-continue after idle time | User or managed | settings-reference |
+| `autoContinueAtUsageLimit` | Wait in the open session and continue the task automatically after a claude.ai usage limit resets | User or managed | settings-reference |
+| `autoScrollEnabled` | Follow new output to the bottom in fullscreen rendering | Any file | settings-reference |
+| `axScreenReader` | Render screen-reader friendly output | User or managed | settings-reference |
+| `bashEditDiffEnabled` | Record the files that changed while a Bash command ran in every permission mode | User or managed | settings-reference |
+| `companyAnnouncements` | Show your organization's announcements at startup | Any file | settings-reference |
+| `defaultShell` | Choose whether Bash or PowerShell runs the shell commands you type with the `!` prefix | Any file | settings-reference |
+| `dialogExpiry` | Set how long Claude Code waits for Remote Control or an SDK host to answer a forwarded dialog before it cancels the dialog | User or managed | settings-reference |
+| `editorMode` | Use vim key bindings in the input prompt | Any file | settings-reference |
+| `emojiCompletionEnabled` | Turn off `:shortcode:` emoji suggestions and replacement in the prompt input | Any file | settings-reference |
+| `fileSuggestion` | Supply `@` file autocomplete from your own command | Any file | settings-reference |
+| `footerLinksRegexes` | Make issue or review IDs in output into clickable links below the input box | User or managed | settings-reference |
+| `keybindingFlavor` | Deprecated and has no effect; the word-editing shortcuts always follow readline conventions | Any file | settings-reference |
+| `maxProseWidth` | Cap how wide the prose in Claude's responses runs in a wide terminal | Any file | settings-reference |
+| `prefersReducedMotion` | Reduce or turn off spinner, shimmer, and flash animations | Any file | settings-reference |
+| `promptSuggestionEnabled` | Hide the grayed-out prompt suggestions in the input box | Any file | settings-reference |
+| `respectGitignore` | Keep gitignored files out of the `@` file picker | Any file | settings-reference |
+| `respondToBashCommands` | Stop Claude from responding after a `!` shell command runs | Any file | settings-reference |
+| `showClearContextOnPlanAccept` | Show a "clear context" option on the plan accept screen | Any file | settings-reference |
+| `showTurnDuration` | Hide the "Cooked for" duration after each response | Any file | settings-reference |
+| `spellcheck` | Underline misspelled words in the prompt input with a spell checker you install | User or managed | settings-reference |
+| `spinnerTipsEnabled` | Hide tips in the spinner while Claude works | Any file | settings-reference |
+| `spinnerTipsOverride` | Add your own tips to the spinner rotation, or replace the built-in tips | Any file | settings-reference |
+| `spinnerVerbs` | Add or replace the verbs shown while a turn runs | Any file | settings-reference |
+| `statusLine` | Run your own command to render a status line below the prompt | Any file | settings-reference |
+| `syntaxHighlightingDisabled` | Turn off syntax highlighting in diffs and code blocks | Any file | settings-reference |
+| `terminalProgressBarEnabled` | Hide the terminal progress bar in terminals that support it | Any file | settings-reference |
+| `terminalTitleFromRename` | Stop `/rename` and `--name` from changing the terminal tab title | Any file | settings-reference |
+| `theme` | Pick the interface color theme, built-in or custom | Any file | settings-reference |
+| `timeFormat` | Show the times in the interface on a 12-hour or 24-hour clock, in UTC, or with a strftime pattern | Any file | settings-reference |
+| `timeZone` | Show the times in the interface in a time zone other than your system's | Any file | settings-reference |
+| `tui` | Choose the fullscreen or classic terminal renderer | Any file | settings-reference |
+| `verbose` | Show full tool output instead of truncated summaries; `viewMode` takes precedence when both are set | Any file | settings-reference |
+| `viewMode` | Start every session in default, verbose, or focus view | Any file | settings-reference |
+| `vimInsertModeRemaps` | Map a two-key INSERT-mode sequence such as `jj` to Escape | User or managed | settings-reference |
+| `voice` | Turn on voice dictation and pick hold or tap mode | Any file | settings-reference |
+| `voiceEnabled` | Turn on voice dictation with the older single-key form | Any file | settings-reference |
+| `wheelScrollAccelerationEnabled` | Turn off mouse-wheel acceleration in fullscreen rendering | Any file | settings-reference |
+
+### Settings: Model and responses
+
+| Setting key | What it does | Scope | Doc slug |
+| :- | :- | :- | :- |
+| `advisorModel` | Pick which model answers when Claude asks the advisor tool | Any file | settings-reference |
+| `alwaysThinkingEnabled` | Turn extended thinking off for every session | Any file | settings-reference |
+| `availableModels` | Restrict which models people can pick | Any file | settings-reference |
+| `availableModelsMatch` | Make each `availableModels` model ID entry permit only the version it names | Managed | settings-reference |
+| `deniedModels` | Block specific models, even ones `availableModels` permits | Managed | settings-reference |
+| `effortLevel` | Set a default effort level for models without a saved level of their own | Any file | settings-reference |
+| `enforceAvailableModels` | Keep the `/model` Default choice inside your `availableModels` allowlist | Any file | settings-reference |
+| `fallbackModel` | Name backup models for when the primary is overloaded | Any file | settings-reference |
+| `fastMode` | Turn fast mode on for sessions where it's available | Any file | settings-reference |
+| `fastModePerSessionOptIn` | Require people to turn fast mode on each session | Any file | settings-reference |
+| `language` | Have Claude respond in a language other than English | Any file | settings-reference |
+| `maxEffortLevel` | Cap the effort level for every model or per model, on every provider | Any file | settings-reference |
+| `model` | Change the model Claude Code starts with | Any file | settings-reference |
+| `modelOverrides` | Map model IDs to your provider's IDs, such as Bedrock ARNs | Any file | settings-reference |
+| `modelPicker` | Choose which models the `/model` picker lists, in your own order and with your own labels | User or managed | settings-reference |
+| `modelPricing` | Report spend at your organization's contracted rates instead of list price | Managed | settings-reference |
+| `modelSettings` | Keep a saved effort level or auto-compact window per model, or cap one model's effort | Any file | settings-reference |
+| `outputStyle` | Change Claude's role, tone, and output format with an output style | Any file | settings-reference |
+| `promptCacheTtl` | Choose the prompt cache lifetime for the main conversation | Any file | settings-reference |
+| `showThinkingSummaries` | See summaries of Claude's thinking instead of a collapsed stub | Any file | settings-reference |
+| `subagentPromptCacheTtl` | Choose the prompt cache lifetime for subagents and other requests outside the main conversation | Any file | settings-reference |
+| `switchModelsOnFlag` | Switch models automatically or pause when a safety classifier flags a request | Any file | settings-reference |
+| `ultracode` | Have Claude plan a workflow for each substantive task without being asked | Any file | settings-reference |
+
+### Settings: Remote, desktop, and notifications
+
+| Setting key | What it does | Scope | Doc slug |
+| :- | :- | :- | :- |
+| `agentPushNotifEnabled` | Let Claude send a push notification to your phone when it decides to | Any file | settings-reference |
+| `awaySummaryEnabled` | Turn off the session recap shown when you come back to the terminal | Any file | settings-reference |
+| `disableArtifact` | Deprecated; use `enableArtifact` to turn the Artifact tool off | Any file | settings-reference |
+| `disableDeepLinkRegistration` | Stop Claude Code from registering the `claude-cli://` handler | Any file | settings-reference |
+| `disableDesktopLocalSessions` | Turn off Desktop Code sessions that run on the device, leaving SSH to other hosts and cloud | Managed | settings-reference |
+| `disableRemoteControl` | Turn off Remote Control everywhere it can start | Any file | settings-reference |
+| `disableRemotePreviewScripts` | Turn off scripts in HTML files that people open in the desktop app's SSH and WSL sessions | Managed | settings-reference |
+| `enableArtifact` | Turn the Artifact tool off with a `false` in any file; no file can turn it back on | Any file | settings-reference |
+| `inputNeededNotifEnabled` | Get a push notification when Claude is waiting on you | Any file | settings-reference |
+| `preferredNotifChannel` | Choose a terminal bell or desktop notification for task completion | Any file | settings-reference |
+| `remote.defaultEnvironmentId` | Pick the default cloud environment for `claude --cloud`; a self-hosted `ccpool_` ID is read only from user and managed settings and `--settings` | Any file | settings-reference |
+| `remoteControlAtStartup` | Connect Remote Control automatically when a session starts | Any file | settings-reference |
+| `sshConfigs` | Add SSH connections to the Desktop environment selector | User or managed | settings-reference |
+| `sshHostAllowlist` | Limit which hosts Desktop SSH sessions can reach | Managed | settings-reference |
+| `sshHostCommands` | Add SSH connections whose host comes from a command to the Desktop environment selector | User or managed | settings-reference |
+
+### Settings: Agents, sessions, and worktrees
+
+| Setting key | What it does | Scope | Doc slug |
+| :- | :- | :- | :- |
+| `agent` | Start sessions as a named subagent with its prompt, tools, and model | Any file | settings-reference |
+| `crossSessionInbound` | Choose whether Claude Code delivers messages from your other sessions, shows a notice without delivering them, or refuses them | Any file | settings-reference |
+| `disableAgentView` | Turn off background agents and agent view | Any file | settings-reference |
+| `isolatePeerMachines` | Ask you before Claude messages one of your sessions on another machine | Any file | settings-reference |
+| `processWrapper` | Run Claude Code's background processes through a corporate launcher on macOS and Linux | User or managed | settings-reference |
+| `teammateMode` | Choose how agent team teammates display | Any file | settings-reference |
+| `worktree` | Configure how Claude Code creates git worktrees | Any file | settings-reference |
+| `worktree.baseRef` | Branch new worktrees from the remote default branch or your local HEAD | Any file | settings-reference |
+| `worktree.bgIsolation` | Let background sessions edit the working copy without a worktree | Any file | settings-reference |
+| `worktree.location` | Choose where Desktop SSH sessions create their worktrees on a remote machine | User | settings-reference |
+| `worktree.sparsePaths` | Check out only the directories you need in each worktree | Any file | settings-reference |
+| `worktree.symlinkDirectories` | Symlink large directories into each worktree instead of duplicating them | Any file | settings-reference |
+
+### Settings: Memory and context
+
+| Setting key | What it does | Scope | Doc slug |
+| :- | :- | :- | :- |
+| `autoCompactEnabled` | Turn automatic compaction off or on | Any file | settings-reference |
+| `autoCompactWindow` | Set how full the context gets before Claude Code compacts | Any file | settings-reference |
+| `autoMemoryDirectory` | Store auto memory in a directory you choose | Any file | settings-reference |
+| `autoMemoryEnabled` | Turn auto memory off or on | Any file | settings-reference |
+| `bashOutputMaxChars` | Set how much of a successful command's output Claude receives inline | Any file | settings-reference |
+| `claudeMd` | Inject organization-wide CLAUDE.md instructions from managed settings | Managed | settings-reference |
+| `claudeMdExcludes` | Skip specific CLAUDE.md files when memory loads | Any file | settings-reference |
+| `env` | Set environment variables for every session and its subprocesses | Any file | settings-reference |
+| `fileCheckpointingEnabled` | Turn off or on the file snapshots that `/rewind` restores | Any file | settings-reference |
+| `idleCompaction` | Stop Claude Code from compacting a long conversation that you've stepped away from | Any file | settings-reference |
+| `plansDirectory` | Choose where plan mode writes plan files | Any file | settings-reference |
+| `skillListingBudgetFraction` | Reserve more or less context for the skill listing | Any file | settings-reference |
+| `skillListingMaxDescChars` | Cap each skill's description length in the skill listing | Any file | settings-reference |
+| `taskOutputMaxChars` | Removed in v2.1.277, together with the `TaskOutput` tool it sized | Any file | settings-reference |
+
+### Settings: Hooks and automation
+
+| Setting key | What it does | Scope | Doc slug |
+| :- | :- | :- | :- |
+| `allowedHttpHookUrls` | Limit which URLs HTTP hooks can target | Any file | settings-reference |
+| `allowManagedHooksOnly` | Run only the hooks your organization deploys | Managed | settings-reference |
+| `disableAllHooks` | Turn off hooks, a custom status line, and a custom `@` file suggestion command at once | Any file | settings-reference |
+| `disableWorkflows` | Turn dynamic workflows off for everyone; use `enableWorkflows` for yourself | Any file | settings-reference |
+| `enableWorkflows` | Turn dynamic workflows on or off against your plan's default | Any file | settings-reference |
+| `hooks` | Run your own commands as hooks at points in Claude Code's lifecycle | Any file | settings-reference |
+| `httpHookAllowedEnvVars` | Limit which env vars HTTP hooks can put in headers | Any file | settings-reference |
+| `workflowKeywordTriggerEnabled` | Let the word `ultracode` in a prompt start a workflow; set `false` to type it without starting one | Any file | settings-reference |
+| `workflowSizeGuideline` | Set the agent count Claude aims for in dynamic workflows | Any file | settings-reference |
+
+### Settings: MCP
+
+| Setting key | What it does | Scope | Doc slug |
+| :- | :- | :- | :- |
+| `allowAllClaudeAiMcps` | Load the claude.ai connectors Claude Code fetches itself alongside a deployed `managed-mcp.json` | Managed | settings-reference |
+| `allowClaudeInChromeWithManagedMcp` | Let the built-in Claude in Chrome server run alongside a deployed `managed-mcp.json` | Managed | settings-reference |
+| `allowedMcpServers` | Allowlist which MCP servers users can add | Any file | settings-reference |
+| `allowManagedMcpServersOnly` | Make the managed MCP allowlist the only one that applies | Managed | settings-reference |
+| `deniedMcpServers` | Block specific MCP servers by URL, command, or name | Any file | settings-reference |
+| `disableClaudeAiConnectors` | Turn off claude.ai connectors so Claude Code doesn't fetch them | Any file | settings-reference |
+| `disableDirectMcpSkills` | Turn skills from MCP servers other than connectors on or off for your organization | Managed | settings-reference |
+| `disabledMcpjsonServers` | Reject specific servers from a project's `.mcp.json` | Any file | settings-reference |
+| `enableAllProjectMcpServers` | Approve every server in project `.mcp.json` files without a prompt | Any file | settings-reference |
+| `enabledMcpjsonServers` | Approve specific servers from a project's `.mcp.json` | Any file | settings-reference |
+| `managedMcpServers` | Provide remote MCP servers to every user alongside the ones they add | Managed | settings-reference |
+
+### Settings: Permission settings
+
+| Setting key | What it does | Scope | Doc slug |
+| :- | :- | :- | :- |
+| `allowManagedPermissionRulesOnly` | Make managed settings the only settings source of permission rules | Managed | settings-reference |
+| `autoMode` | Add your own allow and deny rules to the auto mode classifier | User or managed | settings-reference |
+| `autoMode.classifyAllShell` | Send every shell command through the auto mode classifier, even ones a narrow allow rule matches | User or managed | settings-reference |
+| `disableAutoMode` | Remove auto mode from the permission mode cycle | Any file | settings-reference |
+| `permissions` | Set allow, ask, and deny rules and the default permission mode | Any file | settings-reference |
+| `permissions.additionalDirectories` | Give Claude file access to directories outside the current one | Any file | settings-reference |
+| `permissions.allow` | Approve listed tool uses without a prompt | Any file | settings-reference |
+| `permissions.ask` | Prompt before listed tool uses | Any file | settings-reference |
+| `permissions.blockReadsOutsideWorkingDirectories` | Make the file tools refuse reads outside the working directories in every permission mode | Any file | settings-reference |
+| `permissions.blockWritesOutsideWorkingDirectories` | Make the `Write`, `Edit`, and `NotebookEdit` tools refuse paths outside the working directories in every permission mode, apart from some of Claude Code's own files | Any file | settings-reference |
+| `permissions.defaultMode` | Set the default permission mode for new sessions | Any file | settings-reference |
+| `permissions.deny` | Block listed tool uses, including reads of files that hold secrets | Any file | settings-reference |
+| `permissions.denyInsteadOfPrompting` | Deny tool calls that would wait on a permission prompt, so a session nobody is watching keeps working | User or managed | settings-reference |
+| `permissions.disableBypassPermissionsMode` | Prevent anyone from entering bypassPermissions mode | Any file | settings-reference |
+| `skipAutoPermissionPrompt` | Skip the one-time notice Claude Code shows when you first enter auto mode yourself rather than through the built-in default | User or managed | settings-reference |
+| `skipDangerousModePermissionPrompt` | Skip the confirmation dialog before bypassPermissions mode | User, local, or managed | settings-reference |
+| `useAutoModeDuringPlan` | Let the auto mode classifier review shell commands in plan mode; set `false` to get prompts instead | User, local, or managed | settings-reference |
+
+### Settings: Tools
+
+| Setting key | What it does | Scope | Doc slug |
+| :- | :- | :- | :- |
+| `browserExternalPageTools` | Keep Claude's tools off external pages in the desktop Browser pane | Managed | settings-reference |
+| `disableBrowserExternalNavigation` | Limit the desktop Browser pane to localhost for people and Claude | Managed | settings-reference |
+| `disableMobileSimulatorTools` | Block Claude's tools in the desktop iOS Simulator pane | Managed | settings-reference |
+
+### Settings: Plugins and skills
+
+| Setting key | What it does | Scope | Doc slug |
+| :- | :- | :- | :- |
+| `allowedChannelPlugins` | Replace the default allowlist of channel plugins that can push messages | Managed | settings-reference |
+| `appendPlugins` | Run your organization's mods after every mod a user installs | User or managed | settings-reference |
+| `blockedMarketplaces` | Block plugin marketplace sources for your organization | Managed | settings-reference |
+| `channelsEnabled` | Allow channels for your organization | Managed | settings-reference |
+| `disableBundledSkills` | Turn off the skills and workflows included with Claude Code | Any file | settings-reference |
+| `disableCommandPluginSources` | Block plugins that install by running a marketplace-declared command | Managed | settings-reference |
+| `disableSkillShellExecution` | Stop skills and custom commands from running inline shell | Any file | settings-reference |
+| `enabledPlugins` | Turn individual plugins on or off per scope | Any file | settings-reference |
+| `extraKnownMarketplaces` | Register marketplaces for a repository or an organization | Any file | settings-reference |
+| `pluginConfigs` | Store the answers you gave a plugin's configuration dialog | User or managed | settings-reference |
+| `pluginSuggestionMarketplaces` | Choose which marketplaces can surface plugin install suggestions in `/plugin` | Managed | settings-reference |
+| `pluginTrustMessage` | Add your own text to the plugin trust warning | Managed | settings-reference |
+| `prependPlugins` | Run your organization's mods before every mod a user installs | User or managed | settings-reference |
+| `skillOverrides` | Hide or collapse a skill without editing its SKILL.md | Any file | settings-reference |
+| `strictKnownMarketplaces` | Allowlist the marketplace sources users can add and install from | Managed | settings-reference |
+| `strictPluginOnlyCustomization` | Block skills, agents, hooks, and MCP servers from user and project sources | Managed | settings-reference |
+| `strictPluginOnlyCustomization.agents` | Block agents from user and project sources | Managed | settings-reference |
+| `strictPluginOnlyCustomization.hooks` | Block hooks from user and project sources | Managed | settings-reference |
+| `strictPluginOnlyCustomization.mcp` | Block MCP servers from user and project sources | Managed | settings-reference |
+| `strictPluginOnlyCustomization.skills` | Block skills from user and project sources | Managed | settings-reference |
+| `syncClaudeAiPlugins` | Stop loading the plugins enabled on your claude.ai account and stop downloading new ones | User, local, or managed | settings-reference |
+| `syncClaudeAiSkills` | Stop loading the skills enabled on your claude.ai account and stop downloading new ones | User, local, or managed | settings-reference |
+
+### Settings: Global config settings
+
+| Setting key | What it does | Scope | Doc slug |
+| :- | :- | :- | :- |
+| `autoConnectIde` | Connect to a running VS Code or JetBrains IDE automatically from an external terminal | Global config | settings-reference |
+| `autoInstallIdeExtension` | Let `/ide` install the IDE extension from an external terminal | Global config | settings-reference |
+| `claudeInChromeDefaultEnabled` | Turn on Chrome integration when a session starts, in the interactive CLI and the VS Code extension | Global config | settings-reference |
+| `copyFullResponse` | Make `/copy` copy the full response without showing the picker | Global config | settings-reference |
+| `copyOnSelect` | Turn off automatic copying of text you select with the mouse in fullscreen rendering and agent view | Global config | settings-reference |
+| `defaultToAgentsView` | Open agent view instead of a new conversation when you run `claude` with no arguments | Global config | settings-reference |
+| `diffTool` | Choose whether Claude's proposed file changes open in the VS Code or JetBrains diff viewer or stay in the terminal | Global config | settings-reference |
+| `externalEditorContext` | Show Claude's last response as comments when you press Ctrl+G to edit | Global config | settings-reference |
+| `leftArrowOpensAgents` | Turn off the `←` shortcut that backgrounds the session and opens agent view | Global config | settings-reference |
+| `permissionExplainerEnabled` | Removed in v2.1.257, together with the `Ctrl+E` command explanation on shell permission prompts | Global config | settings-reference |
+| `prStatusFooterEnabled` | Turn off the prompt footer's PR review status badge and the pull request check behind it | Global config | settings-reference |
+| `teammateDefaultModel` | Removed in v2.1.234; see Specify teammates and models for how Claude Code picks a teammate's model | Global config | settings-reference |
+
+## Environment variables that affect the TUI - Verified 2026-12-01 against env-vars
+
+Curated subset (about 170 of roughly 400 variables in `env-vars`) chosen by name for UI, rendering, model/effort, background work, session, tool, MCP, IDE, plugin and remote behaviour; descriptions copied from the doc table and shortened. Provider/auth/OTel/proxy variables are omitted. Variables can also be set in the settings `env` key.
+
+| Environment variable | What it does | Doc slug |
+| :- | :- | :- |
+| `CLAUDE_CODE_NO_FLICKER` | Set to `1` to enable fullscreen rendering, a research preview that reduces flicker and keeps memory flat in long conversations. Overrides the `tui` setting; you can also switch with `/tui fullscreen` | env-vars |
+| `CLAUDE_CODE_DISABLE_ALTERNATE_SCREEN` | Set to `1` to disable fullscreen rendering and use the classic main-screen renderer. The conversation stays in your terminal's native scrollback so `Cmd+f` and tmux copy mode work as usual. Takes ... | env-vars |
+| `CLAUDE_CODE_ALT_SCREEN_FULL_REPAINT` | Set to `1` to repaint the entire screen on every frame in fullscreen rendering instead of sending incremental updates. Use this if fullscreen mode shows stale or misplaced text fragments. Claude Code ... | env-vars |
+| `CLAUDE_CODE_DISABLE_MOUSE` | Set to `1` to disable mouse tracking in fullscreen rendering. Keyboard scrolling with `PgUp` and `PgDn` still works. Use this to keep your terminal's native copy-on-select behavior | env-vars |
+| `CLAUDE_CODE_DISABLE_MOUSE_CLICKS` | Set to `1` to disable click, drag, and hover handling in fullscreen rendering while keeping mouse-wheel scrolling. Use this when you want wheel scroll to work inside Claude Code but don't want clicks ... | env-vars |
+| `CLAUDE_CODE_DISABLE_VIRTUAL_SCROLL` | Set to `1` to disable virtual scrolling in fullscreen rendering and render every message in the transcript. Use this if scrolling in fullscreen mode shows blank regions where messages should appear | env-vars |
+| `CLAUDE_CODE_SCROLL_SPEED` | Set the mouse wheel scroll multiplier in fullscreen rendering. Accepts any positive value up to 20, including fractional values below 1 such as `0.5` to slow accelerated trackpad and wheel scrolling ... | env-vars |
+| `CLAUDE_CODE_FORCE_SYNC_OUTPUT` | Set to `1` to force-enable DEC private mode 2026 synchronized output when your terminal supports it but is not auto-detected. Useful for emulators such as Emacs `eat` that implement BSU/ESU but do ... | env-vars |
+| `CLAUDE_CODE_FORCE_STRIKETHROUGH` | Set to `1` to force strikethrough rendering for `~~text~~` in Claude's responses when your terminal supports it but is not auto-detected, such as over SSH without `TERM_PROGRAM` forwarded. Without ... | env-vars |
+| `CLAUDE_CODE_FORCE_TERMINAL_IMAGES` | Set to `1` to draw mod `Image` elements as pictures when your terminal draws kitty graphics protocol images with Unicode placeholders and you still see an `Image`'s dimmed `alt` text. See which ... | env-vars |
+| `CLAUDE_CODE_NATIVE_CURSOR` | Set to `1` to show the terminal's own cursor at the input caret instead of a drawn block. The cursor respects the terminal's blink, shape, and focus settings. Setting `0` reads the same as leaving ... | env-vars |
+| `CLAUDE_CODE_NONBLOCKING_STDOUT` | Set to `1` to write terminal output through a second non-blocking file descriptor, so a terminal that stops reading, such as a paused tmux control-mode pane or a stalled SSH connection, can't freeze ... | env-vars |
+| `CLAUDE_CODE_TMUX_TRUECOLOR` | Set to any non-empty value, such as `1`, to allow 24-bit truecolor output inside tmux. **Setting it to `0` or `false` still allows truecolor**, unlike most on/off variables; unset the variable to ... | env-vars |
+| `FORCE_HYPERLINK` | Set to `1` to enable clickable OSC 8 hyperlinks when your terminal supports them but isn't auto-detected. When unset, Claude Code enables most hyperlinks only when it detects terminal support. The ... | env-vars |
+| `CLAUDE_CODE_SYNTAX_HIGHLIGHT` | Set to `false` to disable syntax highlighting in diff output. Useful when colors interfere with your terminal setup. To also disable highlighting in code blocks and file previews, use the ... | env-vars |
+| `CLAUDE_CODE_HIDE_CWD` | Set to `1` to hide the working directory in the startup logo. Useful for screenshares or recordings where the path exposes your OS username | env-vars |
+| `CLAUDE_CODE_DISABLE_TERMINAL_TITLE` | Set to `1` to disable automatic terminal title updates based on conversation context. This also skips the background small/fast-model request that generates a session title, and turns off status ... | env-vars |
+| `CLAUDE_CODE_BS_AS_CTRL_BACKSPACE` | Set to `0` to make Claude Code read the `0x08` byte, also written `^H`, as plain Backspace, or `1` to read it as Ctrl+Backspace. Either value replaces the platform default. By default, Claude Code ... | env-vars |
+| `CLAUDE_AX_SCREEN_READER` | Set to `1` to render screen-reader friendly output: flat text without decorative borders or animations. Set to `0` to force screen-reader mode off even when `axScreenReader` is `true`. The ... | env-vars |
+| `CLAUDE_AX_STARTUP_QUIET_MS` | In screen reader mode, how many milliseconds Claude Code holds the first interface render after the startup confirmation line. Your screen reader can then speak the line in full before new output ... | env-vars |
+| `CLAUDE_AX_PREPARK_MS` | In screen reader mode, how many milliseconds Claude Code waits before it writes a new or changed line. Default `0`, so Claude Code doesn't wait. Before v2.1.287, the default was `50`. Claude Code ... | env-vars |
+| `CLAUDE_CODE_ACCESSIBILITY` | Set to `1` to keep the native terminal cursor visible and disable the inverted-text cursor indicator. Allows screen magnifiers like macOS Zoom to track cursor position | env-vars |
+| `CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION` | Set to `false` to turn off prompt suggestions, the grayed-out predictions that appear in your prompt input. Takes precedence over the `promptSuggestionEnabled` setting, which is what the **Prompt ... | env-vars |
+| `CLAUDE_CODE_ENABLE_AWAY_SUMMARY` | Override session recap availability. Set to `0` to force recaps off regardless of the `/config` toggle. Set to `1` to force recaps on when `awaySummaryEnabled` is `false`. Takes precedence over the ... | env-vars |
+| `CLAUDE_CODE_DISABLE_ATTACHMENTS` | Set to `1` to disable attachment processing. File mentions with `@` syntax are sent as plain text instead of being expanded into file content. Ignored in project and local settings | env-vars |
+| `CLAUDE_CODE_DISABLE_FILE_MENTIONS` | Set to `1` to stop Claude Code from expanding `@` mentions of files and directories. Claude instead gets the mentioned paths with a note to read them using its file tools. Ignored in project and ... | env-vars |
+| `CLAUDE_CODE_DISABLE_FEEDBACK_SURVEY` | Set to `1` to disable the "How is Claude doing?" session quality surveys. Surveys are also disabled when `DISABLE_TELEMETRY`, `DO_NOT_TRACK`, or `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC` is set, ... | env-vars |
+| `CLAUDE_CODE_SEND_FEEDBACK` | Set to `0` to turn off Claude-drafted feedback for a session. Set to `1` to turn it on where your account already has access; the variable can't grant access itself, and the other switches that turn ... | env-vars |
+| `DISABLE_FEEDBACK_COMMAND` | Set to `1` to disable the `/feedback` command and Claude-drafted feedback. Also disables `/bug` and `/share`, which report through the same path; before v2.1.212 they were aliases of `/feedback`, so ... | env-vars |
+| `DISABLE_LOGIN_COMMAND` | Set to `1` to hide the `/login` command. Useful when authentication is handled externally via API keys or `apiKeyHelper` | env-vars |
+| `DISABLE_LOGOUT_COMMAND` | Set to `1` to hide the `/logout` command | env-vars |
+| `DISABLE_UPGRADE_COMMAND` | Set to `1` to hide the `/upgrade` command | env-vars |
+| `DISABLE_DOCTOR_COMMAND` | Set to `1` to hide the `/doctor` setup checkup skill and its `/checkup` alias. Useful for managed deployments where users shouldn't run setup diagnostics from a session. The `claude doctor` terminal ... | env-vars |
+| `DISABLE_EXTRA_USAGE_COMMAND` | Set to `1` to hide the `/usage-credits` command that lets users purchase additional usage beyond rate limits | env-vars |
+| `DISABLE_INSTALL_GITHUB_APP_COMMAND` | Set to `1` to hide the `/install-github-app` command. Already hidden when using third-party providers (Amazon Bedrock, Google Cloud's Agent Platform, or Microsoft Foundry) | env-vars |
+| `DISABLE_COST_WARNINGS` | Set to `1` to disable cost warning messages | env-vars |
+| `IS_DEMO` | Set to any non-empty value, such as `1`, to enable demo mode: hides your email and organization name from the header and `/status` output, and skips onboarding. **Setting it to `0` or `false` still ... | env-vars |
+| `CLAUDE_CODE_WARN_DISK_FREE_GIB` | Set to a whole number of GiB, such as `10`, to have Claude Code warn Claude when free space on the working directory's filesystem falls below that amount. The warning is a system reminder saying how ... | env-vars |
+| `CLAUDE_CODE_WARN_MEMORY_FREE_GIB` | On Linux and WSL, set to a whole number of GiB such as `4` to have Claude Code warn Claude when available memory falls below that amount. The warning is a system reminder saying how much is ... | env-vars |
+| `ANTHROPIC_MODEL` | Name of the model setting to use (see Model Configuration) | env-vars |
+| `ANTHROPIC_DEFAULT_MODEL` | Model that new sessions start on by default. Requires Claude Code v2.1.236 or later. See Set a default model for new sessions | env-vars |
+| `ANTHROPIC_DEFAULT_OPUS_MODEL` | Model ID that the `opus` alias resolves to, and that `opusplan` uses while Plan Mode is active. See Model configuration | env-vars |
+| `ANTHROPIC_DEFAULT_SONNET_MODEL` | Model ID that the `sonnet` alias resolves to, and that `opusplan` uses when Plan Mode is not active. See Model configuration | env-vars |
+| `ANTHROPIC_DEFAULT_HAIKU_MODEL` | Model ID that the `haiku` alias resolves to, also used for background functionality. See Model configuration | env-vars |
+| `ANTHROPIC_DEFAULT_FABLE_MODEL` | Model ID that the `fable` alias resolves to, and the ID Claude Code recognizes as a Fable model for automatic model fallback on third-party providers. See Model configuration | env-vars |
+| `ANTHROPIC_CUSTOM_MODEL_OPTION` | Model ID to add as a custom entry in the `/model` picker. Use this to make a non-standard or gateway-specific model selectable without replacing built-in aliases. See Model configuration | env-vars |
+| `ANTHROPIC_CUSTOM_MODEL_OPTION_NAME` | Display name for the custom model entry in the `/model` picker. When not set, the entry shows the model's name if Claude Code recognizes the ID, and the model ID otherwise | env-vars |
+| `ANTHROPIC_CUSTOM_MODEL_OPTION_DESCRIPTION` | Display description for the custom model entry in the `/model` picker. Defaults to `Custom model (<model-id>)` when not set | env-vars |
+| `ANTHROPIC_SMALL_FAST_MODEL` | \[DEPRECATED] Name of Haiku-class model for background tasks | env-vars |
+| `CLAUDE_CODE_EFFORT_LEVEL` | Set the effort level for supported models. Values: `low`, `medium`, `high`, `xhigh`, or `max`. Available levels depend on the model. Takes precedence over `--effort`, `/effort`, and the ... | env-vars |
+| `CLAUDE_CODE_ALWAYS_ENABLE_EFFORT` | Set to `1` to send the effort parameter with every request, even when Claude Code does not recognize the model ID as effort-capable. Use this when routing through an LLM gateway or third-party ... | env-vars |
+| `MAX_THINKING_TOKENS` | Fixed token budget for extended thinking. Claude Code caps it at one token below the request's max output tokens and never below 1,024. See `CLAUDE_CODE_MAX_OUTPUT_TOKENS` for how that limit is set. ... | env-vars |
+| `CLAUDE_CODE_DISABLE_THINKING` | Set to `1` to omit the `thinking` parameter from the API requests for the main conversation's turns, subagent turns, and the compaction summary. This is a compatibility option for proxies and ... | env-vars |
+| `CLAUDE_CODE_DISABLE_ADAPTIVE_THINKING` | Set to `1` to disable adaptive reasoning on Opus 4.6 and Sonnet 4.6 and fall back to the fixed thinking budget controlled by `MAX_THINKING_TOKENS`. Has no effect on Fable models, Sonnet 5 and later, ... | env-vars |
+| `CLAUDE_CODE_DISABLE_ULTRATHINK` | Set to `1` to turn the `ultrathink` keyword off. Requires Claude Code v2.1.316 or later | env-vars |
+| `CLAUDE_CODE_DISABLE_1M_CONTEXT` | Set to `1` to turn off 1M context window support. Claude Code removes `[1m]` model variants from the model picker and holds models that run with the 1M window by default to a 200K window. See Turn ... | env-vars |
+| `CLAUDE_CODE_AUTO_COMPACT_WINDOW` | Set the auto-compact window, which is how full the context gets before compaction, to a token count of `100000` or more. Suffixed values such as `200k` require v2.1.304 or later. For precedence over ... | env-vars |
+| `CLAUDE_AUTOCOMPACT_PCT_OVERRIDE` | Set the percentage (1-100) of the auto-compact window at which auto-compaction triggers. Use lower values like `50` to compact earlier; the variable can't raise the threshold, so values above the ... | env-vars |
+| `DISABLE_AUTO_COMPACT` | Set to `1` to disable automatic compaction when approaching the context limit, along with idle compaction. The manual `/compact` command remains available. Use when you want explicit control over ... | env-vars |
+| `DISABLE_COMPACT` | Set to `1` to disable all compaction, including `/compact` and the rewind menu's summarize options | env-vars |
+| `CLAUDE_CODE_MAX_CONTEXT_TOKENS` | Override the context window size Claude Code assumes for the active model. As of v2.1.193, how it applies depends on how Claude Code resolves the model ID; see Correct the window for a gateway or ... | env-vars |
+| `CLAUDE_CODE_DISABLE_FAST_MODE` | Set to `1` to disable fast mode | env-vars |
+| `CLAUDE_CODE_SUBAGENT_MODEL` | The default model for subagents, agent team teammates, and workflow agents that aren't assigned a model another way. Accepts an alias such as `haiku` or a full model name. Two sources take precedence ... | env-vars |
+| `CLAUDE_CODE_SUBAGENT_EFFORT` | The default effort level for subagents and workflow agents: `low`, `medium`, `high`, `xhigh`, or `max`. It doesn't apply to forks, forked skills, or teammates. Requires Claude Code v2.1.315 or later | env-vars |
+| `CLAUDE_CODE_MAX_OUTPUT_TOKENS` | Set the maximum number of output tokens for most requests. Defaults and caps vary by model; see max output tokens. Claude Code lowers a value above a model's cap to the cap. For a model ID Claude ... | env-vars |
+| `CLAUDE_CODE_ENABLE_GATEWAY_MODEL_DISCOVERY` | Set to `1` to populate the `/model` picker from your gateway's `/v1/models` endpoint when `ANTHROPIC_BASE_URL` points at an Anthropic-compatible gateway such as LiteLLM, Kong, or an internal proxy. ... | env-vars |
+| `CLAUDE_CODE_DISABLE_BACKGROUND_TASKS` | Set to `1` to remove the `run_in_background` parameter from the Bash, PowerShell, and subagent tools and to turn off the Ctrl+B shortcut and background runs of forked skills. Claude Code then also ... | env-vars |
+| `CLAUDE_AUTO_BACKGROUND_TASKS` | Set to `1` to force-enable automatic backgrounding of long-running agent tasks. When enabled, a subagent moves to the background after running for approximately two minutes. If Claude queued a tool ... | env-vars |
+| `CLAUDE_CODE_DISABLE_CRON` | Set to `1` to disable session-scoped scheduled tasks. The `/loop` skill and `CronCreate` become unavailable and any already-scheduled tasks stop firing, including tasks that are already running ... | env-vars |
+| `CLAUDE_CODE_LOOP_KEEPALIVE` | Set to `1` to run one extra iteration of an interactive self-paced `/loop` when its second or later iteration ends with nothing scheduled | env-vars |
+| `CLAUDE_CODE_GOAL_CHECKIN_MINUTES` | How many minutes background work can keep an active goal waiting before Claude Code asks Claude to check on it. Default `30`. Set `0` to turn check-ins off. Give whole minutes in plain digits, at ... | env-vars |
+| `CLAUDE_CODE_DISABLE_WORKFLOWS` | Set to `1` to disable workflows. Equivalent to the `disableWorkflows` setting | env-vars |
+| `CLAUDE_CODE_WORKFLOW_MAX_CONCURRENT_AGENTS` | How many agents a single workflow run executes at once, from `1` to `256`. By default, a run executes up to 16 agents at once, fewer when Claude Code has fewer CPUs available; queued `agent()` calls ... | env-vars |
+| `CLAUDE_CODE_DISABLE_AGENT_VIEW` | Set to `1` to turn off background agents and agent view: `claude agents`, `--bg`, `/background`, and the on-demand supervisor. Equivalent to the `disableAgentView` setting | env-vars |
+| `CLAUDE_CODE_FORK_SUBAGENT` | Controls fork mode, which is on by default and lets Claude start forks on its own. Set to `0` to turn fork mode off, for example to let Claude wait for a subagent. For versions, see Turn fork mode off | env-vars |
+| `CLAUDE_CODE_MAX_CONCURRENT_SUBAGENTS` | How many subagents can be running in one session before the Agent tool refuses to spawn another (default: 20). Accepts a positive whole number in plain digits; anything else is ignored, so the ... | env-vars |
+| `CLAUDE_CODE_MAX_SUBAGENT_SPAWN_DEPTH` | Number of subagent layers allowed below the main conversation (default: 3). At the default, subagents can spawn their own subagents, and a subagent at the third layer can't spawn further; set `1` to ... | env-vars |
+| `CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS` | Set to `1` to enable agent teams. Agent teams are experimental and disabled by default | env-vars |
+| `CLAUDE_CODE_TASK_LIST_ID` | Share a task list across sessions. Set the same ID in multiple Claude Code instances to coordinate on a shared task list, in sessions that have the Task tools. See Task list | env-vars |
+| `CLAUDE_CODE_ENABLE_TASKS` | Selects which task-tracking tools Claude Code provides in sessions that have them. By default, Claude Code provides the Task tools `TaskCreate`, `TaskUpdate`, `TaskGet`, and `TaskList`. Set to `0` to ... | env-vars |
+| `CLAUDE_CODE_ENABLE_TODO_TOOLS` | Set to `1` to get the task-tracking tools on every model. Without it, Claude Code provides them by default only on the models listed under Task tool availability. `CLAUDE_CODE_ENABLE_TASKS` still ... | env-vars |
+| `CLAUDE_CODE_USER_DIALOG_TIMEOUT_MS` | Deadline in milliseconds for the dialogs that `dialogExpiry` covers. Overrides that setting. For held cross-session messages, see Control inbound messages and non-interactive sessions. `0` or a ... | env-vars |
+| `CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS` | Ceiling in milliseconds on idle waiting for background work, such as subagents and workflows, after the final turn in non-interactive mode with the `-p` flag. Idle waiting starts over each time ... | env-vars |
+| `CLAUDE_CODE_SKIP_PROMPT_HISTORY` | Set to `1` to skip writing prompt history and session transcripts to disk. Sessions started with this variable set do not appear in `--resume`, `--continue`, or up-arrow history. Useful for ephemeral ... | env-vars |
+| `CLAUDE_CODE_RESUME_INTERRUPTED_TURN` | Set to `1` to automatically resume if the previous session ended mid-turn. Used in SDK mode so the model continues without requiring the SDK to re-send the prompt. To turn this off, unset the ... | env-vars |
+| `CLAUDE_CODE_RESUME_INTERRUPTED_TURN_MAX_AGE_MS` | Maximum age in milliseconds of the last transcript message for a session that ended mid-turn to continue automatically on resume. When the last message is older than this bound, Claude Code skips the ... | env-vars |
+| `CLAUDE_CODE_RESUME_HINT_COMMAND` | In a wrapper script that starts Claude Code, set this to the name you type to run the wrapper, such as `mytool`. A local session then prints `mytool --resume <session-id>` at exit in place of `claude ... | env-vars |
+| `CLAUDE_CODE_RESUME_SHOWS_CUT_OFF_CALLS` | Set to `1` to keep interrupted tool calls, marked as cut off, in a turn that `CLAUDE_CODE_RESUME_INTERRUPTED_TURN` continues. When unset, those calls are dropped before the turn continues. Some calls ... | env-vars |
+| `CLAUDE_CODE_DISABLE_FILE_CHECKPOINTING` | Set to `1` to disable file checkpointing. The `/rewind` command will not be able to restore code changes. Overrides the `fileCheckpointingEnabled` setting | env-vars |
+| `CLAUDE_CODE_ENABLE_SHARE_BUNDLE` | Set to `1` to make `/share` save its report and the whole session transcript to a local archive under `~/.claude/feedback-bundles/` instead of sending the report to Anthropic. If your organization's ... | env-vars |
+| `CLAUDE_CONFIG_DIR` | Removes it | env-vars |
+| `CLAUDE_CODE_DISABLE_AUTO_MEMORY` | Set to `1` to disable auto memory. Set to `0` to force auto memory on even when `--bare` mode or `autoMemoryEnabled: false` would otherwise disable it. When disabled, Claude does not create or load ... | env-vars |
+| `CLAUDE_CODE_DISABLE_CLAUDE_MDS` | Set to `1` to prevent loading any CLAUDE.md memory files into context, including user, project, and auto memory files | env-vars |
+| `CLAUDE_CODE_NEW_INIT` | Set to `1` to make `/init` run an interactive setup flow. The flow asks which files to generate, including CLAUDE.md, skills, and hooks, before exploring the codebase and writing them. Without this ... | env-vars |
+| `CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD` | Set to `1` to load memory files from directories specified with `--add-dir`. Loads `CLAUDE.md`, `.claude/CLAUDE.md`, `.claude/rules/*.md`, and `CLAUDE.local.md`. By default, additional directories do ... | env-vars |
+| `CLAUDE_CODE_SIMPLE` | Set to `1` to run with a minimal system prompt and the Bash, file read, and file edit tools. MCP tools from `--mcp-config` are still available. OAuth tokens and keychain credentials aren't read, so ... | env-vars |
+| `CLAUDE_CODE_SAFE_MODE` | Set to `1` to start in safe mode: CLAUDE.md, skills, plugins, hooks, MCP servers, custom commands and agents, output styles, workflows, custom themes, custom keybindings, status line and ... | env-vars |
+| `CLAUDE_CODE_SIMPLE_SYSTEM_PROMPT` | Choose between Claude Code's full system prompt and a shorter one with abbreviated tool descriptions. When unset, Haiku 4.5, Sonnet 5, Opus 4.7, and earlier models in those families use the full ... | env-vars |
+| `CLAUDE_CODE_DISABLE_GIT_INSTRUCTIONS` | Set to `1` to remove built-in commit and PR workflow instructions and the git status snapshot from Claude's context. Useful when using your own git workflow skills. Takes precedence over the ... | env-vars |
+| `CLAUDE_CODE_DISABLE_BUNDLED_SKILLS` | Set to `1` to disable the skills and workflows included with Claude Code: bundled skills and workflows are removed entirely, while built-in commands like `/init` stay typable but are hidden from the ... | env-vars |
+| `BASH_DEFAULT_TIMEOUT_MS` | Default timeout for a foreground Bash or PowerShell tool command, in milliseconds (default: 120000, or 2 minutes). A value above the default time limit for background commands replaces that default ... | env-vars |
+| `BASH_MAX_TIMEOUT_MS` | Maximum timeout the model can set for a foreground Bash or PowerShell tool command, in milliseconds (default: 600000, or 10 minutes). The effective ceiling is the larger of this and ... | env-vars |
+| `BASH_MAX_OUTPUT_LENGTH` | Maximum number of characters of bash output that Claude Code reads back into a command's result (default: 30000; maximum: 150000). If you set the `bashOutputMaxChars` setting, Claude Code ignores ... | env-vars |
+| `CLAUDE_BASH_MAINTAIN_PROJECT_WORKING_DIR` | Return to the original working directory after each Bash or PowerShell command in the main session | env-vars |
+| `CLAUDE_CODE_BASH_EDIT_DIFF` | Set to `0` to turn off the diff of the files that changed while a Bash command ran, or `1` to record it in every permission mode. Takes precedence over the `bashEditDiffEnabled` setting. Requires ... | env-vars |
+| `CLAUDE_ENV_FILE` | Path to a shell script whose contents Claude Code runs before each Bash command in the same shell process, so exports in the file are visible to the command. Use to persist virtualenv or conda ... | env-vars |
+| `CLAUDE_CODE_USE_POWERSHELL_TOOL` | Controls the PowerShell tool. On Windows without Git Bash, the tool is enabled automatically; set to `0` to disable it. On Windows with Git Bash installed, the tool is on by default for claude.ai and ... | env-vars |
+| `CLAUDE_CODE_SHELL` | Set the shell Claude Code uses to run Bash tool commands. Accepts a path to a `bash` or `zsh` binary, for example `/opt/homebrew/bin/bash`. Other shells such as `fish` are not supported. If the value ... | env-vars |
+| `CLAUDE_CODE_SHELL_PREFIX` | Command prefix that wraps shell commands Claude Code spawns: Bash tool calls, hook commands, status line commands, and stdio MCP server startup commands. PowerShell hooks and exec-form hooks run ... | env-vars |
+| `CLAUDE_CODE_GLOB_HIDDEN` | Set to `false` to exclude dotfiles from results when Claude invokes the Glob tool. Included by default. Does not affect `@` file autocomplete, `ls`, Grep, or Read | env-vars |
+| `CLAUDE_CODE_GLOB_NO_IGNORE` | Set to `false` to make the Glob tool respect `.gitignore` patterns. By default, Glob returns all matching files including gitignored ones. Does not affect `@` file autocomplete, which has its own ... | env-vars |
+| `CLAUDE_CODE_DISABLE_WEB_FETCH` | Set to `1` to turn off the WebFetch tool. The WebSearch tool stays available. Requires Claude Code v2.1.285 or later | env-vars |
+| `CLAUDE_CODE_MAX_WEB_SEARCHES_PER_SESSION` | Cap on WebSearch calls (default: 200). When Claude reaches the cap, further WebSearch calls return a notice telling it to continue with the information it already gathered and say so in its answer. ... | env-vars |
+| `CLAUDE_CODE_FILE_READ_MAX_OUTPUT_TOKENS` | Override the default token limit for file reads, which is 25,000 tokens. Useful when you need to read larger files in full. A read that Claude makes with the `allow_large` parameter can go past this ... | env-vars |
+| `CLAUDE_CODE_TOOL_MEMORY_LIMIT` | On Linux and WSL, set to a size such as `4G` to cap the memory that Bash and PowerShell tool commands can use, and Monitor tool commands on v2.1.246 or later. Write the size in plain digits, alone ... | env-vars |
+| `CLAUDE_CODE_PERFORCE_MODE` | Set to `1` to enable Perforce-aware write protection. When set, Edit, Write, and NotebookEdit fail with a `p4 edit <file>` hint if the target file lacks the owner-write bit, which Perforce clears on ... | env-vars |
+| `CLAUDE_CODE_EXPERIMENTAL_CODE_MODE` | Set to `1` to start sessions in Code Mode, an experimental feature. Set to `0` to keep it off, or in managed settings to block it for an organization. The variable doesn't count in every settings ... | env-vars |
+| `USE_BUILTIN_RIPGREP` | Set to `0` to use system-installed `rg` instead of `rg` included with Claude Code | env-vars |
+| `ENABLE_TOOL_SEARCH` | Controls MCP tool search. Unset or `true` defers MCP tools, except in the cases that keep tool search off. `auto` turns tool search on once definitions reach 10% of the context window. `auto:N` sets ... | env-vars |
+| `CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS` | Set to `1` to strip pre-release `anthropic-beta` request headers, the body fields that pair with them, and beta tool-schema fields such as `defer_loading` and `eager_input_streaming` from API ... | env-vars |
+| `MCP_TIMEOUT` | Timeout in milliseconds for MCP server startup (default: 30000, or 30 seconds) | env-vars |
+| `MCP_TOOL_TIMEOUT` | Timeout in milliseconds for MCP tool execution (default: 100000000, about 28 hours). For an HTTP, SSE, or claude.ai connector server, each request also times out after 60 seconds by default; set this ... | env-vars |
+| `MAX_MCP_OUTPUT_TOKENS` | Maximum number of tokens allowed in MCP tool responses (default: 25000). Claude Code displays a warning when output exceeds 10,000 tokens. Tools that declare `anthropic/maxResultSizeChars` use that ... | env-vars |
+| `MCP_SDK_GENERATION` | Pin which MCP client runtime this process connects to MCP servers with: `v1`, built on MCP TypeScript SDK 1.x, or `v2`, built on MCP TypeScript SDK 2.0. Without the variable, Claude Code uses v2, ... | env-vars |
+| `MCP_PROTOCOL_NEGOTIATION` | On the v2 MCP client runtime only, controls whether Claude Code probes servers for MCP protocol revision 2026-07-28. Set `legacy` to keep every server on the earlier handshake, or `auto` to probe the ... | env-vars |
+| `MCP_OAUTH_CALLBACK_PORT` | Fixed port for the OAuth redirect callback, as an alternative to `--callback-port` when adding an MCP server with pre-configured credentials | env-vars |
+| `MCP_CONNECTION_NONBLOCKING` | Controls whether startup waits for MCP servers to connect before the first query. MCP startup is non-blocking by default: servers connect in the background and their tools become available as they ... | env-vars |
+| `MCP_CONNECT_TIMEOUT_MS` | How long blocking MCP startup waits, in milliseconds, for the connection batch before snapshotting the tool list (default: 5000). Applies when `MCP_CONNECTION_NONBLOCKING=0` or for servers marked ... | env-vars |
+| `MCP_CLIENT_SECRET` | OAuth client secret for MCP servers that require pre-configured credentials. Avoids the interactive prompt when adding a server with `--client-secret` | env-vars |
+| `ENABLE_CLAUDEAI_MCP_SERVERS` | Set to `false` to stop Claude Code from fetching claude.ai MCP servers. Enabled by default for logged-in users. To disable per-project or per-org, set `disableClaudeAiConnectors` in settings instead | env-vars |
+| `CLAUDE_CODE_MCP_AUTO_BACKGROUND_MS` | Elapsed time in milliseconds before a still-running MCP tool call moves to a background task (default: 120000, or 2 minutes). Set to `0` to turn automatic backgrounding off. In an interactive ... | env-vars |
+| `CLAUDE_CODE_MCP_TOOL_IDLE_TIMEOUT` | Idle timeout in milliseconds for MCP tool calls. When a stdio, HTTP, SSE, WebSocket, or claude.ai connector MCP server sends no response and no progress notification for this long, the tool call ... | env-vars |
+| `CLAUDE_CODE_MCP_STARTUP_WAIT_MS` | How long in milliseconds the first turn of a non-interactive session waits for MCP servers that are still connecting, in place of the default first-turn wait. In a self-hosted environment, it changes ... | env-vars |
+| `CLAUDE_CODE_MCP_ALLOWLIST_ENV` | Set to `1` to spawn stdio MCP servers with only a safe baseline environment plus the server's configured `env`, instead of inheriting your shell environment | env-vars |
+| `CLAUDE_CODE_DISABLE_MCP_TASK_BACKGROUND` | Set to `1` so that Claude waits for the result of an MCP task in an interactive terminal session. While automatic backgrounding is on, it still moves the call to the background after two minutes by ... | env-vars |
+| `CLAUDE_CODE_MAX_MCP_DESCRIPTION_LENGTH` | Maximum length in characters of MCP tool descriptions and MCP server instructions that Claude Code sends to the model. The value you set replaces both default limits: 4096, and 16384 for the ... | env-vars |
+| `CLAUDE_CODE_AUTO_CONNECT_IDE` | Override automatic IDE connection. By default, Claude Code connects automatically when launched inside a supported IDE's integrated terminal. Set to `false` to prevent this. Set to `true` to force a ... | env-vars |
+| `CLAUDE_CODE_IDE_SKIP_AUTO_INSTALL` | Set to `1` to stop `/ide` from installing the IDE extension. Equivalent to setting `autoInstallIdeExtension` to `false`. Claude Code versions before v2.1.318 also install or update the extension when ... | env-vars |
+| `CLAUDE_CODE_IDE_SKIP_VALID_CHECK` | Set to `1` to skip validation of IDE lockfile entries during connection. Use when auto-connect fails to find your IDE despite it running | env-vars |
+| `CLAUDE_CODE_IDE_HOST_OVERRIDE` | Override the host address used to connect to the IDE extension. By default Claude Code auto-detects the correct address, including WSL-to-Windows routing | env-vars |
+| `CLAUDE_CODE_PLUGIN_PREFER_HTTPS` | Set to `1` to clone GitHub `owner/repo` shorthand sources over HTTPS instead of SSH. Applies to plugin install and update, and to `/plugin marketplace add` and `update`. Useful in CI runners, ... | env-vars |
+| `CLAUDE_CODE_SYNC_PLUGIN_INSTALL` | Set to `1` in non-interactive mode (the `-p` flag) to wait for plugin installation to complete before the first query. Without this, plugins install in the background and may not be available on the ... | env-vars |
+| `CLAUDE_CODE_SYNC_SKILLS` | Set to `1` to make Claude Code download the skills enabled for your claude.ai account. In non-interactive mode with the `-p` flag, Claude Code also waits up to ... | env-vars |
+| `CLAUDE_CODE_DISABLE_OFFICIAL_MARKETPLACE_AUTOINSTALL` | Set to `1` to disable automatic registration of the official plugin marketplace. Claude Code reads the variable when it is about to register the marketplace, usually during a machine's first ... | env-vars |
+| `CLAUDE_CODE_PLUGIN_DIR_WATCH` | Controls whether a mod reloads when its code changes. By default, mods in skills directories reload in any session that takes more than one prompt, non-interactive included. Mods in `--plugin-dir` ... | env-vars |
+| `SLASH_COMMAND_TOOL_CHAR_BUDGET` | Override the character budget for skill metadata shown to the Skill tool. The budget scales dynamically at 1% of the context window, with a fallback of 8,000 characters. Legacy name kept for ... | env-vars |
+| `CLAUDE_REMOTE_CONTROL_SESSION_NAME_PREFIX` | Prefix for auto-generated Remote Control session names when no explicit name is provided. Defaults to your machine's hostname, producing names like `myhost-graceful-unicorn`. The ... | env-vars |
+| `CLAUDE_CLIENT_PRESENCE_FILE` | Path to a file that an external tool, such as a screen-lock listener, creates when you unlock your screen and deletes when you lock it. While the file exists, Claude Code skips Remote Control mobile ... | env-vars |
+| `CLAUDE_CODE_DISABLE_NOTIFICATION_PRESENCE_CHECK` | Set to `1` to keep receiving the `PushNotification` tool's desktop notification while you are typing in or focused on the terminal. Anthropic's servers can still suppress the tool's mobile push when ... | env-vars |
+| `CLAUDE_CODE_DISABLE_PERMISSION_PROMPT_NOTIFY_HOOKS` | Set to `1` to stop Claude Code from running your `Notification` hooks for unanswered permission requests in sessions where Claude Code sends them to the Agent SDK's `canUseTool` callback, which is ... | env-vars |
+| `CLAUDE_CODE_REMOTE` | Set automatically to `true` when Claude Code is running as a cloud session. Read this from a hook or setup script to detect whether you are in a cloud session | env-vars |
+| `CLAUDE_CODE_BRIDGE_SESSION_ID` | Set automatically in Bash tool and hook command subprocesses while the session has an active Remote Control connection, and removed when the connection ends. The value is the session's ID in ... | env-vars |
+| `CCR_FORCE_BUNDLE` | Set to `1` to force `claude --cloud` to bundle and upload your local repository instead of cloning from its remote | env-vars |
+| `DISABLE_TELEMETRY` | Set to any non-empty value, such as `1`, to opt out of telemetry. **Setting it to `0` or `false` still opts out**, unlike most on/off variables; unset the variable to turn telemetry back on. ... | env-vars |
+| `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC` | Set to any non-empty value, such as `1`, to disable nonessential network traffic: auto-updates, telemetry, error reporting, the `/feedback` command, Claude-drafted feedback, release notes, the PR and ... | env-vars |
+| `CLAUDE_CODE_ARTIFACT_AUTO_OPEN` | Set to `0` to stop Claude Code from opening the browser automatically when a new artifact is published | env-vars |
+| `CLAUDE_CODE_DISABLE_ARTIFACT` | Set to `1` to turn off the Artifact tool, which publishes session output as a private web page on claude.ai. Once you set it, no settings file turns the tool back on. To turn the tool off from a ... | env-vars |
+| `CLAUDE_CODE_DISABLE_SHIP` | Set to `1` to turn off `/ship` and `/steward`. Requires Claude Code v2.1.331 or later | env-vars |
+| `CLAUDE_CODE_DEBUG_LOGS_DIR` | Override the debug log file path. Despite the name, this is a file path, not a directory. Requires debug mode to be enabled separately via `--debug`, `/debug`, or the `DEBUG` environment variable: ... | env-vars |
+| `CLAUDE_CODE_DEBUG_LOG_LEVEL` | Minimum log level written to the debug log file. Values: `verbose`, `debug` (default), `info`, `warn`, `error`. Set to `verbose` to include high-volume diagnostics like full status line command ... | env-vars |
+| `CLAUDE_CODE_FORWARD_SUBAGENT_TEXT` | Set to `1` to emit subagent text and thinking blocks in `claude -p --output-format stream-json` output, the same behavior as the `--forward-subagent-text` flag. Use the variable when a harness ... | env-vars |
+| `CLAUDE_CODE_SUBPROCESS_ENV_SCRUB` | Set to `1` to strip credentials from the environments of the subprocesses Claude Code starts, such as Bash commands, hooks, and stdio MCP servers. The scrub recognizes a credential by its variable ... | env-vars |
+| `CLAUDE_CODE_SESSIONEND_HOOKS_TIMEOUT_MS` | Override the time budget in milliseconds for SessionEnd hooks. The value is also the timeout for each hook that sets no `timeout` of its own. Applies to session exit, `/clear`, and switching sessions ... | env-vars |
+| `CLAUDE_CODE_STOP_HOOK_BLOCK_CAP` | Maximum number of consecutive times a Stop or SubagentStop hook may block the turn from ending before Claude Code overrides it and ends the turn anyway (default: 8). Set to `0` to disable the cap. ... | env-vars |
+| `CLAUDE_CODE_EXIT_AFTER_STOP_DELAY` | Time in milliseconds to wait after the query loop becomes idle before automatically exiting. Useful for automated workflows and scripts using SDK mode | env-vars |
+| `CLAUDE_CODE_PROMPT_CACHE_TTL` | Set `5m` or `1h`, the only values Claude Code accepts, to choose the prompt cache TTL for the main conversation: your interactive, `-p`, and SDK turns, plus the helpers that run inline with them. ... | env-vars |
+| `ENABLE_PROMPT_CACHING_1H` | Set to `1` to request a 1-hour prompt cache TTL instead of the default 5 minutes. Intended for API key, Amazon Bedrock, Google Cloud's Agent Platform, Microsoft Foundry, and Claude Platform on AWS ... | env-vars |
+| `DISABLE_PROMPT_CACHING` | Set to `1` to disable prompt caching for all models (takes precedence over per-model settings) | env-vars |
+| `DISABLE_AUTOUPDATER` | Set to `1` to disable automatic background updates. Manual `claude update` still works. Use `DISABLE_UPDATES` to block both | env-vars |
+| `DISABLE_UPDATES` | Set to `1` to block all updates including manual `claude update` and `claude install`. Stricter than `DISABLE_AUTOUPDATER`. Use when distributing Claude Code through your own channels and users ... | env-vars |
 
 <!-- END -->

@@ -4,11 +4,98 @@ Source: official docs pages downloaded to `/tmp/cc-docs-fetch/` (digest date 202
 
 Row format: `| Feature | What it does | How invoked | Doc slug |`
 
-## 1. Hooks
+Verification (2026-12-01): every doc page named below was re-fetched live from `https://code.claude.com/docs/en/<slug>.md`; the 96 pages in `/tmp/cc-docs-fetch/` were byte-identical to the live copies. Section headers carry `Verified 2026-12-01 against <slug>` where the section's key claims (setting keys, env vars, flags, defaults, numeric limits) were grepped against the live page; sections marked `Not verified` were not checked. Sections 1, 5, 14 and the hands-on list were written or added in this pass.
 
-@@PENDING:hooks@@
+## 1. Hooks - Verified 2026-12-01 against hooks
 
-## 2. Skills and custom commands
+Doc slugs read: `hooks` (reference, ~300 KB, headings, matcher table, exit-code tables, decision-control table, per-event input samples), `hooks-guide` (not read). Rows below are written from `hooks`.
+
+### 1.1 Concepts, locations and handler types
+
+| Feature | What it does | How invoked | Doc slug |
+|---|---|---|---|
+| Hook model | Three nesting levels: event, matcher group, handler(s). Matching handlers of one event run in parallel; identical handlers in several settings files run once. If more than 12 prompt/agent hooks match, 12 run at once and the rest wait. | `hooks` object in settings JSON | hooks |
+| Hook locations | User, project, local, managed policy, plugin `hooks/hooks.json`, skill frontmatter, subagent frontmatter (only while that subagent runs). Entries merge across levels. Cloud sessions do not read local `~/.claude/settings.json`. | `~/.claude/settings.json`; `.claude/settings.json`; `.claude/settings.local.json`; managed settings; `hooks/hooks.json`; `hooks:` frontmatter | hooks |
+| Hooks inside subagents | Settings, managed and plugin hooks also run inside subagents; input carries `agent_id` and `agent_type`. | automatic | hooks |
+| Handler type `command` | Runs a shell command; JSON on stdin; result via exit code and stdout. Fields: `command`, `args` (exec form, no shell), `async`, `asyncRewake`, `shell` (`bash`/`powershell`), `onFailure`. | `{"type":"command","command":"..."}` | hooks |
+| Handler type `http` | POSTs the event JSON (`Content-Type: application/json`) to `url`; response body uses the command JSON output schema. Fields: `url`, `headers` (`$VAR` interpolation only for names in `allowedEnvVars`), `allowedEnvVars`, `onFailure`. Non-2xx, plain-text 2xx, connection failure are non-blocking errors. | `{"type":"http","url":"..."}`; org limits `allowedHttpHookUrls`, `httpHookAllowedEnvVars` | hooks |
+| Handler type `mcp_tool` | Calls a tool on a configured MCP server; tool text output treated like command stdout. Fields: `server` (plugin servers use `plugin:<plugin>:<server>`), `tool`, `input` (`${path}` substitution from hook input), `onFailure`. The doc lists five handler types: `command`, `http`, `mcp_tool`, `prompt`, `agent`. | `{"type":"mcp_tool","server":"...","tool":"..."}` | hooks |
+| Handler type `prompt` | Single-turn LLM check. Model returns `{"ok": bool, "reason": str, "impossible": bool}`. `$ARGUMENTS` placeholder (JSON appended if absent). Fields: `prompt`, `model` (default background model), `timeout` (30 s), `continueOnBlock`. | `{"type":"prompt","prompt":"..."}` | hooks |
+| Handler type `agent` | Experimental. Spawns a subagent with Read/Grep/Glob that investigates up to 50 turns, then returns `{"ok": ...}`; `ok:false` handled like prompt hook with `continueOnBlock:true`. Default timeout 60 s. | `{"type":"agent","prompt":"..."}` | hooks |
+| Prompt-hook `ok:false` per event | `Stop`/`SubagentStop`: reason fed back, turn continues (unless `impossible:true`). `PreToolUse`: tool denied, turn ends unless `continueOnBlock`. `PostToolUse`: turn ends unless `continueOnBlock`. `UserPromptSubmit`, `UserPromptExpansion`, `PostToolBatch`: turn ends. `PostToolUseFailure`, `TaskCreated`: reason returned as tool error. `PermissionRequest`: no denial. | `continueOnBlock` | hooks |
+| Common handler fields | `type`, `if`, `timeout`, `statusMessage`, `once`. `if` holds exactly one permission-rule string (e.g. `Bash(git *)`, `Edit(*.ts)`), evaluated only on `PreToolUse`, `PostToolUse`, `PostToolUseFailure`, `PermissionRequest`, `PermissionDenied`, `PreSkillShellCommand`. `once` honoured only in skill frontmatter. | handler JSON | hooks |
+| Timeout defaults | 600 s for `command`/`http`/`mcp_tool`; 30 s `prompt`; 60 s `agent`. Lowered to 30 s on `UserPromptSubmit`, `PreModelSwitch`, `PostModelSwitch` and 10 s on `MessageDisplay`. `SessionEnd` hooks share a 1.5 s budget. `PreModelSwitch` timeout blocks the switch; a `PreToolUse` timeout does not block unless `onFailure:"block"`. | `timeout` field | hooks |
+| `onFailure` | `"continue"` or `"block"`: whether the triggering action goes ahead when the hook fails (cannot start, timeout, non-2xx). Requires v2.1.295. | handler field | hooks |
+| Async hooks | `async:true` (command hooks only): runs in background, cannot block; `additionalContext`/`systemMessage` delivered next turn; killed at `-p` teardown; completion notices hidden unless `Ctrl+O` verbose or `--verbose`. `asyncRewake:true` wakes Claude on exit 2 even when idle. | `async`, `asyncRewake` | hooks |
+| Matcher evaluation | `"*"`/empty/omitted matches all; only letters/digits/`_`/`-`/space/`,`/`\|` means exact list; anything else is an unanchored JavaScript regex. `FileChanged` and `StopFailure` use a narrower exact set (letters, digits, `_`, `\|`). Matcher on an event without matcher support is silently ignored. | `matcher` | hooks |
+| `/hooks` menu | Read-only browser of configured hooks labelled by source (user/project/local/plugin/session); `All events` entry lists events without hooks. | `/hooks` | hooks |
+| Disable hooks | `disableAllHooks:true` turns off hooks (also custom status line and file suggestion); cannot disable managed hooks unless set in managed settings. `allowManagedHooksOnly` (managed) blocks user, project, local and plugin hooks. `--settings '{"disableAllHooks": true}'` for one run. Settings edits are hot-reloaded. | `disableAllHooks`; `allowManagedHooksOnly` | hooks |
+| Environment | `$CLAUDE_CODE_REMOTE` is `"true"` in remote web environments; `$CLAUDE_CODE_BRIDGE_SESSION_ID` carries Remote Control session ID (v2.1.199). No `$CLAUDE_MODEL`; use `PostModelSwitch`. Hook processes lose `OTEL_*` exporter vars. If cwd vanished, command hooks fall back to start dir, project root, home, or temp. | env | hooks |
+
+### 1.2 Hook events (33 documented)
+
+Matcher column = what the matcher filters. Exit 2 column = effect of exit code 2 (`hooks`, "Exit code 2 behavior per event").
+
+| Event | Fires when | Matcher filters | Exit 2 effect | Doc slug |
+|---|---|---|---|---|
+| `SessionStart` | session begins or resumes | `startup`, `resume`, `clear`, `compact`, `fork` | no block; stderr to user only | hooks |
+| `Setup` | `--init-only`, or `--init`/`--maintenance` with `-p` | `init`, `maintenance` | ignored | hooks |
+| `UserPromptSubmit` | prompt submitted, before processing; also on turns Claude Code starts itself | no matcher | blocks prompt | hooks |
+| `UserPromptExpansion` | typed command expands into a prompt | command name | blocks expansion | hooks |
+| `PreSkillShellCommand` | before a skill's injected `!` shell command runs | `Bash`, `PowerShell` | blocks command; skill loads without output | hooks |
+| `PreToolUse` | before a tool call | tool name | blocks tool call | hooks |
+| `PermissionRequest` | tool call needs a permission decision | tool name | not read as decision (use `decision` object) | hooks |
+| `PermissionDenied` | auto mode denied a call | tool name | ignored (use `retry:true`) | hooks |
+| `PostToolUse` | tool call succeeded | tool name | stderr shown to Claude | hooks |
+| `PostToolUseFailure` | tool call failed | tool name | stderr shown to Claude | hooks |
+| `PostToolBatch` | after a parallel tool batch, before next model call | no matcher | stops agentic loop | hooks |
+| `Notification` | Claude Code sends a notification | `permission_prompt`, `idle_prompt`, `auth_success`, `auth_storage_failure`, `elicitation_dialog`, `elicitation_url_dialog`, `elicitation_complete`, `elicitation_response`, `agent_needs_input`, `agent_completed`, `quota_auto_resume_fired`, `quota_auto_resume_stale`, `quota_auto_resume_disabled`, `plugin_notification` | ignored | hooks |
+| `MessageDisplay` | while assistant message text is displayed (batches of whole lines; `final` flag) | no matcher | original text displayed | hooks |
+| `SubagentStart` | subagent spawned | agent type | stderr shown in subagent transcript only | hooks |
+| `SubagentStop` | subagent finished | agent type | prevents subagent stopping | hooks |
+| `TaskCreated` | task being created via `TaskCreate` | no matcher | rolls back creation | hooks |
+| `TaskCompleted` | task being marked completed | no matcher | prevents completion | hooks |
+| `Stop` | Claude finishes responding | no matcher | prevents stopping, conversation continues | hooks |
+| `StopFailure` | turn ends on API error | `rate_limit`, `authentication_failed`, `oauth_org_not_allowed`, `account_on_hold`, `billing_error`, `invalid_request`, `model_not_found`, `server_error`, `max_output_tokens`, `cloud_credential_error` (v2.1.267), `unknown` | output ignored except `terminalSequence` | hooks |
+| `TeammateIdle` | agent-team teammate about to go idle | no matcher | keeps teammate working | hooks |
+| `InstructionsLoaded` | CLAUDE.md or `.claude/rules/*.md` loaded | `session_start`, `nested_traversal`, `path_glob_match`, `include`, `compact` | ignored | hooks |
+| `ConfigChange` | config file changes mid-session | `user_settings`, `project_settings`, `local_settings`, `policy_settings`, `skills` | blocks change (not `policy_settings`) | hooks |
+| `CwdChanged` | working directory changes (e.g. `cd`) | no matcher | stderr to user | hooks |
+| `DirectoryAdded` | `/add-dir` or SDK `register_repo_root` | `slash_command`, `register_repo_root` | stderr to debug log | hooks |
+| `FileChanged` | watched file changes; matcher gives literal filenames to watch | literal filenames, e.g. `.envrc\|.env` | stderr to user | hooks |
+| `WorktreeCreate` | worktree being created (`--worktree`, `isolation:"worktree"`, background session); replaces default git behaviour | no matcher | any non-zero exit fails creation | hooks |
+| `WorktreeRemove` | hook-created worktree being removed | no matcher | non-zero fails removal if dir remains | hooks |
+| `PreCompact` | before compaction | `manual`, `auto` | blocks compaction | hooks |
+| `PostCompact` | after compaction | `manual`, `auto` | stderr to user | hooks |
+| `PreModelSwitch` | before a requested model switch | canonical model name of `to_model` | blocks switch | hooks |
+| `PostModelSwitch` | after the session model changes (incl. restore on resume) | canonical model name | stderr to user | hooks |
+| `Elicitation` | MCP server requests user input | MCP server name | declines request, no dialog | hooks |
+| `ElicitationResult` | after user answers an elicitation, before reply to server | MCP server name | blocks response (becomes decline) | hooks |
+| `SessionEnd` | session terminates | `clear`, `resume`, `logout`, `prompt_input_exit`, `other` | stderr to user | hooks |
+
+Cadences: per session (`SessionStart`, `SessionEnd`); per turn (`UserPromptSubmit`, `Stop`, `StopFailure`); per tool call (`PreToolUse`, `PostToolUse`; `EndConversation` skips both).
+
+### 1.3 Hook input and output
+
+| Feature | What it does | How invoked | Doc slug |
+|---|---|---|---|
+| Common input fields | JSON on stdin (command) or POST body (http): `session_id`, `prompt_id` (absent before first input), `transcript_path` (written asynchronously, may lag), `cwd`, `scratchpad_dir` (v2.1.257), `permission_mode` (Manual arrives as `"default"`), `effort.level`, `hook_event_name`; plus `agent_id`/`agent_type` inside subagents or with `--agent`. | automatic | hooks |
+| Event-specific input (samples) | `SessionStart`: `source`, `model` (may be absent), `agent_type`, `session_title`, resume cache fields (`seconds_since_last_response`, `context_tokens`, `prompt_cache_likely_expired`, `estimated_cache_write_usd`). `UserPromptSubmit`: `prompt`. `UserPromptExpansion`: `expansion_type`, `command_name`, `command_args`, `command_source`, `prompt`. `PreToolUse`/`PostToolUse`: `tool_name`, `tool_input`, `tool_use_id`, plus `tool_response`, `duration_ms` on post. `PostToolUseFailure`: `error`, `is_interrupt`. `PostToolBatch`: `tool_calls[]`. `PermissionRequest`: `permission_suggestions[]`. `PermissionDenied`: `reason`. `Notification`: `message`, `notification_type`. `Stop`/`SubagentStop`: `stop_hook_active`, `last_assistant_message`, `background_tasks[]`, `session_crons[]`. `StopFailure`: `error`, `error_details`, `last_assistant_message`. `TaskCreated`/`TaskCompleted`: `task_id`, `task_subject`, `task_description`, `teammate_name`. `ConfigChange`: `source`, `file_path`. `CwdChanged`: `old_cwd`, `new_cwd`. `FileChanged`: `file_path`, `event` (`change`/`add`/`unlink`). `PreCompact`: `trigger`, `custom_instructions`. `PostCompact`: `trigger`, `compact_summary`. `PreModelSwitch`: `from_model`, `to_model`, `requested_model`, `source`, `context_tokens`, `prompt_cache_warm`, `cache_ttl`, `estimated_cache_write_usd`, `pricing`. `SessionEnd`: `reason`. `Elicitation`: `mcp_server_name`, `message`, `mode`, `requested_schema`. `ElicitationResult`: `mcp_server_name`, `action`, `content`, `mode`. | automatic | hooks |
+| Exit code 0 | Success; stdout JSON fields applied. For `UserPromptSubmit`, `UserPromptExpansion`, `SessionStart`, `PostModelSwitch`, plain-text stdout becomes context for Claude; `PreCompact` stdout becomes compaction instructions. Claude never sees stderr of a successful hook. | `exit 0` | hooks |
+| Exit code 2 | Blocking error on events that can block; stderr (or JSON `reason`) is the message. JSON `continue:false` beats exit 2 on `Stop`/`SubagentStop`. `PreToolUse` stays blocked even if JSON says `allow`. Invalid JSON with exit 2 still blocks. | `exit 2` | hooks |
+| Other exit codes | Non-blocking error: `<hook name> hook error` notice (`Failed with non-blocking status code: ...`); action proceeds. Exit 1 is NOT blocking. Missing script (`No such file`) on `Stop`/`SubagentStop`/`TaskCompleted`/`TeammateIdle`/plugin `UserPromptSubmit` makes exit 2 non-blocking. | any other code | hooks |
+| Stdout parsing | Counts as JSON only if the whole stdout is one JSON object; anything else is plain text or a parse failure. Strings `additionalContext`, `systemMessage`, `initialUserMessage` and plain stdout capped at 10,000 chars (excess saved to a file, preview 2,000 chars). | stdout | hooks |
+| Universal JSON fields | `continue` (default true), `stopReason`, `suppressOutput` (no effect), `systemMessage` (warning shown to user), `terminalSequence` (OSC 0/1/2/9/99/777 and BEL only; for notifications/title). | JSON stdout | hooks |
+| Decision control: top-level `decision` | `"block"` + `reason` for `UserPromptSubmit`, `UserPromptExpansion`, `PostToolUse`, `PostToolUseFailure`, `PostToolBatch`, `Stop`, `SubagentStop`, `ConfigChange`, `PreCompact`. Only value is `"block"`; omit to allow. `Stop`/`SubagentStop` also accept `hookSpecificOutput.additionalContext`. | JSON stdout | hooks |
+| Decision control: `PreToolUse` | `hookSpecificOutput.permissionDecision` = `allow`/`deny`/`ask`/`defer`, `permissionDecisionReason`, `updatedInput` (replaces whole input), `additionalContext`. Precedence across hooks: `deny` > `defer` > `ask` > `allow`. Old top-level `decision`/`reason` deprecated. `ask` prompt labelled `[settings]`, `[plugin:<name>]` or `[skill]`. | JSON stdout | hooks |
+| Decision control: `PermissionRequest` | `hookSpecificOutput.decision`: `behavior` `allow`/`deny`; for allow: `updatedInput`, `updatedPermissions` (permission update entries, can change session mode); for deny: `message`, `interrupt`. Cannot approve what a deny rule refuses. | JSON stdout | hooks |
+| Decision control: other | `PostToolUse`: `updatedToolOutput` replaces result. `PermissionDenied`: `retry:true`. `MessageDisplay`: `displayContent` (display-only). `SessionStart`: `additionalContext`, `initialUserMessage` (`-p`), `sessionTitle`, `watchPaths`, `reloadSkills`. `UserPromptSubmit`: `additionalContext`, `sessionTitle`, `suppressOriginalPrompt`. `PreModelSwitch`/`PreSkillShellCommand`: `permissionDecision` or `decision:"block"`. `Elicitation`/`ElicitationResult`: `action` (`accept`/`decline`/`cancel`), `content`. `TeammateIdle`/`TaskCompleted`: exit 2 or `decision:"block"`. `WorktreeCreate`: command prints path; http returns `hookSpecificOutput.worktreePath`. | JSON stdout | hooks |
+| No decision control | `Setup`, `Notification`, `SessionEnd`, `PostCompact`, `InstructionsLoaded`, `StopFailure`, `CwdChanged`, `DirectoryAdded`, `FileChanged`, `SubagentStart`, `PostModelSwitch` (context only for the last two). | n/a | hooks |
+| Persist env from hooks | `CLAUDE_ENV_FILE` (path) is available only to `SessionStart`, `Setup`, `CwdChanged`, `FileChanged` command hooks (not PowerShell-run hooks); append `export` lines to persist variables for later Bash commands. | `$CLAUDE_ENV_FILE` | hooks |
+| Stop-loop protection | `Stop`/`SubagentStop` `decision:"block"` or `additionalContext` keep the turn going; input `stop_hook_active` and an 8-consecutive-continuation cap guard against loops. | `stop_hook_active` | hooks |
+| Workspace trust | Interactive sessions hold back hooks from every settings file (including user) until the trust dialog is accepted; `-p`/SDK sessions treat the folder as trusted, so repo hooks run in never-trusted folders (use `--bare` or `disableAllHooks`). | trust dialog | hooks |
+
+## 2. Skills and custom commands - Verified 2026-12-01 against skills
 
 | Feature | What it does (<= 30 words, precise) | How invoked (key / slash command / CLI flag / setting key / file path) | Doc slug |
 |---|---|---|---|
@@ -90,7 +177,7 @@ Row format: `| Feature | What it does | How invoked | Doc slug |`
 | Evals | `skill-creator` plugin runs with/without comparisons (`evals/evals.json`, `grading.json`, `benchmark.json`); `claude plugin eval` for plugin skills. | `/plugin install skill-creator@claude-plugins-official` | skills |
 | `/status` checks | Shows `Enterprise managed settings`; lists skills under `allowed-tools ignored this session`. | `/status` | skills |
 
-## 3. Plugins and marketplaces
+## 3. Plugins and marketplaces - Verified 2026-12-01 against plugins/install, plugins/overview (token and number spot-check; panel key bindings not re-read)
 
 | Feature | What it does (<= 30 words, precise) | How invoked (key / slash command / CLI flag / setting key / file path) | Doc slug |
 |---|---|---|---|
@@ -150,7 +237,7 @@ Row format: `| Feature | What it does | How invoked | Doc slug |`
 | `claude plugin validate` | Lists, without running, events a mod handles and API calls it makes (`hooks:` and `calls:` output lines). | `claude plugin validate ./some-mod` | plugins/mods/overview |
 | Managed controls | Organisation can allowlist/block marketplaces, force-install plugins, turn off session-only loading. Details on another page. | managed settings | plugins/overview |
 
-## 4. Mods (built-in and custom UI extensions)
+## 4. Mods (built-in and custom UI extensions) - Verified 2026-12-01 against plugins/mods/overview, plugins/mods/interface (spot-check)
 
 | Feature | What it does (<= 30 words, precise) | How invoked (key / slash command / CLI flag / setting key / file path) | Doc slug |
 |---|---|---|---|
@@ -220,11 +307,59 @@ Row format: `| Feature | What it does | How invoked | Doc slug |`
 | Bad tree diagnostic | Invalid tree fails the hook; a `hook skipped` line names mod and rule, e.g. `my-mod: ui.render hook skipped: returned the wrong shape (…)`. | n/a | plugins/mods/interface |
 | `Link` restrictions | Desktop/VS Code draw plain text unless `href` is `https:` or `http://localhost`, has no `@`, and is normalised. No restriction in terminal. | `Link({ href, label })` | plugins/mods/interface |
 
-## 5. MCP
+## 5. MCP - Verified 2026-12-01 against mcp, channels
 
-@@PENDING:mcp@@
+Doc slugs read: `mcp` (full headings, scopes, OAuth, resources, prompts, tool search, timeouts, connectors, `claude mcp serve`), `channels` (intro/enterprise headings), `env-vars` (MCP rows), `cli-reference` (subcommand rows). Not read: `managed-mcp`, `channels-reference`, `mcp-quickstart`.
 
-## 6. Subagents
+| Feature | What it does | How invoked | Doc slug |
+|---|---|---|---|
+| Add HTTP server | Remote server over streamable HTTP; recommended for OAuth. `-t`/`--transport`, `-H`/`--header`, `-e`/`--env`, `-s`/`--scope` flags. | `claude mcp add --transport http <name> <url>` | mcp |
+| Add SSE server | Remote server over SSE. | `claude mcp add --transport sse <name> <url>` | mcp |
+| Add stdio server | Local process. Stdio servers get stopped on exit by a documented sequence ("How Claude Code stops a stdio server"). | `claude mcp add <name> -- <command> [args...]` | mcp |
+| Add WebSocket server | Persistent bidirectional connection; header-only auth; configured through `.mcp.json` or `add-json` (no `--transport ws` shortcut). Accepts `url`, `headers`, `headersHelper`, `timeout`, `alwaysLoad`. | `claude mcp add-json <name> '{"type":"ws","url":"wss://..."}'` | mcp |
+| Add from JSON | Adds a server from a JSON block (including an `oauth` object with client ID and callback port). | `claude mcp add-json <name> '<json>'` | mcp |
+| Add from other client's instructions | Doc gives recipes for translating URL, `npx`/`uvx`/binary command, or `mcpServers` JSON block into `claude mcp add`. | `claude mcp add ...` | mcp |
+| Import from Claude Desktop | Interactive dialog to choose servers to import. | `claude mcp add-from-claude-desktop` | mcp |
+| List / get / remove | `list` shows health (`✔ Connected`, `! Needs authentication`, `✘ Failed to connect`) and config-decision states without connecting (`⏸ Pending approval`, `✘ Rejected`, `⊘ Disabled for this project`, `✘ Blocked by enterprise managed policy`). `remove` also deletes stored OAuth tokens and client registration (does not revoke them server-side). | `claude mcp list`; `claude mcp get <name>`; `claude mcp remove <name>` | mcp |
+| Reset project approvals | Clears remembered approve/reject choices for `.mcp.json` servers. | `claude mcp reset-project-choices` | mcp |
+| Claude Code as MCP server | Serves Claude Code's own tools over stdio; the client must do its own confirmation. Bash/PowerShell results can carry `backgroundOutputPath` (v2.1.295). | `claude mcp serve` | mcp |
+| Add connector to claude.ai | Registers a remote server as a claude.ai connector, finishing on claude.ai. Requires v2.1.330 and Pro/Max/Ultra. | `claude mcp add --web <name> <url>` | mcp, cli-reference |
+| Scopes | `local` (default; current project, private, stored in `~/.claude.json`), `project` (`.mcp.json` in project root, shared via VCS), `user` (all projects, `~/.claude.json`). Chosen with `-s`/`--scope`. | `claude mcp add --scope local\|project\|user` | mcp |
+| Scope precedence | Same server name: local over project over user over plugin-provided over claude.ai connectors (connectors rank above plugin servers in `-p`, SDK and VS Code). Whole entry used, never merged. `managedMcpServers` (v2.1.259) outranks all. Plugins/connectors are deduplicated by endpoint (URL/command), others by name. | n/a | mcp |
+| Project server approval | Interactive sessions prompt before using `.mcp.json` servers; `claude -p`, SDK and cloud sessions load them without asking. Block with `disabledMcpjsonServers`, `--setting-sources`, or `--strict-mcp-config`. | prompt; `enabledMcpjsonServers`, `disabledMcpjsonServers` | mcp |
+| Env expansion in `.mcp.json` | `${VAR}` and `${VAR:-default}` allowed in `command`, `args`, `env`, `url`, `headers`. | `.mcp.json` | mcp |
+| `/mcp` panel | In-session server list and status (connected, pending while reconnecting, needs auth, `retrying`, disabled, hidden duplicate, `managed`, `session token rejected`); authenticate with **Re-authenticate**, revoke with **Clear authentication**, toggle a server off per project, reconnect; claude.ai section collapses never-used connectors behind `Show unused connectors`. Also shows exact MCP tool names. | `/mcp`; `/mcp reconnect <name>` | mcp, tools-reference |
+| Disable without removing | Panel toggle stored per project in `~/.claude.json`: `disabledMcpServers` (opt-out list) or `enabledMcpServers` (opt-in for default-off built-ins like `computer-use`). Unrelated to `enabledMcpjsonServers`/`disabledMcpjsonServers` (project-file approval). | `/mcp` toggle | mcp |
+| OAuth 2.0 (remote servers) | Server answering `401`/`403` is flagged in `/mcp`; browser flow; tokens stored and refreshed; stored token rejected: refresh and retry once, else connect without token. If browser redirect fails, paste callback URL into the prompt. Works with HTTP servers. Servers with an explicit `Authorization` header configured are not sent to OAuth. | `/mcp` then follow browser | mcp |
+| OAuth from shell | Runs a server's OAuth flow without a session; `--no-browser` prints the URL (SSH) and asks to paste the redirect URL. `logout` clears credentials. | `claude mcp login <name> [--no-browser]`; `claude mcp logout <name>` | mcp |
+| Fixed callback port | Pre-registered redirect URI `http://localhost:PORT/callback`; works alone (dynamic client registration) or with `--client-id`. | `claude mcp add --callback-port <port>`; `MCP_OAUTH_CALLBACK_PORT` | mcp |
+| Pre-configured OAuth creds | For servers without dynamic client registration: client ID flag and masked `--client-secret` prompt; env `MCP_CLIENT_SECRET` avoids the prompt. Also OAuth metadata discovery override and scope restriction options exist. | `claude mcp add --client-id <id> --client-secret`; `add-json` `oauth` object | mcp |
+| `headersHelper` | Command run at connect time whose output is merged into request headers (Kerberos, short-lived tokens). Needs trusted folder. | `"headersHelper": "<command>"` in server entry | mcp |
+| MCP tools in permissions | Tools named `mcp__<server>__<tool>`; rules `mcp__<server>`, `mcp__<server>__*`; plugin servers `mcp__plugin_<plugin>_<server>__*`; connectors `mcp__claude_ai_<server>__<tool>`. | `permissions.allow/deny` | mcp, permissions |
+| Tool search (deferral) | Default: MCP tool definitions deferred, only names and server instructions load at start; `ToolSearch` loads on demand. Values `true`, `auto` (load upfront under 10% of context), `auto:N`, `false`. Per server `alwaysLoad: true/false`. Descriptions cut at 4,096 chars upfront / 16,384 via search. Off with deny `ToolSearch` or `CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS`. | `ENABLE_TOOL_SEARCH`; `alwaysLoad` | mcp |
+| `list_changed` dynamic updates | Server may change tools/prompts/resources and send `list_changed`; interactive sessions refetch lists; `-p`/SDK refresh tools only; failed refresh keeps old lists. v2 runtime holds an open notification stream. | automatic | mcp |
+| Client runtime v1/v2 | v1 = MCP TS SDK 1.x, v2 = SDK 2.0 with protocol revision 2026-07-28 (default in many cases from v2.1.274; feature-flag sessions from v2.1.232). v2 fails OAuth on unexpected issuer and sends credentials only to https/localhost token endpoints; does not register channel servers on the new revision. | `MCP_SDK_GENERATION=v1\|v2`; `MCP_PROTOCOL_NEGOTIATION=auto\|legacy` | mcp |
+| Automatic reconnection | Remote servers reconnect up to 5 times with exponential backoff from 1 s; interactive notice `MCP server "<name>" disconnected · still retrying · open /mcp to reconnect now` (retries up to about a day) or `... · open /mcp to reconnect`. `-p`/SDK continue without the server's tools. Stdio servers that exit are handled separately. | automatic; `/mcp` | mcp |
+| Startup timeout | Server startup wait, default 30 s; `-p` waits for pending servers up to this. | `MCP_TIMEOUT`; `--mcp-config` | mcp, cli-reference |
+| Tool call timeouts | Per-server `timeout` (ms, hard wall clock, minimum 1000 else ignored) or `MCP_TOOL_TIMEOUT` (default about 28 hours); idle timeout 5 min (HTTP/SSE/WS/connectors) or 30 min (stdio), `0` disables. | `timeout` in server entry; `CLAUDE_CODE_MCP_TOOL_IDLE_TIMEOUT` | mcp, env-vars |
+| Auto-backgrounding | Main-conversation MCP call still running after 2 minutes becomes a background task visible in `/tasks`; not for subagents, IDE servers, `-p` (unless `CLAUDE_AUTO_BACKGROUND_TASKS=1`) or while an elicitation dialog is open. | `CLAUDE_CODE_MCP_AUTO_BACKGROUND_MS` (`0` off); `CLAUDE_CODE_DISABLE_BACKGROUND_TASKS=1` | mcp |
+| MCP tasks (server-side) | Calls that run on the server as MCP tasks: stop, get result, answer questions from the task, survive exit/clear/resume cases, status messages, wait option; separate cloud-session behaviour. | `/tasks` | mcp |
+| Output limits | Warning above 10,000 tokens; cap `MAX_MCP_OUTPUT_TOKENS` default 25,000; text results over 50,000 chars saved to a file and replaced by a path; tools may raise their own limit with `_meta["anthropic/maxResultSizeChars"]` (ceiling 500,000); error text over about 11,000 chars keeps first and last 5,000; HTTP/SSE/WS messages over 16 MiB fail. | `MAX_MCP_OUTPUT_TOKENS` | mcp |
+| Approval annotation | Tool entry `_meta["anthropic/requiresUserInteraction"]: true` forces a prompt every call, even in `auto`/`bypassPermissions`, with no "don't ask again"; not satisfiable via `--permission-prompt-tool`. | MCP server annotation | mcp |
+| Idempotency annotations | `idempotentHint`/`readOnlyHint` let Claude Code retry a pending call once on a new connection; read-only calls run in parallel. | MCP server annotation | mcp |
+| Elicitation | Servers can request input mid-task: form mode (dialog fields) or URL mode (asks to open browser; over-long URLs can only be declined). Auto-answer with the `Elicitation` hook. Cloud sessions answer on a card. | automatic; `Elicitation`/`ElicitationResult` hooks | mcp, hooks |
+| Resources | `@` in the prompt lists resources of all connected servers alongside files; reference as `@server:protocol://path`; auto-attached; fuzzy search. Claude gets tools to list/read resources (`ListMcpResourcesTool`, `ReadMcpResourceTool`). `ui://` MCP Apps resources are excluded from suggestions. In `-p` a resource mention stays plain text. | `@github:issue://123` | mcp, tools-reference |
+| Prompts as commands | Server prompts appear in the `/` menu as `/servername:promptname (MCP)`; also typed `/mcp__<server>__<prompt> [args]` (args split on whitespace; non-`[A-Za-z0-9_-]` chars in server name become `_`). Results injected into conversation. Prompts from server `anthropic-skills` are hidden. | `/mcp__github__pr_review 456` | mcp |
+| MCP skills | Servers can provide skills (v2.1.331); many frontmatter fields, `!` commands and `@` refs are ignored; approvals and security scanning documented; org controls. | skill invocation | mcp, skills |
+| Channels | Server declaring `claude/channel` capability pushes messages (CI, alerts, chat) into the running session, optionally two-way. Research preview; claude.ai or Console API-key auth only; Team/Enterprise must enable; Telegram, Discord, iMessage plugins supported; requires Bun. | `claude --channels plugin:<name>@<marketplace>`; `--dangerously-load-development-channels` | channels, mcp, cli-reference |
+| Plugin-provided servers | Plugins bundle MCP servers in `.mcp.json` or manifest; start with plugin; scoped name `plugin:<plugin>:<server>`. | plugin install | mcp, plugins/components |
+| claude.ai connectors | Servers added at claude.ai are fetched automatically when logged in with a claude.ai subscription (not with API key, `apiKeyHelper`, Bedrock/Vertex/Foundry, `CLAUDE_CODE_OAUTH_TOKEN`); marked in `/mcp`; user-added server of same URL hides the connector; retry fetch up to 3 times. | `/mcp`; disable with `disableClaudeAiConnectors` or `ENABLE_CLAUDEAI_MCP_SERVERS=false` | mcp |
+| Org controls | Managed MCP configuration: fixed set via `managed-mcp.json`, `managedMcpServers`, allowlists/denylists (`deniedMcpServers` by name or URL pattern); connector tool controls. Details live on `managed-mcp` (not read). | managed settings | mcp |
+| Load only specific servers | `--mcp-config <file\|json>` loads servers; `--strict-mcp-config` ignores all other sources. | flags | cli-reference, mcp |
+| `CLAUDE_CODE_MCP_ALLOWLIST_ENV` | `1` spawns stdio servers with only a safe baseline environment plus the server's `env`. | env var | env-vars |
+| `CLAUDE_CODE_MCP_STARTUP_WAIT_MS` | How long first turn of a non-interactive session waits for still-connecting servers. | env var | env-vars |
+
+## 6. Subagents - Verified 2026-12-01 against sub-agents
 
 | Feature | What it does (<= 30 words, precise) | How invoked (key / slash command / CLI flag / setting key / file path) | Doc slug |
 |---|---|---|---|
@@ -298,7 +433,7 @@ Row format: `| Feature | What it does | How invoked | Doc slug |`
 | Plugin subagent limits | `hooks`, `mcpServers`, `permissionMode`, `initialPrompt` ignored for plugin subagents. | plugin `agents/` | sub-agents |
 | Parallel-work overview | Five approaches: subagents, agent view, agent teams, projects, dynamic workflows; `/workflows` lists workflow runs; `/batch` splits a change into 5-30 worktree subagents. | `/workflows`; `/batch` | agents |
 
-## 7. Agent teams
+## 7. Agent teams - Verified 2026-12-01 against agent-teams
 
 Not in this doc version: the page names no `Shift+Down` key and no "delegate mode"; teammate selection is by arrow keys in the agent panel.
 
@@ -337,13 +472,13 @@ Not in this doc version: the page names no `Shift+Down` key and no "delegate mod
 | Limitations | No resume of in-process teammates (`/resume`, `/rewind`); one team per session; no nested teams; lead fixed; no background subagents from in-process teammates; slow shutdown. | n/a | agent-teams |
 | Orphaned tmux sessions | Leftover tmux session can be listed and killed manually. | `tmux ls`; `tmux kill-session -t <session-name>` | agent-teams |
 
-## 8. Sandboxing
+## 8. Sandboxing - Verified 2026-12-01 against sandboxing
 
 | Feature | What it does (<= 30 words, precise) | How invoked (key / slash command / CLI flag / setting key / file path) | Doc slug |
 |---|---|---|---|
 | Bash sandbox (concept) | OS-enforced boundary around Bash, PowerShell, Monitor commands and their children: filesystem and network limits. Off by default. Built on open-source `@anthropic-ai/sandbox-runtime`. | `/sandbox`; `sandbox.enabled: true` | sandboxing |
 | Platform support | macOS (Seatbelt), Linux and WSL2 (`bubblewrap` plus `socat`). Native Windows runs unsandboxed; WSL1 shows `Sandboxing needs WSL2` / `Sandboxing requires WSL2`. | `sudo apt-get install bubblewrap socat` | sandboxing |
-| `/sandbox` panel | Three tabs: **Mode**, **Overrides**, **Config**; plus **Dependencies** tab on Linux when something is missing (only tab shown if sandbox cannot start). | `/sandbox` | sandboxing |
+| `/sandbox` panel | Three tabs: **Mode**, **Overrides**, **Config**; plus **Dependencies** tab on Linux when the optional seccomp filter is missing (it is the only tab shown when the sandbox cannot start yet). | `/sandbox` | sandboxing |
 | **Mode** tab | Choose auto-allow or regular permissions; marks the mode in effect. Choice saved to project local settings (file added to global gitignore). | `.claude/settings.local.json` | sandboxing |
 | **Overrides** tab | Whether failed sandboxed commands may fall back to unsandboxed; shows the setting as **Strict sandbox mode**. | `sandbox.allowUnsandboxedCommands` | sandboxing |
 | **Config** tab | Shows resolved sandbox settings, including protected paths mixed with own `denyWrite` entries. | `/sandbox` | sandboxing |
@@ -388,7 +523,7 @@ Not in this doc version: the page names no `Shift+Down` key and no "delegate mod
 | Clipboard workaround | `pbcopy`/`xclip`/`wl-copy` may fail in sandbox; `/copy` writes from the Claude Code process. | `/copy` | sandboxing |
 | Scope notes | Subagents use the parent's sandbox configuration; background sessions use their own settings; computer use is not sandboxed. | n/a | sandboxing |
 
-## 9. Output styles
+## 9. Output styles - Verified 2026-12-01 against output-styles
 
 | Feature | What it does (<= 30 words, precise) | How invoked (key / slash command / CLI flag / setting key / file path) | Doc slug |
 |---|---|---|---|
@@ -416,7 +551,7 @@ Not in this doc version: the page names no `Shift+Down` key and no "delegate mod
 | Scope of a style | Applies to main conversation and forks. Other subagents run own system prompt, unaffected. Style instructions sent with every request. | n/a | output-styles |
 | Alternative to styles | Appends to system prompt at startup without removing anything. | `--append-system-prompt` | output-styles |
 
-## 10. Status line
+## 10. Status line - Verified 2026-12-01 against statusline
 
 | Feature | What it does (<= 30 words, precise) | How invoked (key / slash command / CLI flag / setting key / file path) | Doc slug |
 |---|---|---|---|
@@ -461,7 +596,7 @@ Not in this doc version: the page names no `Shift+Down` key and no "delegate mod
 | Mock test | Pipe sample JSON into the script to test outside Claude Code. | `echo '{…}' \| ./statusline.sh` | statusline |
 | `/context` mismatch | `/context` adds an estimate for newer messages, so can read higher than status-line percentage. | `/context` | statusline |
 
-## 11. Memory
+## 11. Memory - Verified 2026-12-01 against memory
 
 | Feature | What it does (<= 30 words, precise) | How invoked (key / slash command / CLI flag / setting key / file path) | Doc slug |
 |---|---|---|---|
@@ -509,7 +644,7 @@ Not in this doc version: the page names no `Shift+Down` key and no "delegate mod
 | Compaction | Project-root CLAUDE.md re-read from disk after `/compact`; nested files and path-scoped rules reload on demand. | `/compact` | memory |
 | Related settings | Built-in commit/PR instructions and attribution text can be turned off/changed. | `includeGitInstructions`; `attribution` | memory |
 
-## 12. Built-in tools
+## 12. Built-in tools - Verified 2026-12-01 against tools-reference
 
 "Permission:" values below are the doc table's `Permission required` column (Manual mode, paths inside the working directory).
 
@@ -607,7 +742,7 @@ Not in this doc version: the page names no `Shift+Down` key and no "delegate mod
 | `/status` WebFetch lines | `Organization configuration` listing `HIPAA` or `Organization policy` naming web fetch explain an unavailable WebFetch. | `/status` | tools-reference |
 | Check available tools | Ask Claude "What tools do you have access to?"; exact MCP tool names via `/mcp`. | `/mcp` | tools-reference |
 
-## 13. Permissions rule system
+## 13. Permissions rule system - Verified 2026-12-01 against permissions
 
 | Feature | What it does (<= 30 words, precise) | How invoked (key / slash command / CLI flag / setting key / file path) | Doc slug |
 |---|---|---|---|
@@ -674,6 +809,48 @@ Not in this doc version: the page names no `Shift+Down` key and no "delegate mod
 | Before-trust behaviour | Hooks, `env`, helpers, skill hooks/`allowed-tools` are used; allow rules, subagent frontmatter hooks, inline `mcpServers`, `headersHelper` are not; `-p` connects `.mcp.json` servers without asking. | `--setting-sources user`; `--bare`; `--settings '{"disableAllHooks": true}'`; `disabledMcpjsonServers` | permissions |
 | Background session trust | `claude --bg` in untrusted directory shows trust dialog first; without a terminal exits with `Workspace not trusted`. | `claude --bg` | permissions |
 
-## TUI-visible behaviours worth a hands-on check
+## 14. Permission modes - Verified 2026-12-01 against permission-modes
 
-@@PENDING:handson@@
+Added during verification (this page was not covered by the earlier digest). Doc slugs read: `permission-modes` (sections: Available modes, Which mode a session starts in, Switch permission modes, plan mode, auto mode fallbacks, Protected paths, Critical paths).
+
+| Feature | What it does | How invoked | Doc slug |
+|---|---|---|---|
+| Modes | `default` (UI label Manual; CLI also accepts alias `manual`), `acceptEdits` (reads, edits, `mkdir`/`touch`/`mv`/`cp`), `plan` (reads only), `auto` (everything with background classifier), `dontAsk` (pre-approved tools only; anything that would prompt is denied), `bypassPermissions` (everything). | `--permission-mode <mode>`; `permissions.defaultMode` | permission-modes |
+| Starting mode resolution | 1 `--permission-mode` or `--dangerously-skip-permissions`; 2 `permissions.defaultMode` (`auto` or `bypassPermissions` in project/local settings files are ignored); 3 built-in default. Built-in default is `auto` in a terminal or VS Code on v2.1.283+, `default` for `claude -p`/SDK and when `disableAutoMode` is `"disable"`. If `auto` is unavailable the session starts in Manual. First `auto` start shows a one-time notice. | flag; setting | permission-modes |
+| `Shift+Tab` cycle | Cycles `default` -> `acceptEdits` -> `plan`; optional modes slot after `plan`, `bypassPermissions` first and `auto` last. From `auto` the first press goes to `default`. `dontAsk` never appears in the cycle. `bypassPermissions` appears only after starting with bypass flags/setting. Status bar shows `⏸ manual mode on`, `⏵⏵ accept edits on`, `⏸ plan mode on`, `⏵⏵ auto mode on`, `⏵⏵ don't ask on`. | `Shift+Tab` | permission-modes |
+| Switch from a Bash prompt | In Manual/`acceptEdits`, when auto is available, Bash prompts add **Yes, and switch to auto mode** (not on prompts forced by `ask` rules or hooks). | permission prompt | permission-modes |
+| Plan mode | Claude researches and writes a plan without editing source; edits blocked until the plan is approved (exception: interactive terminal sessions with bypass available). Shell commands during planning: classifier-reviewed when auto available and `useAutoModeDuringPlan` on (default), otherwise non-read-only commands prompt. Enter via `Shift+Tab`, `/plan` prefix, `--permission-mode plan`, or `defaultMode: "plan"`. | `/plan`; `Shift+Tab` | permission-modes |
+| Plan approval prompt | Options: **Yes, and use auto mode** (reads **Yes, auto-accept edits** when auto unavailable; bypass variant when bypass enabled), **Yes, manually approve edits**, **No, keep planning**; optional first option that clears planning context (`showClearContextOnPlanAccept`). `Ctrl+G` opens the plan in the editor; at the prompt press `Esc` before `Shift+Tab` (which approves). Accepting names the session from the plan. | plan prompt; `Ctrl+G` | permission-modes |
+| Auto mode | Separate classifier model reviews actions before they run and blocks risky ones; nudges Claude not to stop for clarifying questions. Available on all plans; model/provider limits apply; org can disable with `permissions.disableAutoMode`. Classifier does not review recognised critical-path `rm`/`rmdir` by default. | `--permission-mode auto`; `claude auto-mode defaults\|config\|reset` | permission-modes, cli-reference |
+| Auto mode fallback | Blocked action: notification plus entry under **Recently blocked** in `/permissions` (approve so Claude may retry). After 3 consecutive or 20 total blocks (not configurable) auto pauses and prompting resumes; countdown text `Claude Code will automatically block this request` gives 2 minutes (Up/Down keeps prompt waiting). `-p` without a prompt tool: action does not run, Claude keeps working. | `/permissions` | permission-modes |
+| `dontAsk` mode | Denies anything that would prompt; allows pre-approved tools and in-directory reads; cloud sessions ignore `dontAsk` from settings files. | `--permission-mode dontAsk --allowedTools ...` | permission-modes |
+| `bypassPermissions` mode | Skips checks; intended for containers/VMs, run as non-root; refused by `--restricted`; ignored in background sessions; `claude agents` shows the warning interactive sessions skip. | `--dangerously-skip-permissions`; `--allow-dangerously-skip-permissions` | permission-modes |
+| Protected paths | Writes to protected directories (`.git`, `.config/git`, `.vscode`, `.idea`, `.husky`, `.cargo`, `.devcontainer`, `.yarn`, `.mvn`, `.claude` with exceptions) and protected files (`.gitconfig`, shell rc files, `.npmrc`, `.mcp.json`, `.claude.json`, files passed to `--settings`/`--mcp-config`/`--agents`, ...): prompted in `default`/`acceptEdits`, classifier in `auto`, denied in `dontAsk`, allowed in `bypassPermissions`. `permissions.allow` rules in settings do not pre-approve them; the prompt offers a session-only allow for the project's `.claude` folder or `~/.claude`. | automatic | permission-modes |
+| Critical paths | `rm`/`rmdir` targeting filesystem root, home, or working directory are checked before running; no allow rule or `PreToolUse` `allow` hook approves a recognised one; deny rules, sandboxing and strict sandbox mode apply whether or not recognised. Prompt text `Dangerous rm operation not ruled out`. | automatic | permission-modes |
+
+## TUI-visible behaviours worth a hands-on check - Not verified (compiled from doc rows; no live session was run)
+
+Compiled from doc statements in this digest; none of these were exercised in a running Claude Code during this verification. Each row names a visible behaviour a parity test should compare against a real 2.1.333 session.
+
+| Feature | What to check by hand | How invoked | Doc slug |
+|---|---|---|---|
+| Hook error notice | `<hook name> hook error` line with `Failed with non-blocking status code:` for exit 1; exit 2 stderr shown as the block reason. | `PreToolUse` hook exiting 1 vs 2 | hooks |
+| Hook `ask` label | Permission prompt prefix `[settings]`, `[plugin:<name>]` or `[skill]`. | `PreToolUse` returning `ask` | hooks |
+| `/hooks` browser | Read-only list labelled by source plus `All events` entry. | `/hooks` | hooks |
+| Status line blank states | Blank until trust accepted; blank on non-zero exit or empty output; hidden during help menu and permission prompts. | `statusLine` | statusline |
+| Mode status bar text | `⏸ manual mode on`, `⏵⏵ accept edits on`, `⏸ plan mode on`, `⏵⏵ auto mode on`, `⏵⏵ don't ask on`. | `Shift+Tab` | permission-modes |
+| Plan approval prompt | Option wording changes with auto/bypass availability; `Esc` before `Shift+Tab`. | plan mode | permission-modes |
+| Permission prompt shape | `Bash command` title, `Yes, and don't ask again for: ...`, `Tab` comment field. | any Bash prompt | permissions |
+| `/mcp` panel states | Pending, retrying, needs auth, disabled, hidden duplicate, `managed`, `Show unused connectors`. | `/mcp` | mcp |
+| MCP reconnect notices | `MCP server "<name>" disconnected · still retrying · open /mcp to reconnect now`. | drop a remote server | mcp |
+| Subagent panel | Rows under prompt; `/tasks to see subagents` footer for 30 s; `x` clears; `Ctrl+B` backgrounds. | `Agent` tool | sub-agents |
+| Agent-team panel | Idle rows collapse to `2 idle agents` after 30 s; Enter/Esc expand/collapse. | agent teams enabled | agent-teams |
+| Spinner line | `(10m 27s · ↓ 5.5k tokens)` suffix; "Cooked for" duration after a turn (`showTurnDuration`). | any turn | costs, settings-reference |
+| Paste collapse | `[Pasted text #1 +120 lines]` above 800 chars or 3 lines; `Ctrl+Y` restores. | paste | terminal-config |
+| Goal indicator | `◎ /goal active` with elapsed time; verdicts under `Ctrl+O`. | `/goal <condition>` | goal |
+| Loop messages | `Pending wakeup cancelled`; `next run 10:21 AM` row under `CronCreate`. | `/loop` | scheduled-tasks |
+| Fast mode indicators | `↯` icon beside prompt, grey in cooldown; `Fast mode ON/OFF`. | `/fast` | fast-mode |
+| Screen-reader mode | First line `[Screen Reader Mode: on via flag]`; numbered menus; `you:`/`claude:` labels. | `--ax-screen-reader` | accessibility |
+| Voice footer | `hold space to speak`, `keep holding…`, `listening…`, `● REC · tap to send`. | `/voice` | voice-dictation |
+| Fullscreen renderer | No flicker; mouse and `PgUp` scroll; `/tui fullscreen` relaunch keeps conversation. | `/tui fullscreen` | terminal-config, fullscreen |
+| Remote Control indicator | `/rc active` link and failure state; QR toggle with `Space` in server mode. | `/remote-control` | remote-control |

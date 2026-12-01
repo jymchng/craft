@@ -3,10 +3,10 @@
 This walks through the `craft` command line. It assumes `craft` is installed
 ([installation.md](installation.md)).
 
-> The daemon executable (`craft-daemon`) and the terminal UI are delivered by
-> later integration work. The commands below are implemented in the CLI and
-> tested against a protocol-level fake daemon; steps that need a real daemon
-> are marked.
+> Every command below is exercised against the real daemon executable by
+> the end-to-end suite (`crates/craft-e2e`, see
+> [../development/testing.md](../development/testing.md)); the terminal UI is
+> driven there in a real pseudo-terminal.
 
 ## 1. Set up
 
@@ -153,5 +153,14 @@ history.
 ## The terminal UI
 
 `craft` with no command connects to the daemon and opens the terminal UI.
-The UI is not implemented yet: the command connects and then reports that.
 Without a daemon it prints `start the daemon with: craft daemon start`.
+
+Ctrl+S browses sessions (Enter opens one), Enter sends a message, `a`
+approves a pending request, Ctrl+Q leaves, F1 lists every key. Leaving, or
+the terminal closing, or the TUI process being killed, only detaches this
+client: the session keeps running in the daemon, and opening it again (from
+this or any other client) replays what was missed.
+
+Preferences (theme, status line, key overrides, motion, mouse) go in the
+`[tui]` section of the configuration file:
+[../tui/configuration.md](../tui/configuration.md#in-the-configuration-file).

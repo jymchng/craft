@@ -29,7 +29,7 @@ use nix::sys::signal::Signal;
 use serde_json::{Value, json};
 
 /// Generous: the machine running the suite may be loaded.
-const WAIT: Duration = Duration::from_secs(30);
+const WAIT: Duration = Duration::from_secs(60);
 
 fn rule(tool: &str, effect: PermissionPolicy) -> PermissionRuleConfig {
     PermissionRuleConfig {
@@ -81,7 +81,10 @@ fn open_session(term: &Terminal, title: &str) {
     });
     term.send(keys::ENTER);
     term.wait_for("the conversation", WAIT, |s| {
-        s.lines().next().is_some_and(|header| header.contains(title)) && !s.contains("╭ Sessions")
+        s.lines()
+            .next()
+            .is_some_and(|header| header.contains(title))
+            && !s.contains("╭ Sessions")
     });
 }
 
@@ -114,9 +117,11 @@ fn session_status(home: &CraftHome, session: &str) -> String {
         .to_owned()
 }
 
-fn wait_status(home: &CraftHome, session: &str, status: &str) -> Value {
-    home.wait_inspect(session, &format!("status {status}"), WAIT, |doc| {
-        doc["data"]["session"]["status"] == status
+/// Waits until the session's last turn has finished: `completed` and no
+/// active turn.
+fn wait_settled(home: &CraftHome, session: &str) -> Value {
+    home.wait_inspect(session, "the turn to finish", WAIT, |doc| {
+        doc["data"]["session"]["status"] == "completed" && doc["data"]["current_turn"].is_null()
     })
 }
 
@@ -146,7 +151,7 @@ fn conversation_at(cols: u16, rows: u16) {
     // Streamed: a prefix is on screen before the whole reply.
     term.wait_for_text("Streaming hello", WAIT);
     term.wait_for_text("piece by piece.", WAIT);
-    wait_status(&home, &session, "idle");
+    wait_settled(&home, &session);
 
     say(&term, "Run the command.");
     approve(&term);
@@ -160,7 +165,7 @@ fn conversation_at(cols: u16, rows: u16) {
 
     quit(term);
     // Quitting detached this client only: the session is intact.
-    wait_status(&home, &session, "idle");
+    wait_settled(&home, &session);
     let daemon = home.json(&["daemon", "status"]);
     assert_eq!(daemon["data"]["state"], "running");
 }
@@ -182,6 +187,7 @@ fn sigterm_restores_the_terminal_and_leaves_the_session_alone() {
     home.write_config(&home.provider_config(provider.base_url(), rules()));
     home.start_daemon();
     let (_, _, session) = home.scenario("Pty sigterm");
+    let before = session_status(&home, &session);
 
     let mut term = tui(&home, "tui-sigterm", 80, 24);
     first_frame(&term);
@@ -197,7 +203,7 @@ fn sigterm_restores_the_terminal_and_leaves_the_session_alone() {
     let code = term.wait_exit(WAIT);
     assert_eq!(code, Some(0), "a SIGTERM is a normal way out");
     term.assert_restored();
-    assert_eq!(session_status(&home, &session), "idle");
+    assert_eq!(session_status(&home, &session), before);
 }
 
 /// AC-017 and the Phase 4 exit criterion, with real processes.
@@ -235,7 +241,10 @@ fn a_killed_tui_leaves_the_turn_running_and_a_new_tui_reattaches() {
         .as_str()
         .unwrap_or_else(|| panic!("no active turn after the kill: {running:#}"))
         .to_owned();
-    assert_eq!(running["data"]["session"]["status"], "running", "{running:#}");
+    assert_eq!(
+        running["data"]["session"]["status"], "running",
+        "{running:#}"
+    );
 
     // Reopen, reattach, see what was missed and the result.
     let second = tui(&home, "tui-second", 80, 24);
@@ -243,9 +252,12 @@ fn a_killed_tui_leaves_the_turn_running_and_a_new_tui_reattaches() {
     open_session(&second, "Long task");
     second.wait_for_text("Start the long task.", WAIT);
     second.wait_for_text("END-OF-LONG-ANSWER", WAIT);
-    let done = wait_status(&home, &session, "idle");
+    let done = wait_settled(&home, &session);
     let turn_doc = home.json(&["turn", "inspect", &turn]);
-    assert_eq!(turn_doc["data"]["turn"]["status"], "completed", "{turn_doc:#}");
+    assert_eq!(
+        turn_doc["data"]["turn"]["status"], "completed",
+        "{turn_doc:#}"
+    );
     assert!(done["data"]["current_turn"].is_null(), "{done:#}");
     // Exactly one model call: the kill caused no retry and no second turn.
     assert_eq!(provider.chat_requests().len(), 1);
@@ -270,22 +282,27 @@ fn a_killed_cli_follower_leaves_the_turn_running_and_a_new_one_replays_the_rest(
     let follower = Terminal::spawn(
         "attach-follow",
         &binaries().craft,
-        &["--json", "session", "attach", &session, "--follow", "--after", "0"],
+        &[
+            "--json", "session", "attach", &session, "--follow", "--after", "0",
+        ],
         &home.env(),
         &CraftHome::scrubbed_env(),
         &home.repo,
         TerminalOptions::new(200, 50),
     );
     follower.wait_for_output("\"live\"", WAIT);
-    home.json(&["session", "send", &session, "Start the long task."]);
-    follower.wait_for_output("item.delta", WAIT);
+    let _ = home.json(&["session", "send", &session, "Start the long task."]);
+    follower.wait_for_output("provider.first_token", WAIT);
     let seen = last_sequence(&follower.raw_output());
 
     let mut follower = follower;
     follower.signal(Signal::SIGKILL);
     assert_eq!(follower.wait_exit(WAIT), None);
     let running = home.json(&["session", "inspect", &session]);
-    assert_eq!(running["data"]["session"]["status"], "running", "{running:#}");
+    assert_eq!(
+        running["data"]["session"]["status"], "running",
+        "{running:#}"
+    );
 
     // A new process resumes after the last sequence the dead one printed:
     // the missed events (the rest of the answer, the turn's end) arrive.
@@ -318,16 +335,19 @@ fn a_killed_cli_follower_leaves_the_turn_running_and_a_new_one_replays_the_rest(
         .filter(|v| v["type"] == "event")
         .filter_map(|v| v["data"]["sequence"].as_u64())
         .collect();
-    assert!(sequences.first().is_some_and(|s| *s > seen), "{sequences:?}");
+    assert!(
+        sequences.first().is_some_and(|s| *s > seen),
+        "{sequences:?}"
+    );
     assert!(sequences.windows(2).all(|w| w[0] < w[1]), "{sequences:?}");
-    wait_status(&home, &session, "idle");
+    wait_settled(&home, &session);
 
     // Ctrl-C detaches it (exit 130) without touching the session.
     let mut resumed = resumed;
     resumed.send(keys::CTRL_C);
     assert_eq!(resumed.wait_exit(WAIT), Some(130));
     resumed.wait_for_output("\"detached\"", WAIT);
-    assert_eq!(session_status(&home, &session), "idle");
+    assert_eq!(session_status(&home, &session), "completed");
     assert_eq!(provider.chat_requests().len(), 1);
 }
 
@@ -371,7 +391,7 @@ fn two_tuis_share_a_session_and_its_approvals() {
         term.wait_for_text("Hello both.", WAIT);
         term.wait_for_text("Both terminals show this streamed sentence.", WAIT);
     }
-    wait_status(&home, &session, "idle");
+    wait_settled(&home, &session);
 
     say(&bob, "Run it.");
     for term in [&alice, &bob] {

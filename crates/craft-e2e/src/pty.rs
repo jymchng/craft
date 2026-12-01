@@ -102,7 +102,11 @@ fn lock(shared: &Mutex<Shared>) -> MutexGuard<'_, Shared> {
 }
 
 /// Finds the first terminal query in `bytes` and the answer to it.
-fn query(bytes: &[u8], options: TerminalOptions, cursor: (u16, u16)) -> Option<(usize, usize, Vec<u8>)> {
+fn query(
+    bytes: &[u8],
+    options: TerminalOptions,
+    cursor: (u16, u16),
+) -> Option<(usize, usize, Vec<u8>)> {
     let patterns: [(&[u8], u8); 4] = [
         (b"\x1b[c", b'c'),
         (b"\x1b[0c", b'c'),
@@ -159,7 +163,13 @@ impl Terminal {
         for key in remove {
             command.env_remove(key);
         }
-        for key in ["COLORTERM", "TERM_PROGRAM", "KITTY_WINDOW_ID", "VTE_VERSION", "TMUX"] {
+        for key in [
+            "COLORTERM",
+            "TERM_PROGRAM",
+            "KITTY_WINDOW_ID",
+            "VTE_VERSION",
+            "TMUX",
+        ] {
             command.env_remove(key);
         }
         command.env("TERM", "xterm-256color");
@@ -308,7 +318,12 @@ impl Terminal {
     ///
     /// After `timeout`, showing the screen.
     #[track_caller]
-    pub fn wait_for(&self, what: &str, timeout: Duration, mut done: impl FnMut(&str) -> bool) -> String {
+    pub fn wait_for(
+        &self,
+        what: &str,
+        timeout: Duration,
+        mut done: impl FnMut(&str) -> bool,
+    ) -> String {
         let deadline = Instant::now() + timeout;
         loop {
             let screen = self.screen();
@@ -484,4 +499,3 @@ pub fn frame(screen: &str) -> String {
     out.push_str("+--------");
     out
 }
-

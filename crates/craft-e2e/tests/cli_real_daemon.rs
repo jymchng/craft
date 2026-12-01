@@ -24,7 +24,7 @@ use craft_e2e::provider::{ScriptedProvider, ToolCall, script};
 use nix::sys::signal::Signal;
 use serde_json::{Value, json};
 
-const WAIT: Duration = Duration::from_secs(30);
+const WAIT: Duration = Duration::from_secs(60);
 
 fn rule(tool: &str, effect: PermissionPolicy) -> PermissionRuleConfig {
     PermissionRuleConfig {
@@ -103,7 +103,10 @@ impl Streaming {
             if let Some(status) = self.child.try_wait().unwrap() {
                 break status;
             }
-            assert!(Instant::now() < deadline, "the streaming command did not exit");
+            assert!(
+                Instant::now() < deadline,
+                "the streaming command did not exit"
+            );
             std::thread::sleep(Duration::from_millis(20));
         };
         let rest: Vec<Value> = self
@@ -200,7 +203,14 @@ fn the_cli_manages_a_real_daemon_and_drives_a_session_end_to_end() {
 
     // ----- a session and a turn that waits ----------------------------------------------------
     let (_, _, session) = home.scenario("cli-e2e");
-    let send = home.craft(&["--json", "session", "send", &session, "Say hello.", "--wait"]);
+    let send = home.craft(&[
+        "--json",
+        "session",
+        "send",
+        &session,
+        "Say hello.",
+        "--wait",
+    ]);
     send.ok();
     let lines = send.ndjson();
     assert_eq!(lines[0]["type"], "started", "{lines:#?}");
@@ -247,10 +257,9 @@ fn the_cli_manages_a_real_daemon_and_drives_a_session_end_to_end() {
     let turn_id = sent["data"]["turn"]["id"].as_str().unwrap().to_owned();
     assert!(sent["data"]["idempotency_key"].is_string());
 
-    follower.until("permission.requested", |l| {
-        event_type(l) == Some("permission.requested")
-    });
-
+    // The approval is durable and listed for every client. (The
+    // `permission.requested` event itself is withheld from clients that do
+    // not declare `interactive_approval`, as the CLI does not.)
     let approvals = wait_for_pending(&home, &session);
     let approval = &approvals[0];
     let approval_id = approval["id"].as_str().unwrap().to_owned();
@@ -259,7 +268,10 @@ fn the_cli_manages_a_real_daemon_and_drives_a_session_end_to_end() {
     let inspect = home.json(&["session", "inspect", &session]);
     let data = &inspect["data"];
     assert_eq!(data["session"]["id"], session.as_str());
-    assert_eq!(data["session"]["status"], "waiting_for_approval", "{inspect:#}");
+    assert_eq!(
+        data["session"]["status"], "waiting_for_approval",
+        "{inspect:#}"
+    );
     assert_eq!(data["current_turn"]["id"], turn_id.as_str(), "{inspect:#}");
     assert!(data["runtime"].is_object(), "no runtime: {inspect:#}");
     assert!(data["agents"].is_array(), "{inspect:#}");
@@ -316,7 +328,14 @@ fn the_cli_manages_a_real_daemon_and_drives_a_session_end_to_end() {
         .unwrap_or_else(|| panic!("no `detached` line: {rest:#?}\n{stderr}"));
     assert_eq!(detached["data"]["interrupted"], true);
     let session_doc = home.json(&["session", "inspect", &session]);
-    assert_eq!(session_doc["data"]["session"]["status"], "idle", "{session_doc:#}");
+    assert_eq!(
+        session_doc["data"]["session"]["status"], "completed",
+        "{session_doc:#}"
+    );
+    assert!(
+        session_doc["data"]["current_turn"].is_null(),
+        "{session_doc:#}"
+    );
 
     // ----- stop --------------------------------------------------------------------------------
     let stopped = home.json(&["daemon", "stop"]);

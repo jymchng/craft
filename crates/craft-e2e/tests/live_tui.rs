@@ -130,7 +130,10 @@ fn live_tui_turn(url_env: &str, kind: &str) {
     });
     let transcript = home.json(&["session", "transcript", &session]);
     let text = transcript.to_string();
-    assert!(text.contains("Reply with one short friendly sentence"), "{transcript:#}");
+    assert!(
+        text.contains("Reply with one short friendly sentence"),
+        "{transcript:#}"
+    );
     let events = home.json(&["session", "events", &session]);
     let types: Vec<String> = events["data"]["items"]
         .as_array()

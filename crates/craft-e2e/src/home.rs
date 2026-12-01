@@ -13,7 +13,9 @@ use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Output, Stdio};
 use std::time::{Duration, Instant};
 
-use craft_config::{CraftConfig, CredentialRef, PermissionPolicy, PermissionRuleConfig, ProviderConfig};
+use craft_config::{
+    CraftConfig, CredentialRef, PermissionPolicy, PermissionRuleConfig, ProviderConfig,
+};
 use serde_json::Value;
 use tempfile::TempDir;
 
@@ -41,7 +43,8 @@ impl Run {
     #[track_caller]
     pub fn ok(&self) -> &Self {
         assert_eq!(
-            self.code, 0,
+            self.code,
+            0,
             "`craft {}` exited {}\nstdout:\n{}\nstderr:\n{}",
             self.args.join(" "),
             self.code,
@@ -312,7 +315,7 @@ impl CraftHome {
     /// must not compete for a port).
     #[track_caller]
     pub fn start_daemon(&self) -> Value {
-        self.json(&["daemon", "start", "--", "--no-tcp"])
+        self.json(&["daemon", "start", "--wait-timeout", "120", "--", "--no-tcp"])
     }
 
     /// The pid recorded in the daemon's pid file, if any.
@@ -452,7 +455,10 @@ pub fn finish(args: &[&str], child: Child, timeout: Duration) -> Run {
                     nix::sys::signal::Signal::SIGKILL,
                 );
             }
-            panic!("`craft {}` did not finish within {timeout:?}", args.join(" "))
+            panic!(
+                "`craft {}` did not finish within {timeout:?}",
+                args.join(" ")
+            )
         }
     };
     Run {

@@ -8,6 +8,8 @@
 //! completed tool again and without asking the model again for work it
 //! already did.
 
+#![allow(clippy::unwrap_used, clippy::expect_used)]
+
 mod support;
 
 use craft_client::protocol::events::EventEnvelope;
@@ -206,7 +208,7 @@ async fn a_pending_approval_survives_a_restart_and_the_turn_finishes_once() {
     support::assert_message(&chats[2], "tool", "remember");
     let text = serde_json::to_string(&transcript(&client, &s.session_id).await).unwrap();
     assert!(text.contains("All done after the restart."), "{text}");
-    wait_for_status(&client, &s.session_id, "idle").await;
+    wait_for_status(&client, &s.session_id, "completed").await;
 
     within("close", client.close()).await;
     stop(&daemon).await;

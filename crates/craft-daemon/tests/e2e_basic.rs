@@ -5,6 +5,8 @@
 //! OpenAI-compatible adapter + reqwest, against a scripted provider server,
 //! driven only through the public protocol.
 
+#![allow(clippy::unwrap_used, clippy::expect_used)]
+
 mod support;
 
 use serde_json::json;
@@ -22,7 +24,10 @@ async fn a_scripted_turn_runs_to_completion_and_the_session_stays_usable() {
         .await
         .unwrap();
     let root = tempfile::tempdir().unwrap();
-    let repo = git_repo(&[("README.md", "# demo\n")]);
+    let repo = git_repo(&[
+        ("README.md", "# demo\n"),
+        ("AGENTS.md", "Project rule: mention the word PINEAPPLE.\n"),
+    ]);
     let daemon = start(
         root.path(),
         support::config(root.path(), &provider.openai_base_url(), vec![]),
@@ -69,6 +74,9 @@ async fn a_scripted_turn_runs_to_completion_and_the_session_stays_usable() {
     assert_eq!(chats.len(), 1, "one model request for one turn");
     assert_eq!(chats[0]["model"], json!(support::MODEL));
     support::assert_message(&chats[0], "user", "Say hello.");
+    // Project instructions were read from the workspace (through the
+    // executor) and reached the model as system context.
+    support::assert_message(&chats[0], "system", "PINEAPPLE");
     for request in provider.received_requests() {
         assert_eq!(
             request
@@ -97,7 +105,7 @@ async fn a_scripted_turn_runs_to_completion_and_the_session_stays_usable() {
     assert_eq!(support::wire_name(&turn.status), "completed");
 
     // ---- the session takes another turn -----------------------------------
-    wait_for_status(&client, &s.session_id, "idle").await;
+    wait_for_status(&client, &s.session_id, "completed").await;
     let second = start_turn(&client, &s.session_id, "And again?").await;
     assert_ne!(second.turn.id, started.turn.id);
     let more = events_until(&mut sub, "turn.completed").await;

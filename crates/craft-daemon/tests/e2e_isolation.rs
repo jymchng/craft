@@ -4,6 +4,8 @@
 //! the daemon keeps serving, other sessions run, and the panicking session
 //! itself stays usable.
 
+#![allow(clippy::unwrap_used, clippy::expect_used)]
+
 mod support;
 
 use std::sync::Arc;

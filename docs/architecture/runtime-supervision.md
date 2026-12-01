@@ -292,8 +292,9 @@ Found while building the supervisor against the application ports (not changed h
 4. **`TurnOutcome` carries no reason.** `Interrupted` and `Cancelled` cannot say why, and there
    is no needs-intervention outcome; the worker publishes `runtime.failed` with
    `recovery.requires_intervention` before finishing the turn as interrupted.
-5. **`TurnEnd::Completed` carries no usage.** The turn completes with zero usage unless the
-   runner accounts for it elsewhere.
+5. **`TurnEnd::Completed` carries no usage.** The worker host finishes the turn with zero usage.
+   The daemon closes the gap outside this crate: `craft_daemon::adapters::UsageAccountingGateway`
+   wraps the gateway and substitutes the turn's recorded usage totals in `finish_turn`.
 6. **`RecoveryService::recover` is global.** It scans every active session; the supervisor calls
    it per lost runtime. Proposal: `recover_session`.
 

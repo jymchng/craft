@@ -332,5 +332,9 @@ The full table, with honest status per criterion, is `docs/development/acceptanc
 * **Steering**: the agent runner does not consume the steer inbox; `turn.steer` input is durable
   and seen by the next model request only if the loop re-reads the transcript.
 * **Grants**: `permission.approve` cannot attach an "allow for ..." grant yet (ADR 0014).
+* **No approval notifier**: a pending approval is announced by the durable `permission.requested`
+  event only. The server-initiated `permission.request` to interactive clients
+  (`ConnectionCtx::request_client`) is not wired; clients learn about approvals from their
+  subscription or `permission.list`.
 * **Artifact metadata**: tool outcome artifacts are stored by hash; the `Artifact` metadata rows
   are not created (no port for it yet), so `artifact.*` methods stay not-implemented.

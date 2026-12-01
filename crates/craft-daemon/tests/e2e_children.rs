@@ -8,6 +8,8 @@
 //! Result collection (`agent.completed` on the parent) has no protocol method
 //! either; see the ignored test at the end.
 
+#![allow(clippy::unwrap_used, clippy::expect_used)]
+
 mod support;
 
 use craft_provider_testing::server::emulation::ApiError;
@@ -39,7 +41,7 @@ async fn a_child_session_has_its_own_identity_and_lifecycle() {
     let mut parent_sub = subscribe(&client, &s.session_id, 0).await;
     start_turn(&client, &s.session_id, "parent question").await;
     events_until(&mut parent_sub, "turn.completed").await;
-    wait_for_status(&client, &s.session_id, "idle").await;
+    wait_for_status(&client, &s.session_id, "completed").await;
 
     // ---- spawn: a durable child with its own identity ----------------------
     let spawned = client

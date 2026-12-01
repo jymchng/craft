@@ -149,3 +149,27 @@ normal builds.
 | `craft-protocol` re-exporting domain types | Leaks internals into public contract (CLAUDE 10) |
 | Let `craft-client` depend on `craft-domain` for shared types | Couples SDK consumers to domain churn; duplicate DTOs are cheaper than coupling |
 | Merge `craft-permissions` into `craft-application` | Permission engine must be usable by workers without control-plane ports |
+
+## Amendment (2026-12-01): `craft-daemon` is the composition root
+
+Section 7.2 allowed `craft-server` to name concrete adapters "in its `daemon` composition module
+only" and foresaw extracting `craft-daemon` "if this grows unwieldy". The extraction happened
+with the integration wave, before any composition code was written in `craft-server`:
+
+| Crate | May depend on (craft-*) |
+|---|---|
+| `craft-server` | application, protocol, domain, config, observability (**no** storage, runtime, provider, execution, git, permissions, tools) |
+| `craft-daemon` | every crate except the clients: domain, protocol, application, storage, config, observability, provider, execution, git, permissions, artifacts, tools, runtime, server. `craft-client` and `craft-provider-testing` only as dev-dependencies (end-to-end tests) |
+
+Rules:
+
+- Nothing depends on `craft-daemon`.
+- `craft-daemon` holds no session logic: it builds, wires and owns the process lifecycle
+  (`docs/architecture/daemon.md`). Adapters that join two crates which must not depend on each
+  other (for example the broker's `ApprovalSink` over the application repositories, ADR 0014)
+  live in `craft_daemon::adapters`.
+- The dependency table of every other crate is unchanged. `craft-server` loses the "composition
+  only" edges drawn in `component-boundaries.md`; they now start at `craft-daemon`.
+- `craft-config` stays a leaf. The names of the permission categories accepted by
+  `[[permissions.rules]]` are therefore duplicated there as strings; a test in `craft-daemon`
+  keeps them equal to the domain's `PermissionCategory`.

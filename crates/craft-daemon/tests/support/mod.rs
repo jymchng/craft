@@ -7,7 +7,7 @@
 //! protocol**, with the `craft-client` SDK: no service, repository or runtime
 //! type is touched after the daemon is built.
 
-#![allow(dead_code)]
+#![allow(dead_code, clippy::unwrap_used, clippy::expect_used)]
 
 use std::future::Future;
 use std::path::{Path, PathBuf};

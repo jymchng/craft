@@ -6,6 +6,8 @@
 //! * the decision may come from a client that never saw the request;
 //! * an approved tool runs exactly once, a rejected tool never runs.
 
+#![allow(clippy::unwrap_used, clippy::expect_used)]
+
 mod support;
 
 use craft_client::Client;
@@ -119,7 +121,7 @@ async fn an_allowed_tool_runs_and_an_asked_tool_waits_for_a_second_client() {
     assert!(text.contains("completed"), "{text}");
 
     // ---- a tool that needs approval ---------------------------------------
-    wait_for_status(&client, &s.session_id, "idle").await;
+    wait_for_status(&client, &s.session_id, "completed").await;
     let turn = start_turn(&client, &s.session_id, "Run the marker script.").await;
     let events = events_until(&mut sub, "permission.requested").await;
     assert_contiguous(&events);
@@ -165,7 +167,7 @@ async fn an_allowed_tool_runs_and_an_asked_tool_waits_for_a_second_client() {
         .approve(params(json!({ "approval_id": approval_id })))
         .await;
     assert!(again.is_err(), "a resolved approval must stay resolved");
-    wait_for_status(&client, &s.session_id, "idle").await;
+    wait_for_status(&client, &s.session_id, "completed").await;
     assert_eq!(marker_lines(repo.path()), 1);
 
     within("close", approver.close()).await;

@@ -37,7 +37,8 @@ Reads (`ConversationSource`): `session_info` (config, capture and partial-stream
 approval terms), `items` (the whole transcript in ordinal order, loaded **once per turn** and
 mirrored locally: the lease holder is the single writer), `head_sequence`, `provider_invocations`
 of the turn (resume), `read_project_file` (workspace-relative, through the executor). The
-supervisor implements it over the repositories; `InMemoryConversationSource` is the test impl.
+daemon implements it over the repositories (`craft_daemon::adapters::RepoConversationSource`);
+`InMemoryConversationSource` is the test impl.
 
 Writes (`WorkerGateway`, every call carries the fencing token):
 
@@ -109,7 +110,8 @@ previous_invocation_id}`); failed attempts are never overwritten.
 * **Usage.** Reported usage is stored as `reported`; if the provider reports none, an estimate is
   stored as `estimated` (`usage.is_estimate()`). Reported input tokens calibrate the token
   counter. Usage goes to `ProviderUsageSink` when configured; the turn's usage drives the budgets.
-  `TurnEnd::Completed` carries no usage: the host reads it from the usage records.
+  `TurnEnd::Completed` carries no usage and the worker host finishes the turn with none; in the
+  daemon the `UsageAccountingGateway` decorator fills it in from the turn's usage records.
 * **Capture policy.** `Minimal`: no content references, the hook is never called. `Standard`:
   normalized request/response artifacts through `PayloadCapture`. `Diagnostic`: additionally
   `raw_request`/`raw_response` references. Without a hook no reference is ever recorded. Bodies

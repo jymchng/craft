@@ -49,6 +49,8 @@ tokio-util = { workspace = true, features = ["io"] }
 tracing = { workspace = true }
 
 [dev-dependencies]
+# `memory`: the in-memory backend and service fakes, for adapter tests only.
+craft-application = { workspace = true, features = ["memory"] }
 craft-client = { workspace = true }
 craft-provider-testing = { path = "../craft-provider-testing" }
 tempfile = { workspace = true }

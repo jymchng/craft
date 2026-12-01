@@ -1,6 +1,8 @@
 //! End to end: several clients, one session (AC-002, AC-003, AC-004, AC-005,
 //! AC-006, AC-011, AC-019, AC-024).
 
+#![allow(clippy::unwrap_used, clippy::expect_used)]
+
 mod support;
 
 use std::time::Duration;
@@ -70,7 +72,7 @@ async fn clients_see_one_ordered_history_and_a_turn_outlives_its_clients() {
         identity(&bob_events),
         "both clients must see the same events in the same order"
     );
-    wait_for_status(&alice, &s.session_id, "idle").await;
+    wait_for_status(&alice, &s.session_id, "completed").await;
 
     // ---- AC-002: one client leaves mid-turn --------------------------------
     start_turn(&alice, &s.session_id, "second, slowly").await;
@@ -138,7 +140,7 @@ async fn clients_see_one_ordered_history_and_a_turn_outlives_its_clients() {
         .cloned()
         .collect();
     assert_eq!(identity(&replayed), identity(&missed));
-    wait_for_status(&alice, &s.session_id, "idle").await;
+    wait_for_status(&alice, &s.session_id, "completed").await;
 
     // ---- AC-006: every client leaves, the turn still completes -------------
     let turn = start_turn(&alice, &s.session_id, "third, with nobody watching").await;
@@ -278,7 +280,7 @@ async fn a_fork_is_independent_and_leaves_the_original_untouched() {
     let mut sub = subscribe(&client, &s.session_id, 0).await;
     start_turn(&client, &s.session_id, "original question").await;
     events_until(&mut sub, "turn.completed").await;
-    wait_for_status(&client, &s.session_id, "idle").await;
+    wait_for_status(&client, &s.session_id, "completed").await;
 
     let get = || async {
         client

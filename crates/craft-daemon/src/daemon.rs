@@ -582,14 +582,18 @@ impl Running {
             task.abort();
             let _ = task.await;
         }
-        if let Some(mut pid) = self.pid.take() {
-            pid.remove();
-        }
+        report.pid_file_removed = match self.pid.take() {
+            Some(mut pid) => {
+                pid.remove();
+                !pid.path().exists()
+            }
+            // Never written (startup failed before listening).
+            None => true,
+        };
         // The server removes its socket; a server that was cut short may not
         // have. We hold the lock, so the path is ours to clean.
         let _ = socket::clear_stale_socket(&self.socket_path);
         report.socket_removed = !self.socket_path.exists();
-        report.pid_file_removed = true;
 
         // 8. the lock, last.
         if let Some(lock) = self.lock.take() {
@@ -619,6 +623,19 @@ impl Running {
             "craft daemon stopped"
         );
         report
+    }
+}
+
+impl Drop for Running {
+    /// The abrupt path (the last handle was dropped without `shutdown`, or
+    /// startup failed half-way): stop the tasks this struct owns. The
+    /// subsystems stop their own tasks when they are dropped; nothing is
+    /// persisted here.
+    fn drop(&mut self) {
+        self.stop.cancel();
+        for task in &self.tasks {
+            task.abort();
+        }
     }
 }
 

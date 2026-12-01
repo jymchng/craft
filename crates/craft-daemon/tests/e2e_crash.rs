@@ -7,6 +7,7 @@
 //! * a second daemon on the same directories exits with the documented code.
 
 #![cfg(unix)]
+#![allow(clippy::unwrap_used, clippy::expect_used)]
 
 mod support;
 

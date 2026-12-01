@@ -17,9 +17,9 @@ mod support;
 use std::sync::Arc;
 
 use craft_config::{ConfigLoader, CredentialRef, LayerKind};
-use craft_observability::Redactor;
-use craft_provider::{CallContext, ChatRequest, Message, Provider};
 use craft_domain::names::ModelId;
+use craft_observability::Redactor;
+use craft_provider::{CallContext, ChatRequest, Message};
 use support::{
     connect, events_until, git_repo, mock, scenario, start, start_turn, stop, subscribe,
     transcript, types, within,
@@ -46,7 +46,12 @@ default_model = "{model}"
 
 #[tokio::test]
 async fn an_openai_compatible_entry_with_an_env_key_is_selected() {
-    let server = mock().stream_text("configured").respond_with_text("configured").build().await.unwrap();
+    let server = mock()
+        .stream_text("configured")
+        .respond_with_text("configured")
+        .build()
+        .await
+        .unwrap();
     let loaded = ConfigLoader::new()
         .with_toml_str(
             LayerKind::User,
@@ -59,7 +64,10 @@ async fn an_openai_compatible_entry_with_an_env_key_is_selected() {
     let mut config = loaded.config;
     let entry = &config.providers[0];
     assert_eq!(entry.kind, "openai_compatible");
-    assert_eq!(entry.base_url.as_deref(), Some(server.openai_base_url().as_str()));
+    assert_eq!(
+        entry.base_url.as_deref(),
+        Some(server.openai_base_url().as_str())
+    );
     assert_eq!(entry.api_key, Some(CredentialRef::Env(KEY_ENV.into())));
     assert_eq!(config.agent.default_provider.as_deref(), Some("litellm"));
 
@@ -88,9 +96,7 @@ async fn an_openai_compatible_entry_with_an_env_key_is_selected() {
     );
     let streamed = within(
         "stream",
-        stack
-            .provider
-            .stream(request.clone(), &CallContext::new()),
+        stack.provider.stream(request.clone(), &CallContext::new()),
     )
     .await
     .unwrap()
@@ -99,9 +105,12 @@ async fn an_openai_compatible_entry_with_an_env_key_is_selected() {
     .unwrap();
     assert_eq!(streamed.text(), "configured");
     assert_eq!(streamed.provider_metadata["routed_provider"], "litellm");
-    let complete = within("complete", stack.provider.complete(request, &CallContext::new()))
-        .await
-        .unwrap();
+    let complete = within(
+        "complete",
+        stack.provider.complete(request, &CallContext::new()),
+    )
+    .await
+    .unwrap();
     assert_eq!(complete.text(), "configured");
     for r in server.received_requests() {
         assert_eq!(r.path(), "/v1/chat/completions");
@@ -145,8 +154,7 @@ async fn live_daemon_turn_over_openai_compatible() {
         #[cfg(unix)]
         {
             use std::os::unix::fs::PermissionsExt;
-            std::fs::set_permissions(&key_file, std::fs::Permissions::from_mode(0o600))
-                .unwrap();
+            std::fs::set_permissions(&key_file, std::fs::Permissions::from_mode(0o600)).unwrap();
         }
         config.providers[0].api_key = Some(CredentialRef::File(key_file));
     }

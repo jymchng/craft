@@ -88,8 +88,7 @@ fn ok_body(f: Flavor) -> ResponseSpec {
     }
 }
 
-fn mocked(f: Flavor, spec: ResponseSpec) -> MockedTransport {
-    let _ = f;
+fn mocked(spec: ResponseSpec) -> MockedTransport {
     MockedTransport::builder().respond_with(spec).build()
 }
 
@@ -111,7 +110,10 @@ fn short_timeouts(response: Duration, total: Option<Duration>) -> Timeouts {
 }
 
 fn request() -> ChatRequest {
-    ChatRequest::new(ModelId::new("mock-model").unwrap(), vec![Message::user("hi")])
+    ChatRequest::new(
+        ModelId::new("mock-model").unwrap(),
+        vec![Message::user("hi")],
+    )
 }
 
 // ---------------------------------------------------------------------------------------
@@ -122,7 +124,7 @@ fn request() -> ChatRequest {
 async fn mt_endpoint_is_built_from_every_base_url_form() {
     for f in FLAVORS {
         for (suffix, prefix) in BASE_URL_FORMS {
-            let t = mocked(f, ok_body(f));
+            let t = mocked(ok_body(f));
             let base = format!("https://gw.example.test{suffix}");
             let p = adapter(f, &base, Arc::new(t.clone()), Timeouts::default());
             p.complete(request(), &CallContext::new()).await.unwrap();
@@ -149,7 +151,9 @@ async fn srv_endpoint_is_built_from_every_base_url_form() {
                 .await
                 .unwrap();
             let p = adapter(f, &server.url(suffix), transport(), Timeouts::default());
-            let r = within(p.complete(chat_request("hi"), &ctx())).await.unwrap();
+            let r = within(p.complete(chat_request("hi"), &ctx()))
+                .await
+                .unwrap();
             assert_eq!(r.text(), "ok", "{f:?} {suffix}");
             server.assert_request_count(1);
             server.request(0).assert_method("POST").assert_path(&path);
@@ -180,14 +184,20 @@ async fn srv_openai_query_and_custom_auth_header_over_http() {
         .transport(transport())
         .build()
         .unwrap();
-    within(p.complete(chat_request("hi"), &ctx())).await.unwrap();
+    within(p.complete(chat_request("hi"), &ctx()))
+        .await
+        .unwrap();
     server
         .request(0)
         .assert_path("/openai/deployments/d1/chat/completions")
         .assert_query("api-version", "2024-10-21")
         .assert_api_key("api-key", KEY);
     assert!(
-        server.last_request().unwrap().header("authorization").is_none(),
+        server
+            .last_request()
+            .unwrap()
+            .header("authorization")
+            .is_none(),
         "a custom key header replaces the bearer token"
     );
     within(server.shutdown()).await;
@@ -200,8 +210,13 @@ async fn srv_openai_query_and_custom_auth_header_over_http() {
 #[tokio::test]
 async fn mt_auth_headers_are_present_exactly_as_the_provider_expects() {
     for f in FLAVORS {
-        let t = mocked(f, ok_body(f));
-        let p = adapter(f, "https://gw.example.test/v1", Arc::new(t.clone()), Timeouts::default());
+        let t = mocked(ok_body(f));
+        let p = adapter(
+            f,
+            "https://gw.example.test/v1",
+            Arc::new(t.clone()),
+            Timeouts::default(),
+        );
         p.complete(request(), &CallContext::new()).await.unwrap();
         let sent = t.last_request().unwrap();
         match f {
@@ -213,7 +228,10 @@ async fn mt_auth_headers_are_present_exactly_as_the_provider_expects() {
                 assert!(sent.header("x-api-key").is_none());
             }
             Flavor::Anthropic => {
-                assert_eq!(sent.header("x-api-key").map(|h| h.expose().to_owned()), Some(KEY.to_owned()));
+                assert_eq!(
+                    sent.header("x-api-key").map(|h| h.expose().to_owned()),
+                    Some(KEY.to_owned())
+                );
                 assert!(sent.header("authorization").is_none());
                 assert!(sent.header("anthropic-version").is_some());
             }
@@ -223,7 +241,7 @@ async fn mt_auth_headers_are_present_exactly_as_the_provider_expects() {
 
 #[tokio::test]
 async fn mt_keyless_endpoint_sends_no_credentials() {
-    let t = mocked(Flavor::OpenAi, ok_body(Flavor::OpenAi));
+    let t = mocked(ok_body(Flavor::OpenAi));
     let p = OpenAiCompatibleProvider::local_builder()
         .transport(Arc::new(t.clone()))
         .build()
@@ -248,7 +266,9 @@ async fn srv_auth_headers_present_and_absent_over_http() {
         .await
         .unwrap();
         let p = adapter(f, &server.url("/v1"), transport(), Timeouts::default());
-        within(p.complete(chat_request("hi"), &ctx())).await.unwrap();
+        within(p.complete(chat_request("hi"), &ctx()))
+            .await
+            .unwrap();
         let sent = server.last_request().unwrap();
         match f {
             Flavor::OpenAi => {
@@ -275,7 +295,9 @@ async fn srv_auth_headers_present_and_absent_over_http() {
         .transport(transport())
         .build()
         .unwrap();
-    within(p.complete(chat_request("hi"), &ctx())).await.unwrap();
+    within(p.complete(chat_request("hi"), &ctx()))
+        .await
+        .unwrap();
     let sent = server.last_request().unwrap();
     for h in ["authorization", "x-api-key", "api-key"] {
         assert!(sent.header(h).is_none(), "{h} sent by a keyless adapter");
@@ -293,7 +315,7 @@ async fn srv_auth_headers_present_and_absent_over_http() {
 async fn mt_call_deadlines_are_honoured() {
     for f in FLAVORS {
         let late = ok_body(f).delayed(Duration::from_secs(600));
-        let t = mocked(f, late.clone());
+        let t = mocked(late.clone());
         let p = adapter(
             f,
             "https://gw.example.test/v1",
@@ -301,12 +323,20 @@ async fn mt_call_deadlines_are_honoured() {
             short_timeouts(Duration::from_secs(300), Some(Duration::from_secs(5))),
         );
         let started = tokio::time::Instant::now();
-        let e = p.complete(request(), &CallContext::new()).await.unwrap_err();
+        let e = p
+            .complete(request(), &CallContext::new())
+            .await
+            .unwrap_err();
         assert!(matches!(e.kind(), ProviderErrorKind::Timeout), "{f:?}: {e}");
         assert!(started.elapsed() <= Duration::from_secs(6), "{f:?}");
 
-        let t = mocked(f, late);
-        let p = adapter(f, "https://gw.example.test/v1", Arc::new(t), Timeouts::default());
+        let t = mocked(late);
+        let p = adapter(
+            f,
+            "https://gw.example.test/v1",
+            Arc::new(t),
+            Timeouts::default(),
+        );
         let ctx = CallContext::new().with_timeout(Duration::from_secs(2));
         let e = p.complete(request(), &ctx).await.unwrap_err();
         assert!(matches!(e.kind(), ProviderErrorKind::Timeout), "{f:?}: {e}");
@@ -345,7 +375,9 @@ async fn srv_timeouts_over_http() {
         ] {
             let p = adapter(f, &server.url("/v1"), transport(), timeouts);
             let started = std::time::Instant::now();
-            let e = within(p.complete(chat_request("hi"), &ctx)).await.unwrap_err();
+            let e = within(p.complete(chat_request("hi"), &ctx))
+                .await
+                .unwrap_err();
             assert!(
                 matches!(e.kind(), ProviderErrorKind::Timeout),
                 "{f:?} {what}: {e}"
@@ -368,8 +400,13 @@ async fn srv_timeouts_over_http() {
 #[tokio::test]
 async fn mt_cancelled_context_never_reaches_the_transport() {
     for f in FLAVORS {
-        let t = mocked(f, ok_body(f));
-        let p = adapter(f, "https://gw.example.test/v1", Arc::new(t.clone()), Timeouts::default());
+        let t = mocked(ok_body(f));
+        let p = adapter(
+            f,
+            "https://gw.example.test/v1",
+            Arc::new(t.clone()),
+            Timeouts::default(),
+        );
         let ctx = CallContext::new();
         ctx.cancel.cancel();
         let e = p.complete(request(), &ctx).await.unwrap_err();
@@ -392,10 +429,24 @@ async fn srv_cancelled_context_never_reaches_the_server() {
         let p = adapter(f, &server.url("/v1"), transport(), Timeouts::default());
         let ctx = CallContext::new();
         ctx.cancel.cancel();
-        assert!(within(p.complete(chat_request("hi"), &ctx)).await.unwrap_err().is_cancelled());
-        assert!(within(p.stream(chat_request("hi"), &ctx)).await.unwrap_err().is_cancelled());
+        assert!(
+            within(p.complete(chat_request("hi"), &ctx))
+                .await
+                .unwrap_err()
+                .is_cancelled()
+        );
+        assert!(
+            within(p.stream(chat_request("hi"), &ctx))
+                .await
+                .unwrap_err()
+                .is_cancelled()
+        );
         assert_eq!(server.request_count(), 0, "{f:?}");
-        assert_eq!(server.accepted_connections(), 0, "{f:?}: not even a connection");
+        assert_eq!(
+            server.accepted_connections(),
+            0,
+            "{f:?}: not even a connection"
+        );
         within(server.shutdown()).await;
     }
 }
@@ -436,8 +487,16 @@ async fn mt_transport_failures_map_to_provider_errors() {
             let t = MockedTransport::builder()
                 .respond_with_error(failure.clone())
                 .build();
-            let p = adapter(f, "https://gw.example.test/v1", Arc::new(t), Timeouts::default());
-            let e = p.complete(request(), &CallContext::new()).await.unwrap_err();
+            let p = adapter(
+                f,
+                "https://gw.example.test/v1",
+                Arc::new(t),
+                Timeouts::default(),
+            );
+            let e = p
+                .complete(request(), &CallContext::new())
+                .await
+                .unwrap_err();
             assert_eq!(e.kind().label(), label, "{f:?} {failure:?}");
             assert_eq!(e.provider(), Some(p.id().as_str()), "{f:?}");
         }
@@ -459,10 +518,21 @@ async fn mt_error_responses_keep_the_request_id() {
         let spec = json_fixture_response(provider_name, fixture, 500)
             .unwrap()
             .with_header(header, "req_fixture_1");
-        let t = mocked(f, spec);
-        let p = adapter(f, "https://gw.example.test/v1", Arc::new(t), Timeouts::default());
-        let e = p.complete(request(), &CallContext::new()).await.unwrap_err();
-        assert!(matches!(e.kind(), ProviderErrorKind::Server { status: 500 }));
+        let t = mocked(spec);
+        let p = adapter(
+            f,
+            "https://gw.example.test/v1",
+            Arc::new(t),
+            Timeouts::default(),
+        );
+        let e = p
+            .complete(request(), &CallContext::new())
+            .await
+            .unwrap_err();
+        assert!(matches!(
+            e.kind(),
+            ProviderErrorKind::Server { status: 500 }
+        ));
         assert!(e.request_id().is_some(), "{f:?}");
     }
 }
@@ -543,7 +613,12 @@ fn the_matrix_names_only_tests_that_exist() {
     ];
     let mut rows = Vec::new();
     for line in doc.lines() {
-        let cells: Vec<&str> = line.trim().trim_matches('|').split('|').map(str::trim).collect();
+        let cells: Vec<&str> = line
+            .trim()
+            .trim_matches('|')
+            .split('|')
+            .map(str::trim)
+            .collect();
         if cells.len() != 6 || !CAPABILITIES.contains(&cells[0]) {
             continue;
         }
@@ -558,7 +633,11 @@ fn the_matrix_names_only_tests_that_exist() {
             "unknown provider column {provider:?}"
         );
         *seen.entry((capability, provider)).or_insert(0) += 1;
-        for (layer, cell) in [("MockedTransport", cells[3]), ("MockedProviderServer", cells[4]), ("live-recorded", cells[5])] {
+        for (layer, cell) in [
+            ("MockedTransport", cells[3]),
+            ("MockedProviderServer", cells[4]),
+            ("live-recorded", cells[5]),
+        ] {
             let refs = references(cell);
             if supported.starts_with("Yes") && layer != "live-recorded" {
                 assert!(
@@ -575,7 +654,11 @@ fn the_matrix_names_only_tests_that_exist() {
             }
         }
     }
-    assert!(missing.is_empty(), "the matrix names tests that do not exist:\n{}", missing.join("\n"));
+    assert!(
+        missing.is_empty(),
+        "the matrix names tests that do not exist:\n{}",
+        missing.join("\n")
+    );
     for capability in CAPABILITIES {
         for provider in ["anthropic", "openai_compatible"] {
             assert_eq!(

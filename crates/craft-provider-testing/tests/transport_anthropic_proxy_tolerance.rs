@@ -13,8 +13,8 @@ use std::sync::Arc;
 use common_support::DUMMY_KEY;
 use craft_domain::names::ModelId;
 use craft_provider::{
-    AnthropicProvider, CallContext, ChatRequest, ChatResponse, ContentBlock, FinishReason,
-    Message, Provider, StreamEvent, ToolDefinition, UsageSource,
+    AnthropicProvider, CallContext, ChatRequest, ChatResponse, ContentBlock, FinishReason, Message,
+    Provider, StreamEvent, ToolDefinition, UsageSource,
 };
 use craft_provider_testing::common::ResponseSpec;
 use craft_provider_testing::transport::MockedTransport;
@@ -118,7 +118,10 @@ async fn tool_use_ids_need_no_toolu_prefix() {
     let id = "call_5f2b0d1e9a7c4e3f8b6a1d2c3e4f5a6b";
     // Streamed.
     let r = accumulate(&stream_events(&mocked_sse(tool_use_stream(id), 13)).await);
-    assert_eq!(r.tool_calls(), vec![(id, "get_weather", &json!({"city": "Paris"}))]);
+    assert_eq!(
+        r.tool_calls(),
+        vec![(id, "get_weather", &json!({"city": "Paris"}))]
+    );
     // Buffered.
     let t = MockedTransport::builder()
         .respond_with_json(
@@ -226,12 +229,19 @@ async fn unsolicited_empty_thinking_does_not_break_a_tool_round_trip() {
 
     // The next turn: the assistant's blocks, then the tool result.
     let mut next = request();
-    next.messages.push(Message::assistant_blocks(first.content.clone()));
-    next.messages.push(Message::tool_results(vec![ContentBlock::tool_result(
-        id, "18C, sunny",
-    )]));
+    next.messages
+        .push(Message::assistant_blocks(first.content.clone()));
+    next.messages
+        .push(Message::tool_results(vec![ContentBlock::tool_result(
+            id,
+            "18C, sunny",
+        )]));
     let second = p.complete(next, &CallContext::new()).await.unwrap();
-    assert_eq!(second.text(), "Sunny.", "thinking text never becomes answer text");
+    assert_eq!(
+        second.text(),
+        "Sunny.",
+        "thinking text never becomes answer text"
+    );
 
     let sent = t.received_requests()[1].json_body().unwrap();
     let assistant = &sent["messages"][1]["content"];
@@ -285,7 +295,8 @@ async fn an_empty_signature_is_not_replayed() {
         );
     }
     let mut next = request();
-    next.messages.push(Message::assistant_blocks(completed.content.clone()));
+    next.messages
+        .push(Message::assistant_blocks(completed.content.clone()));
     next.messages.push(Message::user("again"));
     p.complete(next, &CallContext::new()).await.unwrap();
     let sent = t.received_requests()[2].json_body().unwrap();

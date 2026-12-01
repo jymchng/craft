@@ -10,8 +10,8 @@
 use serde_json::Value;
 
 use super::wire::{WireUsage, classify, map_stop_reason};
-use crate::error::{ProviderError, ProviderResult};
 use crate::adapters::sse_body::SseBody;
+use crate::error::{ProviderError, ProviderResult};
 use crate::sse::SseEvent;
 use crate::stream::{EventStream, StreamEvent};
 use crate::transport::HttpResponse;

@@ -59,10 +59,9 @@ fn cassette_path() -> PathBuf {
 
 /// A recorded proxy error of the provider-level suite (unknown model, HTTP 400).
 fn error_cassette() -> Cassette {
-    Cassette::load(
-        PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-            .join("../craft-provider-testing/fixtures/recorded/openai/error_unknown_model.cassette.json"),
-    )
+    Cassette::load(PathBuf::from(env!("CARGO_MANIFEST_DIR")).join(
+        "../craft-provider-testing/fixtures/recorded/openai/error_unknown_model.cassette.json",
+    ))
     .unwrap()
 }
 
@@ -175,7 +174,10 @@ async fn assert_conversation(w: &World, end: TurnEnd, provider_calls: usize) {
         assert_eq!(inv.attempt, 1);
         assert_eq!(inv.status, ProviderInvocationStatus::Completed);
         let usage = inv.usage.reported.as_ref().expect("reported usage");
-        assert!(usage.input_tokens > 0 && usage.output_tokens > 0, "{usage:?}");
+        assert!(
+            usage.input_tokens > 0 && usage.output_tokens > 0,
+            "{usage:?}"
+        );
     }
     // The second round trip carried the whole conversation: more input.
     let input = |i: usize| invocations[i].usage.reported.as_ref().unwrap().input_tokens;
@@ -225,7 +227,9 @@ async fn the_agent_loop_replays_a_recorded_openai_tool_conversation() {
     server.assert_request_count(cassette.len());
     server.assert_all_expectations_matched();
     server.assert_no_unmatched_requests();
-    server.request(1).assert_messages_contain("tool", TOOL_OUTPUT);
+    server
+        .request(1)
+        .assert_messages_contain("tool", TOOL_OUTPUT);
     let sent = server.received_requests()[1].json_body().unwrap();
     let recorded = cassette.exchanges[1].request.body.json().unwrap();
     let (sent_call, sent_result) = tool_ids(&sent);
@@ -317,17 +321,18 @@ async fn cancelling_the_turn_mid_stream_over_openai() {
     let w = world(provider, &cassette.meta.model).await;
     w.user_says("Say hello.").await;
     let cancel = CancellationToken::new();
-    let (end, cancelled_at) = tokio::join!(w.run_with(w.assignment(false), cancel.clone()), async {
-        tokio::time::timeout(Duration::from_secs(30), async {
-            while w.count_events(EventType::ItemDelta) == 0 {
-                tokio::time::sleep(Duration::from_millis(5)).await;
-            }
-        })
-        .await
-        .expect("a delta arrives before the stall");
-        cancel.cancel();
-        Instant::now()
-    });
+    let (end, cancelled_at) =
+        tokio::join!(w.run_with(w.assignment(false), cancel.clone()), async {
+            tokio::time::timeout(Duration::from_secs(30), async {
+                while w.count_events(EventType::ItemDelta) == 0 {
+                    tokio::time::sleep(Duration::from_millis(5)).await;
+                }
+            })
+            .await
+            .expect("a delta arrives before the stall");
+            cancel.cancel();
+            Instant::now()
+        });
     assert_eq!(end, TurnEnd::Interrupted);
     assert!(cancelled_at.elapsed() < Duration::from_secs(2), "prompt");
     let items = w.items().await;
@@ -358,7 +363,13 @@ async fn an_openai_error_answer_fails_the_turn_without_retry() {
     w.user_says("hi").await;
     let end = w.run().await;
     assert!(
-        matches!(&end, TurnEnd::Failed { retryable: false, .. }),
+        matches!(
+            &end,
+            TurnEnd::Failed {
+                retryable: false,
+                ..
+            }
+        ),
         "{end:?}"
     );
     let invocations = w.invocations().await;
@@ -471,17 +482,18 @@ async fn live_openai_agent_cancel_mid_stream() {
     w.user_says("Count from 1 to 300, one number per line. Do not call any tool.")
         .await;
     let cancel = CancellationToken::new();
-    let (end, cancelled_at) = tokio::join!(w.run_with(w.assignment(false), cancel.clone()), async {
-        tokio::time::timeout(Duration::from_secs(60), async {
-            while w.count_events(EventType::ItemDelta) == 0 {
-                tokio::time::sleep(Duration::from_millis(5)).await;
-            }
-        })
-        .await
-        .expect("text started streaming");
-        cancel.cancel();
-        Instant::now()
-    });
+    let (end, cancelled_at) =
+        tokio::join!(w.run_with(w.assignment(false), cancel.clone()), async {
+            tokio::time::timeout(Duration::from_secs(60), async {
+                while w.count_events(EventType::ItemDelta) == 0 {
+                    tokio::time::sleep(Duration::from_millis(5)).await;
+                }
+            })
+            .await
+            .expect("text started streaming");
+            cancel.cancel();
+            Instant::now()
+        });
     assert_eq!(end, TurnEnd::Interrupted);
     assert!(cancelled_at.elapsed() < Duration::from_secs(2), "prompt");
     let invocations = w.invocations().await;
@@ -510,7 +522,13 @@ async fn live_openai_agent_error_turn() {
     let end = w.run().await;
     println!("LIVE openai agent error turn: {end:?}");
     assert!(
-        matches!(&end, TurnEnd::Failed { retryable: false, .. }),
+        matches!(
+            &end,
+            TurnEnd::Failed {
+                retryable: false,
+                ..
+            }
+        ),
         "{end:?}"
     );
     let invocations = w.invocations().await;

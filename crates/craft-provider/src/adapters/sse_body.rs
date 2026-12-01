@@ -161,7 +161,10 @@ mod tests {
 
     #[tokio::test]
     async fn events_then_a_clean_end() {
-        let mut b = SseBody::new(body(vec![Ok(b"data: a\n\nda"), Ok(b"ta: b\n\ndata: c")], false));
+        let mut b = SseBody::new(body(
+            vec![Ok(b"data: a\n\nda"), Ok(b"ta: b\n\ndata: c")],
+            false,
+        ));
         assert_eq!(b.next_event().await.unwrap().unwrap().data, "a");
         assert_eq!(b.next_event().await.unwrap().unwrap().data, "b");
         // The incomplete trailing event is discarded.
@@ -179,12 +182,18 @@ mod tests {
 
     #[tokio::test]
     async fn buffered_remainder_is_consumed_without_waiting() {
-        let mut b = SseBody::new(body(vec![Ok(b"data: x\n\n"), Ok(b": trailing comment\n")], false));
+        let mut b = SseBody::new(body(
+            vec![Ok(b"data: x\n\n"), Ok(b": trailing comment\n")],
+            false,
+        ));
         assert_eq!(b.next_event().await.unwrap().unwrap().data, "x");
         assert!(b.finish_buffered(), "the end was already there");
         let mut b = SseBody::new(body(vec![Ok(b"data: x\n\n")], true));
         assert_eq!(b.next_event().await.unwrap().unwrap().data, "x");
-        assert!(!b.finish_buffered(), "a body that has not ended is not waited for");
+        assert!(
+            !b.finish_buffered(),
+            "a body that has not ended is not waited for"
+        );
     }
 
     #[tokio::test(start_paused = true)]

@@ -955,7 +955,10 @@ async fn streamed_responses_carry_the_same_routing_metadata_as_complete() {
         assert_eq!(got[0], got[1], "case {i}: stream and complete disagree");
         assert_eq!(
             got[0],
-            (serde_json::Value::from(provider), serde_json::Value::from(attempt)),
+            (
+                serde_json::Value::from(provider),
+                serde_json::Value::from(attempt)
+            ),
             "case {i}"
         );
     }

@@ -12,8 +12,8 @@ use serde::Deserialize;
 use serde_json::Value;
 
 use super::wire::{WireUsage, map_finish, stream_error};
-use crate::error::{ProviderError, ProviderResult};
 use crate::adapters::sse_body::SseBody;
+use crate::error::{ProviderError, ProviderResult};
 use crate::sse::SseEvent;
 use crate::stream::{EventStream, StreamEvent};
 use crate::transport::HttpResponse;

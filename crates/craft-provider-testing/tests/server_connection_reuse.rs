@@ -99,7 +99,9 @@ async fn sequential_buffered_calls_share_one_connection() {
             .unwrap();
         let p = provider(f, &server);
         for _ in 0..CALLS {
-            let r = within(p.complete(chat_request("hi"), &ctx())).await.unwrap();
+            let r = within(p.complete(chat_request("hi"), &ctx()))
+                .await
+                .unwrap();
             assert_eq!(r.text(), "pooled");
         }
         eprintln!(
@@ -131,7 +133,10 @@ async fn sequential_streamed_calls_share_one_connection() {
         within(server.shutdown()).await;
     }
     for (f, n) in counts {
-        assert_eq!(n, 1, "{f:?}: a streamed call must leave its connection reusable");
+        assert_eq!(
+            n, 1,
+            "{f:?}: a streamed call must leave its connection reusable"
+        );
     }
 }
 
@@ -184,7 +189,10 @@ async fn a_body_left_open_after_the_terminal_event_costs_only_the_drain_budget()
             }
             assert!(finished, "{f:?} call {i}: Finish delivered");
             let started = Instant::now();
-            assert!(within(s.next()).await.is_none(), "{f:?}: nothing after Finish");
+            assert!(
+                within(s.next()).await.is_none(),
+                "{f:?}: nothing after Finish"
+            );
             let waited = started.elapsed();
             eprintln!("{f:?} call {i}: stream ended {waited:?} after Finish");
             assert!(
@@ -218,7 +226,10 @@ async fn cancelling_after_the_terminal_event_is_prompt() {
         s.cancel();
         let started = Instant::now();
         let next = within(s.next()).await;
-        assert!(next.is_some_and(|r| r.is_err_and(|e| e.is_cancelled())), "{f:?}");
+        assert!(
+            next.is_some_and(|r| r.is_err_and(|e| e.is_cancelled())),
+            "{f:?}"
+        );
         assert!(within(s.next()).await.is_none(), "{f:?}");
         assert!(started.elapsed() < Duration::from_millis(200), "{f:?}");
         within(server.shutdown()).await;

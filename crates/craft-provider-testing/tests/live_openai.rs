@@ -96,8 +96,7 @@ fn live() -> Option<Live> {
         base_url,
         model: std::env::var("CRAFT_LIVE_OPENAI_MODEL")
             .unwrap_or_else(|_| DEFAULT_MODEL.to_owned()),
-        key: std::env::var("CRAFT_LIVE_OPENAI_API_KEY")
-            .unwrap_or_else(|_| DEFAULT_KEY.to_owned()),
+        key: std::env::var("CRAFT_LIVE_OPENAI_API_KEY").unwrap_or_else(|_| DEFAULT_KEY.to_owned()),
         record: std::env::var("CRAFT_RECORD").is_ok_and(|v| v == "1"),
     })
 }
@@ -588,7 +587,10 @@ async fn g_max_tokens() {
                 .to_owned()
         }
         FinishReason::Stop => {
-            assert!(out > 5, "stop within the limit would be a different finding");
+            assert!(
+                out > 5,
+                "stop within the limit would be a different finding"
+            );
             format!(
                 "DEVIATION: max_completion_tokens=5 was ignored ({out} output tokens, finish_reason {:?}); the length mapping is not exercised by this recording.",
                 response.raw_finish_reason.as_deref().unwrap_or("")
@@ -720,9 +722,12 @@ async fn h4_error_malformed_request() {
     let _serial = SERIAL.lock().await;
     let s = Session::open(&live, "error_malformed_request");
     let mut request = s.request("hi", 16);
-    request.messages.push(Message::tool_results(vec![
-        ContentBlock::tool_result("call_craft_live_test_orphan", "18 C"),
-    ]));
+    request
+        .messages
+        .push(Message::tool_results(vec![ContentBlock::tool_result(
+            "call_craft_live_test_orphan",
+            "18 C",
+        )]));
     let e = s
         .calls
         .complete(request, &CallContext::new())
@@ -774,7 +779,10 @@ fn assert_cut_short(s: &Session) {
         .concat()
         .unwrap();
     let text = String::from_utf8_lossy(&body);
-    assert!(text.contains("chat.completion.chunk"), "the stream had begun");
+    assert!(
+        text.contains("chat.completion.chunk"),
+        "the stream had begun"
+    );
     assert!(
         !text.contains("[DONE]") && !text.contains("\"finish_reason\":\""),
         "the body was read to its end although the call was cancelled"
@@ -939,14 +947,24 @@ async fn k_router() {
 
     let started = observer.started.lock().unwrap().clone();
     let finished = observer.finished.lock().unwrap().clone();
-    assert_eq!(started.len(), 3, "one attempt per call, no retries: {started:?}");
+    assert_eq!(
+        started.len(),
+        3,
+        "one attempt per call, no retries: {started:?}"
+    );
     assert_eq!(finished.len(), 3);
     assert_eq!(s.recorder.exchange_count(), 3);
     for (i, record) in finished.iter().enumerate() {
         assert_eq!(record.start.attempt, 1);
         assert_eq!(record.start.provider.as_str(), "openai");
         match (i, &record.outcome) {
-            (0 | 1, AttemptOutcome::Succeeded { finish_reason, usage }) => {
+            (
+                0 | 1,
+                AttemptOutcome::Succeeded {
+                    finish_reason,
+                    usage,
+                },
+            ) => {
                 assert_eq!(*finish_reason, FinishReason::Stop);
                 assert!(usage.as_ref().is_some_and(|u| u.output_tokens > 0));
             }

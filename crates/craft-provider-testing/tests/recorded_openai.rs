@@ -27,7 +27,9 @@ use craft_provider::{
     ProviderRouter, ReqwestTransport, UsageSource,
 };
 use craft_provider_testing::recording::sanitize::{leaks, request_headers};
-use craft_provider_testing::recording::shape::{SseFrame, key_paths, run_length, sse_frames, without_counts};
+use craft_provider_testing::recording::shape::{
+    SseFrame, key_paths, run_length, sse_frames, without_counts,
+};
 use craft_provider_testing::recording::{
     CASSETTE_FORMAT_VERSION, CallKind, Cassette, Golden, GoldenOutcome, Origin, REPLAY_API_KEY,
     RecordedBody, RecordedRequestBody, RecordedResponse, ReplayOptions, ReplayTiming,
@@ -179,7 +181,12 @@ async fn replay_through_transport(f: &Fixture, opts: &ReplayOptions) {
     transport.assert_all_expectations_matched();
     transport.assert_no_mock_errors();
     transport.assert_no_unmatched_requests();
-    assert_eq!(transport.open_streams(), 0, "{}: a body is still open", f.name);
+    assert_eq!(
+        transport.open_streams(),
+        0,
+        "{}: a body is still open",
+        f.name
+    );
 }
 
 // ----- the fixture set ---------------------------------------------------------------
@@ -195,7 +202,11 @@ fn the_fixture_set_is_complete_and_well_formed() {
         assert_eq!(c.meta.provider, "openai");
         assert_eq!(c.meta.origin, Origin::Live, "{}", f.name);
         assert_eq!(c.meta.endpoint_kind, "local-proxy");
-        assert!(c.meta.notes.contains("LiteLLM"), "{}: notes name the proxy", f.name);
+        assert!(
+            c.meta.notes.contains("LiteLLM"),
+            "{}: notes name the proxy",
+            f.name
+        );
         assert!(!c.is_empty());
         assert_eq!(c.len(), f.golden.steps.len(), "{}", f.name);
         assert_eq!(c.to_json().unwrap(), f.cassette_text, "{}", f.name);
@@ -241,7 +252,11 @@ fn committed_recordings_are_sanitised() {
             assert!(!text.to_ascii_lowercase().contains("bearer "), "{}", f.name);
         }
         for ex in &f.cassette.exchanges {
-            assert_eq!(ex.request.headers["authorization"], "[REDACTED]", "{}", f.name);
+            assert_eq!(
+                ex.request.headers["authorization"], "[REDACTED]",
+                "{}",
+                f.name
+            );
             assert!(!ex.request.headers.contains_key("x-api-key"));
             if let RecordedResponse::Http { headers, .. } = &ex.response {
                 assert!(
@@ -322,7 +337,12 @@ async fn mocked_provider_replays_the_normalised_results() {
                     Err(e) => Err(e),
                 },
             };
-            assert_eq!(GoldenOutcome::of(&result), step.outcome, "{} step {i}", f.name);
+            assert_eq!(
+                GoldenOutcome::of(&result),
+                step.outcome,
+                "{} step {i}",
+                f.name
+            );
         }
         mock.assert_invocation_count(f.golden.steps.len());
         mock.assert_all_scenarios_consumed();
@@ -355,7 +375,11 @@ async fn the_adapter_still_sends_the_recorded_wire_requests() {
                     f.name
                 );
             }
-            assert_eq!(sent_headers, recorded.headers, "{} #{i}: headers drifted", f.name);
+            assert_eq!(
+                sent_headers, recorded.headers,
+                "{} #{i}: headers drifted",
+                f.name
+            );
             let RecordedRequestBody::Json { json } = &recorded.body else {
                 panic!("{} #{i}: recorded body is not JSON", f.name)
             };
@@ -401,7 +425,11 @@ fn every_recorded_response_is_fully_normalised() {
             };
             responses += 1;
             let what = format!("{} step {i}", f.name);
-            assert!(r.id.as_deref().is_some_and(|id| id.starts_with("chatcmpl-")), "{what}");
+            assert!(
+                r.id.as_deref()
+                    .is_some_and(|id| id.starts_with("chatcmpl-")),
+                "{what}"
+            );
             assert_eq!(r.model, f.cassette.meta.model, "{what}");
             assert!(r.request_id.is_some(), "{what}: request-id header");
             let u = r.usage.as_ref().unwrap();
@@ -409,22 +437,34 @@ fn every_recorded_response_is_fully_normalised() {
             assert!(u.input_tokens > 0 && u.output_tokens > 0, "{what}");
             assert_eq!(u.total_tokens, u.input_tokens + u.output_tokens, "{what}");
             // LiteLLM reports both cache counters (as 0 against this upstream).
-            assert_eq!((u.cache_read_tokens, u.cache_write_tokens), (Some(0), Some(0)), "{what}");
+            assert_eq!(
+                (u.cache_read_tokens, u.cache_write_tokens),
+                (Some(0), Some(0)),
+                "{what}"
+            );
             assert_eq!(u.reasoning_tokens, Some(0), "{what}");
             assert!(
-                matches!(r.finish_reason, FinishReason::Stop | FinishReason::ToolCalls),
+                matches!(
+                    r.finish_reason,
+                    FinishReason::Stop | FinishReason::ToolCalls
+                ),
                 "{what}"
             );
             assert!(r.raw_finish_reason.is_some(), "{what}");
             // LiteLLM's `provider_specific_fields` do not leak into the response.
             assert!(
-                !serde_json::to_string(r).unwrap().contains("provider_specific_fields"),
+                !serde_json::to_string(r)
+                    .unwrap()
+                    .contains("provider_specific_fields"),
                 "{what}"
             );
             for (id, name, args) in r.tool_calls() {
                 assert!(id.starts_with("call_"), "{what}: {id}");
                 assert_eq!(name, "get_weather");
-                assert!(args["city"].as_str().is_some_and(|c| !c.is_empty()), "{what}");
+                assert!(
+                    args["city"].as_str().is_some_and(|c| !c.is_empty()),
+                    "{what}"
+                );
             }
         }
     }
@@ -545,10 +585,11 @@ fn frame_kind(f: &SseFrame) -> String {
     if choices.iter().any(|c| !c["finish_reason"].is_null()) {
         return "finish".into();
     }
-    if choices
-        .iter()
-        .any(|c| c["delta"]["tool_calls"].as_array().is_some_and(|t| !t.is_empty()))
-    {
+    if choices.iter().any(|c| {
+        c["delta"]["tool_calls"]
+            .as_array()
+            .is_some_and(|t| !t.is_empty())
+    }) {
         return "tool_call_delta".into();
     }
     "content_delta".into()
@@ -561,7 +602,10 @@ fn add_paths(sections: &mut BTreeMap<String, BTreeSet<String>>, section: &str, v
     for path in key_paths(v) {
         match path.strip_prefix("/usage") {
             Some(rest) if !rest.is_empty() => {
-                sections.entry("usage".into()).or_default().insert(rest.to_owned());
+                sections
+                    .entry("usage".into())
+                    .or_default()
+                    .insert(rest.to_owned());
             }
             _ => {
                 sections.entry(section.to_owned()).or_default().insert(path);
@@ -574,7 +618,11 @@ fn add_paths(sections: &mut BTreeMap<String, BTreeSet<String>>, section: &str, v
 fn only_in(live: &BTreeSet<String>, other: &BTreeSet<String>) -> Vec<String> {
     let diff: Vec<&String> = live.difference(other).collect();
     diff.iter()
-        .filter(|p| !diff.iter().any(|q| q != *p && p.starts_with(&format!("{q}/"))))
+        .filter(|p| {
+            !diff
+                .iter()
+                .any(|q| q != *p && p.starts_with(&format!("{q}/")))
+        })
         .map(|p| (*p).clone())
         .collect()
 }
@@ -592,7 +640,11 @@ fn compare(
             emulated.get(section).unwrap_or(&empty),
         );
         if l.is_empty() || e.is_empty() {
-            let side = if l.is_empty() { "the emulation" } else { "live" };
+            let side = if l.is_empty() {
+                "the emulation"
+            } else {
+                "live"
+            };
             findings.insert(format!("{section}: only {side} sends such chunks"));
             continue;
         }
@@ -687,7 +739,12 @@ impl InvocationObserver for Attempts {
 
 #[tokio::test]
 async fn recordings_replay_through_the_provider_router() {
-    for name in ["text_complete", "text_stream", "tool_call_stream", "error_unknown_model"] {
+    for name in [
+        "text_complete",
+        "text_stream",
+        "tool_call_stream",
+        "error_unknown_model",
+    ] {
         let f = Fixture::load(name);
         let transport = f.cassette.clone().into_mocked_transport().unwrap();
         let registry = Arc::new(ProviderRegistry::new());
@@ -732,7 +789,11 @@ async fn recordings_replay_through_the_provider_router() {
             assert_eq!(got.events, want_events, "{name} step {i}");
         }
         let attempts = observer.0.lock().unwrap().clone();
-        assert_eq!(attempts.len(), f.golden.steps.len(), "{name}: one attempt per call");
+        assert_eq!(
+            attempts.len(),
+            f.golden.steps.len(),
+            "{name}: one attempt per call"
+        );
         for (attempt, step) in attempts.iter().zip(&f.golden.steps) {
             match (&attempt.outcome, &step.outcome) {
                 (AttemptOutcome::Succeeded { usage, .. }, GoldenOutcome::Response { response }) => {

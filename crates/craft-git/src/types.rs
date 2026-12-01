@@ -168,6 +168,16 @@ impl DiffRequest {
     }
 }
 
+/// Output of [`GitRepo::list_files`](crate::GitRepo::list_files).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct FileList {
+    /// Repository-relative paths in git's order (not globally sorted:
+    /// untracked and tracked paths are emitted as separate runs), each once.
+    pub paths: Vec<PathBuf>,
+    /// The listing hit its output limit; later paths are missing.
+    pub truncated: bool,
+}
+
 /// Per-file line statistics.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct FileStat {

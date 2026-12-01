@@ -7,6 +7,7 @@
 //! | [`FsArtifactStore`] | `craft_application::ports::ArtifactStore` | `craft_artifacts::LocalFsArtifactStore` |
 //! | [`GitWorkspaceOps`] | `craft_application::services::WorkspaceOps` | `craft_git::WorkspaceManager` |
 //! | [`WorkspaceExecutor`] | `craft_execution::Executor` | one `LocalExecutor` per recorded workspace |
+//! | [`ExecutorWorkspaceInspector`] | `craft_application::services::WorkspaceInspector` | [`WorkspaceExecutor`] files + `craft_git` over `ExecutorGitRunner` |
 //! | [`WorkspaceAdmission`], [`AdmittingRunner`] | `craft_runtime::seam::TurnRunner` (decorator) | workspace records + [`WorkspaceExecutor`] |
 //! | [`RepoConversationSource`] | `craft_runtime::context::ConversationSource` | repository ports + executor registry |
 //! | [`DurableApprovalSink`] | `craft_permissions::ApprovalSink` | `ApprovalRepo`, `UnitOfWork`, `ApprovalService` |
@@ -28,6 +29,7 @@ mod executors;
 mod process;
 mod publisher;
 mod usage;
+mod workspace_inspector;
 mod workspace_ops;
 
 pub use admission::{AdmittingRunner, WORKSPACE_UNAVAILABLE_CODE, WorkspaceAdmission};
@@ -41,4 +43,5 @@ pub use executors::WorkspaceExecutor;
 pub use process::{ManagedProcessControl, ProcessEventRecorder};
 pub use publisher::StoreEventPublisher;
 pub use usage::{StoreUsageSink, UsageAccountingGateway};
+pub use workspace_inspector::ExecutorWorkspaceInspector;
 pub use workspace_ops::GitWorkspaceOps;

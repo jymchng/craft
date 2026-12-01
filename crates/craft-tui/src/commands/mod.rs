@@ -14,6 +14,8 @@
 
 pub mod builtin;
 pub mod keybindings;
+#[cfg(test)]
+mod tests;
 
 use std::fmt;
 use std::sync::Arc;

@@ -29,6 +29,8 @@
 
 pub mod config;
 pub mod registries;
+#[cfg(test)]
+mod tests;
 
 use std::time::Duration;
 

@@ -385,30 +385,6 @@ fn the_tui_owns_no_storage_agent_loop_or_policy() {
     assert!(!files.is_empty());
 }
 
-/// PRD 07 §8.4: tmux integration stays isolated from rendering and
-/// application logic. The module may only refer to itself within the crate.
-#[test]
-fn the_tmux_module_is_isolated_from_the_rest_of_the_crate() {
-    let mut files = Vec::new();
-    rust_files(&manifest_dir().join("src/tmux"), &mut files);
-    assert!(!files.is_empty(), "missing module `tmux`");
-    for file in files {
-        let source = std::fs::read_to_string(&file).unwrap();
-        for (number, line) in source.lines().enumerate() {
-            let code = line.split("//").next().unwrap_or_default();
-            for (index, _) in code.match_indices("crate::") {
-                assert!(
-                    code[index..].starts_with("crate::tmux"),
-                    "{}:{}: the tmux module must not use other crate modules: {}",
-                    file.display(),
-                    number + 1,
-                    line.trim()
-                );
-            }
-        }
-    }
-}
-
 #[test]
 fn the_module_layout_matches_the_architecture() {
     for module in [
@@ -427,7 +403,6 @@ fn the_module_layout_matches_the_architecture() {
         "client",
         "extensions",
         "testing",
-        "tmux",
     ] {
         assert!(
             manifest_dir().join("src").join(module).is_dir(),

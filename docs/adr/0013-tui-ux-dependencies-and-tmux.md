@@ -1,5 +1,8 @@
 # ADR 0013: TUI rendering dependencies and tmux integration approach
 
+> **Update 2026-12-01 — tmux integration descoped.** The project owner decided Craft does not need tmux integration: the daemon already keeps sessions alive without any client, tool execution runs through the daemon's executors, and the TUI runs inside tmux without integration. The `craft_tui::tmux` module built from this ADR was removed from the codebase. The tmux sections below are kept as a record of the evaluation only; PRD 07 §8 and §16.5 are not implemented. The dependency decisions in this ADR are unaffected.
+
+
 - Status: Proposed
 - Date: 2026-12-01
 - Deciders: TUI workstream (PRD 06, PRD 07)

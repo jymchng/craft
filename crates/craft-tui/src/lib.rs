@@ -41,9 +41,9 @@
 //!
 //! This crate is the *foundation*: the presentation is deliberately plain
 //! (conversation first, temporary overlays, no sidebar). The visual design,
-//! Markdown and syntax highlighting, the richer interactive features and the
-//! tmux integration are later phases that plug into the contracts defined
-//! here; see `docs/architecture/tui.md`.
+//! Markdown and syntax highlighting and the richer interactive features are
+//! later phases that plug into the contracts defined here; see
+//! `docs/architecture/tui.md`.
 //!
 //! Entry point: [`run`]. A host connects a [`craft_client::Client`]
 //! (declaring [`recommended_capabilities`]) and passes it in.
@@ -64,7 +64,6 @@ pub mod state;
 pub mod terminal;
 pub mod testing;
 pub mod themes;
-pub mod tmux;
 
 use std::sync::Arc;
 use std::time::Duration;

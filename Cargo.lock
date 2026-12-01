@@ -771,6 +771,40 @@ dependencies = [
 ]
 
 [[package]]
+name = "craft-daemon"
+version = "0.1.0"
+dependencies = [
+ "async-trait",
+ "bytes",
+ "chrono",
+ "clap",
+ "craft-application",
+ "craft-artifacts",
+ "craft-client",
+ "craft-config",
+ "craft-domain",
+ "craft-execution",
+ "craft-git",
+ "craft-observability",
+ "craft-permissions",
+ "craft-protocol",
+ "craft-provider",
+ "craft-provider-testing",
+ "craft-runtime",
+ "craft-server",
+ "craft-storage",
+ "craft-tools",
+ "futures",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "thiserror 2.0.21",
+ "tokio",
+ "tokio-util",
+ "tracing",
+]
+
+[[package]]
 name = "craft-domain"
 version = "0.1.0"
 dependencies = [

@@ -58,9 +58,9 @@ impl ExtensionGrant {
     #[must_use]
     pub const fn admits(&self, category: ActionCategory) -> bool {
         match category {
-            ActionCategory::Navigation | ActionCategory::Presentation | ActionCategory::Extension => {
-                true
-            }
+            ActionCategory::Navigation
+            | ActionCategory::Presentation
+            | ActionCategory::Extension => true,
             ActionCategory::ApplicationCommand => self.application_commands,
             ActionCategory::ClientRequest => self.client_requests,
             ActionCategory::System => false,
@@ -100,7 +100,8 @@ impl CommandRegistrar<'_> {
             command.category = CommandCategory::Extension;
         }
         if let Err(error) = self.registry.register(command) {
-            self.problems.push(format!("extension `{}`: {error}", self.extension));
+            self.problems
+                .push(format!("extension `{}`: {error}", self.extension));
         }
     }
 }
@@ -124,7 +125,8 @@ impl KeybindingRegistrar<'_> {
             source: BindingSource::Extension(self.extension.to_owned()),
         };
         if let Err(conflict) = self.registry.register(binding) {
-            self.problems.push(format!("extension `{}`: {conflict}", self.extension));
+            self.problems
+                .push(format!("extension `{}`: {conflict}", self.extension));
         }
     }
 }
@@ -154,7 +156,9 @@ impl ScreenRegistrar<'_> {
         let id = route.id.clone();
         match self.navigation.register(route) {
             Ok(()) => self.screens.insert(id, screen),
-            Err(error) => self.problems.push(format!("extension `{}`: {error}", self.extension)),
+            Err(error) => self
+                .problems
+                .push(format!("extension `{}`: {error}", self.extension)),
         }
     }
 }
@@ -183,7 +187,8 @@ impl ThemeRegistrar<'_> {
         }
         if let Err(issues) = self.registry.register_spec(spec) {
             for issue in issues {
-                self.problems.push(format!("extension `{}`: {issue}", self.extension));
+                self.problems
+                    .push(format!("extension `{}`: {issue}", self.extension));
             }
         }
     }
@@ -292,7 +297,9 @@ pub(crate) fn register(
         });
     });
     if let Err(panic) = outcome {
-        problems.push(format!("extension `{id}` panicked during registration: {panic}"));
+        problems.push(format!(
+            "extension `{id}` panicked during registration: {panic}"
+        ));
     }
     problems
 }

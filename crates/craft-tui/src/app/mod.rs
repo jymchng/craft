@@ -365,7 +365,10 @@ impl App {
         let mut ticker = tokio::time::interval(TICK);
         ticker.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
         if let Ok(size) = terminal.size() {
-            self.handle(TuiEvent::Terminal(TerminalEvent::Resize(size.width, size.height)));
+            self.handle(TuiEvent::Terminal(TerminalEvent::Resize(
+                size.width,
+                size.height,
+            )));
         }
         self.start();
         self.draw(terminal).map_err(draw_error)?;
@@ -425,7 +428,10 @@ impl App {
             aborted += self.tasks.len();
         }
         self.tasks.shutdown().await;
-        let report = self.client.close_within(half.max(Duration::from_millis(50))).await;
+        let report = self
+            .client
+            .close_within(half.max(Duration::from_millis(50)))
+            .await;
         ShutdownReport {
             aborted_tasks: aborted,
             live_tasks: self.tasks.len() + self.runner.live_tasks(),

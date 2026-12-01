@@ -47,9 +47,17 @@ fn slash_lines_run_with_arguments_aliases_and_case_folding() {
     let actions = registry.run_slash("  /EXIT  ", &h.state).unwrap();
     assert_eq!(actions, [TuiAction::System(SystemAction::Quit)]);
     assert_eq!(registry.run_slash("/q", &h.state).unwrap(), actions);
-    assert_eq!(registry.run_slash("exit", &h.state), Err(CommandError::NotACommand));
+    assert_eq!(
+        registry.run_slash("exit", &h.state),
+        Err(CommandError::NotACommand)
+    );
     let theme = registry.run_slash("/theme   light ", &h.state).unwrap();
-    assert_eq!(theme, [TuiAction::Ui(crate::actions::UiAction::SetTheme("light".into()))]);
+    assert_eq!(
+        theme,
+        [TuiAction::Ui(crate::actions::UiAction::SetTheme(
+            "light".into()
+        ))]
+    );
     assert_eq!(
         registry.run(&"nav.back".into(), &h.state, "").unwrap(),
         [TuiAction::Navigation(NavAction::Back)]
@@ -61,16 +69,30 @@ fn errors_are_helpful() {
     let h = Harness::new();
     let registry = &h.registries.commands;
     let unknown = registry.run_slash("/sesions", &h.state).unwrap_err();
-    assert_eq!(unknown.to_string(), "unknown command `/sesions` (did you mean /sessions?)");
+    assert_eq!(
+        unknown.to_string(),
+        "unknown command `/sesions` (did you mean /sessions?)"
+    );
     let nonsense = registry.run_slash("/zzzzqq", &h.state).unwrap_err();
-    assert_eq!(nonsense.to_string(), "unknown command `/zzzzqq` (try /help)");
+    assert_eq!(
+        nonsense.to_string(),
+        "unknown command `/zzzzqq` (try /help)"
+    );
     let unavailable = registry.run_slash("/steer go", &h.state).unwrap_err();
-    assert_eq!(unavailable.to_string(), "/steer: open a session first (/sessions)");
+    assert_eq!(
+        unavailable.to_string(),
+        "/steer: open a session first (/sessions)"
+    );
     let reserved = registry.run_slash("/tmux", &h.state).unwrap_err();
     assert!(matches!(reserved, CommandError::Unavailable { .. }));
     assert!(reserved.to_string().contains("arrives with the tmux phase"));
-    let invalid = registry.run_slash("/resume not-an-id", &h.state).unwrap_err();
-    assert!(invalid.to_string().contains("usage: /resume [session id]"), "{invalid}");
+    let invalid = registry
+        .run_slash("/resume not-an-id", &h.state)
+        .unwrap_err();
+    assert!(
+        invalid.to_string().contains("usage: /resume [session id]"),
+        "{invalid}"
+    );
     assert!(matches!(
         registry.run(&"no.such".into(), &h.state, ""),
         Err(CommandError::Unknown { .. })
@@ -95,15 +117,33 @@ fn completion_of_names_and_arguments() {
     assert_eq!(registry.complete(&h.state, "/he"), ["/help"]);
     assert_eq!(registry.complete(&h.state, "/th"), ["/theme"]);
     assert!(registry.complete(&h.state, "he").is_empty());
-    assert_eq!(registry.complete(&h.state, "/").len(), registry.slash_names().len());
-    assert_eq!(registry.complete(&h.state, "/theme hi"), ["/theme high-contrast"]);
+    assert_eq!(
+        registry.complete(&h.state, "/").len(),
+        registry.slash_names().len()
+    );
+    assert_eq!(
+        registry.complete(&h.state, "/theme hi"),
+        ["/theme high-contrast"]
+    );
     assert_eq!(registry.complete(&h.state, "/mode ").len(), 2);
-    assert!(registry.complete(&h.state, "/help x").is_empty(), "no completer: nothing offered");
-    assert_eq!(registry.complete_line(&h.state, "/he").as_deref(), Some("/help "));
+    assert!(
+        registry.complete(&h.state, "/help x").is_empty(),
+        "no completer: nothing offered"
+    );
+    assert_eq!(
+        registry.complete_line(&h.state, "/he").as_deref(),
+        Some("/help ")
+    );
     assert_eq!(registry.complete_line(&h.state, "/re").as_deref(), None);
-    assert_eq!(registry.complete_line(&h.state, "/res").as_deref(), Some("/resume "));
+    assert_eq!(
+        registry.complete_line(&h.state, "/res").as_deref(),
+        Some("/resume ")
+    );
     assert_eq!(registry.complete_line(&h.state, "/zzz"), None);
-    assert_eq!(registry.complete_line(&h.state, "/theme m").as_deref(), Some("/theme monochrome "));
+    assert_eq!(
+        registry.complete_line(&h.state, "/theme m").as_deref(),
+        Some("/theme monochrome ")
+    );
 }
 
 #[test]
@@ -113,7 +153,10 @@ fn fuzzy_scoring_prefers_prefixes_and_contiguous_matches() {
     let prefix = fuzzy_score("ses", "sessions").unwrap();
     let scattered = fuzzy_score("ses", "show status").unwrap();
     assert!(prefix > scattered, "{prefix} > {scattered}");
-    assert!(fuzzy_score("NEW", "New session").is_some(), "case-insensitive");
+    assert!(
+        fuzzy_score("NEW", "New session").is_some(),
+        "case-insensitive"
+    );
     assert!(fuzzy_score("ns", "New session").unwrap() > fuzzy_score("ns", "transcripts").unwrap());
 }
 
@@ -125,14 +168,24 @@ fn search_is_fuzzy_context_aware_and_skips_interface_commands() {
         matches.iter().map(|m| m.command.title.clone()).collect()
     };
     let all = registry.search(&h.state, "");
-    assert!(all.iter().all(|m| m.command.category != CommandCategory::Interface));
+    assert!(
+        all.iter()
+            .all(|m| m.command.category != CommandCategory::Interface)
+    );
     let sessions = registry.search(&h.state, "sess");
     assert_eq!(titles(&sessions)[0], "Browse sessions");
     // Without a session, session commands are listed last, with the reason.
     let interrupt = registry.search(&h.state, "interrupt");
-    assert_eq!(interrupt[0].unavailable.as_deref(), Some("open a session first (/sessions)"));
+    assert_eq!(
+        interrupt[0].unavailable.as_deref(),
+        Some("open a session first (/sessions)")
+    );
     let unavailable_first = all.iter().position(|m| m.unavailable.is_some()).unwrap();
-    assert!(all[unavailable_first..].iter().all(|m| m.unavailable.is_some()));
+    assert!(
+        all[unavailable_first..]
+            .iter()
+            .all(|m| m.unavailable.is_some())
+    );
     h.open_default();
     let interrupt = registry.search(&h.state, "interrupt");
     assert!(interrupt[0].unavailable.is_none());

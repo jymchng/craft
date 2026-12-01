@@ -109,7 +109,13 @@ fn definitions() -> Vec<CommandDefinition> {
         .args("[session id]")
         .describe("open a previous session (no argument: pick from the list)")
         .completer(|state, _| {
-            state.app.sessions.iter().take(50).map(|s| s.id.to_string()).collect()
+            state
+                .app
+                .sessions
+                .iter()
+                .take(50)
+                .map(|s| s.id.to_string())
+                .collect()
         }),
         CommandDefinition::simple(
             "nav.approvals",
@@ -149,7 +155,10 @@ fn definitions() -> Vec<CommandDefinition> {
             if state.client.caps.create {
                 Ok(())
             } else {
-                Err(format!("creating sessions is {}", crate::state::NOT_AVAILABLE))
+                Err(format!(
+                    "creating sessions is {}",
+                    crate::state::NOT_AVAILABLE
+                ))
             }
         }),
         CommandDefinition::simple(
@@ -173,24 +182,37 @@ fn definitions() -> Vec<CommandDefinition> {
         )
         .slash("cancel")
         .available(need_session),
-        CommandDefinition::new("session.steer", "Steer the running turn", Cat::Conversation, |ctx| {
-            if ctx.args.is_empty() {
-                return Err("guidance text is missing".to_owned());
-            }
-            Ok(vec![TuiAction::App(AppCommand::Steer(ctx.args.to_owned()))])
-        })
+        CommandDefinition::new(
+            "session.steer",
+            "Steer the running turn",
+            Cat::Conversation,
+            |ctx| {
+                if ctx.args.is_empty() {
+                    return Err("guidance text is missing".to_owned());
+                }
+                Ok(vec![TuiAction::App(AppCommand::Steer(ctx.args.to_owned()))])
+            },
+        )
         .slash("steer")
         .args("<text>")
         .describe("send guidance to the turn that is running")
         .available(need_session),
-        CommandDefinition::new("session.archive", "Archive this session", Cat::Session, |ctx| {
-            let view = ctx.state.view().ok_or("no session is open")?;
-            Ok(vec![TuiAction::confirm(
-                "Archive session?",
-                format!("\"{}\" is removed from active listings.", view.session.title),
-                TuiAction::App(AppCommand::Archive(view.session.id.clone())),
-            )])
-        })
+        CommandDefinition::new(
+            "session.archive",
+            "Archive this session",
+            Cat::Session,
+            |ctx| {
+                let view = ctx.state.view().ok_or("no session is open")?;
+                Ok(vec![TuiAction::confirm(
+                    "Archive session?",
+                    format!(
+                        "\"{}\" is removed from active listings.",
+                        view.session.title
+                    ),
+                    TuiAction::App(AppCommand::Archive(view.session.id.clone())),
+                )])
+            },
+        )
         .slash("archive")
         .available(need_session),
         CommandDefinition::new("session.fork", "Fork this session", Cat::Session, |ctx| {
@@ -201,15 +223,20 @@ fn definitions() -> Vec<CommandDefinition> {
         .slash("fork")
         .args("[title]")
         .available(need_session),
-        CommandDefinition::new("session.mode", "Change execution mode", Cat::Session, |ctx| {
-            let mode = match ctx.args {
-                "foreground" | "fg" => ExecutionMode::Foreground,
-                "background" | "bg" => ExecutionMode::Background,
-                "" => return Err("the mode is missing".to_owned()),
-                other => return Err(format!("`{other}` is not foreground or background")),
-            };
-            Ok(vec![TuiAction::App(AppCommand::SetMode(mode))])
-        })
+        CommandDefinition::new(
+            "session.mode",
+            "Change execution mode",
+            Cat::Session,
+            |ctx| {
+                let mode = match ctx.args {
+                    "foreground" | "fg" => ExecutionMode::Foreground,
+                    "background" | "bg" => ExecutionMode::Background,
+                    "" => return Err("the mode is missing".to_owned()),
+                    other => return Err(format!("`{other}` is not foreground or background")),
+                };
+                Ok(vec![TuiAction::App(AppCommand::SetMode(mode))])
+            },
+        )
         .slash("mode")
         .args("<foreground|background>")
         .completer(|_, _| vec!["foreground".to_owned(), "background".to_owned()])
@@ -243,7 +270,9 @@ fn definitions() -> Vec<CommandDefinition> {
             "composer.clear_queue",
             "Drop queued inputs",
             Cat::Conversation,
-            vec![TuiAction::Ui(UiAction::Composer(ComposerAction::ClearQueue))],
+            vec![TuiAction::Ui(UiAction::Composer(
+                ComposerAction::ClearQueue,
+            ))],
         )
         .slash("unqueue")
         .describe("remove every input that is still queued locally"),
@@ -259,12 +288,20 @@ fn definitions() -> Vec<CommandDefinition> {
         .args("[theme id]")
         .describe("switch theme (no argument: next theme)")
         .completer(|_, _| {
-            [ThemeId::DARK, ThemeId::LIGHT, ThemeId::HIGH_CONTRAST, ThemeId::MONOCHROME]
-                .map(str::to_owned)
-                .to_vec()
+            [
+                ThemeId::DARK,
+                ThemeId::LIGHT,
+                ThemeId::HIGH_CONTRAST,
+                ThemeId::MONOCHROME,
+            ]
+            .map(str::to_owned)
+            .to_vec()
         }),
         CommandDefinition::new("app.status", "Show status", Cat::System, |ctx| {
-            Ok(vec![TuiAction::notify(NoticeLevel::Info, status_text(ctx.state))])
+            Ok(vec![TuiAction::notify(
+                NoticeLevel::Info,
+                status_text(ctx.state),
+            )])
         })
         .slash("status")
         .describe("connection, session and pending work"),
@@ -326,35 +363,64 @@ fn definitions() -> Vec<CommandDefinition> {
         ui("ui.next_tab", "Next tab", UiAction::NextTab),
         ui("ui.prev_tab", "Previous tab", UiAction::PrevTab),
         ui("ui.search", "Search", UiAction::Screen("search".to_owned())),
-        ui("ui.archive", "Archive selected", UiAction::Screen("archive".to_owned())),
+        ui(
+            "ui.archive",
+            "Archive selected",
+            UiAction::Screen("archive".to_owned()),
+        ),
         ui("dialog.yes", "Confirm", UiAction::ConfirmYes),
         composer("composer.submit", "Submit", ComposerAction::Submit),
         composer("composer.newline", "New line", ComposerAction::Newline),
-        composer("composer.complete", "Complete command", ComposerAction::Complete),
-        composer("composer.history_prev", "Previous input", ComposerAction::HistoryPrev),
-        composer("composer.history_next", "Next input", ComposerAction::HistoryNext),
-        composer("composer.edit_queued", "Edit queued input", ComposerAction::EditQueued),
-        composer("composer.steer", "Send to running turn", ComposerAction::Steer),
+        composer(
+            "composer.complete",
+            "Complete command",
+            ComposerAction::Complete,
+        ),
+        composer(
+            "composer.history_prev",
+            "Previous input",
+            ComposerAction::HistoryPrev,
+        ),
+        composer(
+            "composer.history_next",
+            "Next input",
+            ComposerAction::HistoryNext,
+        ),
+        composer(
+            "composer.edit_queued",
+            "Edit queued input",
+            ComposerAction::EditQueued,
+        ),
+        composer(
+            "composer.steer",
+            "Send to running turn",
+            ComposerAction::Steer,
+        ),
         CommandDefinition::new("dialog.approve", "Approve once", Cat::Interface, |ctx| {
             Ok(vec![TuiAction::App(AppCommand::Approve {
                 approval_id: dialog_approval(ctx)?,
                 for_session: false,
             })])
         }),
-        CommandDefinition::new("dialog.approve_session", "Allow for session", Cat::Interface, |ctx| {
-            let approval_id = dialog_approval(ctx)?;
-            let offered = ctx
-                .state
-                .approval(&approval_id)
-                .is_some_and(AppState::offers_session_scope);
-            if !offered {
-                return Err("the server does not offer \"allow for session\" here".to_owned());
-            }
-            Ok(vec![TuiAction::App(AppCommand::Approve {
-                approval_id,
-                for_session: true,
-            })])
-        }),
+        CommandDefinition::new(
+            "dialog.approve_session",
+            "Allow for session",
+            Cat::Interface,
+            |ctx| {
+                let approval_id = dialog_approval(ctx)?;
+                let offered = ctx
+                    .state
+                    .approval(&approval_id)
+                    .is_some_and(AppState::offers_session_scope);
+                if !offered {
+                    return Err("the server does not offer \"allow for session\" here".to_owned());
+                }
+                Ok(vec![TuiAction::App(AppCommand::Approve {
+                    approval_id,
+                    for_session: true,
+                })])
+            },
+        ),
         CommandDefinition::new("dialog.reject", "Reject", Cat::Interface, |ctx| {
             Ok(vec![TuiAction::App(AppCommand::Reject {
                 approval_id: dialog_approval(ctx)?,

@@ -108,8 +108,12 @@ pub trait Screen: Send + Sync {
 
     /// Reduces a presentation action on the screen's own UI sub-state and
     /// returns follow-up actions. Must be deterministic and must not block.
-    fn update(&self, ui: &mut UiState, ctx: &UpdateContext<'_>, action: &UiAction)
-    -> Vec<TuiAction>;
+    fn update(
+        &self,
+        ui: &mut UiState,
+        ctx: &UpdateContext<'_>,
+        action: &UiAction,
+    ) -> Vec<TuiAction>;
 
     /// Draws the screen into `area`. No I/O; must not panic for any `area`.
     fn render(&self, ctx: &RenderContext<'_>, frame: &mut Frame<'_>, area: Rect);

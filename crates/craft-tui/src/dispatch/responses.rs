@@ -32,9 +32,10 @@ fn on_stream(cx: &mut Cx<'_>, session_id: &SessionId, event: StreamEvent) {
         return;
     }
     let live = matches!(cx.state.client.link(), Some(StreamLink::Live));
-    let (Some(view), Some(subscription)) =
-        (cx.state.app.open.as_mut(), cx.state.client.subscription.as_mut())
-    else {
+    let (Some(view), Some(subscription)) = (
+        cx.state.app.open.as_mut(),
+        cx.state.client.subscription.as_mut(),
+    ) else {
         return;
     };
     match event {
@@ -98,7 +99,10 @@ fn session_notice(cx: &mut Cx<'_>, notice: SessionNotice) {
         }
         SessionNotice::ChildFinished { success, task, .. } => {
             if success {
-                cx.notify(NoticeLevel::Success, format!("Child agent finished: {task}"));
+                cx.notify(
+                    NoticeLevel::Success,
+                    format!("Child agent finished: {task}"),
+                );
             } else {
                 cx.notify(NoticeLevel::Error, format!("Child agent failed: {task}"));
             }
@@ -169,7 +173,10 @@ fn on_failure(cx: &mut Cx<'_>, request: ClientRequest, failure: TuiFailure) {
                 });
                 conversation.queue_paused = true;
             }
-            cx.notify(level, format!("{message}. Your text was kept; submit it again"));
+            cx.notify(
+                level,
+                format!("{message}. Your text was kept; submit it again"),
+            );
         }
         ClientRequest::DecideApproval { .. } if failure.kind == FailureKind::Conflict => {
             retryable = false;
@@ -203,16 +210,25 @@ fn announce_session_changes(cx: &mut Cx<'_>, fresh: &[Session]) {
         }
         match session.status {
             SessionStatus::Completed => {
-                news.push((NoticeLevel::Success, format!("\"{}\" completed", session.title)));
+                news.push((
+                    NoticeLevel::Success,
+                    format!("\"{}\" completed", session.title),
+                ));
             }
             SessionStatus::Failed => {
                 news.push((NoticeLevel::Error, format!("\"{}\" failed", session.title)));
             }
             SessionStatus::WaitingForInput => {
-                news.push((NoticeLevel::Warn, format!("\"{}\" is waiting for input", session.title)));
+                news.push((
+                    NoticeLevel::Warn,
+                    format!("\"{}\" is waiting for input", session.title),
+                ));
             }
             SessionStatus::Recovering => {
-                news.push((NoticeLevel::Warn, format!("\"{}\" is recovering", session.title)));
+                news.push((
+                    NoticeLevel::Warn,
+                    format!("\"{}\" is recovering", session.title),
+                ));
             }
             _ => {}
         }
@@ -318,7 +334,10 @@ fn on_success(cx: &mut Cx<'_>, request: ClientRequest, data: ResponseData) {
         }
         (ClientRequest::CreateSession(_), ResponseData::Session(session)) => {
             let id = session.id.clone();
-            cx.notify(NoticeLevel::Success, format!("Created \"{}\"", session.title));
+            cx.notify(
+                NoticeLevel::Success,
+                format!("Created \"{}\"", session.title),
+            );
             cx.state.app.upsert_session(*session);
             cx.push(NavAction::To(NavTarget::session(routes::CONVERSATION, id)));
         }
@@ -335,14 +354,20 @@ fn on_success(cx: &mut Cx<'_>, request: ClientRequest, data: ResponseData) {
             }
             (SessionOp::Fork { .. }, ResponseData::Session(fork)) => {
                 let id = fork.id.clone();
-                cx.notify(NoticeLevel::Success, format!("Forked into \"{}\"", fork.title));
+                cx.notify(
+                    NoticeLevel::Success,
+                    format!("Forked into \"{}\"", fork.title),
+                );
                 cx.state.app.upsert_session(*fork);
                 cx.push(NavAction::To(NavTarget::session(routes::CONVERSATION, id)));
             }
             (SessionOp::Archive, ResponseData::Session(session)) => {
                 cx.state.app.sessions.retain(|s| s.id != session.id);
                 close_if_open(cx, &session_id);
-                cx.notify(NoticeLevel::Success, format!("Archived \"{}\"", session.title));
+                cx.notify(
+                    NoticeLevel::Success,
+                    format!("Archived \"{}\"", session.title),
+                );
             }
             (op, ResponseData::Session(session)) => {
                 // Without a live stream the response is the only news.
@@ -357,9 +382,15 @@ fn on_success(cx: &mut Cx<'_>, request: ClientRequest, data: ResponseData) {
                     view.session = (*session).clone();
                 }
                 cx.state.app.upsert_session(*session);
-                cx.notify(NoticeLevel::Info, format!("{} requested", capitalize(op.label())));
+                cx.notify(
+                    NoticeLevel::Info,
+                    format!("{} requested", capitalize(op.label())),
+                );
             }
-            (op, _) => cx.notify(NoticeLevel::Info, format!("{} done", capitalize(op.label()))),
+            (op, _) => cx.notify(
+                NoticeLevel::Info,
+                format!("{} done", capitalize(op.label())),
+            ),
         },
         (ClientRequest::DecideApproval { .. }, ResponseData::Approval(approval)) => {
             if approval.status != ApprovalStatus::Pending {
@@ -375,7 +406,11 @@ fn on_success(cx: &mut Cx<'_>, request: ClientRequest, data: ResponseData) {
             };
             cx.notify(
                 level,
-                format!("{}: {}", capitalize(approval.status.as_str()), approval.action_description),
+                format!(
+                    "{}: {}",
+                    capitalize(approval.status.as_str()),
+                    approval.action_description
+                ),
             );
         }
         (request, _) => {

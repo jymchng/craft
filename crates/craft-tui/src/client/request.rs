@@ -160,10 +160,7 @@ impl ClientRequest {
     /// "loading" and whose failures are not turned into toasts every time.
     #[must_use]
     pub const fn is_background(&self) -> bool {
-        matches!(
-            self,
-            Self::ListSessions | Self::ListApprovals
-        )
+        matches!(self, Self::ListSessions | Self::ListApprovals)
     }
 }
 

@@ -23,8 +23,8 @@ use crate::commands::keybindings::KeyScope;
 use crate::components::{text, widgets};
 use crate::navigation::{RouteDefinition, routes};
 use crate::state::{
-    ActivityKind, ActivityState, AppState, ApplicationCache, ClientState, NoticeLevel,
-    SessionView, StreamLink, UiState,
+    ActivityKind, ActivityState, AppState, ApplicationCache, ClientState, NoticeLevel, SessionView,
+    StreamLink, UiState,
 };
 use crate::themes::{Glyphs, Theme};
 
@@ -125,13 +125,21 @@ pub fn timeline_lines(
     let mut lines: Vec<Line<'static>> = Vec::new();
     if view.history_truncated {
         lines.push(Line::styled(
-            text::truncate("(older history not loaded: /history)", width, glyphs.ellipsis),
+            text::truncate(
+                "(older history not loaded: /history)",
+                width,
+                glyphs.ellipsis,
+            ),
             theme.dim,
         ));
     }
     for entry in &view.history {
         lines.push(Line::styled(
-            text::truncate(&entry.kind.as_str().replace('_', " "), width, glyphs.ellipsis),
+            text::truncate(
+                &entry.kind.as_str().replace('_', " "),
+                width,
+                glyphs.ellipsis,
+            ),
             theme.dim,
         ));
         for line in text::wrap(&entry.display_text(), body_width) {
@@ -173,8 +181,16 @@ pub fn timeline_lines(
             ActivityKind::UserMessage | ActivityKind::AssistantText | ActivityKind::Reasoning
         );
         let body = text::wrap(&activity.body, body_width);
-        let body = if activity.body.is_empty() { Vec::new() } else { body };
-        let shown = if conversational { body.len() } else { body.len().min(PREVIEW_LINES) };
+        let body = if activity.body.is_empty() {
+            Vec::new()
+        } else {
+            body
+        };
+        let shown = if conversational {
+            body.len()
+        } else {
+            body.len().min(PREVIEW_LINES)
+        };
         for line in &body[..shown] {
             lines.push(Line::styled(format!("  {line}"), theme.base));
         }
@@ -241,9 +257,16 @@ fn render_timeline(ctx: &RenderContext<'_>, frame: &mut Frame<'_>, area: Rect) {
     };
     let mut area = area;
     if let Some((message, urgent)) = banner(&state.client) {
-        let style = if urgent { ctx.theme.warn } else { ctx.theme.dim };
+        let style = if urgent {
+            ctx.theme.warn
+        } else {
+            ctx.theme.dim
+        };
         let line = text::truncate(&message, usize::from(area.width), ctx.glyphs.ellipsis);
-        frame.render_widget(Paragraph::new(Line::styled(line, style)), Rect { height: 1, ..area });
+        frame.render_widget(
+            Paragraph::new(Line::styled(line, style)),
+            Rect { height: 1, ..area },
+        );
         area = Rect {
             y: area.y + 1,
             height: area.height - 1,
@@ -252,11 +275,20 @@ fn render_timeline(ctx: &RenderContext<'_>, frame: &mut Frame<'_>, area: Rect) {
     }
     let lines = timeline_lines(view, ctx.theme, ctx.glyphs, area.width);
     if lines.is_empty() {
-        widgets::empty_state(frame, area, "No messages yet. Type below to start.", ctx.theme);
+        widgets::empty_state(
+            frame,
+            area,
+            "No messages yet. Type below to start.",
+            ctx.theme,
+        );
         return;
     }
     let height = usize::from(area.height);
-    let scroll = state.ui.conversation.scroll.min(lines.len().saturating_sub(height));
+    let scroll = state
+        .ui
+        .conversation
+        .scroll
+        .min(lines.len().saturating_sub(height));
     let end = lines.len() - scroll;
     let start = end.saturating_sub(height);
     frame.render_widget(Paragraph::new(lines[start..end].to_vec()), area);
@@ -281,7 +313,8 @@ fn render_queue(ctx: &RenderContext<'_>, frame: &mut Frame<'_>, area: Rect) {
                 String::new()
             };
             let head = format!("queued #{}: ", index + 1);
-            let room = usize::from(area.width).saturating_sub(text::width(&head) + text::width(&more));
+            let room =
+                usize::from(area.width).saturating_sub(text::width(&head) + text::width(&more));
             let body = text::truncate(
                 &text::sanitize(&queued.text.replace('\n', " ")),
                 room,
@@ -317,19 +350,28 @@ fn render_composer(ctx: &RenderContext<'_>, frame: &mut Frame<'_>, area: Rect, f
     let theme = ctx.theme;
     let mut text_area = area;
     if area.height > 1 {
-        let rule = ctx.glyphs.border.horizontal_top.repeat(usize::from(area.width));
+        let rule = ctx
+            .glyphs
+            .border
+            .horizontal_top
+            .repeat(usize::from(area.width));
         let hint = text::truncate(
             &format!(" {} ", composer_hint(ctx)),
             usize::from(area.width.saturating_sub(4)),
             ctx.glyphs.ellipsis,
         );
         let style = if focused { theme.focus } else { theme.border };
-        frame.render_widget(Paragraph::new(Line::styled(rule, style)), Rect { height: 1, ..area });
+        frame.render_widget(
+            Paragraph::new(Line::styled(rule, style)),
+            Rect { height: 1, ..area },
+        );
         frame.render_widget(
             Paragraph::new(Line::styled(hint.clone(), theme.dim)),
             Rect {
                 x: area.x + 2.min(area.width),
-                width: u16::try_from(text::width(&hint)).unwrap_or(0).min(area.width.saturating_sub(2)),
+                width: u16::try_from(text::width(&hint))
+                    .unwrap_or(0)
+                    .min(area.width.saturating_sub(2)),
                 height: 1,
                 ..area
             },
@@ -381,7 +423,10 @@ fn render_composer(ctx: &RenderContext<'_>, frame: &mut Frame<'_>, area: Rect, f
             + u16::try_from(prompt_width + cursor_x)
                 .unwrap_or(u16::MAX)
                 .min(text_area.width - 1);
-        let y = text_area.y + u16::try_from(row - first).unwrap_or(0).min(text_area.height - 1);
+        let y = text_area.y
+            + u16::try_from(row - first)
+                .unwrap_or(0)
+                .min(text_area.height - 1);
         frame.set_cursor_position(Position { x, y });
     }
 }
@@ -415,17 +460,18 @@ impl Screen for ConversationScreen {
         let (width, _) = ui.terminal.size;
         let conversation = &mut ui.conversation;
         let area = Rect::new(0, 0, width, u16::try_from(ctx.page).unwrap_or(u16::MAX));
-        let viewport = regions(area, conversation.composer.lines().len(), conversation.queue.len())
-            .timeline
-            .height;
+        let viewport = regions(
+            area,
+            conversation.composer.lines().len(),
+            conversation.queue.len(),
+        )
+        .timeline
+        .height;
         let page = isize::from(i16::try_from(viewport.max(2) - 1).unwrap_or(i16::MAX));
         let scroll_by = |conversation: &mut crate::state::ConversationUi, delta: isize| {
             // Positive delta moves towards newer content (down).
             let limit = max_scroll(ctx.app, width, viewport);
-            conversation.scroll = conversation
-                .scroll
-                .saturating_add_signed(-delta)
-                .min(limit);
+            conversation.scroll = conversation.scroll.saturating_add_signed(-delta).min(limit);
         };
         match action {
             UiAction::Input(chord) => {
@@ -460,7 +506,11 @@ impl Screen for ConversationScreen {
             return;
         }
         let ui = &ctx.state.ui;
-        let regions = regions(area, ui.conversation.composer.lines().len(), ui.conversation.queue.len());
+        let regions = regions(
+            area,
+            ui.conversation.composer.lines().len(),
+            ui.conversation.queue.len(),
+        );
         let focused = ui.navigation.current().as_str() == routes::CONVERSATION
             && ui.overlays.dialog.is_none();
         render_timeline(ctx, frame, regions.timeline);

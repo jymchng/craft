@@ -263,7 +263,10 @@ mod tests {
         assert_ne!(first, second);
         assert!(client.is_pending(|r| matches!(r, ClientRequest::ListSessions)));
         assert_eq!(client.foreground_pending().count(), 0);
-        assert_eq!(client.finish(first).map(|p| p.request), Some(ClientRequest::ListSessions));
+        assert_eq!(
+            client.finish(first).map(|p| p.request),
+            Some(ClientRequest::ListSessions)
+        );
         assert_eq!(client.finish(first), None);
         assert!(client.begin(&ClientRequest::ListSessions, now()).is_some());
     }

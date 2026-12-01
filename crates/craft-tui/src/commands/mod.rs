@@ -160,7 +160,12 @@ impl CommandDefinition {
     }
 
     /// A command that always emits the same actions.
-    pub fn simple(id: &str, title: &str, category: CommandCategory, actions: Vec<TuiAction>) -> Self {
+    pub fn simple(
+        id: &str,
+        title: &str,
+        category: CommandCategory,
+        actions: Vec<TuiAction>,
+    ) -> Self {
         Self::new(id, title, category, move |_| Ok(actions.clone()))
     }
 
@@ -172,7 +177,11 @@ impl CommandDefinition {
             &format!("reserved.{slash}"),
             title,
             CommandCategory::System,
-            move |_| Err(format!("/{name} is reserved; it arrives with the {phase} phase")),
+            move |_| {
+                Err(format!(
+                    "/{name} is reserved; it arrives with the {phase} phase"
+                ))
+            },
         )
         .slash(slash);
         command.reserved = true;
@@ -421,7 +430,10 @@ impl CommandRegistry {
     ///
     /// [`CommandError`]; unknown names come with suggestions.
     pub fn run_slash(&self, line: &str, state: &AppState) -> Result<Vec<TuiAction>, CommandError> {
-        let body = line.trim().strip_prefix('/').ok_or(CommandError::NotACommand)?;
+        let body = line
+            .trim()
+            .strip_prefix('/')
+            .ok_or(CommandError::NotACommand)?;
         let (name, args) = match body.split_once(char::is_whitespace) {
             Some((name, args)) => (name, args.trim()),
             None => (body, ""),
@@ -481,7 +493,10 @@ impl CommandRegistry {
     /// Primary slash names (no aliases), in registration order.
     #[must_use]
     pub fn slash_names(&self) -> Vec<String> {
-        self.commands.iter().filter_map(|c| c.slash.clone()).collect()
+        self.commands
+            .iter()
+            .filter_map(|c| c.slash.clone())
+            .collect()
     }
 
     /// Completion candidates for a composer line that starts with `/`.

@@ -36,7 +36,10 @@ fn log_buffer_joins_partial_lines_and_skips_duplicates() {
     let lines: Vec<&str> = log.lines.iter().map(String::as_str).collect();
     assert_eq!(lines, ["compiling", "linking", "done", "extra"]);
     assert!(log.append(&chunk(500, "later\n")));
-    assert_eq!(log.lines.get(4).map(String::as_str), Some("[... output gap ...]"));
+    assert_eq!(
+        log.lines.get(4).map(String::as_str),
+        Some("[... output gap ...]")
+    );
     assert!(!log.append(&chunk(506, "")));
 }
 
@@ -78,8 +81,18 @@ fn stream_text_survives_a_gap_until_completion() {
     let mut view = empty_view();
     let created = json!({"item": item(SES, "itm_1", 1, "assistant_message", "in_progress", json!({"text": ""}))});
     view.apply_event(&event(SES, 1, "item.created", created));
-    view.apply_event(&event(SES, 2, "item.delta", json!({"item_id": "itm_1", "offset": 0, "delta": "Hel"})));
-    view.apply_event(&event(SES, 3, "item.delta", json!({"item_id": "itm_1", "offset": 9, "delta": "!"})));
+    view.apply_event(&event(
+        SES,
+        2,
+        "item.delta",
+        json!({"item_id": "itm_1", "offset": 0, "delta": "Hel"}),
+    ));
+    view.apply_event(&event(
+        SES,
+        3,
+        "item.delta",
+        json!({"item_id": "itm_1", "offset": 9, "delta": "!"}),
+    ));
     let activity = &view.activities()[0];
     assert_eq!(activity.body, "Hel");
     assert!(activity.partial, "a lost delta is flagged, not hidden");
@@ -89,7 +102,12 @@ fn stream_text_survives_a_gap_until_completion() {
     assert_eq!(activity.body, "Hello world!");
     assert!(!activity.partial && !activity.streaming);
     // A late delta after completion changes nothing.
-    view.apply_event(&event(SES, 5, "item.delta", json!({"item_id": "itm_1", "offset": 12, "delta": "?"})));
+    view.apply_event(&event(
+        SES,
+        5,
+        "item.delta",
+        json!({"item_id": "itm_1", "offset": 12, "delta": "?"}),
+    ));
     assert_eq!(view.items[0].text(), Some("Hello world!"));
 }
 
@@ -99,27 +117,41 @@ fn history_pages_are_merged_without_duplicates() {
     view.history_truncated = true;
     let created = json!({"item": item(SES, "itm_5", 5, "user_message", "completed", json!({"text": "recent"}))});
     view.apply_event(&event(SES, 9, "item.created", created));
-    let entry = |id: &str, sequence: u64, item_id: Option<&str>| -> craft_protocol::dto::TranscriptEntry {
-        let mut value = json!({
-            "id": id, "session_id": SES, "kind": "user_message", "state": "finalized",
-            "sequence": sequence, "updated_sequence": sequence, "created_at": TS,
-            "content": [{"kind": "text", "text": format!("entry {id}")}]
-        });
-        if let Some(item_id) = item_id {
-            value["item_id"] = json!(item_id);
-        }
-        serde_json::from_value(value).unwrap()
-    };
+    let entry =
+        |id: &str, sequence: u64, item_id: Option<&str>| -> craft_protocol::dto::TranscriptEntry {
+            let mut value = json!({
+                "id": id, "session_id": SES, "kind": "user_message", "state": "finalized",
+                "sequence": sequence, "updated_sequence": sequence, "created_at": TS,
+                "content": [{"kind": "text", "text": format!("entry {id}")}]
+            });
+            if let Some(item_id) = item_id {
+                value["item_id"] = json!(item_id);
+            }
+            serde_json::from_value(value).unwrap()
+        };
     let added = view.prepend_history(
-        vec![entry("msg_2", 2, None), entry("msg_1", 1, None), entry("msg_5", 9, Some("itm_5"))],
+        vec![
+            entry("msg_2", 2, None),
+            entry("msg_1", 1, None),
+            entry("msg_5", 9, Some("itm_5")),
+        ],
         true,
         Some("cursor-1".into()),
     );
     assert_eq!(added, 2, "an entry already shown as an item is skipped");
-    assert_eq!(view.history.iter().map(|e| e.id.as_str()).collect::<Vec<_>>(), ["msg_1", "msg_2"]);
+    assert_eq!(
+        view.history
+            .iter()
+            .map(|e| e.id.as_str())
+            .collect::<Vec<_>>(),
+        ["msg_1", "msg_2"]
+    );
     assert!(view.history_truncated);
     assert_eq!(view.history_cursor.as_deref(), Some("cursor-1"));
-    assert_eq!(view.prepend_history(vec![entry("msg_1", 1, None)], false, None), 0);
+    assert_eq!(
+        view.prepend_history(vec![entry("msg_1", 1, None)], false, None),
+        0
+    );
     assert!(!view.history_truncated);
 }
 
@@ -227,7 +259,12 @@ impl Model {
                     return;
                 }
                 let n = self.id();
-                let turn = turn(SES, &format!("trn_{n}"), self.turns.len() as u64 + 1, "running");
+                let turn = turn(
+                    SES,
+                    &format!("trn_{n}"),
+                    self.turns.len() as u64 + 1,
+                    "running",
+                );
                 self.turns.push(turn.clone());
                 self.session["current_turn_id"] = turn["id"].clone();
                 self.emit("turn.started", json!({"turn": turn}));
@@ -243,18 +280,36 @@ impl Model {
                 };
                 turn["status"] = json!(status);
                 let turn = turn.clone();
-                self.session.as_object_mut().unwrap().remove("current_turn_id");
+                self.session
+                    .as_object_mut()
+                    .unwrap()
+                    .remove("current_turn_id");
                 self.emit(event_type, json!({"turn": turn}));
             }
             Op::NewItem(kind) => {
                 let n = self.id();
                 let (kind, status, payload) = match kind {
                     0 => ("assistant_message", "in_progress", json!({"text": ""})),
-                    1 => ("user_message", "completed", json!({"text": format!("message {n}")})),
-                    2 => ("tool_call", "in_progress", json!({"tool_call_id": "c", "tool_name": "grep", "arguments": {}})),
+                    1 => (
+                        "user_message",
+                        "completed",
+                        json!({"text": format!("message {n}")}),
+                    ),
+                    2 => (
+                        "tool_call",
+                        "in_progress",
+                        json!({"tool_call_id": "c", "tool_name": "grep", "arguments": {}}),
+                    ),
                     _ => ("status_update", "completed", json!({"message": "working"})),
                 };
-                let item = item(SES, &format!("itm_{n}"), self.items.len() as u64 + 1, kind, status, payload);
+                let item = item(
+                    SES,
+                    &format!("itm_{n}"),
+                    self.items.len() as u64 + 1,
+                    kind,
+                    status,
+                    payload,
+                );
                 self.items.push(item.clone());
                 self.emit("item.created", json!({"item": item}));
             }
@@ -302,18 +357,31 @@ impl Model {
                 let at = index % self.approvals.len();
                 let mut approval = self.approvals.remove(at);
                 approval["status"] = json!(if approved { "approved" } else { "expired" });
-                let event_type = if approved { "permission.approved" } else { "permission.expired" };
+                let event_type = if approved {
+                    "permission.approved"
+                } else {
+                    "permission.expired"
+                };
                 self.emit(event_type, json!({"approval": approval}));
             }
             Op::Status(status) => {
-                let to = ["running", "waiting_for_approval", "waiting_for_input", "completed", "failed"]
-                    [usize::from(status)];
+                let to = [
+                    "running",
+                    "waiting_for_approval",
+                    "waiting_for_input",
+                    "completed",
+                    "failed",
+                ][usize::from(status)];
                 let from = self.session["status"].clone();
                 self.session["status"] = json!(to);
                 self.emit("session.status.changed", json!({"from": from, "to": to}));
             }
             Op::Mode(background) => {
-                let to = if background { "background" } else { "foreground" };
+                let to = if background {
+                    "background"
+                } else {
+                    "foreground"
+                };
                 self.session["execution_mode"] = json!(to);
                 self.emit("session.execution_mode.changed", json!({"to": to}));
             }
@@ -324,7 +392,10 @@ impl Model {
                     ("stalled", "runtime.stalled"),
                     ("terminated", "runtime.terminated"),
                 ][usize::from(status)];
-                let generation = self.runtime.as_ref().map_or(1, |r| r["generation"].as_u64().unwrap() + 1);
+                let generation = self
+                    .runtime
+                    .as_ref()
+                    .map_or(1, |r| r["generation"].as_u64().unwrap() + 1);
                 let runtime = json!({
                     "id": "rtm_1", "session_id": SES, "status": status, "generation": generation,
                     "recovery_state": "none"
@@ -369,7 +440,11 @@ impl Model {
                 let delegation = &mut self.agents[running[index % running.len()]];
                 delegation["status"] = json!(if success { "completed" } else { "failed" });
                 let delegation = delegation.clone();
-                let event_type = if success { "agent.completed" } else { "agent.failed" };
+                let event_type = if success {
+                    "agent.completed"
+                } else {
+                    "agent.failed"
+                };
                 self.emit(event_type, json!({"delegation": delegation}));
             }
             Op::Unknown => self.emit("future.thing.happened", json!({"x": 1})),

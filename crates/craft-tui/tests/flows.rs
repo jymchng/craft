@@ -25,7 +25,10 @@ use tokio::sync::mpsc;
 const WAIT: Duration = Duration::from_secs(5);
 
 async fn until(app: &mut App, what: &str, done: impl FnMut(&AppState) -> bool) {
-    assert!(app.pump_until(WAIT, done).await, "timed out waiting for: {what}");
+    assert!(
+        app.pump_until(WAIT, done).await,
+        "timed out waiting for: {what}"
+    );
 }
 
 fn send(app: &mut App, events: impl IntoIterator<Item = TuiEvent>) {
@@ -48,11 +51,20 @@ fn live(state: &AppState) -> bool {
 }
 
 fn notices(app: &App) -> Vec<String> {
-    app.state().ui.notifications.log.iter().map(|n| n.text.clone()).collect()
+    app.state()
+        .ui
+        .notifications
+        .log
+        .iter()
+        .map(|n| n.text.clone())
+        .collect()
 }
 
 async fn open(app: &mut App, session: &str) {
-    app.dispatch(TuiAction::open_session(routes::CONVERSATION, session.parse().unwrap()));
+    app.dispatch(TuiAction::open_session(
+        routes::CONVERSATION,
+        session.parse().unwrap(),
+    ));
     until(app, "the session to be live", live).await;
 }
 
@@ -68,17 +80,29 @@ async fn full_conversation_flow_preserves_state_across_navigation() {
 
     // 1-2. Create a session; it is opened and followed live.
     command(&mut app, "/new Fix parser");
-    until(&mut app, "the new session to open", |s| s.view().is_some() && live(s)).await;
+    until(&mut app, "the new session to open", |s| {
+        s.view().is_some() && live(s)
+    })
+    .await;
     let session = app.state().session_id().unwrap().to_string();
     assert_eq!(app.state().view().unwrap().session.title, "Fix parser");
-    assert!(app.state().client.subscription.as_ref().unwrap().attachment.is_some());
+    assert!(
+        app.state()
+            .client
+            .subscription
+            .as_ref()
+            .unwrap()
+            .attachment
+            .is_some()
+    );
     assert!(screen(&app).starts_with("craft"));
 
     // 3. Send a message (with an idempotency key).
     send(&mut app, typed("please fix the parser"));
     app.handle(alt(KeyCode::Enter));
     until(&mut app, "the turn to start", |s| {
-        s.view().is_some_and(|v| v.active_turn().is_some() && v.items.len() == 1)
+        s.view()
+            .is_some_and(|v| v.active_turn().is_some() && v.items.len() == 1)
             && s.ui.conversation.sending.is_none()
     })
     .await;
@@ -92,11 +116,18 @@ async fn full_conversation_flow_preserves_state_across_navigation() {
     server.delta(&session, &message, "Looking at ");
     server.delta(&session, &message, "the tokenizer…");
     until(&mut app, "the streamed text", |s| {
-        s.view().unwrap().items.iter().any(|i| i.text() == Some("Looking at the tokenizer…"))
+        s.view()
+            .unwrap()
+            .items
+            .iter()
+            .any(|i| i.text() == Some("Looking at the tokenizer…"))
     })
     .await;
     let text = screen(&app);
-    assert!(text.contains("assistant [running]") && text.contains("Looking at the tokenizer…"), "{text}");
+    assert!(
+        text.contains("assistant [running]") && text.contains("Looking at the tokenizer…"),
+        "{text}"
+    );
 
     // Input typed while the agent works is queued, not sent.
     send(&mut app, typed("also add a test"));
@@ -113,7 +144,11 @@ async fn full_conversation_flow_preserves_state_across_navigation() {
         })
     })
     .await;
-    assert_eq!(app.state().view().unwrap().active_activities().len(), 2, "concurrent activities");
+    assert_eq!(
+        app.state().view().unwrap().active_activities().len(),
+        2,
+        "concurrent activities"
+    );
 
     // Approval: the dialog opens, the decision goes through the server.
     server.request_approval(&session, "Run cargo test", None);
@@ -122,7 +157,10 @@ async fn full_conversation_flow_preserves_state_across_navigation() {
     })
     .await;
     assert!(screen(&app).contains("Run cargo test"));
-    assert_eq!(app.state().view().unwrap().session.status.as_str(), "waiting_for_approval");
+    assert_eq!(
+        app.state().view().unwrap().session.status.as_str(),
+        "waiting_for_approval"
+    );
     app.handle(char_key('a'));
     until(&mut app, "the approval to be resolved", |s| {
         s.pending_approvals().is_empty() && s.ui.overlays.dialog.is_none()
@@ -152,28 +190,57 @@ async fn full_conversation_flow_preserves_state_across_navigation() {
     let scroll = app.state().ui.conversation.scroll;
     let before = app.state().view().unwrap().projection();
     app.handle(ctrl(KeyCode::Char('o')));
-    assert_eq!(app.state().ui.navigation.current().as_str(), routes::SESSIONS);
+    assert_eq!(
+        app.state().ui.navigation.current().as_str(),
+        routes::SESSIONS
+    );
     until(&mut app, "the refreshed list", |s| {
-        s.app.sessions.iter().any(|x| x.status.as_str() == "running")
+        s.app
+            .sessions
+            .iter()
+            .any(|x| x.status.as_str() == "running")
     })
     .await;
-    assert!(screen(&app).contains("Fix parser  [running] foreground / open here"), "{}", screen(&app));
+    assert!(
+        screen(&app).contains("Fix parser  [running] foreground / open here"),
+        "{}",
+        screen(&app)
+    );
     app.handle(key(KeyCode::F(1)));
     assert!(screen(&app).contains("Keys: global"));
     app.handle(key(KeyCode::Esc));
     app.handle(key(KeyCode::Esc));
-    assert_eq!(app.state().ui.navigation.current().as_str(), routes::CONVERSATION);
+    assert_eq!(
+        app.state().ui.navigation.current().as_str(),
+        routes::CONVERSATION
+    );
     assert_eq!(app.state().ui.conversation.composer.text(), "next idea");
     assert_eq!(app.state().ui.conversation.scroll, scroll);
     assert_eq!(app.state().view().unwrap().projection(), before);
 
     // Leaving closes the subscription and the client; the session lives on.
     let report = app.shutdown(Duration::from_secs(3)).await;
-    assert_eq!((report.aborted_tasks, report.live_tasks, report.client_live_tasks), (0, 0, 0));
+    assert_eq!(
+        (
+            report.aborted_tasks,
+            report.live_tasks,
+            report.client_live_tasks
+        ),
+        (0, 0, 0)
+    );
     assert!(server.eventually(|s| s.subscribers(&session) == 0).await);
     assert_eq!(server.requests("client.bye").len(), 1);
-    for mutating in ["session.cancel", "session.terminate", "session.interrupt", "session.detach", "session.archive"] {
-        assert!(server.requests(mutating).is_empty(), "quitting must not call {mutating}");
+    for mutating in [
+        "session.cancel",
+        "session.terminate",
+        "session.interrupt",
+        "session.detach",
+        "session.archive",
+    ] {
+        assert!(
+            server.requests(mutating).is_empty(),
+            "quitting must not call {mutating}"
+        );
     }
 }
 
@@ -192,26 +259,49 @@ async fn two_tuis_converge_and_share_approvals() {
     send(&mut one, typed("go"));
     one.handle(alt(KeyCode::Enter));
     let message = {
-        until(&mut one, "the turn", |s| s.view().unwrap().active_turn().is_some()).await;
+        until(&mut one, "the turn", |s| {
+            s.view().unwrap().active_turn().is_some()
+        })
+        .await;
         server.begin_assistant(&session)
     };
     server.delta(&session, &message, "Thinking");
     server.raw_item(&session, "hologram", json!({"shape": "cube"}));
     server.emit(&session, "future.event", json!({"x": 1}));
-    server.request_approval(&session, "Delete build/", Some(json!({"offered_scopes": ["session"]})));
+    server.request_approval(
+        &session,
+        "Delete build/",
+        Some(json!({"offered_scopes": ["session"]})),
+    );
     let head = server.head(&session);
     for app in [&mut one, &mut two] {
-        until(app, "both to catch up", |s| s.view().unwrap().last_sequence == head).await;
-        assert!(matches!(app.state().ui.overlays.dialog, Some(Dialog::Approval(_))));
+        until(app, "both to catch up", |s| {
+            s.view().unwrap().last_sequence == head
+        })
+        .await;
+        assert!(matches!(
+            app.state().ui.overlays.dialog,
+            Some(Dialog::Approval(_))
+        ));
         assert!(screen(app).contains("s allow for session"));
     }
-    assert_eq!(one.state().view().unwrap().projection(), two.state().view().unwrap().projection());
-    assert_eq!(two.state().view().unwrap().unknown_events, 1, "unknown events are tolerated");
+    assert_eq!(
+        one.state().view().unwrap().projection(),
+        two.state().view().unwrap().projection()
+    );
+    assert_eq!(
+        two.state().view().unwrap().unknown_events,
+        1,
+        "unknown events are tolerated"
+    );
 
     // TUI one approves for the session; TUI two sees the dialog close.
     one.handle(char_key('s'));
     let head = |server: &FakeServer| server.head(&session);
-    until(&mut one, "one to see the decision", |s| s.pending_approvals().is_empty()).await;
+    until(&mut one, "one to see the decision", |s| {
+        s.pending_approvals().is_empty()
+    })
+    .await;
     let target = head(&server);
     for app in [&mut one, &mut two] {
         until(app, "both to converge again", |s| {
@@ -219,16 +309,29 @@ async fn two_tuis_converge_and_share_approvals() {
         })
         .await;
     }
-    assert_eq!(server.requests("permission.approve")[0]["params"]["scope"], "session");
+    assert_eq!(
+        server.requests("permission.approve")[0]["params"]["scope"],
+        "session"
+    );
     assert!(notices(&two).iter().any(|n| n == "Approval approved"));
-    assert_eq!(one.state().view().unwrap().projection(), two.state().view().unwrap().projection());
-    assert_eq!(two.state().view().unwrap().session.status.as_str(), "running");
+    assert_eq!(
+        one.state().view().unwrap().projection(),
+        two.state().view().unwrap().projection()
+    );
+    assert_eq!(
+        two.state().view().unwrap().session.status.as_str(),
+        "running"
+    );
 
     // One TUI quitting does not disturb the other or the session.
     one.shutdown(Duration::from_secs(3)).await;
     server.delta(&session, &message, " harder");
     until(&mut two, "two to keep receiving", |s| {
-        s.view().unwrap().items.iter().any(|i| i.text() == Some("Thinking harder"))
+        s.view()
+            .unwrap()
+            .items
+            .iter()
+            .any(|i| i.text() == Some("Thinking harder"))
     })
     .await;
     two.shutdown(Duration::from_secs(3)).await;
@@ -244,7 +347,10 @@ async fn reconnect_resumes_without_gaps_or_duplicates() {
     open(&mut app, &session).await;
     let message = server.begin_assistant(&session);
     server.delta(&session, &message, "one ");
-    until(&mut app, "the first delta", |s| s.view().unwrap().last_sequence == 2).await;
+    until(&mut app, "the first delta", |s| {
+        s.view().unwrap().last_sequence == 2
+    })
+    .await;
 
     server.drop_connections();
     // Produced while the client is away.
@@ -263,9 +369,13 @@ async fn reconnect_resumes_without_gaps_or_duplicates() {
     assert!(state.client.subscription.as_ref().unwrap().reconnects >= 1);
     assert_eq!(state.client.subscription.as_ref().unwrap().resyncs, 0);
     assert!(server.connections() >= 2);
-    assert_eq!(view.projection(), craft_tui::state::SessionView::from_snapshot(
-        serde_json::from_value(server_snapshot(&server, &session).await).unwrap()
-    ).projection());
+    assert_eq!(
+        view.projection(),
+        craft_tui::state::SessionView::from_snapshot(
+            serde_json::from_value(server_snapshot(&server, &session).await).unwrap()
+        )
+        .projection()
+    );
     app.shutdown(Duration::from_secs(3)).await;
 }
 
@@ -294,17 +404,27 @@ async fn resync_rebuilds_the_view_from_a_snapshot() {
     let mut app = server.app("one").await;
     open(&mut app, &session).await;
     server.raw_item(&session, "user_message", json!({"text": "before"}));
-    until(&mut app, "the first item", |s| s.view().unwrap().items.len() == 1).await;
+    until(&mut app, "the first item", |s| {
+        s.view().unwrap().items.len() == 1
+    })
+    .await;
     send(&mut app, typed("my draft"));
 
     server.drop_connections();
     for n in 0..5 {
-        server.raw_item(&session, "user_message", json!({"text": format!("missed {n}")}));
+        server.raw_item(
+            &session,
+            "user_message",
+            json!({"text": format!("missed {n}")}),
+        );
     }
     server.compact(&session);
     let head = server.head(&session);
     until(&mut app, "the resync", |s| {
-        s.client.subscription.as_ref().is_some_and(|sub| sub.resyncs == 1)
+        s.client
+            .subscription
+            .as_ref()
+            .is_some_and(|sub| sub.resyncs == 1)
             && s.view().unwrap().last_sequence == head
             && live(s)
     })
@@ -313,11 +433,18 @@ async fn resync_rebuilds_the_view_from_a_snapshot() {
     assert_eq!(view.items.len(), 6);
     assert_eq!(view.items[5].text(), Some("missed 4"));
     assert_eq!(app.state().ui.conversation.composer.text(), "my draft");
-    assert!(notices(&app).iter().any(|n| n.contains("reloaded from a snapshot")));
+    assert!(
+        notices(&app)
+            .iter()
+            .any(|n| n.contains("reloaded from a snapshot"))
+    );
 
     // Live delivery continues after the snapshot.
     server.raw_item(&session, "user_message", json!({"text": "after"}));
-    until(&mut app, "live events after the resync", |s| s.view().unwrap().items.len() == 7).await;
+    until(&mut app, "live events after the resync", |s| {
+        s.view().unwrap().items.len() == 7
+    })
+    .await;
     app.shutdown(Duration::from_secs(3)).await;
 }
 
@@ -330,14 +457,25 @@ async fn missing_capabilities_degrade_gracefully() {
     app.start();
     until(&mut app, "the session list", |s| s.app.sessions_loaded).await;
     command(&mut app, "/new nope");
-    assert!(notices(&app).last().unwrap().contains("not available on this server"));
+    assert!(
+        notices(&app)
+            .last()
+            .unwrap()
+            .contains("not available on this server")
+    );
     assert!(server.requests("session.create").is_empty());
 
-    app.dispatch(TuiAction::open_session(routes::CONVERSATION, session.parse().unwrap()));
+    app.dispatch(TuiAction::open_session(
+        routes::CONVERSATION,
+        session.parse().unwrap(),
+    ));
     until(&mut app, "the snapshot-only view", |s| s.view().is_some()).await;
     assert_eq!(app.state().client.link(), Some(&StreamLink::Unavailable));
     assert!(screen(&app).contains("live updates are not available on this server"));
-    assert!(server.requests("session.subscribe").is_empty(), "no call the negotiation forbids");
+    assert!(
+        server.requests("session.subscribe").is_empty(),
+        "no call the negotiation forbids"
+    );
     assert!(server.requests("session.attach").is_empty());
     command(&mut app, "/history");
     assert!(notices(&app).last().unwrap().contains("transcript.read"));
@@ -355,30 +493,59 @@ async fn failures_unsupported_methods_and_cancellation() {
 
     // The fake has no `session.fork`: answered with "method not found".
     command(&mut app, "/fork");
-    until(&mut app, "the fork failure", |s| s.client.pending.is_empty()).await;
-    assert_eq!(notices(&app).last().unwrap(), "fork: not available on this server");
+    until(&mut app, "the fork failure", |s| {
+        s.client.pending.is_empty()
+    })
+    .await;
+    assert_eq!(
+        notices(&app).last().unwrap(),
+        "fork: not available on this server"
+    );
 
     // A rejected message comes back to the composer; a retry works.
     server.fail("turn.start", ErrorKind::Validation, "input too long");
     send(&mut app, typed("hello"));
     app.handle(alt(KeyCode::Enter));
-    until(&mut app, "the rejection", |s| s.ui.conversation.sending.is_none()).await;
+    until(&mut app, "the rejection", |s| {
+        s.ui.conversation.sending.is_none()
+    })
+    .await;
     assert_eq!(app.state().ui.conversation.composer.text(), "hello");
     assert!(notices(&app).last().unwrap().contains("input too long"));
     server.clear_failure("turn.start");
     app.handle(alt(KeyCode::Enter));
-    until(&mut app, "the retry", |s| s.view().unwrap().active_turn().is_some()).await;
+    until(&mut app, "the retry", |s| {
+        s.view().unwrap().active_turn().is_some()
+    })
+    .await;
 
     // A request the server never answers can be cancelled; the SDK tells
     // the server, and nothing leaks.
     let other = server.add_session("Slow", "created");
     server.hold("event.snapshot");
-    app.dispatch(TuiAction::open_session(routes::CONVERSATION, other.parse().unwrap()));
-    assert!(server.eventually(|s| !s.requests("event.snapshot").is_empty()).await);
+    app.dispatch(TuiAction::open_session(
+        routes::CONVERSATION,
+        other.parse().unwrap(),
+    ));
+    assert!(
+        server
+            .eventually(|s| !s.requests("event.snapshot").is_empty())
+            .await
+    );
     assert!(screen(&app).contains("loading session"));
     command(&mut app, "/stop");
-    assert!(app.state().client.pending.iter().all(|p| p.request.is_background()));
-    assert!(server.eventually(|s| !s.requests("$/cancelRequest").is_empty()).await);
+    assert!(
+        app.state()
+            .client
+            .pending
+            .iter()
+            .all(|p| p.request.is_background())
+    );
+    assert!(
+        server
+            .eventually(|s| !s.requests("$/cancelRequest").is_empty())
+            .await
+    );
     assert!(app.state().view().is_none());
     let report = app.shutdown(Duration::from_secs(3)).await;
     assert_eq!((report.aborted_tasks, report.live_tasks), (0, 0));
@@ -405,11 +572,17 @@ async fn event_loop_runs_headless_and_stops_on_quit_signal_or_closed_input() {
         let server_session = session.clone();
         let state_probe = server.eventually(move |s| s.subscribers(&server_session) == 1);
         async move {
-            assert!(state_probe.await, "the loop opened and subscribed to the session");
+            assert!(
+                state_probe.await,
+                "the loop opened and subscribed to the session"
+            );
             for event in typed("hello") {
                 input.send(event).await.unwrap();
             }
-            input.send(TuiEvent::Terminal(TerminalEvent::Resize(60, 20))).await.unwrap();
+            input
+                .send(TuiEvent::Terminal(TerminalEvent::Resize(60, 20)))
+                .await
+                .unwrap();
             // Let the loop draw what was typed before asking it to quit.
             tokio::time::sleep(Duration::from_millis(150)).await;
             input.send(ctrl(KeyCode::Char('q'))).await.unwrap();
@@ -425,14 +598,24 @@ async fn event_loop_runs_headless_and_stops_on_quit_signal_or_closed_input() {
     assert!(text.contains("> hell"), "{text}");
     assert!(text.is_ascii(), "BASIC capabilities render ASCII only");
     let report = app.shutdown(Duration::from_secs(3)).await;
-    assert_eq!((report.aborted_tasks, report.live_tasks, report.client_live_tasks), (0, 0, 0));
+    assert_eq!(
+        (
+            report.aborted_tasks,
+            report.live_tasks,
+            report.client_live_tasks
+        ),
+        (0, 0, 0)
+    );
 
     // Shutdown future (what a signal resolves).
     let mut app = server.app("signal").await;
     let mut terminal = Terminal::new(TestBackend::new(80, 24)).unwrap();
     let (_input, rx) = mpsc::channel(8);
     let signal = tokio::time::sleep(Duration::from_millis(50));
-    tokio::time::timeout(WAIT, app.run(&mut terminal, rx, signal)).await.unwrap().unwrap();
+    tokio::time::timeout(WAIT, app.run(&mut terminal, rx, signal))
+        .await
+        .unwrap()
+        .unwrap();
     assert!(app.state().should_quit);
     app.shutdown(Duration::from_secs(3)).await;
 
@@ -440,7 +623,10 @@ async fn event_loop_runs_headless_and_stops_on_quit_signal_or_closed_input() {
     let mut app = server.app("closed").await;
     let (input, rx) = mpsc::channel::<TuiEvent>(8);
     drop(input);
-    tokio::time::timeout(WAIT, app.run(&mut terminal, rx, std::future::pending())).await.unwrap().unwrap();
+    tokio::time::timeout(WAIT, app.run(&mut terminal, rx, std::future::pending()))
+        .await
+        .unwrap()
+        .unwrap();
     let report = app.shutdown(Duration::from_secs(3)).await;
     assert_eq!(report.live_tasks, 0);
     assert_eq!(server.subscribers(&session), 0);
@@ -460,6 +646,10 @@ async fn shutdown_respects_its_deadline() {
     assert!(app.live_tasks() >= 2);
     let started = std::time::Instant::now();
     let report = app.shutdown(Duration::from_millis(600)).await;
-    assert!(started.elapsed() < Duration::from_secs(5), "took {:?}", started.elapsed());
+    assert!(
+        started.elapsed() < Duration::from_secs(5),
+        "took {:?}",
+        started.elapsed()
+    );
     assert_eq!(report.live_tasks, 0, "{report:?}");
 }

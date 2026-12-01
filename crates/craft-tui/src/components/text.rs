@@ -109,7 +109,10 @@ mod tests {
 
     #[test]
     fn wraps_words_and_keeps_line_breaks() {
-        assert_eq!(wrap("hello brave new world", 11), ["hello brave", "new world"]);
+        assert_eq!(
+            wrap("hello brave new world", 11),
+            ["hello brave", "new world"]
+        );
         assert_eq!(wrap("a\n\nb", 10), ["a", "", "b"]);
         assert_eq!(wrap("abcdefghij", 4), ["abcd", "efgh", "ij"]);
         assert!(wrap("anything", 0).is_empty());

@@ -33,7 +33,10 @@ fn start_turn(h: &Harness) -> Option<(String, String)> {
 }
 
 fn running_turn(h: &mut Harness, id: &str, sequence: u64) {
-    h.emit("turn.started", json!({"turn": turn(SES, id, sequence, "running")}));
+    h.emit(
+        "turn.started",
+        json!({"turn": turn(SES, id, sequence, "running")}),
+    );
 }
 
 // ----- start-up, timer, connection ------------------------------------------------------------
@@ -51,7 +54,14 @@ fn start_loads_sessions_and_approvals_and_opens_the_requested_session() {
         .collect();
     assert!(matches!(requests[0], ClientRequest::ListSessions));
     assert!(matches!(requests[1], ClientRequest::ListApprovals));
-    assert!(matches!(requests[2], ClientRequest::OpenSession { attach: true, subscribe: true, .. }));
+    assert!(matches!(
+        requests[2],
+        ClientRequest::OpenSession {
+            attach: true,
+            subscribe: true,
+            ..
+        }
+    ));
     assert_eq!(h.state.client.pending.len(), 3);
     assert_eq!(h.state.client.opening(), Some(&sid(SES)));
 }
@@ -62,14 +72,26 @@ fn timer_refreshes_periodically_and_expires_toasts() {
     h.action(TuiAction::notify(crate::state::NoticeLevel::Info, "hello"));
     h.event(TuiEvent::Timer(now()));
     assert_eq!(h.requests().len(), 2, "first tick refreshes");
-    let (id, _) = h.take_request(|r| matches!(r, ClientRequest::ListSessions)).unwrap();
-    h.respond(id, ResponseData::Sessions(vec![session("ses_9", "Other", "running")]));
+    let (id, _) = h
+        .take_request(|r| matches!(r, ClientRequest::ListSessions))
+        .unwrap();
+    h.respond(
+        id,
+        ResponseData::Sessions(vec![session("ses_9", "Other", "running")]),
+    );
     assert!(h.state.app.sessions_loaded);
     h.event(TuiEvent::Timer(now() + Duration::seconds(1)));
-    assert!(h.take_request(|r| matches!(r, ClientRequest::ListSessions)).is_none(), "not due yet");
+    assert!(
+        h.take_request(|r| matches!(r, ClientRequest::ListSessions))
+            .is_none(),
+        "not due yet"
+    );
     assert_eq!(h.state.ui.notifications.toasts.len(), 1);
     h.event(TuiEvent::Timer(now() + Duration::seconds(30)));
-    assert!(h.take_request(|r| matches!(r, ClientRequest::ListSessions)).is_some());
+    assert!(
+        h.take_request(|r| matches!(r, ClientRequest::ListSessions))
+            .is_some()
+    );
     assert!(h.state.ui.notifications.toasts.is_empty(), "toasts expire");
     assert_eq!(h.state.ui.notifications.log.len(), 1, "but stay in the log");
 }
@@ -86,12 +108,21 @@ fn connection_changes_are_announced_once() {
     assert_eq!(h.notices(), ["Connection lost; reconnecting..."]);
     h.event(TuiEvent::Connection(ConnectionStatus::Connected));
     assert_eq!(h.last_notice(), "Reconnected");
-    assert!(h.take_request(|r| matches!(r, ClientRequest::ListSessions)).is_some());
-    h.event(TuiEvent::Connection(ConnectionStatus::Closed { reason: "gave up".into() }));
+    assert!(
+        h.take_request(|r| matches!(r, ClientRequest::ListSessions))
+            .is_some()
+    );
+    h.event(TuiEvent::Connection(ConnectionStatus::Closed {
+        reason: "gave up".into(),
+    }));
     assert!(h.last_notice().contains("Connection closed: gave up"));
     let before = h.requests().len();
     h.event(TuiEvent::Timer(now() + Duration::seconds(60)));
-    assert_eq!(h.requests().len(), before, "no refresh on a closed connection");
+    assert_eq!(
+        h.requests().len(),
+        before,
+        "no refresh on a closed connection"
+    );
 }
 
 #[test]
@@ -115,7 +146,10 @@ fn typing_goes_to_the_composer_and_modified_enter_submits() {
     h.events(typed("fix it\nplease"));
     assert_eq!(h.composer(), "fix it\nplease", "Enter inserts a line break");
     h.event(alt(KeyCode::Enter));
-    assert_eq!(start_turn(&h), Some(("t-1".into(), "fix it\nplease".into())));
+    assert_eq!(
+        start_turn(&h),
+        Some(("t-1".into(), "fix it\nplease".into()))
+    );
     assert!(h.composer().is_empty());
     assert!(h.state.ui.conversation.sending.is_some());
     // Ctrl+Enter and Ctrl+S submit as well.
@@ -148,7 +182,10 @@ fn input_is_queued_while_a_turn_is_active_and_sent_afterwards() {
     running_turn(&mut h, "trn_1", 1);
     h.events(typed("second")).event(alt(KeyCode::Enter));
     h.events(typed("third")).event(alt(KeyCode::Enter));
-    assert!(start_turn(&h).is_none(), "nothing is sent while the turn runs");
+    assert!(
+        start_turn(&h).is_none(),
+        "nothing is sent while the turn runs"
+    );
     assert_eq!(h.state.ui.conversation.queue.len(), 2);
     assert!(h.screen(80, 24).contains("queued #1: second"));
 
@@ -158,14 +195,25 @@ fn input_is_queued_while_a_turn_is_active_and_sent_afterwards() {
     assert_eq!(h.state.ui.conversation.queue.len(), 1);
     h.events(typed("!")).event(alt(KeyCode::Enter));
 
-    h.emit("turn.completed", json!({"turn": turn(SES, "trn_1", 1, "completed")}));
+    h.emit(
+        "turn.completed",
+        json!({"turn": turn(SES, "trn_1", 1, "completed")}),
+    );
     let (key_1, text) = start_turn(&h).unwrap();
     assert_eq!(text, "second", "the queue drains in order, one at a time");
     assert_eq!(h.state.ui.conversation.queue.len(), 1);
-    let (id, _) = h.take_request(|r| matches!(r, ClientRequest::StartTurn { .. })).unwrap();
-    h.respond(id, ResponseData::Turn(Box::new(turn_dto(SES, "trn_2", 2, "running"))));
+    let (id, _) = h
+        .take_request(|r| matches!(r, ClientRequest::StartTurn { .. }))
+        .unwrap();
+    h.respond(
+        id,
+        ResponseData::Turn(Box::new(turn_dto(SES, "trn_2", 2, "running"))),
+    );
     assert!(start_turn(&h).is_none(), "the next one waits for trn_2");
-    h.emit("turn.completed", json!({"turn": turn(SES, "trn_2", 2, "completed")}));
+    h.emit(
+        "turn.completed",
+        json!({"turn": turn(SES, "trn_2", 2, "completed")}),
+    );
     let (key_2, text) = start_turn(&h).unwrap();
     assert_eq!(text, "third!");
     assert_ne!(key_1, key_2, "every input has its own idempotency key");
@@ -192,8 +240,13 @@ fn failed_submission_returns_the_text() {
     let mut h = Harness::new();
     h.open_default();
     h.events(typed("do it")).event(alt(KeyCode::Enter));
-    let (id, _) = h.take_request(|r| matches!(r, ClientRequest::StartTurn { .. })).unwrap();
-    h.fail(id, TuiFailure::new(ErrorClass::Connection, FailureKind::Other, "timed out"));
+    let (id, _) = h
+        .take_request(|r| matches!(r, ClientRequest::StartTurn { .. }))
+        .unwrap();
+    h.fail(
+        id,
+        TuiFailure::new(ErrorClass::Connection, FailureKind::Other, "timed out"),
+    );
     assert_eq!(h.composer(), "do it");
     assert!(h.state.ui.conversation.sending.is_none());
     assert!(h.last_notice().contains("message failed: timed out"));
@@ -209,11 +262,19 @@ fn steering_targets_the_running_turn() {
     assert_eq!(h.composer(), "faster");
     running_turn(&mut h, "trn_1", 1);
     h.event(alt(KeyCode::Char('s')));
-    let steer = h.take_request(|r| matches!(r, ClientRequest::Steer { .. })).unwrap().1;
-    assert!(matches!(steer, ClientRequest::Steer { ref text, ref turn_id, .. }
-        if text == "faster" && turn_id.as_str() == "trn_1"));
+    let steer = h
+        .take_request(|r| matches!(r, ClientRequest::Steer { .. }))
+        .unwrap()
+        .1;
+    assert!(
+        matches!(steer, ClientRequest::Steer { ref text, ref turn_id, .. }
+        if text == "faster" && turn_id.as_str() == "trn_1")
+    );
     h.command("/steer and add tests");
-    assert!(h.take_request(|r| matches!(r, ClientRequest::Steer { .. })).is_some());
+    assert!(
+        h.take_request(|r| matches!(r, ClientRequest::Steer { .. }))
+            .is_some()
+    );
 }
 
 #[test]
@@ -231,7 +292,9 @@ fn escape_cancels_input_then_scroll() {
 fn paste_is_inserted_verbatim_without_triggering_commands() {
     let mut h = Harness::new();
     h.open_default();
-    h.event(TuiEvent::Input(InputEvent::Paste("/exit\r\nline two\u{1b}[31m".into())));
+    h.event(TuiEvent::Input(InputEvent::Paste(
+        "/exit\r\nline two\u{1b}[31m".into(),
+    )));
     assert_eq!(h.composer(), "/exit\nline two[31m");
     assert!(!h.state.should_quit);
     assert!(h.effects.iter().all(|e| !matches!(e, Effect::Quit)));
@@ -250,13 +313,35 @@ fn slash_commands_resolve_through_the_registry() {
     assert_eq!(h.route(), routes::CONVERSATION);
 
     h.command("/frobnicate");
-    assert!(h.last_notice().contains("unknown command `/frobnicate`"), "{}", h.last_notice());
+    assert!(
+        h.last_notice().contains("unknown command `/frobnicate`"),
+        "{}",
+        h.last_notice()
+    );
     h.command("/hlp");
-    assert!(h.last_notice().contains("did you mean /help"), "{}", h.last_notice());
+    assert!(
+        h.last_notice().contains("did you mean /help"),
+        "{}",
+        h.last_notice()
+    );
     h.command("/mode");
-    assert!(h.last_notice().contains("usage: /mode <foreground|background>"), "{}", h.last_notice());
+    assert!(
+        h.last_notice()
+            .contains("usage: /mode <foreground|background>"),
+        "{}",
+        h.last_notice()
+    );
     h.command("/mode background");
-    assert!(h.take_request(|r| matches!(r, ClientRequest::SessionOp { op: SessionOp::SetMode(_), .. })).is_some());
+    assert!(
+        h.take_request(|r| matches!(
+            r,
+            ClientRequest::SessionOp {
+                op: SessionOp::SetMode(_),
+                ..
+            }
+        ))
+        .is_some()
+    );
     h.command("/plan");
     assert!(h.last_notice().contains("reserved"), "{}", h.last_notice());
     // Commands are remembered in the input history.
@@ -268,13 +353,34 @@ fn slash_commands_resolve_through_the_registry() {
 fn every_reserved_name_of_the_spec_is_registered() {
     let h = Harness::new();
     for name in [
-        "help", "model", "permissions", "plan", "compact", "clear", "resume", "sessions",
-        "agents", "tasks", "tmux", "config", "theme", "status", "exit",
+        "help",
+        "model",
+        "permissions",
+        "plan",
+        "compact",
+        "clear",
+        "resume",
+        "sessions",
+        "agents",
+        "tasks",
+        "tmux",
+        "config",
+        "theme",
+        "status",
+        "exit",
     ] {
         assert!(h.registries.commands.by_slash(name).is_some(), "/{name}");
     }
-    assert!(h.registries.problems.is_empty(), "{:?}", h.registries.problems);
-    assert!(h.registries.keys.conflicts().is_empty(), "{:?}", h.registries.keys.conflicts());
+    assert!(
+        h.registries.problems.is_empty(),
+        "{:?}",
+        h.registries.problems
+    );
+    assert!(
+        h.registries.keys.conflicts().is_empty(),
+        "{:?}",
+        h.registries.keys.conflicts()
+    );
 }
 
 #[test]
@@ -295,19 +401,36 @@ fn tab_completes_slash_commands_and_arguments() {
 fn commands_needing_a_session_say_so() {
     let mut h = Harness::new();
     h.command("/interrupt");
-    assert!(h.last_notice().contains("open a session first"), "{}", h.last_notice());
+    assert!(
+        h.last_notice().contains("open a session first"),
+        "{}",
+        h.last_notice()
+    );
     h.command("/status");
-    assert!(h.last_notice().contains("no session open"), "{}", h.last_notice());
+    assert!(
+        h.last_notice().contains("no session open"),
+        "{}",
+        h.last_notice()
+    );
     h.command("/new My task");
-    let request = h.take_request(|r| matches!(r, ClientRequest::CreateSession(_))).unwrap().1;
-    assert!(matches!(request, ClientRequest::CreateSession(p) if p.title.as_deref() == Some("My task")));
+    let request = h
+        .take_request(|r| matches!(r, ClientRequest::CreateSession(_)))
+        .unwrap()
+        .1;
+    assert!(
+        matches!(request, ClientRequest::CreateSession(p) if p.title.as_deref() == Some("My task"))
+    );
 }
 
 #[test]
 fn capabilities_gate_commands() {
     let mut h = Harness::with_registries(crate::app::Registries::builtin(), Caps::default());
     h.command("/new x");
-    assert!(h.last_notice().contains("not available on this server"), "{}", h.last_notice());
+    assert!(
+        h.last_notice().contains("not available on this server"),
+        "{}",
+        h.last_notice()
+    );
     assert!(h.requests().is_empty());
     h.action(AppCommand::Approve {
         approval_id: "apr_1".parse().unwrap(),
@@ -316,7 +439,10 @@ fn capabilities_gate_commands() {
     assert!(h.last_notice().contains("not available on this server"));
     h.action(ClientAction::LoadHistory);
     assert!(h.last_notice().contains("transcript.read"));
-    assert!(h.requests().is_empty(), "no call the negotiated capabilities forbid");
+    assert!(
+        h.requests().is_empty(),
+        "no call the negotiated capabilities forbid"
+    );
 }
 
 // ----- navigation -------------------------------------------------------------------------------
@@ -329,9 +455,17 @@ fn overlays_open_close_and_preserve_conversation_context() {
     h.state.ui.conversation.scroll = 3;
     h.event(ctrl(KeyCode::Char('o')));
     assert_eq!(h.route(), routes::SESSIONS);
-    assert!(h.take_request(|r| matches!(r, ClientRequest::ListSessions)).is_some(), "entering refreshes");
+    assert!(
+        h.take_request(|r| matches!(r, ClientRequest::ListSessions))
+            .is_some(),
+        "entering refreshes"
+    );
     h.event(char_key('j'));
-    assert_eq!(h.composer(), "half written", "list keys do not reach the composer");
+    assert_eq!(
+        h.composer(),
+        "half written",
+        "list keys do not reach the composer"
+    );
     h.event(key(KeyCode::F(1)));
     assert_eq!(h.route(), routes::HELP);
     h.event(key(KeyCode::Esc));
@@ -341,7 +475,10 @@ fn overlays_open_close_and_preserve_conversation_context() {
     assert_eq!(h.composer(), "half written");
     assert_eq!(h.state.ui.conversation.scroll, 3);
     let snapshot = h.state.navigation_snapshot();
-    assert_eq!((snapshot.route.as_str(), snapshot.session.as_deref()), ("conversation", Some(SES)));
+    assert_eq!(
+        (snapshot.route.as_str(), snapshot.session.as_deref()),
+        ("conversation", Some(SES))
+    );
 }
 
 #[test]
@@ -351,14 +488,20 @@ fn unknown_routes_and_failing_guards_are_refused_with_a_reason() {
     assert!(h.last_notice().contains("unknown screen `nowhere`"));
     assert_eq!(h.route(), routes::CONVERSATION);
     h.action(NavAction::Back);
-    assert_eq!(h.route(), routes::CONVERSATION, "back at the root is a no-op");
+    assert_eq!(
+        h.route(),
+        routes::CONVERSATION,
+        "back at the root is a no-op"
+    );
 }
 
 #[test]
 fn session_browser_searches_opens_and_archives() {
     let mut h = Harness::new();
     h.action(TuiAction::navigate(routes::SESSIONS));
-    let (id, _) = h.take_request(|r| matches!(r, ClientRequest::ListSessions)).unwrap();
+    let (id, _) = h
+        .take_request(|r| matches!(r, ClientRequest::ListSessions))
+        .unwrap();
     h.respond(
         id,
         ResponseData::Sessions(vec![
@@ -367,7 +510,10 @@ fn session_browser_searches_opens_and_archives() {
         ]),
     );
     let screen = h.screen(100, 30);
-    assert!(screen.contains("Refactor parser  [running] foreground / detached"), "{screen}");
+    assert!(
+        screen.contains("Refactor parser  [running] foreground / detached"),
+        "{screen}"
+    );
     h.event(char_key('/')).events(typed("flaky"));
     assert!(h.state.ui.sessions.searching);
     assert_eq!(h.state.ui.sessions.search, "flaky");
@@ -375,14 +521,25 @@ fn session_browser_searches_opens_and_archives() {
     h.event(key(KeyCode::Enter));
     assert!(!h.state.ui.sessions.searching);
     h.event(char_key('x'));
-    assert!(matches!(h.state.ui.overlays.dialog, Some(Dialog::Confirm { .. })));
+    assert!(matches!(
+        h.state.ui.overlays.dialog,
+        Some(Dialog::Confirm { .. })
+    ));
     h.event(char_key('n'));
     assert!(h.state.ui.overlays.dialog.is_none());
-    assert!(h.take_request(|r| matches!(r, ClientRequest::SessionOp { .. })).is_none());
+    assert!(
+        h.take_request(|r| matches!(r, ClientRequest::SessionOp { .. }))
+            .is_none()
+    );
     h.event(char_key('x')).event(char_key('y'));
-    let archive = h.take_request(|r| matches!(r, ClientRequest::SessionOp { .. })).unwrap().1;
-    assert!(matches!(archive, ClientRequest::SessionOp { ref session_id, op: SessionOp::Archive }
-        if session_id.as_str() == "ses_b"));
+    let archive = h
+        .take_request(|r| matches!(r, ClientRequest::SessionOp { .. }))
+        .unwrap()
+        .1;
+    assert!(
+        matches!(archive, ClientRequest::SessionOp { ref session_id, op: SessionOp::Archive }
+        if session_id.as_str() == "ses_b")
+    );
     h.event(key(KeyCode::Enter));
     assert_eq!(h.route(), routes::CONVERSATION);
     assert_eq!(h.state.client.opening().map(|s| s.as_str()), Some("ses_b"));
@@ -407,10 +564,19 @@ fn switching_sessions_parks_and_restores_the_draft() {
 fn approval_dialog_opens_decides_and_closes() {
     let mut h = Harness::new();
     h.open_default();
-    h.emit("permission.requested", json!({"approval": approval(SES, "apr_1", "Run rm -rf build")}));
-    assert_eq!(h.state.ui.overlays.dialog, Some(Dialog::Approval("apr_1".parse().unwrap())));
+    h.emit(
+        "permission.requested",
+        json!({"approval": approval(SES, "apr_1", "Run rm -rf build")}),
+    );
+    assert_eq!(
+        h.state.ui.overlays.dialog,
+        Some(Dialog::Approval("apr_1".parse().unwrap()))
+    );
     let screen = h.screen(80, 24);
-    assert!(screen.contains("Run rm -rf build") && screen.contains("risk: HIGH"), "{screen}");
+    assert!(
+        screen.contains("Run rm -rf build") && screen.contains("risk: HIGH"),
+        "{screen}"
+    );
     assert!(screen.contains("a approve once   r reject"), "{screen}");
     assert!(!screen.contains("allow for session"));
     // Typing does not leak into the composer while the dialog is open.
@@ -420,11 +586,23 @@ fn approval_dialog_opens_decides_and_closes() {
     h.event(char_key('s'));
     assert!(h.last_notice().contains("does not offer"));
     h.event(char_key('a'));
-    let (id, request) = h.take_request(|r| matches!(r, ClientRequest::DecideApproval { .. })).unwrap();
-    assert!(matches!(request, ClientRequest::DecideApproval {
-        decision: DecisionKind::Approve, scope: Some(ApprovalScope::Once), .. }));
+    let (id, request) = h
+        .take_request(|r| matches!(r, ClientRequest::DecideApproval { .. }))
+        .unwrap();
+    assert!(matches!(
+        request,
+        ClientRequest::DecideApproval {
+            decision: DecisionKind::Approve,
+            scope: Some(ApprovalScope::Once),
+            ..
+        }
+    ));
     h.event(char_key('a'));
-    assert!(h.take_request(|r| matches!(r, ClientRequest::DecideApproval { .. })).is_none(), "no double decision");
+    assert!(
+        h.take_request(|r| matches!(r, ClientRequest::DecideApproval { .. }))
+            .is_none(),
+        "no double decision"
+    );
     let mut decided = approval_dto(SES, "apr_1", "Run rm -rf build");
     decided.status = craft_protocol::dto::ApprovalStatus::Approved;
     h.respond(id, ResponseData::Approval(Box::new(decided)));
@@ -442,26 +620,48 @@ fn session_scope_is_offered_only_when_the_server_lists_it() {
     h.emit("permission.requested", json!({"approval": request}));
     assert!(h.screen(90, 24).contains("s allow for session"));
     h.event(char_key('s'));
-    let request = h.take_request(|r| matches!(r, ClientRequest::DecideApproval { .. })).unwrap().1;
-    assert!(matches!(request, ClientRequest::DecideApproval { scope: Some(ApprovalScope::Session), .. }));
+    let request = h
+        .take_request(|r| matches!(r, ClientRequest::DecideApproval { .. }))
+        .unwrap()
+        .1;
+    assert!(matches!(
+        request,
+        ClientRequest::DecideApproval {
+            scope: Some(ApprovalScope::Session),
+            ..
+        }
+    ));
 }
 
 #[test]
 fn dismissed_approval_stays_pending_and_resolution_elsewhere_closes_the_dialog() {
     let mut h = Harness::new();
     h.open_default();
-    h.emit("permission.requested", json!({"approval": approval(SES, "apr_1", "Push")}));
+    h.emit(
+        "permission.requested",
+        json!({"approval": approval(SES, "apr_1", "Push")}),
+    );
     h.event(key(KeyCode::Esc));
     assert!(h.state.ui.overlays.dialog.is_none());
-    assert_eq!(h.state.pending_approvals().len(), 1, "dismissing is not deciding");
+    assert_eq!(
+        h.state.pending_approvals().len(),
+        1,
+        "dismissing is not deciding"
+    );
     h.emit("item.created", json!({"item": item(SES, "itm_1", 1, "status_update", "completed", json!({"message": "x"}))}));
-    assert!(h.state.ui.overlays.dialog.is_none(), "it does not pop up again by itself");
+    assert!(
+        h.state.ui.overlays.dialog.is_none(),
+        "it does not pop up again by itself"
+    );
     // It is still reachable from the approvals overlay.
     h.event(ctrl(KeyCode::Char('a')));
     assert_eq!(h.route(), routes::APPROVALS);
     assert!(h.screen(80, 24).contains("[HIGH] Push"));
     h.event(key(KeyCode::Enter));
-    assert!(matches!(h.state.ui.overlays.dialog, Some(Dialog::Approval(_))));
+    assert!(matches!(
+        h.state.ui.overlays.dialog,
+        Some(Dialog::Approval(_))
+    ));
     // Another client decides it.
     let mut rejected = approval(SES, "apr_1", "Push");
     rejected["status"] = json!("rejected");
@@ -477,18 +677,53 @@ fn approvals_of_other_sessions_are_announced_and_decidable() {
     let mut h = Harness::new();
     h.open_default();
     h.action(ClientAction::Refresh);
-    let (id, _) = h.take_request(|r| matches!(r, ClientRequest::ListApprovals)).unwrap();
-    h.respond(id, ResponseData::Approvals(vec![approval_dto("ses_7", "apr_9", "Deploy")]));
-    assert!(h.last_notice().contains("1 approval(s) waiting in other sessions"));
-    assert!(h.state.ui.overlays.dialog.is_none(), "foreign approvals never interrupt");
+    let (id, _) = h
+        .take_request(|r| matches!(r, ClientRequest::ListApprovals))
+        .unwrap();
+    h.respond(
+        id,
+        ResponseData::Approvals(vec![approval_dto("ses_7", "apr_9", "Deploy")]),
+    );
+    assert!(
+        h.last_notice()
+            .contains("1 approval(s) waiting in other sessions")
+    );
+    assert!(
+        h.state.ui.overlays.dialog.is_none(),
+        "foreign approvals never interrupt"
+    );
     assert!(h.screen(100, 24).contains("1 approval(s)"));
     h.action(UiAction::ShowApproval("apr_9".parse().unwrap()));
     h.event(char_key('r'));
-    let (id, request) = h.take_request(|r| matches!(r, ClientRequest::DecideApproval { .. })).unwrap();
-    assert!(matches!(request, ClientRequest::DecideApproval { decision: DecisionKind::Reject, scope: None, .. }));
-    h.fail(id, TuiFailure::new(ErrorClass::Application, FailureKind::Conflict, "already decided"));
-    assert!(h.notices().iter().any(|n| n == "That approval was already decided"));
-    assert!(h.take_request(|r| matches!(r, ClientRequest::ListApprovals)).is_some(), "the list is refreshed");
+    let (id, request) = h
+        .take_request(|r| matches!(r, ClientRequest::DecideApproval { .. }))
+        .unwrap();
+    assert!(matches!(
+        request,
+        ClientRequest::DecideApproval {
+            decision: DecisionKind::Reject,
+            scope: None,
+            ..
+        }
+    ));
+    h.fail(
+        id,
+        TuiFailure::new(
+            ErrorClass::Application,
+            FailureKind::Conflict,
+            "already decided",
+        ),
+    );
+    assert!(
+        h.notices()
+            .iter()
+            .any(|n| n == "That approval was already decided")
+    );
+    assert!(
+        h.take_request(|r| matches!(r, ClientRequest::ListApprovals))
+            .is_some(),
+        "the list is refreshed"
+    );
 }
 
 // ----- stream, projection, recovery -------------------------------------------------------------
@@ -499,38 +734,79 @@ fn streaming_text_tool_activity_and_completion_are_projected() {
     h.open_default();
     running_turn(&mut h, "trn_1", 1);
     h.emit("item.created", json!({"item": item(SES, "itm_1", 1, "assistant_message", "in_progress", json!({"text": ""}))}));
-    h.emit("item.delta", json!({"item_id": "itm_1", "offset": 0, "delta": "Looking at "}));
-    h.emit("item.delta", json!({"item_id": "itm_1", "offset": 11, "delta": "the parser"}));
-    h.emit("item.delta", json!({"item_id": "itm_1", "offset": 11, "delta": "the parser"}));
+    h.emit(
+        "item.delta",
+        json!({"item_id": "itm_1", "offset": 0, "delta": "Looking at "}),
+    );
+    h.emit(
+        "item.delta",
+        json!({"item_id": "itm_1", "offset": 11, "delta": "the parser"}),
+    );
+    h.emit(
+        "item.delta",
+        json!({"item_id": "itm_1", "offset": 11, "delta": "the parser"}),
+    );
     let view = h.state.view().unwrap();
-    assert_eq!(view.items[0].text(), Some("Looking at the parser"), "duplicate deltas are ignored");
+    assert_eq!(
+        view.items[0].text(),
+        Some("Looking at the parser"),
+        "duplicate deltas are ignored"
+    );
     let activity = &view.activities()[0];
-    assert_eq!((&activity.kind, activity.state), (&ActivityKind::AssistantText, ActivityState::Running));
+    assert_eq!(
+        (&activity.kind, activity.state),
+        (&ActivityKind::AssistantText, ActivityState::Running)
+    );
     assert!(activity.streaming);
     assert!(h.screen(80, 24).contains("assistant [running]"));
 
     // Two tools run concurrently next to the streaming message.
     let call = |n: u32| json!({"tool_call_id": format!("c{n}"), "tool_name": "grep", "arguments": {"q": n}, "tool_execution_id": format!("tex_{n}")});
-    h.emit("item.created", json!({"item": item(SES, "itm_2", 2, "tool_call", "in_progress", call(1))}));
-    h.emit("item.created", json!({"item": item(SES, "itm_3", 3, "tool_call", "in_progress", call(2))}));
+    h.emit(
+        "item.created",
+        json!({"item": item(SES, "itm_2", 2, "tool_call", "in_progress", call(1))}),
+    );
+    h.emit(
+        "item.created",
+        json!({"item": item(SES, "itm_3", 3, "tool_call", "in_progress", call(2))}),
+    );
     h.emit("tool.execution.output", json!({"tool_execution_id": "tex_2", "chunk": {"offset": 0, "stream": "stdout", "text": "match one\n"}}));
     let view = h.state.view().unwrap();
     assert_eq!(view.active_activities().len(), 3);
     assert_eq!(view.activities()[2].body, "match one");
     assert!(h.screen(100, 30).contains("3 active"));
 
-    h.emit("item.completed", json!({"item": item(SES, "itm_3", 3, "tool_call", "completed", call(2))}));
-    h.emit("item.failed", json!({"item": item(SES, "itm_2", 2, "tool_call", "failed", call(1))}));
+    h.emit(
+        "item.completed",
+        json!({"item": item(SES, "itm_3", 3, "tool_call", "completed", call(2))}),
+    );
+    h.emit(
+        "item.failed",
+        json!({"item": item(SES, "itm_2", 2, "tool_call", "failed", call(1))}),
+    );
     h.emit("item.completed", json!({"item": item(SES, "itm_1", 1, "assistant_message", "completed", json!({"text": "Looking at the parser. Done."}))}));
-    h.emit("turn.completed", json!({"turn": turn(SES, "trn_1", 1, "completed")}));
+    h.emit(
+        "turn.completed",
+        json!({"turn": turn(SES, "trn_1", 1, "completed")}),
+    );
     let view = h.state.view().unwrap();
     let states: Vec<ActivityState> = view.activities().iter().map(|a| a.state).collect();
-    assert_eq!(states, [ActivityState::Completed, ActivityState::Failed, ActivityState::Completed]);
+    assert_eq!(
+        states,
+        [
+            ActivityState::Completed,
+            ActivityState::Failed,
+            ActivityState::Completed
+        ]
+    );
     assert_eq!(view.items[0].text(), Some("Looking at the parser. Done."));
     assert!(view.active_turn().is_none());
     assert_eq!(h.last_notice(), "Turn completed");
     let screen = h.screen(100, 30);
-    assert!(screen.contains("tool grep") && screen.contains("[failed]"), "{screen}");
+    assert!(
+        screen.contains("tool grep") && screen.contains("[failed]"),
+        "{screen}"
+    );
 }
 
 #[test]
@@ -538,11 +814,17 @@ fn tool_call_waiting_for_an_approval_is_marked() {
     let mut h = Harness::new();
     h.open_default();
     let call = json!({"tool_call_id": "c1", "tool_name": "shell", "arguments": {}, "tool_execution_id": "tex_1"});
-    h.emit("item.created", json!({"item": item(SES, "itm_1", 1, "tool_call", "in_progress", call)}));
+    h.emit(
+        "item.created",
+        json!({"item": item(SES, "itm_1", 1, "tool_call", "in_progress", call)}),
+    );
     let mut request = approval(SES, "apr_1", "Run tests");
     request["tool_execution_id"] = json!("tex_1");
     h.emit("permission.requested", json!({"approval": request}));
-    assert_eq!(h.state.view().unwrap().activities()[0].state, ActivityState::AwaitingApproval);
+    assert_eq!(
+        h.state.view().unwrap().activities()[0].state,
+        ActivityState::AwaitingApproval
+    );
     assert!(h.screen(80, 24).contains("[awaiting approval]"));
 }
 
@@ -550,20 +832,40 @@ fn tool_call_waiting_for_an_approval_is_marked() {
 fn replayed_events_do_not_raise_notifications_and_duplicates_are_ignored() {
     let mut h = Harness::new();
     h.open_default();
-    h.stream(&sid(SES), StreamEvent::Reconnecting { attempt: 1, cause: "eof".into() });
-    assert!(matches!(h.state.client.link(), Some(StreamLink::Reconnecting { .. })));
-    assert!(h.screen(80, 24).contains("connection lost (eof); reconnecting, attempt 1"));
+    h.stream(
+        &sid(SES),
+        StreamEvent::Reconnecting {
+            attempt: 1,
+            cause: "eof".into(),
+        },
+    );
+    assert!(matches!(
+        h.state.client.link(),
+        Some(StreamLink::Reconnecting { .. })
+    ));
+    assert!(
+        h.screen(80, 24)
+            .contains("connection lost (eof); reconnecting, attempt 1")
+    );
     h.stream(&sid(SES), StreamEvent::Reconnected { resumed_after: 0 });
     assert_eq!(h.state.client.link(), Some(&StreamLink::Replaying));
     let before = h.notices().len();
-    h.emit("turn.completed", json!({"turn": turn(SES, "trn_1", 1, "completed")}));
+    h.emit(
+        "turn.completed",
+        json!({"turn": turn(SES, "trn_1", 1, "completed")}),
+    );
     assert_eq!(h.notices().len(), before, "replay is not news");
     h.stream(&sid(SES), StreamEvent::Live { head_sequence: 1 });
     assert_eq!(h.state.client.link(), Some(&StreamLink::Live));
     assert_eq!(h.state.client.subscription.as_ref().unwrap().reconnects, 1);
     // At-least-once delivery: the same sequence again changes nothing.
     let view = h.state.view().unwrap().clone();
-    let duplicate = crate::testing::fixtures::event(SES, 1, "turn.failed", json!({"turn": turn(SES, "trn_1", 1, "failed")}));
+    let duplicate = crate::testing::fixtures::event(
+        SES,
+        1,
+        "turn.failed",
+        json!({"turn": turn(SES, "trn_1", 1, "failed")}),
+    );
     h.stream(&sid(SES), StreamEvent::Event(Box::new(duplicate)));
     assert_eq!(h.state.view().unwrap(), &view);
 }
@@ -572,10 +874,23 @@ fn replayed_events_do_not_raise_notifications_and_duplicates_are_ignored() {
 fn resync_rebuilds_the_projection_from_the_snapshot() {
     let mut h = Harness::new();
     h.open_default();
-    h.emit("item.created", json!({"item": item(SES, "itm_1", 1, "user_message", "completed", json!({"text": "old"}))}));
+    h.emit(
+        "item.created",
+        json!({"item": item(SES, "itm_1", 1, "user_message", "completed", json!({"text": "old"}))}),
+    );
     h.events(typed("draft"));
     let mut fresh = snapshot(session(SES, "Fix the bug", "running"), 40);
-    fresh.items = vec![serde_json::from_value(item(SES, "itm_9", 9, "assistant_message", "completed", json!({"text": "fresh"}))).unwrap()];
+    fresh.items = vec![
+        serde_json::from_value(item(
+            SES,
+            "itm_9",
+            9,
+            "assistant_message",
+            "completed",
+            json!({"text": "fresh"}),
+        ))
+        .unwrap(),
+    ];
     h.stream(&sid(SES), StreamEvent::Resynced(Box::new(fresh)));
     let view = h.state.view().unwrap();
     assert_eq!(view.last_sequence, 40);
@@ -585,12 +900,19 @@ fn resync_rebuilds_the_projection_from_the_snapshot() {
     assert_eq!(h.composer(), "draft", "UI state survives a resync");
     assert!(h.last_notice().contains("reloaded from a snapshot"));
     // Events at or below the snapshot are stale; newer ones apply.
-    let stale = crate::testing::fixtures::event(SES, 12, "session.status.changed", json!({"to": "failed"}));
+    let stale =
+        crate::testing::fixtures::event(SES, 12, "session.status.changed", json!({"to": "failed"}));
     h.stream(&sid(SES), StreamEvent::Event(Box::new(stale)));
     assert_eq!(h.state.view().unwrap().session.status.as_str(), "running");
     h.stream(&sid(SES), StreamEvent::Ended(Some("slow consumer".into())));
-    assert!(matches!(h.state.client.link(), Some(StreamLink::Ended { .. })));
-    assert!(h.screen(90, 24).contains("live updates stopped: slow consumer"));
+    assert!(matches!(
+        h.state.client.link(),
+        Some(StreamLink::Ended { .. })
+    ));
+    assert!(
+        h.screen(90, 24)
+            .contains("live updates stopped: slow consumer")
+    );
 }
 
 #[test]
@@ -598,7 +920,10 @@ fn unknown_events_and_item_kinds_are_tolerated() {
     let mut h = Harness::new();
     h.open_default();
     h.emit("quantum.entangled", json!({"anything": [1, 2, 3]}));
-    h.emit("item.created", json!({"item": item(SES, "itm_1", 1, "hologram", "completed", json!({"shape": "cube"}))}));
+    h.emit(
+        "item.created",
+        json!({"item": item(SES, "itm_1", 1, "hologram", "completed", json!({"shape": "cube"}))}),
+    );
     h.emit("item.created", json!({"not": "an item"}));
     h.emit("turn.started", json!("garbage"));
     let view = h.state.view().unwrap();
@@ -608,7 +933,11 @@ fn unknown_events_and_item_kinds_are_tolerated() {
     let activity = &view.activities()[0];
     assert_eq!(activity.kind, ActivityKind::Other("hologram".into()));
     assert!(activity.body.contains("cube"), "the fallback text is shown");
-    assert!(view.activity.iter().any(|e| e.event_type == "quantum.entangled" && !e.known));
+    assert!(
+        view.activity
+            .iter()
+            .any(|e| e.event_type == "quantum.entangled" && !e.known)
+    );
     assert!(h.screen(80, 24).contains("hologram"));
     // Events of a session that is not open are ignored.
     let stray = crate::testing::fixtures::event("ses_other", 1, "turn.started", json!({}));
@@ -624,7 +953,9 @@ fn pending_requests_are_shown_cancelled_and_late_answers_ignored() {
     h.action(TuiAction::open_session(routes::CONVERSATION, sid(SES)));
     assert!(h.screen(80, 24).contains("Opening session..."));
     assert!(h.screen(80, 24).contains("loading session"));
-    let (id, _) = h.take_request(|r| matches!(r, ClientRequest::OpenSession { .. })).unwrap();
+    let (id, _) = h
+        .take_request(|r| matches!(r, ClientRequest::OpenSession { .. }))
+        .unwrap();
     h.command("/stop");
     assert!(h.effects.contains(&Effect::Cancel(id)));
     assert!(h.state.client.pending.is_empty());
@@ -637,7 +968,10 @@ fn pending_requests_are_shown_cancelled_and_late_answers_ignored() {
             live: true,
         })),
     );
-    assert!(h.state.view().is_none(), "the answer to a cancelled request is ignored");
+    assert!(
+        h.state.view().is_none(),
+        "the answer to a cancelled request is ignored"
+    );
     h.command("/stop");
     assert_eq!(h.last_notice(), "Nothing to cancel");
 }
@@ -646,12 +980,24 @@ fn pending_requests_are_shown_cancelled_and_late_answers_ignored() {
 fn failures_are_typed_reported_and_retryable() {
     let mut h = Harness::new();
     h.action(TuiAction::open_session(routes::CONVERSATION, sid(SES)));
-    let (id, _) = h.take_request(|r| matches!(r, ClientRequest::OpenSession { .. })).unwrap();
-    h.fail(id, TuiFailure::new(ErrorClass::Connection, FailureKind::Other, "connection reset"));
+    let (id, _) = h
+        .take_request(|r| matches!(r, ClientRequest::OpenSession { .. }))
+        .unwrap();
+    h.fail(
+        id,
+        TuiFailure::new(
+            ErrorClass::Connection,
+            FailureKind::Other,
+            "connection reset",
+        ),
+    );
     assert!(h.last_notice().contains("session failed: connection reset"));
     assert!(h.state.client.last_failure.is_some());
     h.command("/retry");
-    assert!(h.take_request(|r| matches!(r, ClientRequest::OpenSession { .. })).is_some());
+    assert!(
+        h.take_request(|r| matches!(r, ClientRequest::OpenSession { .. }))
+            .is_some()
+    );
     assert!(h.state.client.last_failure.is_none());
     h.command("/retry");
     assert_eq!(h.last_notice(), "Nothing to retry");
@@ -659,7 +1005,9 @@ fn failures_are_typed_reported_and_retryable() {
     let mut h = Harness::new();
     h.open_default();
     h.command("/fork");
-    let (id, _) = h.take_request(|r| matches!(r, ClientRequest::SessionOp { .. })).unwrap();
+    let (id, _) = h
+        .take_request(|r| matches!(r, ClientRequest::SessionOp { .. }))
+        .unwrap();
     h.fail(id, TuiFailure::unsupported("method not found"));
     assert_eq!(h.last_notice(), "fork: not available on this server");
 }
@@ -669,35 +1017,62 @@ fn background_refresh_failures_do_not_spam() {
     let mut h = Harness::new();
     for round in 0..3 {
         h.event(TuiEvent::Timer(now() + Duration::seconds(10 * round)));
-        while let Some((id, _)) =
-            h.take_request(|r| matches!(r, ClientRequest::ListSessions | ClientRequest::ListApprovals))
-        {
+        while let Some((id, _)) = h.take_request(|r| {
+            matches!(
+                r,
+                ClientRequest::ListSessions | ClientRequest::ListApprovals
+            )
+        }) {
             h.fail(id, TuiFailure::application("database is locked"));
         }
     }
-    assert_eq!(h.state.ui.notifications.toasts.len(), 3, "the first load failure is shown each time");
+    assert_eq!(
+        h.state.ui.notifications.toasts.len(),
+        3,
+        "the first load failure is shown each time"
+    );
     let mut h = Harness::new();
     h.event(TuiEvent::Timer(now()));
-    let (id, _) = h.take_request(|r| matches!(r, ClientRequest::ListSessions)).unwrap();
+    let (id, _) = h
+        .take_request(|r| matches!(r, ClientRequest::ListSessions))
+        .unwrap();
     h.respond(id, ResponseData::Sessions(Vec::new()));
     h.event(TuiEvent::Timer(now() + Duration::seconds(10)));
-    let (id, _) = h.take_request(|r| matches!(r, ClientRequest::ListSessions)).unwrap();
+    let (id, _) = h
+        .take_request(|r| matches!(r, ClientRequest::ListSessions))
+        .unwrap();
     h.fail(id, TuiFailure::application("database is locked"));
-    assert!(h.state.ui.notifications.toasts.is_empty(), "later failures only go to the log");
-    assert!(h.notices().iter().any(|n| n.contains("database is locked")), "but never vanish");
+    assert!(
+        h.state.ui.notifications.toasts.is_empty(),
+        "later failures only go to the log"
+    );
+    assert!(
+        h.notices().iter().any(|n| n.contains("database is locked")),
+        "but never vanish"
+    );
 }
 
 #[test]
 fn session_changes_in_the_background_are_announced() {
     let mut h = Harness::new();
     h.action(ClientAction::Refresh);
-    let (id, _) = h.take_request(|r| matches!(r, ClientRequest::ListSessions)).unwrap();
-    h.respond(id, ResponseData::Sessions(vec![session("ses_a", "Build", "running")]));
+    let (id, _) = h
+        .take_request(|r| matches!(r, ClientRequest::ListSessions))
+        .unwrap();
+    h.respond(
+        id,
+        ResponseData::Sessions(vec![session("ses_a", "Build", "running")]),
+    );
     assert!(h.notices().is_empty());
     h.state.ui.last_refresh = None;
     h.action(ClientAction::Refresh);
-    let (id, _) = h.take_request(|r| matches!(r, ClientRequest::ListSessions)).unwrap();
-    h.respond(id, ResponseData::Sessions(vec![session("ses_a", "Build", "failed")]));
+    let (id, _) = h
+        .take_request(|r| matches!(r, ClientRequest::ListSessions))
+        .unwrap();
+    h.respond(
+        id,
+        ResponseData::Sessions(vec![session("ses_a", "Build", "failed")]),
+    );
     assert_eq!(h.last_notice(), "\"Build\" failed");
 }
 
@@ -708,19 +1083,54 @@ fn destructive_commands_ask_first() {
     let mut h = Harness::new();
     h.open_default();
     h.command("/cancel");
-    assert!(matches!(h.state.ui.overlays.dialog, Some(Dialog::Confirm { .. })));
+    assert!(matches!(
+        h.state.ui.overlays.dialog,
+        Some(Dialog::Confirm { .. })
+    ));
     assert!(h.screen(80, 24).contains("y confirm   n / Esc cancel"));
-    assert!(h.requests().iter().all(|(_, r)| !matches!(r, ClientRequest::SessionOp { .. })));
+    assert!(
+        h.requests()
+            .iter()
+            .all(|(_, r)| !matches!(r, ClientRequest::SessionOp { .. }))
+    );
     h.event(key(KeyCode::Enter));
-    assert!(h.state.ui.overlays.dialog.is_some(), "Enter is not a confirmation: the safe default is no");
+    assert!(
+        h.state.ui.overlays.dialog.is_some(),
+        "Enter is not a confirmation: the safe default is no"
+    );
     h.event(char_key('y'));
-    assert!(h.take_request(|r| matches!(r, ClientRequest::SessionOp { op: SessionOp::Cancel, .. })).is_some());
+    assert!(
+        h.take_request(|r| matches!(
+            r,
+            ClientRequest::SessionOp {
+                op: SessionOp::Cancel,
+                ..
+            }
+        ))
+        .is_some()
+    );
 
     h.command("/archive");
     h.event(char_key('y'));
-    let (id, _) = h.take_request(|r| matches!(r, ClientRequest::SessionOp { op: SessionOp::Archive, .. })).unwrap();
-    h.respond(id, ResponseData::Session(Box::new(session(SES, "Fix the bug", "archived"))));
-    assert!(h.state.view().is_none(), "the archived session is closed locally");
+    let (id, _) = h
+        .take_request(|r| {
+            matches!(
+                r,
+                ClientRequest::SessionOp {
+                    op: SessionOp::Archive,
+                    ..
+                }
+            )
+        })
+        .unwrap();
+    h.respond(
+        id,
+        ResponseData::Session(Box::new(session(SES, "Fix the bug", "archived"))),
+    );
+    assert!(
+        h.state.view().is_none(),
+        "the archived session is closed locally"
+    );
     assert!(h.effects.contains(&Effect::Unsubscribe(sid(SES))));
 }
 
@@ -732,18 +1142,50 @@ fn interrupt_detach_and_fork() {
     assert_eq!(h.last_notice(), "No turn is active");
     running_turn(&mut h, "trn_1", 1);
     h.event(ctrl(KeyCode::Char('c')));
-    assert!(h.take_request(|r| matches!(r, ClientRequest::SessionOp { op: SessionOp::Interrupt, .. })).is_some());
+    assert!(
+        h.take_request(|r| matches!(
+            r,
+            ClientRequest::SessionOp {
+                op: SessionOp::Interrupt,
+                ..
+            }
+        ))
+        .is_some()
+    );
     assert!(!h.state.should_quit, "Ctrl+C never quits the TUI");
 
     h.command("/fork Second try");
-    let (id, _) = h.take_request(|r| matches!(r, ClientRequest::SessionOp { op: SessionOp::Fork { .. }, .. })).unwrap();
-    h.respond(id, ResponseData::Session(Box::new(session("ses_2", "Second try", "created"))));
+    let (id, _) = h
+        .take_request(|r| {
+            matches!(
+                r,
+                ClientRequest::SessionOp {
+                    op: SessionOp::Fork { .. },
+                    ..
+                }
+            )
+        })
+        .unwrap();
+    h.respond(
+        id,
+        ResponseData::Session(Box::new(session("ses_2", "Second try", "created"))),
+    );
     assert_eq!(h.state.client.opening().map(|s| s.as_str()), Some("ses_2"));
 
     let mut h = Harness::new();
     h.open_default();
     h.command("/detach");
-    let (id, _) = h.take_request(|r| matches!(r, ClientRequest::SessionOp { op: SessionOp::Detach, .. })).unwrap();
+    let (id, _) = h
+        .take_request(|r| {
+            matches!(
+                r,
+                ClientRequest::SessionOp {
+                    op: SessionOp::Detach,
+                    ..
+                }
+            )
+        })
+        .unwrap();
     h.respond(id, ResponseData::Done);
     assert!(h.state.view().is_none());
     assert!(h.last_notice().contains("keeps running"));
@@ -767,7 +1209,10 @@ fn quitting_never_touches_sessions_and_asks_when_input_is_queued() {
     h.action(AppCommand::SendMessage("later".into()));
     h.command("/exit");
     assert!(!h.state.should_quit);
-    assert!(h.screen(80, 24).contains("1 queued input(s) have not been sent"));
+    assert!(
+        h.screen(80, 24)
+            .contains("1 queued input(s) have not been sent")
+    );
     h.event(char_key('y'));
     assert!(h.state.should_quit);
 }
@@ -780,26 +1225,47 @@ fn themes_switch_through_actions() {
     h.command("/theme light");
     assert_eq!(h.state.ui.theme.0, "light");
     h.command("/theme neon");
-    assert!(h.last_notice().contains("unknown theme `neon` (available: dark, light, high-contrast, monochrome)"));
+    assert!(
+        h.last_notice()
+            .contains("unknown theme `neon` (available: dark, light, high-contrast, monochrome)")
+    );
     assert_eq!(h.state.ui.theme.0, "light");
     h.command("/theme");
     assert_eq!(h.state.ui.theme.0, "high-contrast");
     h.state.ui.terminal.capabilities.color = false;
     h.state.ui.terminal.capabilities.unicode = false;
     let (theme, glyphs) = crate::layouts::appearance(&h.state, &h.registries);
-    assert_eq!(theme.id.0, "monochrome", "no colour: monochrome regardless of the selection");
+    assert_eq!(
+        theme.id.0, "monochrome",
+        "no colour: monochrome regardless of the selection"
+    );
     assert_eq!(glyphs, crate::themes::Glyphs::ASCII);
-    assert!(h.screen(80, 24).is_ascii(), "ASCII fallback draws no Unicode");
+    assert!(
+        h.screen(80, 24).is_ascii(),
+        "ASCII fallback draws no Unicode"
+    );
 }
 
 #[test]
 fn actions_are_classified() {
     let cases = [
         (TuiAction::navigate("help"), ActionCategory::Navigation),
-        (TuiAction::Ui(UiAction::Activate), ActionCategory::Presentation),
-        (TuiAction::Client(ClientAction::Refresh), ActionCategory::ClientRequest),
-        (TuiAction::App(AppCommand::Interrupt), ActionCategory::ApplicationCommand),
-        (TuiAction::System(SystemAction::Quit), ActionCategory::System),
+        (
+            TuiAction::Ui(UiAction::Activate),
+            ActionCategory::Presentation,
+        ),
+        (
+            TuiAction::Client(ClientAction::Refresh),
+            ActionCategory::ClientRequest,
+        ),
+        (
+            TuiAction::App(AppCommand::Interrupt),
+            ActionCategory::ApplicationCommand,
+        ),
+        (
+            TuiAction::System(SystemAction::Quit),
+            ActionCategory::System,
+        ),
     ];
     for (action, category) in cases {
         assert_eq!(action.category(), category);
@@ -833,7 +1299,12 @@ mod extension {
             RouteDefinition::new("notes", "Notes", "scratch notes").shortcut("f9")
         }
 
-        fn update(&self, _: &mut UiState, _: &UpdateContext<'_>, action: &UiAction) -> Vec<TuiAction> {
+        fn update(
+            &self,
+            _: &mut UiState,
+            _: &UpdateContext<'_>,
+            action: &UiAction,
+        ) -> Vec<TuiAction> {
             match action {
                 UiAction::Cancel => vec![TuiAction::Navigation(NavAction::Back)],
                 UiAction::Activate => vec![TuiAction::App(AppCommand::Interrupt)],
@@ -873,7 +1344,9 @@ mod extension {
                     "notes.send",
                     "Send",
                     CommandCategory::System,
-                    vec![TuiAction::App(AppCommand::SendMessage("from extension".into()))],
+                    vec![TuiAction::App(AppCommand::SendMessage(
+                        "from extension".into(),
+                    ))],
                 )
                 .slash("ext-send"),
             );
@@ -885,14 +1358,27 @@ mod extension {
             );
             // Taken names are refused.
             registrar.register(
-                CommandDefinition::simple("notes.help", "Help", CommandCategory::System, Vec::new())
-                    .slash("help"),
+                CommandDefinition::simple(
+                    "notes.help",
+                    "Help",
+                    CommandCategory::System,
+                    Vec::new(),
+                )
+                .slash("help"),
             );
         }
 
         fn register_keybindings(&self, registrar: &mut KeybindingRegistrar<'_>) {
-            registrar.bind(KeyScope::Global, KeyChord::parse("f8").unwrap(), "notes.count");
-            registrar.bind(KeyScope::Global, KeyChord::parse("ctrl+q").unwrap(), "notes.count");
+            registrar.bind(
+                KeyScope::Global,
+                KeyChord::parse("f8").unwrap(),
+                "notes.count",
+            );
+            registrar.bind(
+                KeyScope::Global,
+                KeyChord::parse("ctrl+q").unwrap(),
+                "notes.count",
+            );
         }
 
         fn register_screens(&self, registrar: &mut ScreenRegistrar<'_>) {
@@ -939,8 +1425,14 @@ mod extension {
     fn registration_is_scoped_and_conflicts_are_refused() {
         let h = harness(ExtensionGrant::UI_ONLY);
         let problems = h.registries.problems.join("\n");
-        assert!(problems.contains("slash command `/help` is already registered"), "{problems}");
-        assert!(problems.contains("Ctrl+q in global is bound to `app.exit`"), "{problems}");
+        assert!(
+            problems.contains("slash command `/help` is already registered"),
+            "{problems}"
+        );
+        assert!(
+            problems.contains("Ctrl+q in global is bound to `app.exit`"),
+            "{problems}"
+        );
         assert!(problems.contains("theme `dark` is built in"), "{problems}");
         let count = h.registries.commands.by_slash("count").unwrap();
         assert_eq!(count.extension.as_deref(), Some("notes"));
@@ -948,7 +1440,14 @@ mod extension {
         let route = h.registries.navigation.get(&"notes".into()).unwrap();
         assert_eq!(route.extension.as_deref(), Some("notes"));
         assert!(h.registries.themes.get(&"notes-night".into()).is_some());
-        assert!(h.registries.commands.by_slash("help").unwrap().extension.is_none());
+        assert!(
+            h.registries
+                .commands
+                .by_slash("help")
+                .unwrap()
+                .extension
+                .is_none()
+        );
     }
 
     #[test]
@@ -970,12 +1469,22 @@ mod extension {
         h.event(key(KeyCode::F(8)));
         assert!(h.notices().iter().any(|n| n == "count #1 on conversation"));
         assert!(!h.state.should_quit, "system actions are never admitted");
-        assert!(h.last_notice().contains("not allowed to perform System actions"));
+        assert!(
+            h.last_notice()
+                .contains("not allowed to perform System actions")
+        );
         h.command("/count");
-        assert_eq!(h.state.ui.extensions["notes"], json!(2), "the store is private and persistent");
+        assert_eq!(
+            h.state.ui.extensions["notes"],
+            json!(2),
+            "the store is private and persistent"
+        );
         h.command("/ext-send");
         assert!(start_turn(&h).is_none());
-        assert!(h.last_notice().contains("not allowed to perform ApplicationCommand actions"));
+        assert!(
+            h.last_notice()
+                .contains("not allowed to perform ApplicationCommand actions")
+        );
 
         let mut h = harness(ExtensionGrant {
             application_commands: true,
@@ -983,7 +1492,10 @@ mod extension {
         });
         h.open_default();
         h.command("/ext-send");
-        assert_eq!(start_turn(&h).map(|(_, text)| text).as_deref(), Some("from extension"));
+        assert_eq!(
+            start_turn(&h).map(|(_, text)| text).as_deref(),
+            Some("from extension")
+        );
     }
 
     #[test]
@@ -991,7 +1503,11 @@ mod extension {
         let mut h = harness(ExtensionGrant::UI_ONLY);
         h.open_default();
         h.command("/crash");
-        assert!(h.last_notice().contains("extension `notes` failed in a command and was disabled: command exploded"));
+        assert!(
+            h.last_notice().contains(
+                "extension `notes` failed in a command and was disabled: command exploded"
+            )
+        );
         h.command("/count");
         assert!(h.last_notice().contains("extension `notes` is disabled"));
         h.action(TuiAction::navigate("notes"));
@@ -1029,7 +1545,9 @@ fn renders_at_every_required_size_without_overlap() {
     variants.push(("empty", Harness::new()));
     variants.push(("conversation", populated()));
     let mut queue = populated();
-    queue.events(typed("line one\nline two\nline three")).event(alt(KeyCode::Enter));
+    queue
+        .events(typed("line one\nline two\nline three"))
+        .event(alt(KeyCode::Enter));
     queue.events(typed("still typing"));
     variants.push(("queue", queue));
     for route in [routes::SESSIONS, routes::APPROVALS, routes::HELP] {
@@ -1038,21 +1556,39 @@ fn renders_at_every_required_size_without_overlap() {
         variants.push((route, h));
     }
     let mut dialog = populated();
-    dialog.emit("permission.requested", json!({"approval": approval(SES, "apr_1", &"Delete the whole build directory ".repeat(6))}));
+    dialog.emit(
+        "permission.requested",
+        json!({"approval": approval(SES, "apr_1", &"Delete the whole build directory ".repeat(6))}),
+    );
     variants.push(("approval", dialog));
     for (name, h) in &variants {
         for (width, height) in sizes {
             let screen = h.screen(width, height);
             let lines: Vec<&str> = screen.lines().collect();
             assert_eq!(lines.len(), usize::from(height), "{name} {width}x{height}");
-            assert!(lines[0].starts_with("craft"), "{name} {width}x{height}: header\n{screen}");
+            assert!(
+                lines[0].starts_with("craft"),
+                "{name} {width}x{height}: header\n{screen}"
+            );
             let status = lines[lines.len() - 1];
-            assert!(status.contains("connected") || status.contains("syncing"), "{name} {width}x{height}: status line\n{screen}");
-            assert!(status.ends_with("F1 help"), "{name} {width}x{height}: {status}");
+            assert!(
+                status.contains("connected") || status.contains("syncing"),
+                "{name} {width}x{height}: status line\n{screen}"
+            );
+            assert!(
+                status.ends_with("F1 help"),
+                "{name} {width}x{height}: {status}"
+            );
             // The composer is never pushed off screen.
-            assert!(screen.contains("\n> "), "{name} {width}x{height}: composer\n{screen}");
+            assert!(
+                screen.contains("\n> "),
+                "{name} {width}x{height}: composer\n{screen}"
+            );
             if *name == "approval" {
-                assert!(screen.contains("a approve once"), "{name} {width}x{height}: decisions visible\n{screen}");
+                assert!(
+                    screen.contains("a approve once"),
+                    "{name} {width}x{height}: decisions visible\n{screen}"
+                );
             }
         }
     }
@@ -1061,13 +1597,25 @@ fn renders_at_every_required_size_without_overlap() {
 #[test]
 fn tiny_and_odd_sizes_never_panic() {
     let h = populated();
-    for (width, height) in [(1, 1), (10, 3), (19, 5), (20, 2), (20, 5), (25, 6), (300, 2), (3, 80)] {
+    for (width, height) in [
+        (1, 1),
+        (10, 3),
+        (19, 5),
+        (20, 2),
+        (20, 5),
+        (25, 6),
+        (300, 2),
+        (3, 80),
+    ] {
         let screen = h.screen(width, height);
         assert_eq!(screen.lines().count(), usize::from(height));
     }
     assert!(h.screen(10, 3).contains("craft: ter"));
     let mut dialog = populated();
-    dialog.emit("permission.requested", json!({"approval": approval(SES, "apr_1", "x")}));
+    dialog.emit(
+        "permission.requested",
+        json!({"approval": approval(SES, "apr_1", "x")}),
+    );
     dialog.action(TuiAction::navigate(routes::HELP));
     for (width, height) in [(20, 5), (21, 7), (40, 8)] {
         let _ = dialog.screen(width, height);
@@ -1091,7 +1639,10 @@ fn long_conversations_scroll_and_stay_bounded() {
     assert!(h.screen(80, 24).contains("message number 1"));
     let top = h.state.ui.conversation.scroll;
     h.event(key(KeyCode::PageUp));
-    assert_eq!(h.state.ui.conversation.scroll, top, "scroll is clamped at the top");
+    assert_eq!(
+        h.state.ui.conversation.scroll, top,
+        "scroll is clamped at the top"
+    );
     h.event(ctrl(KeyCode::End));
     assert_eq!(h.state.ui.conversation.scroll, 0);
 }

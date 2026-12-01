@@ -287,7 +287,9 @@ pub fn convert(event: Event) -> Option<TuiEvent> {
             Some(TuiEvent::Input(InputEvent::Key(key)))
         }
         Event::Paste(text) => Some(TuiEvent::Input(InputEvent::Paste(text))),
-        Event::Resize(width, height) => Some(TuiEvent::Terminal(TerminalEvent::Resize(width, height))),
+        Event::Resize(width, height) => {
+            Some(TuiEvent::Terminal(TerminalEvent::Resize(width, height)))
+        }
         Event::FocusGained => Some(TuiEvent::Terminal(TerminalEvent::FocusGained)),
         Event::FocusLost => Some(TuiEvent::Terminal(TerminalEvent::FocusLost)),
         _ => None,
@@ -412,7 +414,11 @@ mod tests {
     #[test]
     fn capabilities_are_detected_from_the_environment() {
         let modern = TerminalCapabilities::detect(
-            env(&[("TERM", "xterm-256color"), ("LANG", "en_US.UTF-8"), ("COLORTERM", "truecolor")]),
+            env(&[
+                ("TERM", "xterm-256color"),
+                ("LANG", "en_US.UTF-8"),
+                ("COLORTERM", "truecolor"),
+            ]),
             true,
         );
         assert!(modern.unicode && modern.color && modern.true_color && modern.alternate_screen);
@@ -430,7 +436,8 @@ mod tests {
         );
         assert!(!no_color.color && !no_color.unicode && no_color.mouse);
 
-        let dumb = TerminalCapabilities::detect(env(&[("TERM", "dumb"), ("LANG", "en_US.UTF-8")]), true);
+        let dumb =
+            TerminalCapabilities::detect(env(&[("TERM", "dumb"), ("LANG", "en_US.UTF-8")]), true);
         assert!(!dumb.color && !dumb.alternate_screen && !dumb.cursor_positioning && !dumb.mouse);
 
         let piped = TerminalCapabilities::detect(env(&[("TERM", "xterm-256color")]), false);
@@ -452,6 +459,9 @@ mod tests {
             convert(Event::Paste("x".into())),
             Some(TuiEvent::Input(InputEvent::Paste("x".into())))
         );
-        assert_eq!(convert(Event::FocusLost), Some(TuiEvent::Terminal(TerminalEvent::FocusLost)));
+        assert_eq!(
+            convert(Event::FocusLost),
+            Some(TuiEvent::Terminal(TerminalEvent::FocusLost))
+        );
     }
 }

@@ -35,9 +35,10 @@ pub fn help_lines(
     for scope in keys.scopes() {
         lines.push(format!("Keys: {scope}"));
         for binding in keys.in_scope(&scope) {
-            let title = commands
-                .get(&binding.command)
-                .map_or_else(|| format!("{} (unknown command)", binding.command), |c| c.title.clone());
+            let title = commands.get(&binding.command).map_or_else(
+                || format!("{} (unknown command)", binding.command),
+                |c| c.title.clone(),
+            );
             lines.push(format!("  {:<14} {title}", binding.chord.to_string()));
         }
         lines.push(String::new());
@@ -116,13 +117,22 @@ impl Screen for HelpScreen {
         }
         let lines = help_lines(ctx.commands, ctx.keys, Some(ctx.state));
         let height = usize::from(area.height);
-        let start = ctx.state.ui.help.scroll.min(lines.len().saturating_sub(height));
+        let start = ctx
+            .state
+            .ui
+            .help
+            .scroll
+            .min(lines.len().saturating_sub(height));
         let visible: Vec<Line<'_>> = lines
             .iter()
             .skip(start)
             .take(height)
             .map(|line| {
-                let style = if line.starts_with(' ') { ctx.theme.base } else { ctx.theme.accent };
+                let style = if line.starts_with(' ') {
+                    ctx.theme.base
+                } else {
+                    ctx.theme.accent
+                };
                 Line::styled(
                     text::truncate(line, usize::from(area.width), ctx.glyphs.ellipsis),
                     style,

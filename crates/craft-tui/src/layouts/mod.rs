@@ -126,7 +126,11 @@ fn header_line(state: &AppState, registries: &Registries, glyphs: Glyphs, width:
     if overlay {
         parts.extend(registries.navigation.breadcrumbs(route).into_iter().skip(1));
     }
-    text::truncate(&text::sanitize(&parts.join(glyphs.separator)), width, glyphs.ellipsis)
+    text::truncate(
+        &text::sanitize(&parts.join(glyphs.separator)),
+        width,
+        glyphs.ellipsis,
+    )
 }
 
 /// The status line: essential facts first, nonessential ones dropped from the
@@ -191,7 +195,13 @@ fn status_line(state: &AppState, width: usize) -> String {
     }
 }
 
-fn render_toasts(state: &AppState, theme: &Theme, glyphs: Glyphs, frame: &mut Frame<'_>, body: Rect) {
+fn render_toasts(
+    state: &AppState,
+    theme: &Theme,
+    glyphs: Glyphs,
+    frame: &mut Frame<'_>,
+    body: Rect,
+) {
     let toasts = &state.ui.notifications.toasts;
     if toasts.is_empty() || body.width < 12 || body.height < 3 {
         return;
@@ -209,7 +219,9 @@ fn render_toasts(state: &AppState, theme: &Theme, glyphs: Glyphs, frame: &mut Fr
             max_width,
             glyphs.ellipsis,
         );
-        let width = u16::try_from(text::width(&line)).unwrap_or(body.width).min(body.width);
+        let width = u16::try_from(text::width(&line))
+            .unwrap_or(body.width)
+            .min(body.width);
         let area = Rect {
             x: body.x + body.width - width,
             y: body.y + u16::try_from(row).unwrap_or(0),
@@ -221,14 +233,24 @@ fn render_toasts(state: &AppState, theme: &Theme, glyphs: Glyphs, frame: &mut Fr
     }
 }
 
-fn render_dialog(state: &AppState, theme: &Theme, glyphs: Glyphs, frame: &mut Frame<'_>, area: Rect) {
+fn render_dialog(
+    state: &AppState,
+    theme: &Theme,
+    glyphs: Glyphs,
+    frame: &mut Frame<'_>,
+    area: Rect,
+) {
     let Some(dialog) = &state.ui.overlays.dialog else {
         return;
     };
     let (title, lines) = match dialog {
         Dialog::Confirm { title, message, .. } => (
             title.clone(),
-            vec![message.clone(), String::new(), "y confirm   n / Esc cancel".to_owned()],
+            vec![
+                message.clone(),
+                String::new(),
+                "y confirm   n / Esc cancel".to_owned(),
+            ],
         ),
         Dialog::Approval(id) => match state.approval(id) {
             Some(approval) => (
@@ -243,7 +265,13 @@ fn render_dialog(state: &AppState, theme: &Theme, glyphs: Glyphs, frame: &mut Fr
         .iter()
         .flat_map(|line| text::wrap(line, inner_width))
         .collect();
-    let inner = widgets::panel(frame, dialog_area(area, wrapped.len()), &title, theme, glyphs);
+    let inner = widgets::panel(
+        frame,
+        dialog_area(area, wrapped.len()),
+        &title,
+        theme,
+        glyphs,
+    );
     // When the box is shorter than the content the *end* is kept visible:
     // that is where the available decisions are listed.
     let skip = wrapped.len().saturating_sub(usize::from(inner.height));
@@ -279,7 +307,10 @@ pub fn render(state: &AppState, registries: &Registries, frame: &mut Frame<'_>) 
     };
     if shell.header.height > 0 {
         let line = header_line(state, registries, glyphs, usize::from(area.width));
-        frame.render_widget(Paragraph::new(Line::styled(line, theme.accent)), shell.header);
+        frame.render_widget(
+            Paragraph::new(Line::styled(line, theme.accent)),
+            shell.header,
+        );
     }
     if let Some(primary) = registries.screens.primary() {
         primary.render(&ctx, frame, shell.body);
@@ -289,7 +320,13 @@ pub fn render(state: &AppState, registries: &Registries, frame: &mut Frame<'_>) 
         && screen.presentation() == Presentation::Overlay
     {
         let definition = screen.route();
-        let inner = widgets::panel(frame, overlay_area(shell.body), &definition.title, &theme, glyphs);
+        let inner = widgets::panel(
+            frame,
+            overlay_area(shell.body),
+            &definition.title,
+            &theme,
+            glyphs,
+        );
         let disabled = definition
             .extension
             .as_ref()
@@ -304,7 +341,12 @@ pub fn render(state: &AppState, registries: &Registries, frame: &mut Frame<'_>) 
             Ok(())
         };
         if let Err(problem) = outcome {
-            widgets::empty_state(frame, inner, &format!("This screen failed: {problem}"), &theme);
+            widgets::empty_state(
+                frame,
+                inner,
+                &format!("This screen failed: {problem}"),
+                &theme,
+            );
         }
     }
     render_toasts(state, &theme, glyphs, frame, shell.body);

@@ -70,7 +70,10 @@ fn module_sources(module: &str) -> Vec<(String, String)> {
                 })
                 .collect::<Vec<_>>()
                 .join("\n");
-            (path.strip_prefix(&root).unwrap().display().to_string(), code)
+            (
+                path.strip_prefix(&root).unwrap().display().to_string(),
+                code,
+            )
         })
         .collect()
 }
@@ -111,11 +114,22 @@ fn cargo_toml_declares_only_client_and_protocol() {
 #[test]
 fn cargo_metadata_shows_only_client_and_protocol() {
     let output = Command::new(cargo())
-        .args(["metadata", "--format-version", "1", "--no-deps", "--offline", "--manifest-path"])
+        .args([
+            "metadata",
+            "--format-version",
+            "1",
+            "--no-deps",
+            "--offline",
+            "--manifest-path",
+        ])
         .arg(manifest_dir().join("Cargo.toml"))
         .output()
         .expect("cargo metadata can be spawned");
-    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
     let meta: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
     let me = meta["packages"]
         .as_array()
@@ -138,11 +152,24 @@ fn cargo_metadata_shows_only_client_and_protocol() {
 #[test]
 fn resolved_tree_contains_no_internal_crates() {
     let output = Command::new(cargo())
-        .args(["tree", "--all-features", "--offline", "--prefix", "none", "-e", "normal,build,dev", "--manifest-path"])
+        .args([
+            "tree",
+            "--all-features",
+            "--offline",
+            "--prefix",
+            "none",
+            "-e",
+            "normal,build,dev",
+            "--manifest-path",
+        ])
         .arg(manifest_dir().join("Cargo.toml"))
         .output()
         .expect("cargo tree can be spawned");
-    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
     let tree = String::from_utf8_lossy(&output.stdout);
     for line in tree.lines().skip(1) {
         if line.starts_with("craft-") {
@@ -153,7 +180,10 @@ fn resolved_tree_contains_no_internal_crates() {
         }
     }
     for allowed in ALLOWED {
-        assert!(tree.lines().any(|line| line.starts_with(allowed)), "{allowed} missing");
+        assert!(
+            tree.lines().any(|line| line.starts_with(allowed)),
+            "{allowed} missing"
+        );
     }
 }
 
@@ -179,7 +209,10 @@ fn source_never_mentions_internal_crates() {
     ];
     let mut hits = Vec::new();
     for path in files {
-        if path.file_name().is_some_and(|name| name == "architecture.rs") {
+        if path
+            .file_name()
+            .is_some_and(|name| name == "architecture.rs")
+        {
             continue;
         }
         let text = std::fs::read_to_string(&path).unwrap();
@@ -196,8 +229,20 @@ fn source_never_mentions_internal_crates() {
 fn only_the_client_module_talks_to_the_sdk() {
     assert_absent(
         &[
-            "actions", "commands", "components", "dispatch", "events", "extensions", "layouts",
-            "navigation", "screens", "state", "terminal", "testing", "themes", "app/config.rs",
+            "actions",
+            "commands",
+            "components",
+            "dispatch",
+            "events",
+            "extensions",
+            "layouts",
+            "navigation",
+            "screens",
+            "state",
+            "terminal",
+            "testing",
+            "themes",
+            "app/config.rs",
             "app/registries.rs",
         ],
         &["craft_client"],
@@ -209,7 +254,18 @@ fn only_the_client_module_talks_to_the_sdk() {
 fn rendering_performs_no_io() {
     assert_absent(
         &["components", "screens", "layouts", "themes"],
-        &["std::fs", "std::net", "std::process", "std::env", "tokio", ".await", "async fn", "std::thread", "Instant::now", "Utc::now"],
+        &[
+            "std::fs",
+            "std::net",
+            "std::process",
+            "std::env",
+            "tokio",
+            ".await",
+            "async fn",
+            "std::thread",
+            "Instant::now",
+            "Utc::now",
+        ],
         "rendering must not perform I/O, block or read the clock (rule 2.3.3)",
     );
 }
@@ -217,8 +273,27 @@ fn rendering_performs_no_io() {
 #[test]
 fn state_transitions_are_pure() {
     assert_absent(
-        &["state", "dispatch", "actions", "events", "navigation", "commands"],
-        &["std::fs", "std::net", "std::process", "std::env", "tokio", ".await", "async fn", "std::thread", "Utc::now", "println!", "eprintln!"],
+        &[
+            "state",
+            "dispatch",
+            "actions",
+            "events",
+            "navigation",
+            "commands",
+        ],
+        &[
+            "std::fs",
+            "std::net",
+            "std::process",
+            "std::env",
+            "tokio",
+            ".await",
+            "async fn",
+            "std::thread",
+            "Utc::now",
+            "println!",
+            "eprintln!",
+        ],
         "state transitions must be synchronous and free of I/O (rules 2.3.4, 3.4)",
     );
 }
@@ -227,12 +302,23 @@ fn state_transitions_are_pure() {
 fn components_do_not_depend_on_screens_and_navigation_not_on_widgets() {
     assert_absent(
         &["components"],
-        &["crate::screens", "crate::layouts", "crate::dispatch", "crate::app", "crate::client"],
+        &[
+            "crate::screens",
+            "crate::layouts",
+            "crate::dispatch",
+            "crate::app",
+            "crate::client",
+        ],
         "components must not depend on screens (rule 2.3.8)",
     );
     assert_absent(
         &["navigation"],
-        &["crate::components", "crate::screens", "crate::layouts", "ratatui"],
+        &[
+            "crate::components",
+            "crate::screens",
+            "crate::layouts",
+            "ratatui",
+        ],
         "navigation must not depend on widgets (rule 2.3.9)",
     );
     assert_absent(
@@ -246,7 +332,14 @@ fn components_do_not_depend_on_screens_and_navigation_not_on_widgets() {
 fn extensions_get_no_client_or_state_access() {
     assert_absent(
         &["extensions"],
-        &["crate::client", "crate::state::AppState", "AppState", "ClientState", "std::fs", "std::process"],
+        &[
+            "crate::client",
+            "crate::state::AppState",
+            "AppState",
+            "ClientState",
+            "std::fs",
+            "std::process",
+        ],
         "extensions must not receive unrestricted application access (rule 2.3.10)",
     );
 }
@@ -255,8 +348,20 @@ fn extensions_get_no_client_or_state_access() {
 fn nothing_writes_to_the_terminal_behind_the_renderer() {
     assert_absent(
         &[
-            "actions", "app", "client", "commands", "components", "dispatch", "events",
-            "extensions", "layouts", "navigation", "screens", "state", "testing", "themes",
+            "actions",
+            "app",
+            "client",
+            "commands",
+            "components",
+            "dispatch",
+            "events",
+            "extensions",
+            "layouts",
+            "navigation",
+            "screens",
+            "state",
+            "testing",
+            "themes",
             "lib.rs",
         ],
         &["println!", "eprintln!", "print!(", "dbg!("],
@@ -271,20 +376,41 @@ fn the_tui_owns_no_storage_agent_loop_or_policy() {
     let manifest = std::fs::read_to_string(manifest_dir().join("Cargo.toml")).unwrap();
     for forbidden in ["sqlx", "rusqlite", "reqwest", "tokio-tungstenite"] {
         assert!(
-            !manifest.lines().any(|line| line.trim_start().starts_with(forbidden)),
+            !manifest
+                .lines()
+                .any(|line| line.trim_start().starts_with(forbidden)),
             "the TUI must not depend on `{forbidden}`"
         );
     }
-    assert!(!manifest_dir().join("src/tmux").exists(), "tmux belongs to a later phase");
+    assert!(
+        !manifest_dir().join("src/tmux").exists(),
+        "tmux belongs to a later phase"
+    );
     assert!(!files.is_empty());
 }
 
 #[test]
 fn the_module_layout_matches_the_architecture() {
     for module in [
-        "app", "state", "actions", "events", "dispatch", "navigation", "commands", "components",
-        "screens", "layouts", "themes", "terminal", "client", "extensions", "testing",
+        "app",
+        "state",
+        "actions",
+        "events",
+        "dispatch",
+        "navigation",
+        "commands",
+        "components",
+        "screens",
+        "layouts",
+        "themes",
+        "terminal",
+        "client",
+        "extensions",
+        "testing",
     ] {
-        assert!(manifest_dir().join("src").join(module).is_dir(), "missing module `{module}`");
+        assert!(
+            manifest_dir().join("src").join(module).is_dir(),
+            "missing module `{module}`"
+        );
     }
 }

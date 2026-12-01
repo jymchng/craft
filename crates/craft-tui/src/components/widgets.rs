@@ -37,12 +37,26 @@ pub fn inner(area: Rect) -> Rect {
 
 /// Draws a bordered, titled panel over `area` (clearing what is below) and
 /// returns its inner area.
-pub fn panel(frame: &mut Frame<'_>, area: Rect, title: &str, theme: &Theme, glyphs: Glyphs) -> Rect {
+pub fn panel(
+    frame: &mut Frame<'_>,
+    area: Rect,
+    title: &str,
+    theme: &Theme,
+    glyphs: Glyphs,
+) -> Rect {
     if area.width < 2 || area.height < 2 {
-        return Rect { width: 0, height: 0, ..area };
+        return Rect {
+            width: 0,
+            height: 0,
+            ..area
+        };
     }
     frame.render_widget(Clear, area);
-    let title = text::truncate(title, usize::from(area.width.saturating_sub(4)), glyphs.ellipsis);
+    let title = text::truncate(
+        title,
+        usize::from(area.width.saturating_sub(4)),
+        glyphs.ellipsis,
+    );
     let block = Block::default()
         .borders(Borders::ALL)
         .border_set(glyphs.border)
@@ -59,7 +73,9 @@ pub fn empty_state(frame: &mut Frame<'_>, area: Rect, message: &str, theme: &The
         return;
     }
     let lines = text::wrap(message, usize::from(area.width));
-    let height = u16::try_from(lines.len()).unwrap_or(u16::MAX).min(area.height);
+    let height = u16::try_from(lines.len())
+        .unwrap_or(u16::MAX)
+        .min(area.height);
     let target = Rect {
         y: area.y + (area.height - height) / 2,
         height,
@@ -79,9 +95,7 @@ pub fn window_start(selected: usize, len: usize, height: usize) -> usize {
     if height == 0 || len <= height {
         return 0;
     }
-    selected
-        .saturating_sub(height / 2)
-        .min(len - height)
+    selected.saturating_sub(height / 2).min(len - height)
 }
 
 /// Renders a selectable list: one row per entry, the selected row marked with
@@ -111,7 +125,10 @@ pub fn list(
             if index == selected {
                 Line::styled(format!("{} {body}", glyphs.pointer), theme.selection)
             } else {
-                Line::styled(format!("{} {body}", " ".repeat(marker_width - 1)), theme.base)
+                Line::styled(
+                    format!("{} {body}", " ".repeat(marker_width - 1)),
+                    theme.base,
+                )
             }
         })
         .collect();

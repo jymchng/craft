@@ -116,8 +116,13 @@ impl TuiOptions {
 
     /// Registers an extension with its grant.
     #[must_use]
-    pub fn with_extension(mut self, extension: Arc<dyn TuiExtension>, grant: ExtensionGrant) -> Self {
-        self.extensions.push(RegisteredExtension { extension, grant });
+    pub fn with_extension(
+        mut self,
+        extension: Arc<dyn TuiExtension>,
+        grant: ExtensionGrant,
+    ) -> Self {
+        self.extensions
+            .push(RegisteredExtension { extension, grant });
         self
     }
 
@@ -185,10 +190,11 @@ pub async fn run(client: Client, options: TuiOptions) -> Result<(), TuiError> {
 
     terminal::install_panic_hook();
     let capabilities = app.state().ui.terminal.capabilities;
-    let mut guard =
-        TerminalGuard::enter(CrosstermOps::for_capabilities(&capabilities, mouse)).map_err(io_error)?;
+    let mut guard = TerminalGuard::enter(CrosstermOps::for_capabilities(&capabilities, mouse))
+        .map_err(io_error)?;
     let result = async {
-        let mut terminal = Terminal::new(CrosstermBackend::new(std::io::stdout())).map_err(io_error)?;
+        let mut terminal =
+            Terminal::new(CrosstermBackend::new(std::io::stdout())).map_err(io_error)?;
         terminal.clear().map_err(io_error)?;
         let input = app.spawn_terminal_input();
         app.run(&mut terminal, input, async {

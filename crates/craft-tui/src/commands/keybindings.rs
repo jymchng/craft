@@ -471,7 +471,10 @@ mod tests {
     #[test]
     fn scopes_parse_and_display() {
         for text in ["global", "screen:conversation", "component:composer"] {
-            assert_eq!(KeyScope::parse(text).map(|s| s.to_string()).as_deref(), Some(text));
+            assert_eq!(
+                KeyScope::parse(text).map(|s| s.to_string()).as_deref(),
+                Some(text)
+            );
         }
         assert_eq!(KeyScope::parse("screen:"), None);
         assert_eq!(KeyScope::parse("widget:x"), None);
@@ -489,7 +492,11 @@ mod tests {
     #[test]
     fn lookup_prefers_the_most_specific_scope() {
         let mut registry = KeybindingRegistry::default();
-        registry.bind_default(KeyScope::Global, KeyChord::plain(KeyCode::Enter), "global.enter");
+        registry.bind_default(
+            KeyScope::Global,
+            KeyChord::plain(KeyCode::Enter),
+            "global.enter",
+        );
         registry.bind_default(
             KeyScope::component("composer"),
             KeyChord::plain(KeyCode::Enter),
@@ -497,35 +504,77 @@ mod tests {
         );
         let scopes = [KeyScope::component("composer"), KeyScope::Global];
         let enter = KeyChord::plain(KeyCode::Enter);
-        assert_eq!(registry.lookup(&scopes, enter).map(|c| c.0.as_str()), Some("composer.newline"));
         assert_eq!(
-            registry.lookup(&[KeyScope::Global], enter).map(|c| c.0.as_str()),
+            registry.lookup(&scopes, enter).map(|c| c.0.as_str()),
+            Some("composer.newline")
+        );
+        assert_eq!(
+            registry
+                .lookup(&[KeyScope::Global], enter)
+                .map(|c| c.0.as_str()),
             Some("global.enter")
         );
-        assert_eq!(registry.lookup(&scopes, KeyChord::plain(KeyCode::Esc)), None);
-        assert_eq!(registry.shadowed_globals(&KeyScope::component("composer")).len(), 1);
+        assert_eq!(
+            registry.lookup(&scopes, KeyChord::plain(KeyCode::Esc)),
+            None
+        );
+        assert_eq!(
+            registry
+                .shadowed_globals(&KeyScope::component("composer"))
+                .len(),
+            1
+        );
     }
 
     #[test]
     fn conflicts_are_detected_and_user_overrides_win() {
         let mut registry = KeybindingRegistry::default();
         let scope = KeyScope::screen("sessions");
-        assert!(registry.register(binding(scope.clone(), "n", "session.new", BindingSource::Default)).is_ok());
+        assert!(
+            registry
+                .register(binding(
+                    scope.clone(),
+                    "n",
+                    "session.new",
+                    BindingSource::Default
+                ))
+                .is_ok()
+        );
         // Same binding again is not a conflict.
-        assert!(registry.register(binding(scope.clone(), "n", "session.new", BindingSource::Default)).is_ok());
+        assert!(
+            registry
+                .register(binding(
+                    scope.clone(),
+                    "n",
+                    "session.new",
+                    BindingSource::Default
+                ))
+                .is_ok()
+        );
         // An extension cannot steal a key.
         let refused = registry
-            .register(binding(scope.clone(), "n", "ext.thing", BindingSource::Extension("ext".into())))
+            .register(binding(
+                scope.clone(),
+                "n",
+                "ext.thing",
+                BindingSource::Extension("ext".into()),
+            ))
             .unwrap_err();
         assert_eq!(refused.outcome, "refused");
         let n = KeyChord::plain(KeyCode::Char('n'));
-        assert_eq!(registry.lookup(&[scope.clone()], n).map(|c| c.0.as_str()), Some("session.new"));
+        assert_eq!(
+            registry.lookup(&[scope.clone()], n).map(|c| c.0.as_str()),
+            Some("session.new")
+        );
         // The user can.
         let overridden = registry
             .register(binding(scope.clone(), "n", "nav.home", BindingSource::User))
             .unwrap_err();
         assert_eq!(overridden.outcome, "applied (user override)");
-        assert_eq!(registry.lookup(&[scope.clone()], n).map(|c| c.0.as_str()), Some("nav.home"));
+        assert_eq!(
+            registry.lookup(&[scope.clone()], n).map(|c| c.0.as_str()),
+            Some("nav.home")
+        );
         assert_eq!(registry.conflicts().len(), 2);
         assert!(registry.conflicts()[0].to_string().contains("refused"));
         registry.unbind(&scope, n);
@@ -535,8 +584,16 @@ mod tests {
     #[test]
     fn help_queries() {
         let mut registry = KeybindingRegistry::default();
-        registry.bind_default(KeyScope::screen("b"), KeyChord::plain(KeyCode::Char('x')), "b.x");
-        registry.bind_default(KeyScope::Global, KeyChord::ctrl(KeyCode::Char('q')), "app.quit");
+        registry.bind_default(
+            KeyScope::screen("b"),
+            KeyChord::plain(KeyCode::Char('x')),
+            "b.x",
+        );
+        registry.bind_default(
+            KeyScope::Global,
+            KeyChord::ctrl(KeyCode::Char('q')),
+            "app.quit",
+        );
         registry.bind_default(KeyScope::Global, KeyChord::plain(KeyCode::F(1)), "nav.help");
         assert_eq!(registry.scopes()[0], KeyScope::Global);
         let global: Vec<&str> = registry
@@ -549,6 +606,9 @@ mod tests {
             registry.chord_for(&CommandId::from("nav.help"), &[]),
             Some(KeyChord::plain(KeyCode::F(1)))
         );
-        assert_eq!(registry.chord_for(&CommandId::from("b.x"), &[KeyScope::Global]), None);
+        assert_eq!(
+            registry.chord_for(&CommandId::from("b.x"), &[KeyScope::Global]),
+            None
+        );
     }
 }

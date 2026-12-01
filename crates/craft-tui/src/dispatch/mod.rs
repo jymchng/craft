@@ -101,7 +101,10 @@ pub fn start(
         cx.queue.extend(actions);
     }
     if let Some(session) = open_session {
-        cx.push(NavAction::To(NavTarget::session(routes::CONVERSATION, session)));
+        cx.push(NavAction::To(NavTarget::session(
+            routes::CONVERSATION,
+            session,
+        )));
     }
     cx.finish()
 }
@@ -199,7 +202,11 @@ impl<'a> Cx<'a> {
             self.queue.extend(actions);
             return;
         };
-        let grant = self.reg.extension(owner).map(|e| e.grant).unwrap_or_default();
+        let grant = self
+            .reg
+            .extension(owner)
+            .map(|e| e.grant)
+            .unwrap_or_default();
         for action in actions {
             if grant.admits(action.category()) {
                 self.queue.push_back(action);
@@ -216,7 +223,13 @@ impl<'a> Cx<'a> {
     }
 
     fn extension_failed(&mut self, extension: &str, what: &str, panic: &str) {
-        if !self.state.ui.failed_extensions.iter().any(|e| e == extension) {
+        if !self
+            .state
+            .ui
+            .failed_extensions
+            .iter()
+            .any(|e| e == extension)
+        {
             self.state.ui.failed_extensions.push(extension.to_owned());
         }
         self.notify(
@@ -226,7 +239,11 @@ impl<'a> Cx<'a> {
     }
 
     fn extension_disabled(&self, extension: &str) -> bool {
-        self.state.ui.failed_extensions.iter().any(|e| e == extension)
+        self.state
+            .ui
+            .failed_extensions
+            .iter()
+            .any(|e| e == extension)
     }
 
     // ----- input ----------------------------------------------------------------------------
@@ -281,7 +298,11 @@ impl<'a> Cx<'a> {
             .next()
             .unwrap_or_default()
             .to_ascii_lowercase();
-        let owner = self.reg.commands.by_slash(&name).and_then(|c| c.extension.clone());
+        let owner = self
+            .reg
+            .commands
+            .by_slash(&name)
+            .and_then(|c| c.extension.clone());
         let result = match &owner {
             Some(extension) if self.extension_disabled(extension) => {
                 Err(CommandError::Unavailable {
@@ -301,7 +322,11 @@ impl<'a> Cx<'a> {
         self.command_result(owner.as_deref(), result);
     }
 
-    fn command_result(&mut self, owner: Option<&str>, result: Result<Vec<TuiAction>, CommandError>) {
+    fn command_result(
+        &mut self,
+        owner: Option<&str>,
+        result: Result<Vec<TuiAction>, CommandError>,
+    ) {
         match result {
             Ok(actions) => self.admit(owner, actions),
             // Invalid input: tell the user what is wrong and what is accepted.
@@ -315,8 +340,15 @@ impl<'a> Cx<'a> {
         self.state.now = now;
         self.state.ui.notifications.expire(now);
         let interval = Duration::seconds(self.state.ui.prefs.refresh_secs.max(1));
-        let due = self.state.ui.last_refresh.is_none_or(|last| now - last >= interval);
-        let closed = matches!(self.state.client.connection, ConnectionStatus::Closed { .. });
+        let due = self
+            .state
+            .ui
+            .last_refresh
+            .is_none_or(|last| now - last >= interval);
+        let closed = matches!(
+            self.state.client.connection,
+            ConnectionStatus::Closed { .. }
+        );
         if due && !closed {
             self.push(ClientAction::Refresh);
         }
@@ -349,7 +381,10 @@ impl<'a> Cx<'a> {
         match action {
             NavAction::To(target) => {
                 let Some(route) = self.reg.navigation.get(&target.route) else {
-                    self.notify(NoticeLevel::Warn, format!("unknown screen `{}`", target.route));
+                    self.notify(
+                        NoticeLevel::Warn,
+                        format!("unknown screen `{}`", target.route),
+                    );
                     return;
                 };
                 let context = self.state.guard_context(target.session.is_some());
@@ -360,7 +395,10 @@ impl<'a> Cx<'a> {
                 if let Some(owner) = &route.extension
                     && self.extension_disabled(owner)
                 {
-                    self.notify(NoticeLevel::Warn, format!("extension `{owner}` is disabled"));
+                    self.notify(
+                        NoticeLevel::Warn,
+                        format!("extension `{owner}` is disabled"),
+                    );
                     return;
                 }
                 if let Some(session) = target.session {
@@ -420,7 +458,8 @@ impl<'a> Cx<'a> {
             }
             UiAction::ConfirmYes => {
                 if matches!(self.state.ui.overlays.dialog, Some(Dialog::Confirm { .. }))
-                    && let Some(Dialog::Confirm { action, .. }) = self.state.ui.overlays.dialog.take()
+                    && let Some(Dialog::Confirm { action, .. }) =
+                        self.state.ui.overlays.dialog.take()
                 {
                     self.queue.push_back(*action);
                 }
@@ -437,8 +476,13 @@ impl<'a> Cx<'a> {
                 if self.reg.themes.get(&id).is_some() {
                     self.state.ui.theme = id;
                 } else {
-                    let known: Vec<String> =
-                        self.reg.themes.ids().iter().map(ToString::to_string).collect();
+                    let known: Vec<String> = self
+                        .reg
+                        .themes
+                        .ids()
+                        .iter()
+                        .map(ToString::to_string)
+                        .collect();
                     self.notify(
                         NoticeLevel::Warn,
                         format!("unknown theme `{id}` (available: {})", known.join(", ")),
@@ -549,7 +593,10 @@ impl<'a> Cx<'a> {
                 let dropped = self.state.ui.conversation.queue.len();
                 self.state.ui.conversation.queue.clear();
                 self.state.ui.conversation.queue_paused = false;
-                self.notify(NoticeLevel::Info, format!("{dropped} queued input(s) dropped"));
+                self.notify(
+                    NoticeLevel::Info,
+                    format!("{dropped} queued input(s) dropped"),
+                );
             }
             ComposerAction::Steer => {
                 if let Some(text) = self.state.ui.conversation.composer.take() {
@@ -707,7 +754,10 @@ impl<'a> Cx<'a> {
             if self.state.client.caps.create {
                 self.request(ClientRequest::CreateSession(params));
             } else {
-                self.notify(NoticeLevel::Warn, format!("Creating sessions is {NOT_AVAILABLE}"));
+                self.notify(
+                    NoticeLevel::Warn,
+                    format!("Creating sessions is {NOT_AVAILABLE}"),
+                );
             }
             return;
         }
@@ -727,7 +777,10 @@ impl<'a> Cx<'a> {
                 // Do not lose what the user typed.
                 self.state.ui.conversation.composer.set_text(text);
             }
-            self.notify(NoticeLevel::Warn, "Open a session first (Ctrl+O or /sessions)");
+            self.notify(
+                NoticeLevel::Warn,
+                "Open a session first (Ctrl+O or /sessions)",
+            );
             return;
         };
         let op = match command {
@@ -815,7 +868,10 @@ impl<'a> Cx<'a> {
             if sent.is_none() {
                 self.state.ui.conversation.sending = None;
                 self.state.ui.conversation.composer.set_text(&text);
-                self.notify(NoticeLevel::Error, "Too many requests are pending; try again");
+                self.notify(
+                    NoticeLevel::Error,
+                    "Too many requests are pending; try again",
+                );
             }
             return;
         }
@@ -872,15 +928,19 @@ impl<'a> Cx<'a> {
     }
 
     fn extension_action(&mut self, action: &ExtensionAction) {
-        self.call_extension(&action.extension, "an action handler", |extension, store, view| {
-            extension.handle_action(store, action, view)
-        });
+        self.call_extension(
+            &action.extension,
+            "an action handler",
+            |extension, store, view| extension.handle_action(store, action, view),
+        );
     }
 
     fn on_extension_event(&mut self, event: &ExtensionEvent) {
-        self.call_extension(&event.extension, "an event handler", |extension, store, view| {
-            extension.handle_event(store, event, view)
-        });
+        self.call_extension(
+            &event.extension,
+            "an event handler",
+            |extension, store, view| extension.handle_event(store, event, view),
+        );
     }
 
     fn call_extension(
@@ -1017,7 +1077,9 @@ impl<'a> Cx<'a> {
 impl From<ErrorClass> for NoticeLevel {
     fn from(class: ErrorClass) -> Self {
         match class {
-            ErrorClass::InvalidInput | ErrorClass::Connection | ErrorClass::Recoverable => Self::Warn,
+            ErrorClass::InvalidInput | ErrorClass::Connection | ErrorClass::Recoverable => {
+                Self::Warn
+            }
             ErrorClass::NonRecoverable
             | ErrorClass::Authorization
             | ErrorClass::Application

@@ -39,7 +39,11 @@ pub fn expiry_text(approval: &ApprovalRequest, now: DateTime<Utc>) -> Option<Str
 /// session" is listed only when the server offers it; the safe default is to
 /// do nothing (Esc keeps the approval pending).
 #[must_use]
-pub fn dialog_lines(approval: &ApprovalRequest, now: DateTime<Utc>, can_decide: bool) -> Vec<String> {
+pub fn dialog_lines(
+    approval: &ApprovalRequest,
+    now: DateTime<Utc>,
+    can_decide: bool,
+) -> Vec<String> {
     let mut lines = vec![
         approval.action_description.clone(),
         String::new(),
@@ -117,9 +121,12 @@ impl Screen for ApprovalsScreen {
         list.selected = list.selected.min(ids.len().saturating_sub(1));
         let page = isize::try_from(ctx.page.max(2) - 1).unwrap_or(isize::MAX);
         match action {
-            UiAction::Move(delta) => list.selected = move_selection(list.selected, *delta, ids.len()),
+            UiAction::Move(delta) => {
+                list.selected = move_selection(list.selected, *delta, ids.len())
+            }
             UiAction::Page(pages) => {
-                list.selected = move_selection(list.selected, pages.saturating_mul(page), ids.len());
+                list.selected =
+                    move_selection(list.selected, pages.saturating_mul(page), ids.len());
             }
             UiAction::First => list.selected = 0,
             UiAction::Last => list.selected = ids.len().saturating_sub(1),

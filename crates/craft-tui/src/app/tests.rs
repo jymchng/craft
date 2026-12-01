@@ -23,7 +23,10 @@ fn builtin_registries_are_consistent() {
     assert!(registries.keys.conflicts().is_empty());
     // Every binding points at a registered command.
     for binding in registries.keys.bindings() {
-        assert!(registries.commands.get(&binding.command).is_some(), "{binding:?}");
+        assert!(
+            registries.commands.get(&binding.command).is_some(),
+            "{binding:?}"
+        );
     }
     // Every route has a screen and one screen is primary.
     for route in registries.navigation.routes() {
@@ -55,7 +58,10 @@ fn valid_configuration_is_applied() {
     assert!(applied.issues.is_empty(), "{:?}", applied.issues);
     assert_eq!(applied.theme, Some("solar".into()));
     assert_eq!(applied.default_screen, Some("sessions".into()));
-    assert_eq!((applied.toast_secs, applied.refresh_secs), (Some(10), Some(30)));
+    assert_eq!(
+        (applied.toast_secs, applied.refresh_secs),
+        (Some(10), Some(30))
+    );
     let composer = [KeyScope::component("composer")];
     assert_eq!(
         registries
@@ -126,10 +132,17 @@ fn invalid_configuration_yields_actionable_issues_and_safe_defaults() {
         text.contains("unknown theme `neon` (available: dark, light, high-contrast, monochrome)"),
         "{text}"
     );
-    assert!(text.contains("`hyper+x` is not a key such as ctrl+enter or f2"), "{text}");
+    assert!(
+        text.contains("`hyper+x` is not a key such as ctrl+enter or f2"),
+        "{text}"
+    );
     assert!(text.contains("0 is outside 1..=60 seconds"), "{text}");
     assert_eq!((applied.theme, applied.default_screen), (None, None));
     assert_eq!((applied.toast_secs, applied.refresh_secs), (None, None));
-    assert_eq!(registries.keys.bindings().len(), before, "nothing invalid was applied");
+    assert_eq!(
+        registries.keys.bindings().len(),
+        before,
+        "nothing invalid was applied"
+    );
     assert_eq!(registries.themes.ids().len(), 4);
 }

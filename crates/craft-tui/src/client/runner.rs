@@ -128,7 +128,11 @@ impl ClientRunner {
 
     /// Drops the subscription of `session` (if it is the current one).
     pub fn unsubscribe(&mut self, session: &SessionId) {
-        if self.subscription.as_ref().is_some_and(|(id, _)| id == session) {
+        if self
+            .subscription
+            .as_ref()
+            .is_some_and(|(id, _)| id == session)
+        {
             self.unsubscribe_all();
         }
     }
@@ -360,8 +364,18 @@ async fn session_op(
                 .await?
                 .session
         }
-        SessionOp::Resume => sessions.resume(SessionResumeParams { session_id }).await?.session,
-        SessionOp::Archive => sessions.archive(SessionIdParams { session_id }).await?.session,
+        SessionOp::Resume => {
+            sessions
+                .resume(SessionResumeParams { session_id })
+                .await?
+                .session
+        }
+        SessionOp::Archive => {
+            sessions
+                .archive(SessionIdParams { session_id })
+                .await?
+                .session
+        }
         SessionOp::Fork { title } => {
             sessions
                 .fork(SessionForkParams {

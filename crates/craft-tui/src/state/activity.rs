@@ -11,7 +11,7 @@
 //! agents, a streaming message): each item is tracked by its own id, deltas
 //! are applied per item, and chronological order is the item sequence.
 
-use craft_protocol::dto::{ApprovalStatus, ItemKind, ItemPayload, ItemStatus};
+use craft_protocol::dto::{ApprovalStatus, ItemPayload, ItemStatus};
 use craft_protocol::ids::{ItemId, TurnId};
 
 use super::session::{ItemView, LogKey, SessionView, TextPhase};
@@ -152,7 +152,9 @@ impl SessionView {
             Ok(ItemPayload::AssistantMessage(_)) => {
                 (ActivityKind::AssistantText, String::new(), text)
             }
-            Ok(ItemPayload::ReasoningSummary(p)) => (ActivityKind::Reasoning, String::new(), p.summary),
+            Ok(ItemPayload::ReasoningSummary(p)) => {
+                (ActivityKind::Reasoning, String::new(), p.summary)
+            }
             Ok(ItemPayload::ToolCall(p)) => {
                 let waiting = p.tool_execution_id.as_ref().is_some_and(|id| {
                     self.pending_approvals.iter().any(|a| {
@@ -169,14 +171,22 @@ impl SessionView {
                     .and_then(|id| self.log(&LogKey::Tool(id.to_string())))
                     .map(|log| log.lines.iter().cloned().collect::<Vec<_>>().join("\n"))
                     .unwrap_or_default();
-                let title = format!("{} {}", p.tool_name, one_line(&p.arguments.to_string(), 120));
+                let title = format!(
+                    "{} {}",
+                    p.tool_name,
+                    one_line(&p.arguments.to_string(), 120)
+                );
                 (ActivityKind::ToolCall { tool: p.tool_name }, title, output)
             }
             Ok(ItemPayload::ToolResult(p)) => (
                 ActivityKind::ToolResult {
                     is_error: p.is_error,
                 },
-                if p.truncated { "output truncated".to_owned() } else { String::new() },
+                if p.truncated {
+                    "output truncated".to_owned()
+                } else {
+                    String::new()
+                },
                 p.output,
             ),
             Ok(ItemPayload::CommandExecution(p)) => {
@@ -191,12 +201,19 @@ impl SessionView {
                         state = ActivityState::Failed;
                     }
                 }
-                (ActivityKind::Command, title, p.output_excerpt.unwrap_or_default())
+                (
+                    ActivityKind::Command,
+                    title,
+                    p.output_excerpt.unwrap_or_default(),
+                )
             }
             Ok(ItemPayload::FileRead(p)) => (ActivityKind::FileRead, p.path, String::new()),
             Ok(ItemPayload::FileChange(p)) => (
                 ActivityKind::FileChange,
-                format!("{} {} (+{} -{})", p.change, p.path, p.additions, p.deletions),
+                format!(
+                    "{} {} (+{} -{})",
+                    p.change, p.path, p.additions, p.deletions
+                ),
                 p.diff.unwrap_or_default(),
             ),
             Ok(ItemPayload::ApprovalRequest(p)) => {
@@ -212,17 +229,17 @@ impl SessionView {
             Ok(ItemPayload::ApprovalResponse(p)) => {
                 (ActivityKind::ApprovalResponse, p.outcome, String::new())
             }
-            Ok(ItemPayload::AgentDelegation(p)) => {
-                (ActivityKind::Delegation, one_line(&p.task, 160), String::new())
-            }
+            Ok(ItemPayload::AgentDelegation(p)) => (
+                ActivityKind::Delegation,
+                one_line(&p.task, 160),
+                String::new(),
+            ),
             Ok(ItemPayload::AgentResult(p)) => (
                 ActivityKind::AgentResult { success: p.success },
                 String::new(),
                 p.summary,
             ),
-            Ok(ItemPayload::Error(p)) => {
-                (ActivityKind::Error, format!("{:?}", p.kind), p.message)
-            }
+            Ok(ItemPayload::Error(p)) => (ActivityKind::Error, format!("{:?}", p.kind), p.message),
             Ok(ItemPayload::StatusUpdate(p)) => {
                 (ActivityKind::System, p.phase.unwrap_or_default(), p.message)
             }
@@ -230,10 +247,7 @@ impl SessionView {
             // payloads this client cannot decode all degrade to the fallback
             // text under the raw kind name.
             _ => (
-                match &item.kind {
-                    ItemKind::Other(_) => ActivityKind::Other(item.kind.to_string()),
-                    _ => ActivityKind::Other(item.kind.to_string()),
-                },
+                ActivityKind::Other(item.kind.to_string()),
                 String::new(),
                 item.fallback_text(),
             ),

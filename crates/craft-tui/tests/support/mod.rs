@@ -8,7 +8,12 @@
 //! compacted history). It keeps a tiny authoritative model per session so
 //! that snapshots and events agree.
 
-#![allow(dead_code, clippy::unwrap_used, clippy::expect_used, clippy::missing_panics_doc)]
+#![allow(
+    dead_code,
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::missing_panics_doc
+)]
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::{Arc, Mutex, MutexGuard};
@@ -28,7 +33,10 @@ pub const TS: &str = "2026-12-01T10:00:00Z";
 
 /// Every capability the TUI can use.
 pub fn all_features() -> Vec<String> {
-    recommended_capabilities().iter().map(ToString::to_string).collect()
+    recommended_capabilities()
+        .iter()
+        .map(ToString::to_string)
+        .collect()
 }
 
 enum Cmd {
@@ -133,7 +141,11 @@ impl State {
             return;
         }
         model.session["status"] = json!(status);
-        self.emit(session, "session.status.changed", json!({"from": from, "to": status}));
+        self.emit(
+            session,
+            "session.status.changed",
+            json!({"from": from, "to": status}),
+        );
     }
 
     fn upsert_item(&mut self, session: &str, item: &Value) {
@@ -147,7 +159,11 @@ impl State {
     fn new_item(&mut self, session: &str, kind: &str, status: &str, payload: Value) -> Value {
         let n = self.next();
         let model = &self.sessions[session];
-        let turn = model.turns.last().map(|t| t["id"].clone()).unwrap_or(Value::Null);
+        let turn = model
+            .turns
+            .last()
+            .map(|t| t["id"].clone())
+            .unwrap_or(Value::Null);
         let mut item = json!({
             "id": format!("itm_{n}"),
             "session_id": session,
@@ -189,7 +205,9 @@ pub struct FakeServer {
 }
 
 fn lock(state: &Mutex<State>) -> MutexGuard<'_, State> {
-    state.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
+    state
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
 }
 
 impl FakeServer {
@@ -236,7 +254,9 @@ impl FakeServer {
                 jitter: Jitter::None,
                 ..RetryPolicy::default()
             });
-        Client::connect(options).await.expect("fake server accepts the client")
+        Client::connect(options)
+            .await
+            .expect("fake server accepts the client")
     }
 
     /// Connects a client declaring everything the TUI recommends.
@@ -277,7 +297,12 @@ impl FakeServer {
 
     /// Starts an assistant message (in progress, empty text).
     pub fn begin_assistant(&self, session: &str) -> String {
-        let item = self.state().new_item(session, "assistant_message", "in_progress", json!({"text": ""}));
+        let item = self.state().new_item(
+            session,
+            "assistant_message",
+            "in_progress",
+            json!({"text": ""}),
+        );
         item["id"].as_str().unwrap().to_owned()
     }
 
@@ -286,7 +311,10 @@ impl FakeServer {
         let mut state = self.state();
         let model = state.sessions.get_mut(session).unwrap();
         let item = model.items.iter_mut().find(|i| i["id"] == item_id).unwrap();
-        let current = item["payload"]["text"].as_str().unwrap_or_default().to_owned();
+        let current = item["payload"]["text"]
+            .as_str()
+            .unwrap_or_default()
+            .to_owned();
         item["payload"]["text"] = json!(format!("{current}{text}"));
         state.emit(
             session,
@@ -325,7 +353,9 @@ impl FakeServer {
     /// Adds a completed tool result.
     pub fn tool_result(&self, session: &str, output: &str) -> String {
         let payload = json!({"tool_call_id": "call_x", "output": output});
-        let item = self.state().new_item(session, "tool_result", "completed", payload);
+        let item = self
+            .state()
+            .new_item(session, "tool_result", "completed", payload);
         item["id"].as_str().unwrap().to_owned()
     }
 
@@ -351,8 +381,17 @@ impl FakeServer {
         if let Some(summary) = summary {
             approval["request_payload_summary"] = summary;
         }
-        state.sessions.get_mut(session).unwrap().approvals.push(approval.clone());
-        state.emit(session, "permission.requested", json!({"approval": approval}));
+        state
+            .sessions
+            .get_mut(session)
+            .unwrap()
+            .approvals
+            .push(approval.clone());
+        state.emit(
+            session,
+            "permission.requested",
+            json!({"approval": approval}),
+        );
         state.set_status(session, "waiting_for_approval");
         format!("apr_{n}")
     }
@@ -367,7 +406,11 @@ impl FakeServer {
         turn["status"] = json!("completed");
         let turn = turn.clone();
         model.session["current_turn_id"] = Value::Null;
-        model.session.as_object_mut().unwrap().remove("current_turn_id");
+        model
+            .session
+            .as_object_mut()
+            .unwrap()
+            .remove("current_turn_id");
         state.emit(session, "turn.completed", json!({"turn": turn}));
         state.set_status(session, "completed");
     }
@@ -521,7 +564,16 @@ fn handle(state: &Mutex<State>, tx: &mpsc::UnboundedSender<Cmd>, connection: usi
         return;
     }
     let mut frames = Vec::new();
-    let outcome = respond(&mut state, tx, connection, &method, &params, &message, &id, &mut frames);
+    let outcome = respond(
+        &mut state,
+        tx,
+        connection,
+        &method,
+        &params,
+        &message,
+        &id,
+        &mut frames,
+    );
     if let Some(outcome) = outcome {
         frames.insert(0, reply(&id, outcome));
     }
@@ -600,10 +652,14 @@ fn respond(
         }
         "session.interrupt" => {
             let model = state.sessions.get_mut(&session).unwrap();
-            let turn = model.turns.last_mut().filter(|t| t["status"] == "running").map(|turn| {
-                turn["status"] = json!("interrupted");
-                turn.clone()
-            });
+            let turn = model
+                .turns
+                .last_mut()
+                .filter(|t| t["status"] == "running")
+                .map(|turn| {
+                    turn["status"] = json!("interrupted");
+                    turn.clone()
+                });
             if let Some(turn) = turn {
                 state.emit(&session, "turn.interrupted", json!({"turn": turn}));
                 state.set_status(&session, "interrupted");
@@ -616,10 +672,16 @@ fn respond(
             let after = params["after_sequence"].as_u64().unwrap_or(head);
             let earliest = state.sessions[&session].earliest;
             if after > head {
-                return Some(Err(RpcError::from_kind(ErrorKind::CursorInvalid, "cursor beyond head")));
+                return Some(Err(RpcError::from_kind(
+                    ErrorKind::CursorInvalid,
+                    "cursor beyond head",
+                )));
             }
             if after + 1 < earliest {
-                return Some(Err(RpcError::from_kind(ErrorKind::CursorExpired, "history compacted")));
+                return Some(Err(RpcError::from_kind(
+                    ErrorKind::CursorExpired,
+                    "history compacted",
+                )));
             }
             let n = state.next();
             let subscription = format!("sub_{n}");
@@ -659,7 +721,10 @@ fn respond(
             let head = state.head(&session);
             let after = params["after_sequence"].as_u64().unwrap_or(0);
             if after + 1 < state.sessions[&session].earliest {
-                return Some(Err(RpcError::from_kind(ErrorKind::CursorExpired, "history compacted")));
+                return Some(Err(RpcError::from_kind(
+                    ErrorKind::CursorExpired,
+                    "history compacted",
+                )));
             }
             let events = &state.sessions[&session].events[(after.min(head)) as usize..];
             Ok(json!({
@@ -671,7 +736,10 @@ fn respond(
             "session_id": session, "last_acknowledged_sequence": params["sequence"]
         })),
         "turn.start" => {
-            let key = message["meta"]["idempotency_key"].as_str().unwrap_or_default().to_owned();
+            let key = message["meta"]["idempotency_key"]
+                .as_str()
+                .unwrap_or_default()
+                .to_owned();
             if let Some(previous) = state.turn_keys.get(&key) {
                 return Some(Ok(previous.clone()));
             }
@@ -702,7 +770,12 @@ fn respond(
             match session {
                 Some(session) => {
                     let text = params["text"].clone();
-                    let item = state.new_item(&session, "user_message", "completed", json!({"text": text}));
+                    let item = state.new_item(
+                        &session,
+                        "user_message",
+                        "completed",
+                        json!({"text": text}),
+                    );
                     let turn = state.sessions[&session].turns.last().cloned().unwrap();
                     Ok(json!({"turn": turn, "item": item}))
                 }
@@ -725,12 +798,24 @@ fn respond(
                     .map(|index| (id.clone(), index))
             });
             match found {
-                None => Err(RpcError::from_kind(ErrorKind::SessionConflict, "approval already decided")),
+                None => Err(RpcError::from_kind(
+                    ErrorKind::SessionConflict,
+                    "approval already decided",
+                )),
                 Some((session, index)) => {
-                    let mut approval = state.sessions.get_mut(&session).unwrap().approvals.remove(index);
+                    let mut approval = state
+                        .sessions
+                        .get_mut(&session)
+                        .unwrap()
+                        .approvals
+                        .remove(index);
                     let approved = method == "permission.approve";
                     approval["status"] = json!(if approved { "approved" } else { "rejected" });
-                    let event = if approved { "permission.approved" } else { "permission.rejected" };
+                    let event = if approved {
+                        "permission.approved"
+                    } else {
+                        "permission.rejected"
+                    };
                     state.emit(&session, event, json!({"approval": approval}));
                     state.set_status(&session, "running");
                     Ok(json!({"approval": approval, "applied": true}))

@@ -51,15 +51,22 @@ pub fn describe(session: &Session, open: bool, approvals: usize) -> String {
 
 impl Screen for SessionsScreen {
     fn route(&self) -> RouteDefinition {
-        RouteDefinition::new(routes::SESSIONS, "Sessions", "browse, search and open sessions")
-            .parent(routes::CONVERSATION)
+        RouteDefinition::new(
+            routes::SESSIONS,
+            "Sessions",
+            "browse, search and open sessions",
+        )
+        .parent(routes::CONVERSATION)
     }
 
     fn key_scopes(&self, state: &AppState) -> Vec<KeyScope> {
         if state.ui.sessions.searching {
             vec![KeyScope::component("search")]
         } else {
-            vec![KeyScope::screen(routes::SESSIONS), KeyScope::component("list")]
+            vec![
+                KeyScope::screen(routes::SESSIONS),
+                KeyScope::component("list"),
+            ]
         }
     }
 
@@ -79,9 +86,12 @@ impl Screen for SessionsScreen {
         browser.selected = browser.selected.min(len.saturating_sub(1));
         let page = isize::try_from(ctx.page.max(2) - 1).unwrap_or(isize::MAX);
         match action {
-            UiAction::Move(delta) => browser.selected = move_selection(browser.selected, *delta, len),
+            UiAction::Move(delta) => {
+                browser.selected = move_selection(browser.selected, *delta, len)
+            }
             UiAction::Page(pages) => {
-                browser.selected = move_selection(browser.selected, pages.saturating_mul(page), len);
+                browser.selected =
+                    move_selection(browser.selected, pages.saturating_mul(page), len);
             }
             UiAction::First => browser.selected = 0,
             UiAction::Last => browser.selected = len.saturating_sub(1),
@@ -119,7 +129,10 @@ impl Screen for SessionsScreen {
             UiAction::Activate if browser.searching => browser.searching = false,
             UiAction::Activate => {
                 if let Some(session) = visible.get(browser.selected) {
-                    return vec![TuiAction::open_session(routes::CONVERSATION, session.id.clone())];
+                    return vec![TuiAction::open_session(
+                        routes::CONVERSATION,
+                        session.id.clone(),
+                    )];
                 }
             }
             UiAction::Cancel if browser.searching => {
@@ -148,9 +161,16 @@ impl Screen for SessionsScreen {
             } else {
                 format!("search: {}   (/ to edit, Esc clears)", browser.search)
             };
-            let style = if browser.searching { ctx.theme.focus } else { ctx.theme.dim };
+            let style = if browser.searching {
+                ctx.theme.focus
+            } else {
+                ctx.theme.dim
+            };
             let line = text::truncate(&search, usize::from(area.width), ctx.glyphs.ellipsis);
-            frame.render_widget(Paragraph::new(Line::styled(line, style)), Rect { height: 1, ..area });
+            frame.render_widget(
+                Paragraph::new(Line::styled(line, style)),
+                Rect { height: 1, ..area },
+            );
             list_area = Rect {
                 y: area.y + 1,
                 height: area.height - 1,

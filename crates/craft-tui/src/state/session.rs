@@ -374,11 +374,18 @@ fn is_active_process(status: ProcessStatus) -> bool {
 }
 
 fn is_active_delegation(status: DelegationStatus) -> bool {
-    matches!(status, DelegationStatus::Pending | DelegationStatus::Running)
+    matches!(
+        status,
+        DelegationStatus::Pending | DelegationStatus::Running
+    )
 }
 
 fn upsert_capped<T>(list: &mut Vec<T>, value: T, same: impl Fn(&T, &T) -> bool) {
-    if let Some(slot) = list.iter_mut().rev().find(|existing| same(existing, &value)) {
+    if let Some(slot) = list
+        .iter_mut()
+        .rev()
+        .find(|existing| same(existing, &value))
+    {
         *slot = value;
         return;
     }
@@ -677,7 +684,9 @@ impl SessionView {
                 let id = payload.attachment.id.clone();
                 self.attachments.retain(|a| a.id != id);
                 if event.event_type == et::SESSION_ATTACHED {
-                    upsert_capped(&mut self.attachments, payload.attachment, |a, b| a.id == b.id);
+                    upsert_capped(&mut self.attachments, payload.attachment, |a, b| {
+                        a.id == b.id
+                    });
                 }
                 self.session.attached_clients =
                     u32::try_from(self.attachments.len()).unwrap_or(u32::MAX);
@@ -777,7 +786,10 @@ impl SessionView {
                     return false;
                 };
                 let delegation = payload.delegation;
-                if matches!(event.event_type.as_str(), et::AGENT_COMPLETED | et::AGENT_FAILED) {
+                if matches!(
+                    event.event_type.as_str(),
+                    et::AGENT_COMPLETED | et::AGENT_FAILED
+                ) {
                     notices.push(Notice::ChildFinished {
                         delegation_id: delegation.id.clone(),
                         success: event.event_type == et::AGENT_COMPLETED,

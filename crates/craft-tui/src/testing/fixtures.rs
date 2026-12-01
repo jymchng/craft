@@ -3,7 +3,7 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::missing_panics_doc)]
 
 use chrono::{DateTime, Utc};
-use craft_protocol::dto::{ApprovalRequest, Item, Session, SessionSnapshot, Turn};
+use craft_protocol::dto::{ApprovalRequest, Session, SessionSnapshot, Turn};
 use craft_protocol::events::EventEnvelope;
 use craft_protocol::ids::SessionId;
 use serde_json::{Value, json};
@@ -44,15 +44,18 @@ pub fn turn_dto(session: &str, id: &str, sequence: u64, status: &str) -> Turn {
     serde_json::from_value(turn(session, id, sequence, status)).unwrap()
 }
 
-pub fn item(session: &str, id: &str, sequence: u64, kind: &str, status: &str, payload: Value) -> Value {
+pub fn item(
+    session: &str,
+    id: &str,
+    sequence: u64,
+    kind: &str,
+    status: &str,
+    payload: Value,
+) -> Value {
     json!({
         "id": id, "session_id": session, "kind": kind, "status": status,
         "sequence": sequence, "created_at": TS, "payload": payload
     })
-}
-
-pub fn item_dto(session: &str, id: &str, sequence: u64, kind: &str, status: &str, payload: Value) -> Item {
-    serde_json::from_value(item(session, id, sequence, kind, status, payload)).unwrap()
 }
 
 pub fn approval(session: &str, id: &str, action: &str) -> Value {
@@ -149,10 +152,13 @@ impl Harness {
     }
 
     /// Removes and returns the newest issued request matching `predicate`.
-    pub fn take_request(&mut self, predicate: impl Fn(&ClientRequest) -> bool) -> Option<(RequestId, ClientRequest)> {
-        let index = self.effects.iter().rposition(|effect| {
-            matches!(effect, Effect::Request { request, .. } if predicate(request))
-        })?;
+    pub fn take_request(
+        &mut self,
+        predicate: impl Fn(&ClientRequest) -> bool,
+    ) -> Option<(RequestId, ClientRequest)> {
+        let index = self.effects.iter().rposition(
+            |effect| matches!(effect, Effect::Request { request, .. } if predicate(request)),
+        )?;
         match self.effects.remove(index) {
             Effect::Request { id, request } => Some((id, request)),
             _ => None,
@@ -160,7 +166,10 @@ impl Harness {
     }
 
     pub fn respond(&mut self, id: RequestId, data: ResponseData) -> &mut Self {
-        self.event(TuiEvent::Background(ClientResponse { id, result: Ok(data) }))
+        self.event(TuiEvent::Background(ClientResponse {
+            id,
+            result: Ok(data),
+        }))
     }
 
     pub fn fail(&mut self, id: RequestId, failure: TuiFailure) -> &mut Self {
@@ -174,7 +183,10 @@ impl Harness {
     pub fn open(&mut self, snapshot: SessionSnapshot) -> &mut Self {
         let session_id = snapshot.session.id.clone();
         self.sequence = snapshot.last_event_sequence;
-        self.action(TuiAction::open_session(routes::CONVERSATION, session_id.clone()));
+        self.action(TuiAction::open_session(
+            routes::CONVERSATION,
+            session_id.clone(),
+        ));
         let (id, _) = self
             .take_request(|r| matches!(r, ClientRequest::OpenSession { .. }))
             .expect("an OpenSession request");
@@ -186,7 +198,12 @@ impl Harness {
                 live: true,
             })),
         );
-        self.stream(&session_id, StreamEvent::Live { head_sequence: self.sequence })
+        self.stream(
+            &session_id,
+            StreamEvent::Live {
+                head_sequence: self.sequence,
+            },
+        )
     }
 
     /// Opens a fresh running-less session called "Fix the bug".
@@ -210,7 +227,13 @@ impl Harness {
 
     /// Texts of the notifications raised so far.
     pub fn notices(&self) -> Vec<String> {
-        self.state.ui.notifications.log.iter().map(|n| n.text.clone()).collect()
+        self.state
+            .ui
+            .notifications
+            .log
+            .iter()
+            .map(|n| n.text.clone())
+            .collect()
     }
 
     pub fn last_notice(&self) -> String {

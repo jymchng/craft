@@ -88,7 +88,12 @@ impl Registries {
         let description = route.description.clone();
         self.navigation.register(route)?;
         self.screens.insert(id.clone(), screen);
-        if listed && self.commands.get(&CommandId::from(command_id.as_str())).is_none() {
+        if listed
+            && self
+                .commands
+                .get(&CommandId::from(command_id.as_str()))
+                .is_none()
+        {
             let command = CommandDefinition::simple(
                 &command_id,
                 &format!("Go to {title}"),
@@ -111,7 +116,8 @@ impl Registries {
     pub fn register_extension(&mut self, extension: Arc<dyn TuiExtension>, grant: ExtensionGrant) {
         let id = extension.id().to_owned();
         if self.extensions.iter().any(|e| e.extension.id() == id) {
-            self.problems.push(format!("extension `{id}` is already registered"));
+            self.problems
+                .push(format!("extension `{id}` is already registered"));
             return;
         }
         let problems = extensions::register(
@@ -125,7 +131,8 @@ impl Registries {
             },
         );
         self.problems.extend(problems);
-        self.extensions.push(RegisteredExtension { extension, grant });
+        self.extensions
+            .push(RegisteredExtension { extension, grant });
     }
 
     /// A registered extension by id.
@@ -154,10 +161,14 @@ impl Registries {
             if self.themes.get(&id).is_some() {
                 applied.theme = Some(id);
             } else {
-                let known: Vec<String> = self.themes.ids().iter().map(ToString::to_string).collect();
+                let known: Vec<String> =
+                    self.themes.ids().iter().map(ToString::to_string).collect();
                 applied.issues.push(ConfigIssue::new(
                     "theme",
-                    format!("unknown theme `{theme}` (available: {}); using the default", known.join(", ")),
+                    format!(
+                        "unknown theme `{theme}` (available: {}); using the default",
+                        known.join(", ")
+                    ),
                 ));
             }
         }
@@ -176,7 +187,10 @@ impl Registries {
             let Some(chord) = KeyChord::parse(&entry.chord) else {
                 applied.issues.push(ConfigIssue::new(
                     field("chord"),
-                    format!("`{}` is not a key such as ctrl+enter or f2; binding ignored", entry.chord),
+                    format!(
+                        "`{}` is not a key such as ctrl+enter or f2; binding ignored",
+                        entry.chord
+                    ),
                 ));
                 continue;
             };
@@ -188,7 +202,10 @@ impl Registries {
             if self.commands.get(&command).is_none() {
                 applied.issues.push(ConfigIssue::new(
                     field("command"),
-                    format!("unknown command `{}`; binding ignored (see the help screen for ids)", entry.command),
+                    format!(
+                        "unknown command `{}`; binding ignored (see the help screen for ids)",
+                        entry.command
+                    ),
                 ));
                 continue;
             }

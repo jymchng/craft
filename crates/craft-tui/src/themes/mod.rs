@@ -347,7 +347,11 @@ pub struct ThemeIssue {
 impl std::fmt::Display for ThemeIssue {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match &self.token {
-            Some(token) => write!(f, "theme `{}`, token `{token}`: {}", self.theme, self.problem),
+            Some(token) => write!(
+                f,
+                "theme `{}`, token `{token}`: {}",
+                self.theme, self.problem
+            ),
             None => write!(f, "theme `{}`: {}", self.theme, self.problem),
         }
     }
@@ -576,7 +580,10 @@ mod tests {
     #[test]
     fn valid_custom_theme_overrides_tokens() {
         let theme = Theme::from_spec(
-            &spec(&[("accent", "fg=#ff8800 bold"), ("error", "fg=light-red bg=0 underlined")]),
+            &spec(&[
+                ("accent", "fg=#ff8800 bold"),
+                ("error", "fg=light-red bg=0 underlined"),
+            ]),
             &Theme::builtins(),
         )
         .unwrap();
@@ -584,19 +591,36 @@ mod tests {
         assert_eq!(theme.accent.fg, Some(Color::Rgb(0xff, 0x88, 0x00)));
         assert!(theme.accent.add_modifier.contains(Modifier::BOLD));
         assert_eq!(theme.error.bg, Some(Color::Indexed(0)));
-        assert_eq!(theme.user, Theme::light().user, "untouched tokens come from the base");
+        assert_eq!(
+            theme.user,
+            Theme::light().user,
+            "untouched tokens come from the base"
+        );
     }
 
     #[test]
     fn invalid_custom_theme_is_rejected_with_actionable_issues() {
-        let mut bad = spec(&[("accent", "fg=chartreuse"), ("glow", "bold"), ("ok", "sparkly")]);
+        let mut bad = spec(&[
+            ("accent", "fg=chartreuse"),
+            ("glow", "bold"),
+            ("ok", "sparkly"),
+        ]);
         bad.base = Some("solarized".into());
         let issues = Theme::from_spec(&bad, &Theme::builtins()).unwrap_err();
         let text: Vec<String> = issues.iter().map(ToString::to_string).collect();
         assert_eq!(issues.len(), 4, "{text:?}");
-        assert!(text.iter().any(|t| t.contains("unknown base theme `solarized`")));
-        assert!(text.iter().any(|t| t.contains("`chartreuse` is not a colour")));
-        assert!(text.iter().any(|t| t.contains("token `glow`: unknown token")));
+        assert!(
+            text.iter()
+                .any(|t| t.contains("unknown base theme `solarized`"))
+        );
+        assert!(
+            text.iter()
+                .any(|t| t.contains("`chartreuse` is not a colour"))
+        );
+        assert!(
+            text.iter()
+                .any(|t| t.contains("token `glow`: unknown token"))
+        );
         assert!(text.iter().any(|t| t.contains("`sparkly` is not")));
     }
 
@@ -605,7 +629,9 @@ mod tests {
         let mut registry = ThemeRegistry::default();
         assert!(registry.register_spec(&spec(&[("ok", "fg=nope")])).is_err());
         assert_eq!(registry.ids().len(), 4, "invalid themes are not registered");
-        let id = registry.register_spec(&spec(&[("ok", "fg=green")])).unwrap();
+        let id = registry
+            .register_spec(&spec(&[("ok", "fg=green")]))
+            .unwrap();
         assert!(registry.get(&id).is_some());
         assert_eq!(registry.get_or_default(&"missing".into()).id.0, "dark");
         assert_eq!(registry.next_after(&"mine".into()).0, "dark");
@@ -616,8 +642,16 @@ mod tests {
     fn ascii_glyphs_are_ascii() {
         let g = Glyphs::ASCII;
         let all = [
-            g.pointer, g.bullet, g.ellipsis, g.separator, g.branch, g.up, g.down,
-            g.border.top_left, g.border.horizontal_top, g.border.vertical_left,
+            g.pointer,
+            g.bullet,
+            g.ellipsis,
+            g.separator,
+            g.branch,
+            g.up,
+            g.down,
+            g.border.top_left,
+            g.border.horizontal_top,
+            g.border.vertical_left,
         ];
         assert!(all.iter().chain(g.spinner).all(|s| s.is_ascii()));
         assert_eq!(Glyphs::for_unicode(false), Glyphs::ASCII);

@@ -8,7 +8,9 @@
 //! Bounds: the text is capped at [`MAX_INPUT_BYTES`] and the history at
 //! [`HISTORY_CAPACITY`] entries.
 
-use crate::app::ring::RingBuffer;
+use crate::commands::keybindings::KeyChord;
+use crate::state::ring::RingBuffer;
+use crossterm::event::{KeyCode, KeyModifiers};
 
 /// Hard cap on the composer content (bytes). Larger pastes are truncated.
 pub const MAX_INPUT_BYTES: usize = 256 * 1024;
@@ -238,6 +240,83 @@ impl Editor {
         }
         self.row += 1;
         self.col = self.col.min(self.line_chars(self.row));
+        true
+    }
+
+    /// Moves to the start of the previous word.
+    pub fn move_word_left(&mut self) {
+        if self.col == 0 {
+            self.move_left();
+            return;
+        }
+        let chars: Vec<char> = self.lines[self.row].chars().collect();
+        let mut col = self.col;
+        while col > 0 && chars[col - 1].is_whitespace() {
+            col -= 1;
+        }
+        while col > 0 && !chars[col - 1].is_whitespace() {
+            col -= 1;
+        }
+        self.col = col;
+    }
+
+    /// Moves past the end of the next word.
+    pub fn move_word_right(&mut self) {
+        let chars: Vec<char> = self.lines[self.row].chars().collect();
+        if self.col >= chars.len() {
+            self.move_right();
+            return;
+        }
+        let mut col = self.col;
+        while col < chars.len() && chars[col].is_whitespace() {
+            col += 1;
+        }
+        while col < chars.len() && !chars[col].is_whitespace() {
+            col += 1;
+        }
+        self.col = col;
+    }
+
+    /// Applies a key that no command claimed. This is the composer's keyboard
+    /// contract: printable characters insert; Backspace/Delete remove;
+    /// arrows, Home and End move; Ctrl+Left/Right (or Alt+b/f) move by word;
+    /// Ctrl+W deletes the word before the cursor, Ctrl+K to the end of the
+    /// line, Ctrl+U everything. Up on the first line and Down on the last
+    /// line browse the history. Returns false when the key means nothing here.
+    pub fn handle_key(&mut self, chord: KeyChord) -> bool {
+        let ctrl = chord.modifiers == KeyModifiers::CONTROL;
+        let alt = chord.modifiers == KeyModifiers::ALT;
+        let plain = chord.modifiers.is_empty();
+        match chord.code {
+            KeyCode::Char(c) if plain => {
+                self.insert_char(c);
+            }
+            KeyCode::Char('w') if ctrl => self.delete_word_back(),
+            KeyCode::Char('k') if ctrl => self.kill_to_end(),
+            KeyCode::Char('u') if ctrl => self.clear(),
+            KeyCode::Left if ctrl => self.move_word_left(),
+            KeyCode::Right if ctrl => self.move_word_right(),
+            KeyCode::Char('b') if alt => self.move_word_left(),
+            KeyCode::Char('f') if alt => self.move_word_right(),
+            KeyCode::Backspace if alt || ctrl => self.delete_word_back(),
+            KeyCode::Backspace => self.backspace(),
+            KeyCode::Delete => self.delete(),
+            KeyCode::Left if plain => self.move_left(),
+            KeyCode::Right if plain => self.move_right(),
+            KeyCode::Up if plain => {
+                if !self.move_up() {
+                    self.history_prev();
+                }
+            }
+            KeyCode::Down if plain => {
+                if !self.move_down() {
+                    self.history_next();
+                }
+            }
+            KeyCode::Home => self.move_home(),
+            KeyCode::End => self.move_end(),
+            _ => return false,
+        }
         true
     }
 

@@ -1,0 +1,243 @@
+//! The registries of one TUI instance, assembled once at start-up.
+//!
+//! [`Registries`] bundles the navigation, screen, command, keybinding and
+//! theme registries plus the registered extensions. It is built by
+//! [`Registries::builtin`], extended by [`Registries::register_extension`]
+//! and customised by [`Registries::apply_config`]; after that it is
+//! immutable: the dispatcher and the shell only read it.
+
+use std::sync::Arc;
+
+use super::config::{ConfigIssue, TuiConfig};
+use crate::actions::TuiAction;
+use crate::commands::keybindings::{
+    BindingSource, KeyChord, KeyScope, Keybinding, KeybindingRegistry,
+};
+use crate::commands::{CommandCategory, CommandDefinition, CommandId, CommandRegistry, builtin};
+use crate::extensions::{self, ExtensionGrant, RegisteredExtension, TuiExtension};
+use crate::navigation::{NavigationRegistry, RouteContext, RouteError, RouteId};
+use crate::screens::{self, Screen, ScreenRegistry};
+use crate::themes::{ThemeId, ThemeRegistry};
+
+/// Validated settings derived from a [`TuiConfig`].
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct AppliedConfig {
+    /// Theme to activate, if a valid one was configured.
+    pub theme: Option<ThemeId>,
+    /// Start route, if a valid one was configured.
+    pub default_screen: Option<RouteId>,
+    /// Toast lifetime in seconds, if valid.
+    pub toast_secs: Option<i64>,
+    /// Refresh interval in seconds, if valid.
+    pub refresh_secs: Option<i64>,
+    /// Everything that was rejected (safe defaults are used instead).
+    pub issues: Vec<ConfigIssue>,
+}
+
+/// Every registry of a TUI instance.
+#[derive(Debug, Clone, Default)]
+pub struct Registries {
+    /// Routes.
+    pub navigation: NavigationRegistry,
+    /// Screens by route.
+    pub screens: ScreenRegistry,
+    /// Commands.
+    pub commands: CommandRegistry,
+    /// Keybindings.
+    pub keys: KeybindingRegistry,
+    /// Themes.
+    pub themes: ThemeRegistry,
+    /// Registered extensions.
+    pub extensions: Vec<RegisteredExtension>,
+    /// Problems found while registering (duplicate ids, refused bindings,
+    /// extension failures). Shown to the user at start-up.
+    pub problems: Vec<String>,
+}
+
+impl Registries {
+    /// The built-in commands, screens, keybindings and themes.
+    #[must_use]
+    pub fn builtin() -> Self {
+        let mut registries = Self::default();
+        let problems = builtin::register_commands(&mut registries.commands);
+        registries.problems.extend(problems);
+        for screen in screens::builtin() {
+            if let Err(error) = registries.register_screen(screen) {
+                registries.problems.push(error.to_string());
+            }
+        }
+        builtin::register_keybindings(&mut registries.keys);
+        registries
+    }
+
+    /// Registers a screen and its route. When the route is listed and no
+    /// `nav.<route>` command exists yet, one is created (and bound to the
+    /// route's shortcut), so a new screen is reachable from the keyboard and
+    /// the command registry without touching any other code.
+    ///
+    /// # Errors
+    ///
+    /// [`RouteError`] when the route id is invalid or taken.
+    pub fn register_screen(&mut self, screen: Arc<dyn Screen>) -> Result<(), RouteError> {
+        let route = screen.route();
+        let id = route.id.clone();
+        let command_id = format!("nav.{id}");
+        let shortcut = route.shortcut;
+        let listed = route.listed;
+        let title = route.title.clone();
+        let description = route.description.clone();
+        self.navigation.register(route)?;
+        self.screens.insert(id.clone(), screen);
+        if listed && self.commands.get(&CommandId::from(command_id.as_str())).is_none() {
+            let command = CommandDefinition::simple(
+                &command_id,
+                &format!("Go to {title}"),
+                CommandCategory::Navigation,
+                vec![TuiAction::navigate(id.as_str())],
+            )
+            .describe(&description);
+            if let Err(error) = self.commands.register(command) {
+                self.problems.push(error.to_string());
+            }
+        }
+        if let Some(chord) = shortcut.and_then(KeyChord::parse) {
+            self.keys.bind_default(KeyScope::Global, chord, &command_id);
+        }
+        Ok(())
+    }
+
+    /// Registers an extension with its grant. Never fails: refused
+    /// registrations and panics are recorded in [`Registries::problems`].
+    pub fn register_extension(&mut self, extension: Arc<dyn TuiExtension>, grant: ExtensionGrant) {
+        let id = extension.id().to_owned();
+        if self.extensions.iter().any(|e| e.extension.id() == id) {
+            self.problems.push(format!("extension `{id}` is already registered"));
+            return;
+        }
+        let problems = extensions::register(
+            &extension,
+            extensions::RegistrationTargets {
+                commands: &mut self.commands,
+                keys: &mut self.keys,
+                navigation: &mut self.navigation,
+                screens: &mut self.screens,
+                themes: &mut self.themes,
+            },
+        );
+        self.problems.extend(problems);
+        self.extensions.push(RegisteredExtension { extension, grant });
+    }
+
+    /// A registered extension by id.
+    #[must_use]
+    pub fn extension(&self, id: &str) -> Option<&RegisteredExtension> {
+        self.extensions.iter().find(|e| e.extension.id() == id)
+    }
+
+    /// Validates `config` against the registries and applies what belongs to
+    /// them (custom themes, keybinding overrides). Everything invalid becomes
+    /// a [`ConfigIssue`] and is skipped.
+    pub fn apply_config(&mut self, config: &TuiConfig) -> AppliedConfig {
+        let mut applied = AppliedConfig::default();
+        for (index, spec) in config.custom_themes.iter().enumerate() {
+            if let Err(issues) = self.themes.register_spec(spec) {
+                for issue in issues {
+                    applied.issues.push(ConfigIssue::new(
+                        format!("custom_themes[{index}]"),
+                        format!("{issue}; the theme is ignored"),
+                    ));
+                }
+            }
+        }
+        if let Some(theme) = &config.theme {
+            let id = ThemeId(theme.clone());
+            if self.themes.get(&id).is_some() {
+                applied.theme = Some(id);
+            } else {
+                let known: Vec<String> = self.themes.ids().iter().map(ToString::to_string).collect();
+                applied.issues.push(ConfigIssue::new(
+                    "theme",
+                    format!("unknown theme `{theme}` (available: {}); using the default", known.join(", ")),
+                ));
+            }
+        }
+        for (index, entry) in config.keybindings.iter().enumerate() {
+            let field = |name: &str| format!("keybindings[{index}].{name}");
+            let Some(scope) = KeyScope::parse(&entry.scope) else {
+                applied.issues.push(ConfigIssue::new(
+                    field("scope"),
+                    format!(
+                        "`{}` is not global, screen:<route> or component:<name>; binding ignored",
+                        entry.scope
+                    ),
+                ));
+                continue;
+            };
+            let Some(chord) = KeyChord::parse(&entry.chord) else {
+                applied.issues.push(ConfigIssue::new(
+                    field("chord"),
+                    format!("`{}` is not a key such as ctrl+enter or f2; binding ignored", entry.chord),
+                ));
+                continue;
+            };
+            if entry.command == "none" {
+                self.keys.unbind(&scope, chord);
+                continue;
+            }
+            let command = CommandId::from(entry.command.as_str());
+            if self.commands.get(&command).is_none() {
+                applied.issues.push(ConfigIssue::new(
+                    field("command"),
+                    format!("unknown command `{}`; binding ignored (see the help screen for ids)", entry.command),
+                ));
+                continue;
+            }
+            // A user binding replaces whatever was there; the override is
+            // recorded in the registry's conflict list for the help screen.
+            let _ = self.keys.register(Keybinding {
+                scope,
+                chord,
+                command,
+                source: BindingSource::User,
+            });
+        }
+        if let Some(route) = &config.default_screen {
+            let id = RouteId(route.clone());
+            match self.navigation.get(&id) {
+                Some(definition) if definition.context == RouteContext::None => {
+                    applied.default_screen = Some(id);
+                }
+                Some(_) => applied.issues.push(ConfigIssue::new(
+                    "default_screen",
+                    format!("`{route}` needs an open session and cannot be the start screen"),
+                )),
+                None => applied.issues.push(ConfigIssue::new(
+                    "default_screen",
+                    format!("unknown screen `{route}`; using the default"),
+                )),
+            }
+        }
+        let mut seconds = |field: &str, value: Option<u32>, max: u32| match value {
+            Some(v) if (1..=max).contains(&v) => Some(i64::from(v)),
+            Some(v) => {
+                applied.issues.push(ConfigIssue::new(
+                    field,
+                    format!("{v} is outside 1..={max} seconds; using the default"),
+                ));
+                None
+            }
+            None => None,
+        };
+        applied.toast_secs = seconds("toast_secs", config.toast_secs, 60);
+        applied.refresh_secs = seconds("refresh_secs", config.refresh_secs, 3600);
+        for id in config.extensions.keys() {
+            if self.extension(id).is_none() {
+                applied.issues.push(ConfigIssue::new(
+                    format!("extensions.{id}"),
+                    "no such extension is registered; its configuration is ignored",
+                ));
+            }
+        }
+        applied
+    }
+}

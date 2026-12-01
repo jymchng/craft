@@ -12,10 +12,10 @@
 //! when it was granted that capability.
 
 use craft_protocol::dto::ExecutionMode;
-use craft_protocol::ids::{ApprovalId, ProcessId, SessionId};
+use craft_protocol::ids::{ApprovalId, SessionId};
 use craft_protocol::methods::SessionCreateParams;
 
-use crate::client::{ClientRequest, DebugQuery, ProcessOp, RequestId};
+use crate::client::{ClientRequest, RequestId};
 use crate::commands::keybindings::KeyChord;
 use crate::navigation::RouteId;
 use crate::state::NoticeLevel;
@@ -127,9 +127,7 @@ pub enum UiAction {
     Screen(String),
     /// Composer actions.
     Composer(ComposerAction),
-    /// Open the command palette.
-    OpenPalette,
-    /// Close the palette or dialog.
+    /// Close the dialog.
     CloseOverlay,
     /// Ask for confirmation before dispatching `action`.
     Confirm {
@@ -162,8 +160,6 @@ pub enum UiAction {
 pub enum ClientAction {
     /// Reload the session list and the pending approvals.
     Refresh,
-    /// Load projects, workspaces and models.
-    LoadCatalog,
     /// Open a session (snapshot + subscription), replacing the open one.
     OpenSession(SessionId),
     /// Drop the open session's subscription and local view.
@@ -172,20 +168,6 @@ pub enum ClientAction {
     ReloadSession,
     /// Load one page of older conversation history.
     LoadHistory,
-    /// Load the agent hierarchy of a session (default: the open one).
-    LoadTree(Option<SessionId>),
-    /// Load the processes of the open session.
-    LoadProcesses,
-    /// Load new output of a process.
-    LoadProcessLogs(ProcessId),
-    /// Inspect the runtime of the open session.
-    InspectRuntime,
-    /// Load the artifacts of the open session.
-    LoadArtifacts,
-    /// Load the executions of the open session.
-    LoadExecutions,
-    /// Run a debugging query on the open session.
-    LoadDebug(DebugQuery),
     /// Cancel the newest cancellable pending request.
     CancelPending,
     /// Repeat the last failed request.
@@ -233,13 +215,6 @@ pub enum AppCommand {
     Reject {
         /// The approval.
         approval_id: ApprovalId,
-    },
-    /// Control a process.
-    Process {
-        /// The process.
-        process_id: ProcessId,
-        /// The operation.
-        op: ProcessOp,
     },
 }
 

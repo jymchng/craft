@@ -8,12 +8,11 @@
 //! dispatcher is tested without a server and the runner without a UI.
 
 use craft_protocol::dto::{
-    ApprovalRequest, ApprovalScope, Artifact, Attachment, DecisionKind, Execution, ExecutionMode,
-    LogChunk, ModelInfo, Process, Project, ProviderInvocation, Session, SessionSnapshot,
-    SessionTreeNode, Severity, TimelineEntry, ToolInvocation, TranscriptEntry, Turn, Workspace,
+    ApprovalRequest, ApprovalScope, Attachment, DecisionKind, ExecutionMode, Session,
+    SessionSnapshot, TranscriptEntry, Turn,
 };
-use craft_protocol::ids::{ApprovalId, ProcessId, RuntimeId, SessionId, TurnId};
-use craft_protocol::methods::{RuntimeInspectResult, SessionCreateParams};
+use craft_protocol::ids::{ApprovalId, SessionId, TurnId};
+use craft_protocol::methods::SessionCreateParams;
 
 use crate::events::TuiFailure;
 
@@ -62,31 +61,6 @@ impl SessionOp {
     }
 }
 
-/// A process control operation.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum ProcessOp {
-    /// `process.stop`.
-    Stop,
-    /// `process.restart`.
-    Restart,
-    /// `process.signal` with this signal name.
-    Signal(String),
-}
-
-/// A read-only debugging query (PRD 04 §12).
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum DebugQuery {
-    /// `execution.timeline`.
-    Timeline {
-        /// Minimum severity.
-        min_severity: Option<Severity>,
-    },
-    /// `provider_invocation.list`.
-    Providers,
-    /// `tool_invocation.list`.
-    Tools,
-}
-
 /// Everything the TUI can ask the server.
 #[derive(Debug, Clone, PartialEq)]
 pub enum ClientRequest {
@@ -94,8 +68,6 @@ pub enum ClientRequest {
     ListSessions,
     /// `permission.list` (pending, all sessions).
     ListApprovals,
-    /// `project.list`, `workspace.list`, `model.list`.
-    LoadCatalog,
     /// Attach (optional), fetch a snapshot and subscribe after it. Replaces
     /// any previous subscription of this TUI.
     OpenSession {
@@ -153,52 +125,6 @@ pub enum ClientRequest {
         /// Scope of an approval.
         scope: Option<ApprovalScope>,
     },
-    /// `session.tree` of the top-most ancestor of a session.
-    LoadTree {
-        /// The session.
-        session_id: SessionId,
-    },
-    /// `process.list`.
-    LoadProcesses {
-        /// The session.
-        session_id: SessionId,
-    },
-    /// `process.logs`.
-    LoadProcessLogs {
-        /// The process.
-        process_id: ProcessId,
-        /// Continue from this offset.
-        offset: Option<u64>,
-    },
-    /// A process control operation.
-    ProcessOp {
-        /// The process.
-        process_id: ProcessId,
-        /// The operation.
-        op: ProcessOp,
-    },
-    /// `runtime.inspect`.
-    InspectRuntime {
-        /// The runtime.
-        runtime_id: RuntimeId,
-    },
-    /// `artifact.list`.
-    LoadArtifacts {
-        /// The session.
-        session_id: SessionId,
-    },
-    /// `execution.list`.
-    LoadExecutions {
-        /// The session.
-        session_id: SessionId,
-    },
-    /// A debugging query.
-    Debug {
-        /// The session.
-        session_id: SessionId,
-        /// What to fetch.
-        query: DebugQuery,
-    },
 }
 
 impl ClientRequest {
@@ -208,7 +134,6 @@ impl ClientRequest {
         match self {
             Self::ListSessions => "sessions",
             Self::ListApprovals => "approvals",
-            Self::LoadCatalog => "workspaces and models",
             Self::OpenSession { .. } => "session",
             Self::LoadHistory { .. } => "history",
             Self::StartTurn { .. } => "message",
@@ -216,18 +141,6 @@ impl ClientRequest {
             Self::CreateSession(_) => "new session",
             Self::SessionOp { op, .. } => op.label(),
             Self::DecideApproval { .. } => "approval decision",
-            Self::LoadTree { .. } => "agent hierarchy",
-            Self::LoadProcesses { .. } => "processes",
-            Self::LoadProcessLogs { .. } => "process output",
-            Self::ProcessOp { .. } => "process control",
-            Self::InspectRuntime { .. } => "runtime",
-            Self::LoadArtifacts { .. } => "artifacts",
-            Self::LoadExecutions { .. } => "executions",
-            Self::Debug { query, .. } => match query {
-                DebugQuery::Timeline { .. } => "timeline",
-                DebugQuery::Providers => "provider invocations",
-                DebugQuery::Tools => "tool invocations",
-            },
         }
     }
 
@@ -238,16 +151,8 @@ impl ClientRequest {
             self,
             Self::ListSessions
                 | Self::ListApprovals
-                | Self::LoadCatalog
                 | Self::OpenSession { .. }
                 | Self::LoadHistory { .. }
-                | Self::LoadTree { .. }
-                | Self::LoadProcesses { .. }
-                | Self::LoadProcessLogs { .. }
-                | Self::InspectRuntime { .. }
-                | Self::LoadArtifacts { .. }
-                | Self::LoadExecutions { .. }
-                | Self::Debug { .. }
         )
     }
 
@@ -257,7 +162,7 @@ impl ClientRequest {
     pub const fn is_background(&self) -> bool {
         matches!(
             self,
-            Self::ListSessions | Self::ListApprovals | Self::LoadProcessLogs { .. }
+            Self::ListSessions | Self::ListApprovals
         )
     }
 }
@@ -284,28 +189,6 @@ pub struct HistoryPage {
     pub cursor: Option<String>,
 }
 
-/// Process output fetched with `process.logs`.
-#[derive(Debug, Clone, PartialEq)]
-pub struct LogPage {
-    /// The chunks.
-    pub chunks: Vec<LogChunk>,
-    /// Offset to continue from.
-    pub next_offset: u64,
-    /// Whether more output is already available.
-    pub has_more: bool,
-}
-
-/// Projects, workspaces and models offered by the server.
-#[derive(Debug, Clone, PartialEq, Default)]
-pub struct Catalog {
-    /// Projects.
-    pub projects: Vec<Project>,
-    /// Workspaces.
-    pub workspaces: Vec<Workspace>,
-    /// Models.
-    pub models: Vec<ModelInfo>,
-}
-
 /// The successful result of a [`ClientRequest`].
 #[derive(Debug, Clone, PartialEq)]
 pub enum ResponseData {
@@ -313,8 +196,6 @@ pub enum ResponseData {
     Sessions(Vec<Session>),
     /// `ListApprovals`.
     Approvals(Vec<ApprovalRequest>),
-    /// `LoadCatalog`.
-    Catalog(Box<Catalog>),
     /// `OpenSession`.
     Opened(Box<Opened>),
     /// `LoadHistory`.
@@ -329,26 +210,6 @@ pub enum ResponseData {
     Attached(Box<Attachment>),
     /// `DecideApproval`.
     Approval(Box<ApprovalRequest>),
-    /// `LoadTree` (rooted at the top-most ancestor).
-    Tree(Box<SessionTreeNode>),
-    /// `LoadProcesses`.
-    Processes(Vec<Process>),
-    /// `LoadProcessLogs`.
-    Logs(LogPage),
-    /// `ProcessOp`.
-    Process(Box<Process>),
-    /// `InspectRuntime`.
-    Runtime(Box<RuntimeInspectResult>),
-    /// `LoadArtifacts`.
-    Artifacts(Vec<Artifact>),
-    /// `LoadExecutions`.
-    Executions(Vec<Execution>),
-    /// `Debug` timeline.
-    Timeline(Vec<TimelineEntry>),
-    /// `Debug` provider invocations.
-    Providers(Vec<ProviderInvocation>),
-    /// `Debug` tool invocations.
-    Tools(Vec<ToolInvocation>),
 }
 
 /// The answer to a [`ClientRequest`].

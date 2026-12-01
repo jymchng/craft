@@ -28,7 +28,7 @@ use craft_protocol::events::{
     SessionStatusChangedPayload, ToolExecutionPayload, ToolOutputPayload, TurnEventPayload,
     event_types as et,
 };
-use craft_protocol::ids::{ApprovalId, DelegationId, ItemId, ProcessId, RuntimeId, TurnId};
+use craft_protocol::ids::{ApprovalId, DelegationId, ItemId, RuntimeId, TurnId};
 
 use super::ring::RingBuffer;
 
@@ -51,7 +51,8 @@ pub const MAX_LOG_LINE_CHARS: usize = 4_096;
 /// Streamed text kept per item while it is still streaming (bytes).
 pub const MAX_STREAM_BYTES: usize = 1024 * 1024;
 
-/// State of the event stream feeding a view.
+/// State of the event stream feeding a view. It is *client* state (kept in
+/// [`ClientState`](super::ClientState)), not part of the projection.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum StreamLink {
     /// Snapshot loaded, subscription not yet confirmed.
@@ -360,10 +361,6 @@ pub struct SessionView {
     pub activity: RingBuffer<ActivityEntry>,
     /// Output of processes and tool executions.
     pub logs: Vec<LogBuffer>,
-    /// State of the event stream.
-    pub link: StreamLink,
-    /// How often the model was rebuilt from a snapshot after the first load.
-    pub resyncs: u32,
     /// Events whose type is not in the known catalog.
     pub unknown_events: u64,
     /// Events whose payload could not be decoded.
@@ -410,8 +407,6 @@ impl SessionView {
             attachments: Vec::new(),
             activity: RingBuffer::new(MAX_ACTIVITY),
             logs: Vec::new(),
-            link: StreamLink::Connecting,
-            resyncs: 0,
             unknown_events: 0,
             undecodable_events: 0,
             evicted_items: 0,
@@ -421,9 +416,8 @@ impl SessionView {
     }
 
     /// Replaces the durable part of the model with a fresh snapshot
-    /// (`Resynced`). Presentation-only data (activity, logs, link) is kept.
+    /// (`Resynced`). The event log and output buffers are kept.
     pub fn rebuild(&mut self, snapshot: SessionSnapshot) {
-        self.resyncs = self.resyncs.saturating_add(1);
         self.history.clear();
         self.history_cursor = None;
         self.load(snapshot);
@@ -843,6 +837,18 @@ impl SessionView {
             self.turns.insert(at, turn);
             self.trim_turns();
         }
+    }
+
+    /// Records a turn returned by `turn.start` unless the event stream
+    /// already delivered it. The response can never regress newer state: an
+    /// existing turn is left untouched.
+    pub fn note_turn(&mut self, turn: Turn) {
+        if self.turns.iter().any(|t| t.id == turn.id) {
+            return;
+        }
+        let at = self.turns.partition_point(|t| t.sequence <= turn.sequence);
+        self.turns.insert(at, turn);
+        self.trim_turns();
     }
 
     fn upsert_item(&mut self, item: Item) {

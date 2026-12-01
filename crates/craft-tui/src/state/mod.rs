@@ -1,0 +1,212 @@
+//! State management (PRD 06 §3): three layers with explicit owners.
+//!
+//! | Layer | Type | Owner | Content |
+//! |---|---|---|---|
+//! | Application state | [`ApplicationCache`] | the server; the TUI only *projects* it | sessions, the open session's [`SessionView`], approvals |
+//! | Client state | [`ClientState`] | the client integration layer | connection, capabilities, subscription, pending requests, last failure |
+//! | UI state | [`UiState`] | the TUI | navigation, composer, selections, dialogs, toasts, theme |
+//!
+//! [`AppState`] ties the three together. It is mutated only by the
+//! [dispatcher](crate::dispatch); render code receives `&AppState`.
+//! Dropping it (quitting or crashing) cannot affect a session: the
+//! application layer is a cache of what the server said, never a source of
+//! truth.
+
+pub mod activity;
+pub mod client;
+pub mod ring;
+pub mod session;
+pub mod ui;
+
+use chrono::{DateTime, Utc};
+use craft_protocol::dto::{ApprovalRequest, Session, SessionStatus};
+use craft_protocol::ids::{ApprovalId, SessionId};
+
+pub use activity::{Activity, ActivityKind, ActivityState};
+pub use client::{
+    Caps, ClientState, ClientStats, FailedRequest, PendingRequest, SubscriptionState,
+    recommended_capabilities,
+};
+pub use ring::RingBuffer;
+pub use session::{
+    ItemView, LogBuffer, LogKey, Notice as SessionNotice, Projection, SessionView, StreamLink,
+    TextPhase,
+};
+pub use ui::{
+    ConversationUi, Dialog, ListUi, Notice, NoticeLevel, NotificationState, OverlayState,
+    QueuedInput, SessionBrowserUi, TerminalUi, UiPrefs, UiState,
+};
+
+use crate::navigation::{GuardContext, NavigationSnapshot, RouteId};
+
+/// Sessions kept in the session list.
+pub const MAX_SESSIONS: usize = 500;
+/// Pending approvals kept across all sessions.
+pub const MAX_APPROVALS: usize = 256;
+/// Text shown when the server lacks a capability or method.
+pub const NOT_AVAILABLE: &str = "not available on this server";
+
+/// True for statuses in which a session is doing or about to do work.
+#[must_use]
+pub const fn is_active_status(status: SessionStatus) -> bool {
+    matches!(
+        status,
+        SessionStatus::Queued
+            | SessionStatus::Running
+            | SessionStatus::Recovering
+            | SessionStatus::WaitingForApproval
+            | SessionStatus::WaitingForInput
+    )
+}
+
+/// The application-state layer: a cache of authoritative data obtained from
+/// Craft. The TUI never mutates it on its own; every change is the reduction
+/// of a server response, snapshot or event.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct ApplicationCache {
+    /// Sessions as last listed by the server.
+    pub sessions: Vec<Session>,
+    /// The list was loaded at least once.
+    pub sessions_loaded: bool,
+    /// Pending approvals across all sessions (from `permission.list`).
+    pub approvals: Vec<ApprovalRequest>,
+    /// The projection of the open session (snapshot + events).
+    pub open: Option<SessionView>,
+}
+
+impl ApplicationCache {
+    /// Sessions matching a search text (title, id, tags), most recent first
+    /// as delivered by the server.
+    #[must_use]
+    pub fn search_sessions(&self, needle: &str) -> Vec<&Session> {
+        let needle = needle.to_lowercase();
+        self.sessions
+            .iter()
+            .filter(|s| {
+                needle.is_empty()
+                    || s.title.to_lowercase().contains(&needle)
+                    || s.id.as_str().to_lowercase().contains(&needle)
+                    || s.tags.iter().any(|t| t.to_lowercase().contains(&needle))
+            })
+            .collect()
+    }
+
+    /// Replaces or inserts a session in the list.
+    pub fn upsert_session(&mut self, session: Session) {
+        match self.sessions.iter_mut().find(|s| s.id == session.id) {
+            Some(slot) => *slot = session,
+            None => {
+                self.sessions.insert(0, session);
+                self.sessions.truncate(MAX_SESSIONS);
+            }
+        }
+    }
+}
+
+/// The central state of the TUI.
+#[derive(Debug, Clone, PartialEq)]
+pub struct AppState {
+    /// Application state (projection of server data).
+    pub app: ApplicationCache,
+    /// Client state.
+    pub client: ClientState,
+    /// UI state.
+    pub ui: UiState,
+    /// Wall clock, advanced by timer events.
+    pub now: DateTime<Utc>,
+    /// Set when the user asked to leave.
+    pub should_quit: bool,
+}
+
+impl AppState {
+    /// A fresh state showing `route`.
+    #[must_use]
+    pub fn new(client: ClientState, route: RouteId, now: DateTime<Utc>) -> Self {
+        Self {
+            app: ApplicationCache::default(),
+            client,
+            ui: UiState::new(route),
+            now,
+            should_quit: false,
+        }
+    }
+
+    /// The projection of the open session.
+    #[must_use]
+    pub fn view(&self) -> Option<&SessionView> {
+        self.app.open.as_ref()
+    }
+
+    /// Id of the open session.
+    #[must_use]
+    pub fn session_id(&self) -> Option<&SessionId> {
+        self.app.open.as_ref().map(|view| &view.session.id)
+    }
+
+    /// Every pending approval known to this client: those of the open session
+    /// (from its event stream, always current) first, then those of other
+    /// sessions (from the last `permission.list`).
+    #[must_use]
+    pub fn pending_approvals(&self) -> Vec<&ApprovalRequest> {
+        let mut all: Vec<&ApprovalRequest> = Vec::new();
+        if let Some(view) = self.view() {
+            all.extend(view.pending_approvals.iter());
+        }
+        let current = self.session_id();
+        for approval in &self.app.approvals {
+            let from_stream = current == Some(&approval.session_id);
+            if !from_stream && !all.iter().any(|a| a.id == approval.id) {
+                all.push(approval);
+            }
+        }
+        all
+    }
+
+    /// A pending approval by id.
+    #[must_use]
+    pub fn approval(&self, id: &ApprovalId) -> Option<&ApprovalRequest> {
+        self.pending_approvals().into_iter().find(|a| &a.id == id)
+    }
+
+    /// Facts for navigation guards.
+    #[must_use]
+    pub fn guard_context(&self, opening_session: bool) -> GuardContext {
+        GuardContext {
+            has_session: opening_session
+                || self.app.open.is_some()
+                || self.client.opening().is_some(),
+            can_create_sessions: self.client.caps.create,
+            connected: !matches!(
+                self.client.connection,
+                crate::events::ConnectionStatus::Closed { .. }
+            ),
+        }
+    }
+
+    /// The restorable essence of where the user is (§7.2 route restoration).
+    #[must_use]
+    pub fn navigation_snapshot(&self) -> NavigationSnapshot {
+        NavigationSnapshot {
+            route: self.ui.navigation.current().to_string(),
+            session: self.session_id().map(ToString::to_string),
+        }
+    }
+
+    /// True when `approval` may be approved "for the session".
+    ///
+    /// The protocol's `ApprovalRequest` has no dedicated field for the scopes
+    /// a server offers, so the option is shown only when the request payload
+    /// summary lists it under `offered_scopes`.
+    #[must_use]
+    pub fn offers_session_scope(approval: &ApprovalRequest) -> bool {
+        approval
+            .request_payload_summary
+            .as_ref()
+            .and_then(|summary| summary.get("offered_scopes"))
+            .and_then(|scopes| scopes.as_array())
+            .is_some_and(|scopes| scopes.iter().any(|s| s.as_str() == Some("session")))
+    }
+}
+
+#[cfg(test)]
+mod tests;

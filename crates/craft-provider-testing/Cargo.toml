@@ -30,6 +30,9 @@ url = { workspace = true }
 # --- provider ---
 # (provider) no additional runtime dependencies are required by MockedProvider.
 # --- server ---
+axum = { workspace = true }
+hyper = { version = "1", default-features = false, features = ["http1", "server"] }
+hyper-util = { version = "0.1", default-features = false, features = ["tokio"] }
 
 [dev-dependencies]
 proptest = { workspace = true }

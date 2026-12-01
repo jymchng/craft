@@ -207,6 +207,9 @@ event_types! {
     REPLAY_FAILED = "replay.failed",
     /// A replay diverged from the original history (needs `debug.inspect`).
     REPLAY_DIVERGED = "replay.diverged",
+    // --- craft additions ---
+    /// The session's daemon-enforced permission mode changed.
+    SESSION_PERMISSION_MODE_CHANGED = "session.permission_mode.changed",
 }
 
 /// Whether `event_type` is defined by this protocol revision.

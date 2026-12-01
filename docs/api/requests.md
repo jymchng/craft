@@ -170,6 +170,7 @@ request never undoes persisted effects; to stop agent work use `session.interrup
 | `session.unsubscribe` | `SessionUnsubscribeParams` | `SessionUnsubscribeResult` | session observer | `natural` |  |
 | `session.set_execution_mode` | `SessionSetExecutionModeParams` | `SessionResult` | session editor | `natural` | Foreground/background/scheduled is a policy, not a session type. |
 | `session.tree` | `SessionTreeParams` | `SessionTreeResult` | session observer | `read_only` | Parent/child hierarchy for tree rendering (PRD 14.5). |
+| `session.set_permission_mode` | `SessionSetPermissionModeParams` | `SessionResult` | session editor | `natural` | Durable, daemon-enforced permission mode (`default`, `accept_edits`, `plan`, `bypass`) for subsequent tool permission evaluations; pending approvals are unaffected. `accept_edits`/`bypass` also need approval rights (owner); `bypass` needs `permissions.allow_bypass_mode` (else `unsupported_capability`). Emits `session.permission_mode.changed`; repeating the current mode changes nothing. |
 
 ### `turn.*`
 
@@ -195,9 +196,10 @@ request never undoes persisted effects; to stop agent work use `session.interrup
 |---|---|---|---|---|---|
 | `permission.list` | `PermissionListParams` | `PermissionListResult` | session observer | `read_only` |  |
 | `permission.get` | `PermissionGetParams` | `PermissionResult` | session observer | `read_only` |  |
-| `permission.approve` | `PermissionApproveParams` | `PermissionDecisionResult` | session approver | `natural` | Atomic: exactly one decision is ever applied; identical repeat returns `applied: false`; conflicting or late decisions fail with `session_conflict`. |
+| `permission.approve` | `PermissionApproveParams` | `PermissionDecisionResult` | session approver | `natural` | Atomic: exactly one decision is ever applied; identical repeat returns `applied: false`; conflicting or late decisions fail with `session_conflict`. `scope` other than `once` must be one of the approval's `offered_scopes` (else `validation_error`, nothing decided) and creates an "allow for ..." grant; `expires_at` bounds that grant. The result's `grant` says whether it was created or why it was refused; a refused grant never undoes the approval. |
 | `permission.reject` | `PermissionRejectParams` | `PermissionDecisionResult` | session approver | `natural` | Same atomicity rules as approve. |
 | `permission.update_policy` | `PermissionUpdatePolicyParams` | `PermissionUpdatePolicyResult` | owner | `natural` | Upserts/removes explicit, auditable rules for a session, workspace, project or user scope. |
+| `permission.list_policies` | `PermissionListPoliciesParams` | `PermissionListPoliciesResult` | session observer | `read_only` | Read-only view for a `/permissions` screen: the session's `permission_mode`, whether `bypass` is enabled, and the rules in effect (`EffectivePolicyRule`: scope, category, tool/command/pattern, effect, `source` `config`/`grant`/`session`, expiry). Expired rules only with `include_expired`. No secrets. Paginated. |
 
 ### `runtime.*`
 

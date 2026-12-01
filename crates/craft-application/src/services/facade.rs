@@ -68,6 +68,7 @@ use super::orchestration::OrchestrationService;
 use super::project::{ProjectService, WorkspaceService};
 use super::recovery::RecoveryService;
 use super::relay::{OutboxRelay, RelayHandle};
+use super::permission::PermissionService;
 use super::session::SessionService;
 use super::turn::TurnService;
 
@@ -92,6 +93,8 @@ pub struct Services {
     pub hub: Arc<SubscriptionHub>,
     /// Approvals.
     pub approvals: ApprovalService,
+    /// Permission modes and the policy listing.
+    pub permissions: PermissionService,
     /// Parent / child sessions.
     pub orchestration: OrchestrationService,
     /// Startup recovery.
@@ -119,6 +122,7 @@ impl Services {
             attachments: AttachmentService::with_capabilities(Arc::clone(&ctx), capabilities),
             events: EventService::new(Arc::clone(&ctx), Arc::clone(&hub)),
             approvals: ApprovalService::new(Arc::clone(&ctx)),
+            permissions: PermissionService::new(Arc::clone(&ctx)),
             orchestration: OrchestrationService::new(Arc::clone(&ctx)),
             recovery: RecoveryService::new(Arc::clone(&ctx)),
             diagnostics: DiagnosticsService::new(Arc::clone(&ctx)),

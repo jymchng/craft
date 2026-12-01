@@ -19,6 +19,16 @@
 //!    effort: the decision is already durable, so a failure here only delays
 //!    the runtime until its own polling / recovery.
 //!
+//! An approval may carry a [`GrantRequest`] ("allow for this session /
+//! workspace / project"). The scope must be one the broker offered
+//! ([`ApprovalRequest::offered_scopes`]); otherwise the call is refused before
+//! anything is decided. The grant is created through
+//! [`ApprovalPolicyEngine::create_grant`](super::ApprovalPolicyEngine::create_grant)
+//! after the approval is durable and **before** the runtime is woken, so the
+//! next identical tool call already sees it. A refused grant never undoes the
+//! approval; [`DecisionResult::grant`] reports what happened. A crash between
+//! the decision and the grant loses only the grant (the approval stands).
+//!
 //! # Crash safety
 //!
 //! `ApprovalRepo::decide` cannot carry events or a session transition (it is
@@ -38,6 +48,7 @@ use std::time::Duration;
 
 use craft_domain::authz::Operation;
 use craft_domain::entities::{ApprovalRequest, Approver, DecisionKind, DecisionOutcome};
+use craft_domain::ids::UserId;
 use craft_domain::errors::DomainError;
 use craft_domain::events::payloads::{PermissionExpiredPayload, PermissionResolvedPayload};
 use craft_domain::events::{EventKind, EventPayload, EventType, NewEvent};
@@ -49,7 +60,7 @@ use tokio_util::sync::CancellationToken;
 
 use super::context::{CommandCtx, ServiceContext};
 use super::error::{ServiceError, ServiceResult};
-use super::external::PolicyVerdict;
+use super::external::{GrantOutcome, GrantRequest, PolicyVerdict};
 use super::principal::Principal;
 use super::transitions::move_session;
 use crate::ports::{AppendOptions, MAX_PAGE_LIMIT, PortError, Precondition, WriteBatch};
@@ -63,6 +74,8 @@ pub struct DecisionResult {
     pub outcome: DecisionOutcome,
     /// Whether this call moved the session `waiting_for_approval -> running`.
     pub session_resumed: bool,
+    /// What became of the requested grant (`None`: none was requested).
+    pub grant: Option<GrantOutcome>,
 }
 
 /// Approval use cases.
@@ -143,6 +156,26 @@ impl ApprovalService {
         decision: DecisionKind,
         reason: Option<String>,
     ) -> ServiceResult<DecisionResult> {
+        self.decide_with_grant(principal, session_id, id, decision, reason, None)
+            .await
+    }
+
+    /// Record one decision, optionally remembering an approval as a grant.
+    ///
+    /// # Errors
+    ///
+    /// As [`decide`](Self::decide); additionally `validation` (nothing is
+    /// decided) when `grant` accompanies a rejection, names a scope the
+    /// approval does not offer, or expires in the past.
+    pub async fn decide_with_grant(
+        &self,
+        principal: &Principal,
+        session_id: &SessionId,
+        id: &ApprovalId,
+        decision: DecisionKind,
+        reason: Option<String>,
+        grant: Option<GrantRequest>,
+    ) -> ServiceResult<DecisionResult> {
         let cmd = self.ctx.command(principal, "approval.decide");
         self.ctx
             .traced(&cmd, Some(*session_id), async {
@@ -162,6 +195,9 @@ impl ApprovalService {
                 }
                 if approval.status != ApprovalStatus::Pending {
                     return Err(conflict_for(&approval));
+                }
+                if let Some(g) = &grant {
+                    validate_grant(&approval, decision, g, self.ctx.now())?;
                 }
                 if let PolicyVerdict::Deny { reason } = self
                     .ctx
@@ -216,6 +252,7 @@ impl ApprovalService {
                         approval: stored,
                         outcome,
                         session_resumed: false,
+                        grant: None,
                     }),
                     DecisionOutcome::Expired => {
                         finalize_resolution(&self.ctx, &cmd, &stored).await?;
@@ -224,16 +261,58 @@ impl ApprovalService {
                             .with_detail("approval_id", id.to_string()))
                     }
                     DecisionOutcome::Approved | DecisionOutcome::Rejected => {
+                        // Grant before waking the runtime: the next identical
+                        // call must already see it.
+                        let grant = match (&grant, outcome) {
+                            (Some(g), DecisionOutcome::Approved) => Some(
+                                self.create_grant(&stored, g, principal.user_id, now).await,
+                            ),
+                            _ => None,
+                        };
                         let session_resumed = finalize_resolution(&self.ctx, &cmd, &stored).await?;
                         Ok(DecisionResult {
                             approval: stored,
                             outcome,
                             session_resumed,
+                            grant,
                         })
                     }
                 }
             })
             .await
+    }
+
+    async fn create_grant(
+        &self,
+        approval: &ApprovalRequest,
+        grant: &GrantRequest,
+        approver: UserId,
+        now: chrono::DateTime<chrono::Utc>,
+    ) -> GrantOutcome {
+        match self
+            .ctx
+            .collab
+            .approval_policy
+            .create_grant(approval, grant, approver, now)
+            .await
+        {
+            Ok(outcome) => outcome,
+            Err(e) => {
+                tracing::warn!(
+                    component = "application",
+                    operation = "approval.grant",
+                    session_id = %approval.session_id,
+                    approval_id = %approval.id,
+                    error = %e,
+                    "grant could not be stored; the approval stands"
+                );
+                GrantOutcome::refused(
+                    grant.scope,
+                    "grant.backend",
+                    "the grant could not be stored; the approval stands",
+                )
+            }
+        }
     }
 
     /// Finish the follow-up (event, session resume, runtime wake-up) of every
@@ -254,6 +333,40 @@ impl ApprovalService {
             )
             .await
     }
+}
+
+/// Refuse a grant the broker would not create, before anything is decided.
+fn validate_grant(
+    approval: &ApprovalRequest,
+    decision: DecisionKind,
+    grant: &GrantRequest,
+    now: chrono::DateTime<chrono::Utc>,
+) -> ServiceResult<()> {
+    if decision != DecisionKind::Approve {
+        return Err(ServiceError::validation(
+            "scope",
+            "only an approval can be remembered as a grant",
+        ));
+    }
+    if !approval.offered_scopes.contains(&grant.scope) {
+        let offered: Vec<&str> = approval.offered_scopes.iter().map(|s| s.as_str()).collect();
+        return Err(ServiceError::validation(
+            "scope",
+            format!(
+                "scope `{}` is not offered for this approval (offered: once{}{})",
+                grant.scope.as_str(),
+                if offered.is_empty() { "" } else { ", " },
+                offered.join(", ")
+            ),
+        ));
+    }
+    if grant.expires_at.is_some_and(|e| e <= now) {
+        return Err(ServiceError::validation(
+            "expires_at",
+            "must be in the future",
+        ));
+    }
+    Ok(())
 }
 
 /// Domain-level `session_conflict` describing an already-resolved approval.
@@ -294,14 +407,17 @@ fn resolution_event(
         ApprovalStatus::Approved => EventPayload::PermissionApproved(PermissionResolvedPayload {
             approval_id: approval.id,
             decisions: approval.decisions.clone(),
+            approval: Some(Box::new(approval.clone())),
         }),
         ApprovalStatus::Rejected => EventPayload::PermissionRejected(PermissionResolvedPayload {
             approval_id: approval.id,
             decisions: approval.decisions.clone(),
+            approval: Some(Box::new(approval.clone())),
         }),
         ApprovalStatus::Expired => EventPayload::PermissionExpired(PermissionExpiredPayload {
             approval_id: approval.id,
             expired_at: approval.resolved_at.unwrap_or(approval.expires_at),
+            approval: Some(Box::new(approval.clone())),
         }),
         ApprovalStatus::Pending | ApprovalStatus::Cancelled => return Ok(None),
     };

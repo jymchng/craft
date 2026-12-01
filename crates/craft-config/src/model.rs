@@ -323,6 +323,10 @@ pub struct PermissionsConfig {
     /// Explicit rules (`[[permissions.rules]]`), installation-wide. The most
     /// restrictive matching rule wins (deny over ask over allow).
     pub rules: Vec<PermissionRuleConfig>,
+    /// Allow sessions to select the `bypass` permission mode, which approves
+    /// every action policy would ask about (policy `deny` still wins). Off by
+    /// default: only the daemon owner can enable it, never a client.
+    pub allow_bypass_mode: bool,
 }
 
 /// Names accepted by [`PermissionRuleConfig::category`]: the permission

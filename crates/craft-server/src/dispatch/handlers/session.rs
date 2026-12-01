@@ -327,6 +327,18 @@ pub(crate) async fn handle(call: &Call<'_>, request: Request) -> HandlerResult<R
                 session: dto_of(call, &s).await?,
             })
         }
+        Request::SessionSetPermissionMode(p) => {
+            let id: SessionId = dom(p.session_id.as_str(), "session_id")?;
+            let mode = enum_to_domain(&p.permission_mode, "permission_mode")?;
+            let s = call
+                .svc
+                .permissions
+                .set_permission_mode(principal, &id, mode, p.reason)
+                .await?;
+            Response::SessionSetPermissionMode(SessionResult {
+                session: dto_of(call, &s).await?,
+            })
+        }
         Request::SessionTree(p) => {
             let id: SessionId = dom(p.session_id.as_str(), "session_id")?;
             let root = sessions.get(principal, &id).await?;

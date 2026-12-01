@@ -151,19 +151,20 @@ impl SubscriptionFilter {
 
 /// The capability a client needs to render `t`, if any.
 ///
-/// * ephemeral stream frames need [`ClientCapability::Streaming`];
-/// * `permission.requested` needs [`ClientCapability::Approvals`] (a client
-///   that cannot answer approvals is not shown prompts it cannot act on; the
-///   session status event still tells it the session is waiting).
+/// Only ephemeral stream frames need a capability
+/// ([`ClientCapability::Streaming`]). Durable events are session history and
+/// reach every subscriber allowed to see the session: in particular
+/// `permission.requested` is delivered whatever the client negotiated, so an
+/// observer sees that (and why) the session waits, and an approver sees the
+/// prompt. Whether the subscriber may *decide* is an authorization question
+/// (`permission.approve` checks the access level), and
+/// [`ClientCapability::Approvals`] only governs server-initiated requests such
+/// as `permission.request`.
 #[must_use]
 pub const fn required_capability(t: EventType) -> Option<ClientCapability> {
     match t.durability() {
-        EventDurability::EphemeralStream => return Some(ClientCapability::Streaming),
-        EventDurability::TelemetryOnly | EventDurability::Durable => {}
-    }
-    match t {
-        EventType::PermissionRequested => Some(ClientCapability::Approvals),
-        _ => None,
+        EventDurability::EphemeralStream => Some(ClientCapability::Streaming),
+        EventDurability::TelemetryOnly | EventDurability::Durable => None,
     }
 }
 

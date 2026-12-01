@@ -12,10 +12,12 @@ use serde::{Deserialize, Serialize};
 
 use crate::dto::{
     ArtifactRef, Checkpoint, Divergence, ErrorSummary, Execution, ExecutionStatus,
-    PermissionDecisionSummary, ProviderInvocation, ReplayManifest, TranscriptEntry,
+    PermissionCategory, PermissionDecisionSummary, ProviderInvocation, ReplayManifest,
+    TranscriptEntry,
 };
 use crate::ids::{
-    ApprovalId, ExecutionId, ProviderInvocationId, ReplayId, RuntimeId, ToolInvocationId, WorkerId,
+    ApprovalId, ExecutionId, ProviderInvocationId, ReplayId, RuntimeId, ToolExecutionId,
+    ToolInvocationId, WorkerId,
 };
 
 /// Payload of all `execution.*` events.
@@ -99,14 +101,30 @@ pub struct ProviderRetryScheduledPayload {
 }
 
 /// Payload of `permission.evaluated`.
+///
+/// `tool_invocation_id` and `tool_name` are optional (protocol 1 additive
+/// change): an evaluation is not always tied to a recorded tool execution,
+/// and the server never invents an identifier that would not resolve with
+/// `tool_invocation.get`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct PermissionEvaluatedPayload {
-    /// Tool invocation the evaluation was for.
-    pub tool_invocation_id: ToolInvocationId,
-    /// Tool name.
-    pub tool_name: String,
+    /// Tool invocation the evaluation was for, when there is one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tool_invocation_id: Option<ToolInvocationId>,
+    /// The tool execution behind the invocation, when there is one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tool_execution_id: Option<ToolExecutionId>,
+    /// Tool name, when known.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tool_name: Option<String>,
+    /// Category evaluated.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub category: Option<PermissionCategory>,
     /// Decision and why.
     pub decision: PermissionDecisionSummary,
+    /// Whether an approval request follows.
+    #[serde(default)]
+    pub requires_approval: bool,
     /// Approval requested because of the evaluation.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub approval_id: Option<ApprovalId>,

@@ -81,6 +81,7 @@ pins the list to the two PRDs.
 | `session.forked` | `SessionForkedPayload` |
 | `session.status.changed` | `SessionStatusChangedPayload` |
 | `session.execution_mode.changed` | `SessionExecutionModeChangedPayload` |
+| `session.permission_mode.changed` | `SessionPermissionModeChangedPayload` (craft addition after the PRD catalogs; appended at the end of `EventType::ALL`) |
 | `session.attached` | `SessionAttachedPayload` |
 | `session.detached` | `SessionDetachedPayload` |
 

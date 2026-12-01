@@ -184,7 +184,7 @@ async fn approve_reject_and_repeat_semantics() {
         .await;
     assert_err(&err, -32005, "session_conflict");
 
-    // unsupported grant shapes are reported
+    // a grant scope the approval does not offer is refused (nothing decided)
     let c = seed(&fx, &sid, &turn, ApprovalRule::AnyApprover).await;
     let err = fx
         .err(
@@ -192,7 +192,7 @@ async fn approve_reject_and_repeat_semantics() {
             json!({"approval_id": c, "scope": "project"}),
         )
         .await;
-    assert_err(&err, -32009, "unsupported_capability");
+    assert_err(&err, -32003, "validation");
     let ok = fx
         .ok(
             "permission.approve",

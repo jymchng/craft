@@ -16,8 +16,8 @@ use serde::{Deserialize, Serialize};
 
 use super::double_option;
 use crate::dto::{
-    AccessLevel, Attachment, ExecutionMode, JsonObject, Runtime, Session, SessionConfig,
-    SessionStatus, SessionTreeNode,
+    AccessLevel, Attachment, ExecutionMode, JsonObject, PermissionMode, Runtime, Session,
+    SessionConfig, SessionStatus, SessionTreeNode,
 };
 use crate::ids::{
     AttachmentId, CheckpointId, ItemId, ProjectId, SessionId, SubscriptionId, TurnId, UserId,
@@ -456,6 +456,26 @@ pub struct SessionSetExecutionModeParams {
     /// Schedule (RFC 3339 instant or cron expression) for `scheduled`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub schedule: Option<String>,
+}
+
+/// Params of `session.set_permission_mode`.
+///
+/// The mode is durable session state the daemon enforces on every
+/// subsequent tool permission evaluation (approvals already pending are not
+/// affected). `default` and `plan` need editor access; `accept_edits` and
+/// `bypass` pre-approve actions and therefore also need approval rights
+/// (owner); `bypass` additionally needs the operator switch
+/// `permissions.allow_bypass_mode` (otherwise `unsupported_capability`).
+/// Idempotent: setting the current mode changes nothing.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SessionSetPermissionModeParams {
+    /// Session.
+    pub session_id: SessionId,
+    /// New mode.
+    pub permission_mode: PermissionMode,
+    /// Optional reason, recorded in `session.permission_mode.changed`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reason: Option<String>,
 }
 
 /// Params of `session.tree`.

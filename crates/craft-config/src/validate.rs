@@ -402,6 +402,16 @@ impl CraftConfig {
                 .with_hint("prefer \"ask\" and add explicit allow rules"),
             );
         }
+        if self.permissions.allow_bypass_mode {
+            out.push(
+                Diagnostic::warning(
+                    "permissions.allow_bypass_mode",
+                    "sessions may switch to the `bypass` permission mode, which runs every action \
+                     policy would ask about without approval",
+                )
+                .with_hint("keep it off unless the daemon runs in a disposable sandbox"),
+            );
+        }
         for (i, rule) in self.permissions.rules.iter().enumerate() {
             let base = format!("permissions.rules[{i}]");
             let tool = rule.tool.as_deref().map(str::trim);

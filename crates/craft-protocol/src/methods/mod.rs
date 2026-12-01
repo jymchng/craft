@@ -450,6 +450,8 @@ define_methods! {
     SessionSetExecutionMode => "session.set_execution_mode", SessionSetExecutionModeParams, SessionResult, A::Editor, I::Natural;
     /// `session.tree`: parent/child hierarchy.
     SessionTree => "session.tree", SessionTreeParams, SessionTreeResult, A::Observer, I::ReadOnly;
+    /// `session.set_permission_mode`: the daemon-enforced permission mode.
+    SessionSetPermissionMode => "session.set_permission_mode", SessionSetPermissionModeParams, SessionResult, A::Editor, I::Natural;
     // ---- turn ----
     /// `turn.start`
     TurnStart => "turn.start", TurnStartParams, TurnStartResult, A::Editor, I::Keyed;
@@ -479,6 +481,8 @@ define_methods! {
     PermissionReject => "permission.reject", PermissionRejectParams, PermissionDecisionResult, A::Approver, I::Natural;
     /// `permission.update_policy`
     PermissionUpdatePolicy => "permission.update_policy", PermissionUpdatePolicyParams, PermissionUpdatePolicyResult, A::Owner, I::Natural;
+    /// `permission.list_policies`: read-only view of the rules in effect.
+    PermissionListPolicies => "permission.list_policies", PermissionListPoliciesParams, PermissionListPoliciesResult, A::Observer, I::ReadOnly;
     // ---- runtime ----
     /// `runtime.get`
     RuntimeGet => "runtime.get", RuntimeGetParams, RuntimeResult, A::Observer, I::ReadOnly;

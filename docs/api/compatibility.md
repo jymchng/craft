@@ -122,6 +122,30 @@ events inside `event.notify`. They are now delivered **only** live, in
 A golden fixture (`rpc_notification_stream_notify.json`) and forward-compatibility
 tests (`crates/craft-protocol/tests/stream.rs`) cover the new message.
 
+## Additive revision: permission modes, grants and policy listing
+
+Added **within protocol version 1**: `PROTOCOL_VERSION` is unchanged.
+
+| Addition | Compatibility notes |
+|---|---|
+| Methods `session.set_permission_mode`, `permission.list_policies` | New methods; consult `system.capabilities`. |
+| Event type `session.permission_mode.changed` (`PermissionModeChangedPayload`) | New type; old clients skip it. |
+| `Session.permission_mode` | Optional field; absent from older servers (treat as `default`). |
+| `ApprovalRequest.offered_scopes` | Optional field (`["once", ...]`); absent from older servers (treat as `["once"]`). |
+| `PermissionDecisionResult.grant` (`GrantResult`) | Optional field; present only when a non-`once` scope was requested. |
+| `permission.approve` with `scope` other than `once` | Previously always `unsupported_capability`; now accepted when the scope is offered, `validation_error` otherwise. |
+| `PermissionEvaluatedPayload.tool_invocation_id` and `tool_name` | Now optional (were required, but the server never had a real value for them when no tool execution exists). Rust note: the fields are `Option<_>`; struct literals and reads must adapt. New optional `tool_execution_id`, `category`, `requires_approval`. |
+| `permission.*` event payloads gain `approval` (`PermissionEventPayload`) | The documented shape is now actually sent; the previous flat fields stay. |
+| `PolicyScope::Global`, `PermissionMode`, `PolicySource` wire enums | New enum values/enums; unknown values deserialize to `unknown`. |
+| `permission.requested` no longer withheld from clients without `interactive_approval` | Durable events are session history; a client that does not decide approvals simply shows them. |
+
+**Deprecated (one release):** when grant scopes are offered,
+`ApprovalRequest.request_payload_summary` is an object
+`{"summary": <text>, "offered_scopes": [...]}` (the convention some clients
+read before `offered_scopes` existed); otherwise it stays the plain text. Read
+`offered_scopes`; the next release returns `request_payload_summary` to plain
+text.
+
 ## Obligations on receivers (what makes additions safe)
 
 Every implementation, client or server, MUST:

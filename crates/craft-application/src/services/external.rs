@@ -14,8 +14,12 @@
 //! `docs/architecture/application-services.md`).
 
 use async_trait::async_trait;
-use craft_domain::entities::{ApprovalRequest, DecisionKind, Project, Workspace, WorkspaceKind};
-use craft_domain::ids::{RuntimeId, SessionId, TurnId};
+use chrono::{DateTime, Utc};
+use craft_domain::entities::{
+    ApprovalRequest, CategoryFilter, DecisionKind, GrantScope, PolicyEffect, PolicyScope, Project,
+    Session, TargetFilter, Workspace, WorkspaceKind,
+};
+use craft_domain::ids::{PolicyId, RuntimeId, SessionId, TurnId};
 
 use crate::ports::PortResult;
 
@@ -177,10 +181,106 @@ pub enum PolicyVerdict {
     },
 }
 
+/// An approver's request to remember an approval as a policy
+/// ("allow for this session / workspace / project").
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct GrantRequest {
+    /// How widely the grant applies.
+    pub scope: GrantScope,
+    /// Optional end of the grant (must be in the future).
+    pub expires_at: Option<DateTime<Utc>>,
+}
+
+/// What became of a [`GrantRequest`]. A refused grant never undoes the
+/// approval it was attached to.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct GrantOutcome {
+    /// The requested scope.
+    pub scope: GrantScope,
+    /// Whether policies were created.
+    pub created: bool,
+    /// Identifiers of the created policies.
+    pub policy_ids: Vec<PolicyId>,
+    /// Stable code of the refusal (`grant.<reason>`), when refused.
+    pub refused_code: Option<String>,
+    /// Sanitized reason of the refusal, when refused.
+    pub refused_reason: Option<String>,
+}
+
+impl GrantOutcome {
+    /// A created grant.
+    #[must_use]
+    pub const fn created(scope: GrantScope, policy_ids: Vec<PolicyId>) -> Self {
+        Self {
+            scope,
+            created: true,
+            policy_ids,
+            refused_code: None,
+            refused_reason: None,
+        }
+    }
+
+    /// A refused grant.
+    #[must_use]
+    pub fn refused(scope: GrantScope, code: &str, reason: impl Into<String>) -> Self {
+        Self {
+            scope,
+            created: false,
+            policy_ids: Vec::new(),
+            refused_code: Some(code.to_owned()),
+            refused_reason: Some(reason.into()),
+        }
+    }
+}
+
+/// Where an effective policy rule comes from.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum PolicySource {
+    /// `[[permissions.rules]]` in the daemon configuration.
+    Config,
+    /// A grant created from an approval, scoped to a workspace or project.
+    Grant,
+    /// A grant created from an approval, scoped to one session.
+    Session,
+}
+
+/// One rule in effect for a session, as shown by a `/permissions` view.
+/// Carries no secrets: patterns are the approver-visible grant patterns or
+/// configured tool names.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct EffectivePolicy {
+    /// Policy id.
+    pub id: PolicyId,
+    /// Where it applies.
+    pub scope: PolicyScope,
+    /// Category filter.
+    pub category: CategoryFilter,
+    /// Tool or exact-command filter.
+    pub target: TargetFilter,
+    /// Target pattern (command, path, host or tool glob), if any.
+    pub pattern: Option<String>,
+    /// Effect.
+    pub effect: PolicyEffect,
+    /// Origin.
+    pub source: PolicySource,
+    /// Expiry.
+    pub expires_at: Option<DateTime<Utc>>,
+    /// Creation time.
+    pub created_at: DateTime<Utc>,
+    /// Sanitized reason (e.g. `granted via approval apr_...`).
+    pub reason: Option<String>,
+}
+
 /// Extra, pluggable veto over approval decisions (e.g. "high-risk requests
 /// need an owner on a trusted client"). The built-in rule types (any,
 /// owner-only, designated, N-of-M) are always enforced atomically by the
 /// repository; this port can only **add** restrictions.
+///
+/// The same port is the control plane's door to the permission policy
+/// store: creating "allow for ..." grants after an approval, listing the
+/// rules in effect, and the operator's bypass-mode switch. The defaults
+/// describe a deployment without a policy store: no grants, no listed rules,
+/// no bypass.
 #[async_trait]
 pub trait ApprovalPolicyEngine: Send + Sync {
     /// Check a decision before it is attempted.
@@ -190,6 +290,37 @@ pub trait ApprovalPolicyEngine: Send + Sync {
         decision: DecisionKind,
         approver_user: craft_domain::ids::UserId,
     ) -> PortResult<PolicyVerdict>;
+
+    /// Create the grant `grant` for the **approved** `approval`, decided by
+    /// `approver` at `now`. A refusal is an `Ok` outcome; `Err` only for
+    /// backend failures.
+    async fn create_grant(
+        &self,
+        _approval: &ApprovalRequest,
+        grant: &GrantRequest,
+        _approver: craft_domain::ids::UserId,
+        _now: DateTime<Utc>,
+    ) -> PortResult<GrantOutcome> {
+        Ok(GrantOutcome::refused(
+            grant.scope,
+            "grant.unsupported",
+            "this deployment has no policy store for grants",
+        ))
+    }
+
+    /// The rules in effect for `session` (configured rules and grants of its
+    /// project, workspace and session, expired ones included so a view can
+    /// show them as expired).
+    async fn list_policies(&self, _session: &Session) -> PortResult<Vec<EffectivePolicy>> {
+        Ok(Vec::new())
+    }
+
+    /// Whether the operator enabled [`PermissionMode::Bypass`].
+    ///
+    /// [`PermissionMode::Bypass`]: craft_domain::entities::PermissionMode::Bypass
+    fn bypass_mode_enabled(&self) -> bool {
+        false
+    }
 }
 
 /// The default engine: the domain rules alone decide.

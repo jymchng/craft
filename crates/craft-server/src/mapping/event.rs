@@ -21,7 +21,10 @@ use super::common::{HandlerResult, reshape};
 ///
 /// An internal error when the stored event does not fit the wire envelope.
 pub fn envelope(event: &Event) -> HandlerResult<EventEnvelope> {
-    reshape(event)
+    let mut env: EventEnvelope = reshape(event)?;
+    // `permission.*` payloads get their documented wire shape.
+    super::permission::project_event(event, &mut env.payload)?;
+    Ok(env)
 }
 
 #[cfg(test)]

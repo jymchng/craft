@@ -29,6 +29,7 @@ missed from durable history.
 | `craft-artifacts` | Content-addressed artifact storage. |
 | `craft-tools` | Tool registry and permission-gated tool lifecycle. |
 | `craft-runtime` | Agent loop and context engine. |
+| `craft-skills` | Agent Skills (`SKILL.md`, as installed by `npx skills add`): discovery, validation, lock-file integrity, progressive disclosure. See [docs/extensions/skills.md](docs/extensions/skills.md). |
 | `craft-client` | The Rust SDK for the protocol: transports, typed API, replayable subscriptions. |
 | `craft-cli` | The `craft` executable: a protocol client plus daemon management and local diagnostics. |
 | `craft-tui` | Terminal UI client. Skeleton only: `run()` reports that it is not implemented. |

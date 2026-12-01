@@ -175,7 +175,7 @@ request never undoes persisted effects; to stop agent work use `session.interrup
 
 | Method | Params | Result | Auth / access | Idempotency | Notes |
 |---|---|---|---|---|---|
-| `turn.start` | `TurnStartParams` | `TurnStartResult` | session editor | `keyed` | Fails with `session_conflict` when another turn is active unless `queue_if_busy`. Send an idempotency key. |
+| `turn.start` | `TurnStartParams` | `TurnStartResult` | session editor | `keyed` | Fails with `session_conflict` when another turn is active unless `queue_if_busy`. Send an idempotency key. Optional `skills: [{name, arguments?}]` (at most 16, no duplicates) activates installed Agent Skills for this turn; stored on the turn; unknown names are logged and ignored (`docs/extensions/skills.md`). |
 | `turn.get` | `TurnGetParams` | `TurnResult` | session observer | `read_only` |  |
 | `turn.list` | `TurnListParams` | `TurnListResult` | session observer | `read_only` |  |
 | `turn.interrupt` | `TurnInterruptParams` | `TurnResult` | session editor | `natural` |  |

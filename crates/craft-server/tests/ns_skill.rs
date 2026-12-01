@@ -150,3 +150,46 @@ async fn skill_list_rejects_bad_and_foreign_ids() {
         .expect_err("foreign workspace");
     assert_eq!(common::kind(&e), "not_found", "{e:#}");
 }
+
+#[tokio::test]
+async fn turn_start_records_activated_skills_and_validates_them() {
+    let fx = Fx::new().await;
+    let s = fx.session().await;
+    let v = fx
+        .ok(
+            "turn.start",
+            json!({
+                "session_id": s,
+                "input": {"text": "release"},
+                "skills": [{"name": "release-check", "arguments": "v1.2.0"}],
+            }),
+        )
+        .await;
+    let turn_id: craft_domain::ids::TurnId = v["turn"]["id"].as_str().unwrap().parse().unwrap();
+    let stored = craft_application::ports::TurnRepo::get(&fx.ts.harness.store, &turn_id)
+        .await
+        .unwrap();
+    assert_eq!(stored.value.activated_skills.len(), 1);
+    assert_eq!(stored.value.activated_skills[0].name.as_str(), "release-check");
+    assert_eq!(
+        stored.value.activated_skills[0].arguments.as_deref(),
+        Some("v1.2.0")
+    );
+
+    let bad = fx
+        .err(
+            "turn.start",
+            json!({"session_id": s, "input": {"text": "x"}, "skills": [{"name": "bad name"}],
+                   "queue_if_busy": true}),
+        )
+        .await;
+    assert_err(&bad, -32003, "validation");
+    let dup = fx
+        .err(
+            "turn.start",
+            json!({"session_id": s, "input": {"text": "x"}, "queue_if_busy": true,
+                   "skills": [{"name": "a"}, {"name": "a"}]}),
+        )
+        .await;
+    assert_err(&dup, -32003, "validation");
+}

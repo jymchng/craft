@@ -89,6 +89,24 @@ fn skill_fixtures_roundtrip() {
 }
 
 #[test]
+fn turn_start_with_skills_roundtrips_and_stays_optional() {
+    use craft_protocol::methods::TurnStartParams;
+    let p: TurnStartParams = golden("turn_start_params_skills");
+    assert_eq!(p.skills.len(), 2);
+    assert_eq!(p.skills[0].name, "release-check");
+    assert_eq!(p.skills[0].arguments.as_deref(), Some("v1.2.0"));
+    assert!(p.skills[1].arguments.is_none());
+    // Without `skills` the field defaults to empty and is not serialized.
+    let plain: TurnStartParams = serde_json::from_value(serde_json::json!({
+        "session_id": "ses_01JSESSION",
+        "input": {"text": "hi"}
+    }))
+    .unwrap();
+    assert!(plain.skills.is_empty());
+    assert!(serde_json::to_value(&plain).unwrap().get("skills").is_none());
+}
+
+#[test]
 fn dto_fixtures_roundtrip() {
     let session: Session = golden("session");
     assert_eq!(session.last_event_sequence, 104);

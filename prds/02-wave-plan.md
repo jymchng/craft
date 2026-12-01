@@ -53,14 +53,24 @@ Parallel worktrees:
 Exit: all four merged; workspace builds; domain/protocol/config/observability tests pass; ADRs + diagrams present.
 Then (main agent, small): `craft-application` **ports** (traits only) once the domain API is merged — this unblocks Wave 2.
 
+### Wave 1b — PRD 04 contract addendum (domain, protocol, ports)
+The Wave 1 domain/protocol agents were briefed before PRD 04 existed. After they merge, one follow-up pass (domain engineer + protocol engineer, sequential on the merged code) reconciles the contracts with `prds/04-telemetry-and-transcript-management.md`:
+- **Domain**: add the `Execution` entity (logical attempt: initial / continuation / retry / replay / branch; `parent_execution_id`; distinct from Runtime and Turn), `TraceId`/`SpanId`/`ProviderInvocationId`/`ToolInvocationId`/`ReplayId`, `ProviderInvocation` (attempts as separate records, reported vs estimated usage), `ToolInvocation` (+ `ReplayPolicy`: ReplayRecordedResult / ReexecuteReadOnly / ReexecuteWithApproval / NeverReexecute / Custom; side-effect class), transcript `Message` lifecycle (Created/Streaming/Finalized/Interrupted/Failed/Redacted) mapped onto Items, `occurred_at` vs `recorded_at` on events, `trace_id` on events, `ReplayManifest` + `ReplayMode`, `CapturePolicy` (Minimal/Standard/Diagnostic), retention policy types, versioned `CheckpointPayload` + incomplete-operation classification (SafelyRetryable / Reconstructable / RequiresIntervention / CannotResume).
+- **Event taxonomy**: PRD 04 §4.1 names (e.g. `ProviderInvocationStarted`) map to dotted wire names (`provider.invocation.started`) in the existing catalog; extend the catalog rather than creating a second event system. Record the mapping in `docs/architecture/event-model.md`.
+- **Protocol**: transcript, event-range, execution timeline, provider/tool invocation inspection, trace/span, checkpoint, replay (create/get/timeline/start/cancel) and diagnostic-export methods + DTOs, using the existing JSON-RPC conventions (REST-style routes in PRD 04 §13 are mapped to `transcript.*`, `execution.*`, `trace.*`, `checkpoint.*`, `replay.*`, `diagnostics.*` methods plus read-only HTTP mirrors).
+
+### Wave 1c — Ports
+`craft-application` ports (traits only): repositories, `EventStore` (append with atomic sequence allocation + outbox, range/type/turn queries), `TranscriptStore`, `ArtifactStore`, `CheckpointStore`, `ReplayStore`, `TelemetrySink`, plus retention/redaction hooks.
+
 ### Wave 2 — Ports, persistence, leaf infrastructure
 Parallel (disjoint crates):
 | Workstream | Crate | Key deliverables | PRD |
 |---|---|---|---|
-| Persistence | `craft-storage` | Migrations (all §20.2 tables), SQLite repos, transactional event append + per-session sequence allocation, turn lease acquisition, optimistic concurrency, idempotency keys, outbox, snapshots, checkpoints, retention; migration tests from earlier schema versions; crash/rollback tests (AC-022) | §8.1, §20, §6.6 |
+| Persistence | `craft-storage` | Migrations (all §20.2 tables), SQLite repos, transactional event append + per-session sequence allocation (`occurred_at`/`recorded_at`, schema-version upcasting, unknown-type preservation), turn lease acquisition, optimistic concurrency, idempotency keys, outbox, snapshots, checkpoints, transcript store (stable message ids, partial-stream persistence policy, cursor/range/around-message pagination), provider/tool invocation + replay-manifest tables with debugging indexes, retention + explicit redaction/deletion workflow; migration tests from earlier schema versions; crash/rollback tests (AC-022) | §8.1, §20, §6.6 |
 | Providers (core) | `craft-provider` | `Provider` trait + capabilities + production streaming event types, `HttpTransport` abstraction (production impl on reqwest, cancellation/timeouts), OpenAI-compatible (also local endpoints) and Anthropic adapters, router with fallback, retry + circuit breaker use, usage tracking, credential resolution (env/file refs). Must expose transport + provider seams so test doubles can reuse the production abstractions (PRD 03 §2.2). No test-only code in production paths. | §12, PRD 03 |
 | Execution | `craft-execution` | `Executor` trait (capability-based), local executor (cwd, env filtering, timeouts, output limits, cancellation, process-tree kill), process manager (start/stop/restart/signal/logs), container executor (Docker CLI), SSH adapter (honestly scoped) | §7.6, §15 |
 | Git/workspace | `craft-git` | Repo detection, status/diff, branch, worktree create/remove, commit inspect/create, workspace manager, snapshot/restore; isolation tests (AC-020) | §15.3–15.4 |
+| Artifacts | `craft-artifacts` | Content-addressed local-FS artifact store (hash, content type, size, ownership, retention metadata, optional compression, orphan cleanup), trait ready for remote object storage; no dedup/compression complexity beyond what a benchmark justifies | PRD 04 §9.3–9.4 |
 | Permissions | `craft-permissions` | Policy engine (scopes, time-limited, command match), broker, approval lifecycle rules (multi-approver, expiry never → approved), audit records | §16 |
 
 Exit: each crate tested in isolation; storage integration tests pass on file and in-memory SQLite; no cross-crate cycles.
@@ -81,6 +91,7 @@ Exit: PRD 03 §14.1–14.4 and §14.6 checked; §14.5 (runtime coverage) and §8
 | Application services | Session/turn/attachment/approval/event services over ports; domain↔DTO mapping; authz enforcement on every operation; idempotent commands; fork/clone/archive semantics; session tree queries |
 | Server | `craft-server`: Axum HTTP + WebSocket + JSON-RPC, Unix socket, API-token + local-owner auth, client registry/presence, event subscription (replay → high-watermark → live, ack, gap detection), cancellation, version negotiation |
 | Client SDK | `craft-client`: connection, auth, typed requests/events, auto-reconnect, replay, cancel |
+| Transcript/debug APIs | Transcript, event-range, execution timeline, provider/tool inspection, checkpoint, trace and diagnostic-export endpoints with pagination, authz (artifact/raw-payload access is a separate permission from session access), capture-policy enforcement, sanitized export |
 | QA | Independent protocol integration tests (not the TUI): multi-client, reconnect, duplicate commands, out-of-order acks, replay after gap (AC-003/004/005/019/023) |
 
 Exit (PRD Phase 2): a standalone program can create/inspect sessions, subscribe, replay after reconnection; no TUI dependency.
@@ -92,6 +103,9 @@ Exit (PRD Phase 2): a standalone program can create/inspect sessions, subscribe,
 | Tools | Registry + lifecycle (validate → permission → record → execute → persist → publish); fs, shell, git, search, http built-ins; all via executor + broker (§34.5, §34.7) |
 | Supervisor/worker | Worker registration, heartbeats, execution leases + fencing generations, scheduler, runtime recovery rules (never re-run side-effecting commands), checkpoints at §7.5 boundaries, graceful shutdown with deadline; `craft-worker` binary |
 | Orchestration | Agent registry, child sessions, delegation, budgets, depth limits, result aggregation, child event subscription |
+| Telemetry | Trace/span propagation across tasks, children and worker handoffs; instrumentation of scheduler, supervisor, agent loop, provider router/adapters, tools, permissions, event/transcript stores (central macros, no ad hoc metrics); OpenTelemetry-compatible optional exporter (feature-gated, works without a collector), sampling policies, bounded queues with drop counters (never for durable events), local trace store |
+| Checkpoint/recovery | Versioned checkpoints with content hash + exact event sequence, policies (per turn / every N events / before risky op / before shutdown / explicit), recovery from checkpoint + subsequent events, incomplete-operation classification |
+| Replay (`craft-replay`) | Manifest, inspection replay, deterministic simulation from recorded provider responses/tool outputs (no network/credentials; scripted via `MockedProvider`), replay branching, provider re-execution, tool replay policies + side-effect protection, structural divergence detection and comparison |
 | Fault injection | Worker crash, lease expiry, daemon restart with pending approval, duplicate tool execution prevention (AC-007/008/009/010/012/013) |
 
 Exit (PRD Phases 3, 4, 5, 6): scripted-provider end-to-end turn; approval pause/resume from a second client; parent spawns children; daemon restart recovery test.
@@ -101,6 +115,7 @@ Exit (PRD Phases 3, 4, 5, 6): scripted-provider end-to-end turn; approval pause/
 |---|---|
 | CLI | `craft` commands per §18 (daemon start/stop/restart/status/logs/install/uninstall, project/workspace/session/agent/process/permission/provider/model/config/doctor/diagnostics/init), all over the public protocol |
 | TUI | Ratatui dashboard, session view with streaming, approvals, child-session tree, process/diff/runtime views, multiline input, slash commands, terminal-safe init/restore, reconnect |
+| Debugging clients | CLI: `session inspect/transcript/events`, `execution inspect/trace`, `replay create/inspect/compare`, `diagnostics export`; TUI: timeline, provider/tool inspector, trace view, replay timeline — all via the public protocol |
 | Daemon mgmt | PID/lock files, stale detection, socket ownership validation, foreground/background modes |
 
 Exit: real client **process** killed and reattached in an integration test (Phase 4 exit criterion, AC-017); TUI has no runtime dependency.
@@ -109,7 +124,7 @@ Exit: real client **process** killed and reattached in an integration test (Phas
 | Workstream | Deliverables |
 |---|---|
 | Extensions | `craft-mcp` (client, same permission lifecycle), `craft-skills` (deterministic loading), `craft-workflows` (sequential/parallel/conditional, approval gates, persisted), custom tool registration, failure isolation |
-| Hardening | Security review (§12 of CLAUDE.md checklist), proptest suites, Criterion benchmarks (§25.7), fault-injection suite (§25.5), migration tests, diagnostics (AC-021/024) |
+| Hardening | PRD 04 crash-boundary tests (§16.6), storage/transcript/replay benchmarks (§16.7), privacy/redaction + retention tests, historical-event fixture compatibility tests, Security review (§12 of CLAUDE.md checklist), proptest suites, Criterion benchmarks (§25.7), fault-injection suite (§25.5), migration tests, diagnostics (AC-021/024) |
 | Release | CI workflow, `Makefile`/scripts (Nox decision per ADR 0009), packaging, installation docs, full docs set (§32), Mermaid diagrams reconciled with implementation, CHANGELOG |
 | Final acceptance | Automated "session that survives everything" scenario (§36) in integration tests |
 
@@ -126,6 +141,7 @@ Exit: AC-001…AC-024 each mapped to a passing test (matrix kept in `docs/develo
 ## 4. Additional PRDs
 
 - `prds/03-provider-testing-strategy.md` — full PRD now present. Implemented in Wave 2b (testing crate + provider compatibility) with runtime/e2e coverage (§8.5, §8.6, §14.5) finishing in Waves 3–4. Its acceptance checklist (§14) is tracked in `docs/development/acceptance-matrix.md` alongside AC-001…AC-024.
+- `prds/04-telemetry-and-transcript-management.md` — added during Wave 1. Impacts every wave (see Wave 1b, the Wave 2 `craft-artifacts` and storage rows, and the Wave 3–6 additions). New crate: `craft-artifacts`, `craft-replay`. Its acceptance checklist (§20) is tracked in `docs/development/acceptance-matrix.md`. Key reconciliation decisions to record as ADRs: Execution vs Runtime vs Turn; PascalCase PRD event names vs dotted wire names; Item vs Message; durable events vs ephemeral stream deltas vs best-effort telemetry.
 - Agent-loop (Wave 4) and server (Wave 3) tests consume `MockedProvider` / `MockedProviderServer` instead of any real provider.
 
 ## 5. Known scope risks

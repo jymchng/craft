@@ -116,6 +116,36 @@ sections 4 to 6 note which subject each finding comes from.
 | Limits of a desk study | Layout, colours, timing, flicker and real key delivery are not verified. Documentation may describe `main` rather than the latest release (Codewhale says so in `CW:README.md`). Star counts come from a summarised GitHub page |
 | Sub-agents | Four read-only delegated readers (dsh-TUI docs and source; official harness packages; Codewhale gaps; candidate identification) returned reports that the lead integrated; a few Codewhale claims were spot-checked in source (§3C.27). Line citations in 3A, 3B and §3C.22–3C.28 come from those reports |
 
+### 2.1 Inventory index (rows per area, approximate)
+
+Counts are table rows (a row can group several keys or commands). Codewhale is the primary
+subject (§3C), dsh-TUI and the official harness the second (§3A, §3B).
+
+| Area | Codewhale (§3C) | dsh-TUI (§3A) | Official harness (§3B) |
+|---|---|---|---|
+| Launch and onboarding | 11 (3C.1) | 11 (3A.1) | 9 entry modes (3B.1) |
+| Layout | 13 (3C.2) | 18 (3A.2, 3A.7) | n/a (Web only) |
+| Input composer | 23 (3C.3) | 18 (3A.3) | removed-TUI notes (3B.2, 3B.9) |
+| Slash commands (complete) | 107 commands (3C.4) | about 65 local commands listed by name (3A.4) | 6 host + 4 Web + skills (3B.3) |
+| Keybindings (complete) | 41 rows (3C.5) | 29 global rows (3A.5) plus panel keys in 3A.6–3A.11 | Web shortcuts (3B.7) |
+| Rendering, reasoning display | 32 (3C.6, 3C.26) | 18 (3A.8) | 3 (3B.7) |
+| Streaming | 8 (3C.7) | in 3A.8 | n/a |
+| Tool and command display | 7 (3C.8) | 6 (3A.9) | removed-TUI notes |
+| Approval, permission, sandbox | 29 (3C.9, 3C.24) | 13 (3A.10) | 17 (3B.4) |
+| Sessions, resume, fork, rollback | 18 (3C.10) | 15 (3A.6) | 8 (3B.6) |
+| Context, compaction, cost, cache | 11 (3C.11) | 18 (3A.12) | 10 (3B.5, 3B.8) |
+| Model, effort, provider | 8 (3C.12) | 10 (3A.13) | 3 (3B.8) |
+| Planning, todo, goal | 6 (3C.13) | 3 (3A.11) | 4 (3B.5) |
+| Sub-agents, background | 24 (3C.14, 3C.23) | 8 (3A.11) | 4 (3B.5) |
+| MCP, skills, plugins, hooks | 15 (3C.15, 3C.25) | 7 (3A.14) | 4 (3B.5) |
+| Theming, status line | 10 (3C.16) | 10 (3A.15) | removed-TUI palette |
+| Notifications | 9 (3C.22) | 7 (3A.15) | n/a |
+| Mouse, scroll, vim | in 3C.5 / 3C.17 | 16 (3A.16) | n/a |
+| Animations, accessibility | 10 (3C.17) | in 3A.16 | removed-TUI notes |
+| Headless, non-interactive | 8 (3C.19) | 7 (3A.17) | in 3B.1 |
+| Diagnostics, update | 9 (3C.20) | 10 (3A.17) | n/a |
+| DeepSeek-specific | 23 (3C.21, 3C.28) | 9 (3A.12) | 10 (3B.8) |
+
 ---
 
 ## 3A. Feature inventory — dsh-TUI (terminal UI for the official DeepSeek Harness)

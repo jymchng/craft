@@ -1,0 +1,30 @@
+
+Claude Code v2.1.333
+New sessions: gpt-6-luna · high effort
+~/.cache/craft-ux-research/sandbox
+1 working · 2 completed
+
+  Working
+❯ ✢ bash sleep output                 sleep command running…   2m
+
+  Completed
+  ✻ note.txt text file                `note.txt` is ready o…   1m
+  ✻ craft-ux-probe directory listing  6                       58s
+
+
+
+
+
+
+
+
+
+
+
+
+╭───────────────────────────────────────────────────────────────╮
+│ sleep command running; awaiting its output                    │
+│                                                               │
+│ ❯ reply                                                       │
+╰───────────────────────────────────────────────────────────────╯
+  enter to open · space to close · ctrl+x to remove

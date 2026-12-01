@@ -808,3 +808,60 @@ later numbers cited below.
   branch worktree-add-note-file.` This matches the Documented default isolation. **No permission
   prompt appeared** for creating a file in the worktree, so this probe did not exercise the
   permission path (§13.2 uses a different probe).
+
+### 13.2 Permission prompts from a background agent, needs-input rows, peek, attach
+
+**Why the first probes never prompted [Observed].** Sessions dispatched from this hub run in
+`auto` permission mode (`"permissionMode":"auto"` in every session transcript). The auto-mode
+safety check does not pass through the gateway, and the session said so: `Fetch(https://example.com)
+⎿ Not run · auto mode's check had no usable answer`, followed by a message that "every action that
+needs the check is refused" and that another permission mode must be used
+(`73-attached-view-finished-agent.txt`). The agent answered from memory and disclosed that the
+fetch was blocked. Long foreground `sleep` was refused by shell policy and re-run in the
+background by the agent itself (`timeline.jsonl`). A real prompt therefore needed a mode change.
+
+**Reaching `manual` mode [Observed].** `Shift+Tab` in the attached view cycles the mode shown in
+the footer; the five presses displayed `auto mode on`, `accept edits on`, `plan mode on`,
+`auto mode on`, `manual mode on · ? for shortcuts`. In `manual` the next probe (`write a file
+perm-test.txt …`) first got `Write(perm-test.txt) ⎿ Couldn't write file`, then the agent said
+"The workspace requires background edits to be isolated", ran `Creating worktree` (switched to
+branch `worktree-refactored-churning-pearl` under the sandbox's `.claude/worktrees/`), and the
+second `Write` produced the permission dialog (`74-attached-permission-prompt-write.txt`):
+
+```
+ Create file / perm-test.txt / 1 hello
+ Do you want to create perm-test.txt?
+ ❯ 1. Yes
+   2. Yes, and switch to accept edits (auto-approve file edits and common file commands) …
+   3. No
+ Esc to cancel · Tab to amend
+```
+
+**Where the prompt appears [Observed].**
+
+| Surface | What it shows | Capture |
+|---|---|---|
+| Hub, before the supervisor catches up | After `Ctrl+Z` from the attached view the row stayed in `Completed` with its old activity for about 5-8 s, then moved to `Needs input` | — |
+| Hub row | Group `Needs input`; counts line `1 awaiting input · 3 completed`; terminal title `1 awaiting input · claude agents`; activity `approve Write: /root/…`; glyph `✻` in colour 256-220 (yellow), name bold, activity grey 246, selection marker colour 153; age is the **time since the session was created** (`17m`), not since the wait began | `75-hub-needs-input-row.txt` |
+| Peek on the row | The full subject (`approve Write: <absolute path>`) and `waiting 5m`; **the reply input is replaced by `❯ enter to open and answer`**; footer `enter to open · space to close · ctrl+x to remove` | `76-hub-needs-input-peek-cannot-answer.txt` |
+| Job state file (`jobs/<id>/state.json`) | `state: working`, `tempo: blocked`, `detail: Writing perm-test.txt` (the model-written summary) | — |
+
+So a permission prompt **cannot be answered from the peek; attach is required** (confirmed, as
+documented). Answering: `Enter` on the row (footer `enter to open`), the attached view paints
+`Waiting for session to redraw… Ctrl+Z to detach` for about 3 s, then the transcript with the
+dialog focused; `Enter` on `1. Yes` let the turn continue (`Burrowing… (1m 22s · ↓ 410 tokens)`
+spinner line), the file was written in the worktree, and the row's activity became
+`perm-test.txt is re…`.
+
+**Peek on a running agent [Observed]** (`77-hub-peek-running-agent.txt`): the panel shows the
+model-written progress sentence (`sleep command running; awaiting its output`) and the reply
+input. **Reply = steering [Observed]:** text sent to a running agent joins the turn: the agent's
+final answer contained the extra request (`… current date is December 1, 2026.`). The panel
+echoes the sent text in place of the progress sentence until the next update.
+
+**Attached view [Observed]** (`73-…`): ordinary conversation screen, fullscreen, with the earlier
+transcript above (`Thought for 16s`, tool lines, `Baked for 1m 17s · done 8:22 PM`), a title rule
+carrying the session name (`──── example.com page title ─`), the composer, and the mode footer
+`auto mode on (shift+tab to cycle) · ← for agents`. `←` on the empty composer returned to the hub
+**with one press** (no hint) in this attached view; the hub footer then offered `enter to return`
+on that row.

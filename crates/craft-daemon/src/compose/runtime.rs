@@ -19,7 +19,9 @@
 
 use std::sync::Arc;
 
-use craft_application::ports::{EphemeralSink, IdGenerator, ToolHost, UsageRepo, WorkerGateway};
+use craft_application::ports::{
+    EphemeralSink, IdGenerator, ReplayRecords, ToolHost, UsageRepo, WorkerGateway,
+};
 use craft_application::services::{Ports, Services};
 use craft_config::CraftConfig;
 use craft_domain::clock::Clock;
@@ -28,6 +30,7 @@ use craft_observability::{MetricsRegistry, Redactor, RetryPolicy};
 use craft_runtime::agent::{AgentProfile, AgentRegistry, AgentRunner, RunnerConfig};
 use craft_runtime::context::{ContextEngine, ConversationSource, ProjectInstructions};
 use craft_runtime::seam::TurnRunner;
+use craft_runtime::spans::{SpanRecordingGateway, SpanRecordingToolHost};
 use craft_runtime::supervisor::{
     RuntimeSupervisor, SupervisorConfig, SupervisorDeps, SupervisorMetrics,
 };
@@ -152,6 +155,7 @@ pub fn build_gateway(
     // through the subscription hub; they are never written to the event store
     // (ADR 0015).
     let sink: Arc<dyn EphemeralSink> = services.events.hub().clone();
+    let clock = services.ctx.clock.clone();
     let store_gateway = StoreGateway::new(
         ports.clone(),
         factory.clone(),
@@ -161,7 +165,10 @@ pub fn build_gateway(
         },
     )
     .with_ephemeral_sink(sink);
-    Arc::new(UsageAccountingGateway::new(Arc::new(store_gateway), usage))
+    // Turn and provider spans are recorded into the local trace store.
+    let traced =
+        SpanRecordingGateway::new(Arc::new(store_gateway), Arc::clone(&ports.spans), clock);
+    Arc::new(UsageAccountingGateway::new(Arc::new(traced), usage))
 }
 
 /// Build the agent runner, the fenced gateway and the in-process worker host,
@@ -184,25 +191,48 @@ pub async fn worker(parts: WorkerParts<'_>) -> Result<Arc<WorkerHost>, DaemonErr
     runner_config.retry = RetryPolicy::from_config(&parts.config.retry);
     runner_config.runtime_version = env!("CARGO_PKG_VERSION").to_owned();
 
+    // Tool invocations are recorded as spans of the turn.
+    let tools: Arc<dyn ToolHost> = Arc::new(SpanRecordingToolHost::new(
+        parts.tools,
+        Arc::clone(&parts.ports.spans),
+        Arc::clone(parts.clock),
+    ));
+    let agents = AgentRegistry::new(default_profile(parts.config, parts.providers)?);
     let runner = AgentRunner::builder()
         .provider(Arc::clone(&parts.providers.provider))
-        .tools(parts.tools)
-        .conversation_source(source)
-        .context(context)
-        .agents(AgentRegistry::new(default_profile(
-            parts.config,
-            parts.providers,
-        )?))
+        .tools(Arc::clone(&tools))
+        .conversation_source(Arc::clone(&source))
+        .context(context.clone())
+        .agents(agents.clone())
         .clock(Arc::clone(parts.clock))
         .id_generator(Arc::clone(parts.ids))
-        .config(runner_config)
+        .config(runner_config.clone())
         .redactor(Arc::clone(parts.redactor))
         .usage_sink(Arc::new(StoreUsageSink::new(Arc::clone(&parts.usage))))
         .metrics(parts.metrics.clone())
         .build()
         .map_err(|e| DaemonError::compose("the agent runner", e))?;
-    let mut runner: Arc<dyn TurnRunner> = Arc::new(AdmittingRunner::new(
+    // Replay executions run the same loop with recorded providers/tools
+    // (craft-replay); every other turn goes to the normal runner unchanged.
+    let records: Arc<dyn ReplayRecords> = Arc::new(parts.services.replay.clone());
+    let replaying = craft_replay::ReplayTurnRunner::new(
         Arc::new(runner),
+        craft_replay::ReplayRunnerParts {
+            provider: Arc::clone(&parts.providers.provider),
+            tools,
+            source,
+            context,
+            agents,
+            clock: Arc::clone(parts.clock),
+            ids: Arc::clone(parts.ids),
+            config: runner_config,
+            redactor: Arc::clone(parts.redactor),
+            records,
+            metrics: Some(parts.metrics.clone()),
+        },
+    );
+    let mut runner: Arc<dyn TurnRunner> = Arc::new(AdmittingRunner::new(
+        Arc::new(replaying),
         parts.execution.admission.clone(),
     ));
     if let Some(decorate) = &parts.runner_decorator {

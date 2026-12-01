@@ -15,9 +15,11 @@ must have a row (regenerate with
 
 Cross-cutting notes:
 
-* Capabilities `replay.create`, `replay.run`, `trace.read`, `artifact.read` and
-  `diagnostics.export` are not offered in `client.hello` until their services
-  exist.
+* Capability `artifact.read` is not offered in `client.hello` until its service
+  exists. `replay.create`, `replay.run`, `trace.read` and `diagnostics.export`
+  are offered (see [debugging and replay](debugging-and-replay.md)); executing
+  replay modes need the replay-aware runtime the daemon installs, and
+  `diagnostics.export` needs the artifact store the daemon attaches.
 * `session.subscribe` / `session.unsubscribe` need a bidirectional transport
   (WebSocket, unix socket); over HTTP use `GET /sse/sessions/{id}/events`.
 * `stream.notify` (ephemeral stream updates) is implemented for subscriptions of

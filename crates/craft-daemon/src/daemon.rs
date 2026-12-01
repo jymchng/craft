@@ -261,6 +261,7 @@ impl Daemon {
             composition: Some(composition),
             relay: None,
             sweeper: None,
+            replays: None,
             server: None,
             pid: None,
             lock: Some(lock),
@@ -354,6 +355,12 @@ impl Daemon {
         // 7. owned background tasks.
         running.relay = Some(composition.services.start_relay());
         running.sweeper = Some(composition.services.start_approval_sweeper());
+        running.replays = Some(
+            composition
+                .services
+                .replay
+                .start_reconciler(craft_application::services::debug::RECONCILE_INTERVAL),
+        );
 
         // 8. serve.
         let server = Server::builder()
@@ -439,6 +446,7 @@ struct Running {
     composition: Option<Composition>,
     relay: Option<RelayHandle>,
     sweeper: Option<SweeperHandle>,
+    replays: Option<craft_application::services::debug::ReconcilerHandle>,
     server: Option<ServerHandle>,
     pid: Option<PidFile>,
     lock: Option<DaemonLock>,
@@ -559,6 +567,16 @@ impl Running {
                     .unwrap_or(false);
             } else {
                 report.sweeper_graceful = true;
+            }
+            if let Some(replays) = self.replays.take() {
+                let budget = remaining(STORAGE_RESERVE);
+                let _ = self
+                    .bounded(
+                        "replay reconciler",
+                        budget + FAST_STEP_GRACE,
+                        replays.shutdown(budget),
+                    )
+                    .await;
             }
 
             // 5. executors.

@@ -24,24 +24,48 @@ async fn exercise(store: Arc<dyn SpanStore>) -> Vec<String> {
     let mut out = Vec::new();
 
     // Start and end recorded separately (and the end first) merge into one row.
-    let mut end = SpanRecord::start(trace, root_id, None, "agent.turn", t0 + Duration::seconds(5));
+    let mut end = SpanRecord::start(
+        trace,
+        root_id,
+        None,
+        "agent.turn",
+        t0 + Duration::seconds(5),
+    );
     end.session_id = Some(session);
     end.end(SpanStatus::Ok, None, t0 + Duration::seconds(9));
     store.record(end).await.unwrap();
     let mut start = SpanRecord::start(trace, root_id, None, "agent.turn", t0);
     start.session_id = Some(session);
-    start.attributes.insert("runtime".into(), serde_json::json!("r"));
+    start
+        .attributes
+        .insert("runtime".into(), serde_json::json!("r"));
     store.record(start).await.unwrap();
-    let mut child = SpanRecord::start(trace, child_id, Some(root_id), "tool.execution", t0 + Duration::seconds(1));
+    let mut child = SpanRecord::start(
+        trace,
+        child_id,
+        Some(root_id),
+        "tool.execution",
+        t0 + Duration::seconds(1),
+    );
     child.session_id = Some(session);
-    child.end(SpanStatus::Error, Some(ErrorInfo::new("tool.failed", "x")), t0 + Duration::seconds(2));
+    child.end(
+        SpanStatus::Error,
+        Some(ErrorInfo::new("tool.failed", "x")),
+        t0 + Duration::seconds(2),
+    );
     store.record(child.clone()).await.unwrap();
     // An error status is sticky.
     let mut later = child.clone();
     later.status = SpanStatus::Ok;
     later.error = None;
     store.record(later).await.unwrap();
-    let mut other = SpanRecord::start(trace, other_id, Some(root_id), "provider.invocation", t0 + Duration::seconds(3));
+    let mut other = SpanRecord::start(
+        trace,
+        other_id,
+        Some(root_id),
+        "provider.invocation",
+        t0 + Duration::seconds(3),
+    );
     other.session_id = Some(session);
     store.record(other).await.unwrap();
 
@@ -54,8 +78,15 @@ async fn exercise(store: Arc<dyn SpanStore>) -> Vec<String> {
         root.attributes.len()
     ));
     let c = store.get(&child_id, None).await.unwrap();
-    out.push(format!("child status={:?} error={:?}", c.status, c.error.map(|e| e.code)));
-    let p1 = store.list_trace(&trace, &PageRequest::first(2)).await.unwrap();
+    out.push(format!(
+        "child status={:?} error={:?}",
+        c.status,
+        c.error.map(|e| e.code)
+    ));
+    let p1 = store
+        .list_trace(&trace, &PageRequest::first(2))
+        .await
+        .unwrap();
     out.push(format!(
         "page1 {:?} more={}",
         p1.items.iter().map(|s| s.name.clone()).collect::<Vec<_>>(),
@@ -71,12 +102,22 @@ async fn exercise(store: Arc<dyn SpanStore>) -> Vec<String> {
         p2.next_cursor.is_some()
     ));
     let kids = store.children(&trace, &root_id, 10).await.unwrap();
-    out.push(format!("children {:?}", kids.iter().map(|s| s.name.clone()).collect::<Vec<_>>()));
-    let by_session = store.list_by_session(&session, &PageRequest::first(10)).await.unwrap();
+    out.push(format!(
+        "children {:?}",
+        kids.iter().map(|s| s.name.clone()).collect::<Vec<_>>()
+    ));
+    let by_session = store
+        .list_by_session(&session, &PageRequest::first(10))
+        .await
+        .unwrap();
     out.push(format!("by session {}", by_session.items.len()));
     out.push(format!(
         "missing {:?}",
-        store.get(&SpanId::from_bytes([9; 8]).unwrap(), None).await.map(|_| ()).map_err(|e| e.kind())
+        store
+            .get(&SpanId::from_bytes([9; 8]).unwrap(), None)
+            .await
+            .map(|_| ())
+            .map_err(|e| e.kind())
     ));
     out
 }
@@ -90,6 +131,9 @@ async fn span_store_merges_pages_and_matches_the_memory_backend() {
     assert!(sqlite[0].contains("status=Ok"), "{sqlite:?}");
     assert!(sqlite[0].contains("attrs=1"), "{sqlite:?}");
     assert!(sqlite[1].contains("Error"), "{sqlite:?}");
-    assert_eq!(sqlite[2], "page1 [\"agent.turn\", \"tool.execution\"] more=true");
+    assert_eq!(
+        sqlite[2],
+        "page1 [\"agent.turn\", \"tool.execution\"] more=true"
+    );
     assert_eq!(sqlite[3], "page2 [\"provider.invocation\"] more=false");
 }

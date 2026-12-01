@@ -23,14 +23,14 @@ use std::sync::{Arc, Mutex};
 
 use async_trait::async_trait;
 use craft_application::ports::{
-    AppendOptions, Clock, PortResult, ResumeContext, SpanStore, ToolCallRequest,
-    ToolDisposition, ToolHost, ToolHostError, ToolInvocationContext, ToolOutcomeStatus,
-    ToolScope, ToolSpec, TurnOutcome, WorkerGateway,
+    AppendOptions, Clock, PortResult, ResumeContext, SpanStore, ToolCallRequest, ToolDisposition,
+    ToolHost, ToolHostError, ToolInvocationContext, ToolOutcomeStatus, ToolScope, ToolSpec,
+    TurnOutcome, WorkerGateway,
 };
 use craft_domain::entities::{
-    ApprovalRequest, Checkpoint, ErrorInfo, ExecutionLease, FencingToken, Item,
-    NewApprovalRequest, ProcessRecord, ProviderInvocation, ResourceUsage, SpanKind, SpanRecord,
-    SpanStatus, ToolExecution, span_id_for,
+    ApprovalRequest, Checkpoint, ErrorInfo, ExecutionLease, FencingToken, Item, NewApprovalRequest,
+    ProcessRecord, ProviderInvocation, ResourceUsage, SpanKind, SpanRecord, SpanStatus,
+    ToolExecution, span_id_for,
 };
 use craft_domain::events::{Event, NewEvent};
 use craft_domain::ids::{ApprovalId, ToolExecutionId, TurnId};
@@ -78,22 +78,31 @@ pub fn provider_span(inv: &ProviderInvocation) -> Option<SpanRecord> {
     s.execution_id = Some(inv.execution_id);
     s.turn_id = inv.turn_id;
     s.provider_invocation_id = Some(inv.id);
-    s.attributes.insert("provider".into(), json!(inv.provider_id.as_str()));
-    s.attributes.insert("model".into(), json!(inv.model_id.as_str()));
+    s.attributes
+        .insert("provider".into(), json!(inv.provider_id.as_str()));
+    s.attributes
+        .insert("model".into(), json!(inv.model_id.as_str()));
     s.attributes.insert("attempt".into(), json!(inv.attempt));
     if let Some(t) = inv.time_to_first_token_ms {
-        s.attributes.insert("time_to_first_token_ms".into(), json!(t));
+        s.attributes
+            .insert("time_to_first_token_ms".into(), json!(t));
     }
     if let Some(h) = inv.http_status {
         s.attributes.insert("http_status".into(), json!(h));
     }
     if let Some(u) = inv.usage.effective() {
-        s.attributes
-            .insert("tokens".into(), json!(u.input_tokens.saturating_add(u.output_tokens)));
+        s.attributes.insert(
+            "tokens".into(),
+            json!(u.input_tokens.saturating_add(u.output_tokens)),
+        );
     }
     match inv.status {
         ProviderInvocationStatus::Completed => {
-            s.end(SpanStatus::Ok, None, inv.completed_at.unwrap_or(inv.started_at));
+            s.end(
+                SpanStatus::Ok,
+                None,
+                inv.completed_at.unwrap_or(inv.started_at),
+            );
         }
         ProviderInvocationStatus::Failed => {
             s.end(
@@ -103,7 +112,11 @@ pub fn provider_span(inv: &ProviderInvocation) -> Option<SpanRecord> {
             );
         }
         ProviderInvocationStatus::Cancelled => {
-            s.end(SpanStatus::Unset, None, inv.completed_at.unwrap_or(inv.started_at));
+            s.end(
+                SpanStatus::Unset,
+                None,
+                inv.completed_at.unwrap_or(inv.started_at),
+            );
             s.attributes.insert("cancelled".into(), json!(true));
         }
         _ => {}
@@ -127,7 +140,8 @@ pub fn tool_span(t: &ToolExecution) -> Option<SpanRecord> {
     s.turn_id = Some(t.turn_id);
     s.agent_id.clone_from(&t.agent_id);
     s.tool_execution_id = Some(t.id);
-    s.attributes.insert("tool".into(), json!(t.tool_id.as_str()));
+    s.attributes
+        .insert("tool".into(), json!(t.tool_id.as_str()));
     s.attributes
         .insert("side_effect_class".into(), json!(t.side_effect_class));
     if let Some(b) = &t.execution_backend {
@@ -155,7 +169,8 @@ pub struct SpanRecordingGateway {
 
 impl std::fmt::Debug for SpanRecordingGateway {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("SpanRecordingGateway").finish_non_exhaustive()
+        f.debug_struct("SpanRecordingGateway")
+            .finish_non_exhaustive()
     }
 }
 
@@ -197,7 +212,8 @@ impl SpanRecordingGateway {
                 s.execution_id = env.execution_id;
                 s.turn_id = Some(turn);
                 if let Some(r) = env.runtime_id {
-                    s.attributes.insert("runtime_id".into(), json!(r.to_string()));
+                    s.attributes
+                        .insert("runtime_id".into(), json!(r.to_string()));
                 }
                 record(self.spans.as_ref(), s).await;
             }
@@ -273,7 +289,9 @@ impl WorkerGateway for SpanRecordingGateway {
         process: ProcessRecord,
         expected_status: Option<ProcessStatus>,
     ) -> PortResult<()> {
-        self.inner.put_process(token, process, expected_status).await
+        self.inner
+            .put_process(token, process, expected_status)
+            .await
     }
 
     async fn save_checkpoint(
@@ -376,7 +394,13 @@ impl SpanRecordingToolHost {
             return;
         };
         let now = self.clock.now();
-        let mut s = SpanRecord::start(trace, span_id_for(id.as_uuid()), Some(parent), TOOL_SPAN, started);
+        let mut s = SpanRecord::start(
+            trace,
+            span_id_for(id.as_uuid()),
+            Some(parent),
+            TOOL_SPAN,
+            started,
+        );
         s.session_id = Some(ctx.session_id);
         s.execution_id = ctx.execution_id;
         s.turn_id = Some(ctx.turn_id);
@@ -388,7 +412,13 @@ impl SpanRecordingToolHost {
         let previous = lock(&self.waiting).remove(&id);
         if let Some(aid) = previous {
             // The wait is over (whatever the outcome).
-            let mut w = SpanRecord::start(trace, span_id_for(aid.as_uuid()), Some(s.span_id), APPROVAL_SPAN, now);
+            let mut w = SpanRecord::start(
+                trace,
+                span_id_for(aid.as_uuid()),
+                Some(s.span_id),
+                APPROVAL_SPAN,
+                now,
+            );
             w.session_id = Some(ctx.session_id);
             w.turn_id = Some(ctx.turn_id);
             w.end(SpanStatus::Ok, None, now);
@@ -403,7 +433,9 @@ impl SpanRecordingToolHost {
                 };
                 let err = (status == SpanStatus::Error).then(|| {
                     ErrorInfo::new(
-                        o.error_code.clone().unwrap_or_else(|| "tool.failed".to_owned()),
+                        o.error_code
+                            .clone()
+                            .unwrap_or_else(|| "tool.failed".to_owned()),
                         "tool invocation did not succeed",
                     )
                 });
@@ -427,10 +459,14 @@ impl SpanRecordingToolHost {
                 record(self.spans.as_ref(), w).await;
             }
             Ok(ToolDisposition::NeedsIntervention { .. }) => {
-                s.attributes.insert("outcome".into(), json!("needs_intervention"));
+                s.attributes
+                    .insert("outcome".into(), json!("needs_intervention"));
                 s.end(
                     SpanStatus::Error,
-                    Some(ErrorInfo::new("tool.needs_intervention", "the call needs a human decision")),
+                    Some(ErrorInfo::new(
+                        "tool.needs_intervention",
+                        "the call needs a human decision",
+                    )),
                     now,
                 );
             }

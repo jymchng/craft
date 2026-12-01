@@ -165,7 +165,16 @@ pub async fn build(
         Arc::clone(&ids),
         ServiceLimits::default(),
     ));
-    let services = Services::new(Arc::clone(&ctx));
+    // Replay and debugging: the replay-aware runner is installed by
+    // `runtime::worker`, so executing replay modes are enabled here; export
+    // bundles are sanitized with the shared redactor and stored as artifacts.
+    let services = Services::new(Arc::clone(&ctx)).with_debugging(
+        Some(Arc::new(craft_replay::ReplayCapability)),
+        Some(Arc::new(craft_replay::RedactingSanitizer::new(Arc::clone(
+            &redactor,
+        )))),
+        Some(Arc::clone(&storage.artifacts) as _),
+    );
 
     let providers = providers::build(config, &redactor, Some(&metrics)).await?;
     let tools = tools::build(config, &ctx, &storage, &execution, &redactor, &metrics)?;

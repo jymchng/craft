@@ -499,7 +499,7 @@ async fn hello_negotiates_version_and_capabilities() {
             json!({
                 "client": {"client_type": "web", "version": "9"},
                 "protocol": {"min": 1, "max": 5},
-                "capabilities": ["streaming", "no.such.capability", "replay.run"],
+                "capabilities": ["streaming", "no.such.capability", "artifact.read"],
             }),
         )
         .await
@@ -524,7 +524,7 @@ async fn hello_negotiates_version_and_capabilities() {
             json!({
                 "client": {"client_type": "web", "version": "9"},
                 "protocol": {"min": 1, "max": 1},
-                "required_server_capabilities": ["replay.run"],
+                "required_server_capabilities": ["artifact.read"],
             }),
         )
         .await
@@ -561,7 +561,7 @@ async fn capability_and_grant_gating() {
     // Methods without a backing service answer the structured not-implemented error.
     let conn2 = ts.ws_client(&["trace.read", "replay.create"]).await;
     let err = conn2
-        .call("replay.get", json!({"replay_id": "rpl_x"}))
+        .call("artifact.get", json!({"artifact_id": "art_x"}))
         .await
         .unwrap_err();
     assert_eq!(code(&err), -32009);

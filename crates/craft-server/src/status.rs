@@ -44,8 +44,6 @@ impl Status {
     }
 }
 
-const NO_REPLAY: &str = "no replay service yet (runtime wave)";
-const NO_TRACE: &str = "no trace store yet";
 const NO_CATALOG: &str = "backed by a later crate (provider/tool/skill/workflow catalog)";
 
 /// The status of `method`.
@@ -120,7 +118,9 @@ pub const fn method_status(method: Method) -> Status {
         EventReplay | EventList | EventAck | EventSnapshot => Implemented,
         // diagnostics
         DiagnosticsRun | DiagnosticsSession => Implemented,
-        DiagnosticsExport => NotYet("no export service yet"),
+        DiagnosticsExport => Partial(
+            "needs an artifact store (the daemon attaches one); read the bundle with artifact.read",
+        ),
         // debugging
         TranscriptGet
         | TranscriptGetMessage
@@ -131,13 +131,21 @@ pub const fn method_status(method: Method) -> Status {
         | ToolInvocationList
         | ToolInvocationGet
         | CheckpointList
-        | CheckpointGet => Implemented,
-        ExecutionTimeline => NotYet("no timeline projection yet"),
-        CheckpointCreate => NotYet("checkpoint creation needs the runtime wave"),
-        TraceGet | SpanGet => NotYet(NO_TRACE),
-        ReplayCreate | ReplayGet | ReplayTimeline | ReplayStart | ReplayCancel | ReplayCompare => {
-            NotYet(NO_REPLAY)
-        }
+        | CheckpointGet
+        | ExecutionTimeline
+        | TraceGet
+        | SpanGet
+        | ReplayCreate
+        | ReplayGet
+        | ReplayTimeline
+        | ReplayCancel
+        | ReplayCompare => Implemented,
+        CheckpointCreate => Partial(
+            "control-plane checkpoint of durable state; a running runtime's in-memory state is not captured",
+        ),
+        ReplayStart => Partial(
+            "executing modes need the replay-aware runtime (the daemon installs it); inspection and comparative always work",
+        ),
         RetentionGet | RetentionSet | RedactionRequest => {
             NotYet("no retention/redaction service yet")
         }

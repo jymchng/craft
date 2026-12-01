@@ -8,8 +8,12 @@
 //! 1. project: `<workspace>/.agents/skills/` (where `npx skills add -a universal`
 //!    and most harnesses install), then every extra project directory in the
 //!    configured order (default: `<workspace>/.claude/skills/`);
-//! 2. user: `$XDG_CONFIG_HOME/agents/skills/` (default `~/.config/agents/skills/`,
-//!    the `universal` global target), then `~/.agents/skills/`;
+//! 2. user: `~/.agents/skills/` (where `npx skills add -g` actually installs for
+//!    `universal` and the other `.agents/skills` agents, as observed with
+//!    `skills@1.9.1`), then `$XDG_CONFIG_HOME/agents/skills/` (default
+//!    `~/.config/agents/skills/`, the documented global path), then
+//!    `$CLAUDE_CONFIG_DIR/skills/` (default `~/.claude/skills/`, the
+//!    `claude-code` global target);
 //! 3. built-in skills.
 //!
 //! ## Walking a location
@@ -62,6 +66,9 @@ pub struct DiscoveryConfig {
     /// User-level locations, highest precedence first. Default: none (use
     /// [`default_user_roots`] to fill it from the environment).
     pub user_roots: Vec<PathBuf>,
+    /// The user-level lock file (`.skill-lock.json`, see
+    /// [`crate::lock::global_lock_path`]). Default: none.
+    pub user_lock: Option<PathBuf>,
 }
 
 impl Default for DiscoveryConfig {
@@ -69,6 +76,7 @@ impl Default for DiscoveryConfig {
         Self {
             extra_project_dirs: vec![PathBuf::from(CLAUDE_SKILLS_DIR)],
             user_roots: Vec::new(),
+            user_lock: None,
         }
     }
 }
@@ -127,9 +135,10 @@ impl DiscoveryConfig {
     }
 }
 
-/// The user locations for an environment: `$XDG_CONFIG_HOME/agents/skills`
-/// (or `$HOME/.config/agents/skills`), then `$HOME/.agents/skills`. Relative
-/// or empty variables are ignored.
+/// The user locations for an environment, highest precedence first:
+/// `$HOME/.agents/skills`, `$XDG_CONFIG_HOME/agents/skills` (or
+/// `$HOME/.config/agents/skills`), `$CLAUDE_CONFIG_DIR/skills` (or
+/// `$HOME/.claude/skills`). Relative or empty variables are ignored.
 #[must_use]
 pub fn default_user_roots(env: &dyn Fn(&str) -> Option<OsString>) -> Vec<PathBuf> {
     let abs = |v: &str| {
@@ -140,13 +149,18 @@ pub fn default_user_roots(env: &dyn Fn(&str) -> Option<OsString>) -> Vec<PathBuf
     };
     let home = abs("HOME");
     let mut out = Vec::new();
+    if let Some(h) = &home {
+        out.push(h.join(".agents").join("skills"));
+    }
     match (abs("XDG_CONFIG_HOME"), &home) {
         (Some(x), _) => out.push(x.join("agents").join("skills")),
         (None, Some(h)) => out.push(h.join(".config").join("agents").join("skills")),
         (None, None) => {}
     }
-    if let Some(h) = home {
-        out.push(h.join(".agents").join("skills"));
+    match (abs("CLAUDE_CONFIG_DIR"), &home) {
+        (Some(c), _) => out.push(c.join("skills")),
+        (None, Some(h)) => out.push(h.join(".claude").join("skills")),
+        (None, None) => {}
     }
     out
 }
@@ -155,6 +169,12 @@ pub fn default_user_roots(env: &dyn Fn(&str) -> Option<OsString>) -> Vec<PathBuf
 #[must_use]
 pub fn user_roots_from_process_env() -> Vec<PathBuf> {
     default_user_roots(&|k| std::env::var_os(k))
+}
+
+/// The user-level lock file for the current process environment.
+#[must_use]
+pub fn user_lock_from_process_env() -> Option<PathBuf> {
+    crate::lock::global_lock_path(&|k| std::env::var_os(k))
 }
 
 /// A directory that contains a `SKILL.md`.
@@ -339,17 +359,32 @@ mod tests {
         assert_eq!(
             default_user_roots(&env),
             [
+                PathBuf::from("/home/u/.agents/skills"),
                 PathBuf::from("/cfg/agents/skills"),
-                PathBuf::from("/home/u/.agents/skills")
+                PathBuf::from("/home/u/.claude/skills")
             ]
         );
         let home_only = |k: &str| (k == "HOME").then(|| OsString::from("/home/u"));
         assert_eq!(
             default_user_roots(&home_only),
             [
+                PathBuf::from("/home/u/.agents/skills"),
                 PathBuf::from("/home/u/.config/agents/skills"),
-                PathBuf::from("/home/u/.agents/skills")
+                PathBuf::from("/home/u/.claude/skills")
             ]
+        );
+        assert_eq!(
+            crate::lock::global_lock_path(&home_only),
+            Some(PathBuf::from("/home/u/.agents/.skill-lock.json"))
+        );
+        let state = |k: &str| match k {
+            "HOME" => Some(OsString::from("/home/u")),
+            "XDG_STATE_HOME" => Some(OsString::from("/state")),
+            _ => None,
+        };
+        assert_eq!(
+            crate::lock::global_lock_path(&state),
+            Some(PathBuf::from("/state/skills/.skill-lock.json"))
         );
         let relative = |k: &str| (k == "HOME").then(|| OsString::from("rel"));
         assert!(default_user_roots(&relative).is_empty());
@@ -365,6 +400,7 @@ mod tests {
                 PathBuf::from(".agents/skills"),
             ],
             user_roots: Vec::new(),
+            user_lock: None,
         };
         let locs = cfg.project_locations(Path::new("/w"));
         let roots: Vec<_> = locs.iter().map(|l| l.root.clone()).collect();

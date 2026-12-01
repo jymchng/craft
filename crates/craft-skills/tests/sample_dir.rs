@@ -11,6 +11,8 @@
 //! CRAFT_SKILLS_SAMPLE_DIR=/path/to/repo cargo test -p craft-skills --test sample_dir -- --nocapture
 //! ```
 
+#![allow(clippy::unwrap_used, clippy::expect_used)]
+
 use std::path::PathBuf;
 
 use craft_skills::{Integrity, IntegrityPolicy, Severity, SkillRegistry, SkillTrust, SkillsConfig};
@@ -29,9 +31,17 @@ fn sample_directory_loads_and_verifies() {
     config.include_internal = true;
     let reg = SkillRegistry::new(config.clone());
     let mut set = reg.resolve_for(Some(&dir));
-    if set.entries.is_empty() {
+    let _ = reg.verify(Some(&dir));
+    set = if set.entries.is_empty() {
         println!("no project locations; loading the top level as a skills location");
-        set = SkillRegistry::new(config.with_user_roots(vec![dir.clone()])).resolve_for(None);
+        let reg = SkillRegistry::new(config.with_user_roots(vec![dir.clone()]));
+        let _ = reg.verify(None);
+        reg.resolve_for(None)
+    } else {
+        reg.resolve_for(Some(&dir))
+    };
+    for m in &set.missing {
+        println!("  missing: {} (lock entry without an installed skill)", m.name);
     }
     println!("{} skill(s) in {}", set.entries.len(), dir.display());
     for e in set.entries.values() {

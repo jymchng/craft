@@ -15,6 +15,11 @@
       "source": "craft-fixtures/skills",
       "sourceType": "github",
       "computedHash": "0000000000000000000000000000000000000000000000000000000000000000"
+    },
+    "removed-skill": {
+      "source": "craft-fixtures/skills",
+      "sourceType": "github",
+      "computedHash": "1111111111111111111111111111111111111111111111111111111111111111"
     }
   }
 }

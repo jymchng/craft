@@ -58,8 +58,14 @@ pub struct Skill {
     pub location: PathBuf,
     /// The skill directory (as found, not canonicalized).
     pub dir: PathBuf,
-    /// Lock-file integrity.
+    /// Its canonical path (duplicate detection, hash cache).
+    pub canonical: PathBuf,
+    /// Lock-file state.
     pub integrity: Integrity,
+    /// `source` of the lock entry, if any.
+    pub lock_source: Option<String>,
+    /// `sourceType` of the lock entry, if any.
+    pub lock_source_type: Option<String>,
     /// Number of files in the skill directory (hash inventory).
     pub file_count: usize,
     /// Total size of those files.

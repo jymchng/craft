@@ -32,10 +32,12 @@ pub mod skill;
 
 pub use config::{IntegrityPolicy, SkillTrust, SkillsConfig};
 pub use diagnostic::{Diagnostic, Severity};
-pub use discover::{DiscoveryConfig, default_user_roots, user_roots_from_process_env};
+pub use discover::{
+    DiscoveryConfig, default_user_roots, user_lock_from_process_env, user_roots_from_process_env,
+};
 pub use limits::SkillLimits;
-pub use load::Shadowed;
-pub use lock::{Integrity, LOCK_FILE_NAME, compute_skill_hash};
+pub use load::{MissingSkill, Shadowed};
+pub use lock::{Integrity, LOCK_FILE_NAME, compute_skill_hash, global_lock_path};
 pub use parse::{SkillManifest, parse_skill_md};
 pub use registry::{ReloadReport, SkillEntry, SkillRegistry, SkillSet};
 pub use render::{Activation, ContextPlan, RequestedSkill, SkillSnippet};

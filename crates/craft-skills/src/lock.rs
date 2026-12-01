@@ -2,10 +2,12 @@
 //!
 //! The hash follows the `skills` CLI (README "Lock File Content Hash"):
 //!
-//! 1. collect every file of the skill folder, except `metadata.json` files and
-//!    the `.git`, `__pycache__` and `__pypackages__` folders; a symlink counts
-//!    as its target, a symlink that is broken, loops or points outside the
-//!    skill folder is left out;
+//! 1. collect every file of the skill folder, except entries named
+//!    `metadata.json` (file or directory, any depth) and the `.git`,
+//!    `__pycache__` and `__pypackages__` directories; a symlink counts as its
+//!    target under the link's own name, a symlink that is broken, loops or
+//!    points outside the skill folder is left out; a skill with a file name
+//!    that is not UTF-8 cannot be hashed (the CLI cannot install it either);
 //! 2. paths are relative, `/`-separated;
 //! 3. text files (no NUL byte) have CRLF replaced by LF, binary files are
 //!    unchanged;
@@ -14,7 +16,18 @@
 //!    content are fed into one SHA-256;
 //! 6. the result is the lowercase hex digest.
 //!
-//! Every walk and read is bounded by [`SkillLimits`].
+//! Every walk and read is bounded by [`SkillLimits`]. Behaviour and the edge
+//! cases were cross-checked against `skills@1.9.1` (`docs/research/skills-cli-study.md`
+//! section 4; its edge-case vector is a test).
+//!
+//! Two lock files exist: the project `skills-lock.json` (version 2,
+//! `computedHash`) and the user-level `.skill-lock.json` (version 3,
+//! `skillFolderHash`, in `$XDG_STATE_HOME/skills/` or `~/.agents/`). Both use
+//! the same hash. Craft only reads them.
+//!
+//! Hashing is never done on a prompt-building path: the registry hashes on
+//! explicit verification (`skill.list`) and caches the result by
+//! `(canonical directory, newest mtime, total size, file count)`.
 
 use std::collections::BTreeMap;
 use std::fs;
@@ -31,10 +44,15 @@ use crate::limits::SkillLimits;
 /// File name of the project lock file (at the workspace root).
 pub const LOCK_FILE_NAME: &str = "skills-lock.json";
 
-const EXCLUDED_DIRS: [&str; 3] = [".git", "__pycache__", "__pypackages__"];
-const EXCLUDED_FILE: &str = "metadata.json";
+/// File name of the user-level lock file.
+pub const GLOBAL_LOCK_FILE_NAME: &str = ".skill-lock.json";
 
-/// Integrity of an installed skill relative to the lock file.
+const EXCLUDED_DIRS: [&str; 3] = [".git", "__pycache__", "__pypackages__"];
+const EXCLUDED_NAME: &str = "metadata.json";
+
+/// Integrity of an installed skill relative to the lock file. Labels use the
+/// `skills` CLI vocabulary (`tracked`, `modified`, `untracked`,
+/// `unverifiable`) plus `pending` (not hashed yet).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(tag = "status", rename_all = "snake_case")]
 pub enum Integrity {
@@ -52,25 +70,41 @@ pub enum Integrity {
     /// No lock file applies (no `skills-lock.json`, or a user-level skill).
     NoLockFile,
     /// The lock entry cannot be checked (version 1 lock, empty or malformed
-    /// hash, unreadable files).
+    /// hash, unreadable files, non-UTF-8 file names).
     Unverified {
         /// Why.
         reason: String,
     },
+    /// There is a lock entry but the files have not been hashed yet (hashing
+    /// happens on verification, never while building a prompt).
+    Pending,
 }
 
 impl Integrity {
-    /// Short label (`verified`, `mismatch`, ...).
+    /// The lock state in the CLI's vocabulary: `tracked` (matches),
+    /// `modified` (differs), `untracked` (no lock entry or no lock file),
+    /// `unverifiable`, or `pending` (not hashed yet).
     #[must_use]
     pub const fn label(&self) -> &'static str {
         match self {
-            Self::Verified => "verified",
-            Self::Mismatch { .. } => "mismatch",
-            Self::NoLockEntry => "no_lock_entry",
-            Self::NoLockFile => "no_lock_file",
-            Self::Unverified { .. } => "unverified",
+            Self::Verified => "tracked",
+            Self::Mismatch { .. } => "modified",
+            Self::NoLockEntry | Self::NoLockFile => "untracked",
+            Self::Unverified { .. } => "unverifiable",
+            Self::Pending => "pending",
         }
     }
+}
+
+/// What the lock says about one skill.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum LockLookup {
+    /// No entry.
+    NoEntry,
+    /// An entry that cannot be checked, and why.
+    Unverifiable(String),
+    /// The expected hash (lowercase hex).
+    Expected(String),
 }
 
 /// One entry of the lock file.
@@ -80,7 +114,8 @@ pub struct LockEntry {
     pub source: Option<String>,
     /// `github`, `local`, ...
     pub source_type: Option<String>,
-    /// The recorded content hash (`computedHash`).
+    /// The recorded content hash (`computedHash` in the project lock,
+    /// `skillFolderHash` in the user-level lock).
     pub computed_hash: Option<String>,
 }
 
@@ -122,7 +157,8 @@ impl LockFile {
                     LockEntry {
                         source: field("source"),
                         source_type: field("sourceType"),
-                        computed_hash: field("computedHash"),
+                        computed_hash: field("computedHash")
+                            .or_else(|| field("skillFolderHash")),
                     },
                 );
             }
@@ -134,43 +170,69 @@ impl LockFile {
         })
     }
 
+    /// What the lock says about `name`. Versions 2 (project) and 3 (user
+    /// level) are checked; version 1 used a different hash and is
+    /// unverifiable.
+    #[must_use]
+    pub fn lookup(&self, name: &str) -> LockLookup {
+        let Some(entry) = self.skills.get(name) else {
+            return LockLookup::NoEntry;
+        };
+        if !matches!(self.version, 2 | 3) {
+            return LockLookup::Unverifiable(format!(
+                "lock file version {} cannot be verified (expected 2 or 3); run `npx skills \
+                 install` to upgrade it",
+                self.version
+            ));
+        }
+        match &entry.computed_hash {
+            Some(h) if is_sha256_hex(h) => LockLookup::Expected(h.to_ascii_lowercase()),
+            Some(h) if h.is_empty() => {
+                LockLookup::Unverifiable("the lock entry has an empty hash".to_owned())
+            }
+            _ => LockLookup::Unverifiable("the lock entry has no valid hash".to_owned()),
+        }
+    }
+
     /// Check a skill against its entry. `compute` is only called when there is
-    /// a version 2 entry with a well-formed hash.
+    /// a checkable entry.
     pub fn integrity_for(
         &self,
         name: &str,
         compute: impl FnOnce() -> Result<String, Diagnostic>,
     ) -> Integrity {
-        let Some(entry) = self.skills.get(name) else {
-            return Integrity::NoLockEntry;
-        };
-        if self.version != 2 {
-            return Integrity::Unverified {
-                reason: format!(
-                    "lock file version {} is not supported for verification (expected 2); \
-                     run `npx skills install` to upgrade it",
-                    self.version
-                ),
-            };
+        match self.lookup(name) {
+            LockLookup::NoEntry => Integrity::NoLockEntry,
+            LockLookup::Unverifiable(reason) => Integrity::Unverified { reason },
+            LockLookup::Expected(expected) => compare(expected, compute()),
         }
-        let expected = match &entry.computed_hash {
-            Some(h) if is_sha256_hex(h) => h.to_ascii_lowercase(),
-            Some(h) if h.is_empty() => {
-                return Integrity::Unverified {
-                    reason: "the lock entry has an empty hash".to_owned(),
-                };
-            }
-            _ => {
-                return Integrity::Unverified {
-                    reason: "the lock entry has no valid `computedHash`".to_owned(),
-                };
-            }
-        };
-        match compute() {
-            Ok(actual) if actual == expected => Integrity::Verified,
-            Ok(actual) => Integrity::Mismatch { expected, actual },
-            Err(d) => Integrity::Unverified { reason: d.message },
-        }
+    }
+}
+
+/// Compare an expected hash with a computed one.
+#[must_use]
+pub fn compare(expected: String, actual: Result<String, Diagnostic>) -> Integrity {
+    match actual {
+        Ok(actual) if actual == expected => Integrity::Verified,
+        Ok(actual) => Integrity::Mismatch { expected, actual },
+        Err(d) => Integrity::Unverified { reason: d.message },
+    }
+}
+
+/// The user-level lock written by `npx skills add -g`:
+/// `$XDG_STATE_HOME/skills/.skill-lock.json` when `XDG_STATE_HOME` is set
+/// (and absolute), else `~/.agents/.skill-lock.json`.
+#[must_use]
+pub fn global_lock_path(env: &dyn Fn(&str) -> Option<std::ffi::OsString>) -> Option<PathBuf> {
+    let abs = |v: &str| {
+        env(v)
+            .filter(|s| !s.is_empty())
+            .map(PathBuf::from)
+            .filter(|p| p.is_absolute())
+    };
+    match abs("XDG_STATE_HOME") {
+        Some(x) => Some(x.join("skills").join(GLOBAL_LOCK_FILE_NAME)),
+        None => abs("HOME").map(|h| h.join(".agents").join(GLOBAL_LOCK_FILE_NAME)),
     }
 }
 
@@ -189,7 +251,16 @@ pub fn read_lock_file(
     workspace: &Path,
     limits: &SkillLimits,
 ) -> Result<Option<LockFile>, Diagnostic> {
-    let path = workspace.join(LOCK_FILE_NAME);
+    read_lock_at(&workspace.join(LOCK_FILE_NAME), limits)
+}
+
+/// Read a lock file at `path` (`Ok(None)` when it does not exist).
+///
+/// # Errors
+///
+/// A diagnostic when the file is unreadable, too large or invalid.
+pub fn read_lock_at(path: &Path, limits: &SkillLimits) -> Result<Option<LockFile>, Diagnostic> {
+    let path = path.to_path_buf();
     let meta = match fs::metadata(&path) {
         Ok(m) => m,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
@@ -253,6 +324,24 @@ pub struct Inventory {
     pub files: Vec<InventoryFile>,
     /// Sum of the file sizes.
     pub total_bytes: u64,
+    /// Newest modification time of any file or directory walked
+    /// (nanoseconds since the epoch), for the hash cache key.
+    pub newest_mtime_ns: u128,
+}
+
+impl Inventory {
+    /// The hash cache key: `(newest mtime, total size, file count)`.
+    #[must_use]
+    pub fn cache_key(&self) -> (u128, u64, usize) {
+        (self.newest_mtime_ns, self.total_bytes, self.files.len())
+    }
+}
+
+fn mtime_ns(meta: &fs::Metadata) -> u128 {
+    meta.modified()
+        .ok()
+        .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+        .map_or(0, |d| d.as_nanos())
 }
 
 /// Walk a skill directory (bounded, symlink-safe; see the module docs).
@@ -268,12 +357,25 @@ pub fn inventory(dir: &Path, limits: &SkillLimits) -> Result<Inventory, Diagnost
     let mut stack: Vec<(PathBuf, String, usize, Vec<PathBuf>)> =
         vec![(root.clone(), String::new(), 0, vec![root.clone()])];
     while let Some((path, prefix, depth, ancestors)) = stack.pop() {
+        if let Ok(meta) = fs::metadata(&path) {
+            inv.newest_mtime_ns = inv.newest_mtime_ns.max(mtime_ns(&meta));
+        }
         let entries = fs::read_dir(&path)
             .map_err(|e| Diagnostic::error("unreadable_skill", &path, e.to_string()))?;
         for entry in entries {
             let entry =
                 entry.map_err(|e| Diagnostic::error("unreadable_skill", &path, e.to_string()))?;
-            let name = entry.file_name().to_string_lossy().into_owned();
+            let Some(name) = entry.file_name().to_str().map(str::to_owned) else {
+                return Err(Diagnostic::error(
+                    "non_utf8_path",
+                    entry.path(),
+                    "a file name is not valid UTF-8; the skill cannot be hashed",
+                )
+                .with_hint("rename the file"));
+            };
+            if name == EXCLUDED_NAME {
+                continue;
+            }
             let rel = if prefix.is_empty() {
                 name.clone()
             } else {
@@ -281,7 +383,7 @@ pub fn inventory(dir: &Path, limits: &SkillLimits) -> Result<Inventory, Diagnost
             };
             let entry_path = entry.path();
             let Ok(ft) = entry.file_type() else { continue };
-            let (target, is_dir, len) = if ft.is_symlink() {
+            let (target, is_dir, len, mtime) = if ft.is_symlink() {
                 // A symlink counts as its target, inside the skill folder only.
                 let Ok(target) = fs::canonicalize(&entry_path) else {
                     continue;
@@ -292,15 +394,19 @@ pub fn inventory(dir: &Path, limits: &SkillLimits) -> Result<Inventory, Diagnost
                 let Ok(meta) = fs::metadata(&target) else {
                     continue;
                 };
-                (target, meta.is_dir(), meta.len())
+                (target, meta.is_dir(), meta.len(), mtime_ns(&meta))
             } else if ft.is_dir() {
-                (entry_path.clone(), true, 0)
+                (entry_path.clone(), true, 0, 0)
             } else if ft.is_file() {
-                let len = entry.metadata().map(|m| m.len()).unwrap_or(0);
-                (entry_path.clone(), false, len)
+                let (len, mtime) = entry
+                    .metadata()
+                    .map(|m| (m.len(), mtime_ns(&m)))
+                    .unwrap_or((0, 0));
+                (entry_path.clone(), false, len, mtime)
             } else {
                 continue;
             };
+            inv.newest_mtime_ns = inv.newest_mtime_ns.max(mtime);
             if is_dir {
                 if EXCLUDED_DIRS.contains(&name.as_str()) {
                     continue;
@@ -327,9 +433,6 @@ pub fn inventory(dir: &Path, limits: &SkillLimits) -> Result<Inventory, Diagnost
                 next.push(canonical);
                 stack.push((target, rel, depth + 1, next));
             } else {
-                if name == EXCLUDED_FILE {
-                    continue;
-                }
                 inv.total_bytes = inv.total_bytes.saturating_add(len);
                 inv.files.push(InventoryFile {
                     rel,

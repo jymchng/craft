@@ -6,6 +6,14 @@
 //!   scanned the first time it is needed and again on [`SkillRegistry::reload`]
 //!   (`skill.list` reloads; a turn that names a skill the registry does not
 //!   know reloads once).
+//! * **Hashing is lazy.** Scanning never hashes skill contents; it uses a
+//!   cache keyed by `(canonical directory, newest mtime, total size, file
+//!   count)`. [`SkillRegistry::verify`] hashes the skills whose lock state is
+//!   `pending` (the daemon calls it from `skill.list` on a blocking thread),
+//!   so a prompt is never built behind a 25 MB hash.
+//! * **Duplicates.** The same directory reached through two paths (the CLI's
+//!   `.claude/skills/<name> -> ../../.agents/skills/<name>` link) is loaded
+//!   once.
 //! * **Bounded.** At most `limits.max_cached_workspaces` workspaces are kept
 //!   (least recently used are dropped). All file I/O is synchronous and
 //!   bounded; async callers run it on a blocking thread.
@@ -27,8 +35,8 @@ use serde::Serialize;
 
 use crate::config::SkillsConfig;
 use crate::diagnostic::Diagnostic;
-use crate::load::{Layer, Shadowed, load_locations};
-use crate::lock::{Integrity, read_lock_file};
+use crate::load::{HashKey, Layer, MissingSkill, Shadowed, load_locations};
+use crate::lock::{Integrity, hash_inventory, inventory, read_lock_at, read_lock_file};
 use crate::parse::parse_skill_md;
 use crate::skill::{Provenance, Skill};
 
@@ -68,6 +76,8 @@ pub struct SkillSet {
     pub entries: BTreeMap<String, SkillEntry>,
     /// Skills hidden by a name collision.
     pub shadowed: Vec<Shadowed>,
+    /// Lock entries (project or user-level lock) without an installed skill.
+    pub missing: Vec<MissingSkill>,
     /// Everything reported while loading.
     pub diagnostics: Vec<Diagnostic>,
 }
@@ -106,11 +116,17 @@ struct Cache {
     clock: u64,
 }
 
+type HashCache = BTreeMap<PathBuf, (HashKey, Result<String, String>)>;
+
+/// Most cached skill hashes.
+const MAX_CACHED_HASHES: usize = 4_096;
+
 #[derive(Debug)]
 struct Inner {
     config: SkillsConfig,
     builtin: Layer,
     cache: Mutex<Cache>,
+    hashes: Mutex<HashCache>,
 }
 
 /// Loaded skills; see the module docs.
@@ -132,6 +148,7 @@ impl SkillRegistry {
                 config,
                 builtin: Layer::default(),
                 cache: Mutex::new(Cache::default()),
+                hashes: Mutex::new(HashCache::new()),
             }),
         }
     }
@@ -153,7 +170,10 @@ impl SkillRegistry {
                         provenance: Provenance::BuiltIn,
                         location: PathBuf::from("builtin:"),
                         dir: PathBuf::from(format!("builtin:{name}")),
+                        canonical: PathBuf::from(format!("builtin:{name}")),
                         integrity: Integrity::NoLockFile,
+                        lock_source: None,
+                        lock_source_type: None,
                         file_count: 1,
                         size_bytes: u64::try_from(text.len()).unwrap_or(u64::MAX),
                         problem: None,
@@ -167,6 +187,7 @@ impl SkillRegistry {
                 config,
                 builtin: layer,
                 cache: Mutex::new(Cache::default()),
+                hashes: Mutex::new(HashCache::new()),
             }),
         }
     }
@@ -184,12 +205,39 @@ impl SkillRegistry {
             .unwrap_or_else(std::sync::PoisonError::into_inner)
     }
 
+    fn hashes(&self) -> MutexGuard<'_, HashCache> {
+        self.inner
+            .hashes
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+
+    fn cached_hash(&self, dir: &Path, key: HashKey) -> Option<Result<String, String>> {
+        match self.hashes().get(dir) {
+            Some((k, h)) if *k == key => Some(h.clone()),
+            _ => None,
+        }
+    }
+
     fn load_user(&self) -> Layer {
-        load_locations(
-            &self.inner.config.discovery.user_locations(),
-            None,
-            &self.inner.config,
-        )
+        let config = &self.inner.config;
+        let (lock, lock_diag) = match &config.discovery.user_lock {
+            Some(path) => match read_lock_at(path, &config.limits) {
+                Ok(l) => (l, None),
+                Err(d) => (None, Some(d)),
+            },
+            None => (None, None),
+        };
+        let mut layer = load_locations(
+            &config.discovery.user_locations(),
+            lock.as_ref(),
+            config,
+            &|d, k| self.cached_hash(d, k),
+        );
+        if let Some(d) = lock_diag {
+            layer.diagnostics.insert(0, d);
+        }
+        layer
     }
 
     fn load_project(&self, ws: &Path) -> Layer {
@@ -202,6 +250,7 @@ impl SkillRegistry {
             &config.discovery.project_locations(ws),
             lock.as_ref(),
             config,
+            &|d, k| self.cached_hash(d, k),
         );
         if let Some(d) = lock_diag {
             layer.diagnostics.insert(0, d);
@@ -273,9 +322,11 @@ impl SkillRegistry {
         }
         let mut diagnostics = Vec::new();
         let mut shadowed = Vec::new();
+        let mut missing = Vec::new();
         for layer in [project, Some(user), Some(builtin)].into_iter().flatten() {
             diagnostics.extend(layer.diagnostics.iter().cloned());
             shadowed.extend(layer.shadowed.iter().cloned());
+            missing.extend(layer.missing.iter().cloned());
         }
         for layer in order {
             for skill in layer.skills.values() {
@@ -297,8 +348,54 @@ impl SkillRegistry {
             workspace_trusted: trusted_ws,
             entries,
             shadowed,
+            missing,
             diagnostics,
         }
+    }
+
+    /// Hash every visible skill whose lock state is `pending` (bounded reads,
+    /// synchronous: run it on a blocking thread), cache the results and
+    /// rescan so the new states apply. Returns how many skills were hashed.
+    /// Never called while building a prompt.
+    pub fn verify(&self, workspace: Option<&Path>) -> usize {
+        let set = self.resolve_for(workspace);
+        let limits = &self.inner.config.limits;
+        let mut hashed = 0;
+        for e in set.entries.values() {
+            if e.skill.integrity != Integrity::Pending {
+                continue;
+            }
+            let (key, result) = match inventory(&e.skill.dir, limits) {
+                Ok(inv) => (
+                    inv.cache_key(),
+                    hash_inventory(&inv, limits).map_err(|d| d.message),
+                ),
+                Err(d) => ((0, 0, 0), Err(d.message)),
+            };
+            let mut cache = self.hashes();
+            if cache.len() >= MAX_CACHED_HASHES
+                && let Some(first) = cache.keys().next().cloned()
+            {
+                cache.remove(&first);
+            }
+            cache.insert(e.skill.canonical.clone(), (key, result));
+            hashed += 1;
+        }
+        if hashed > 0 {
+            let _ = self.reload(workspace);
+        }
+        hashed
+    }
+
+    /// [`Self::reload`] followed by [`Self::verify`]: what `skill.list` does.
+    /// The report's diagnostics describe the verified state.
+    #[must_use]
+    pub fn reload_and_verify(&self, workspace: Option<&Path>) -> ReloadReport {
+        let mut report = self.reload(workspace);
+        if self.verify(workspace) > 0 {
+            report.diagnostics = self.resolve_for(workspace).diagnostics;
+        }
+        report
     }
 
     /// The skills visible from `workspace` (loads locations not loaded yet).

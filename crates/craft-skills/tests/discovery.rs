@@ -1,6 +1,8 @@
 //! Discovery: symlinks, determinism (property-based), limits, reload diffs,
 //! hashing of real directories.
 
+#![allow(clippy::unwrap_used, clippy::expect_used)]
+
 mod support;
 
 use std::fs;

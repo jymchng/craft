@@ -81,6 +81,13 @@ impl SkillsConfig {
         self
     }
 
+    /// Set the user-level lock file (`.skill-lock.json`).
+    #[must_use]
+    pub fn with_user_lock(mut self, path: Option<PathBuf>) -> Self {
+        self.discovery.user_lock = path;
+        self
+    }
+
     /// Set the trust policy.
     #[must_use]
     pub fn with_trust(mut self, trust: SkillTrust) -> Self {

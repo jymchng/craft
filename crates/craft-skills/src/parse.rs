@@ -201,6 +201,39 @@ fn optional_string(
     }
 }
 
+/// Make untrusted text safe to show in a terminal or a prompt: drop terminal
+/// escape sequences and control characters, collapse whitespace and newlines
+/// into single spaces.
+#[must_use]
+pub fn sanitize_text(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    let mut chars = s.chars().peekable();
+    while let Some(c) = chars.next() {
+        if c == '\u{1b}' {
+            // CSI (`ESC [ ... final`) or a two-character escape.
+            if chars.peek() == Some(&'[') {
+                chars.next();
+                for f in chars.by_ref() {
+                    if ('@'..='~').contains(&f) {
+                        break;
+                    }
+                }
+            } else {
+                chars.next();
+            }
+            continue;
+        }
+        if c.is_control() || c.is_whitespace() {
+            if !out.ends_with(' ') && !out.is_empty() {
+                out.push(' ');
+            }
+            continue;
+        }
+        out.push(c);
+    }
+    out.trim_end().to_owned()
+}
+
 fn truthy(v: &Value) -> bool {
     match v {
         Value::Bool(b) => *b,
@@ -316,7 +349,7 @@ pub fn parse_skill_md(
         }
     };
     let description = match obj.remove("description") {
-        Some(Value::String(s)) if !s.trim().is_empty() => Some(s.trim().to_owned()),
+        Some(Value::String(s)) if !sanitize_text(&s).is_empty() => Some(sanitize_text(&s)),
         Some(Value::String(_)) => {
             errors.push(Diagnostic::error(
                 "missing_description",
@@ -379,7 +412,8 @@ pub fn parse_skill_md(
 
     let license = optional_string(&mut obj, "license", path, &mut warnings);
     let compatibility = optional_string(&mut obj, "compatibility", path, &mut warnings);
-    let argument_hint = optional_string(&mut obj, "argument-hint", path, &mut warnings);
+    let argument_hint = optional_string(&mut obj, "argument-hint", path, &mut warnings)
+        .map(|h| sanitize_text(&h));
     let allowed_tools = match obj.remove("allowed-tools") {
         None | Some(Value::Null) => Vec::new(),
         Some(Value::String(s)) => split_tool_list(&s),
@@ -631,6 +665,16 @@ mod tests {
             ["Read", "Grep", "Glob", "Bash(git commit -m:*)", "Write"]
         );
         assert!(split_tool_list(" , ").is_empty());
+    }
+
+    #[test]
+    fn descriptions_are_sanitized() {
+        let p = parse(
+            "---\nname: my-skill\ndescription: \"red \\e[31mtext\\e[0m\\nnext\\tline \\u0007bell\"\n---\nb",
+        )
+        .unwrap();
+        assert_eq!(p.manifest.description, "red text next line bell");
+        assert_eq!(sanitize_text("  a \n\n b  "), "a b");
     }
 
     #[test]

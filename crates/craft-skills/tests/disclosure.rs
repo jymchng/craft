@@ -1,5 +1,7 @@
 //! Progressive disclosure, trust, narrowing and prompt-injection resistance.
 
+#![allow(clippy::unwrap_used, clippy::expect_used)]
+
 mod support;
 
 use std::collections::BTreeSet;

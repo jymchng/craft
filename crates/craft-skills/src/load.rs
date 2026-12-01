@@ -1,33 +1,60 @@
-//! Loading one location: candidates to [`Skill`]s, with integrity checks and
-//! in-location name collisions.
+//! Loading locations: candidates to [`Skill`]s, lock-file state, duplicate
+//! directories and name collisions.
+//!
+//! Loading never hashes skill contents (that is [`crate::SkillRegistry::verify`]'s
+//! job); it consults a hash cache instead, so it is safe on a prompt-building
+//! path. A skill with a lock entry whose hash is not cached is `pending`.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
+use serde::Serialize;
 use sha2::{Digest, Sha256};
 
 use crate::config::{IntegrityPolicy, SkillsConfig};
 use crate::diagnostic::Diagnostic;
 use crate::discover::{Candidate, find_candidates};
-use crate::lock::{Integrity, LockFile, hash_inventory, inventory, read_bounded_string};
+use crate::lock::{
+    Integrity, LockFile, LockLookup, compare, inventory, read_bounded_string,
+};
 use crate::parse::parse_skill_md;
 use crate::skill::{Provenance, Skill, SkillLocation};
 
+/// Cache key of a skill directory's hash: `(newest mtime, total size, file count)`.
+pub type HashKey = (u128, u64, usize);
+
+/// Looks up a cached hash for `(canonical directory, key)`; `Err` is a cached
+/// hashing failure.
+pub type HashLookup<'a> = &'a dyn Fn(&Path, HashKey) -> Option<Result<String, String>>;
+
 /// A skill that lost a name collision.
-#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Shadowed {
     /// The name.
     pub name: String,
     /// Directory of the skill that is used.
-    pub winner: std::path::PathBuf,
+    pub winner: PathBuf,
     /// Provenance of the skill that is used.
     pub winner_provenance: Provenance,
     /// Directory of the skill that is hidden.
-    pub hidden: std::path::PathBuf,
+    pub hidden: PathBuf,
     /// Provenance of the skill that is hidden.
     pub hidden_provenance: Provenance,
+}
+
+/// A lock entry whose skill is not installed (the CLI's `missing`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct MissingSkill {
+    /// Name in the lock.
+    pub name: String,
+    /// Project lock or user-level lock.
+    pub provenance: Provenance,
+    /// `source` of the entry.
+    pub source: Option<String>,
+    /// `sourceType` of the entry.
+    pub source_type: Option<String>,
 }
 
 /// Skills of one or more locations, in precedence order, collisions removed.
@@ -37,13 +64,30 @@ pub struct Layer {
     pub skills: BTreeMap<String, Arc<Skill>>,
     /// Collisions inside the layer.
     pub shadowed: Vec<Shadowed>,
+    /// Lock entries without an installed skill.
+    pub missing: Vec<MissingSkill>,
     /// Everything reported while loading.
     pub diagnostics: Vec<Diagnostic>,
+    /// Canonical directories already loaded (a symlinked second location
+    /// pointing at the same directory is counted once).
+    seen: BTreeSet<PathBuf>,
 }
 
 impl Layer {
-    /// Add a skill unless the name is taken (then record the shadowing).
+    /// Add a skill unless its directory was already loaded (dropped with an
+    /// info diagnostic) or its name is taken (recorded as shadowed).
     pub fn insert(&mut self, skill: Arc<Skill>) {
+        if !self.seen.insert(skill.canonical.clone()) {
+            self.diagnostics.push(
+                Diagnostic::info(
+                    "duplicate_directory",
+                    &skill.dir,
+                    "the same skill directory was already loaded through another path (symlink)",
+                )
+                .for_skill(skill.name()),
+            );
+            return;
+        }
         match self.skills.get(skill.name()) {
             Some(winner) => {
                 self.diagnostics.push(
@@ -90,13 +134,21 @@ fn fingerprint(skill_md: &str, dir: &Path, integrity: &Integrity, problem: Optio
     })
 }
 
+fn lock_name(lock: &LockFile) -> &str {
+    lock.path
+        .file_name()
+        .and_then(|n| n.to_str())
+        .unwrap_or("the lock file")
+}
+
 /// Load one candidate. `None` when `SKILL.md` cannot be parsed (the reasons
-/// are in `diags`).
+/// are in `diags`). `lock` is the lock file that applies to the location.
 pub fn load_candidate(
     candidate: &Candidate,
     location: &SkillLocation,
     lock: Option<&LockFile>,
     config: &SkillsConfig,
+    hashes: HashLookup<'_>,
     diags: &mut Vec<Diagnostic>,
 ) -> Option<Skill> {
     let limits = &config.limits;
@@ -161,19 +213,29 @@ pub fn load_candidate(
             (0, 0, None)
         }
     };
-    let integrity = match (location.provenance, lock, &inv) {
-        (Provenance::Project, Some(lock), Some(inv)) => {
-            lock.integrity_for(&name, || hash_inventory(inv, limits))
-        }
-        (Provenance::Project, Some(_), None) => Integrity::Unverified {
-            reason: "the skill directory could not be inventoried".to_owned(),
+    let entry = lock.and_then(|l| l.skills.get(&name));
+    let integrity = match lock.map(|l| l.lookup(&name)) {
+        None => Integrity::NoLockFile,
+        Some(LockLookup::NoEntry) => Integrity::NoLockEntry,
+        Some(LockLookup::Unverifiable(reason)) => Integrity::Unverified { reason },
+        Some(LockLookup::Expected(expected)) => match &inv {
+            None => Integrity::Unverified {
+                reason: "the skill directory could not be inventoried".to_owned(),
+            },
+            Some(inv) => match hashes(&candidate.canonical, inv.cache_key()) {
+                Some(actual) => compare(
+                    expected,
+                    actual.map_err(|why| Diagnostic::error("unreadable_skill", &candidate.dir, why)),
+                ),
+                None => Integrity::Pending,
+            },
         },
-        _ => Integrity::NoLockFile,
     };
     match &integrity {
         Integrity::Mismatch { expected, actual } => {
             let msg = format!(
-                "the files do not match skills-lock.json (expected {expected}, found {actual})"
+                "the files do not match {} (expected {expected}, found {actual})",
+                lock.map_or("the lock file", lock_name)
             );
             let hint =
                 "reinstall with `npx skills install`, or update the lock with `npx skills update`";
@@ -206,7 +268,10 @@ pub fn load_candidate(
         provenance: location.provenance,
         location: location.root.clone(),
         dir: candidate.dir.clone(),
+        canonical: candidate.canonical.clone(),
         integrity,
+        lock_source: entry.and_then(|e| e.source.clone()),
+        lock_source_type: entry.and_then(|e| e.source_type.clone()),
         file_count,
         size_bytes,
         problem,
@@ -215,23 +280,38 @@ pub fn load_candidate(
 }
 
 /// Load the given locations (highest precedence first) into one layer.
-/// `lock` applies to project skills.
+/// `lock` applies to every location of the layer (the project lock for
+/// project locations, the user-level lock for user locations).
 #[must_use]
 pub fn load_locations(
     locations: &[SkillLocation],
     lock: Option<&LockFile>,
     config: &SkillsConfig,
+    hashes: HashLookup<'_>,
 ) -> Layer {
     let mut layer = Layer::default();
+    let mut dir_names = BTreeSet::new();
     for location in locations {
         let candidates = find_candidates(location, &config.limits, &mut layer.diagnostics);
         for c in &candidates {
+            dir_names.insert(c.dir_name.clone());
             let mut diags = Vec::new();
-            if let Some(skill) = load_candidate(c, location, lock, config, &mut diags) {
-                layer.diagnostics.append(&mut diags);
+            let skill = load_candidate(c, location, lock, config, hashes, &mut diags);
+            layer.diagnostics.append(&mut diags);
+            if let Some(skill) = skill {
                 layer.insert(Arc::new(skill));
-            } else {
-                layer.diagnostics.append(&mut diags);
+            }
+        }
+    }
+    if let (Some(lock), Some(first)) = (lock, locations.first()) {
+        for (name, entry) in &lock.skills {
+            if !layer.skills.contains_key(name) && !dir_names.contains(name) {
+                layer.missing.push(MissingSkill {
+                    name: name.clone(),
+                    provenance: first.provenance,
+                    source: entry.source.clone(),
+                    source_type: entry.source_type.clone(),
+                });
             }
         }
     }

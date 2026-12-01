@@ -8,8 +8,8 @@
 use serde::{Deserialize, Serialize};
 
 use crate::dto::{
-    AgentDelegation, ApprovalRequest, Item, LogChunk, Process, Runtime, Session, SessionStatus,
-    Turn,
+    AgentDelegation, ApprovalRequest, Attachment, ExecutionMode, Item, LogChunk, Process, Runtime,
+    Session, SessionStatus, Turn,
 };
 use crate::ids::{ProcessId, ToolExecutionId};
 
@@ -34,6 +34,23 @@ pub struct SessionStatusChangedPayload {
     /// Short machine-readable reason, for example `turn_started`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reason: Option<String>,
+}
+
+/// Payload of `session.execution_mode.changed`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ExecutionModeChangedPayload {
+    /// Previous mode, when known.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub from: Option<ExecutionMode>,
+    /// New mode.
+    pub to: ExecutionMode,
+}
+
+/// Payload of `session.attached` and `session.detached`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SessionAttachmentPayload {
+    /// The attachment that was created or ended.
+    pub attachment: Attachment,
 }
 
 /// Payload of all `turn.*` events.

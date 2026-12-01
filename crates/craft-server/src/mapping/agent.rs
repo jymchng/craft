@@ -1,0 +1,253 @@
+//! Domain to wire mapping for `agent`.
+//!
+//! * `AgentDelegation.attempt` and `result_summary` have no wire field.
+//! * Free-form `input_context` / `output_contract` values: a JSON string is the
+//!   summary / description; an object may carry `summary` (+ `item_ids`,
+//!   `artifact_ids`) / `description` (+ `schema`); any other JSON value is
+//!   stored as its JSON text. On output they are always objects.
+//! * `SessionSummary.status`: the domain's `cancelled` has no wire name and is
+//!   reported as `unknown` (an archived session is `archived`).
+//! * `agent.spawn` ignores nothing silently: `new_worktree` and `branch`
+//!   (workspace provisioning) are rejected with a validation error because
+//!   `OrchestrationService` cannot provision workspaces for children.
+
+use craft_application::services::{ChildView, SpawnChild};
+use craft_domain::entities as d;
+use craft_domain::names::{AgentId, ModelId, ProviderId};
+use craft_protocol::dto as w;
+use craft_protocol::methods::AgentSpawnParams;
+use serde_json::{Value, json};
+
+use super::common::{HandlerError, HandlerResult, dom, enum_to_domain, enum_to_wire, wire};
+use super::execution::{agent_to_domain, agent_to_wire};
+use crate::error_map::validation_error;
+
+fn bad(field: &str, reason: &str) -> HandlerError {
+    HandlerError::Rpc(validation_error(field, reason))
+}
+
+/// Wire session summary of a domain session.
+pub(crate) fn session_summary(s: &d::Session) -> HandlerResult<w::SessionSummary> {
+    let status = if s.archived_at.is_some() {
+        w::SessionStatus::Archived
+    } else {
+        enum_to_wire(&s.status).unwrap_or(w::SessionStatus::Unknown)
+    };
+    Ok(w::SessionSummary {
+        id: wire(&s.id)?,
+        parent_session_id: s.parent_session_id.as_ref().map(wire).transpose()?,
+        title: s.title.clone(),
+        status,
+        execution_mode: enum_to_wire(&s.execution_mode)?,
+        current_turn_id: s.current_turn_id.as_ref().map(wire).transpose()?,
+        last_event_sequence: s.last_event_sequence.map_or(0, |q| q.get()),
+        updated_at: s.updated_at,
+    })
+}
+
+/// Wire delegation.
+pub(crate) fn delegation(x: &d::AgentDelegation) -> HandlerResult<w::AgentDelegation> {
+    let ctx = &x.input_context;
+    let input_context = if ctx.summary.is_empty()
+        && ctx.item_ids.is_empty()
+        && ctx.artifact_ids.is_empty()
+    {
+        None
+    } else {
+        Some(json!({
+            "summary": ctx.summary,
+            "item_ids": ctx.item_ids.iter().map(ToString::to_string).collect::<Vec<_>>(),
+            "artifact_ids": ctx.artifact_ids.iter().map(ToString::to_string).collect::<Vec<_>>(),
+        }))
+    };
+    let c = &x.output_contract;
+    let output_contract = if c.description.is_empty() && c.schema.is_none() {
+        None
+    } else {
+        Some(json!({ "description": c.description, "schema": c.schema }))
+    };
+    Ok(w::AgentDelegation {
+        schema_version: w::default_schema_version(),
+        id: wire(&x.id)?,
+        parent_session_id: wire(&x.parent_session_id)?,
+        child_session_id: Some(wire(&x.child_session_id)?),
+        assigned_agent_id: Some(agent_to_wire(&x.assigned_agent_id)?),
+        task_description: x.task_description.clone(),
+        input_context,
+        output_contract,
+        status: enum_to_wire(&x.status)?,
+        created_at: x.created_at,
+        completed_at: x.completed_at,
+    })
+}
+
+/// Wire agent node from a child view.
+pub(crate) fn node(v: &ChildView) -> HandlerResult<w::AgentNode> {
+    Ok(w::AgentNode {
+        delegation: delegation(&v.delegation)?,
+        session: Some(session_summary(&v.child.value)?),
+    })
+}
+
+fn id_list<D: std::str::FromStr>(v: Option<&Value>, field: &str) -> HandlerResult<Vec<D>> {
+    v.and_then(Value::as_array)
+        .map(|a| {
+            a.iter()
+                .map(|e| dom(e.as_str().unwrap_or_default(), field))
+                .collect()
+        })
+        .unwrap_or_else(|| Ok(Vec::new()))
+}
+
+fn context(v: Option<&Value>) -> HandlerResult<d::DelegationContext> {
+    Ok(match v {
+        None | Some(Value::Null) => d::DelegationContext::default(),
+        Some(Value::String(s)) => d::DelegationContext {
+            summary: s.clone(),
+            ..d::DelegationContext::default()
+        },
+        Some(Value::Object(o)) if o.contains_key("summary") => d::DelegationContext {
+            summary: o
+                .get("summary")
+                .and_then(Value::as_str)
+                .unwrap_or_default()
+                .to_owned(),
+            item_ids: id_list(o.get("item_ids"), "input_context.item_ids")?,
+            artifact_ids: id_list(o.get("artifact_ids"), "input_context.artifact_ids")?,
+        },
+        Some(other) => d::DelegationContext {
+            summary: other.to_string(),
+            ..d::DelegationContext::default()
+        },
+    })
+}
+
+fn contract(v: Option<&Value>) -> d::OutputContract {
+    match v {
+        None | Some(Value::Null) => d::OutputContract::default(),
+        Some(Value::String(s)) => d::OutputContract {
+            description: s.clone(),
+            schema: None,
+        },
+        Some(Value::Object(o)) if o.contains_key("description") => d::OutputContract {
+            description: o
+                .get("description")
+                .and_then(Value::as_str)
+                .unwrap_or_default()
+                .to_owned(),
+            schema: o.get("schema").filter(|s| !s.is_null()).cloned(),
+        },
+        Some(other) => d::OutputContract {
+            description: other.to_string(),
+            schema: None,
+        },
+    }
+}
+
+/// Wire session configuration as a domain configuration. `execution_backend`
+/// is a backend *name*, not an executor id, and is not mapped.
+pub(crate) fn session_config(c: &w::SessionConfig) -> HandlerResult<d::SessionConfig> {
+    let provider = c
+        .provider
+        .as_deref()
+        .map(ProviderId::new)
+        .transpose()
+        .map_err(|e| bad("configuration.provider", &e.message))?;
+    let model = c
+        .model
+        .as_deref()
+        .map(ModelId::new)
+        .transpose()
+        .map_err(|e| bad("configuration.model", &e.message))?;
+    let reasoning_effort = c
+        .reasoning_effort
+        .as_deref()
+        .map(|r| {
+            serde_json::from_value(Value::String(r.to_owned()))
+                .map_err(|_| bad("configuration.reasoning_effort", "unsupported value"))
+        })
+        .transpose()?;
+    let tool_permissions = if c.tool_permissions.is_empty() {
+        d::ToolPermissions::default()
+    } else {
+        serde_json::from_value(Value::Object(c.tool_permissions.clone())).map_err(|_| {
+            bad(
+                "configuration.tool_permissions",
+                "expected {allow: [...], deny: [...]}",
+            )
+        })?
+    };
+    let context = if c.context.is_empty() {
+        d::ContextSettings::default()
+    } else {
+        serde_json::from_value(Value::Object(c.context.clone())).map_err(|_| {
+            bad(
+                "configuration.context",
+                "expected {max_context_tokens, compaction}",
+            )
+        })?
+    };
+    Ok(d::SessionConfig {
+        model,
+        provider,
+        reasoning_effort,
+        agent_profile: c.agent_profile.as_ref().map(agent_to_domain).transpose()?,
+        temperature: c.temperature,
+        tool_permissions,
+        executor: None,
+        budgets: d::Budgets {
+            max_tokens: c.max_tokens,
+            max_cost_micro_usd: c.max_cost_micros,
+            max_duration_secs: c.max_duration_secs,
+        },
+        context,
+    })
+}
+
+/// Converts `agent.spawn` parameters.
+pub(crate) fn spawn_request(p: &AgentSpawnParams) -> HandlerResult<SpawnChild> {
+    if p.new_worktree || p.branch.is_some() {
+        return Err(bad(
+            "new_worktree",
+            "provisioning a worktree for a child is not supported by this server yet",
+        ));
+    }
+    if p.task_description.trim().is_empty() {
+        return Err(bad("task_description", "must not be empty"));
+    }
+    let agent: AgentId = match &p.agent_id {
+        Some(a) => agent_to_domain(a)?,
+        // No agent definition registry exists yet: an anonymous child agent.
+        None => AgentId::new("default").map_err(|e| bad("agent_id", &e.message))?,
+    };
+    let mut req = SpawnChild::new(agent, p.task_description.clone());
+    req.input_context = context(p.input_context.as_ref())?;
+    req.output_contract = contract(p.output_contract.as_ref());
+    req.config = session_config(&p.configuration)?;
+    req.workspace_id = p
+        .workspace_id
+        .as_ref()
+        .map(|w| dom(w.as_str(), "workspace_id"))
+        .transpose()?;
+    // The child starts working on its task right away.
+    req.start_turn_input = Some(p.task_description.clone());
+    Ok(req)
+}
+
+/// Whether a delegation status is selected by a wire filter.
+pub(crate) fn status_selected(
+    filter: &[w::DelegationStatus],
+    s: &craft_domain::state::DelegationStatus,
+) -> bool {
+    filter.is_empty()
+        || enum_to_wire::<_, w::DelegationStatus>(s).is_ok_and(|x| filter.contains(&x))
+}
+
+/// Converts a wire delegation status filter (kept for symmetry with other
+/// namespaces; the repositories filter in memory).
+#[allow(dead_code)]
+pub(crate) fn status_filter(
+    filter: &[w::DelegationStatus],
+) -> HandlerResult<Vec<craft_domain::state::DelegationStatus>> {
+    filter.iter().map(|s| enum_to_domain(s, "status")).collect()
+}

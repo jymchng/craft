@@ -36,7 +36,6 @@ notifications. `/config` shows the configuration in effect.
 | `paste_collapse_lines` | 1..=1000 | 8 | pastes with more lines become a placeholder | out of range: default |
 | `alternate_screen` | bool | when the terminal has one | use the alternate screen | |
 | `keyboard_enhancement` | bool | when the terminal supports it | ask for distinct modified keys (Shift+Enter as a new line) | |
-| `tmux` | table | none | settings of the tmux integration | passed through unchanged; validated by the tmux module |
 | `extensions` | map of id to value | none | initial state of registered extensions | unknown ids are reported |
 
 ## Status-line segments

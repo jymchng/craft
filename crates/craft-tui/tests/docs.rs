@@ -75,7 +75,7 @@ fn commands(registries: &Registries) -> String {
         };
         let availability = match (&command.missing, command.reserved) {
             (Some(missing), _) => format!("**not available**: Craft needs {missing}"),
-            (None, true) => "reserved for the tmux integration".to_owned(),
+            (None, true) => "reserved".to_owned(),
             (None, false) => "available".to_owned(),
         };
         out.push_str(&format!(

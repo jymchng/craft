@@ -421,7 +421,6 @@ fn every_reserved_name_of_the_spec_is_registered() {
         "sessions",
         "agents",
         "tasks",
-        "tmux",
         "config",
         "theme",
         "status",

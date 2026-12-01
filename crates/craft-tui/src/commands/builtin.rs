@@ -9,7 +9,7 @@
 //! `/compact`) are registered as *unavailable*
 //! ([`CommandDefinition::unavailable`]): they stay in the completion list,
 //! the palette and the help, dimmed, and say exactly which capability is
-//! missing. Nothing is faked. `/tmux` is reserved for the tmux integration.
+//! missing. Nothing is faked.
 
 use craft_protocol::dto::ExecutionMode;
 use craft_protocol::ids::SessionId;
@@ -491,8 +491,6 @@ fn definitions() -> Vec<CommandDefinition> {
             "summarise older context",
             "a protocol method that triggers compaction: the runtime compacts automatically",
         ),
-        // ----- reserved for the tmux integration -----
-        CommandDefinition::reserved("tmux", "tmux workspace", "tmux"),
         // ----- interface primitives (bound to keys) -----
         ui("ui.up", "Up", UiAction::Move(-1)),
         ui("ui.down", "Down", UiAction::Move(1)),

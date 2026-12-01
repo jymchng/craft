@@ -159,7 +159,6 @@ fn presentation_settings_are_validated_with_actionable_issues() {
         composer_max_rows: Some(999),
         paste_collapse_lines: Some(20),
         animations: Some("sparkly".into()),
-        tmux: Some(serde_json::json!("not a table")),
         ..TuiConfig::default()
     };
     let applied = registries.apply_config(&config);
@@ -183,18 +182,16 @@ fn presentation_settings_are_validated_with_actionable_issues() {
         "config `tool_preview_lines`: 0 is outside 1..=50",
         "config `composer_max_rows`: 999 is outside 1..=50",
         "config `animations`: `sparkly` is not full, reduced or off",
-        "config `tmux`: must be a table",
     ] {
         assert!(
             issues.iter().any(|issue| issue.contains(expected)),
             "`{expected}` missing in {issues:?}"
         );
     }
-    assert_eq!(issues.len(), 5, "{issues:?}");
+    assert_eq!(issues.len(), 4, "{issues:?}");
 
     let valid = TuiConfig {
         animations: Some("reduced".into()),
-        tmux: Some(serde_json::json!({"managed": true})),
         ..TuiConfig::default()
     };
     let applied = registries.apply_config(&valid);

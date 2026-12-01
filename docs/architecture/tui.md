@@ -2,8 +2,8 @@
 
 Status: the foundation (PRD 07 Phase 2 on the structure of PRD 06) plus the
 visual interface and the interactive features (PRD 07 Phases 3 and 4). The
-tmux integration (Phase 5) is a separate module; `/tmux` is only reserved in
-the command registry.
+tmux integration (Phase 5) was descoped: there is no tmux module, command or
+setting.
 
 This document describes the structure: the loop, the state layers, the
 contracts between modules and the rules that are enforced mechanically. What
@@ -419,8 +419,7 @@ TUI reads no files and does not depend on `craft-config`; the CLI maps its
 configuration into it.
 
 The fields, their defaults and their validation are listed in
-[`docs/tui/configuration.md`](../tui/configuration.md). `TuiConfig::tmux` is
-an opaque table passed through to the tmux integration.
+[`docs/tui/configuration.md`](../tui/configuration.md).
 
 Every problem is a `ConfigIssue { field, problem }` with an actionable
 message; start-up never fails because of configuration, and the issues are
@@ -485,8 +484,6 @@ Behaviour tests look for substrings in rendered text
 
 ## What is not done
 
-* tmux integration (PRD 07 Phase 5): everything; `/tmux` is reserved and
-  `TuiConfig::tmux` is passed through.
 * Screens for `home`, `workspaces`, `artifacts`; debug views (timeline,
   provider and tool inspectors, traces, replay).
 * Fetching the complete output of a truncated tool result, presence display,

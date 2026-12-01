@@ -343,14 +343,6 @@ impl Registries {
                 )),
             }
         }
-        if let Some(tmux) = &config.tmux
-            && !tmux.is_object()
-        {
-            applied.issues.push(ConfigIssue::new(
-                "tmux",
-                "must be a table of tmux settings; it is passed to the tmux integration as is",
-            ));
-        }
         for id in config.extensions.keys() {
             if self.extension(id).is_none() {
                 applied.issues.push(ConfigIssue::new(

@@ -1,4 +1,4 @@
-//! Terminal UI client for craft: the architectural foundation.
+//! Terminal UI client for craft.
 //!
 //! The TUI is a **client of Craft, not the owner of Craft's application
 //! logic**. It depends on `craft-client` and `craft-protocol` and on no other
@@ -25,6 +25,7 @@
 //! |---|---|
 //! | [`events`] | typed event categories and typed errors |
 //! | [`actions`] | typed actions (six categories) and effects |
+//! | [`animation`] | the animation clock, its spec table and pure primitives |
 //! | [`dispatch`] | the central dispatcher: events and actions to state and effects |
 //! | [`state`] | three state layers; the session projection and activity model |
 //! | [`client`] | the client integration layer (requests, responses, runner) |
@@ -39,11 +40,13 @@
 //! | [`app`] | wiring, configuration, the central event loop |
 //! | [`testing`] | headless helpers |
 //!
-//! This crate is the *foundation*: the presentation is deliberately plain
-//! (conversation first, temporary overlays, no sidebar). The visual design,
-//! Markdown and syntax highlighting, the richer interactive features and the
-//! tmux integration are later phases that plug into the contracts defined
-//! here; see `docs/architecture/tui.md`.
+//! The interface is conversation first: one transcript column with
+//! Markdown, syntax highlighting and structured tool activity, a composer
+//! pinned to the bottom, the approval prompt in its place when a decision is
+//! needed, a status line of real data, and temporary overlays (sessions,
+//! tasks, approvals, command palette, help). There is no sidebar. The design
+//! is described in `docs/tui/design.md`, the structure in
+//! `docs/architecture/tui.md`.
 //!
 //! Entry point: [`run`]. A host connects a [`craft_client::Client`]
 //! (declaring [`recommended_capabilities`]) and passes it in.

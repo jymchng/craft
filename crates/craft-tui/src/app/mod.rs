@@ -648,13 +648,5 @@ fn config_view(config: &TuiConfig, state: &AppState) -> Vec<(String, String)> {
             "keyboard_enhancement".to_owned(),
             on(capabilities.keyboard_enhancement),
         ),
-        (
-            "tmux".to_owned(),
-            if config.tmux.is_some() {
-                "configured (see the tmux integration)".to_owned()
-            } else {
-                "not configured".to_owned()
-            },
-        ),
     ]
 }

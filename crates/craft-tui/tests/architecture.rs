@@ -384,7 +384,7 @@ fn the_tui_owns_no_storage_agent_loop_or_policy() {
     }
     assert!(
         !manifest_dir().join("src/tmux").exists(),
-        "tmux belongs to a later phase"
+        "the tmux integration is out of scope for the TUI"
     );
     assert!(!files.is_empty());
 }

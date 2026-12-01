@@ -3,7 +3,7 @@
 Status: implements PRD 07 Phase 3 (visual interface) and Phase 4 (interactive
 features) on the foundation described in
 [`docs/architecture/tui.md`](../architecture/tui.md). The tmux integration
-(PRD 07 §8) is separate; `/tmux` is only reserved here.
+of PRD 07 §8 was descoped and is not part of the TUI.
 
 Sources for every decision: the hands-on study
 [`ux-research.md`](ux-research.md) (cited as *research §n*), the animation
@@ -299,7 +299,6 @@ synopsis, completer, availability condition and handler.
 | `/permissions` | list and edit permission rules | **not available**: Craft needs a read-only way to list policy rules: the only method returning them is the mutating `permission.update_policy` (pending requests are under /approvals) |
 | `/plan` | plan first, execute after approval | **not available**: Craft needs a plan mode enforced by the application: a session mode that denies write, shell and git permissions and gates execution on approval |
 | `/compact` | summarise older context | **not available**: Craft needs a protocol method that triggers compaction: the runtime compacts automatically |
-| `/tmux` | tmux workspace | reserved for the tmux integration |
 <!-- /generated:commands -->
 
 Unknown commands produce `unknown command … (did you mean /x?)`.
@@ -450,14 +449,37 @@ line, the composer and the approval options.
 
 ## 13. Measured performance
 
-`cargo bench -p craft-tui` (criterion, release build, the development
-machine under load; these are measurements, not targets):
+`cargo bench -p craft-tui` (criterion, release build, 120x40, ten samples
+each). Measured on the shared development machine while other builds were
+running, so the intervals are wide; these are measurements, not targets.
 
 <!-- bench-results -->
-| Benchmark | Result |
-|---|---|
-| see the benchmark section of the final report | pending measurement |
+| Benchmark | Median | 95 % interval |
+|---|---|---|
+| first frame of a long conversation, cold cache (every block laid out) | 219 ms | 173 to 266 ms |
+| frame when nothing changed | 7.0 ms | 5.4 to 8.7 ms |
+| key press in the composer and the frame after it | 8.7 ms | 7.3 to 9.8 ms |
+| one streamed delta and the frame after it | 35 ms | 25 to 52 ms |
+| one animation tick and the frame after it | 6.8 ms | 4.9 to 8.9 ms |
+| page up and the frame after it | 5.3 ms | 4.5 to 6.2 ms |
+| 10 000 `item.delta` events reduced into the projection, no frames | 132 ms (about 76 000 events/s) | 99 to 160 ms |
+| the same 10 000 events with a frame every 330 events (30 fps at 10 000 events/s) | 313 ms | 244 to 399 ms |
 <!-- /bench-results -->
+
+Reading the numbers:
+
+* The "frame" figures include creating a `TestBackend` terminal and turning
+  the buffer into a string, which a real terminal does not do.
+* The conversation benchmark feeds 5 000 items. The projection keeps the
+  newest 2 000 (`MAX_ITEMS`; older ones are loaded with `/history`), so 2 000
+  items are laid out. The bound is the foundation's and was not changed.
+* A changed frame costs more than an unchanged one because a rebuild
+  enumerates every entry and compares its signature before it re-renders the
+  one block that changed. That pass is linear in the number of loaded items
+  and is the next thing to make incremental; at the 33 ms paint cap a stream
+  of deltas is coalesced into one such rebuild per frame.
+* A stream of 10 000 events per second is taken in with frames in about a
+  third of real time.
 
 ## 14. Capabilities Craft is missing
 

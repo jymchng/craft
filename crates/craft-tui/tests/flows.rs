@@ -592,6 +592,13 @@ async fn event_loop_runs_headless_and_stops_on_quit_signal_or_closed_input() {
                 .unwrap();
             // Let the loop draw what was typed before asking it to quit.
             tokio::time::sleep(Duration::from_millis(150)).await;
+            // On a starved machine the sleep may end before the loop was
+            // polled again; yielding hands it the turn it needs to paint
+            // (frames are capped, so the quit key must not share a batch
+            // with the keys typed above).
+            for _ in 0..4 {
+                tokio::task::yield_now().await;
+            }
             input.send(ctrl(KeyCode::Char('q'))).await.unwrap();
             input
         }

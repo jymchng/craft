@@ -72,9 +72,6 @@ pub struct TuiConfig {
     /// Ask the terminal to report modified keys distinctly, which makes
     /// Shift+Enter a new line (default: when the terminal supports it).
     pub keyboard_enhancement: Option<bool>,
-    /// Configuration of the tmux integration. Opaque to everything but the
-    /// tmux module, which validates it; passed through unchanged.
-    pub tmux: Option<serde_json::Value>,
     /// Initial private state of extensions, keyed by extension id.
     pub extensions: BTreeMap<String, serde_json::Value>,
 }

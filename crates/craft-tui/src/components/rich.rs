@@ -103,16 +103,30 @@ impl LineBuilder {
     pub fn push_hard(&mut self, text: &str, style: Style) {
         let mut run = String::new();
         let mut run_width = 0usize;
-        for grapheme in text.graphemes(true) {
-            let w = width(grapheme);
-            if self.used + run_width + w > self.width && self.used + run_width > 0 {
-                self.append(&run, style);
+        let mut buffer = [0u8; 4];
+        let line_width = self.width;
+        let mut place = |builder: &mut Self, unit: &str| {
+            let w = width(unit);
+            if builder.used + run_width + w > line_width && builder.used + run_width > 0 {
+                builder.append(&run, style);
                 run.clear();
                 run_width = 0;
-                self.newline();
+                builder.newline();
             }
-            run.push_str(grapheme);
+            run.push_str(unit);
             run_width += w;
+        };
+        for grapheme in text.graphemes(true) {
+            if width(grapheme) > line_width {
+                // A cluster wider than a whole line (a wide character with
+                // spacing marks) is broken into its characters: keeping the
+                // width guarantee matters more than keeping it together.
+                for ch in grapheme.chars() {
+                    place(self, ch.encode_utf8(&mut buffer));
+                }
+            } else {
+                place(self, grapheme);
+            }
         }
         self.append(&run, style);
     }
@@ -365,6 +379,19 @@ mod tests {
             let text: String = line.iter().map(|s| s.content.as_ref()).collect();
             assert!(text.is_empty() || text.contains('👨'), "{text:?}");
         }
+    }
+
+    #[test]
+    fn a_cluster_wider_than_the_line_is_broken_rather_than_overflowing() {
+        // A wide character followed by a spacing mark is one grapheme of
+        // three cells (found by the property test below).
+        let cluster = "\u{2F00}\u{09C7}";
+        assert!(width(cluster) > 2);
+        for line in wrap(&plain(cluster), 2) {
+            assert!(spans_width(&line) <= 2, "{line:?}");
+        }
+        let joined: String = texts(&hard_wrap(cluster, Style::default(), 2)).concat();
+        assert_eq!(joined, cluster, "nothing is lost");
     }
 
     #[test]

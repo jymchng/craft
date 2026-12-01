@@ -135,6 +135,8 @@ fn render(c: &mut Criterion) {
     group
         .sample_size(10)
         .measurement_time(Duration::from_secs(10));
+    // 5 000 items are fed; the projection keeps the newest 2 000
+    // (`state::session::MAX_ITEMS`), which is what gets laid out.
     let base = state(5_000);
 
     // First frame: every block is laid out (Markdown, diffs, tool output).

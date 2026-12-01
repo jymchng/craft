@@ -19,7 +19,7 @@
 
 use std::sync::Arc;
 
-use craft_application::ports::{IdGenerator, ToolHost, UsageRepo, WorkerGateway};
+use craft_application::ports::{EphemeralSink, IdGenerator, ToolHost, UsageRepo, WorkerGateway};
 use craft_application::services::{Ports, Services};
 use craft_config::CraftConfig;
 use craft_domain::clock::Clock;
@@ -148,12 +148,10 @@ pub fn build_gateway(
     lease_ttl: chrono::Duration,
     usage: Arc<dyn UsageRepo>,
 ) -> Arc<dyn WorkerGateway> {
-    // HOOK(ephemeral-sink): once `StoreGateway::with_ephemeral_sink` exists,
-    // append `.with_ephemeral_sink(services.events.hub().clone())` to the
-    // `StoreGateway::new(..)` expression below, so that ephemeral stream
-    // frames (`item.delta`, ...) are routed to live subscribers instead of
-    // the event store. Nothing else changes.
-    let _ = services;
+    // Ephemeral stream frames (`item.delta`, ...) go to live subscribers
+    // through the subscription hub; they are never written to the event store
+    // (ADR 0015).
+    let sink: Arc<dyn EphemeralSink> = services.events.hub().clone();
     let store_gateway = StoreGateway::new(
         ports.clone(),
         factory.clone(),
@@ -161,7 +159,8 @@ pub fn build_gateway(
             lease_ttl,
             ..GatewayConfig::default()
         },
-    );
+    )
+    .with_ephemeral_sink(sink);
     Arc::new(UsageAccountingGateway::new(Arc::new(store_gateway), usage))
 }
 

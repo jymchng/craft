@@ -395,6 +395,42 @@ pub async fn wait_for_status(client: &Client, session: &SessionId, status: &str)
     .await;
 }
 
+/// Poll `runtime.list` until none of the session's runtimes is still live.
+///
+/// A turn becomes `completed` before the supervisor settles its runtime; that
+/// later commit also clears the session's runtime pointer and so bumps the
+/// session revision. Tests that compare a session "before and after" must
+/// snapshot it only once this has happened.
+#[allow(dead_code)]
+pub async fn wait_for_runtime_settled(client: &Client, session: &SessionId) {
+    const LIVE: [&str; 6] = [
+        "created",
+        "starting",
+        "running",
+        "stalled",
+        "recovering",
+        "stopping",
+    ];
+    within("runtime settled", async {
+        loop {
+            let listed = client
+                .runtimes()
+                .list(params(json!({ "session_id": session })))
+                .await
+                .expect("runtime.list");
+            let live = listed
+                .items
+                .iter()
+                .any(|runtime| LIVE.contains(&wire_name(&runtime.status).as_str()));
+            if !live {
+                return;
+            }
+            tokio::time::sleep(Duration::from_millis(25)).await;
+        }
+    })
+    .await;
+}
+
 /// The session's current status, as its wire name.
 pub async fn session_status(client: &Client, session: &SessionId) -> String {
     let got = client

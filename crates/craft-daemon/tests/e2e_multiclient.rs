@@ -13,7 +13,7 @@ use craft_provider_testing::server::emulation::{Reply, StreamOptions};
 use serde_json::json;
 use support::{
     assert_ordered, connect, events_until, git_repo, mock, params, scenario, start, start_turn,
-    stop, subscribe, transcript, wait_for_status, within,
+    stop, subscribe, transcript, wait_for_runtime_settled, wait_for_status, within,
 };
 
 /// A reply that streams for a couple of seconds, so that things can happen
@@ -281,6 +281,10 @@ async fn a_fork_is_independent_and_leaves_the_original_untouched() {
     start_turn(&client, &s.session_id, "original question").await;
     events_until(&mut sub, "turn.completed").await;
     wait_for_status(&client, &s.session_id, "completed").await;
+    // The supervisor settles the finished runtime in a later commit that also
+    // touches the session row; snapshot only after that, so that the revision
+    // comparison below measures the fork alone.
+    wait_for_runtime_settled(&client, &s.session_id).await;
 
     let get = || async {
         client

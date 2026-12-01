@@ -1,21 +1,25 @@
-# OpenCode TUI — feature inventory (research, incomplete)
+# OpenCode TUI — feature inventory and Craft mapping
 
-- Status: **incomplete — handed off mid-study.** Source-derived sections 2.2–2.7 are substantial; hands-on
-  observation of the interactive TUI was **not** achieved; docs, issues, CLI/mini/core sections are `TODO`.
-  The handoff note is `docs/research/tui/handoff/opencode-handoff.md`.
+- Status: **complete study** (source, official docs, issues, and hands-on in an isolated tmux session).
+  Hands-on coverage is partial by design (tiny synthetic prompts; mouse, notifications, IDE and update flows were not
+  exercised); see §2.12 for what was observed per area. Handoff: `docs/research/tui/handoff/opencode-handoff.md`.
 - Date: 2026-12-01
 - Subject: OpenCode `v2.4.3` (opencode.ai; `github.com/anomalyco/opencode`, formerly `sst/opencode`)
 - Related: `docs/tui/ux-research.md` (Claude Code study, same labelling idea),
   `docs/research/opencode-architecture.md` (server/client architecture notes, V1 vs V2)
+- Why this study matters for Craft: OpenCode is Craft's closest architectural analogue (a long-lived server plus
+  attachable clients, child sessions, a durable inbox, staged revert). Read §3 (distinctive features) and §5
+  (mapping) first; §2.8–§2.10 hold the evidence for multi-client attach, child sessions, revert and agent switching.
 
 Evidence labels used in every table:
 
 | Label | Meaning |
 |---|---|
-| **Observed** | Seen in this study by running the installed binary in an isolated environment (only non-interactive CLI subcommands were run; see §1.3). |
+| **Observed** | Seen in this study by running the installed binary in an isolated environment: non-interactive CLI subcommands, and the interactive TUI under tmux (§2.8). |
 | **Source** | Read in the upstream source at tag `v2.4.3`, commit `4e517ca4987fd57daffef1b47dd16c31c165b114`. Paths are relative to `packages/tui/src` unless they start with `packages/`. |
 | **Source (delegated)** | Same commit, read by a delegated source-reading pass and reported with `path:line`. The lead author did not re-open every cited line. Treat as high-confidence but spot-check before relying on an exact constant. |
 | **Documented** | Stated by official documentation (URL given). |
+| **Reported** | Stated in a GitHub issue or a public discussion (issue number given); not reproduced here. "V" = the issue body was read, "S" = search snippet only. |
 | **Unverified** | Believed, not confirmed. |
 
 Nothing below is taken from memory of older OpenCode versions. OpenCode V1 (the Go/Bubble Tea TUI and the early
@@ -33,18 +37,19 @@ OpenTUI one) differs a great deal from 2.x; several features people associate wi
 | Installed binary | `opencode v2.4.3`, a single ELF executable (about 275 MB, Bun-compiled; stack traces show `/$bunfs/root/…`) | Observed (`opencode --version`, error output) |
 | Source read | tag `v2.4.3` = commit `4e517ca4987fd57daffef1b47dd16c31c165b114`, shallow clone | `git ls-remote --tags`, `git rev-parse HEAD` |
 | TUI package | `packages/tui` (`@opencode/tui` 2.4.3), 585 files; SolidJS on OpenTUI (`@opentui/core`, `@opentui/keymap`), 60 fps target, Kitty keyboard protocol requested | Source `app.tsx:255-267`, `packages/tui/package.json` |
-| Second UI in the same package | `packages/tui/src/mini/*` (about 17 k lines): the "minimal interactive interface" behind `opencode mini`, with its own prompt, permission and scrollback code | Source (file listing); behaviour **TODO** |
+| Second UI in the same package | `packages/tui/src/mini/*` (about 17 k lines): the "minimal interactive interface" behind `opencode mini`, with its own prompt, permission and scrollback code | Source (file listing); behaviour in §2.9.4 |
 | Other packages relevant to a TUI study | `packages/cli` (entry points, service management, `run`), `packages/cli-rs` (Rust port of the CLI/client paths), `packages/client` (event stream, data stores used by the TUI), `packages/theme`, `packages/schema` (events, permissions, config), `packages/core` (agents, permissions, snapshots), `services/site/src/docs/content/*.mdx` (docs source) | Source (file listing) |
 
 ### 1.2 What was done
 
 | Channel | Result |
 |---|---|
-| Source code | Read directly by the lead: `config/keybind.ts` (all 251 keybind definitions), `config/index.tsx` (TUI config schema), `app.tsx` (application command table, layout root, title, reconnect overlay), `routes/session/index.tsx:1130-1750` (session command table), `packages/util/src/global-roots.ts`, `packages/cli-rs/crates/local/src/paths.rs`, `packages/cli/src/services/standalone.ts`, `packages/schema/src/config/provider.ts`. Three delegated passes read the composer, the session view and the app shell in full (§2.5–§2.7). |
-| Official docs | **TODO.** A delegated pass was reading `services/site/src/docs/content/*.mdx` and opencode.ai/docs when the study was stopped; its report was not received. |
-| Issues / complaints | **TODO.** Same pass; not received. |
-| Hands-on, CLI | Done in an isolated environment: `--help` for 23 subcommands, `debug paths`, `debug agents --standalone`, `api --standalone GET /api/config`. |
-| Hands-on, interactive TUI | **Not achieved.** The custom provider never became active (`GET /api/provider` and `opencode models` returned empty lists), so no model turn could be run and the TUI was never launched. See §6 and the handoff note. |
+| Source code (TUI) | Read directly by the lead: `config/keybind.ts` (all 251 keybind definitions), `config/index.tsx` (TUI config schema), `app.tsx` (application command table, layout root, title, reconnect overlay), `routes/session/index.tsx:1130-1750` (session command table). Three delegated passes read the composer, the session view and the app shell in full (§2.5–§2.7). Spot-checks in this pass: child-session navigation keys, which-key, frecency (§6 item 12). |
+| Source code (CLI, mini, core) | A delegated pass read `packages/cli/src` (entry points, service discovery, `run`, `serve`), `packages/tui/src/mini/*`, and the permission, agent, command, snapshot/revert, compaction, config and event code in `packages/core/src` and `packages/schema/src` (§2.9, §2.10). |
+| Official docs | A delegated pass read the V2 docs source in the clone and `curl`ed every documentation URL (§2.11). |
+| Issues | A delegated pass collected complaint themes from `anomalyco/opencode` (33 themes, §4). |
+| Hands-on, CLI | `--help` for 23 subcommands, `debug paths`, `debug agents --standalone`, `api --standalone`, `serve`, `run --format json`. |
+| Hands-on, interactive TUI | Achieved in a second session: custom Anthropic-compatible provider through the local gateway, 25 observations in §2.8 (home, session, palette, slash list, agent switch, permissions, shell mode, undo/redo, subagent and child view, timeline, fork, export, compact, diff viewer, multi-client attach). |
 
 ### 1.3 Isolation used for the hands-on part
 
@@ -54,16 +59,22 @@ OpenTUI one) differs a great deal from 2.x; several features people associate wi
 | Background service | Every server-backed command used `--standalone` (a private child server, `serve --stdio --port 0`, tied to the parent by a stdin lease: `packages/cli/src/services/standalone.ts`). One command was run without it by mistake (`debug config`): it tried to start a managed service on the fixed default port, found the port owned by the machine owner's real service, and exited with an error without connecting (capture `03-managed-service-port-clash.txt`). |
 | Network | `OPENCODE_DISABLE_AUTOUPDATE=1`, `OPENCODE_DISABLE_MODELS_FETCH=1`, `OPENCODE_DISABLE_FREE_MODELS=1`, `OPENCODE_DISABLE_CLAUDE_CODE=1`. No prompt was ever sent to any model. |
 | tmux | Dedicated server `tmux -L craft-tuires-opencode`, started through `env -i` so no harness variable reached it; killed at the end. |
-| Known leak | Project-config discovery walks the ancestors of the working directory. The sandbox lived below the machine owner's home, so the isolated server listed the real `~/.opencode` directory as a config source (read only; capture `04-config-sources.txt`). Nothing was written there. A future run should place the sandbox outside the home tree or set `OPENCODE_DISABLE_PROJECT_CONFIG=1`. |
+| Second session (hands-on) | The sandbox repository was recreated at `/tmp/craft-oc-sandbox` (no `.opencode` or `opencode.json` in any ancestor) because the first sandbox sat below a home directory that contains a real `~/.opencode`. All `XDG_*`, `HOME` and `TMPDIR` pointed under `/root/.cache/craft-tui-research/opencode-home`; `OPENCODE_DISABLE_AUTOUPDATE`, `OPENCODE_DISABLE_FREE_MODELS`, `OPENCODE_DISABLE_CLAUDE_CODE` were set; `CLAUDE*` variables were unset; the TUI always ran with `--standalone` or `--server http://127.0.0.1:<isolated port>`. The models catalog was allowed to be fetched (the first session had disabled it; that was not the cause of the empty raw-API provider list, §2.8). The machine owner's own `opencode serve --service` (default port) was running throughout and was never contacted. Modification times of `~/.opencode`, `~/.config/opencode`, `~/.local/share/opencode`, `~/.local/state/opencode` were recorded before and after and were identical. The tmux server was `-L craft-tuires-opencode` and was killed at the end. |
+| Known leak (first session) | Project-config discovery walks the ancestors of the working directory. The sandbox lived below the machine owner's home, so the isolated server listed the real `~/.opencode` directory as a config source (read only; capture `04-config-sources.txt`). Nothing was written there. A future run should place the sandbox outside the home tree or set `OPENCODE_DISABLE_PROJECT_CONFIG=1`. |
 
 ### 1.4 Limits
 
-- No screen of the interactive TUI was observed. Every statement about on-screen behaviour is source-derived.
+- Hands-on used `tmux send-keys`, so mouse behaviour, clipboard, terminal notifications, IME and resize were not
+  exercised; every statement about them is source-derived. The machine load average was about 40 during the
+  hands-on part, so latencies are not OpenCode's. Captures are plain text; colours and animation timing are
+  source-derived.
 - OpenTUI internals (textarea editing keys, markdown renderer, clipboard backends, notification escape sequences,
   theme-mode detection, the `@opentui/keymap` leader implementation) are **not** in the OpenCode repository and were
   not read.
 - `new-designs` is an experiment flag that defaults to **on** (`config/index.tsx:415-419`); the source keeps a legacy
   branch for most dialogs. Tables describe the default (on) path unless they say "legacy".
+- V2 is young (public beta around July 2026); many V1 issues were bulk-closed as "not planned", so issue state is a
+  weak signal (§4).
 
 ---
 
@@ -82,8 +93,8 @@ All rows **Observed** from `--help` output of the installed binary unless marked
 | Resume | Continue the last session / a given session (created if missing) | `--continue`/`-c`, `--session`/`-s <id>` | Observed (help); Source `app.tsx:709-746` (`--fork` is also consumed by the TUI) |
 | Initial prompt | Fills and auto-submits the composer | `--prompt <text>` | Observed (help); Source (delegated) `routes/home.tsx:54-82` |
 | Global flags | `--help`, `--version`, `--wizard` ("Start wizard mode for a command"), `--completions <shell>`, `--log-level <level>`, `--print-logs` (server logs need `--standalone`) | flags | Observed |
-| Minimal interface | A second interactive UI ("mini") with scrollback replay | `opencode mini [--continue] [--session] [--fork] [--replay/--no-replay] [--replay-limit N (default 200)] [--model] [--agent] [--prompt]` | Observed (help); behaviour **TODO** |
-| Headless run | One-shot run with a message | `opencode run [message…] [--continue] [--session] [--fork] [--worktree[=name]] [--model provider/model#variant] [--agent] [--format default\|json] [--file] [--title] [--archived] [--thinking] [--auto]` | Observed (help) |
+| Minimal interface | A second interactive UI ("mini") with scrollback replay | `opencode mini [--continue] [--session] [--fork] [--replay/--no-replay] [--replay-limit N (default 200)] [--model] [--agent] [--prompt]` | Observed (help); behaviour in §2.9.4 |
+| Headless run | One-shot run with a message | `opencode run [message…] [--continue] [--session] [--fork] [--worktree[=name]] [--model provider/model#variant] [--agent] [--format default\|json] [--file] [--title] [--archived] [--thinking] [--auto]` | Observed (help; `--format json` run in §2.8); behaviour in §2.9.3 |
 | Server | "Start the v2 API and web server" | `opencode serve [--hostname] [--port] [--cors <origin>]… [--service] [--stdio]` | Observed (help). There is **no `web` subcommand**; the server itself serves the web UI. |
 | Service management | Start/restart/status/stop the background server; get/set/unset its configuration | `opencode service <start\|restart\|status\|stop\|get\|set\|unset>` | Observed (help) |
 | Fixed default service port | The managed service listens on a fixed default port (49374 on this machine) on `127.0.0.1`; a second home directory on the same machine collides and must run `opencode service set port <port>` | — | Observed (error text, capture 03) |
@@ -106,9 +117,11 @@ All rows **Observed** from `--help` output of the installed binary unless marked
 | Exit epilogue | On exit the TUI prints a session epilogue (and the updated version, if any) to stdout | — | Source `app.tsx:488-493`; exact format in §2.7 group O |
 | Startup route overrides (debug) | `OPENCODE_STORY`, `OPENCODE_ROUTE` (JSON route), `OPENCODE_FAST_BOOT`, `OPENCODE_DRIVE` (simulated renderer) | env | Source `app.tsx:279-282, 373-388` |
 
-`TODO` for this area: first-run experience as seen on screen; how the TUI discovers and health-checks the service;
-what happens to a running turn when the TUI exits; the complete `OPENCODE_*` environment list with meanings (62 names
-exist in `packages/{cli,core,tui,server,util}/src`); `acp`, `machine`, `pair --remote` behaviour.
+Details of service discovery, health checks, auto-start, `--standalone` versus `--server`, `serve`, `pair`, `run`
+and `mini` are in §2.9. Remaining gaps for this area: the first-run screen on a machine with no credentials (the
+isolated home had a configured provider, so no onboarding was shown); the full `OPENCODE_*` list (about 40 variables
+with meanings are in the helper note, the important ones are named in §2.9.1); `acp`, `machine` and `pair --remote`
+behaviour beyond the flag specs.
 
 ### 2.2 TUI configuration schema
 
@@ -169,7 +182,7 @@ Many of these have a matching unbound toggle command reachable from the palette 
 **Source**: every occurrence of a `slash:` registration outside `mini/` at commit `4e517ca` (40 names). A slash
 command is a keymap command with a `slash` field; the same command usually has a palette entry and a keybind id.
 Server-defined ("custom") commands are fetched per location and appear in the same `/` list; they are not listed here
-(**TODO**: the built-in server commands such as `/goal`).
+(the server built-ins `/init`, `/review`, `/goal`, `/automation` are in §2.8 and §2.10.3).
 
 | Command | Aliases | Command id (default key) | What it does | Evidence |
 |---|---|---|---|---|
@@ -215,7 +228,8 @@ Server-defined ("custom") commands are fetched per location and appear in the sa
 | `/diff` | — | `diff.open` | Diff viewer panel | `feature-plugins/system/diff-viewer.tsx:1319` |
 
 Absent from the 2.4.3 TUI: `/share`, `/unshare` (the keybind table keeps the ids with the note "session sharing was
-removed": `config/keybind.ts:126-128`), `/init`, `/details`, `/review`. `/thinking` exists only as an alias of
+removed": `config/keybind.ts:126-128`) and `/details`. **Correction by observation:** `/init` and `/review` are present as
+server-defined commands (§2.8), as are `/goal` and `/automation`. `/thinking` exists only as an alias of
 `/variants`; hiding or showing reasoning is the unbound command `session.toggle.thinking`.
 
 Commands without a slash name that matter for parity (palette or key only): `session.background` (`ctrl+b`, move

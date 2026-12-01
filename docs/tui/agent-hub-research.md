@@ -769,3 +769,42 @@ states what the repository has now (checked against `craft-protocol` and the han
   source of `craft-protocol` (`dto/session.rs`, `methods/session.rs`, `methods/permission.rs`,
   `methods/process.rs`) and `craft-server` (`permission` handler, `mapping/session.rs`) as on
   `main`.
+
+---
+
+## 13. Third pass: model-backed agents in an isolated hub
+
+Environment of this pass **[Observed]**: a hub opened by the project owner in a dedicated tmux
+server (window 65x30, `tmux-256color`), `claude agents --model gpt-6-luna` with the six gateway
+variables and an isolated `CLAUDE_CONFIG_DIR`. The hub started its own supervisor
+(`claude daemon run --origin transient`, parent = that `claude agents`), so unlike §1.3 the gateway
+variables reached the sessions and **model-backed background agents ran**. The hub showed only
+sessions created inside it. Gateway limits: no auto-mode classifier, `/compact` fails, text
+arrives in blocks. Probes are named `craft-ux-probe: …`. Captures: `70-…`, `71-…`, `72-…` and the
+later numbers cited below.
+
+### 13.1 Dispatch, row life cycle, peek, reply to a finished agent
+
+- **[Observed]** Dispatch of `craft-ux-probe: list the files in this directory`: the row appears in
+  `Working` with the typed text as name and activity and age `2s` (`72-hub-dispatch-first-probe.txt`).
+  The counts line reads `1 working`; the footer hint becomes `enter to open · space to reply ·
+  ? for shortcuts`.
+- **[Observed]** At the end of the turn the row moves to `Completed` in one step. Two things change
+  that shell jobs never showed: the **name is rewritten by the model** (`craft-ux-probe directory
+  listing`; later `note.txt text file`) and the **activity column becomes the agent's result
+  sentence** (`Current directory con…`). While a turn runs the activity column goes through the
+  typed prompt, then model-written progress phrases (`I’ll isolate the chan…`, `Verifying the note
+  fi…`). A finished row's glyph is a static `✻`; the age freezes at the run time.
+- **[Observed]** Peek (`Space`) on a finished row shows the whole result sentence in a bordered
+  box with a `❯ reply` input; the footer reads `enter to open · space to close · ctrl+x to
+  remove` (`70-hub-peek-finished-agent.txt`).
+- **[Observed] Reply to a finished agent.** Typing in that input and pressing `Enter` starts a new
+  turn in the same session: the row leaves `Completed`, appears in `Working` with the reply text
+  as its activity, runs, and comes back to `Completed` with the answer as activity
+  (`71-hub-peek-reply-to-finished.txt`, `72-…`). Same row identity, no new row.
+- **[Observed] Worktree isolation.** The `note.txt` probe did not write into the sandbox working
+  tree; the agent created a linked worktree `sandbox/.claude/worktrees/add-note-file` on branch
+  `worktree-add-note-file` (listed `locked`) and wrote there, finishing with `note.txt is ready on
+  branch worktree-add-note-file.` This matches the Documented default isolation. **No permission
+  prompt appeared** for creating a file in the worktree, so this probe did not exercise the
+  permission path (§13.2 uses a different probe).

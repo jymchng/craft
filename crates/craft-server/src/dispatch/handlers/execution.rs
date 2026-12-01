@@ -9,8 +9,8 @@
 
 use craft_domain::authz::Operation;
 use craft_domain::ids::{ExecutionId, SessionId};
-use craft_protocol::pagination::SortDirection;
 use craft_protocol::methods::{ExecutionGetResult, ExecutionListResult, Request, Response};
+use craft_protocol::pagination::SortDirection;
 
 use super::Call;
 use crate::error_map::not_implemented;
@@ -21,7 +21,10 @@ pub(crate) async fn handle(call: &Call<'_>, request: Request) -> HandlerResult<R
     Ok(match request {
         Request::ExecutionList(p) => {
             let sid: SessionId = dom(p.session_id.as_str(), "session_id")?;
-            call.svc.ctx.authorize_session(&call.principal, &sid, Operation::Get).await?;
+            call.svc
+                .ctx
+                .authorize_session(&call.principal, &sid, Operation::Get)
+                .await?;
             let kind: Option<craft_domain::entities::ExecutionKind> =
                 p.kind.map(|k| enum_to_domain(&k, "kind")).transpose()?;
             let page = call
@@ -35,7 +38,9 @@ pub(crate) async fn handle(call: &Call<'_>, request: Request) -> HandlerResult<R
             if p.agent_id.is_none() {
                 for v in &page.items {
                     let e = &v.value;
-                    if map::status_selected(&p.statuses, &e.status) && kind.is_none_or(|k| k == e.kind) {
+                    if map::status_selected(&p.statuses, &e.status)
+                        && kind.is_none_or(|k| k == e.kind)
+                    {
                         items.push(map::execution(e)?);
                     }
                 }
@@ -55,10 +60,14 @@ pub(crate) async fn handle(call: &Call<'_>, request: Request) -> HandlerResult<R
                 .ctx
                 .authorize_session(&call.principal, &e.value.session_id, Operation::Get)
                 .await?;
-            Response::ExecutionGet(ExecutionGetResult { execution: map::execution(&e.value)? })
+            Response::ExecutionGet(ExecutionGetResult {
+                execution: map::execution(&e.value)?,
+            })
         }
         other => {
-            return Err(not_implemented(other.method().as_str(), "no timeline projection yet").into());
+            return Err(
+                not_implemented(other.method().as_str(), "no timeline projection yet").into(),
+            );
         }
     })
 }

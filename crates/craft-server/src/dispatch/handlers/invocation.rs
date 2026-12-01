@@ -32,7 +32,10 @@ const MAX_SCAN: usize = 5000;
 const SCAN_PAGE: u32 = 500;
 
 async fn visible(call: &Call<'_>, sid: &SessionId) -> HandlerResult<()> {
-    call.svc.ctx.authorize_session(&call.principal, sid, Operation::Get).await?;
+    call.svc
+        .ctx
+        .authorize_session(&call.principal, sid, Operation::Get)
+        .await?;
     Ok(())
 }
 
@@ -40,7 +43,13 @@ async fn executions_of(call: &Call<'_>, sid: &SessionId) -> HandlerResult<Vec<Ex
     let mut out = Vec::new();
     let mut page = RepoPage::first(SCAN_PAGE);
     loop {
-        let p = call.svc.ctx.ports.executions.list_by_session(sid, &page).await?;
+        let p = call
+            .svc
+            .ctx
+            .ports
+            .executions
+            .list_by_session(sid, &page)
+            .await?;
         out.extend(p.items.iter().map(|e| e.value.id));
         match p.next_cursor {
             Some(c) if out.len() < MAX_SCAN => page = RepoPage::after(c, SCAN_PAGE),
@@ -99,8 +108,28 @@ async fn tool_executions(call: &Call<'_>, sid: &SessionId) -> HandlerResult<Vec<
             break;
         }
     }
+    // Tool executions are also reachable through the session's executions
+    // (a record may carry an execution id but belong to no listed turn).
+    for e in executions_of(call, sid).await? {
+        let mut epage = RepoPage::first(SCAN_PAGE);
+        loop {
+            let p = call
+                .svc
+                .ctx
+                .ports
+                .tool_executions
+                .list_by_execution(&e, &epage)
+                .await?;
+            out.extend(p.items);
+            match p.next_cursor {
+                Some(c) if out.len() < MAX_SCAN => epage = RepoPage::after(c, SCAN_PAGE),
+                _ => break,
+            }
+        }
+    }
     out.retain(|t| t.session_id == *sid);
     out.sort_by_key(|t| (t.requested_at, t.id.to_string()));
+    out.dedup_by_key(|t| t.id);
     Ok(out)
 }
 
@@ -127,17 +156,31 @@ pub(crate) async fn handle(call: &Call<'_>, request: Request) -> HandlerResult<R
         Request::ProviderInvocationList(p) => {
             let sid: SessionId = dom(p.session_id.as_str(), "session_id")?;
             visible(call, &sid).await?;
-            let execution = p.execution_id.as_ref().map(|e| dom(e.as_str(), "execution_id")).transpose()?;
-            let turn = p.turn_id.as_ref().map(|t| dom(t.as_str(), "turn_id")).transpose()?;
+            let execution = p
+                .execution_id
+                .as_ref()
+                .map(|e| dom(e.as_str(), "execution_id"))
+                .transpose()?;
+            let turn = p
+                .turn_id
+                .as_ref()
+                .map(|t| dom(t.as_str(), "turn_id"))
+                .transpose()?;
             let mut all = provider_invocations(call, &sid, execution, turn).await?;
             all.retain(|i| {
                 p.agent_id.is_none()
-                    && p.provider.as_deref().is_none_or(|x| i.provider_id.to_string() == x)
-                    && p.model.as_deref().is_none_or(|x| i.model_id.to_string() == x)
-                    && (p.statuses.is_empty() || p.statuses.contains(&map::provider_status(i.status)))
+                    && p.provider
+                        .as_deref()
+                        .is_none_or(|x| i.provider_id.to_string() == x)
+                    && p.model
+                        .as_deref()
+                        .is_none_or(|x| i.model_id.to_string() == x)
+                    && (p.statuses.is_empty()
+                        || p.statuses.contains(&map::provider_status(i.status)))
                     && (!p.first_attempts_only || i.attempt == 1)
             });
-            let (page, next) = offset_page(all, p.page.cursor.as_deref(), p.page.effective_limit())?;
+            let (page, next) =
+                offset_page(all, p.page.cursor.as_deref(), p.page.effective_limit())?;
             Response::ProviderInvocationList(ProviderInvocationListResult {
                 items: page
                     .iter()
@@ -150,7 +193,13 @@ pub(crate) async fn handle(call: &Call<'_>, request: Request) -> HandlerResult<R
             let id: ProviderInvocationId = dom(p.invocation_id.as_str(), "invocation_id")?;
             let inv = call.svc.ctx.ports.provider_invocations.get(&id).await?;
             visible(call, &inv.session_id).await?;
-            let chain = call.svc.ctx.ports.provider_invocations.attempt_chain(&id).await?;
+            let chain = call
+                .svc
+                .ctx
+                .ports
+                .provider_invocations
+                .attempt_chain(&id)
+                .await?;
             Response::ProviderInvocationGet(ProviderInvocationGetResult {
                 invocation: map::provider_invocation(&inv, raw)?,
                 attempts: chain
@@ -163,9 +212,16 @@ pub(crate) async fn handle(call: &Call<'_>, request: Request) -> HandlerResult<R
         Request::ToolInvocationList(p) => {
             let sid: SessionId = dom(p.session_id.as_str(), "session_id")?;
             visible(call, &sid).await?;
-            let execution: Option<ExecutionId> =
-                p.execution_id.as_ref().map(|e| dom(e.as_str(), "execution_id")).transpose()?;
-            let turn: Option<TurnId> = p.turn_id.as_ref().map(|t| dom(t.as_str(), "turn_id")).transpose()?;
+            let execution: Option<ExecutionId> = p
+                .execution_id
+                .as_ref()
+                .map(|e| dom(e.as_str(), "execution_id"))
+                .transpose()?;
+            let turn: Option<TurnId> = p
+                .turn_id
+                .as_ref()
+                .map(|t| dom(t.as_str(), "turn_id"))
+                .transpose()?;
             let agent = p.agent_id.as_ref().map(agent_to_domain).transpose()?;
             let parent: Option<ToolExecutionId> = p
                 .parent_invocation_id
@@ -177,13 +233,19 @@ pub(crate) async fn handle(call: &Call<'_>, request: Request) -> HandlerResult<R
             all.retain(|t| {
                 turn.is_none_or(|x| t.turn_id == x)
                     && execution.is_none_or(|x| t.execution_id == Some(x))
-                    && agent.as_ref().is_none_or(|a| t.agent_id.as_ref() == Some(a))
-                    && p.tool_name.as_deref().is_none_or(|n| t.tool_id.to_string() == n)
+                    && agent
+                        .as_ref()
+                        .is_none_or(|a| t.agent_id.as_ref() == Some(a))
+                    && p.tool_name
+                        .as_deref()
+                        .is_none_or(|n| t.tool_id.to_string() == n)
                     && (p.statuses.is_empty() || p.statuses.contains(&map::tool_status(t.status)))
-                    && p.side_effect_class.is_none_or(|_| side == Some(t.side_effect_class))
+                    && p.side_effect_class
+                        .is_none_or(|_| side == Some(t.side_effect_class))
                     && parent.is_none_or(|x| t.parent_invocation_id == Some(x))
             });
-            let (page, next) = offset_page(all, p.page.cursor.as_deref(), p.page.effective_limit())?;
+            let (page, next) =
+                offset_page(all, p.page.cursor.as_deref(), p.page.effective_limit())?;
             let mut items = Vec::with_capacity(page.len());
             for t in &page {
                 items.push(map::tool_invocation(t, raw, approval_refs(call, t).await?)?);
@@ -213,6 +275,10 @@ pub(crate) async fn handle(call: &Call<'_>, request: Request) -> HandlerResult<R
                 child_invocation_ids: children,
             })
         }
-        other => return Err(not_implemented(other.method().as_str(), "not an invocation method").into()),
+        other => {
+            return Err(
+                not_implemented(other.method().as_str(), "not an invocation method").into(),
+            );
+        }
     })
 }

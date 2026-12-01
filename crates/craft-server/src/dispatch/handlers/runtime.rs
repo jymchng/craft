@@ -55,7 +55,10 @@ async fn terminate(call: &Call<'_>, rt: &Runtime, reason: Option<&str>) -> Handl
     if current != Some(rt.id) {
         return Err(not_current(rt).into());
     }
-    call.svc.sessions.terminate(&call.principal, &rt.session_id, reason).await?;
+    call.svc
+        .sessions
+        .terminate(&call.principal, &rt.session_id, reason)
+        .await?;
     Ok(())
 }
 
@@ -67,7 +70,9 @@ pub(crate) async fn handle(call: &Call<'_>, request: Request) -> HandlerResult<R
     Ok(match request {
         Request::RuntimeGet(p) => {
             let rt = load(call, p.runtime_id.as_str(), Operation::Get).await?;
-            Response::RuntimeGet(RuntimeResult { runtime: map::runtime(&rt)? })
+            Response::RuntimeGet(RuntimeResult {
+                runtime: map::runtime(&rt)?,
+            })
         }
         Request::RuntimeList(p) => {
             let mut items = Vec::new();
@@ -75,8 +80,18 @@ pub(crate) async fn handle(call: &Call<'_>, request: Request) -> HandlerResult<R
             match &p.session_id {
                 Some(sid) => {
                     let sid: SessionId = dom(sid.as_str(), "session_id")?;
-                    call.svc.ctx.authorize_session(&call.principal, &sid, Operation::Get).await?;
-                    if let Some(rt) = call.svc.ctx.ports.runtimes.current_for_session(&sid).await? {
+                    call.svc
+                        .ctx
+                        .authorize_session(&call.principal, &sid, Operation::Get)
+                        .await?;
+                    if let Some(rt) = call
+                        .svc
+                        .ctx
+                        .ports
+                        .runtimes
+                        .current_for_session(&sid)
+                        .await?
+                    {
                         items.push(rt);
                     }
                 }
@@ -95,7 +110,14 @@ pub(crate) async fn handle(call: &Call<'_>, request: Request) -> HandlerResult<R
                         )
                         .await?;
                     for s in &sessions.items {
-                        if let Some(rt) = call.svc.ctx.ports.runtimes.current_for_session(&s.value.id).await? {
+                        if let Some(rt) = call
+                            .svc
+                            .ctx
+                            .ports
+                            .runtimes
+                            .current_for_session(&s.value.id)
+                            .await?
+                        {
                             items.push(rt);
                         }
                     }
@@ -135,7 +157,11 @@ pub(crate) async fn handle(call: &Call<'_>, request: Request) -> HandlerResult<R
             Response::RuntimeInspect(RuntimeInspectResult {
                 runtime: map::runtime(&rt)?,
                 active_turn_id: if current {
-                    inspection.active_turn.as_ref().map(|t| wire(&t.id)).transpose()?
+                    inspection
+                        .active_turn
+                        .as_ref()
+                        .map(|t| wire(&t.id))
+                        .transpose()?
                 } else {
                     None
                 },
@@ -155,21 +181,49 @@ pub(crate) async fn handle(call: &Call<'_>, request: Request) -> HandlerResult<R
         }
         Request::RuntimeStop(p) => {
             let rt = load(call, p.runtime_id.as_str(), Operation::Terminate).await?;
-            let reason = if p.force { "runtime.stop (force)" } else { "runtime.stop" };
+            let reason = if p.force {
+                "runtime.stop (force)"
+            } else {
+                "runtime.stop"
+            };
             terminate(call, &rt, Some(reason)).await?;
-            Response::RuntimeStop(RuntimeResult { runtime: map::runtime(&reload(call, &rt).await?)? })
+            Response::RuntimeStop(RuntimeResult {
+                runtime: map::runtime(&reload(call, &rt).await?)?,
+            })
         }
         Request::RuntimeRestart(p) => {
             let rt = load(call, p.runtime_id.as_str(), Operation::Terminate).await?;
             let reason = p.reason.as_deref().unwrap_or("runtime.restart");
             terminate(call, &rt, Some(reason)).await?;
-            call.svc.sessions.resume(&call.principal, &rt.session_id).await?;
-            let current = match call.svc.ctx.ports.runtimes.current_for_session(&rt.session_id).await? {
+            // `validation` from resume means there is no work to continue: the
+            // old generation is stopped and the next turn starts a new one.
+            match call
+                .svc
+                .sessions
+                .resume(&call.principal, &rt.session_id)
+                .await
+            {
+                Ok(_) => {}
+                Err(e) if e.kind() == craft_application::services::ErrorKind::Validation => {}
+                Err(e) => return Err(e.into()),
+            }
+            let current = match call
+                .svc
+                .ctx
+                .ports
+                .runtimes
+                .current_for_session(&rt.session_id)
+                .await?
+            {
                 Some(r) => r,
                 None => reload(call, &rt).await?,
             };
-            Response::RuntimeRestart(RuntimeResult { runtime: map::runtime(&current)? })
+            Response::RuntimeRestart(RuntimeResult {
+                runtime: map::runtime(&current)?,
+            })
         }
-        other => return Err(not_implemented(other.method().as_str(), "not a runtime method").into()),
+        other => {
+            return Err(not_implemented(other.method().as_str(), "not a runtime method").into());
+        }
     })
 }

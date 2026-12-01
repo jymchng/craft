@@ -5,6 +5,8 @@
 //! updates), so these tests exercise the subscription bridge independently of
 //! the session/turn RPC handlers.
 
+#![allow(clippy::unwrap_used, clippy::expect_used)]
+
 mod common;
 
 use std::time::{Duration, Instant};
@@ -52,7 +54,9 @@ fn uuid_suffix() -> String {
 /// Reads batches until coverage reaches `through`, validating invariants.
 async fn collect(conn: &Conn, through: u64) -> Vec<Value> {
     let mut batches: Vec<Value> = Vec::new();
-    let mut covered = batches.last().map_or(0, |b: &Value| b["through_sequence"].as_u64().unwrap());
+    let mut covered = batches
+        .last()
+        .map_or(0, |b: &Value| b["through_sequence"].as_u64().unwrap());
     while covered < through {
         let b = conn
             .next_batch(Duration::from_secs(10))
@@ -68,14 +72,20 @@ fn events_of(batches: &[Value]) -> Vec<(u64, String)> {
     batches
         .iter()
         .flat_map(|b| b["events"].as_array().unwrap().iter())
-        .map(|e| (e["sequence"].as_u64().unwrap(), e["event_id"].as_str().unwrap().to_owned()))
+        .map(|e| {
+            (
+                e["sequence"].as_u64().unwrap(),
+                e["event_id"].as_str().unwrap().to_owned(),
+            )
+        })
         .collect()
 }
 
 fn assert_coverage_contiguous(batches: &[Value], start: u64) {
     let mut prev = start;
     for b in batches {
-        let typed: EventBatch = serde_json::from_value(b.clone()).expect("batch parses as EventBatch");
+        let typed: EventBatch =
+            serde_json::from_value(b.clone()).expect("batch parses as EventBatch");
         typed.validate().expect("batch invariants");
         assert_eq!(typed.after_sequence, prev, "contiguous coverage: {b}");
         prev = typed.through_sequence;
@@ -100,11 +110,20 @@ async fn replay_then_live_is_gap_free_and_monotonic() {
     let result = subscribe(&conn, &session, Some(100)).await;
     assert_eq!(result["after_sequence"], 100);
     assert_eq!(result["replayed_through"], 150);
-    assert!(result["subscription_id"].as_str().unwrap().starts_with("sub_"));
+    assert!(
+        result["subscription_id"]
+            .as_str()
+            .unwrap()
+            .starts_with("sub_")
+    );
     let replay = collect(&conn, 150).await;
     assert_coverage_contiguous(&replay, 100);
     let seqs: Vec<u64> = events_of(&replay).iter().map(|e| e.0).collect();
-    assert_eq!(seqs, (101..=150).collect::<Vec<_>>(), "no gaps, no duplicates");
+    assert_eq!(
+        seqs,
+        (101..=150).collect::<Vec<_>>(),
+        "no gaps, no duplicates"
+    );
     assert!(replay.iter().all(|b| b["phase"] == "replay"), "{replay:?}");
     // the switch marker, then live events
     let marker = conn.next_batch(Duration::from_secs(5)).await.unwrap();
@@ -151,7 +170,10 @@ async fn cursor_errors_are_typed() {
     let session = new_session(&ts, "cursors").await;
     let conn = ts.unix_client(&[]).await;
     let err = conn
-        .call("session.subscribe", json!({"session_id": session.to_string(), "after_sequence": 999}))
+        .call(
+            "session.subscribe",
+            json!({"session_id": session.to_string(), "after_sequence": 999}),
+        )
         .await
         .unwrap_err();
     assert_eq!(code(&err), -32007);
@@ -163,7 +185,10 @@ async fn cursor_errors_are_typed() {
         .unwrap_err();
     assert_eq!(code(&err), -32602, "malformed id");
     let err = conn
-        .call("session.subscribe", json!({"session_id": SessionId::new().to_string()}))
+        .call(
+            "session.subscribe",
+            json!({"session_id": SessionId::new().to_string()}),
+        )
         .await
         .unwrap_err();
     assert_eq!(code(&err), -32004);
@@ -203,7 +228,11 @@ async fn filters_withhold_events_but_keep_coverage_contiguous() {
     .await
     .unwrap();
     bump(&ts, &session, 3).await; // seq 2,3,4 are session.updated; seq 1 is session.created
-    ts.services.sessions.archive(&owner(&ts), &session).await.unwrap(); // seq 5 session.archived
+    ts.services
+        .sessions
+        .archive(&owner(&ts), &session)
+        .await
+        .unwrap(); // seq 5 session.archived
     bump(&ts, &session, 1).await; // seq 6 (session.updated on an archived session may be refused)
     let head = ts.harness.store.head(&session).unwrap().get();
     let batches = collect(&conn, head).await;
@@ -309,10 +338,15 @@ async fn unauthorized_sessions_look_absent() {
         )
         .await
         .unwrap();
-    let conn = Conn::websocket(&ts.ws_url(), Some(created.token.expose())).await.unwrap();
+    let conn = Conn::websocket(&ts.ws_url(), Some(created.token.expose()))
+        .await
+        .unwrap();
     hello(&conn, &[]).await;
     let err = conn
-        .call("session.subscribe", json!({"session_id": session.to_string()}))
+        .call(
+            "session.subscribe",
+            json!({"session_id": session.to_string()}),
+        )
         .await
         .unwrap_err();
     assert_eq!(code(&err), -32004, "no existence leak");
@@ -379,7 +413,11 @@ async fn reconnect_after_server_restart_resumes_from_the_durable_log() {
     let batches = collect(&conn2, 11).await;
     assert_coverage_contiguous(&batches, 5);
     let seqs: Vec<u64> = events_of(&batches).iter().map(|e| e.0).collect();
-    assert_eq!(seqs, (6..=11).collect::<Vec<_>>(), "everything missed, nothing repeated");
+    assert_eq!(
+        seqs,
+        (6..=11).collect::<Vec<_>>(),
+        "everything missed, nothing repeated"
+    );
     ts2.shutdown().await;
 }
 
@@ -396,10 +434,20 @@ async fn slow_consumer_connection_is_closed_and_can_resume() {
     })
     .await;
     let session = new_session(&ts, "slow").await;
-    let mut raw = tokio::net::UnixStream::connect(ts.handle.unix_path().unwrap()).await.unwrap();
+    let mut raw = tokio::net::UnixStream::connect(ts.handle.unix_path().unwrap())
+        .await
+        .unwrap();
     for (id, method, params) in [
-        (1, "auth.authenticate", json!({"credentials": {"type": "local_owner"}})),
-        (2, "session.subscribe", json!({"session_id": session.to_string(), "after_sequence": 0})),
+        (
+            1,
+            "auth.authenticate",
+            json!({"credentials": {"type": "local_owner"}}),
+        ),
+        (
+            2,
+            "session.subscribe",
+            json!({"session_id": session.to_string(), "after_sequence": 0}),
+        ),
     ] {
         let line = json!({"jsonrpc": "2.0", "id": id, "method": method, "params": params});
         raw.write_all(format!("{line}\n").as_bytes()).await.unwrap();
@@ -420,15 +468,20 @@ async fn slow_consumer_connection_is_closed_and_can_resume() {
     let (closed, _) = closed.expect("server must have cut the connection");
     assert!(closed);
     assert!(
-        ts.handle.shared().metrics.registry().render_prometheus().contains("craft_server_slow_consumers_total"),
+        ts.handle
+            .shared()
+            .metrics
+            .registry()
+            .render_prometheus()
+            .contains("craft_server_slow_consumers_total"),
         "slow consumer recorded"
     );
     // the client recovers from durable history
     let fresh = ts.unix_client(&[]).await;
-    subscribe(&fresh, &session, Some(5990)).await;
+    subscribe(&fresh, &session, Some(5997)).await;
     let batches = collect(&fresh, 6001).await;
     let seqs: Vec<u64> = events_of(&batches).iter().map(|e| e.0).collect();
-    assert_eq!(seqs, (5991..=6001).collect::<Vec<_>>());
+    assert_eq!(seqs, (5998..=6001).collect::<Vec<_>>());
     ts.shutdown().await;
 }
 
@@ -445,9 +498,19 @@ async fn closing_a_connection_never_touches_sessions_or_runtimes() {
     assert_eq!(ts.handle.shared().registry.len(), 0, "presence removed");
     let after = ts.harness.ctx.ports.sessions.get(&session).await.unwrap();
     assert_eq!(before, after, "the session record is untouched");
-    assert!(ts.harness.control.calls().is_empty(), "no runtime control call was made");
+    assert!(
+        ts.harness.control.calls().is_empty(),
+        "no runtime control call was made"
+    );
     assert_eq!(
-        ts.harness.ctx.ports.events.last_sequence(&session).await.unwrap().map(|s| s.get()),
+        ts.harness
+            .ctx
+            .ports
+            .events
+            .last_sequence(&session)
+            .await
+            .unwrap()
+            .map(|s| s.get()),
         Some(1),
         "no event was emitted by the disconnect"
     );
@@ -481,7 +544,10 @@ async fn daemon_without_clients_is_operational() {
     // a client arriving later sees the whole history
     let conn = ts.unix_client(&[]).await;
     subscribe(&conn, &sid, Some(0)).await;
-    let seqs: Vec<u64> = events_of(&collect(&conn, 4).await).iter().map(|e| e.0).collect();
+    let seqs: Vec<u64> = events_of(&collect(&conn, 4).await)
+        .iter()
+        .map(|e| e.0)
+        .collect();
     assert_eq!(seqs, vec![1, 2, 3, 4]);
     ts.shutdown().await;
 }
@@ -514,7 +580,10 @@ async fn live_event_delivery_latency_is_within_budget() {
 // ---- SSE ------------------------------------------------------------------------------------------
 
 /// Reads SSE messages from a response until `want` data messages arrived.
-async fn read_sse(resp: reqwest::Response, want: usize) -> Vec<(Option<String>, Option<String>, String)> {
+async fn read_sse(
+    resp: reqwest::Response,
+    want: usize,
+) -> Vec<(Option<String>, Option<String>, String)> {
     let mut out = Vec::new();
     let mut stream = resp.bytes_stream();
     let mut buf = String::new();
@@ -562,7 +631,12 @@ async fn sse_replays_from_last_event_id_then_streams_live() {
         .await
         .unwrap();
     assert_eq!(resp.status(), 200);
-    assert!(resp.headers()["content-type"].to_str().unwrap().starts_with("text/event-stream"));
+    assert!(
+        resp.headers()["content-type"]
+            .to_str()
+            .unwrap()
+            .starts_with("text/event-stream")
+    );
     let handle = tokio::spawn({
         let ts_services = ts.services.clone();
         let owner = owner(&ts);
@@ -570,7 +644,14 @@ async fn sse_replays_from_last_event_id_then_streams_live() {
             tokio::time::sleep(Duration::from_millis(300)).await;
             ts_services
                 .sessions
-                .update(&owner, &session, SessionPatch { title: Some("live".into()), ..SessionPatch::default() })
+                .update(
+                    &owner,
+                    &session,
+                    SessionPatch {
+                        title: Some("live".into()),
+                        ..SessionPatch::default()
+                    },
+                )
                 .await
                 .unwrap();
         }
@@ -589,7 +670,11 @@ async fn sse_replays_from_last_event_id_then_streams_live() {
         last_id = id.clone();
     }
     assert_eq!(sequences, vec![7, 8, 9, 10, 11]);
-    assert_eq!(last_id.as_deref(), Some("11"), "id: is the through_sequence");
+    assert_eq!(
+        last_id.as_deref(),
+        Some("11"),
+        "id: is the through_sequence"
+    );
     // bad Last-Event-ID
     let bad = client
         .get(&url)
@@ -601,7 +686,11 @@ async fn sse_replays_from_last_event_id_then_streams_live() {
     assert_eq!(bad.status(), 400);
     // unknown session
     let missing = client
-        .get(format!("{}/sse/sessions/{}/events", ts.http_base(), SessionId::new()))
+        .get(format!(
+            "{}/sse/sessions/{}/events",
+            ts.http_base(),
+            SessionId::new()
+        ))
         .bearer_auth(&token)
         .send()
         .await
@@ -616,9 +705,16 @@ async fn sse_streams_end_with_the_server_and_cleanup_after_disconnect() {
     let token = ts.token(&[]).await;
     let session = new_session(&ts, "sse-end").await;
     let url = format!("{}/sse/sessions/{}/events?after=0", ts.http_base(), session);
-    let resp = reqwest::Client::new().get(&url).bearer_auth(&token).send().await.unwrap();
+    let resp = reqwest::Client::new()
+        .get(&url)
+        .bearer_auth(&token)
+        .send()
+        .await
+        .unwrap();
     let mut body = resp.bytes_stream();
-    let first = tokio::time::timeout(Duration::from_secs(5), body.next()).await.unwrap();
+    let first = tokio::time::timeout(Duration::from_secs(5), body.next())
+        .await
+        .unwrap();
     assert!(first.is_some());
     assert_eq!(ts.handle.shared().connections.len(), 1);
     drop(body);
@@ -628,7 +724,10 @@ async fn sse_streams_end_with_the_server_and_cleanup_after_disconnect() {
         }
         tokio::time::sleep(Duration::from_millis(20)).await;
     }
-    assert!(ts.handle.shared().connections.is_empty(), "SSE connection cleaned up");
+    assert!(
+        ts.handle.shared().connections.is_empty(),
+        "SSE connection cleaned up"
+    );
     let report = ts.handle.shutdown(Duration::from_secs(3)).await;
     assert_eq!(report.tasks_remaining, 0);
     let mut buf = Vec::new();

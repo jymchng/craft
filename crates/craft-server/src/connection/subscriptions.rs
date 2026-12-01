@@ -38,7 +38,9 @@ use craft_domain::events::EventKind;
 use craft_domain::ids::SessionId as DomainSessionId;
 use craft_domain::sequence::Sequence;
 use craft_protocol::capabilities::CapabilitySet;
-use craft_protocol::events::{EventBatch, EventEnvelope, ServerNotification, SubscribeResult, SubscriptionPhase};
+use craft_protocol::events::{
+    EventBatch, EventEnvelope, ServerNotification, SubscribeResult, SubscriptionPhase,
+};
 use craft_protocol::ids::{SessionId, SubscriptionId};
 use craft_protocol::jsonrpc::Notification;
 use craft_protocol::methods::{Response, SessionUnsubscribeResult};
@@ -86,19 +88,19 @@ pub(crate) async fn subscribe(
     let after: Option<Sequence> = match params.after_sequence {
         None => head,
         Some(0) => None,
-        Some(n) => Some(
-            Sequence::new(n)
-                .map_err(|_| HandlerError::Rpc(validation_error("after_sequence", "invalid sequence")))?,
-        ),
+        Some(n) => Some(Sequence::new(n).map_err(|_| {
+            HandlerError::Rpc(validation_error("after_sequence", "invalid sequence"))
+        })?),
     };
     let mut filter = SubscriptionFilter::default();
     let mut exclude: Vec<String> = Vec::new();
     if let Some(f) = &params.filter {
         for t in &f.types {
-            filter.types.push(
-                EventKind::parse(t)
-                    .map_err(|e| HandlerError::Rpc(validation_error("filter.types", &e.message)))?,
-            );
+            filter
+                .types
+                .push(EventKind::parse(t).map_err(|e| {
+                    HandlerError::Rpc(validation_error("filter.types", &e.message))
+                })?);
         }
         exclude.clone_from(&f.exclude_types);
         if let Some(turn) = &f.turn_id {
@@ -192,7 +194,10 @@ struct Bridge {
 
 enum End {
     Closed(HubClose),
-    Resync { from: Option<Sequence>, reason: ResyncReason },
+    Resync {
+        from: Option<Sequence>,
+        reason: ResyncReason,
+    },
     StreamEnded,
 }
 
@@ -245,9 +250,7 @@ async fn run(
             }
         }
         let dt = sub.delivered_through().map_or(0, Sequence::get);
-        b.shared
-            .metrics
-            .subscription_backlog(sub.buffered_len().0);
+        b.shared.metrics.subscription_backlog(sub.buffered_len().0);
         b.flush(batch, dt);
     }
     if let Some(end) = end {
@@ -263,25 +266,41 @@ fn finish(b: &Bridge, sub: &mut Subscription) {
 }
 
 impl Bridge {
-    fn take(&mut self, frame: Option<SubscriptionFrame>, batch: &mut Vec<EventEnvelope>, end: &mut Option<End>) {
+    fn take(
+        &mut self,
+        frame: Option<SubscriptionFrame>,
+        batch: &mut Vec<EventEnvelope>,
+        end: &mut Option<End>,
+    ) {
         match frame {
             None => *end = Some(End::StreamEnded),
             Some(SubscriptionFrame::Event(ev)) => {
                 let Ok(env) = event_mapping::envelope(&ev) else {
-                    tracing::error!(component = "server", "event could not be mapped to the wire");
+                    tracing::error!(
+                        component = "server",
+                        "event could not be mapped to the wire"
+                    );
                     return;
                 };
                 let wanted = self.caps.accepts_event_type(&env.event_type)
-                    && !self.exclude.iter().any(|t| *t == env.event_type);
+                    && !self.exclude.contains(&env.event_type);
                 if wanted {
                     batch.push(env);
                 }
             }
             Some(SubscriptionFrame::Ephemeral(_)) => {
-                self.shared.metrics.rejected_frame("ephemeral_unrepresentable");
+                self.shared
+                    .metrics
+                    .rejected_frame("ephemeral_unrepresentable");
             }
-            Some(SubscriptionFrame::ResyncRequired { from_sequence, reason }) => {
-                *end = Some(End::Resync { from: from_sequence, reason });
+            Some(SubscriptionFrame::ResyncRequired {
+                from_sequence,
+                reason,
+            }) => {
+                *end = Some(End::Resync {
+                    from: from_sequence,
+                    reason,
+                });
             }
             Some(SubscriptionFrame::Closed { reason }) => *end = Some(End::Closed(reason)),
         }
@@ -374,10 +393,16 @@ impl Bridge {
             End::Closed(HubClose::Unsubscribed) | End::StreamEnded => {}
             End::Closed(HubClose::Resync) => {}
             End::Closed(HubClose::SessionDeleted) => {
-                self.notice("subscription_closed", json!({ "reason": "session_deleted" }));
+                self.notice(
+                    "subscription_closed",
+                    json!({ "reason": "session_deleted" }),
+                );
             }
             End::Closed(HubClose::SessionClosed(why)) => {
-                self.notice("subscription_closed", json!({ "reason": "session_closed", "detail": why }));
+                self.notice(
+                    "subscription_closed",
+                    json!({ "reason": "session_closed", "detail": why }),
+                );
             }
         }
     }

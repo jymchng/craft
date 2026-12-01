@@ -66,7 +66,11 @@ pub(crate) fn runtime(r: &d::Runtime) -> HandlerResult<w::Runtime> {
         started_at: r.started_at,
         terminated_at: r.terminated_at,
         recovery_state: recovery(r.recovery_state),
-        checkpoint_id: r.checkpoint_id.as_ref().map(|c| rewire(c, "chk")).transpose()?,
+        checkpoint_id: r
+            .checkpoint_id
+            .as_ref()
+            .map(|c| rewire(c, "chk"))
+            .transpose()?,
         metadata,
     })
 }

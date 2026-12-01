@@ -5,9 +5,7 @@
 //! payloads (`craft_protocol::dto::*Payload`); the wire `sequence` of an item
 //! is its 1-based ordinal in the session (events carry event sequences).
 
-use craft_domain::entities::{
-    FileChangeKind as DFileChange, Item, ItemPayload as DPayload,
-};
+use craft_domain::entities::{FileChangeKind as DFileChange, Item, ItemPayload as DPayload};
 use craft_domain::state::{DelegationStatus, ItemStatus};
 use craft_protocol::dto::{
     AgentDelegationPayload, AgentResultPayload, ApprovalRequestPayload, ApprovalResponsePayload,
@@ -28,9 +26,8 @@ use super::common::{HandlerError, HandlerResult, enum_to_wire, wire};
 use super::turn::error_kind_from_code;
 
 fn to_value<T: serde::Serialize>(p: &T) -> HandlerResult<Value> {
-    serde_json::to_value(p).map_err(|e| {
-        HandlerError::Rpc(crate::error_map::internal_error(&e.to_string(), None))
-    })
+    serde_json::to_value(p)
+        .map_err(|e| HandlerError::Rpc(crate::error_map::internal_error(&e.to_string(), None)))
 }
 
 fn status_to_wire(s: ItemStatus) -> WireStatus {
@@ -230,9 +227,11 @@ mod tests {
         };
         let (a, info) = offset_page((0..5).collect(), &req(None, 2)).unwrap();
         assert_eq!(a, vec![0, 1]);
-        let (b, info2) = offset_page((0..5).collect(), &req(info.next_cursor.as_deref(), 2)).unwrap();
+        let (b, info2) =
+            offset_page((0..5).collect(), &req(info.next_cursor.as_deref(), 2)).unwrap();
         assert_eq!(b, vec![2, 3]);
-        let (c, last) = offset_page((0..5).collect(), &req(info2.next_cursor.as_deref(), 2)).unwrap();
+        let (c, last) =
+            offset_page((0..5).collect(), &req(info2.next_cursor.as_deref(), 2)).unwrap();
         assert_eq!(c, vec![4]);
         assert!(last.next_cursor.is_none());
         assert!(offset_page(vec![1], &req(Some("garbage"), 2)).is_err());

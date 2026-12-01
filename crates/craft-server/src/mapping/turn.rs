@@ -75,7 +75,10 @@ mod tests {
 
     #[test]
     fn error_codes_classify_by_prefix() {
-        assert_eq!(error_kind_from_code("provider.rate_limited"), ErrorKind::ProviderFailure);
+        assert_eq!(
+            error_kind_from_code("provider.rate_limited"),
+            ErrorKind::ProviderFailure
+        );
         assert_eq!(error_kind_from_code("tool.failed"), ErrorKind::ToolFailure);
         assert_eq!(error_kind_from_code("weird"), ErrorKind::Internal);
     }

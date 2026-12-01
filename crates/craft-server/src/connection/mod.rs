@@ -11,7 +11,7 @@ pub mod registry;
 pub mod subscriptions;
 pub mod supervisor;
 
-pub use ctx::{ConnectionCtx, HelloState, PeerInfo, SubEntry};
+pub use ctx::{ClientCallError, ConnectionCtx, HelloState, PeerInfo, SubEntry};
 pub use io::{FrameReader, FrameWriter, ReadEvent};
 pub use outbound::{CloseReason, Outbound, OutboundRx, SendError, channel as outbound_channel};
 pub use registry::{ClientEntry, ClientRegistry, ConnectionTable};

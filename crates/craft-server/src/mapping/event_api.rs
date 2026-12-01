@@ -9,13 +9,9 @@ use craft_application::services::SessionSnapshotView;
 use craft_domain::entities::{AgentDelegation, ProcessRecord};
 use craft_domain::events::EventKind;
 use craft_domain::state::ProcessStatus;
-use craft_protocol::dto::{
-    self as dto, AgentNode, Process, SessionSnapshot as WireSnapshot,
-};
+use craft_protocol::dto::{self as dto, AgentNode, Process, SessionSnapshot as WireSnapshot};
 use craft_protocol::events::EventFilter as WireFilter;
-use craft_protocol::ids::{
-    AgentId, DelegationId, ProcessId, RuntimeId, SessionId,
-};
+use craft_protocol::ids::{AgentId, DelegationId, ProcessId, RuntimeId, SessionId};
 
 use super::common::{HandlerResult, dom, enum_to_wire, wire};
 use super::{item, permission, session as session_map, turn};
@@ -116,10 +112,18 @@ pub fn snapshot(
     max_items: Option<u32>,
 ) -> HandlerResult<WireSnapshot> {
     let snap = &view.snapshot;
-    let mut turns = snap.turns.iter().map(turn::turn).collect::<HandlerResult<Vec<_>>>()?;
-    let mut items = snap.items.iter().map(item::item).collect::<HandlerResult<Vec<_>>>()?;
+    let mut turns = snap
+        .turns
+        .iter()
+        .map(turn::turn)
+        .collect::<HandlerResult<Vec<_>>>()?;
+    let mut items = snap
+        .items
+        .iter()
+        .map(item::item)
+        .collect::<HandlerResult<Vec<_>>>()?;
     let mut truncated = u32::try_from(items.len()).unwrap_or(u32::MAX)
-        >= craft_application::services::snapshot::SNAPSHOT_ITEM_WINDOW as u32;
+        >= craft_application::services::snapshot::SNAPSHOT_ITEM_WINDOW;
     if let Some(n) = max_turns {
         let n = n as usize;
         if turns.len() > n {
@@ -143,14 +147,26 @@ pub fn snapshot(
         turns,
         items,
         history_truncated: truncated,
-        runtime: snap.runtime.as_ref().map(session_map::runtime).transpose()?,
+        runtime: snap
+            .runtime
+            .as_ref()
+            .map(session_map::runtime)
+            .transpose()?,
         pending_approvals: snap
             .pending_approvals
             .iter()
             .map(permission::approval_request)
             .collect::<HandlerResult<_>>()?,
-        active_agents: snap.active_agents.iter().map(agent_node).collect::<HandlerResult<_>>()?,
-        active_processes: snap.active_processes.iter().map(process).collect::<HandlerResult<_>>()?,
+        active_agents: snap
+            .active_agents
+            .iter()
+            .map(agent_node)
+            .collect::<HandlerResult<_>>()?,
+        active_processes: snap
+            .active_processes
+            .iter()
+            .map(process)
+            .collect::<HandlerResult<_>>()?,
         attachments,
         generated_at: snap.taken_at,
     })

@@ -49,7 +49,9 @@ pub(crate) fn process(p: &ProcessRecord) -> HandlerResult<w::Process> {
 }
 
 /// Signals that may be sent through `process.signal`.
-pub(crate) const ALLOWED_SIGNALS: &[&str] = &["SIGINT", "SIGTERM", "SIGHUP", "SIGKILL", "SIGUSR1", "SIGUSR2"];
+pub(crate) const ALLOWED_SIGNALS: &[&str] = &[
+    "SIGINT", "SIGTERM", "SIGHUP", "SIGKILL", "SIGUSR1", "SIGUSR2",
+];
 
 /// Maximum command length in bytes.
 pub(crate) const MAX_COMMAND_BYTES: usize = 4096;
@@ -60,7 +62,12 @@ pub(crate) fn validate_signal(signal: &str) -> HandlerResult<&'static str> {
         .iter()
         .find(|s| s.eq_ignore_ascii_case(signal))
         .copied()
-        .ok_or_else(|| HandlerError::Rpc(validation_error("signal", "must be one of SIGINT, SIGTERM, SIGHUP, SIGKILL, SIGUSR1, SIGUSR2")))
+        .ok_or_else(|| {
+            HandlerError::Rpc(validation_error(
+                "signal",
+                "must be one of SIGINT, SIGTERM, SIGHUP, SIGKILL, SIGUSR1, SIGUSR2",
+            ))
+        })
 }
 
 /// Validates `process.start` parameters and converts them to the port request.
@@ -80,7 +87,10 @@ pub(crate) fn start_request(
     if p.arguments.iter().map(String::len).sum::<usize>() > 16 * MAX_COMMAND_BYTES {
         return Err(bad("arguments", "too large"));
     }
-    if p.working_directory.as_deref().is_some_and(|d| d.contains('\0') || d.len() > MAX_COMMAND_BYTES) {
+    if p.working_directory
+        .as_deref()
+        .is_some_and(|d| d.contains('\0') || d.len() > MAX_COMMAND_BYTES)
+    {
         return Err(bad("working_directory", "invalid"));
     }
     Ok(crate::ports::StartProcess {

@@ -208,10 +208,9 @@ impl ServerConfig {
         cfg: &craft_config::ServerConfig,
         unix_default: Option<PathBuf>,
     ) -> Result<Self, ServerError> {
-        let ip: IpAddr = cfg
-            .host
-            .parse()
-            .map_err(|_| ServerError::Config(format!("`server.host` is not an IP address: {}", cfg.host)))?;
+        let ip: IpAddr = cfg.host.parse().map_err(|_| {
+            ServerError::Config(format!("`server.host` is not an IP address: {}", cfg.host))
+        })?;
         let mut out = Self::without_listeners().with_tcp(SocketAddr::new(ip, cfg.port));
         out.allow_remote = cfg.allow_remote;
         out.auth = match cfg.auth.mode {
@@ -264,7 +263,9 @@ impl ServerConfig {
             ("max_event_batch", l.max_event_batch),
         ];
         if let Some((name, _)) = zero.iter().find(|(_, v)| *v == 0) {
-            return Err(ServerError::Config(format!("limit `{name}` must be positive")));
+            return Err(ServerError::Config(format!(
+                "limit `{name}` must be positive"
+            )));
         }
         if l.rate_per_second <= 0.0 || l.rate_burst == 0 {
             return Err(ServerError::Config(

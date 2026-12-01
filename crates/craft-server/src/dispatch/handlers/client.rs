@@ -16,7 +16,9 @@ use craft_domain::entities::{Client, ClientCapability, ClientType as DomainClien
 use craft_domain::ids::{ClientId, UserId};
 use craft_protocol::capabilities::{CapabilitySet, names};
 use craft_protocol::dto::{ClientInfo, Presence, PresenceStatus};
-use craft_protocol::ids::{ClientId as WireClientId, ConnectionId as WireConnectionId, SessionId as WireSessionId};
+use craft_protocol::ids::{
+    ClientId as WireClientId, ConnectionId as WireConnectionId, SessionId as WireSessionId,
+};
 use craft_protocol::methods::{
     AuthRequirement, ClientHelloParams, ClientHelloResult, ClientListParams, ClientListResult,
     ClientUpdatePresenceResult, EmptyResult, Request, Response,
@@ -48,10 +50,15 @@ pub(crate) async fn handle(call: &Call<'_>, request: Request) -> HandlerResult<R
                 .ok_or_else(|| {
                     crate::error_map::validation_error(
                         "client",
-                        &format!("client {} is not registered yet; authenticate first", hello.client_id),
+                        &format!(
+                            "client {} is not registered yet; authenticate first",
+                            hello.client_id
+                        ),
                     )
                 })?;
-            Ok(Response::ClientUpdatePresence(ClientUpdatePresenceResult { presence }))
+            Ok(Response::ClientUpdatePresence(ClientUpdatePresenceResult {
+                presence,
+            }))
         }
         other => Err(not_implemented(other.method().as_str(), "not a client method").into()),
     }
@@ -122,7 +129,10 @@ async fn hello(call: &Call<'_>, p: ClientHelloParams) -> HandlerResult<Response>
         register_pending_client(shared, call.conn, &auth).await?;
     }
     let credential_types: Vec<String> = [
-        call.conn.peer().local_owner_eligible.then_some("local_owner"),
+        call.conn
+            .peer()
+            .local_owner_eligible
+            .then_some("local_owner"),
         Some("api_token"),
     ]
     .into_iter()
@@ -157,8 +167,8 @@ pub(crate) async fn register_pending_client(
     }
     let ports = &shared.services.ctx.ports;
     let now = shared.now();
-    let client_type: DomainClientType = enum_to_domain(&hello.info.client_type, "client_type")
-        .unwrap_or(DomainClientType::Sdk);
+    let client_type: DomainClientType =
+        enum_to_domain(&hello.info.client_type, "client_type").unwrap_or(DomainClientType::Sdk);
     let render = render_capabilities(&hello.capabilities);
     let existing = if hello.resume {
         ports.clients.get(&hello.client_id).await.ok()
@@ -234,7 +244,14 @@ async fn list(call: &Call<'_>, p: ClientListParams) -> HandlerResult<Response> {
                 let info = match &live {
                     Some(e) => e.info.clone(),
                     None => {
-                        let c = shared.services.ctx.ports.clients.get(&pr.client_id).await.ok();
+                        let c = shared
+                            .services
+                            .ctx
+                            .ports
+                            .clients
+                            .get(&pr.client_id)
+                            .await
+                            .ok();
                         ClientInfo {
                             client_type: c
                                 .as_ref()

@@ -97,8 +97,15 @@ pub async fn serve_connection<R, W>(
     shared.connections.untrack(ctx.id());
     ctx.shutdown_tasks(TASK_GRACE).await;
     // The writer notices the cancellation, flushes and closes the transport.
-    if tokio::time::timeout(FLUSH_BUDGET * 4, writer_task).await.is_err() {
-        tracing::warn!(component = "server", connection_id = ctx.id(), "writer did not stop in time");
+    if tokio::time::timeout(FLUSH_BUDGET * 4, writer_task)
+        .await
+        .is_err()
+    {
+        tracing::warn!(
+            component = "server",
+            connection_id = ctx.id(),
+            "writer did not stop in time"
+        );
     }
     shared.metrics.connection_closed(&transport);
 }
@@ -173,7 +180,9 @@ async fn read_loop<R: FrameReader>(
                 shared.metrics.rejected_frame("binary");
                 reject_and_close(
                     ctx,
-                    RpcError::invalid_request("binary frames are not supported; send UTF-8 JSON text"),
+                    RpcError::invalid_request(
+                        "binary frames are not supported; send UTF-8 JSON text",
+                    ),
                     CloseReason::PolicyViolation("binary frames are not supported".to_owned()),
                 );
                 return;
@@ -230,7 +239,12 @@ fn keepalive(ctx: &ConnectionCtx, limits: &crate::config::Limits) {
     }
 }
 
-fn handle_text(shared: &Arc<ServerShared>, dispatcher: &Dispatcher, ctx: &ConnectionCtx, text: &str) {
+fn handle_text(
+    shared: &Arc<ServerShared>,
+    dispatcher: &Dispatcher,
+    ctx: &ConnectionCtx,
+    text: &str,
+) {
     let message = match Message::parse(text) {
         Ok(m) => m,
         Err(failure) => {
@@ -314,7 +328,10 @@ mod tests {
     fn depth_counts_only_structure() {
         assert!(!json_depth_exceeds(r#"{"a":[1,2,{"b":"[[[[[["}]}"#, 4));
         assert!(json_depth_exceeds(&"[".repeat(65), 64));
-        assert!(!json_depth_exceeds(&format!("{}{}", "[".repeat(64), "]".repeat(64)), 64));
+        assert!(!json_depth_exceeds(
+            &format!("{}{}", "[".repeat(64), "]".repeat(64)),
+            64
+        ));
         assert!(!json_depth_exceeds(r#"{"s":"\"[[[[[[[[[["}"#, 2));
     }
 }

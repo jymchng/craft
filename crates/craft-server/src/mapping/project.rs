@@ -17,7 +17,9 @@ use super::common::{HandlerResult, wire};
 /// The pseudo revision of a project (see the module documentation).
 #[must_use]
 pub fn revision_of(updated_at: DateTime<Utc>) -> u64 {
-    u64::try_from(updated_at.timestamp_micros()).unwrap_or(0).saturating_add(1)
+    u64::try_from(updated_at.timestamp_micros())
+        .unwrap_or(0)
+        .saturating_add(1)
 }
 
 fn empty_to_none(s: &str) -> Option<String> {
@@ -58,7 +60,10 @@ pub fn project(p: &Project) -> HandlerResult<WireProject> {
 /// to store it yet).
 pub fn create(p: ProjectCreateParams) -> HandlerResult<CreateProject> {
     if !p.configuration.is_empty() {
-        return Err(ServiceError::unsupported("project configuration cannot be set at creation yet").into());
+        return Err(ServiceError::unsupported(
+            "project configuration cannot be set at creation yet",
+        )
+        .into());
     }
     Ok(CreateProject {
         name: p.name,
@@ -77,7 +82,9 @@ pub fn create(p: ProjectCreateParams) -> HandlerResult<CreateProject> {
 /// `configuration` patch: `ProjectService::update` can only set them.
 pub fn patch(p: &ProjectUpdateParams) -> HandlerResult<ProjectPatch> {
     if !p.configuration.is_empty() {
-        return Err(ServiceError::unsupported("project configuration cannot be updated yet").into());
+        return Err(
+            ServiceError::unsupported("project configuration cannot be updated yet").into(),
+        );
     }
     if matches!(p.repository_url, Some(None)) || matches!(p.default_branch, Some(None)) {
         return Err(ServiceError::unsupported(

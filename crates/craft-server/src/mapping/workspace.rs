@@ -8,9 +8,7 @@
 use craft_application::services::{CreateWorkspace, ServiceError, WorkspaceSource};
 use craft_domain::entities::{EnvironmentConfiguration, Workspace, WorkspaceKind};
 use craft_observability::{REDACTED, is_sensitive_key};
-use craft_protocol::dto::{
-    JsonObject, Workspace as WireWorkspace, WorkspaceKind as WireKind,
-};
+use craft_protocol::dto::{JsonObject, Workspace as WireWorkspace, WorkspaceKind as WireKind};
 use craft_protocol::ids::{ProjectId, WorkspaceId};
 use craft_protocol::methods::WorkspaceCreateParams;
 use serde_json::{Value, json};
@@ -34,7 +32,11 @@ fn environment_to_wire(env: &EnvironmentConfiguration) -> JsonObject {
         .variables
         .iter()
         .map(|(k, v)| {
-            let shown = if is_sensitive_key(k) { REDACTED.to_owned() } else { v.clone() };
+            let shown = if is_sensitive_key(k) {
+                REDACTED.to_owned()
+            } else {
+                v.clone()
+            };
             (k.clone(), Value::String(shown))
         })
         .collect();
@@ -55,9 +57,9 @@ pub fn environment_from_wire(env: &JsonObject) -> HandlerResult<EnvironmentConfi
     for (key, value) in env {
         match key.as_str() {
             "variables" => {
-                let map = value
-                    .as_object()
-                    .ok_or_else(|| validation_error("environment.variables", "must be an object"))?;
+                let map = value.as_object().ok_or_else(|| {
+                    validation_error("environment.variables", "must be an object")
+                })?;
                 for (name, v) in map {
                     let text = v.as_str().ok_or_else(|| {
                         validation_error("environment.variables", "values must be strings")
@@ -66,9 +68,9 @@ pub fn environment_from_wire(env: &JsonObject) -> HandlerResult<EnvironmentConfi
                 }
             }
             "passthrough" => {
-                let list = value
-                    .as_array()
-                    .ok_or_else(|| validation_error("environment.passthrough", "must be an array"))?;
+                let list = value.as_array().ok_or_else(|| {
+                    validation_error("environment.passthrough", "must be an array")
+                })?;
                 for v in list {
                     let name = v.as_str().ok_or_else(|| {
                         validation_error("environment.passthrough", "entries must be strings")
@@ -144,7 +146,11 @@ pub fn create(p: &WorkspaceCreateParams) -> HandlerResult<CreateWorkspace> {
     Ok(CreateWorkspace {
         name: p.name.clone(),
         source,
-        executor_id: p.executor_id.as_ref().map(|e| dom(e.as_str(), "executor_id")).transpose()?,
+        executor_id: p
+            .executor_id
+            .as_ref()
+            .map(|e| dom(e.as_str(), "executor_id"))
+            .transpose()?,
         environment: environment_from_wire(&p.environment)?,
     })
 }
@@ -156,7 +162,10 @@ mod tests {
     #[test]
     fn environment_roundtrip_and_redaction() {
         let mut env = JsonObject::new();
-        env.insert("variables".into(), json!({"PATH": "/bin", "API_TOKEN": "hunter2"}));
+        env.insert(
+            "variables".into(),
+            json!({"PATH": "/bin", "API_TOKEN": "hunter2"}),
+        );
         env.insert("passthrough".into(), json!(["HOME"]));
         let parsed = environment_from_wire(&env).unwrap();
         assert_eq!(parsed.variables["PATH"], "/bin");

@@ -137,7 +137,10 @@ impl ServerMetrics {
         if let Ok(c) = self.registry.counter(&REQUESTS_TOTAL, &[method, status]) {
             c.inc();
         }
-        if let Ok(h) = self.registry.histogram(&REQUEST_DURATION_SECONDS, &[method]) {
+        if let Ok(h) = self
+            .registry
+            .histogram(&REQUEST_DURATION_SECONDS, &[method])
+        {
             h.observe_duration(elapsed);
         }
     }

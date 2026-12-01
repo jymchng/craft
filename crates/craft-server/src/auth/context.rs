@@ -21,7 +21,9 @@ pub mod scopes {
     /// Whether `scope` is a scope this server understands.
     #[must_use]
     pub fn is_known(scope: &str) -> bool {
-        scope == ADMIN || scope == craft_protocol::capabilities::grants::RAW_PAYLOAD_READ || names::ALL.contains(&scope)
+        scope == ADMIN
+            || scope == craft_protocol::capabilities::grants::RAW_PAYLOAD_READ
+            || names::ALL.contains(&scope)
     }
 }
 

@@ -29,9 +29,7 @@ use craft_domain::authz::Operation;
 use craft_domain::ids::{CorrelationId as DomainCorrelationId, SessionId as DomainSessionId};
 use craft_protocol::capabilities::require_capability;
 use craft_protocol::ids::CorrelationId;
-use craft_protocol::jsonrpc::{
-    self, RequestId, RequestMeta, Response, ResponseMeta, RpcError,
-};
+use craft_protocol::jsonrpc::{self, RequestMeta, Response, ResponseMeta, RpcError};
 use craft_protocol::methods::{AccessRequirement, Idempotency, Method, Request};
 use craft_protocol::version::{ProtocolVersion, VersionRange};
 use serde_json::Value;
@@ -107,7 +105,10 @@ impl Dispatcher {
                     correlation_id: correlation.wire_id(),
                     idempotent_replay: replay,
                 };
-                (Response::success(id, value).with_meta(meta), "ok".to_owned())
+                (
+                    Response::success(id, value).with_meta(meta),
+                    "ok".to_owned(),
+                )
             }
             Err(err) => {
                 let status = err.kind().default_code_label();
@@ -177,15 +178,17 @@ impl Dispatcher {
         // ---- authentication ------------------------------------------------
         let spec = method.spec();
         let auth = self.authenticated(conn, spec.requires_auth()).await?;
-        let typed = Request::from_jsonrpc(request)?;
         // ---- access requirement (admin) ---------------------------------------
-        if spec.access == AccessRequirement::Admin && !auth.as_ref().is_some_and(AuthContext::is_admin) {
+        if spec.access == AccessRequirement::Admin
+            && !auth.as_ref().is_some_and(AuthContext::is_admin)
+        {
             return Err(authorization_error("admin"));
         }
         // ---- backing service ----------------------------------------------------
         if let Status::NotYet(reason) = method_status(method) {
             return Err(not_implemented(method.as_str(), reason));
         }
+        let typed = Request::from_jsonrpc(request)?;
         // ---- capability and grant ---------------------------------------------------
         if let Some(cap) = method.required_capability() {
             if conn.hello().is_none() {
@@ -339,7 +342,9 @@ fn required_operation(access: AccessRequirement) -> Option<Operation> {
         AccessRequirement::Editor => Some(Operation::SubmitInput),
         AccessRequirement::Approver => Some(Operation::ResolveApproval),
         AccessRequirement::Owner => Some(Operation::Delete),
-        AccessRequirement::Public | AccessRequirement::Authenticated | AccessRequirement::Admin => None,
+        AccessRequirement::Public | AccessRequirement::Authenticated | AccessRequirement::Admin => {
+            None
+        }
     }
 }
 
@@ -409,6 +414,3 @@ impl KindLabel for craft_protocol::error::ErrorKind {
             .unwrap_or_else(|| "unknown".to_owned())
     }
 }
-
-/// Helper for handlers that need the request id type.
-pub(crate) type RequestIdRef<'a> = &'a RequestId;

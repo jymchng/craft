@@ -12,7 +12,7 @@ use craft_domain::authz::AccessLevel;
 use craft_domain::entities::{Runtime, Session};
 use craft_domain::ids::{AttachmentId, SessionId, TurnId};
 use craft_domain::state::TurnStatus;
-use craft_protocol::dto::{SessionTreeNode, SessionSummary};
+use craft_protocol::dto::{SessionSummary, SessionTreeNode};
 use craft_protocol::methods::{
     DeleteResult, Request, Response, SessionAttachResult, SessionCancelResult, SessionDetachResult,
     SessionForkResult, SessionInterruptResult, SessionListResult, SessionResult,
@@ -36,17 +36,26 @@ async fn attached(call: &Call<'_>, id: &SessionId) -> HandlerResult<u32> {
     Ok(u32::try_from(list.len()).unwrap_or(u32::MAX))
 }
 
-async fn dto_of(call: &Call<'_>, v: &Versioned<Session>) -> HandlerResult<craft_protocol::dto::Session> {
+async fn dto_of(
+    call: &Call<'_>,
+    v: &Versioned<Session>,
+) -> HandlerResult<craft_protocol::dto::Session> {
     let n = attached(call, &v.value.id).await?;
     map::session(v, n)
 }
 
-async fn runtime_of(call: &Call<'_>, id: &SessionId) -> HandlerResult<Option<craft_protocol::dto::Runtime>> {
+async fn runtime_of(
+    call: &Call<'_>,
+    id: &SessionId,
+) -> HandlerResult<Option<craft_protocol::dto::Runtime>> {
     let rt: Option<Runtime> = call.svc.ctx.ports.runtimes.current_for_session(id).await?;
-    Ok(rt.as_ref().map(map::runtime).transpose()?)
+    rt.as_ref().map(map::runtime).transpose()
 }
 
-async fn all_turns(call: &Call<'_>, id: &SessionId) -> HandlerResult<Vec<Versioned<craft_domain::entities::Turn>>> {
+async fn all_turns(
+    call: &Call<'_>,
+    id: &SessionId,
+) -> HandlerResult<Vec<Versioned<craft_domain::entities::Turn>>> {
     let mut out = Vec::new();
     let mut page = RepoPage::first(500);
     loop {
@@ -237,11 +246,18 @@ pub(crate) async fn handle(call: &Call<'_>, request: Request) -> HandlerResult<R
         Request::SessionInterrupt(p) => {
             let id: SessionId = dom(p.session_id.as_str(), "session_id")?;
             let before = sessions.get(principal, &id).await?;
-            let outcome = sessions.interrupt(principal, &id, p.reason.as_deref()).await?;
+            let outcome = sessions
+                .interrupt(principal, &id, p.reason.as_deref())
+                .await?;
             let after = sessions.get(principal, &id).await?;
             let interrupted = match outcome {
                 StopOutcome::NothingToDo => None,
-                _ => before.value.current_turn_id.as_ref().map(wire).transpose()?,
+                _ => before
+                    .value
+                    .current_turn_id
+                    .as_ref()
+                    .map(wire)
+                    .transpose()?,
             };
             Response::SessionInterrupt(SessionInterruptResult {
                 session: dto_of(call, &after).await?,
@@ -264,13 +280,18 @@ pub(crate) async fn handle(call: &Call<'_>, request: Request) -> HandlerResult<R
                     if !before.iter().any(|b| b.value.id == tid) {
                         return Err(ServiceError::not_found("turn", tid).into());
                     }
-                    call.svc.turns.cancel(principal, &tid, p.reason.as_deref()).await?;
+                    call.svc
+                        .turns
+                        .cancel(principal, &tid, p.reason.as_deref())
+                        .await?;
                 }
             }
             let after = all_turns(call, &id).await?;
             let cancelled: Vec<_> = after
                 .iter()
-                .filter(|t| t.value.status == TurnStatus::Cancelled && pending.contains(&t.value.id))
+                .filter(|t| {
+                    t.value.status == TurnStatus::Cancelled && pending.contains(&t.value.id)
+                })
                 .map(|t| wire(&t.value.id))
                 .collect::<HandlerResult<_>>()?;
             let s = sessions.get(principal, &id).await?;
@@ -281,7 +302,11 @@ pub(crate) async fn handle(call: &Call<'_>, request: Request) -> HandlerResult<R
         }
         Request::SessionTerminate(p) => {
             let id: SessionId = dom(p.session_id.as_str(), "session_id")?;
-            let reason = if p.force { Some("forced termination") } else { None };
+            let reason = if p.force {
+                Some("forced termination")
+            } else {
+                None
+            };
             sessions.terminate(principal, &id, reason).await?;
             let s = sessions.get(principal, &id).await?;
             Response::SessionTerminate(SessionTerminateResult {
@@ -291,7 +316,9 @@ pub(crate) async fn handle(call: &Call<'_>, request: Request) -> HandlerResult<R
         }
         Request::SessionSetExecutionMode(p) => {
             if p.schedule.is_some() {
-                return Err(ServiceError::unsupported("scheduled execution is not supported yet").into());
+                return Err(
+                    ServiceError::unsupported("scheduled execution is not supported yet").into(),
+                );
             }
             let id: SessionId = dom(p.session_id.as_str(), "session_id")?;
             let mode = enum_to_domain(&p.execution_mode, "execution_mode")?;
@@ -308,14 +335,19 @@ pub(crate) async fn handle(call: &Call<'_>, request: Request) -> HandlerResult<R
                 root: build_tree(call, &root.value, &descendants).await?,
             })
         }
-        other => return Err(not_implemented(other.method().as_str(), "not a session method").into()),
+        other => {
+            return Err(not_implemented(other.method().as_str(), "not a session method").into());
+        }
     })
 }
 
 const fn is_terminal(s: TurnStatus) -> bool {
     matches!(
         s,
-        TurnStatus::Completed | TurnStatus::Failed | TurnStatus::Cancelled | TurnStatus::Interrupted
+        TurnStatus::Completed
+            | TurnStatus::Failed
+            | TurnStatus::Cancelled
+            | TurnStatus::Interrupted
     )
 }
 
@@ -351,7 +383,11 @@ async fn build_tree(
     ) -> HandlerResult<SessionTreeNode> {
         let kids = children
             .get(&s.id)
-            .map(|v| v.iter().map(|c| node(c, children, delegations)).collect::<HandlerResult<Vec<_>>>())
+            .map(|v| {
+                v.iter()
+                    .map(|c| node(c, children, delegations))
+                    .collect::<HandlerResult<Vec<_>>>()
+            })
             .transpose()?
             .unwrap_or_default();
         let summary: SessionSummary = map::summary(s)?;

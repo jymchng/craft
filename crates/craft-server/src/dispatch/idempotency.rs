@@ -18,7 +18,7 @@ use serde_json::Value;
 use sha2::{Digest, Sha256};
 
 use crate::auth::AuthContext;
-use crate::error_map::{service_error_to_rpc, unavailable_error, validation_error, ErrorContext};
+use crate::error_map::{ErrorContext, service_error_to_rpc, unavailable_error, validation_error};
 use crate::state::ServerShared;
 
 const MAX_WAIT: Duration = Duration::from_secs(10);
@@ -113,8 +113,8 @@ pub(crate) async fn begin(
     key: &str,
     params: &Value,
 ) -> Result<IdemOutcome, RpcError> {
-    let key = IdempotencyKey::new(key)
-        .map_err(|e| validation_error("idempotency_key", &e.message))?;
+    let key =
+        IdempotencyKey::new(key).map_err(|e| validation_error("idempotency_key", &e.message))?;
     let scope = IdempotencyScope::new(auth.user_id.to_string(), format!("rpc:{method}"));
     let fingerprint = fingerprint(params);
     let started = Instant::now();
@@ -124,7 +124,13 @@ pub(crate) async fn begin(
         let state = ctx
             .ports
             .idempotency
-            .begin(&scope, &key, &fingerprint, shared.now(), ctx.limits.idempotency_ttl)
+            .begin(
+                &scope,
+                &key,
+                &fingerprint,
+                shared.now(),
+                ctx.limits.idempotency_ttl,
+            )
             .await
             .map_err(|e| service_error_to_rpc(&e.into(), ErrorContext::default()))?;
         match state {
@@ -163,6 +169,9 @@ mod tests {
         let b = json!({"b": {"y": null, "x": [1, 2]}, "a": 1});
         assert_eq!(fingerprint(&a), fingerprint(&b));
         assert_ne!(fingerprint(&a), fingerprint(&json!({"a": 2})));
-        assert_ne!(fingerprint(&json!({"a": [1, 2]})), fingerprint(&json!({"a": [2, 1]})));
+        assert_ne!(
+            fingerprint(&json!({"a": [1, 2]})),
+            fingerprint(&json!({"a": [2, 1]}))
+        );
     }
 }

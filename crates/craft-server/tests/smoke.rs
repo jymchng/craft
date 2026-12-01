@@ -1,5 +1,7 @@
 //! Smoke test of the foundation: real sockets, hello, authentication.
 
+#![allow(clippy::unwrap_used, clippy::expect_used)]
+
 mod common;
 
 use common::{Conn, Http, Options, TestServer, code, hello, kind};
@@ -17,10 +19,18 @@ async fn unix_socket_hello_authenticate_health() {
     let hello = hello(&conn, &["streaming"]).await;
     assert_eq!(hello["protocol_version"], 1);
     let auth = conn
-        .call("auth.authenticate", json!({"credentials": {"type": "local_owner"}}))
+        .call(
+            "auth.authenticate",
+            json!({"credentials": {"type": "local_owner"}}),
+        )
         .await
         .unwrap();
-    assert!(auth["principal"]["user_id"].as_str().unwrap().starts_with("usr_"));
+    assert!(
+        auth["principal"]["user_id"]
+            .as_str()
+            .unwrap()
+            .starts_with("usr_")
+    );
     let info = conn.call("system.info", json!({})).await.unwrap();
     assert_eq!(info["server_name"], "craft");
     ts.shutdown().await;

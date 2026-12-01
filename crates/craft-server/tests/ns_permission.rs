@@ -34,7 +34,9 @@ async fn seed(fx: &Fx, session: &str, turn: &str, rule: ApprovalRule) -> String 
         now,
     )
     .unwrap();
-    ApprovalRepo::create(&fx.ts.harness.store, req.clone()).await.unwrap();
+    ApprovalRepo::create(&fx.ts.harness.store, req.clone())
+        .await
+        .unwrap();
     req.id.to_string()
 }
 
@@ -63,27 +65,48 @@ async fn list_get_and_dto_shape() {
     assert!(first["decision"].is_null());
 
     // pagination and status filters
-    let page = fx.ok("permission.list", json!({"session_id": sid, "limit": 1})).await;
+    let page = fx
+        .ok("permission.list", json!({"session_id": sid, "limit": 1}))
+        .await;
     assert_eq!(page["items"].as_array().unwrap().len(), 1);
     assert!(page["next_cursor"].is_string());
     let rest = fx
-        .ok("permission.list", json!({"session_id": sid, "limit": 1, "cursor": page["next_cursor"]}))
+        .ok(
+            "permission.list",
+            json!({"session_id": sid, "limit": 1, "cursor": page["next_cursor"]}),
+        )
         .await;
     assert_eq!(rest["items"].as_array().unwrap().len(), 1);
     assert_ne!(page["items"][0]["id"], rest["items"][0]["id"]);
     let approved = fx
-        .ok("permission.list", json!({"session_id": sid, "status": ["approved"]}))
+        .ok(
+            "permission.list",
+            json!({"session_id": sid, "status": ["approved"]}),
+        )
         .await;
     assert!(approved["items"].as_array().unwrap().is_empty());
-    let err = fx.err("permission.list", json!({"session_id": sid, "cursor": "x"})).await;
+    let err = fx
+        .err("permission.list", json!({"session_id": sid, "cursor": "x"}))
+        .await;
     assert_eq!(err["code"], -32007);
-    assert_err(&fx.err("permission.list", json!({})).await, -32003, "validation");
+    assert_err(
+        &fx.err("permission.list", json!({})).await,
+        -32003,
+        "validation",
+    );
 
     let got = fx.ok("permission.get", json!({"approval_id": a})).await;
     assert_eq!(got["approval"]["id"], json!(a));
-    assert_invalid_params(&fx.err("permission.get", json!({"approval_id": "ses_x"})).await);
+    assert_invalid_params(
+        &fx.err("permission.get", json!({"approval_id": "ses_x"}))
+            .await,
+    );
     assert_err(
-        &fx.err("permission.get", json!({"approval_id": "apr_00000000-0000-7000-8000-000000000000"})).await,
+        &fx.err(
+            "permission.get",
+            json!({"approval_id": "apr_00000000-0000-7000-8000-000000000000"}),
+        )
+        .await,
         -32004,
         "not_found",
     );
@@ -91,17 +114,26 @@ async fn list_get_and_dto_shape() {
     // another user cannot see approvals
     let other = fx.other_user(&[]).await;
     assert_err(
-        &other.call("permission.get", json!({"approval_id": b})).await.unwrap_err(),
+        &other
+            .call("permission.get", json!({"approval_id": b}))
+            .await
+            .unwrap_err(),
         -32004,
         "not_found",
     );
     assert_err(
-        &other.call("permission.approve", json!({"approval_id": b})).await.unwrap_err(),
+        &other
+            .call("permission.approve", json!({"approval_id": b}))
+            .await
+            .unwrap_err(),
         -32004,
         "not_found",
     );
     assert_err(
-        &other.call("permission.list", json!({"session_id": sid})).await.unwrap_err(),
+        &other
+            .call("permission.list", json!({"session_id": sid}))
+            .await
+            .unwrap_err(),
         -32004,
         "not_found",
     );
@@ -115,13 +147,21 @@ async fn approve_reject_and_repeat_semantics() {
     let b = seed(&fx, &sid, &turn, ApprovalRule::AnyApprover).await;
 
     let r = fx
-        .ok("permission.approve", json!({"approval_id": a, "comment": "looks safe"}))
+        .ok(
+            "permission.approve",
+            json!({"approval_id": a, "comment": "looks safe"}),
+        )
         .await;
     assert_eq!(r["applied"], true);
     assert_eq!(r["approval"]["status"], "approved");
     assert_eq!(r["approval"]["decision"]["decision"], "approve");
     assert_eq!(r["approval"]["decision"]["comment"], "looks safe");
-    assert!(r["approval"]["decision"]["decided_by"].as_str().unwrap().starts_with("usr_"));
+    assert!(
+        r["approval"]["decision"]["decided_by"]
+            .as_str()
+            .unwrap()
+            .starts_with("usr_")
+    );
 
     // identical repeat: success, not applied again
     let again = fx.ok("permission.approve", json!({"approval_id": a})).await;
@@ -131,25 +171,41 @@ async fn approve_reject_and_repeat_semantics() {
     let err = fx.err("permission.reject", json!({"approval_id": a})).await;
     assert_err(&err, -32005, "session_conflict");
 
-    let rej = fx.ok("permission.reject", json!({"approval_id": b, "comment": "no"})).await;
+    let rej = fx
+        .ok(
+            "permission.reject",
+            json!({"approval_id": b, "comment": "no"}),
+        )
+        .await;
     assert_eq!(rej["applied"], true);
     assert_eq!(rej["approval"]["status"], "rejected");
-    let err = fx.err("permission.approve", json!({"approval_id": b})).await;
+    let err = fx
+        .err("permission.approve", json!({"approval_id": b}))
+        .await;
     assert_err(&err, -32005, "session_conflict");
 
     // unsupported grant shapes are reported
     let c = seed(&fx, &sid, &turn, ApprovalRule::AnyApprover).await;
     let err = fx
-        .err("permission.approve", json!({"approval_id": c, "scope": "project"}))
+        .err(
+            "permission.approve",
+            json!({"approval_id": c, "scope": "project"}),
+        )
         .await;
     assert_err(&err, -32009, "unsupported_capability");
     let ok = fx
-        .ok("permission.approve", json!({"approval_id": c, "scope": "once"}))
+        .ok(
+            "permission.approve",
+            json!({"approval_id": c, "scope": "once"}),
+        )
         .await;
     assert_eq!(ok["applied"], true);
     // list by status
     let done = fx
-        .ok("permission.list", json!({"session_id": sid, "status": ["approved", "rejected"]}))
+        .ok(
+            "permission.list",
+            json!({"session_id": sid, "status": ["approved", "rejected"]}),
+        )
         .await;
     assert_eq!(done["items"].as_array().unwrap().len(), 3);
     fx.ts.shutdown().await;
@@ -164,7 +220,10 @@ async fn concurrent_decisions_apply_exactly_one() {
         let approve = fx.c.call("permission.approve", json!({"approval_id": id}));
         let reject = fx.c.call("permission.reject", json!({"approval_id": id}));
         let (a, r) = futures::join!(approve, reject);
-        let wins = [&a, &r].iter().filter(|x| x.as_ref().is_ok_and(|v| v["applied"] == true)).count();
+        let wins = [&a, &r]
+            .iter()
+            .filter(|x| x.as_ref().is_ok_and(|v| v["applied"] == true))
+            .count();
         let conflicts = [&a, &r]
             .iter()
             .filter(|x| x.as_ref().is_err_and(|e| e["code"] == -32005))
@@ -177,8 +236,14 @@ async fn concurrent_decisions_apply_exactly_one() {
     let id = seed(&fx, &sid, &turn, ApprovalRule::AnyApprover).await;
     let calls = (0..16).map(|_| fx.c.call("permission.approve", json!({"approval_id": id})));
     let results = join_all(calls).await;
-    let applied = results.iter().filter(|r| r.as_ref().is_ok_and(|v| v["applied"] == true)).count();
-    let repeats = results.iter().filter(|r| r.as_ref().is_ok_and(|v| v["applied"] == false)).count();
+    let applied = results
+        .iter()
+        .filter(|r| r.as_ref().is_ok_and(|v| v["applied"] == true))
+        .count();
+    let repeats = results
+        .iter()
+        .filter(|r| r.as_ref().is_ok_and(|v| v["applied"] == false))
+        .count();
     assert_eq!(applied, 1, "{results:?}");
     assert_eq!(repeats, 15, "{results:?}");
     fx.ts.shutdown().await;
@@ -190,16 +255,29 @@ async fn only_approver_level_clients_decide() {
     let id = seed(&fx, &sid, &turn, ApprovalRule::AnyApprover).await;
     // an observer-capped attachment cannot decide (and cannot mutate), but can read
     let observer = fx.ts.unix_client(&[]).await;
-    ok_on(&observer, "session.attach", json!({"session_id": sid, "access_level": "observer"})).await;
+    ok_on(
+        &observer,
+        "session.attach",
+        json!({"session_id": sid, "access_level": "observer"}),
+    )
+    .await;
     ok_on(&observer, "permission.get", json!({"approval_id": id})).await;
-    let err = observer.call("permission.reject", json!({"approval_id": id})).await.unwrap_err();
+    let err = observer
+        .call("permission.reject", json!({"approval_id": id}))
+        .await
+        .unwrap_err();
     assert_err(&err, -32002, "authorization");
-    let err = observer.call("permission.approve", json!({"approval_id": id})).await.unwrap_err();
+    let err = observer
+        .call("permission.approve", json!({"approval_id": id}))
+        .await
+        .unwrap_err();
     assert_err(&err, -32002, "authorization");
     let stored = fx.ok("permission.get", json!({"approval_id": id})).await;
     assert_eq!(stored["approval"]["status"], "pending");
     // the uncapped owner can
-    let ok = fx.ok("permission.approve", json!({"approval_id": id})).await;
+    let ok = fx
+        .ok("permission.approve", json!({"approval_id": id}))
+        .await;
     assert_eq!(ok["applied"], true);
     fx.ts.shutdown().await;
 }
@@ -207,9 +285,17 @@ async fn only_approver_level_clients_decide() {
 #[tokio::test]
 async fn multi_approver_rules_stay_pending_until_satisfied() {
     let (fx, sid, turn) = setup().await;
-    let id = seed(&fx, &sid, &turn, ApprovalRule::MultipleRequired { required: 2 }).await;
+    let id = seed(
+        &fx,
+        &sid,
+        &turn,
+        ApprovalRule::MultipleRequired { required: 2 },
+    )
+    .await;
     // the same user cannot satisfy a two-approver rule alone
-    let first = fx.c.call("permission.approve", json!({"approval_id": id})).await;
+    let first =
+        fx.c.call("permission.approve", json!({"approval_id": id}))
+            .await;
     match first {
         Ok(v) => assert_eq!(v["approval"]["status"], "pending", "{v:#}"),
         Err(e) => assert!(matches!(e["code"].as_i64(), Some(-32005 | -32003)), "{e:#}"),

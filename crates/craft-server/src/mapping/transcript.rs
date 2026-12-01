@@ -90,15 +90,23 @@ struct Shape {
 
 fn shape(p: &ItemPayload) -> HandlerResult<Shape> {
     use w::{ContentKind as C, MessageRole as R, TranscriptEntryKind as K};
-    let s = |kind, role, content| Shape { kind, role, content };
+    let s = |kind, role, content| Shape {
+        kind,
+        role,
+        content,
+    };
     Ok(match p {
         ItemPayload::UserMessage(m) => s(K::UserMessage, Some(R::User), vec![text_part(&m.text)]),
-        ItemPayload::AssistantMessage(m) => {
-            s(K::AssistantMessage, Some(R::Assistant), vec![text_part(m.content.text())])
-        }
-        ItemPayload::ReasoningSummary(r) => {
-            s(K::AssistantMessage, Some(R::Assistant), vec![text_part(r.summary.text())])
-        }
+        ItemPayload::AssistantMessage(m) => s(
+            K::AssistantMessage,
+            Some(R::Assistant),
+            vec![text_part(m.content.text())],
+        ),
+        ItemPayload::ReasoningSummary(r) => s(
+            K::AssistantMessage,
+            Some(R::Assistant),
+            vec![text_part(r.summary.text())],
+        ),
         ItemPayload::ToolCall(c) => s(
             K::ToolCall,
             Some(R::Tool),
@@ -112,7 +120,9 @@ fn shape(p: &ItemPayload) -> HandlerResult<Shape> {
             let mut part = w::ContentPart {
                 kind: C::ToolResult,
                 text: Some(r.output.clone()),
-                data: Some(json!({"tool_execution_id": r.tool_execution_id.to_string(), "is_error": r.is_error, "truncated": r.truncated})),
+                data: Some(
+                    json!({"tool_execution_id": r.tool_execution_id.to_string(), "is_error": r.is_error, "truncated": r.truncated}),
+                ),
                 artifact: None,
                 fallback_text: None,
             };
@@ -133,7 +143,11 @@ fn shape(p: &ItemPayload) -> HandlerResult<Shape> {
         ItemPayload::FileRead(f) => s(
             K::ToolResult,
             Some(R::Tool),
-            vec![structured(C::Structured, json!({"path": f.path, "line_range": f.line_range}), &format!("[read {}]", f.path))],
+            vec![structured(
+                C::Structured,
+                json!({"path": f.path, "line_range": f.line_range}),
+                &format!("[read {}]", f.path),
+            )],
         ),
         ItemPayload::FileChange(f) => s(
             K::ToolResult,
@@ -147,12 +161,20 @@ fn shape(p: &ItemPayload) -> HandlerResult<Shape> {
         ItemPayload::SearchResult(r) => s(
             K::ToolResult,
             Some(R::Tool),
-            vec![structured(C::Structured, json!({"query": r.query, "hits": r.hits, "truncated": r.truncated}), &format!("[search: {}]", r.query))],
+            vec![structured(
+                C::Structured,
+                json!({"query": r.query, "hits": r.hits, "truncated": r.truncated}),
+                &format!("[search: {}]", r.query),
+            )],
         ),
         ItemPayload::ApprovalRequest(a) => s(
             K::ApprovalRequest,
             None,
-            vec![structured(C::Structured, json!({"approval_id": a.approval_id.to_string()}), "[approval requested]")],
+            vec![structured(
+                C::Structured,
+                json!({"approval_id": a.approval_id.to_string()}),
+                "[approval requested]",
+            )],
         ),
         ItemPayload::ApprovalResponse(a) => s(
             K::ApprovalResult,
@@ -163,20 +185,38 @@ fn shape(p: &ItemPayload) -> HandlerResult<Shape> {
                 "[approval decided]",
             )],
         ),
-        ItemPayload::AgentDelegation(x) => s(K::AgentHandoff, None, vec![text_part(&x.task_summary)]),
+        ItemPayload::AgentDelegation(x) => {
+            s(K::AgentHandoff, None, vec![text_part(&x.task_summary)])
+        }
         ItemPayload::AgentResult(x) => s(K::SubagentActivity, None, vec![text_part(&x.summary)]),
         ItemPayload::ImageInput(i) => s(
             K::UserMessage,
             Some(R::User),
-            vec![artifact_part(C::Image, &i.artifact_id, Some(&i.media_type), None, i.alt_text.as_deref().unwrap_or("[image]"))?],
+            vec![artifact_part(
+                C::Image,
+                &i.artifact_id,
+                Some(&i.media_type),
+                None,
+                i.alt_text.as_deref().unwrap_or("[image]"),
+            )?],
         ),
         ItemPayload::Attachment(a) => s(
             K::UserMessage,
             Some(R::User),
-            vec![artifact_part(C::File, &a.artifact_id, Some(&a.media_type), Some(&a.name), &format!("[file: {}]", a.name))?],
+            vec![artifact_part(
+                C::File,
+                &a.artifact_id,
+                Some(&a.media_type),
+                Some(&a.name),
+                &format!("[file: {}]", a.name),
+            )?],
         ),
         ItemPayload::Error(e) => s(K::Error, Some(R::System), vec![text_part(&e.error.message)]),
-        ItemPayload::StatusUpdate(u) => s(K::ExecutionStatus, Some(R::System), vec![text_part(&u.message)]),
+        ItemPayload::StatusUpdate(u) => s(
+            K::ExecutionStatus,
+            Some(R::System),
+            vec![text_part(&u.message)],
+        ),
     })
 }
 
@@ -211,7 +251,11 @@ pub(crate) fn entry(i: &d::Item) -> HandlerResult<w::TranscriptEntry> {
         redaction: None,
         created_at: i.created_at,
         updated_at: i.completed_at,
-        finalized_at: if i.status == ItemStatus::Completed { i.completed_at } else { None },
+        finalized_at: if i.status == ItemStatus::Completed {
+            i.completed_at
+        } else {
+            None
+        },
     };
     match &i.payload {
         ItemPayload::Error(e) if !redacted => out.error = Some(error_summary(&e.error)),

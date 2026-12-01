@@ -24,6 +24,4 @@ pub mod token;
 
 pub use audit::AuthAudit;
 pub use context::{AuthContext, AuthMethod, scopes};
-pub use token::{
-    CreatedToken, MemoryTokenStore, NewToken, TokenError, TokenInfo, TokenStore,
-};
+pub use token::{CreatedToken, MemoryTokenStore, NewToken, TokenError, TokenInfo, TokenStore};

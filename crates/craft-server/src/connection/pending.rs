@@ -91,7 +91,10 @@ mod tests {
         assert!(calls.begin().is_none(), "bounded");
         assert!(calls.resolve(Response::success(id1.clone(), json!({}))));
         assert!(rx1.await.is_ok());
-        assert!(!calls.resolve(Response::success(id1, json!({}))), "late/duplicate");
+        assert!(
+            !calls.resolve(Response::success(id1, json!({}))),
+            "late/duplicate"
+        );
         assert_eq!(calls.len(), 1);
         assert!(calls.begin().is_some());
     }

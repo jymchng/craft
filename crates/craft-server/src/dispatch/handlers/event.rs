@@ -7,9 +7,7 @@ use craft_domain::sequence::Sequence;
 use craft_protocol::events::{
     AckResult, CursorInvalidDetails, EventEnvelope, ReplayResult, cursor_invalid_error,
 };
-use craft_protocol::methods::{
-    EventListResult, EventSnapshotResult, Request, Response,
-};
+use craft_protocol::methods::{EventListResult, EventSnapshotResult, Request, Response};
 use craft_protocol::pagination::{PageInfo, SortDirection};
 
 use super::Call;
@@ -35,13 +33,17 @@ fn sequence(n: u64, field: &str) -> HandlerResult<Option<Sequence>> {
 /// Maps a page of stored events to wire envelopes, dropping the types the
 /// caller excluded or its negotiated capabilities cannot use. Coverage stays
 /// contiguous: the page's range is reported by the caller.
-fn envelopes(call: &Call<'_>, page: &EventPage, filter: &ReadFilter) -> HandlerResult<Vec<EventEnvelope>> {
+fn envelopes(
+    call: &Call<'_>,
+    page: &EventPage,
+    filter: &ReadFilter,
+) -> HandlerResult<Vec<EventEnvelope>> {
     let caps = call.conn.capabilities();
     let mut out = Vec::with_capacity(page.events.len());
     for ev in &page.events {
         let env = event_map::envelope(ev)?;
         if caps.accepts_event_type(&env.event_type)
-            && !filter.exclude_types.iter().any(|t| *t == env.event_type)
+            && !filter.exclude_types.contains(&env.event_type)
         {
             out.push(env);
         }
@@ -63,9 +65,14 @@ pub(crate) async fn handle(call: &Call<'_>, request: Request) -> HandlerResult<R
         Request::EventReplay(p) => {
             let session: SessionId = dom(p.session_id.as_str(), "session_id")?;
             let after = sequence(p.after_sequence, "after_sequence")?;
-            let limit = p.limit.unwrap_or(DEFAULT_REPLAY_LIMIT).clamp(1, MAX_REPLAY_LIMIT);
+            let limit = p
+                .limit
+                .unwrap_or(DEFAULT_REPLAY_LIMIT)
+                .clamp(1, MAX_REPLAY_LIMIT);
             let filter = read_filter(p.filter.as_ref())?;
-            let page = events.read_range(principal, &session, after, limit, &filter.store).await?;
+            let page = events
+                .read_range(principal, &session, after, limit, &filter.store)
+                .await?;
             Response::EventReplay(ReplayResult {
                 session_id: p.session_id,
                 after_sequence: p.after_sequence,
@@ -77,7 +84,10 @@ pub(crate) async fn handle(call: &Call<'_>, request: Request) -> HandlerResult<R
         }
         Request::EventList(p) => {
             if p.order == Some(SortDirection::Desc) {
-                return Err(ServiceError::unsupported("event.list returns oldest first; order=desc is not supported yet").into());
+                return Err(ServiceError::unsupported(
+                    "event.list returns oldest first; order=desc is not supported yet",
+                )
+                .into());
             }
             let session: SessionId = dom(p.session_id.as_str(), "session_id")?;
             let after = match &p.page.cursor {
@@ -92,15 +102,25 @@ pub(crate) async fn handle(call: &Call<'_>, request: Request) -> HandlerResult<R
             };
             let filter = read_filter(p.filter.as_ref())?;
             let page = events
-                .read_range(principal, &session, after, p.page.effective_limit(), &filter.store)
+                .read_range(
+                    principal,
+                    &session,
+                    after,
+                    p.page.effective_limit(),
+                    &filter.store,
+                )
                 .await?;
             let mut wire_events = envelopes(call, &page, &filter)?;
             wire_events.retain(|e| {
-                p.since.is_none_or(|t| e.recorded_at() >= t) && p.until.is_none_or(|t| e.recorded_at() < t)
+                p.since.is_none_or(|t| e.recorded_at() >= t)
+                    && p.until.is_none_or(|t| e.recorded_at() < t)
             });
             let next = page
                 .has_more
-                .then(|| page.next_after.map(|s| format!("{CURSOR_PREFIX}{}", s.get())))
+                .then(|| {
+                    page.next_after
+                        .map(|s| format!("{CURSOR_PREFIX}{}", s.get()))
+                })
                 .flatten();
             Response::EventList(EventListResult {
                 events: wire_events,
@@ -113,7 +133,10 @@ pub(crate) async fn handle(call: &Call<'_>, request: Request) -> HandlerResult<R
                 return Err(validation_error("sequence", "must be at least 1").into());
             };
             let client = principal.client_id.ok_or_else(|| {
-                validation_error("client", "send client.hello and session.attach before acknowledging events")
+                validation_error(
+                    "client",
+                    "send client.hello and session.attach before acknowledging events",
+                )
             })?;
             let attachment = call
                 .svc
@@ -123,7 +146,10 @@ pub(crate) async fn handle(call: &Call<'_>, request: Request) -> HandlerResult<R
                 .find_connected(&session, &client)
                 .await?
                 .ok_or_else(|| {
-                    validation_error("session_id", "this client is not attached: call session.attach first")
+                    validation_error(
+                        "session_id",
+                        "this client is not attached: call session.attach first",
+                    )
                 })?;
             let (updated, _advanced) = call
                 .svc
@@ -152,11 +178,14 @@ pub(crate) async fn handle(call: &Call<'_>, request: Request) -> HandlerResult<R
                 .iter()
                 .map(session_map::attachment)
                 .collect::<HandlerResult<Vec<_>>>()?;
-            let session_dto = session_map::session(&stored, u32::try_from(connected.len()).unwrap_or(u32::MAX))?;
+            let session_dto =
+                session_map::session(&stored, u32::try_from(connected.len()).unwrap_or(u32::MAX))?;
             Response::EventSnapshot(EventSnapshotResult {
                 snapshot: snapshot(&view, session_dto, attachments, p.max_turns, p.max_items)?,
             })
         }
-        other => return Err(not_implemented(other.method().as_str(), "not an event method").into()),
+        other => {
+            return Err(not_implemented(other.method().as_str(), "not an event method").into());
+        }
     })
 }

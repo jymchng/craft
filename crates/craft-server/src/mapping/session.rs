@@ -21,16 +21,14 @@ use craft_domain::entities::{
 };
 use craft_domain::events::payloads::ForkPoint;
 use craft_domain::names::{AgentId as DomainAgentId, ModelId, ProviderId};
-use craft_protocol::dto::{
-    self as dto, JsonObject, SessionSummary,
-};
+use craft_protocol::dto::{self as dto, JsonObject, SessionSummary};
 use craft_protocol::ids::{
     AgentId, AttachmentId, ClientId, ConnectionId, ProjectId, RuntimeId, SessionId, TurnId, UserId,
     WorkspaceId,
 };
 use craft_protocol::methods::{
-    ArchivedFilter as WireArchived, ForkPoint as WireForkPoint, SessionCreateParams, SessionForkParams, SessionListParams,
-    SessionSortField, SessionUpdateParams,
+    ArchivedFilter as WireArchived, ForkPoint as WireForkPoint, SessionCreateParams,
+    SessionForkParams, SessionListParams, SessionSortField, SessionUpdateParams,
 };
 use craft_protocol::pagination::SortDirection as WireSort;
 
@@ -89,12 +87,22 @@ pub fn config_from_wire(c: &dto::SessionConfig) -> HandlerResult<SessionConfig> 
     let tool_permissions: ToolPermissions = if c.tool_permissions.is_empty() {
         ToolPermissions::default()
     } else {
-        reshape(&c.tool_permissions).map_err(|_| validation_error("configuration.tool_permissions", "expected {allow: [..], deny: [..]}"))?
+        reshape(&c.tool_permissions).map_err(|_| {
+            validation_error(
+                "configuration.tool_permissions",
+                "expected {allow: [..], deny: [..]}",
+            )
+        })?
     };
     let context: ContextSettings = if c.context.is_empty() {
         ContextSettings::default()
     } else {
-        reshape(&c.context).map_err(|_| validation_error("configuration.context", "expected {max_context_tokens, compaction}"))?
+        reshape(&c.context).map_err(|_| {
+            validation_error(
+                "configuration.context",
+                "expected {max_context_tokens, compaction}",
+            )
+        })?
     };
     let reasoning_effort = c
         .reasoning_effort
@@ -176,10 +184,16 @@ pub fn session(v: &Versioned<Session>, attached_clients: u32) -> HandlerResult<d
         execution_mode: enum_to_wire(&s.execution_mode)?,
         configuration: config_to_wire(&s.config)?,
         tags: s.tags.clone(),
-        metadata: s.metadata.iter().map(|(k, v)| (k.clone(), v.clone())).collect(),
+        metadata: s
+            .metadata
+            .iter()
+            .map(|(k, v)| (k.clone(), v.clone()))
+            .collect(),
         current_turn_id: s.current_turn_id.as_ref().map(wire).transpose()?,
         current_runtime_id: s.current_runtime_id.as_ref().map(wire).transpose()?,
-        last_event_sequence: s.last_event_sequence.map_or(0, craft_domain::sequence::Sequence::get),
+        last_event_sequence: s
+            .last_event_sequence
+            .map_or(0, craft_domain::sequence::Sequence::get),
         attached_clients,
         revision: v.revision.get(),
         created_at: s.created_at,
@@ -203,7 +217,9 @@ pub fn summary(s: &Session) -> HandlerResult<SessionSummary> {
         status: enum_to_wire(&s.status)?,
         execution_mode: enum_to_wire(&s.execution_mode)?,
         current_turn_id: s.current_turn_id.as_ref().map(wire::<TurnId>).transpose()?,
-        last_event_sequence: s.last_event_sequence.map_or(0, craft_domain::sequence::Sequence::get),
+        last_event_sequence: s
+            .last_event_sequence
+            .map_or(0, craft_domain::sequence::Sequence::get),
         updated_at: s.updated_at,
     })
 }
@@ -268,7 +284,11 @@ pub fn runtime(r: &Runtime) -> HandlerResult<dto::Runtime> {
         terminated_at: r.terminated_at,
         recovery_state,
         checkpoint_id: r.checkpoint_id.as_ref().map(wire).transpose()?,
-        metadata: r.metadata.iter().map(|(k, v)| (k.clone(), v.clone())).collect(),
+        metadata: r
+            .metadata
+            .iter()
+            .map(|(k, v)| (k.clone(), v.clone()))
+            .collect(),
     })
 }
 
@@ -279,21 +299,36 @@ pub fn runtime(r: &Runtime) -> HandlerResult<dto::Runtime> {
 /// # Errors
 ///
 /// `unsupported` for features the service cannot honour yet (`parent_session_id`
-/// - use `agent.spawn`, `metadata`, `initial_instructions`); validation errors
+/// (use `agent.spawn`), `metadata`, `initial_instructions`); validation errors
 /// for malformed ids or configuration.
 pub fn create(p: &SessionCreateParams) -> HandlerResult<CreateSession> {
     if p.parent_session_id.is_some() {
-        return Err(ServiceError::unsupported("child sessions are created with agent.spawn").into());
+        return Err(
+            ServiceError::unsupported("child sessions are created with agent.spawn").into(),
+        );
     }
     if !p.metadata.is_empty() {
-        return Err(ServiceError::unsupported("session metadata cannot be set at creation yet").into());
+        return Err(
+            ServiceError::unsupported("session metadata cannot be set at creation yet").into(),
+        );
     }
     if p.initial_instructions.is_some() {
-        return Err(ServiceError::unsupported("initial_instructions are not supported yet; start a turn").into());
+        return Err(ServiceError::unsupported(
+            "initial_instructions are not supported yet; start a turn",
+        )
+        .into());
     }
     Ok(CreateSession {
-        project_id: p.project_id.as_ref().map(|i| dom(i.as_str(), "project_id")).transpose()?,
-        workspace_id: p.workspace_id.as_ref().map(|i| dom(i.as_str(), "workspace_id")).transpose()?,
+        project_id: p
+            .project_id
+            .as_ref()
+            .map(|i| dom(i.as_str(), "project_id"))
+            .transpose()?,
+        workspace_id: p
+            .workspace_id
+            .as_ref()
+            .map(|i| dom(i.as_str(), "workspace_id"))
+            .transpose()?,
         title: p.title.clone(),
         description: p.description.clone().unwrap_or_default(),
         execution_mode: p
@@ -352,7 +387,11 @@ pub fn fork(p: &SessionForkParams) -> HandlerResult<ForkRequest> {
     Ok(ForkRequest {
         point,
         title: p.title.clone(),
-        workspace_id: p.workspace_id.as_ref().map(|i| dom(i.as_str(), "workspace_id")).transpose()?,
+        workspace_id: p
+            .workspace_id
+            .as_ref()
+            .map(|i| dom(i.as_str(), "workspace_id"))
+            .transpose()?,
         config: optional_config(&p.configuration)?,
         execution_mode: None,
     })
@@ -382,8 +421,16 @@ pub fn query(p: &SessionListParams) -> HandlerResult<SessionQuery> {
         Some(_) => return Err(validation_error("filter.archived", "unknown value").into()),
     };
     let filter = SessionFilter {
-        project_id: f.project_id.as_ref().map(|i| dom(i.as_str(), "filter.project_id")).transpose()?,
-        workspace_id: f.workspace_id.as_ref().map(|i| dom(i.as_str(), "filter.workspace_id")).transpose()?,
+        project_id: f
+            .project_id
+            .as_ref()
+            .map(|i| dom(i.as_str(), "filter.project_id"))
+            .transpose()?,
+        workspace_id: f
+            .workspace_id
+            .as_ref()
+            .map(|i| dom(i.as_str(), "filter.workspace_id"))
+            .transpose()?,
         statuses,
         execution_mode: f
             .execution_mode
@@ -396,7 +443,11 @@ pub fn query(p: &SessionListParams) -> HandlerResult<SessionQuery> {
             .transpose()
             .map_err(|e| invalid("filter.agent_profile", &e))?,
         parent,
-        owner_id: f.owner_id.as_ref().map(|i| dom(i.as_str(), "filter.owner_id")).transpose()?,
+        owner_id: f
+            .owner_id
+            .as_ref()
+            .map(|i| dom(i.as_str(), "filter.owner_id"))
+            .transpose()?,
         created_after: f.created_after,
         created_before: f.created_before,
         last_activity_after: f.last_activity_after,
@@ -406,7 +457,10 @@ pub fn query(p: &SessionListParams) -> HandlerResult<SessionQuery> {
         title_contains: None,
     };
     let (sort, direction) = match p.sort {
-        None => (SessionSortKey::LastActivity, craft_application::ports::SortDirection::Descending),
+        None => (
+            SessionSortKey::LastActivity,
+            craft_application::ports::SortDirection::Descending,
+        ),
         Some(s) => (
             match s.field {
                 SessionSortField::LastActivity => SessionSortKey::LastActivity,
@@ -438,9 +492,11 @@ mod tests {
 
     #[test]
     fn config_roundtrip() {
-        let mut c = SessionConfig::default();
-        c.model = Some(ModelId::new("m-1").unwrap());
-        c.reasoning_effort = Some(ReasoningEffort::High);
+        let mut c = SessionConfig {
+            model: Some(ModelId::new("m-1").unwrap()),
+            reasoning_effort: Some(ReasoningEffort::High),
+            ..SessionConfig::default()
+        };
         c.budgets.max_tokens = Some(10);
         c.agent_profile = Some(DomainAgentId::new("coder").unwrap());
         let w = config_to_wire(&c).unwrap();
@@ -452,14 +508,8 @@ mod tests {
     #[test]
     fn session_maps_ids_and_cancelled_degrades() {
         let now = chrono::Utc::now();
-        let mut s = Session::new_root(
-            DP::new(),
-            DW::new(),
-            DU::new(),
-            NewSession::default(),
-            now,
-        )
-        .unwrap();
+        let mut s =
+            Session::new_root(DP::new(), DW::new(), DU::new(), NewSession::default(), now).unwrap();
         s.status = craft_domain::state::SessionStatus::Cancelled;
         let v = Versioned::new(Revision::from_raw(3), s);
         let w = session(&v, 2).unwrap();

@@ -16,7 +16,10 @@ use crate::mapping::item::{item, offset_page};
 use crate::mapping::turn as map;
 use crate::mapping::{HandlerResult, dom, enum_to_domain, page_info, page_request};
 
-async fn load_item(call: &Call<'_>, id: &craft_domain::ids::ItemId) -> HandlerResult<craft_protocol::dto::Item> {
+async fn load_item(
+    call: &Call<'_>,
+    id: &craft_domain::ids::ItemId,
+) -> HandlerResult<craft_protocol::dto::Item> {
     let stored = call.svc.ctx.ports.items.get(id).await?;
     item(&stored.value)
 }
@@ -34,7 +37,9 @@ pub(crate) async fn handle(call: &Call<'_>, request: Request) -> HandlerResult<R
     Ok(match request {
         Request::TurnStart(p) => {
             if !p.input.artifact_ids.is_empty() {
-                return Err(ServiceError::unsupported("artifact inputs are not supported yet").into());
+                return Err(
+                    ServiceError::unsupported("artifact inputs are not supported yet").into(),
+                );
             }
             if p.configuration.is_some() {
                 return Err(ServiceError::unsupported(
@@ -75,13 +80,22 @@ pub(crate) async fn handle(call: &Call<'_>, request: Request) -> HandlerResult<R
         }
         Request::TurnList(p) => {
             if p.order == Some(SortDirection::Desc) {
-                return Err(ServiceError::unsupported("turn.list returns oldest first; order=desc is not supported yet").into());
+                return Err(ServiceError::unsupported(
+                    "turn.list returns oldest first; order=desc is not supported yet",
+                )
+                .into());
             }
             let session_id: SessionId = dom(p.session_id.as_str(), "session_id")?;
             if p.status.is_empty() {
-                let page = turns.list(principal, &session_id, &page_request(&p.page)).await?;
+                let page = turns
+                    .list(principal, &session_id, &page_request(&p.page))
+                    .await?;
                 Response::TurnList(TurnListResult {
-                    items: page.items.iter().map(|t| map::turn(&t.value)).collect::<HandlerResult<_>>()?,
+                    items: page
+                        .items
+                        .iter()
+                        .map(|t| map::turn(&t.value))
+                        .collect::<HandlerResult<_>>()?,
                     page: page_info(&page),
                 })
             } else {
@@ -94,7 +108,12 @@ pub(crate) async fn handle(call: &Call<'_>, request: Request) -> HandlerResult<R
                 let mut page = RepoPage::first(500);
                 loop {
                     let chunk = turns.list(principal, &session_id, &page).await?;
-                    all.extend(chunk.items.into_iter().filter(|t| wanted.contains(&t.value.status)));
+                    all.extend(
+                        chunk
+                            .items
+                            .into_iter()
+                            .filter(|t| wanted.contains(&t.value.status)),
+                    );
                     match chunk.next_cursor {
                         Some(c) => page = RepoPage::after(c, 500),
                         None => break,
@@ -102,7 +121,10 @@ pub(crate) async fn handle(call: &Call<'_>, request: Request) -> HandlerResult<R
                 }
                 let (items, info) = offset_page(all, &p.page)?;
                 Response::TurnList(TurnListResult {
-                    items: items.iter().map(|t| map::turn(&t.value)).collect::<HandlerResult<_>>()?,
+                    items: items
+                        .iter()
+                        .map(|t| map::turn(&t.value))
+                        .collect::<HandlerResult<_>>()?,
                     page: info,
                 })
             }
@@ -120,16 +142,27 @@ pub(crate) async fn handle(call: &Call<'_>, request: Request) -> HandlerResult<R
         Request::TurnSteer(p) => {
             let id: TurnId = dom(p.turn_id.as_str(), "turn_id")?;
             let turn = turns.get(principal, &id).await?;
-            let session = call.svc.sessions.get(principal, &turn.value.session_id).await?;
+            let session = call
+                .svc
+                .sessions
+                .get(principal, &turn.value.session_id)
+                .await?;
             if session.value.current_turn_id != Some(id) {
-                return Err(ServiceError::conflict("the turn is not the active turn of its session")
-                    .with_detail("active_turn_id", session.value.current_turn_id.map(|t| t.to_string()))
-                    .into());
+                return Err(ServiceError::conflict(
+                    "the turn is not the active turn of its session",
+                )
+                .with_detail(
+                    "active_turn_id",
+                    session.value.current_turn_id.map(|t| t.to_string()),
+                )
+                .into());
             }
             if p.text.trim().is_empty() {
                 return Err(validation_error("text", "must not be empty").into());
             }
-            let outcome = turns.steer(principal, &turn.value.session_id, p.text).await?;
+            let outcome = turns
+                .steer(principal, &turn.value.session_id, p.text)
+                .await?;
             Response::TurnSteer(TurnSteerResult {
                 turn: map::turn(&turns.get(principal, &id).await?.value)?,
                 item: load_item(call, &outcome.item_id).await?,

@@ -2,9 +2,7 @@
 
 use craft_application::services::ServiceError;
 use craft_domain::ids::ProjectId;
-use craft_protocol::methods::{
-    DeleteResult, ProjectListResult, ProjectResult, Request, Response,
-};
+use craft_protocol::methods::{DeleteResult, ProjectListResult, ProjectResult, Request, Response};
 
 use super::Call;
 use crate::error_map::{not_implemented, validation_error};
@@ -30,7 +28,11 @@ pub(crate) async fn handle(call: &Call<'_>, request: Request) -> HandlerResult<R
         Request::ProjectList(p) => {
             let page = projects.list(principal, &page_request(&p.page)).await?;
             Response::ProjectList(ProjectListResult {
-                items: page.items.iter().map(map::project).collect::<HandlerResult<_>>()?,
+                items: page
+                    .items
+                    .iter()
+                    .map(map::project)
+                    .collect::<HandlerResult<_>>()?,
                 page: page_info(&page),
             })
         }
@@ -53,7 +55,11 @@ pub(crate) async fn handle(call: &Call<'_>, request: Request) -> HandlerResult<R
         }
         Request::ProjectDelete(p) => {
             if !p.confirm {
-                return Err(validation_error("confirm", "deleting a project requires confirm: true").into());
+                return Err(validation_error(
+                    "confirm",
+                    "deleting a project requires confirm: true",
+                )
+                .into());
             }
             let id: ProjectId = dom(p.project_id.as_str(), "project_id")?;
             let deleted = match projects.delete(principal, &id).await {
@@ -64,6 +70,8 @@ pub(crate) async fn handle(call: &Call<'_>, request: Request) -> HandlerResult<R
             };
             Response::ProjectDelete(DeleteResult { deleted })
         }
-        other => return Err(not_implemented(other.method().as_str(), "not a project method").into()),
+        other => {
+            return Err(not_implemented(other.method().as_str(), "not a project method").into());
+        }
     })
 }

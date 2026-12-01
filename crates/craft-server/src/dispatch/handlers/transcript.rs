@@ -51,8 +51,12 @@ enum Position {
 
 fn position(p: &TranscriptGetParams) -> HandlerResult<(Position, Option<u64>)> {
     if let Some(c) = &p.page.cursor {
-        if p.after_sequence.is_some() || p.from_sequence.is_some() || p.to_sequence.is_some() || p.latest
-            || p.around_message_id.is_some() || p.around_event_id.is_some()
+        if p.after_sequence.is_some()
+            || p.from_sequence.is_some()
+            || p.to_sequence.is_some()
+            || p.latest
+            || p.around_message_id.is_some()
+            || p.around_event_id.is_some()
         {
             return Err(HandlerError::Rpc(validation_error(
                 "cursor",
@@ -79,10 +83,16 @@ fn position(p: &TranscriptGetParams) -> HandlerResult<(Position, Option<u64>)> {
         WireAnchor::Start => (Position::After(0), None),
         WireAnchor::After(n) => (Position::After(n), None),
         WireAnchor::Range { from, to } => (Position::After(from.saturating_sub(1)), to),
-        WireAnchor::AroundMessage(id) => (Position::Around(unwire(id.as_str(), "itm", "around_message_id")?), None),
+        WireAnchor::AroundMessage(id) => (
+            Position::Around(unwire(id.as_str(), "itm", "around_message_id")?),
+            None,
+        ),
         WireAnchor::Latest => (Position::Latest, None),
         WireAnchor::AroundEvent(_) => {
-            return Err(HandlerError::Rpc(validation_error("around_event_id", "not supported yet")));
+            return Err(HandlerError::Rpc(validation_error(
+                "around_event_id",
+                "not supported yet",
+            )));
         }
     })
 }
@@ -92,7 +102,10 @@ pub(crate) async fn handle(call: &Call<'_>, request: Request) -> HandlerResult<R
     Ok(match request {
         Request::TranscriptGet(p) => {
             let sid: SessionId = dom(p.session_id.as_str(), "session_id")?;
-            call.svc.ctx.authorize_session(&call.principal, &sid, Operation::Get).await?;
+            call.svc
+                .ctx
+                .authorize_session(&call.principal, &sid, Operation::Get)
+                .await?;
             if p.agent_id.is_some() {
                 return Err(validation_error(
                     "agent_id",
@@ -104,22 +117,51 @@ pub(crate) async fn handle(call: &Call<'_>, request: Request) -> HandlerResult<R
             let window = p.window.or(p.page.limit).unwrap_or(25).clamp(1, MAX_WINDOW);
             let filter = TranscriptFilter {
                 kinds: Vec::new(),
-                execution_id: p.execution_id.as_ref().map(|e| dom(e.as_str(), "execution_id")).transpose()?,
-                turn_id: p.turn_id.as_ref().map(|t| dom(t.as_str(), "turn_id")).transpose()?,
+                execution_id: p
+                    .execution_id
+                    .as_ref()
+                    .map(|e| dom(e.as_str(), "execution_id"))
+                    .transpose()?,
+                turn_id: p
+                    .turn_id
+                    .as_ref()
+                    .map(|t| dom(t.as_str(), "turn_id"))
+                    .transpose()?,
             };
             let mut page = match pos {
                 Position::After(0) => {
                     let mut page = store
-                        .page(&sid, TranscriptAnchor::Before(ordinal(u64::from(START_SCAN) + 1)?), START_SCAN, &filter)
+                        .page(
+                            &sid,
+                            TranscriptAnchor::Before(ordinal(u64::from(START_SCAN) + 1)?),
+                            START_SCAN,
+                            &filter,
+                        )
                         .await?;
                     page.has_more_after = page.has_more_after || page.items.len() > window as usize;
                     page.items.truncate(window as usize);
                     page
                 }
-                Position::After(n) => store.page(&sid, TranscriptAnchor::After(ordinal(n)?), window, &filter).await?,
-                Position::Before(n) => store.page(&sid, TranscriptAnchor::Before(ordinal(n)?), window, &filter).await?,
-                Position::Latest => store.page(&sid, TranscriptAnchor::Latest, window, &filter).await?,
-                Position::Around(id) => store.page(&sid, TranscriptAnchor::AroundItem(id), window, &filter).await?,
+                Position::After(n) => {
+                    store
+                        .page(&sid, TranscriptAnchor::After(ordinal(n)?), window, &filter)
+                        .await?
+                }
+                Position::Before(n) => {
+                    store
+                        .page(&sid, TranscriptAnchor::Before(ordinal(n)?), window, &filter)
+                        .await?
+                }
+                Position::Latest => {
+                    store
+                        .page(&sid, TranscriptAnchor::Latest, window, &filter)
+                        .await?
+                }
+                Position::Around(id) => {
+                    store
+                        .page(&sid, TranscriptAnchor::AroundItem(id), window, &filter)
+                        .await?
+                }
             };
             if let Some(to) = to {
                 let before = page.items.len();
@@ -140,28 +182,46 @@ pub(crate) async fn handle(call: &Call<'_>, request: Request) -> HandlerResult<R
             if matches!(p.order, Some(SortDirection::Desc)) {
                 entries.reverse();
             }
-            let head = call.svc.events.head(&call.principal, &sid).await?.map_or(0, Sequence::get);
+            let head = call
+                .svc
+                .events
+                .head(&call.principal, &sid)
+                .await?
+                .map_or(0, Sequence::get);
             Response::TranscriptGet(TranscriptGetResult {
                 entries,
                 head_event_sequence: head,
                 has_more_before: page.has_more_before,
                 has_more_after: page.has_more_after,
-                prev_cursor: first.filter(|_| page.has_more_before).map(|n| format!("b{n}")),
+                prev_cursor: first
+                    .filter(|_| page.has_more_before)
+                    .map(|n| format!("b{n}")),
                 page: PageInfo {
-                    next_cursor: last.filter(|_| page.has_more_after).map(|n| format!("a{n}")),
+                    next_cursor: last
+                        .filter(|_| page.has_more_after)
+                        .map(|n| format!("a{n}")),
                 },
             })
         }
         Request::TranscriptGetMessage(p) => {
             let sid: SessionId = dom(p.session_id.as_str(), "session_id")?;
-            call.svc.ctx.authorize_session(&call.principal, &sid, Operation::Get).await?;
+            call.svc
+                .ctx
+                .authorize_session(&call.principal, &sid, Operation::Get)
+                .await?;
             let id: ItemId = unwire(p.message_id.as_str(), "itm", "message_id")?;
             let item = call.svc.ctx.ports.items.get(&id).await?;
             if item.value.session_id != sid {
-                return Err(craft_application::services::ServiceError::not_found("message", id).into());
+                return Err(
+                    craft_application::services::ServiceError::not_found("message", id).into(),
+                );
             }
-            Response::TranscriptGetMessage(TranscriptGetMessageResult { entry: entry(&item.value)? })
+            Response::TranscriptGetMessage(TranscriptGetMessageResult {
+                entry: entry(&item.value)?,
+            })
         }
-        other => return Err(not_implemented(other.method().as_str(), "not a transcript method").into()),
+        other => {
+            return Err(not_implemented(other.method().as_str(), "not a transcript method").into());
+        }
     })
 }

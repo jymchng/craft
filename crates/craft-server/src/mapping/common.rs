@@ -78,8 +78,12 @@ pub fn dom<D: FromStr>(wire_id: impl AsRef<str>, field: &str) -> HandlerResult<D
 ///
 /// An internal error when the stored value is not representable on the wire.
 pub fn wire<W: TryFrom<String>>(domain: &impl Display) -> HandlerResult<W> {
-    W::try_from(domain.to_string())
-        .map_err(|_| HandlerError::Rpc(internal_error("identifier not representable on the wire", None)))
+    W::try_from(domain.to_string()).map_err(|_| {
+        HandlerError::Rpc(internal_error(
+            "identifier not representable on the wire",
+            None,
+        ))
+    })
 }
 
 /// Converts an enum through its serde name. Unknown names map to the target's
@@ -101,7 +105,10 @@ pub fn enum_to_wire<D: Serialize, W: DeserializeOwned>(domain: &D) -> HandlerRes
 ///
 /// A validation error naming `field` when the domain has no such variant
 /// (including the wire `unknown` fallback).
-pub fn enum_to_domain<W: Serialize, D: DeserializeOwned>(wire_value: &W, field: &str) -> HandlerResult<D> {
+pub fn enum_to_domain<W: Serialize, D: DeserializeOwned>(
+    wire_value: &W,
+    field: &str,
+) -> HandlerResult<D> {
     let value = serde_json::to_value(wire_value)
         .map_err(|e| HandlerError::Rpc(internal_error(&e.to_string(), None)))?;
     serde_json::from_value(value)

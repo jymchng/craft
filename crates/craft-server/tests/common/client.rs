@@ -50,7 +50,9 @@ impl Conn {
             while let Some(msg) = incoming.recv().await {
                 match msg {
                     Ok(text) => {
-                        let Ok(v) = serde_json::from_str::<Value>(&text) else { continue };
+                        let Ok(v) = serde_json::from_str::<Value>(&text) else {
+                            continue;
+                        };
                         let has_outcome = v.get("result").is_some() || v.get("error").is_some();
                         if has_outcome {
                             let waiter = v
@@ -332,7 +334,12 @@ impl Http {
     }
 
     /// Returns (HTTP status, JSON-RPC response).
-    pub async fn call_full(&self, method: &str, params: Value, meta: Option<Value>) -> (u16, Value) {
+    pub async fn call_full(
+        &self,
+        method: &str,
+        params: Value,
+        meta: Option<Value>,
+    ) -> (u16, Value) {
         let id = self.next.fetch_add(1, Ordering::SeqCst);
         let mut msg = json!({"jsonrpc": "2.0", "id": id, "method": method, "params": params});
         if let Some(m) = meta {

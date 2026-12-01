@@ -58,7 +58,10 @@ mod tests {
         assert_eq!(wire.session_id.as_str(), session.to_string());
         assert_eq!(wire.event_id.as_str(), event.envelope.event_id.to_string());
         assert_eq!(wire.timestamp, now);
-        assert_eq!(wire.correlation_id.as_str(), event.envelope.correlation_id.to_string());
+        assert_eq!(
+            wire.correlation_id.as_str(),
+            event.envelope.correlation_id.to_string()
+        );
         assert_eq!(wire.payload["to"], "running");
     }
 }

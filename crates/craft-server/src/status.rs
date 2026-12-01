@@ -63,15 +63,30 @@ pub const fn method_status(method: Method) -> Status {
         ProjectCreate | ProjectGet | ProjectList | ProjectUpdate | ProjectDelete
         | WorkspaceCreate | WorkspaceGet | WorkspaceList | WorkspaceDelete => Implemented,
         WorkspaceUpdate => NotYet("WorkspaceService has no update operation"),
-        WorkspaceSnapshot | WorkspaceRestore => NotYet("workspace snapshots arrive with the runtime wave"),
-        // session
-        SessionCreate | SessionGet | SessionList | SessionUpdate | SessionArchive
-        | SessionUnarchive | SessionDelete | SessionFork | SessionClone | SessionAttach
-        | SessionDetach | SessionResume | SessionInterrupt | SessionCancel | SessionTerminate
-        | SessionSetExecutionMode | SessionTree => Implemented,
-        SessionSubscribe | SessionUnsubscribe => {
-            Partial("bidirectional transports only (WebSocket, unix socket); use GET /sse/... over HTTP")
+        WorkspaceSnapshot | WorkspaceRestore => {
+            NotYet("workspace snapshots arrive with the runtime wave")
         }
+        // session
+        SessionCreate
+        | SessionGet
+        | SessionList
+        | SessionUpdate
+        | SessionArchive
+        | SessionUnarchive
+        | SessionDelete
+        | SessionFork
+        | SessionClone
+        | SessionAttach
+        | SessionDetach
+        | SessionResume
+        | SessionInterrupt
+        | SessionCancel
+        | SessionTerminate
+        | SessionSetExecutionMode
+        | SessionTree => Implemented,
+        SessionSubscribe | SessionUnsubscribe => Partial(
+            "bidirectional transports only (WebSocket, unix socket); use GET /sse/... over HTTP",
+        ),
         // turn / item
         TurnStart | TurnGet | TurnList | TurnInterrupt | TurnCancel | TurnSteer | ItemGet
         | ItemList => Implemented,
@@ -80,10 +95,14 @@ pub const fn method_status(method: Method) -> Status {
         PermissionUpdatePolicy => NotYet("no policy store service yet"),
         // runtime
         RuntimeGet | RuntimeList | RuntimeInspect | RuntimeStop => Implemented,
-        RuntimeRestart => Partial("stop followed by resume; generation fencing is the runtime wave's job"),
+        RuntimeRestart => {
+            Partial("stop followed by resume; generation fencing is the runtime wave's job")
+        }
         // agent
-        AgentList | AgentGet | AgentSpawn | AgentDelegate | AgentCancel | AgentInspect => {
-            Implemented
+        AgentList | AgentGet | AgentSpawn | AgentCancel => Implemented,
+        AgentInspect => Partial("recent_items and pending_approvals are not filled"),
+        AgentDelegate => {
+            NotYet("OrchestrationService cannot delegate to an existing child session")
         }
         // process
         ProcessList | ProcessGet => Implemented,
@@ -94,23 +113,34 @@ pub const fn method_status(method: Method) -> Status {
         // catalogs
         ProviderList | ModelList | ToolList | SkillList | WorkflowList => NotYet(NO_CATALOG),
         // artifacts
-        ArtifactGet | ArtifactList | ArtifactRead => NotYet("no artifact service in the application layer yet"),
+        ArtifactGet | ArtifactList | ArtifactRead => {
+            NotYet("no artifact service in the application layer yet")
+        }
         // events
         EventReplay | EventList | EventAck | EventSnapshot => Implemented,
         // diagnostics
         DiagnosticsRun | DiagnosticsSession => Implemented,
         DiagnosticsExport => NotYet("no export service yet"),
         // debugging
-        TranscriptGet | TranscriptGetMessage | ExecutionList | ExecutionGet
-        | ProviderInvocationList | ProviderInvocationGet | ToolInvocationList
-        | ToolInvocationGet | CheckpointList | CheckpointGet => Implemented,
+        TranscriptGet
+        | TranscriptGetMessage
+        | ExecutionList
+        | ExecutionGet
+        | ProviderInvocationList
+        | ProviderInvocationGet
+        | ToolInvocationList
+        | ToolInvocationGet
+        | CheckpointList
+        | CheckpointGet => Implemented,
         ExecutionTimeline => NotYet("no timeline projection yet"),
         CheckpointCreate => NotYet("checkpoint creation needs the runtime wave"),
         TraceGet | SpanGet => NotYet(NO_TRACE),
         ReplayCreate | ReplayGet | ReplayTimeline | ReplayStart | ReplayCancel | ReplayCompare => {
             NotYet(NO_REPLAY)
         }
-        RetentionGet | RetentionSet | RedactionRequest => NotYet("no retention/redaction service yet"),
+        RetentionGet | RetentionSet | RedactionRequest => {
+            NotYet("no retention/redaction service yet")
+        }
     }
 }
 
@@ -118,7 +148,8 @@ pub const fn method_status(method: Method) -> Status {
 /// `docs/api/implementation-status.md` embeds exactly this table.
 #[must_use]
 pub fn status_table_markdown() -> String {
-    let mut out = String::from("| Method | Status | Idempotency | Access | Notes |\n|---|---|---|---|---|\n");
+    let mut out =
+        String::from("| Method | Status | Idempotency | Access | Notes |\n|---|---|---|---|---|\n");
     for m in Method::ALL {
         let spec = m.spec();
         let st = method_status(*m);
@@ -128,7 +159,9 @@ pub fn status_table_markdown() -> String {
             st.label(),
             spec.idempotency.as_str(),
             spec.access.as_str(),
-            spec.capability.map(|c| format!(" + `{c}`")).unwrap_or_default(),
+            spec.capability
+                .map(|c| format!(" + `{c}`"))
+                .unwrap_or_default(),
             st.note()
         ));
     }

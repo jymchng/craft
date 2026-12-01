@@ -25,7 +25,8 @@ use crate::mapping::{HandlerResult, dom, enum_to_domain};
 fn is_repeat(a: &ApprovalRequest, user: craft_domain::ids::UserId, decision: DecisionKind) -> bool {
     let status_matches = matches!(
         (decision, a.status),
-        (DecisionKind::Approve, ApprovalStatus::Approved) | (DecisionKind::Reject, ApprovalStatus::Rejected)
+        (DecisionKind::Approve, ApprovalStatus::Approved)
+            | (DecisionKind::Reject, ApprovalStatus::Rejected)
     );
     status_matches
         && a.decisions
@@ -73,7 +74,9 @@ pub(crate) async fn handle(call: &Call<'_>, request: Request) -> HandlerResult<R
     Ok(match request {
         Request::PermissionList(p) => {
             let Some(session) = &p.session_id else {
-                return Err(validation_error("session_id", "approvals are listed per session").into());
+                return Err(
+                    validation_error("session_id", "approvals are listed per session").into(),
+                );
             };
             let session: SessionId = dom(session.as_str(), "session_id")?;
             call.svc
@@ -98,7 +101,10 @@ pub(crate) async fn handle(call: &Call<'_>, request: Request) -> HandlerResult<R
             all.sort_by_key(|a| (a.created_at, a.id.to_string()));
             let (items, info) = offset_page(all, &p.page)?;
             Response::PermissionList(PermissionListResult {
-                items: items.iter().map(approval_request).collect::<HandlerResult<_>>()?,
+                items: items
+                    .iter()
+                    .map(approval_request)
+                    .collect::<HandlerResult<_>>()?,
                 page: info,
             })
         }
@@ -121,6 +127,8 @@ pub(crate) async fn handle(call: &Call<'_>, request: Request) -> HandlerResult<R
         Request::PermissionReject(p) => {
             return decide(call, &p.approval_id, DecisionKind::Reject, p.comment).await;
         }
-        other => return Err(not_implemented(other.method().as_str(), "not a permission method").into()),
+        other => {
+            return Err(not_implemented(other.method().as_str(), "not a permission method").into());
+        }
     })
 }

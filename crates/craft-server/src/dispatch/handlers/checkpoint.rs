@@ -18,7 +18,10 @@ pub(crate) async fn handle(call: &Call<'_>, request: Request) -> HandlerResult<R
     Ok(match request {
         Request::CheckpointList(p) => {
             let sid: SessionId = dom(p.session_id.as_str(), "session_id")?;
-            call.svc.ctx.authorize_session(&call.principal, &sid, Operation::Get).await?;
+            call.svc
+                .ctx
+                .authorize_session(&call.principal, &sid, Operation::Get)
+                .await?;
             let page = store.list(&sid, &page_request(&p.page)).await?;
             let mut items = Vec::new();
             for c in &page.items {
@@ -39,10 +42,16 @@ pub(crate) async fn handle(call: &Call<'_>, request: Request) -> HandlerResult<R
                 .ctx
                 .authorize_session(&call.principal, &c.session_id, Operation::Get)
                 .await?;
-            Response::CheckpointGet(CheckpointResult { checkpoint: checkpoint(&c)? })
+            Response::CheckpointGet(CheckpointResult {
+                checkpoint: checkpoint(&c)?,
+            })
         }
         other => {
-            return Err(not_implemented(other.method().as_str(), "checkpoint creation needs the runtime wave").into());
+            return Err(not_implemented(
+                other.method().as_str(),
+                "checkpoint creation needs the runtime wave",
+            )
+            .into());
         }
     })
 }

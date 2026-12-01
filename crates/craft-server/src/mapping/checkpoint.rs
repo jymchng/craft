@@ -17,7 +17,8 @@
 //! | `label` | none (the domain has no label) |
 
 use craft_domain::entities::{
-    CHECKPOINT_PAYLOAD_SCHEMA_VERSION, Checkpoint, CheckpointKind, CheckpointPayload, OperationRef, PendingWork,
+    CHECKPOINT_PAYLOAD_SCHEMA_VERSION, Checkpoint, CheckpointKind, CheckpointPayload, OperationRef,
+    PendingWork,
 };
 use craft_protocol::dto as w;
 
@@ -35,11 +36,20 @@ fn trigger(k: CheckpointKind) -> w::CheckpointTrigger {
 fn operation(w_: &PendingWork) -> w::IncompleteOperation {
     let (kind, id) = match w_.operation {
         OperationRef::ProviderInvocation(i) => (w::EntityKind::ProviderInvocation, i.to_string()),
-        OperationRef::ToolExecution(i) => (w::EntityKind::ToolInvocation, i.to_string().replacen("tex_", "tli_", 1)),
+        OperationRef::ToolExecution(i) => (
+            w::EntityKind::ToolInvocation,
+            i.to_string().replacen("tex_", "tli_", 1),
+        ),
         OperationRef::Process(i) => (w::EntityKind::Unknown, i.to_string()),
         OperationRef::Approval(i) => (w::EntityKind::Approval, i.to_string()),
-        OperationRef::Message(i) => (w::EntityKind::Message, i.to_string().replacen("itm_", "msg_", 1)),
-        OperationRef::Checkpoint(i) => (w::EntityKind::Checkpoint, i.to_string().replacen("ckp_", "chk_", 1)),
+        OperationRef::Message(i) => (
+            w::EntityKind::Message,
+            i.to_string().replacen("itm_", "msg_", 1),
+        ),
+        OperationRef::Checkpoint(i) => (
+            w::EntityKind::Checkpoint,
+            i.to_string().replacen("ckp_", "chk_", 1),
+        ),
         OperationRef::Delegation(i) => (w::EntityKind::Agent, i.to_string()),
     };
     let class = if w_.has_recorded_result {

@@ -76,7 +76,11 @@ pub(crate) fn run_report(
     areas: &[w::DiagnosticArea],
     now: DateTime<Utc>,
 ) -> w::DiagnosticReport {
-    let wanted = if areas.is_empty() { all_areas() } else { areas.to_vec() };
+    let wanted = if areas.is_empty() {
+        all_areas()
+    } else {
+        areas.to_vec()
+    };
     let items: Vec<w::DiagnosticFinding> = findings
         .iter()
         .map(finding)
@@ -127,7 +131,11 @@ pub(crate) fn session_findings(i: &SessionInspection) -> Vec<w::DiagnosticFindin
     }
     if let Some(rt) = &i.runtime {
         let (code, sev, text) = match rt.status {
-            RuntimeStatus::Stalled => ("runtime_stalled", w::Severity::Warning, "the runtime missed its heartbeats"),
+            RuntimeStatus::Stalled => (
+                "runtime_stalled",
+                w::Severity::Warning,
+                "the runtime missed its heartbeats",
+            ),
             RuntimeStatus::Failed => ("runtime_failed", w::Severity::Error, "the runtime failed"),
             _ => ("", w::Severity::Info, ""),
         };
@@ -147,7 +155,10 @@ pub(crate) fn session_findings(i: &SessionInspection) -> Vec<w::DiagnosticFindin
             "pending_approvals",
             w::DiagnosticArea::Sessions,
             w::Severity::Info,
-            format!("{} approval(s) are waiting for a decision", i.pending_approvals.len()),
+            format!(
+                "{} approval(s) are waiting for a decision",
+                i.pending_approvals.len()
+            ),
             "approve or reject them with permission.approve / permission.reject",
             Some(sid.clone()),
         );
@@ -170,7 +181,10 @@ pub(crate) fn session_findings(i: &SessionInspection) -> Vec<w::DiagnosticFindin
 }
 
 /// The report of `diagnostics.session`.
-pub(crate) fn session_report(i: &SessionInspection, now: DateTime<Utc>) -> HandlerResult<w::DiagnosticReport> {
+pub(crate) fn session_report(
+    i: &SessionInspection,
+    now: DateTime<Utc>,
+) -> HandlerResult<w::DiagnosticReport> {
     let findings = session_findings(i);
     Ok(w::DiagnosticReport {
         schema_version: w::default_schema_version(),

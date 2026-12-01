@@ -17,7 +17,9 @@ pub(crate) async fn handle(call: &Call<'_>, request: Request) -> HandlerResult<R
     Ok(match request {
         Request::WorkspaceCreate(p) => {
             let project: ProjectId = dom(p.project_id.as_str(), "project_id")?;
-            let created = workspaces.create(principal, &project, map::create(&p)?).await?;
+            let created = workspaces
+                .create(principal, &project, map::create(&p)?)
+                .await?;
             Response::WorkspaceCreate(WorkspaceResult {
                 workspace: map::workspace(&created)?,
             })
@@ -30,20 +32,30 @@ pub(crate) async fn handle(call: &Call<'_>, request: Request) -> HandlerResult<R
         }
         Request::WorkspaceList(p) => {
             let Some(project) = &p.project_id else {
-                return Err(validation_error("project_id", "workspaces are listed per project").into());
+                return Err(
+                    validation_error("project_id", "workspaces are listed per project").into(),
+                );
             };
             let project: ProjectId = dom(project.as_str(), "project_id")?;
             let page = workspaces
                 .list(principal, &project, &page_request(&p.page))
                 .await?;
             Response::WorkspaceList(WorkspaceListResult {
-                items: page.items.iter().map(map::workspace).collect::<HandlerResult<_>>()?,
+                items: page
+                    .items
+                    .iter()
+                    .map(map::workspace)
+                    .collect::<HandlerResult<_>>()?,
                 page: page_info(&page),
             })
         }
         Request::WorkspaceDelete(p) => {
             if !p.confirm {
-                return Err(validation_error("confirm", "deleting a workspace requires confirm: true").into());
+                return Err(validation_error(
+                    "confirm",
+                    "deleting a workspace requires confirm: true",
+                )
+                .into());
             }
             let id: WorkspaceId = dom(p.workspace_id.as_str(), "workspace_id")?;
             let deleted = match workspaces.remove(principal, &id, p.remove_files).await {
@@ -53,6 +65,8 @@ pub(crate) async fn handle(call: &Call<'_>, request: Request) -> HandlerResult<R
             };
             Response::WorkspaceDelete(DeleteResult { deleted })
         }
-        other => return Err(not_implemented(other.method().as_str(), "not a workspace method").into()),
+        other => {
+            return Err(not_implemented(other.method().as_str(), "not a workspace method").into());
+        }
     })
 }

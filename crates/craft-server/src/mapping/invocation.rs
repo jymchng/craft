@@ -72,7 +72,10 @@ fn retry_reason(r: craft_domain::entities::RetryReason) -> String {
 }
 
 /// Wire provider invocation.
-pub(crate) fn provider_invocation(i: &ProviderInvocation, raw_grant: bool) -> HandlerResult<w::ProviderInvocation> {
+pub(crate) fn provider_invocation(
+    i: &ProviderInvocation,
+    raw_grant: bool,
+) -> HandlerResult<w::ProviderInvocation> {
     let std = w::ArtifactSensitivity::Standard;
     let raw = w::ArtifactSensitivity::Raw;
     let art = |a: &Option<d::ArtifactRef>, s| a.as_ref().map(|a| artifact_ref(a, s)).transpose();
@@ -88,10 +91,15 @@ pub(crate) fn provider_invocation(i: &ProviderInvocation, raw_grant: bool) -> Ha
         model: i.model_id.to_string(),
         endpoint: i.endpoint_id.clone(),
         status: provider_status(i.status),
-        streaming: i.status == ProviderInvocationStatus::Streaming || i.time_to_first_token_ms.is_some(),
+        streaming: i.status == ProviderInvocationStatus::Streaming
+            || i.time_to_first_token_ms.is_some(),
         attempt: i.attempt,
         root_invocation_id: i.original_invocation_id.as_ref().map(wire).transpose()?,
-        previous_invocation_id: i.retry.as_ref().map(|r| wire(&r.previous_invocation_id)).transpose()?,
+        previous_invocation_id: i
+            .retry
+            .as_ref()
+            .map(|r| wire(&r.previous_invocation_id))
+            .transpose()?,
         retry_reason: i.retry.as_ref().map(|r| retry_reason(r.reason)),
         retry_policy: i.retry.as_ref().map(|r| r.policy.clone()),
         backoff_ms: i.retry.as_ref().map(|r| r.backoff_ms),
@@ -115,8 +123,16 @@ pub(crate) fn provider_invocation(i: &ProviderInvocation, raw_grant: bool) -> Ha
         normalized_request: art(&i.normalized_request, std)?,
         normalized_response: art(&i.normalized_response, std)?,
         raw_captured,
-        raw_request: if raw_grant { art(&i.raw_request, raw)? } else { None },
-        raw_response: if raw_grant { art(&i.raw_response, raw)? } else { None },
+        raw_request: if raw_grant {
+            art(&i.raw_request, raw)?
+        } else {
+            None
+        },
+        raw_response: if raw_grant {
+            art(&i.raw_response, raw)?
+        } else {
+            None
+        },
         raw_stream: None,
         capture_level: None,
         trace_id: i.trace_id.as_ref().map(wire::<wid::TraceId>).transpose()?,
@@ -220,7 +236,10 @@ pub(crate) fn tool_invocation(
     let execution_id = match &t.execution_id {
         Some(e) => wire(e)?,
         None => wid::ExecutionId::new("exn_unattributed").map_err(|_| {
-            crate::mapping::HandlerError::Rpc(crate::error_map::internal_error("static id invalid", None))
+            crate::mapping::HandlerError::Rpc(crate::error_map::internal_error(
+                "static id invalid",
+                None,
+            ))
         })?,
     };
     Ok(w::ToolInvocation {
@@ -229,17 +248,37 @@ pub(crate) fn tool_invocation(
         session_id: wire(&t.session_id)?,
         execution_id,
         turn_id: Some(wire(&t.turn_id)?),
-        agent_id: t.agent_id.as_ref().map(super::execution::agent_to_wire).transpose()?,
-        parent_invocation_id: t.parent_invocation_id.as_ref().map(|p| rewire(p, "tli")).transpose()?,
+        agent_id: t
+            .agent_id
+            .as_ref()
+            .map(super::execution::agent_to_wire)
+            .transpose()?,
+        parent_invocation_id: t
+            .parent_invocation_id
+            .as_ref()
+            .map(|p| rewire(p, "tli"))
+            .transpose()?,
         tool_execution_id: Some(wire(&t.id)?),
         tool_name: t.tool_id.to_string(),
         tool_id: Some(t.tool_id.to_string()),
         tool_version: t.tool_version.clone(),
         status: tool_status(t.status),
-        input: if raw_grant && !t.input.is_null() { Some(t.input.clone()) } else { None },
-        input_ref: t.input_artifact.as_ref().map(|a| artifact_ref(a, std)).transpose()?,
+        input: if raw_grant && !t.input.is_null() {
+            Some(t.input.clone())
+        } else {
+            None
+        },
+        input_ref: t
+            .input_artifact
+            .as_ref()
+            .map(|a| artifact_ref(a, std))
+            .transpose()?,
         output: None::<Value>,
-        output_ref: t.output_artifact.as_ref().map(|a| artifact_ref(a, std)).transpose()?,
+        output_ref: t
+            .output_artifact
+            .as_ref()
+            .map(|a| artifact_ref(a, std))
+            .transpose()?,
         artifacts: Vec::new(),
         started_at: t.started_at,
         completed_at: t.completed_at,

@@ -45,10 +45,17 @@ impl Fx {
 
     pub async fn with(opts: Options) -> Self {
         let ts = TestServer::start(opts).await;
-        let c = ts.unix_client(&["streaming", "message.input", "session.subscribe"]).await;
+        let c = ts
+            .unix_client(&["streaming", "message.input", "session.subscribe"])
+            .await;
         let project = ts.harness.project.id.to_string();
         let workspace = ts.harness.workspace.id.to_string();
-        Self { ts, c, project, workspace }
+        Self {
+            ts,
+            c,
+            project,
+            workspace,
+        }
     }
 
     /// Calls `method` on the owner connection, checks DTO conformance and
@@ -112,7 +119,10 @@ impl Fx {
                 NewToken {
                     user_id: id,
                     name: "other".to_owned(),
-                    scopes: scopes.iter().map(|s| (*s).to_owned()).collect::<BTreeSet<_>>(),
+                    scopes: scopes
+                        .iter()
+                        .map(|s| (*s).to_owned())
+                        .collect::<BTreeSet<_>>(),
                     expires_at: None,
                 },
                 now,
@@ -129,7 +139,11 @@ impl Fx {
     /// Current revision of a session in the store.
     pub async fn revision(&self, session: &str) -> u64 {
         let id = session.parse().unwrap();
-        SessionRepo::get(&self.ts.harness.store, &id).await.unwrap().revision.get()
+        SessionRepo::get(&self.ts.harness.store, &id)
+            .await
+            .unwrap()
+            .revision
+            .get()
     }
 }
 

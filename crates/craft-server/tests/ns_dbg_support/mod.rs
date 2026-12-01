@@ -9,7 +9,9 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use craft_application::ports::{ExecutionRepo, ProcessRepo, ProviderInvocationRepo, RuntimeRepo, ToolExecutionRepo};
+use craft_application::ports::{
+    ExecutionRepo, ProcessRepo, ProviderInvocationRepo, RuntimeRepo, ToolExecutionRepo,
+};
 use craft_application::services::testing::Harness;
 use craft_application::services::{Principal, Services};
 use craft_domain::clock::Clock;
@@ -53,7 +55,12 @@ pub struct Fx {
     pub c: Conn,
 }
 
-pub const ALL_CAPS: &[&str] = &["transcript.read", "debug.inspect", "streaming", "message.input"];
+pub const ALL_CAPS: &[&str] = &[
+    "transcript.read",
+    "debug.inspect",
+    "streaming",
+    "message.input",
+];
 
 impl Fx {
     pub async fn new() -> Self {
@@ -62,7 +69,8 @@ impl Fx {
         let services = Services::new(Arc::clone(&harness.ctx));
         let process = Arc::new(FakeProcessControl::default());
         let tokens = Arc::new(MemoryTokenStore::new());
-        let mut config = ServerConfig::loopback_ephemeral().with_unix(dir.path().join("sock").join("craft.sock"));
+        let mut config = ServerConfig::loopback_ephemeral()
+            .with_unix(dir.path().join("sock").join("craft.sock"));
         config.limits.auth_failure_delay = Duration::from_millis(20);
         let server = Server::builder()
             .services(services.clone())
@@ -74,9 +82,30 @@ impl Fx {
         let handle = server.serve().await.unwrap();
         let c = Conn::unix(handle.unix_path().unwrap()).await.unwrap();
         hello(&c, ALL_CAPS).await;
-        c.call("auth.authenticate", json!({"credentials": {"type": "local_owner"}}))
+        // The owner's own (non-admin) token: operator access would make every
+        // session visible and hide the "foreign session" failure paths.
+        let owner = handle.shared().local_owner().await.unwrap();
+        let created = tokens
+            .create(
+                NewToken {
+                    user_id: owner,
+                    name: "fx".to_owned(),
+                    scopes: ["transcript.read", "debug.inspect", "trace.read"]
+                        .into_iter()
+                        .map(str::to_owned)
+                        .collect(),
+                    expires_at: None,
+                },
+                handle.shared().now(),
+            )
             .await
             .unwrap();
+        c.call(
+            "auth.authenticate",
+            json!({"credentials": {"type": "api_token", "token": created.token.expose()}}),
+        )
+        .await
+        .unwrap();
         Self {
             harness,
             handle,
@@ -94,7 +123,11 @@ impl Fx {
 
     /// Calls and expects success; checks DTO conformance.
     pub async fn ok(&self, name: &str, params: Value) -> Value {
-        let v = self.c.call(name, params).await.unwrap_or_else(|e| panic!("`{name}` failed: {e}"));
+        let v = self
+            .c
+            .call(name, params)
+            .await
+            .unwrap_or_else(|e| panic!("`{name}` failed: {e}"));
         conform(name, &v);
         v
     }
@@ -131,7 +164,9 @@ impl Fx {
             .await
             .unwrap();
         let url = format!("ws://{}/ws", self.handle.local_addr().unwrap());
-        let conn = Conn::websocket(&url, Some(created.token.expose())).await.unwrap();
+        let conn = Conn::websocket(&url, Some(created.token.expose()))
+            .await
+            .unwrap();
         hello(&conn, caps).await;
         conn
     }
@@ -165,9 +200,10 @@ impl Fx {
             now,
         )
         .unwrap();
-        let (stored, _) = craft_application::ports::SessionRepo::create(&self.harness.store, session, vec![])
-            .await
-            .unwrap();
+        let (stored, _) =
+            craft_application::ports::SessionRepo::create(&self.harness.store, session, vec![])
+                .await
+                .unwrap();
         stored.value
     }
 
@@ -178,7 +214,9 @@ impl Fx {
         rt.assign_worker(WorkerId::new()).unwrap();
         rt.begin_start().unwrap();
         rt.mark_running(now).unwrap();
-        RuntimeRepo::create(&self.harness.store, rt.clone()).await.unwrap();
+        RuntimeRepo::create(&self.harness.store, rt.clone())
+            .await
+            .unwrap();
         rt
     }
 
@@ -193,13 +231,17 @@ impl Fx {
             self.now(),
         )
         .unwrap();
-        ProcessRepo::create(&self.harness.store, rec.clone()).await.unwrap();
+        ProcessRepo::create(&self.harness.store, rec.clone())
+            .await
+            .unwrap();
         rec
     }
 
     pub async fn execution(&self, session: SessionId) -> Execution {
         let e = Execution::initial(session, "runtime-1", self.now()).unwrap();
-        ExecutionRepo::create(&self.harness.store, e.clone()).await.unwrap();
+        ExecutionRepo::create(&self.harness.store, e.clone())
+            .await
+            .unwrap();
         e
     }
 
@@ -212,14 +254,29 @@ impl Fx {
             json!({"temperature": 0.2}),
             self.now(),
         );
-        ProviderInvocationRepo::create(&self.harness.store, inv.clone()).await.unwrap();
+        ProviderInvocationRepo::create(&self.harness.store, inv.clone())
+            .await
+            .unwrap();
         inv
     }
 
-    pub async fn tool_execution(&self, session: SessionId, turn: TurnId, e: Option<&Execution>) -> ToolExecution {
-        let mut t = ToolExecution::request(session, turn, ToolId::new("shell").unwrap(), json!({"cmd": "ls"}), self.now());
+    pub async fn tool_execution(
+        &self,
+        session: SessionId,
+        turn: TurnId,
+        e: Option<&Execution>,
+    ) -> ToolExecution {
+        let mut t = ToolExecution::request(
+            session,
+            turn,
+            ToolId::new("shell").unwrap(),
+            json!({"cmd": "ls"}),
+            self.now(),
+        );
         t.execution_id = e.map(|e| e.id);
-        ToolExecutionRepo::create(&self.harness.store, t.clone()).await.unwrap();
+        ToolExecutionRepo::create(&self.harness.store, t.clone())
+            .await
+            .unwrap();
         t
     }
 
@@ -228,16 +285,26 @@ impl Fx {
             session,
             TurnId::new(),
             Ordinal::new(ordinal).unwrap(),
-            ItemPayload::UserMessage(UserMessage { text: text.to_owned() }),
+            ItemPayload::UserMessage(UserMessage {
+                text: text.to_owned(),
+            }),
             self.now(),
         );
-        craft_application::ports::ItemRepo::append(&self.harness.store, item.clone()).await.unwrap();
+        craft_application::ports::ItemRepo::append(&self.harness.store, item.clone())
+            .await
+            .unwrap();
         item
     }
 
     pub async fn checkpoint(&self, session: SessionId, seq: u64) -> Checkpoint {
         let id = CheckpointId::new();
-        let payload = CheckpointPayload::new(id, session, Sequence::new(seq).unwrap(), "runtime-1", self.now());
+        let payload = CheckpointPayload::new(
+            id,
+            session,
+            Sequence::new(seq).unwrap(),
+            "runtime-1",
+            self.now(),
+        );
         let mut c = Checkpoint::new(
             session,
             CheckpointKind::AfterTurn,
@@ -246,7 +313,9 @@ impl Fx {
             self.now(),
         );
         c.id = id;
-        craft_application::ports::CheckpointStore::put(&self.harness.store, c.clone()).await.unwrap();
+        craft_application::ports::CheckpointStore::put(&self.harness.store, c.clone())
+            .await
+            .unwrap();
         c
     }
 }

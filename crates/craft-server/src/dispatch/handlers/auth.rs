@@ -9,17 +9,19 @@
 
 use std::collections::BTreeSet;
 
+use craft_protocol::ids::{TokenId, UserId as WireUserId};
 use craft_protocol::jsonrpc::RpcError;
 use craft_protocol::methods::{
     AuthAuthenticateResult, AuthTokenCreateResult, AuthTokenRevokeResult, Credentials, Request,
     Response,
 };
-use craft_protocol::ids::{TokenId, UserId as WireUserId};
 
 use super::Call;
 use super::client::register_pending_client;
 use crate::auth::{AuthContext, NewToken, TokenError, scopes};
-use crate::error_map::{authentication_error, authorization_error, not_implemented, validation_error};
+use crate::error_map::{
+    authentication_error, authorization_error, not_implemented, validation_error,
+};
 use crate::mapping::{HandlerResult, wire};
 
 pub(crate) async fn handle(call: &Call<'_>, request: Request) -> HandlerResult<Response> {
@@ -33,9 +35,11 @@ pub(crate) async fn handle(call: &Call<'_>, request: Request) -> HandlerResult<R
 
 async fn fail(call: &Call<'_>, reason: &'static str) -> RpcError {
     let shared = call.shared;
-    shared
-        .audit
-        .failure(&format!("{:?}", call.conn.transport()), &call.conn.peer().description, reason);
+    shared.audit.failure(
+        &format!("{:?}", call.conn.transport()),
+        &call.conn.peer().description,
+        reason,
+    );
     shared.metrics.auth_failure(reason);
     // Uniform delay so timing does not reveal which check failed.
     tokio::time::sleep(shared.config.limits.auth_failure_delay).await;
@@ -50,7 +54,10 @@ async fn authenticate(call: &Call<'_>, credentials: Credentials) -> HandlerResul
                 return Err(fail(call, "local_owner_ineligible").await.into());
             }
             let user = shared.local_owner().await.map_err(|e| {
-                crate::error_map::internal_error(&e.to_string(), Some(&call.correlation.to_string()))
+                crate::error_map::internal_error(
+                    &e.to_string(),
+                    Some(&call.correlation.to_string()),
+                )
             })?;
             (AuthContext::local_owner(user), None)
         }

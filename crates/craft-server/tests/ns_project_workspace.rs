@@ -28,16 +28,34 @@ async fn project_lifecycle_with_patch_semantics() {
     assert_eq!(got["project"]["name"], "demo2");
 
     // patch: absent = unchanged
-    let upd = fx.ok("project.update", json!({"project_id": id, "name": "renamed"})).await;
+    let upd = fx
+        .ok(
+            "project.update",
+            json!({"project_id": id, "name": "renamed"}),
+        )
+        .await;
     assert_eq!(upd["project"]["name"], "renamed");
-    assert_eq!(upd["project"]["description"], "first", "absent field is unchanged");
+    assert_eq!(
+        upd["project"]["description"], "first",
+        "absent field is unchanged"
+    );
     assert_eq!(upd["project"]["default_branch"], "main");
     // patch: null clears a nullable field the service can clear
-    let upd = fx.ok("project.update", json!({"project_id": id, "description": null})).await;
+    let upd = fx
+        .ok(
+            "project.update",
+            json!({"project_id": id, "description": null}),
+        )
+        .await;
     assert!(upd["project"]["description"].is_null());
     assert_eq!(upd["project"]["name"], "renamed");
     // clearing what the service cannot clear is reported, not silently ignored
-    let err = fx.err("project.update", json!({"project_id": id, "default_branch": null})).await;
+    let err = fx
+        .err(
+            "project.update",
+            json!({"project_id": id, "default_branch": null}),
+        )
+        .await;
     assert_err(&err, -32009, "unsupported_capability");
 
     // expected_revision
@@ -46,22 +64,37 @@ async fn project_lifecycle_with_patch_semantics() {
         .as_u64()
         .unwrap();
     let err = fx
-        .err("project.update", json!({"project_id": id, "name": "x", "expected_revision": current + 7}))
+        .err(
+            "project.update",
+            json!({"project_id": id, "name": "x", "expected_revision": current + 7}),
+        )
         .await;
     assert_err(&err, -32005, "session_conflict");
     assert_eq!(err["data"]["details"]["current_revision"], current);
     let ok = fx
-        .ok("project.update", json!({"project_id": id, "name": "guarded", "expected_revision": current}))
+        .ok(
+            "project.update",
+            json!({"project_id": id, "name": "guarded", "expected_revision": current}),
+        )
         .await;
     assert_eq!(ok["project"]["name"], "guarded");
     assert!(ok["project"]["revision"].as_u64().unwrap() >= current);
 
     // delete needs confirm
-    let err = fx.err("project.delete", json!({"project_id": id, "confirm": false})).await;
+    let err = fx
+        .err(
+            "project.delete",
+            json!({"project_id": id, "confirm": false}),
+        )
+        .await;
     assert_err(&err, -32003, "validation");
-    let del = fx.ok("project.delete", json!({"project_id": id, "confirm": true})).await;
+    let del = fx
+        .ok("project.delete", json!({"project_id": id, "confirm": true}))
+        .await;
     assert_eq!(del["deleted"], true);
-    let again = fx.ok("project.delete", json!({"project_id": id, "confirm": true})).await;
+    let again = fx
+        .ok("project.delete", json!({"project_id": id, "confirm": true}))
+        .await;
     assert_eq!(again["deleted"], false, "delete is idempotent");
     let err = fx.err("project.get", json!({"project_id": id})).await;
     assert_err(&err, -32004, "not_found");
@@ -72,7 +105,8 @@ async fn project_lifecycle_with_patch_semantics() {
 async fn project_list_paginates_and_rejects_bad_cursors() {
     let fx = Fx::new().await;
     for i in 0..4 {
-        fx.ok("project.create", json!({"name": format!("p{i}")})).await;
+        fx.ok("project.create", json!({"name": format!("p{i}")}))
+            .await;
     }
     // 4 new + the seeded one
     let first = fx.ok("project.list", json!({"limit": 2})).await;
@@ -81,7 +115,9 @@ async fn project_list_paginates_and_rejects_bad_cursors() {
     let mut cursor = first["next_cursor"].as_str().map(str::to_owned);
     assert!(cursor.is_some());
     while let Some(c) = cursor {
-        let page = fx.ok("project.list", json!({"limit": 2, "cursor": c})).await;
+        let page = fx
+            .ok("project.list", json!({"limit": 2, "cursor": c}))
+            .await;
         seen += page["items"].as_array().unwrap().len();
         cursor = page["next_cursor"].as_str().map(str::to_owned);
     }
@@ -97,29 +133,53 @@ async fn project_list_paginates_and_rejects_bad_cursors() {
 #[tokio::test]
 async fn project_errors_and_visibility() {
     let fx = Fx::new().await;
-    assert_invalid_params(&fx.err("project.get", json!({"project_id": "ses_wrongkind"})).await);
+    assert_invalid_params(
+        &fx.err("project.get", json!({"project_id": "ses_wrongkind"}))
+            .await,
+    );
     assert_invalid_params(&fx.err("project.get", json!({})).await);
     assert_err(
-        &fx.err("project.get", json!({"project_id": "prj_00000000-0000-7000-8000-000000000000"})).await,
+        &fx.err(
+            "project.get",
+            json!({"project_id": "prj_00000000-0000-7000-8000-000000000000"}),
+        )
+        .await,
         -32004,
         "not_found",
     );
     // invalid input
     let err = fx.err("project.create", json!({"name": ""})).await;
     assert_eq!(err["data"]["kind"], "validation");
-    let err = fx.err("project.create", json!({"name": "x", "configuration": {"a": 1}})).await;
+    let err = fx
+        .err(
+            "project.create",
+            json!({"name": "x", "configuration": {"a": 1}}),
+        )
+        .await;
     assert_err(&err, -32009, "unsupported_capability");
     // another user cannot see the owner's project and gets no hint it exists
     let other = fx.other_user(&[]).await;
-    let err = other.call("project.get", json!({"project_id": fx.project})).await.unwrap_err();
-    assert_err(&err, -32004, "not_found");
     let err = other
-        .call("project.update", json!({"project_id": fx.project, "name": "hijack"}))
+        .call("project.get", json!({"project_id": fx.project}))
         .await
         .unwrap_err();
-    assert!(matches!(err["code"].as_i64(), Some(-32004 | -32002)), "{err:#}");
+    assert_err(&err, -32004, "not_found");
+    let err = other
+        .call(
+            "project.update",
+            json!({"project_id": fx.project, "name": "hijack"}),
+        )
+        .await
+        .unwrap_err();
+    assert!(
+        matches!(err["code"].as_i64(), Some(-32004 | -32002)),
+        "{err:#}"
+    );
     let listed = ok_on(&other, "project.list", json!({})).await;
-    assert!(listed["items"].as_array().unwrap().is_empty(), "no foreign projects listed");
+    assert!(
+        listed["items"].as_array().unwrap().is_empty(),
+        "no foreign projects listed"
+    );
     fx.ts.shutdown().await;
 }
 
@@ -140,14 +200,24 @@ async fn workspace_lifecycle() {
     assert!(id.starts_with("wks_"));
     assert_eq!(w["kind"], "local_directory");
     assert_eq!(w["environment"]["variables"]["RUST_LOG"], "info");
-    assert_ne!(w["environment"]["variables"]["API_TOKEN"], "hunter2", "secrets are redacted on output");
+    assert_ne!(
+        w["environment"]["variables"]["API_TOKEN"], "hunter2",
+        "secrets are redacted on output"
+    );
 
     let got = fx.ok("workspace.get", json!({"workspace_id": id})).await;
     assert_eq!(got["workspace"]["name"], "ws2");
-    let listed = fx.ok("workspace.list", json!({"project_id": fx.project, "limit": 1})).await;
+    let listed = fx
+        .ok(
+            "workspace.list",
+            json!({"project_id": fx.project, "limit": 1}),
+        )
+        .await;
     assert_eq!(listed["items"].as_array().unwrap().len(), 1);
     assert!(listed["next_cursor"].is_string());
-    let all = fx.ok("workspace.list", json!({"project_id": fx.project})).await;
+    let all = fx
+        .ok("workspace.list", json!({"project_id": fx.project}))
+        .await;
     assert_eq!(all["items"].as_array().unwrap().len(), 2);
 
     // validation
@@ -174,19 +244,41 @@ async fn workspace_lifecycle() {
         )
         .await;
     assert_err(&err, -32003, "validation");
-    assert_invalid_params(&fx.err("workspace.get", json!({"workspace_id": "prj_x"})).await);
+    assert_invalid_params(
+        &fx.err("workspace.get", json!({"workspace_id": "prj_x"}))
+            .await,
+    );
     assert_err(
-        &fx.err("workspace.get", json!({"workspace_id": "wks_00000000-0000-7000-8000-000000000000"})).await,
+        &fx.err(
+            "workspace.get",
+            json!({"workspace_id": "wks_00000000-0000-7000-8000-000000000000"}),
+        )
+        .await,
         -32004,
         "not_found",
     );
 
     // delete
-    let err = fx.err("workspace.delete", json!({"workspace_id": id, "confirm": false})).await;
+    let err = fx
+        .err(
+            "workspace.delete",
+            json!({"workspace_id": id, "confirm": false}),
+        )
+        .await;
     assert_err(&err, -32003, "validation");
-    let del = fx.ok("workspace.delete", json!({"workspace_id": id, "confirm": true})).await;
+    let del = fx
+        .ok(
+            "workspace.delete",
+            json!({"workspace_id": id, "confirm": true}),
+        )
+        .await;
     assert_eq!(del["deleted"], true);
-    let again = fx.ok("workspace.delete", json!({"workspace_id": id, "confirm": true})).await;
+    let again = fx
+        .ok(
+            "workspace.delete",
+            json!({"workspace_id": id, "confirm": true}),
+        )
+        .await;
     assert_eq!(again["deleted"], false);
 
     // visibility
@@ -199,9 +291,15 @@ async fn workspace_lifecycle() {
 
     // the three not-yet methods stay structured errors
     for (m, p) in [
-        ("workspace.update", json!({"workspace_id": fx.workspace, "name": "x"})),
+        (
+            "workspace.update",
+            json!({"workspace_id": fx.workspace, "name": "x"}),
+        ),
         ("workspace.snapshot", json!({"workspace_id": fx.workspace})),
-        ("workspace.restore", json!({"workspace_id": fx.workspace, "snapshot_id": "wsn_x", "confirm": true})),
+        (
+            "workspace.restore",
+            json!({"workspace_id": fx.workspace, "snapshot_id": "wsn_x", "confirm": true}),
+        ),
     ] {
         let err = fx.err(m, p).await;
         assert_eq!(err["data"]["details"]["not_implemented"], true, "{m}");

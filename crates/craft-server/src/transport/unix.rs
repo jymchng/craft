@@ -25,11 +25,11 @@ use tokio::net::unix::{OwnedReadHalf, OwnedWriteHalf};
 use tokio::net::{UnixListener, UnixStream};
 
 use super::TransportEnv;
+use crate::config::UnixConfig;
 use crate::connection::{
     CloseReason, ConnectionCtx, FrameReader, FrameWriter, PeerInfo, ReadEvent, outbound_channel,
     supervisor::spawn_supervisor,
 };
-use crate::config::UnixConfig;
 use crate::error::ServerError;
 
 /// A bound unix listener and what is needed to clean it up.
@@ -46,7 +46,9 @@ pub(crate) async fn bind(config: &UnixConfig) -> Result<BoundUnix, ServerError> 
     let parent = path
         .parent()
         .filter(|p| !p.as_os_str().is_empty())
-        .ok_or_else(|| ServerError::Socket(format!("`{}` has no parent directory", path.display())))?
+        .ok_or_else(|| {
+            ServerError::Socket(format!("`{}` has no parent directory", path.display()))
+        })?
         .to_owned();
     let own_uid = prepare_parent(&parent)?;
     let owner_uid = config.owner_uid.unwrap_or(own_uid);
@@ -56,7 +58,10 @@ pub(crate) async fn bind(config: &UnixConfig) -> Result<BoundUnix, ServerError> 
         source,
     })?;
     std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600)).map_err(|e| {
-        ServerError::Socket(format!("cannot restrict `{}` to mode 0600: {e}", path.display()))
+        ServerError::Socket(format!(
+            "cannot restrict `{}` to mode 0600: {e}",
+            path.display()
+        ))
     })?;
     Ok(BoundUnix {
         listener,
@@ -74,7 +79,10 @@ fn prepare_parent(parent: &Path) -> Result<u32, ServerError> {
     }
     let meta = std::fs::metadata(parent)?;
     if !meta.is_dir() {
-        return Err(ServerError::Socket(format!("`{}` is not a directory", parent.display())));
+        return Err(ServerError::Socket(format!(
+            "`{}` is not a directory",
+            parent.display()
+        )));
     }
     let mode = meta.permissions().mode() & 0o777;
     if mode & 0o077 != 0 {
@@ -121,7 +129,12 @@ async fn remove_stale(path: &Path) -> Result<(), ServerError> {
             "`{}` is in use by a running server",
             path.display()
         ))),
-        Err(e) if matches!(e.kind(), io::ErrorKind::ConnectionRefused | io::ErrorKind::NotFound) => {
+        Err(e)
+            if matches!(
+                e.kind(),
+                io::ErrorKind::ConnectionRefused | io::ErrorKind::NotFound
+            ) =>
+        {
             std::fs::remove_file(path)?;
             Ok(())
         }
@@ -166,20 +179,23 @@ fn admit(env: &TransportEnv, stream: UnixStream, owner_uid: u32) {
             return;
         }
         Err(_) => {
-            shared.audit.failure("unix", "unknown", "peer_credentials_unavailable");
+            shared
+                .audit
+                .failure("unix", "unknown", "peer_credentials_unavailable");
             shared.metrics.auth_failure("peer_credentials_unavailable");
             return;
         }
     };
     let limits = &shared.config.limits;
-    let (outbound, outbound_rx) = outbound_channel(limits.outbound_queue_messages, limits.outbound_queue_bytes);
+    let (outbound, outbound_rx) =
+        outbound_channel(limits.outbound_queue_messages, limits.outbound_queue_bytes);
     let ctx = ConnectionCtx::new(
         Transport::UnixSocket,
         true,
         peer,
         limits,
         outbound,
-        env.accept.child_token(),
+        tokio_util::sync::CancellationToken::new(),
     );
     if !shared.connections.try_track(&ctx) {
         return;
@@ -187,7 +203,14 @@ fn admit(env: &TransportEnv, stream: UnixStream, owner_uid: u32) {
     let (read, write) = stream.into_split();
     let reader = LineReader::new(read, limits.max_frame_bytes);
     let writer = LineWriter { write };
-    spawn_supervisor(shared, env.dispatcher.clone(), ctx, outbound_rx, reader, writer);
+    spawn_supervisor(
+        shared,
+        env.dispatcher.clone(),
+        ctx,
+        outbound_rx,
+        reader,
+        writer,
+    );
 }
 
 /// Removes the socket file (shutdown).
@@ -220,7 +243,7 @@ impl FrameReader for LineReader {
     async fn next(&mut self) -> ReadEvent {
         loop {
             let chunk = match self.reader.fill_buf().await {
-                Ok(c) if c.is_empty() => return ReadEvent::Closed,
+                Ok([]) => return ReadEvent::Closed,
                 Ok(c) => c,
                 Err(e) => return ReadEvent::Failed(e.to_string()),
             };

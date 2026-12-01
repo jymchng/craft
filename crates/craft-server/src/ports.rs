@@ -38,7 +38,8 @@ pub struct StartProcess {
 #[async_trait]
 pub trait ProcessControl: Send + Sync + std::fmt::Debug {
     /// Starts a process.
-    async fn start(&self, principal: &Principal, req: StartProcess) -> ServiceResult<ProcessRecord>;
+    async fn start(&self, principal: &Principal, req: StartProcess)
+    -> ServiceResult<ProcessRecord>;
 
     /// Stops a process, gracefully within `timeout_ms` unless `force`.
     async fn stop(

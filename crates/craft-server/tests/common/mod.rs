@@ -16,6 +16,7 @@ use craft_server::{
 use serde_json::{Value, json};
 use tempfile::TempDir;
 
+#[allow(unused_imports)]
 pub use client::{Conn, Http, code, kind};
 
 /// Options of [`TestServer::start`].
@@ -47,7 +48,13 @@ pub struct TestServer {
 impl TestServer {
     pub async fn start(opts: Options) -> Self {
         let harness = Harness::new().await;
-        Self::start_on(harness, opts, TempDir::new().unwrap(), Arc::new(MemoryTokenStore::new())).await
+        Self::start_on(
+            harness,
+            opts,
+            TempDir::new().unwrap(),
+            Arc::new(MemoryTokenStore::new()),
+        )
+        .await
     }
 
     /// Starts a server over an existing harness (restart tests).
@@ -114,9 +121,12 @@ impl TestServer {
     pub async fn unix_client(&self, caps: &[&str]) -> Conn {
         let conn = Conn::unix(self.handle.unix_path().unwrap()).await.unwrap();
         hello(&conn, caps).await;
-        conn.call("auth.authenticate", json!({"credentials": {"type": "local_owner"}}))
-            .await
-            .unwrap();
+        conn.call(
+            "auth.authenticate",
+            json!({"credentials": {"type": "local_owner"}}),
+        )
+        .await
+        .unwrap();
         conn
     }
 
@@ -153,5 +163,7 @@ pub async fn hello(conn: &Conn, caps: &[&str]) -> Value {
 
 /// Reads one `event.notify` batch.
 pub async fn batch(conn: &Conn) -> Value {
-    conn.next_batch(Duration::from_secs(5)).await.expect("event batch")
+    conn.next_batch(Duration::from_secs(5))
+        .await
+        .expect("event batch")
 }

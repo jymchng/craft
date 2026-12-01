@@ -1,5 +1,7 @@
 //! Authentication, authorization boundaries and transport access control.
 
+#![allow(clippy::unwrap_used, clippy::expect_used)]
+
 mod common;
 
 use std::os::unix::fs::PermissionsExt;
@@ -55,10 +57,18 @@ async fn unauthenticated_access_is_refused_on_every_transport() {
         .await
         .unwrap();
     assert_eq!(sse.status(), 401);
-    let metrics = client.get(format!("{}/metrics", ts.http_base())).send().await.unwrap();
+    let metrics = client
+        .get(format!("{}/metrics", ts.http_base()))
+        .send()
+        .await
+        .unwrap();
     assert_eq!(metrics.status(), 401);
     // public endpoints stay open
-    let health = client.get(format!("{}/health", ts.http_base())).send().await.unwrap();
+    let health = client
+        .get(format!("{}/health", ts.http_base()))
+        .send()
+        .await
+        .unwrap();
     assert_eq!(health.status(), 200);
     ts.shutdown().await;
 }
@@ -79,10 +89,19 @@ async fn bad_tokens_fail_uniformly_and_without_echo() {
         let http = Http::new(&ts.http_base(), Some(bad));
         let started = Instant::now();
         let (status, body) = http.call_full("system.info", json!({}), None).await;
-        assert!(started.elapsed() >= Duration::from_millis(15), "uniform failure delay");
+        assert!(
+            started.elapsed() >= Duration::from_millis(15),
+            "uniform failure delay"
+        );
         assert_eq!(status, 401);
-        assert_eq!(body["error"]["data"]["details"]["reason"], "invalid_credentials");
-        assert!(!body.to_string().contains(bad) || bad.is_empty(), "token must not be echoed");
+        assert_eq!(
+            body["error"]["data"]["details"]["reason"],
+            "invalid_credentials"
+        );
+        assert!(
+            !body.to_string().contains(bad) || bad.is_empty(),
+            "token must not be echoed"
+        );
         // in-band
         let conn = Conn::unix(ts.handle.unix_path().unwrap()).await.unwrap();
         let err = conn
@@ -115,27 +134,46 @@ async fn api_token_lifecycle_creation_scopes_and_revocation_mid_connection() {
     let token_id = created["token_id"].as_str().unwrap().to_owned();
     assert!(token_id.starts_with("tok_"));
     // the secret is not retrievable again anywhere in the API surface
-    assert!(!admin.call("system.info", json!({})).await.unwrap().to_string().contains(&secret));
+    assert!(
+        !admin
+            .call("system.info", json!({}))
+            .await
+            .unwrap()
+            .to_string()
+            .contains(&secret)
+    );
 
     // the new token works over websocket and http
     let limited = Conn::websocket(&ts.ws_url(), Some(&secret)).await.unwrap();
     assert!(limited.call("system.info", json!({})).await.is_ok());
     // no privilege escalation: a transcript.read token cannot mint an admin token
     let err = limited
-        .call("auth.token.create", json!({"name": "x", "scopes": ["admin"]}))
+        .call(
+            "auth.token.create",
+            json!({"name": "x", "scopes": ["admin"]}),
+        )
         .await
         .unwrap_err();
     assert_eq!(kind(&err), "authorization");
     // unknown scopes are validation errors
     let err = admin
-        .call("auth.token.create", json!({"name": "x", "scopes": ["root"]}))
+        .call(
+            "auth.token.create",
+            json!({"name": "x", "scopes": ["root"]}),
+        )
         .await
         .unwrap_err();
     assert_eq!(kind(&err), "validation");
     // a limited token is not an administrator
-    let err = limited.call("system.shutdown", json!({})).await.unwrap_err();
+    let err = limited
+        .call("system.shutdown", json!({}))
+        .await
+        .unwrap_err();
     assert_eq!(kind(&err), "authorization");
-    let err = limited.call("diagnostics.run", json!({})).await.unwrap_err();
+    let err = limited
+        .call("diagnostics.run", json!({}))
+        .await
+        .unwrap_err();
     assert_eq!(kind(&err), "authorization");
 
     // revoke while `limited` is connected
@@ -144,7 +182,10 @@ async fn api_token_lifecycle_creation_scopes_and_revocation_mid_connection() {
         .await
         .unwrap();
     assert_eq!(res["revoked"], true);
-    assert!(limited.wait_closed(Duration::from_secs(5)).await, "connection closed on revocation");
+    assert!(
+        limited.wait_closed(Duration::from_secs(5)).await,
+        "connection closed on revocation"
+    );
     assert!(
         Conn::websocket(&ts.ws_url(), Some(&secret)).await.is_err(),
         "revoked token cannot reconnect"
@@ -190,16 +231,23 @@ async fn local_owner_credential_needs_a_trusted_peer() {
     let ts = TestServer::start(Options::default()).await;
     let ws = Conn::websocket(&ts.ws_url(), None).await.unwrap();
     let err = ws
-        .call("auth.authenticate", json!({"credentials": {"type": "local_owner"}}))
+        .call(
+            "auth.authenticate",
+            json!({"credentials": {"type": "local_owner"}}),
+        )
         .await
         .unwrap_err();
     assert_eq!(code(&err), -32001);
     // the unix socket peer is the daemon's own uid: allowed
     let unix = Conn::unix(ts.handle.unix_path().unwrap()).await.unwrap();
-    assert!(unix
-        .call("auth.authenticate", json!({"credentials": {"type": "local_owner"}}))
+    assert!(
+        unix.call(
+            "auth.authenticate",
+            json!({"credentials": {"type": "local_owner"}})
+        )
         .await
-        .is_ok());
+        .is_ok()
+    );
     ts.shutdown().await;
 
     // LocalOwnerOnly policy: loopback is trusted too, including plain HTTP.
@@ -209,10 +257,14 @@ async fn local_owner_credential_needs_a_trusted_peer() {
     })
     .await;
     let ws = Conn::websocket(&ts.ws_url(), None).await.unwrap();
-    assert!(ws
-        .call("auth.authenticate", json!({"credentials": {"type": "local_owner"}}))
+    assert!(
+        ws.call(
+            "auth.authenticate",
+            json!({"credentials": {"type": "local_owner"}})
+        )
         .await
-        .is_ok());
+        .is_ok()
+    );
     let http = Http::new(&ts.http_base(), None);
     assert!(http.call("system.info", json!({})).await.is_ok());
     ts.shutdown().await;
@@ -238,22 +290,38 @@ async fn session_credentials_are_not_accepted_yet() {
 #[tokio::test]
 async fn non_loopback_bind_requires_explicit_opt_in_and_authentication() {
     let services = craft_application::services::Services::new(
-        craft_application::services::testing::Harness::new().await.ctx,
+        craft_application::services::testing::Harness::new()
+            .await
+            .ctx,
     );
     let all_interfaces = "0.0.0.0:0".parse().unwrap();
     // 1. no opt-in
     let cfg = ServerConfig::without_listeners().with_tcp(all_interfaces);
-    assert!(Server::builder().services(services.clone()).config(cfg).build().is_err());
+    assert!(
+        Server::builder()
+            .services(services.clone())
+            .config(cfg)
+            .build()
+            .is_err()
+    );
     // 2. opt-in but authentication disabled
     let mut cfg = ServerConfig::without_listeners().with_tcp(all_interfaces);
     cfg.allow_remote = true;
     cfg.auth = AuthPolicy::LocalOwnerOnly;
-    let err = Server::builder().services(services.clone()).config(cfg).build().unwrap_err();
+    let err = Server::builder()
+        .services(services.clone())
+        .config(cfg)
+        .build()
+        .unwrap_err();
     assert!(err.to_string().contains("without authentication"), "{err}");
     // 3. opt-in and authentication: accepted
     let mut cfg = ServerConfig::without_listeners().with_tcp(all_interfaces);
     cfg.allow_remote = true;
-    let server = Server::builder().services(services).config(cfg).build().unwrap();
+    let server = Server::builder()
+        .services(services)
+        .config(cfg)
+        .build()
+        .unwrap();
     let handle = server.serve().await.unwrap();
     handle.shutdown(Duration::from_secs(2)).await;
 }
@@ -264,12 +332,20 @@ async fn unix_socket_permissions_and_lifecycle() {
     let path = ts.handle.unix_path().unwrap().to_owned();
     let mode = std::fs::metadata(&path).unwrap().permissions().mode() & 0o777;
     assert_eq!(mode, 0o600, "socket file mode");
-    let parent_mode = std::fs::metadata(path.parent().unwrap()).unwrap().permissions().mode() & 0o777;
+    let parent_mode = std::fs::metadata(path.parent().unwrap())
+        .unwrap()
+        .permissions()
+        .mode()
+        & 0o777;
     assert_eq!(parent_mode, 0o700, "created parent directory mode");
     // a second server on the same live path refuses to start
     let services = ts.services.clone();
     let cfg = ServerConfig::without_listeners().with_unix(&path);
-    let second = Server::builder().services(services).config(cfg).build().unwrap();
+    let second = Server::builder()
+        .services(services)
+        .config(cfg)
+        .build()
+        .unwrap();
     let err = second.serve().await.unwrap_err();
     assert!(err.to_string().contains("in use"), "{err}");
     ts.shutdown().await;
@@ -278,7 +354,11 @@ async fn unix_socket_permissions_and_lifecycle() {
 
 #[tokio::test]
 async fn unix_socket_rejects_unsafe_locations_and_replaces_stale_sockets() {
-    let ts = TestServer::start(Options { unix: false, ..Options::default() }).await;
+    let ts = TestServer::start(Options {
+        unix: false,
+        ..Options::default()
+    })
+    .await;
     let dir = tempfile::tempdir().unwrap();
     let services = ts.services.clone();
     let serve = |path: std::path::PathBuf| {
@@ -345,9 +425,21 @@ async fn cross_origin_and_rebinding_requests_are_refused() {
         r.send()
     };
     assert_eq!(post(None, None).await.unwrap().status(), 200);
-    assert_eq!(post(Some("https://evil.example"), None).await.unwrap().status(), 403);
-    assert_eq!(post(None, Some("evil.example")).await.unwrap().status(), 403);
-    assert_eq!(post(None, Some("localhost:1234")).await.unwrap().status(), 200);
+    assert_eq!(
+        post(Some("https://evil.example"), None)
+            .await
+            .unwrap()
+            .status(),
+        403
+    );
+    assert_eq!(
+        post(None, Some("evil.example")).await.unwrap().status(),
+        403
+    );
+    assert_eq!(
+        post(None, Some("localhost:1234")).await.unwrap().status(),
+        200
+    );
     // wrong content type (a CORS-simple request a page could forge)
     let r = client
         .post(format!("{}/rpc", ts.http_base()))
@@ -368,7 +460,10 @@ async fn metrics_endpoint_needs_an_administrator() {
     // generate some series: a connection and an authentication failure
     let probe = Conn::unix(ts.handle.unix_path().unwrap()).await.unwrap();
     let _ = probe
-        .call("auth.authenticate", json!({"credentials": {"type": "api_token", "token": "nope"}}))
+        .call(
+            "auth.authenticate",
+            json!({"credentials": {"type": "api_token", "token": "nope"}}),
+        )
         .await;
     let plain = ts.token(&["transcript.read"]).await;
     let r = client.get(&url).bearer_auth(&plain).send().await.unwrap();
@@ -410,8 +505,17 @@ async fn hello_negotiates_version_and_capabilities() {
         .await
         .unwrap();
     assert_eq!(ok["protocol_version"], 1);
-    let caps: Vec<&str> = ok["capabilities"].as_array().unwrap().iter().filter_map(|c| c.as_str()).collect();
-    assert_eq!(caps, vec!["streaming"], "intersection with the server's offer: {caps:?}");
+    let caps: Vec<&str> = ok["capabilities"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|c| c.as_str())
+        .collect();
+    assert_eq!(
+        caps,
+        vec!["streaming"],
+        "intersection with the server's offer: {caps:?}"
+    );
     assert!(ok["server"]["methods"].as_array().unwrap().len() > 50);
     // required server capabilities that are not offered
     let err = conn
@@ -456,7 +560,10 @@ async fn capability_and_grant_gating() {
     assert_eq!(code(&err), -32002, "grant missing");
     // Methods without a backing service answer the structured not-implemented error.
     let conn2 = ts.ws_client(&["trace.read", "replay.create"]).await;
-    let err = conn2.call("replay.get", json!({"replay_id": "rpl_x"})).await.unwrap_err();
+    let err = conn2
+        .call("replay.get", json!({"replay_id": "rpl_x"}))
+        .await
+        .unwrap_err();
     assert_eq!(code(&err), -32009);
     assert_eq!(err["data"]["details"]["not_implemented"], true);
     ts.shutdown().await;

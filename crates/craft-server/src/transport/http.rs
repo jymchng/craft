@@ -20,6 +20,8 @@
 //! is the local owner. A bearer token that fails verification is answered with
 //! `401` after the uniform failure delay and never reaches the dispatcher.
 
+#![allow(clippy::result_large_err)] // `Err` is the ready-to-send HTTP response
+
 use std::convert::Infallible;
 use std::net::{IpAddr, SocketAddr};
 use std::time::Duration;
@@ -28,8 +30,8 @@ use axum::Router;
 use axum::body::Bytes;
 use axum::extract::ws::WebSocketUpgrade;
 use axum::extract::{ConnectInfo, DefaultBodyLimit, Path, Query, State};
-use axum::http::header::{self, HeaderMap, HeaderValue};
 use axum::http::StatusCode;
+use axum::http::header::{self, HeaderMap, HeaderValue};
 use axum::response::sse::{Event, KeepAlive, Sse};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
@@ -48,8 +50,8 @@ use super::TransportEnv;
 use crate::auth::AuthContext;
 use crate::config::AuthPolicy;
 use crate::connection::{
-    CloseReason, ConnectionCtx, HelloState, OutboundRx, PeerInfo, json_depth_exceeds, outbound_channel,
-    supervisor::spawn_supervisor,
+    CloseReason, ConnectionCtx, HelloState, OutboundRx, PeerInfo, json_depth_exceeds,
+    outbound_channel, supervisor::spawn_supervisor,
 };
 use crate::error_map::authentication_error;
 
@@ -129,7 +131,11 @@ fn host_name(host: &str) -> &str {
         return rest.split(']').next().unwrap_or(rest);
     }
     host.rsplit_once(':').map_or(host, |(h, port)| {
-        if port.bytes().all(|b| b.is_ascii_digit()) { h } else { host }
+        if port.bytes().all(|b| b.is_ascii_digit()) {
+            h
+        } else {
+            host
+        }
     })
 }
 
@@ -178,7 +184,9 @@ fn bearer(headers: &HeaderMap) -> Option<&str> {
     let value = headers.get(header::AUTHORIZATION)?.to_str().ok()?.trim();
     let (scheme, token) = value.split_once(char::is_whitespace).unwrap_or((value, ""));
     // `Bearer` without a token is a (failing) credential, not anonymous access.
-    scheme.eq_ignore_ascii_case("bearer").then_some(token.trim())
+    scheme
+        .eq_ignore_ascii_case("bearer")
+        .then_some(token.trim())
 }
 
 /// Authenticates a request from its headers. `Err` is the 401 to send.
@@ -193,13 +201,18 @@ async fn authenticate(
         return match shared.tokens.verify(token, shared.now()).await {
             Ok(info) => Ok(Some(AuthContext::from_token(&info))),
             Err(e) => {
-                shared.audit.failure(transport, &peer.description, e.label());
+                shared
+                    .audit
+                    .failure(transport, &peer.description, e.label());
                 shared.metrics.auth_failure(e.label());
                 tokio::time::sleep(shared.config.limits.auth_failure_delay).await;
                 let body = jsonrpc::Response::failure_without_id(authentication_error(
                     "invalid_credentials",
                 ));
-                Err(with_status_headers(json_response(StatusCode::UNAUTHORIZED, &body), &body))
+                Err(with_status_headers(
+                    json_response(StatusCode::UNAUTHORIZED, &body),
+                    &body,
+                ))
             }
         };
     }
@@ -222,7 +235,11 @@ fn capabilities_from(headers: &HeaderMap, query: Option<&str>, always: &[&str]) 
         .and_then(|v| v.to_str().ok())
         .or(query);
     if let Some(raw) = raw {
-        names_list.extend(raw.split(',').map(|s| s.trim().to_owned()).filter(|s| !s.is_empty()));
+        names_list.extend(
+            raw.split(',')
+                .map(|s| s.trim().to_owned())
+                .filter(|s| !s.is_empty()),
+        );
     }
     CapabilitySet::try_from_names(names_list)
         .map(|c| c.intersection(&crate::state::offered_features()))
@@ -266,7 +283,11 @@ async fn rpc(
     let is_json = headers
         .get(header::CONTENT_TYPE)
         .and_then(|v| v.to_str().ok())
-        .is_some_and(|v| v.trim_start().to_ascii_lowercase().starts_with("application/json"));
+        .is_some_and(|v| {
+            v.trim_start()
+                .to_ascii_lowercase()
+                .starts_with("application/json")
+        });
     if !is_json {
         return error_response(
             StatusCode::UNSUPPORTED_MEDIA_TYPE,
@@ -300,7 +321,11 @@ async fn rpc(
         Ok(a) => a,
         Err(r) => return r,
     };
-    let ctx = ConnectionCtx::http(peer, &shared.config.limits, state.env.accept.child_token());
+    let ctx = ConnectionCtx::http(
+        peer,
+        &shared.config.limits,
+        tokio_util::sync::CancellationToken::new(),
+    );
     ctx.set_auth(auth);
     if headers.contains_key("x-craft-capabilities") || headers.contains_key("x-craft-client-id") {
         let caps = capabilities_from(&headers, None, &[]);
@@ -327,7 +352,9 @@ async fn rpc(
         }
         Message::Response(_) => error_response(
             StatusCode::BAD_REQUEST,
-            RpcError::invalid_request("HTTP carries no server-initiated requests: responses are not accepted"),
+            RpcError::invalid_request(
+                "HTTP carries no server-initiated requests: responses are not accepted",
+            ),
         ),
     }
 }
@@ -356,14 +383,15 @@ async fn ws(
         Err(r) => return r,
     };
     let limits = shared.config.limits.clone();
-    let (outbound, outbound_rx) = outbound_channel(limits.outbound_queue_messages, limits.outbound_queue_bytes);
+    let (outbound, outbound_rx) =
+        outbound_channel(limits.outbound_queue_messages, limits.outbound_queue_bytes);
     let ctx = ConnectionCtx::new(
         Transport::Websocket,
         true,
         peer,
         &limits,
         outbound,
-        state.env.accept.child_token(),
+        tokio_util::sync::CancellationToken::new(),
     );
     ctx.set_auth(auth);
     if !shared.connections.try_track(&ctx) {
@@ -378,7 +406,14 @@ async fn ws(
         .max_frame_size(limits.max_frame_bytes)
         .on_upgrade(move |socket| async move {
             let (reader, writer) = super::ws::split(socket);
-            spawn_supervisor(&env.shared, env.dispatcher.clone(), ctx, outbound_rx, reader, writer);
+            spawn_supervisor(
+                &env.shared,
+                env.dispatcher.clone(),
+                ctx,
+                outbound_rx,
+                reader,
+                writer,
+            );
         })
 }
 
@@ -413,23 +448,26 @@ async fn sse(
             Err(_) => {
                 return error_response(
                     StatusCode::BAD_REQUEST,
-                    craft_protocol::events::cursor_invalid_error(&craft_protocol::events::CursorInvalidDetails {
-                        reason: "Last-Event-ID must be an event sequence number".to_owned(),
-                        head_sequence: None,
-                    }),
+                    craft_protocol::events::cursor_invalid_error(
+                        &craft_protocol::events::CursorInvalidDetails {
+                            reason: "Last-Event-ID must be an event sequence number".to_owned(),
+                            head_sequence: None,
+                        },
+                    ),
                 );
             }
         },
         None => query.after,
     };
-    let (outbound, outbound_rx) = outbound_channel(limits.outbound_queue_messages, limits.outbound_queue_bytes);
+    let (outbound, outbound_rx) =
+        outbound_channel(limits.outbound_queue_messages, limits.outbound_queue_bytes);
     let ctx = ConnectionCtx::new(
         Transport::Sse,
         true,
         peer,
         &limits,
         outbound,
-        state.env.accept.child_token(),
+        tokio_util::sync::CancellationToken::new(),
     );
     ctx.set_auth(auth);
     if !shared.connections.try_track(&ctx) {
@@ -439,7 +477,11 @@ async fn sse(
         );
     }
     shared.metrics.connection_opened("sse");
-    let caps = capabilities_from(&headers, query.capabilities.as_deref(), &[names::SESSION_SUBSCRIBE]);
+    let caps = capabilities_from(
+        &headers,
+        query.capabilities.as_deref(),
+        &[names::SESSION_SUBSCRIBE],
+    );
     ctx.set_hello(Some(synthetic_hello(caps, ctx.id(), &headers)));
     let request = Request::new(
         "sse-subscribe",
@@ -492,7 +534,8 @@ impl Drop for SseGuard {
 }
 
 struct SseState {
-    guard: SseGuard,
+    /// Held for its `Drop`: ends the connection when the body is dropped.
+    _guard: SseGuard,
     rx: OutboundRx,
     first: Option<Value>,
     cancel: CancellationToken,
@@ -505,7 +548,7 @@ fn sse_stream(
 ) -> impl Stream<Item = Result<Event, Infallible>> {
     let cancel = guard.ctx.token().clone();
     let state = SseState {
-        guard,
+        _guard: guard,
         rx,
         first: Some(subscribed),
         cancel,
@@ -556,7 +599,11 @@ async fn health(State(state): State<HttpState>) -> Response {
         "status": if draining { "draining" } else { "ok" },
         "uptime_secs": shared.lifecycle.uptime().as_secs(),
     });
-    let status = if draining { StatusCode::SERVICE_UNAVAILABLE } else { StatusCode::OK };
+    let status = if draining {
+        StatusCode::SERVICE_UNAVAILABLE
+    } else {
+        StatusCode::OK
+    };
     (status, axum::Json(body)).into_response()
 }
 
@@ -578,12 +625,18 @@ async fn metrics(
         return with_status_headers(json_response(StatusCode::UNAUTHORIZED, &body), &body);
     };
     if !auth.is_admin() {
-        return error_response(StatusCode::FORBIDDEN, crate::error_map::authorization_error("admin"));
+        return error_response(
+            StatusCode::FORBIDDEN,
+            crate::error_map::authorization_error("admin"),
+        );
     }
     let text = state.env.shared.metrics.registry().render_prometheus();
     (
         StatusCode::OK,
-        [(header::CONTENT_TYPE, "text/plain; version=0.0.4; charset=utf-8")],
+        [(
+            header::CONTENT_TYPE,
+            "text/plain; version=0.0.4; charset=utf-8",
+        )],
         text,
     )
         .into_response()

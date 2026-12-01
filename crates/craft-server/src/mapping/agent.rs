@@ -48,7 +48,10 @@ pub(crate) fn session_summary(s: &d::Session) -> HandlerResult<w::SessionSummary
 /// Wire delegation.
 pub(crate) fn delegation(x: &d::AgentDelegation) -> HandlerResult<w::AgentDelegation> {
     let ctx = &x.input_context;
-    let input_context = if ctx.summary.is_empty() && ctx.item_ids.is_empty() && ctx.artifact_ids.is_empty() {
+    let input_context = if ctx.summary.is_empty()
+        && ctx.item_ids.is_empty()
+        && ctx.artifact_ids.is_empty()
+    {
         None
     } else {
         Some(json!({
@@ -104,7 +107,11 @@ fn context(v: Option<&Value>) -> HandlerResult<d::DelegationContext> {
             ..d::DelegationContext::default()
         },
         Some(Value::Object(o)) if o.contains_key("summary") => d::DelegationContext {
-            summary: o.get("summary").and_then(Value::as_str).unwrap_or_default().to_owned(),
+            summary: o
+                .get("summary")
+                .and_then(Value::as_str)
+                .unwrap_or_default()
+                .to_owned(),
             item_ids: id_list(o.get("item_ids"), "input_context.item_ids")?,
             artifact_ids: id_list(o.get("artifact_ids"), "input_context.artifact_ids")?,
         },
@@ -123,7 +130,11 @@ fn contract(v: Option<&Value>) -> d::OutputContract {
             schema: None,
         },
         Some(Value::Object(o)) if o.contains_key("description") => d::OutputContract {
-            description: o.get("description").and_then(Value::as_str).unwrap_or_default().to_owned(),
+            description: o
+                .get("description")
+                .and_then(Value::as_str)
+                .unwrap_or_default()
+                .to_owned(),
             schema: o.get("schema").filter(|s| !s.is_null()).cloned(),
         },
         Some(other) => d::OutputContract {
@@ -159,14 +170,22 @@ pub(crate) fn session_config(c: &w::SessionConfig) -> HandlerResult<d::SessionCo
     let tool_permissions = if c.tool_permissions.is_empty() {
         d::ToolPermissions::default()
     } else {
-        serde_json::from_value(Value::Object(c.tool_permissions.clone()))
-            .map_err(|_| bad("configuration.tool_permissions", "expected {allow: [...], deny: [...]}"))?
+        serde_json::from_value(Value::Object(c.tool_permissions.clone())).map_err(|_| {
+            bad(
+                "configuration.tool_permissions",
+                "expected {allow: [...], deny: [...]}",
+            )
+        })?
     };
     let context = if c.context.is_empty() {
         d::ContextSettings::default()
     } else {
-        serde_json::from_value(Value::Object(c.context.clone()))
-            .map_err(|_| bad("configuration.context", "expected {max_context_tokens, compaction}"))?
+        serde_json::from_value(Value::Object(c.context.clone())).map_err(|_| {
+            bad(
+                "configuration.context",
+                "expected {max_context_tokens, compaction}",
+            )
+        })?
     };
     Ok(d::SessionConfig {
         model,
@@ -205,20 +224,30 @@ pub(crate) fn spawn_request(p: &AgentSpawnParams) -> HandlerResult<SpawnChild> {
     req.input_context = context(p.input_context.as_ref())?;
     req.output_contract = contract(p.output_contract.as_ref());
     req.config = session_config(&p.configuration)?;
-    req.workspace_id = p.workspace_id.as_ref().map(|w| dom(w.as_str(), "workspace_id")).transpose()?;
+    req.workspace_id = p
+        .workspace_id
+        .as_ref()
+        .map(|w| dom(w.as_str(), "workspace_id"))
+        .transpose()?;
     // The child starts working on its task right away.
     req.start_turn_input = Some(p.task_description.clone());
     Ok(req)
 }
 
 /// Whether a delegation status is selected by a wire filter.
-pub(crate) fn status_selected(filter: &[w::DelegationStatus], s: &craft_domain::state::DelegationStatus) -> bool {
-    filter.is_empty() || enum_to_wire::<_, w::DelegationStatus>(s).is_ok_and(|x| filter.contains(&x))
+pub(crate) fn status_selected(
+    filter: &[w::DelegationStatus],
+    s: &craft_domain::state::DelegationStatus,
+) -> bool {
+    filter.is_empty()
+        || enum_to_wire::<_, w::DelegationStatus>(s).is_ok_and(|x| filter.contains(&x))
 }
 
 /// Converts a wire delegation status filter (kept for symmetry with other
 /// namespaces; the repositories filter in memory).
 #[allow(dead_code)]
-pub(crate) fn status_filter(filter: &[w::DelegationStatus]) -> HandlerResult<Vec<craft_domain::state::DelegationStatus>> {
+pub(crate) fn status_filter(
+    filter: &[w::DelegationStatus],
+) -> HandlerResult<Vec<craft_domain::state::DelegationStatus>> {
     filter.iter().map(|s| enum_to_domain(s, "status")).collect()
 }

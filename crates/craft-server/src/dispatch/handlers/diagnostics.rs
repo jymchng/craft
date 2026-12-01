@@ -33,6 +33,8 @@ pub(crate) async fn handle(call: &Call<'_>, request: Request) -> HandlerResult<R
                 report: map::session_report(&inspection, now)?,
             })
         }
-        other => return Err(not_implemented(other.method().as_str(), "no export service yet").into()),
+        other => {
+            return Err(not_implemented(other.method().as_str(), "no export service yet").into());
+        }
     })
 }

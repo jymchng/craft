@@ -93,6 +93,14 @@ fn build(err: &ServiceError, ctx: ErrorContext<'_>) -> RpcError {
     let kind = match err.kind() {
         SvcKind::Authentication => ErrorKind::Authentication,
         SvcKind::Authorization => ErrorKind::Authorization,
+        SvcKind::Validation if message.contains("page cursor") => {
+            // The repositories report a malformed list cursor as a plain
+            // constraint failure; the protocol has a dedicated kind for it.
+            return cursor_invalid_error(&CursorInvalidDetails {
+                reason: "malformed page cursor".to_owned(),
+                head_sequence: None,
+            });
+        }
         SvcKind::Validation => ErrorKind::Validation,
         SvcKind::NotFound => ErrorKind::NotFound,
         SvcKind::SessionConflict => ErrorKind::SessionConflict,
@@ -206,12 +214,15 @@ pub fn validation_error(field: &str, reason: &str) -> RpcError {
 /// `-32013` unavailable (draining, overloaded).
 #[must_use]
 pub fn unavailable_error(reason: &str, retry_after_ms: u64) -> RpcError {
-    RpcError::from_kind(ErrorKind::Unavailable, "server is not accepting this request")
-        .with_error_data(
-            &ErrorData::new(ErrorKind::Unavailable)
-                .with_retry_after_ms(retry_after_ms)
-                .with_details(json!({ "reason": reason })),
-        )
+    RpcError::from_kind(
+        ErrorKind::Unavailable,
+        "server is not accepting this request",
+    )
+    .with_error_data(
+        &ErrorData::new(ErrorKind::Unavailable)
+            .with_retry_after_ms(retry_after_ms)
+            .with_details(json!({ "reason": reason })),
+    )
 }
 
 /// `-32010` rate limited.
@@ -240,14 +251,54 @@ mod tests {
     #[test]
     fn table_codes_and_retryability() {
         let cases: Vec<(ServiceError, i64, ErrorKind, bool)> = vec![
-            (ServiceError::authentication("x"), -32001, ErrorKind::Authentication, false),
-            (ServiceError::authorization("op", "owner"), -32002, ErrorKind::Authorization, false),
-            (ServiceError::validation("f", "bad"), -32003, ErrorKind::Validation, false),
-            (ServiceError::not_found("session", "ses_1"), -32004, ErrorKind::NotFound, false),
-            (ServiceError::conflict("busy"), -32005, ErrorKind::SessionConflict, false),
-            (ServiceError::idempotency_conflict("k"), -32006, ErrorKind::IdempotencyConflict, false),
-            (ServiceError::unsupported("nope"), -32009, ErrorKind::UnsupportedCapability, false),
-            (ServiceError::unavailable("later"), -32013, ErrorKind::Unavailable, true),
+            (
+                ServiceError::authentication("x"),
+                -32001,
+                ErrorKind::Authentication,
+                false,
+            ),
+            (
+                ServiceError::authorization("op", "owner"),
+                -32002,
+                ErrorKind::Authorization,
+                false,
+            ),
+            (
+                ServiceError::validation("f", "bad"),
+                -32003,
+                ErrorKind::Validation,
+                false,
+            ),
+            (
+                ServiceError::not_found("session", "ses_1"),
+                -32004,
+                ErrorKind::NotFound,
+                false,
+            ),
+            (
+                ServiceError::conflict("busy"),
+                -32005,
+                ErrorKind::SessionConflict,
+                false,
+            ),
+            (
+                ServiceError::idempotency_conflict("k"),
+                -32006,
+                ErrorKind::IdempotencyConflict,
+                false,
+            ),
+            (
+                ServiceError::unsupported("nope"),
+                -32009,
+                ErrorKind::UnsupportedCapability,
+                false,
+            ),
+            (
+                ServiceError::unavailable("later"),
+                -32013,
+                ErrorKind::Unavailable,
+                true,
+            ),
         ];
         for (err, code, kind, retryable) in cases {
             let rpc = map(err);
@@ -287,7 +338,10 @@ mod tests {
 
     #[test]
     fn domain_errors_map() {
-        assert_eq!(map(DomainError::not_found("turn", "t")).code.as_i64(), -32004);
+        assert_eq!(
+            map(DomainError::not_found("turn", "t")).code.as_i64(),
+            -32004
+        );
     }
 
     #[test]

@@ -34,7 +34,9 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 
-use craft_application::services::{RelayHandle, ShutdownReport as RelayReport, SweeperHandle, Services};
+use craft_application::services::{
+    RelayHandle, Services, ShutdownReport as RelayReport, SweeperHandle,
+};
 use craft_observability::metrics::MetricsRegistry;
 use craft_protocol::jsonrpc::Notification;
 use serde_json::json;
@@ -46,7 +48,7 @@ use tokio_util::task::TaskTracker;
 
 use crate::auth::{AuthAudit, MemoryTokenStore, TokenStore};
 use crate::config::ServerConfig;
-use crate::connection::{CloseReason, ClientRegistry, ConnectionTable};
+use crate::connection::{ClientRegistry, CloseReason, ConnectionTable};
 use crate::dispatch::Dispatcher;
 use crate::error::ServerError;
 use crate::metrics::ServerMetrics;
@@ -132,10 +134,13 @@ impl ServerBuilder {
     /// [`ServerConfig::validate`] (including the refusal to bind a
     /// non-loopback address without authentication).
     pub fn build(self) -> Result<Server, ServerError> {
-        let services = self.services.ok_or(ServerError::MissingParameter("services"))?;
+        let services = self
+            .services
+            .ok_or(ServerError::MissingParameter("services"))?;
         let config = self.config.unwrap_or_default();
         config.validate()?;
-        let metrics = ServerMetrics::new(self.metrics.unwrap_or_else(MetricsRegistry::with_catalog));
+        let metrics =
+            ServerMetrics::new(self.metrics.unwrap_or_else(MetricsRegistry::with_catalog));
         let started_at = services.ctx.now();
         let shared = Arc::new(ServerShared {
             services,
@@ -148,11 +153,15 @@ impl ServerBuilder {
                 started_at,
             },
             config: Arc::new(config),
-            tokens: self.tokens.unwrap_or_else(|| Arc::new(MemoryTokenStore::new())),
+            tokens: self
+                .tokens
+                .unwrap_or_else(|| Arc::new(MemoryTokenStore::new())),
             metrics,
             registry: ClientRegistry::new(),
             tasks: TaskTracker::new(),
-            process: self.process.unwrap_or_else(|| Arc::new(UnavailableProcessControl)),
+            process: self
+                .process
+                .unwrap_or_else(|| Arc::new(UnavailableProcessControl)),
             lifecycle: Arc::new(Lifecycle::new()),
             owner: tokio::sync::OnceCell::new(),
         });
@@ -220,10 +229,13 @@ impl Server {
         let mut local_addr = None;
         let mut tcp_task = None;
         if let Some(tcp) = &config.tcp {
-            let listener = TcpListener::bind(tcp.addr).await.map_err(|source| ServerError::Bind {
-                what: tcp.addr.to_string(),
-                source,
-            })?;
+            let listener =
+                TcpListener::bind(tcp.addr)
+                    .await
+                    .map_err(|source| ServerError::Bind {
+                        what: tcp.addr.to_string(),
+                        source,
+                    })?;
             let addr = listener.local_addr()?;
             local_addr = Some(addr);
             let app = crate::transport::http::router(env.clone(), addr);
@@ -231,8 +243,11 @@ impl Server {
             let hard = CancellationToken::new();
             let hard_in = hard.clone();
             let task = tokio::spawn(async move {
-                let serve = axum::serve(listener, app.into_make_service_with_connect_info::<SocketAddr>())
-                    .with_graceful_shutdown(async move { stop.cancelled().await });
+                let serve = axum::serve(
+                    listener,
+                    app.into_make_service_with_connect_info::<SocketAddr>(),
+                )
+                .with_graceful_shutdown(async move { stop.cancelled().await });
                 tokio::select! {
                     r = serve => {
                         if let Err(e) = r {
@@ -372,11 +387,17 @@ impl HandleInner {
             c.close(CloseReason::ServerShutdown);
         }
         shared.tasks.close();
-        if tokio::time::timeout(remaining().max(Duration::from_millis(50)), shared.tasks.wait())
-            .await
-            .is_err()
+        if tokio::time::timeout(
+            remaining().max(Duration::from_millis(50)),
+            shared.tasks.wait(),
+        )
+        .await
+        .is_err()
         {
-            tracing::warn!(component = "server", "shutdown deadline reached with tasks still running");
+            tracing::warn!(
+                component = "server",
+                "shutdown deadline reached with tasks still running"
+            );
         }
         if let Some((mut task, hard)) = self.tcp_task.lock().await.take() {
             // The graceful TCP server may still hold a keep-alive connection

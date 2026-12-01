@@ -26,7 +26,14 @@ const RECENT_EVENTS: u64 = 20;
 const MAX_RECURSIVE: usize = 500;
 
 async fn parent_of(call: &Call<'_>, id: &DelegationId) -> HandlerResult<SessionId> {
-    Ok(call.svc.ctx.ports.delegations.get(id).await?.parent_session_id)
+    Ok(call
+        .svc
+        .ctx
+        .ports
+        .delegations
+        .get(id)
+        .await?
+        .parent_session_id)
 }
 
 pub(crate) async fn handle(call: &Call<'_>, request: Request) -> HandlerResult<Response> {
@@ -50,8 +57,12 @@ pub(crate) async fn handle(call: &Call<'_>, request: Request) -> HandlerResult<R
             }
             views.retain(|v| map::status_selected(&p.status, &v.delegation.status));
             views.sort_by_key(|v| (v.delegation.created_at, v.delegation.id.to_string()));
-            let (page, next) = offset_page(views, p.page.cursor.as_deref(), p.page.effective_limit())?;
-            let items = page.iter().map(map::node).collect::<HandlerResult<Vec<_>>>()?;
+            let (page, next) =
+                offset_page(views, p.page.cursor.as_deref(), p.page.effective_limit())?;
+            let items = page
+                .iter()
+                .map(map::node)
+                .collect::<HandlerResult<Vec<_>>>()?;
             Response::AgentList(AgentListResult {
                 items,
                 page: craft_protocol::pagination::PageInfo { next_cursor: next },
@@ -61,25 +72,40 @@ pub(crate) async fn handle(call: &Call<'_>, request: Request) -> HandlerResult<R
             let id: DelegationId = dom(p.delegation_id.as_str(), "delegation_id")?;
             let parent = parent_of(call, &id).await?;
             let view = orch.status(principal, &parent, &id).await?;
-            Response::AgentGet(AgentResult { agent: map::node(&view)? })
+            Response::AgentGet(AgentResult {
+                agent: map::node(&view)?,
+            })
         }
         Request::AgentSpawn(p) => {
             let parent: SessionId = dom(p.parent_session_id.as_str(), "parent_session_id")?;
-            let view = orch.spawn_child(principal, &parent, map::spawn_request(&p)?).await?;
-            Response::AgentSpawn(AgentResult { agent: map::node(&view)? })
+            let view = orch
+                .spawn_child(principal, &parent, map::spawn_request(&p)?)
+                .await?;
+            Response::AgentSpawn(AgentResult {
+                agent: map::node(&view)?,
+            })
         }
         Request::AgentCancel(p) => {
             let id: DelegationId = dom(p.delegation_id.as_str(), "delegation_id")?;
             let parent = parent_of(call, &id).await?;
-            let view = orch.cancel_child(principal, &parent, &id, Some("agent.cancel")).await?;
-            Response::AgentCancel(AgentResult { agent: map::node(&view)? })
+            let view = orch
+                .cancel_child(principal, &parent, &id, Some("agent.cancel"))
+                .await?;
+            Response::AgentCancel(AgentResult {
+                agent: map::node(&view)?,
+            })
         }
         Request::AgentInspect(p) => {
             let id: DelegationId = dom(p.delegation_id.as_str(), "delegation_id")?;
             let parent = parent_of(call, &id).await?;
             let inspection = orch.inspect_child(principal, &parent, &id).await?;
             let child = inspection.view.child.value.id;
-            let head = call.svc.events.head(principal, &child).await?.map_or(0, Sequence::get);
+            let head = call
+                .svc
+                .events
+                .head(principal, &child)
+                .await?
+                .map_or(0, Sequence::get);
             let after = Sequence::new(head.saturating_sub(RECENT_EVENTS)).ok();
             let page = call
                 .svc
@@ -104,6 +130,8 @@ pub(crate) async fn handle(call: &Call<'_>, request: Request) -> HandlerResult<R
             )
             .into());
         }
-        other => return Err(not_implemented(other.method().as_str(), "not an agent method").into()),
+        other => {
+            return Err(not_implemented(other.method().as_str(), "not an agent method").into());
+        }
     })
 }

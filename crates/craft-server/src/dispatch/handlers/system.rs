@@ -37,12 +37,17 @@ pub(crate) async fn handle(call: &Call<'_>, request: Request) -> HandlerResult<R
             protocol: VersionRange::current(),
             current_protocol_version: PROTOCOL_VERSION,
         }),
-        Request::SystemCapabilities(_) => Response::SystemCapabilities(shared.server_capabilities()),
+        Request::SystemCapabilities(_) => {
+            Response::SystemCapabilities(shared.server_capabilities())
+        }
         Request::SystemShutdown(p) => {
             let default = shared.config.shutdown_deadline;
             let grace = match p.mode {
                 Some(ShutdownMode::Immediate) => Duration::ZERO,
-                _ => p.grace_period_ms.map_or(default, Duration::from_millis).min(default),
+                _ => p
+                    .grace_period_ms
+                    .map_or(default, Duration::from_millis)
+                    .min(default),
             };
             shared.lifecycle.request_shutdown(grace);
             Response::SystemShutdown(SystemShutdownResult {
@@ -50,6 +55,8 @@ pub(crate) async fn handle(call: &Call<'_>, request: Request) -> HandlerResult<R
                 grace_period_ms: u64::try_from(grace.as_millis()).unwrap_or(u64::MAX),
             })
         }
-        other => return Err(not_implemented(other.method().as_str(), "not a system method").into()),
+        other => {
+            return Err(not_implemented(other.method().as_str(), "not a system method").into());
+        }
     })
 }

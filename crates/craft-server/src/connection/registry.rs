@@ -170,8 +170,8 @@ impl ClientRegistry {
             session_id: None,
             presence,
         };
-        let notification = craft_protocol::events::ServerNotification::Presence(params)
-            .into_notification();
+        let notification =
+            craft_protocol::events::ServerNotification::Presence(params).into_notification();
         self.send_informational(user, except_conn, &notification);
     }
 

@@ -153,7 +153,8 @@ impl OutboundRx {
     /// The next queued frame.
     pub async fn recv(&mut self) -> Option<Frame> {
         let frame = self.rx.recv().await?;
-        self.queued_bytes.fetch_sub(frame.text.len(), Ordering::AcqRel);
+        self.queued_bytes
+            .fetch_sub(frame.text.len(), Ordering::AcqRel);
         Some(frame)
     }
 
@@ -161,7 +162,8 @@ impl OutboundRx {
     /// final error before closing).
     pub fn try_recv(&mut self) -> Option<Frame> {
         let frame = self.rx.try_recv().ok()?;
-        self.queued_bytes.fetch_sub(frame.text.len(), Ordering::AcqRel);
+        self.queued_bytes
+            .fetch_sub(frame.text.len(), Ordering::AcqRel);
         Some(frame)
     }
 }

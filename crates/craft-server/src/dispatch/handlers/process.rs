@@ -20,7 +20,11 @@ use crate::mapping::process as map;
 use crate::mapping::{HandlerResult, dom};
 
 /// Loads a process and checks the caller's access to its session.
-async fn load(call: &Call<'_>, id: &str, op: Operation) -> HandlerResult<(ProcessId, ProcessRecord)> {
+async fn load(
+    call: &Call<'_>,
+    id: &str,
+    op: Operation,
+) -> HandlerResult<(ProcessId, ProcessRecord)> {
     let pid: ProcessId = dom(id, "process_id")?;
     let record = call.svc.ctx.ports.processes.get(&pid).await?;
     call.svc
@@ -31,7 +35,9 @@ async fn load(call: &Call<'_>, id: &str, op: Operation) -> HandlerResult<(Proces
 }
 
 fn result(r: &ProcessRecord) -> HandlerResult<ProcessResult> {
-    Ok(ProcessResult { process: map::process(r)? })
+    Ok(ProcessResult {
+        process: map::process(r)?,
+    })
 }
 
 pub(crate) async fn handle(call: &Call<'_>, request: Request) -> HandlerResult<Response> {
@@ -40,16 +46,37 @@ pub(crate) async fn handle(call: &Call<'_>, request: Request) -> HandlerResult<R
     Ok(match request {
         Request::ProcessList(p) => {
             let sid: SessionId = dom(p.session_id.as_str(), "session_id")?;
-            call.svc.ctx.authorize_session(principal, &sid, Operation::Get).await?;
-            let mut records = match call.svc.ctx.ports.runtimes.current_for_session(&sid).await? {
-                Some(rt) => call.svc.ctx.ports.processes.list_by_runtime(&rt.id, false).await?,
+            call.svc
+                .ctx
+                .authorize_session(principal, &sid, Operation::Get)
+                .await?;
+            let mut records = match call
+                .svc
+                .ctx
+                .ports
+                .runtimes
+                .current_for_session(&sid)
+                .await?
+            {
+                Some(rt) => {
+                    call.svc
+                        .ctx
+                        .ports
+                        .processes
+                        .list_by_runtime(&rt.id, false)
+                        .await?
+                }
                 None => Vec::new(),
             };
             records.retain(|r| map::selected(&p.status, r.status));
             records.sort_by_key(|r| (r.created_at, r.id.to_string()));
-            let (page, next) = offset_page(records, p.page.cursor.as_deref(), p.page.effective_limit())?;
+            let (page, next) =
+                offset_page(records, p.page.cursor.as_deref(), p.page.effective_limit())?;
             Response::ProcessList(ProcessListResult {
-                items: page.iter().map(map::process).collect::<HandlerResult<Vec<_>>>()?,
+                items: page
+                    .iter()
+                    .map(map::process)
+                    .collect::<HandlerResult<Vec<_>>>()?,
                 page: craft_protocol::pagination::PageInfo { next_cursor: next },
             })
         }
@@ -67,7 +94,9 @@ pub(crate) async fn handle(call: &Call<'_>, request: Request) -> HandlerResult<R
         }
         Request::ProcessStop(p) => {
             let (id, _) = load(call, p.process_id.as_str(), Operation::SubmitInput).await?;
-            Response::ProcessStop(result(&control.stop(principal, &id, p.timeout_ms, p.force).await?)?)
+            Response::ProcessStop(result(
+                &control.stop(principal, &id, p.timeout_ms, p.force).await?,
+            )?)
         }
         Request::ProcessRestart(p) => {
             let (id, _) = load(call, p.process_id.as_str(), Operation::SubmitInput).await?;
@@ -78,6 +107,10 @@ pub(crate) async fn handle(call: &Call<'_>, request: Request) -> HandlerResult<R
             let (id, _) = load(call, p.process_id.as_str(), Operation::SubmitInput).await?;
             Response::ProcessSignal(result(&control.signal(principal, &id, signal).await?)?)
         }
-        other => return Err(not_implemented(other.method().as_str(), "no process log store yet").into()),
+        other => {
+            return Err(
+                not_implemented(other.method().as_str(), "no process log store yet").into(),
+            );
+        }
     })
 }

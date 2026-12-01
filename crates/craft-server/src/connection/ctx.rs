@@ -34,6 +34,26 @@ fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
     m.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
 }
 
+/// Why a server-initiated request could not be answered.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
+pub enum ClientCallError {
+    /// The transport cannot carry server-initiated requests (HTTP).
+    #[error("the transport cannot carry server-initiated requests")]
+    NotBidirectional,
+    /// The client did not negotiate the capability the request needs.
+    #[error("the client did not negotiate the required capability")]
+    CapabilityMissing,
+    /// Too many server-initiated requests are pending on this connection.
+    #[error("too many pending server requests")]
+    TooManyPending,
+    /// No answer within the timeout (a `$/cancelRequest` was sent).
+    #[error("the client did not answer in time")]
+    TimedOut,
+    /// The connection closed first.
+    #[error("the connection closed")]
+    Closed,
+}
+
 /// Facts about the remote end, established by the transport before any
 /// request is read.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -375,6 +395,59 @@ impl ConnectionCtx {
     #[must_use]
     pub fn server_calls(&self) -> &ServerCalls {
         &self.0.calls
+    }
+
+    /// Sends a server-initiated request and waits for the client's answer.
+    ///
+    /// Gated by the negotiated capabilities (`permission.request` needs
+    /// `interactive_approval`, `input.request` needs `message.input`), bounded
+    /// by the pending table and by `timeout`. A timed-out request is cancelled
+    /// at the client with `$/cancelRequest`. The answer is **never** the source
+    /// of truth: for approvals the durable record decides (a missing answer
+    /// leaves the approval pending, never approved).
+    ///
+    /// # Errors
+    ///
+    /// [`ClientCallError`].
+    pub async fn request_client(
+        &self,
+        request: craft_protocol::events::ServerRequest,
+        timeout: Duration,
+    ) -> Result<Response, ClientCallError> {
+        if !self.0.bidirectional {
+            return Err(ClientCallError::NotBidirectional);
+        }
+        if let Some(cap) = request.required_capability()
+            && !self.capabilities().contains(cap)
+        {
+            return Err(ClientCallError::CapabilityMissing);
+        }
+        let (id, rx) = self
+            .0
+            .calls
+            .begin()
+            .ok_or(ClientCallError::TooManyPending)?;
+        let frame = request.into_request(id.clone());
+        let text = serde_json::to_string(&frame).map_err(|_| ClientCallError::Closed)?;
+        if self.send_raw(text).is_err() {
+            self.0.calls.forget(&id);
+            return Err(ClientCallError::Closed);
+        }
+        let outcome = tokio::select! {
+            r = rx => r.map_err(|_| ClientCallError::Closed),
+            () = tokio::time::sleep(timeout) => Err(ClientCallError::TimedOut),
+            () = self.0.cancel.cancelled() => Err(ClientCallError::Closed),
+        };
+        if outcome.is_err() {
+            self.0.calls.forget(&id);
+            if let Ok(note) = serde_json::to_string(&Notification::new(
+                craft_protocol::events::METHOD_CANCEL_REQUEST,
+                Some(serde_json::json!({ "id": id, "reason": "timeout" })),
+            )) {
+                let _ = self.0.outbound.try_send(note);
+            }
+        }
+        outcome
     }
 
     // ---- tasks --------------------------------------------------------------

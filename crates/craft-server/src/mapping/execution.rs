@@ -39,11 +39,17 @@ use crate::error_map::{internal_error, sanitize_message, validation_error};
 /// # Errors
 ///
 /// An internal error when the identifier is not representable.
-pub(crate) fn rewire<W: TryFrom<String>>(domain: &impl Display, wire_prefix: &str) -> HandlerResult<W> {
+pub(crate) fn rewire<W: TryFrom<String>>(
+    domain: &impl Display,
+    wire_prefix: &str,
+) -> HandlerResult<W> {
     let text = domain.to_string();
     let body = text.split_once('_').map_or(text.as_str(), |(_, b)| b);
     W::try_from(format!("{wire_prefix}_{body}")).map_err(|_| {
-        HandlerError::Rpc(internal_error("identifier not representable on the wire", None))
+        HandlerError::Rpc(internal_error(
+            "identifier not representable on the wire",
+            None,
+        ))
     })
 }
 
@@ -53,7 +59,11 @@ pub(crate) fn rewire<W: TryFrom<String>>(domain: &impl Display, wire_prefix: &st
 /// # Errors
 ///
 /// A validation error naming `field` when the identifier is malformed.
-pub(crate) fn unwire<D: FromStr>(wire_id: &str, domain_prefix: &str, field: &str) -> HandlerResult<D> {
+pub(crate) fn unwire<D: FromStr>(
+    wire_id: &str,
+    domain_prefix: &str,
+    field: &str,
+) -> HandlerResult<D> {
     let body = wire_id.split_once('_').map_or("", |(_, b)| b);
     dom(format!("{domain_prefix}_{body}"), field)
 }
@@ -65,7 +75,13 @@ pub(crate) fn agent_to_wire(agent: &impl Display) -> HandlerResult<wid::AgentId>
     let name: String = agent
         .to_string()
         .chars()
-        .map(|c| if c.is_ascii_alphanumeric() || c == '-' || c == '_' { c } else { '_' })
+        .map(|c| {
+            if c.is_ascii_alphanumeric() || c == '-' || c == '_' {
+                c
+            } else {
+                '_'
+            }
+        })
         .collect();
     wid::AgentId::new(format!("agt_{name}"))
         .map_err(|_| HandlerError::Rpc(internal_error("agent id not representable", None)))
@@ -73,7 +89,10 @@ pub(crate) fn agent_to_wire(agent: &impl Display) -> HandlerResult<wid::AgentId>
 
 /// A wire agent id as a domain agent name.
 pub(crate) fn agent_to_domain(agent: &wid::AgentId) -> HandlerResult<craft_domain::names::AgentId> {
-    let name = agent.as_str().strip_prefix("agt_").unwrap_or(agent.as_str());
+    let name = agent
+        .as_str()
+        .strip_prefix("agt_")
+        .unwrap_or(agent.as_str());
     craft_domain::names::AgentId::new(name)
         .map_err(|e| HandlerError::Rpc(validation_error("agent_id", &e.message)))
 }
@@ -81,7 +100,8 @@ pub(crate) fn agent_to_domain(agent: &wid::AgentId) -> HandlerResult<craft_domai
 /// Domain error info as a wire error summary. The kind is the domain code when
 /// it names a protocol kind, else `unknown`; the code is kept in `details`.
 pub(crate) fn error_summary(e: &d::ErrorInfo) -> w::ErrorSummary {
-    let kind: ErrorKind = serde_json::from_value(Value::String(e.code.clone())).unwrap_or(ErrorKind::Unknown);
+    let kind: ErrorKind =
+        serde_json::from_value(Value::String(e.code.clone())).unwrap_or(ErrorKind::Unknown);
     w::ErrorSummary {
         kind,
         message: sanitize_message(&e.message),
@@ -103,7 +123,10 @@ pub(crate) fn token_usage(u: &d::TokenUsage) -> w::TokenUsage {
 /// A domain artifact reference as a wire reference. The domain reference
 /// carries no media type, name, size or availability: those are `None` /
 /// defaults and the sensitivity is chosen by the caller.
-pub(crate) fn artifact_ref(a: &d::ArtifactRef, sensitivity: w::ArtifactSensitivity) -> HandlerResult<w::ArtifactRef> {
+pub(crate) fn artifact_ref(
+    a: &d::ArtifactRef,
+    sensitivity: w::ArtifactSensitivity,
+) -> HandlerResult<w::ArtifactRef> {
     Ok(w::ArtifactRef {
         artifact_id: wire(&a.artifact_id)?,
         media_type: None,
@@ -166,7 +189,10 @@ pub(crate) fn execution(e: &d::Execution) -> HandlerResult<w::Execution> {
 }
 
 /// Whether `status` is selected by the filter (an empty filter selects all).
-pub(crate) fn status_selected(filter: &[w::ExecutionStatus], status: &craft_domain::state::ExecutionStatus) -> bool {
+pub(crate) fn status_selected(
+    filter: &[w::ExecutionStatus],
+    status: &craft_domain::state::ExecutionStatus,
+) -> bool {
     filter.is_empty()
         || enum_to_wire::<_, w::ExecutionStatus>(status).is_ok_and(|s| filter.contains(&s))
 }

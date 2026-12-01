@@ -40,14 +40,18 @@ pub fn approval_request(a: &ApprovalRequest) -> HandlerResult<WireApproval> {
         session_id: wire::<SessionId>(&a.session_id)?,
         turn_id: Some(wire::<TurnId>(&a.turn_id)?),
         runtime_id: Some(wire::<RuntimeId>(&a.runtime_id)?),
-        tool_execution_id: a.tool_execution_id.as_ref().map(wire::<ToolExecutionId>).transpose()?,
+        tool_execution_id: a
+            .tool_execution_id
+            .as_ref()
+            .map(wire::<ToolExecutionId>)
+            .transpose()?,
         requesting_agent: AgentId::new(format!("agt_{}", a.requesting_agent)).ok(),
         action_description: a.action_description.clone(),
         risk_level: enum_to_wire(&a.risk_level)?,
         requested_permissions: a
             .requested_permissions
             .iter()
-            .map(|p| enum_to_wire(p))
+            .map(enum_to_wire)
             .collect::<HandlerResult<Vec<_>>>()?,
         request_payload_summary: Some(Value::String(a.request_payload_summary.clone())),
         expires_at: Some(a.expires_at),

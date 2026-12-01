@@ -232,7 +232,8 @@ impl ServerShared {
             transports,
             limits: ServerLimits {
                 max_page_size: craft_protocol::pagination::MAX_PAGE_LIMIT,
-                max_event_batch: u32::try_from(self.config.limits.max_event_batch).unwrap_or(u32::MAX),
+                max_event_batch: u32::try_from(self.config.limits.max_event_batch)
+                    .unwrap_or(u32::MAX),
                 max_frame_bytes: self.config.limits.max_frame_bytes as u64,
             },
             deprecations: Vec::new(),

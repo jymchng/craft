@@ -16,23 +16,23 @@
 //!   errors on input;
 //! * lists convert page by page ([`page_request`] / [`page_info`]).
 
+pub mod agent;
+pub mod checkpoint;
 pub mod common;
+pub mod diagnostics;
 pub mod event;
-pub mod project;
-pub mod workspace;
-pub mod session;
-pub mod turn;
+pub mod event_api;
+pub mod execution;
+pub mod invocation;
 pub mod item;
 pub mod permission;
-pub mod event_api;
-pub mod runtime;
-pub mod agent;
 pub mod process;
-pub mod execution;
+pub mod project;
+pub mod runtime;
+pub mod session;
 pub mod transcript;
-pub mod invocation;
-pub mod checkpoint;
-pub mod diagnostics;
+pub mod turn;
+pub mod workspace;
 
 pub use common::{
     HandlerError, HandlerResult, dom, enum_to_domain, enum_to_wire, page_info, page_request,

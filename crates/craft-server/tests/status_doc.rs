@@ -2,6 +2,8 @@
 //! status, generated from `craft_server::status`. This test fails when the
 //! document is stale; run it with `CRAFT_BLESS=1` to rewrite the table.
 
+#![allow(clippy::unwrap_used, clippy::expect_used)]
+
 use std::path::PathBuf;
 
 use craft_protocol::methods::Method;
@@ -18,7 +20,10 @@ fn doc_path() -> PathBuf {
 fn every_registry_method_has_a_status_row() {
     let table = status_table_markdown();
     for m in Method::ALL {
-        assert!(table.contains(&format!("| `{}` |", m.as_str())), "{m} missing");
+        assert!(
+            table.contains(&format!("| `{}` |", m.as_str())),
+            "{m} missing"
+        );
     }
     let (i, p, n) = status_counts();
     assert_eq!(i + p + n, Method::ALL.len());

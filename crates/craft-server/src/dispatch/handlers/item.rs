@@ -34,7 +34,8 @@ pub(crate) async fn handle(call: &Call<'_>, request: Request) -> HandlerResult<R
         }
         Request::ItemList(p) => {
             let session: SessionId = dom(p.session_id.as_str(), "session_id")?;
-            ctx.authorize_session(principal, &session, Operation::Get).await?;
+            ctx.authorize_session(principal, &session, Operation::Get)
+                .await?;
             let turn_ids: Vec<TurnId> = match &p.turn_id {
                 Some(t) => {
                     let tid: TurnId = dom(t.as_str(), "turn_id")?;

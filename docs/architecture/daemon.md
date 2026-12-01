@@ -108,7 +108,7 @@ lives in the composition root.
 | `LogAuditSink` | `craft_permissions::AuditSink` | structured logs | Never logs targets |
 | `StoreUsageSink` | `ports::ProviderUsageSink` | `UsageRepo` | Idempotent per provider attempt |
 | `UsageAccountingGateway` | `ports::WorkerGateway` decorator | `UsageRepo` | Fills a completed turn's usage from the recorded attempts (`TurnEnd::Completed` carries none) |
-| `StoreEventPublisher` | `ports::EventPublisher` | `EventStore` | Persist first; the relay fans out |
+| `StoreEventPublisher` | `ports::EventPublisher` | `EventStore` | Durable event types are appended (with the caller's fencing token); the relay fans out. Ephemeral stream types (`tool.execution.output`, ...) are never stored and are dropped until the live sink is attached (`HOOK(ephemeral-sink)`) |
 | `ManagedProcessControl` | `craft_server::ProcessControl` | `ProcessManager` | Authorizes against the session; cwd confined to the workspace |
 | `ProcessEventRecorder` | owned task | `ProcessRepo`, `EventStore` | Persists process lifecycle; output stays in the manager's log buffer |
 
@@ -311,8 +311,11 @@ exercised. Every test has its own temporary root and socket.
 | `e2e_multiclient` | Identical ordered streams; client leaves mid-turn; replay after reconnect; unattended turn; idempotent `turn.start`; fork; inspection without attachment | AC-002, AC-003, AC-004, AC-005, AC-006, AC-011, AC-019, AC-024 |
 | `e2e_restart` | Pending approval across a graceful restart; exclusive instance lock | AC-008, AC-009, AC-013; Phase 4 exit |
 | `e2e_crash` | Real process: `kill -9` during a side-effecting tool; `SIGTERM`; `system.shutdown`; second process refused; `--check` | AC-007, AC-008, AC-022 (logical state) |
+| `e2e_shutdown` | A turn running at shutdown is parked and resumed by the next daemon; a second shutdown request takes the fast path | AC-008; CLAUDE.md §8.2 |
+| `e2e_processes` | `process.start` / `list` / `get` / `stop` through the protocol; working directory confined to the workspace; lifecycle persisted as `process.*` events | PRD 01 §7.6 |
 | `e2e_children` | `agent.spawn`, independent child turn, parent unaffected by a failing child | AC-012 (partial) |
 | `e2e_isolation` | A panicking turn fails alone | CLAUDE.md §8.3 |
+| `adapters_approval` | The durable approval sink and policy store against the application ports (decide, expire, cancel, grants) | ADR 0014 |
 
 The full table, with honest status per criterion, is `docs/development/acceptance-matrix.md`.
 
@@ -327,8 +330,17 @@ The full table, with honest status per criterion, is `docs/development/acceptanc
 * **Managed processes** started with `process.start` need a current runtime for the session
   (`ProcessRecord.runtime_id` is mandatory), so they can only be started while the session has
   one; `process.logs` is not implemented by the server.
-* **Children**: `agent.spawn` creates the child but nothing starts its first turn or reports its
-  result to the parent over the protocol.
+* **Children**: `agent.spawn` creates the child and queues its first turn, which then runs like
+  any other. Nothing reports the result back: `OrchestrationService::collect_result` /
+  `fail_delegation` are not called by the runtime, so the delegation stays `running` and the
+  parent never receives `agent.completed` / `agent.failed`. The agent loop has no delegation tool
+  either: children are spawned by clients, not by a parent's model.
+* **Live deltas**: the live-delivery sink of the subscription hub is not attached to the gateway
+  or to the tool event publisher yet. Both attachment points are marked `HOOK(ephemeral-sink)`
+  (`compose::runtime::build_gateway`, the one place the gateway is built, and
+  `adapters::publisher`). Until then clients get durable events only; live tool output is
+  dropped, never stored. Durable truth (`item.completed`, the transcript, the tool record) is
+  unaffected.
 * **Steering**: the agent runner does not consume the steer inbox; `turn.steer` input is durable
   and seen by the next model request only if the loop re-reads the transcript.
 * **Grants**: `permission.approve` cannot attach an "allow for ..." grant yet (ADR 0014).

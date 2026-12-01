@@ -137,13 +137,21 @@ async fn without_a_provider_the_daemon_serves_and_turns_fail_with_a_configuratio
     let client = connect(daemon.socket_path()).await;
     let s = scenario(&client, repo.path(), "unconfigured").await;
     let mut sub = subscribe(&client, &s.session_id, 0).await;
-    start_turn(&client, &s.session_id, "anyone there?").await;
-    let events = events_until(&mut sub, "turn.failed").await;
-    let failed = serde_json::to_string(&events.last().unwrap().payload).unwrap();
+    let started = start_turn(&client, &s.session_id, "anyone there?").await;
+    events_until(&mut sub, "turn.failed").await;
+    let turn = client
+        .turns()
+        .get(params(json!({ "turn_id": started.turn.id })))
+        .await
+        .unwrap()
+        .turn;
+    assert_eq!(support::wire_name(&turn.status), "failed");
+    let error = turn.error.expect("a failed turn reports its error");
     assert!(
-        failed.contains("provider") && failed.contains("configured"),
-        "the failure must say what is missing: {failed}"
+        error.message.contains("provider") && error.message.contains("configured"),
+        "the failure must say what is missing: {error:?}"
     );
+    assert!(!error.retryable, "a configuration error is not retryable");
     // Sessions stay manageable.
     let listed = client
         .sessions()

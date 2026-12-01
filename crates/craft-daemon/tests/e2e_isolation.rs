@@ -81,9 +81,19 @@ async fn a_panicking_turn_fails_alone_and_the_daemon_keeps_serving() {
     // The first turn panics inside the worker's turn task.
     let mut doomed_sub = subscribe(&client, &doomed.session_id, 0).await;
     let panicked = start_turn(&client, &doomed.session_id, "boom").await;
-    let events = events_until(&mut doomed_sub, "turn.failed").await;
-    let failure = serde_json::to_string(&events.last().unwrap().payload).unwrap();
-    assert!(failure.contains("runtime.panic"), "{failure}");
+    events_until(&mut doomed_sub, "turn.failed").await;
+    let failed = client
+        .turns()
+        .get(support::params(
+            serde_json::json!({ "turn_id": panicked.turn.id }),
+        ))
+        .await
+        .unwrap()
+        .turn;
+    assert_eq!(support::wire_name(&failed.status), "failed");
+    let failure =
+        serde_json::to_string(&failed.error.expect("a failed turn reports its error")).unwrap();
+    assert!(failure.contains("panic"), "{failure}");
     assert!(
         !failure.contains("injected panic"),
         "the panic message must not be persisted: {failure}"

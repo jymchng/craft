@@ -174,6 +174,7 @@ pub async fn build(
     let worker = runtime::worker(runtime::WorkerParts {
         config,
         ports: &storage.ports,
+        services: &services,
         usage,
         clock: &clock,
         ids: &ids,

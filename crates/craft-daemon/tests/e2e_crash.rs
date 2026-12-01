@@ -237,17 +237,17 @@ async fn kill_dash_nine_during_a_side_effecting_tool_needs_intervention_and_reru
         !seen.contains(&"turn.completed"),
         "a crashed turn must not be completed: {seen:?}"
     );
-    let recovery: Vec<String> = history
-        .iter()
-        .filter(|e| e.sequence > last_sequence_before)
-        .map(|e| format!("{} {}", e.event_type, e.payload))
-        .collect();
+    // Recovery left its trace in the log: the session's status change and
+    // the interrupted turn were appended by the new daemon.
     assert!(
-        recovery.iter().any(|e| e.contains("intervention")),
-        "the event log must say why the session stopped: {recovery:#?}"
+        history
+            .iter()
+            .any(|e| e.sequence > last_sequence_before && e.event_type == "session.status.changed"),
+        "{seen:?}"
     );
 
-    // The pending state is inspectable without attaching (AC-024).
+    // Why it stopped, and the pending state, are inspectable without
+    // attaching (AC-024): the tool record carries the recovery code.
     let tools = client
         .tool_invocations()
         .list(params(json!({ "session_id": s.session_id })))

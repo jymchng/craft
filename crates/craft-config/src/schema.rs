@@ -559,6 +559,11 @@ mod tests {
             url: Some("u".into()),
             ..Default::default()
         });
+        cfg.permissions.rules.push(PermissionRuleConfig {
+            category: Some("shell_execution".into()),
+            tool: Some("shell_run".into()),
+            ..Default::default()
+        });
 
         let json = serde_json::to_value(&cfg).unwrap();
         let mut model = Vec::new();

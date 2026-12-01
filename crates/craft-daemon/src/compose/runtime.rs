@@ -20,7 +20,7 @@
 use std::sync::Arc;
 
 use craft_application::ports::{IdGenerator, ToolHost, UsageRepo, WorkerGateway};
-use craft_application::services::Ports;
+use craft_application::services::{Ports, Services};
 use craft_config::CraftConfig;
 use craft_domain::clock::Clock;
 use craft_execution::ProcessManager;
@@ -78,6 +78,8 @@ pub struct WorkerParts<'a> {
     pub config: &'a CraftConfig,
     /// Application ports.
     pub ports: &'a Ports,
+    /// Application services (the gateway's live-delivery sink lives there).
+    pub services: &'a Services,
     /// Usage records (not part of [`Ports`]).
     pub usage: Arc<dyn UsageRepo>,
     /// Domain clock.
@@ -132,6 +134,37 @@ fn default_profile(
     Ok(profile)
 }
 
+/// Build the worker's only way to the control plane: the fenced
+/// [`StoreGateway`], decorated with turn usage accounting.
+///
+/// This is the single place the gateway is constructed. `services` is passed
+/// so that the live-delivery sink (the application's subscription hub) can be
+/// attached here without touching any caller.
+#[must_use]
+pub fn build_gateway(
+    ports: &Ports,
+    services: &Services,
+    factory: &EventFactory,
+    lease_ttl: chrono::Duration,
+    usage: Arc<dyn UsageRepo>,
+) -> Arc<dyn WorkerGateway> {
+    // HOOK(ephemeral-sink): once `StoreGateway::with_ephemeral_sink` exists,
+    // append `.with_ephemeral_sink(services.events.hub().clone())` to the
+    // `StoreGateway::new(..)` expression below, so that ephemeral stream
+    // frames (`item.delta`, ...) are routed to live subscribers instead of
+    // the event store. Nothing else changes.
+    let _ = services;
+    let store_gateway = StoreGateway::new(
+        ports.clone(),
+        factory.clone(),
+        GatewayConfig {
+            lease_ttl,
+            ..GatewayConfig::default()
+        },
+    );
+    Arc::new(UsageAccountingGateway::new(Arc::new(store_gateway), usage))
+}
+
 /// Build the agent runner, the fenced gateway and the in-process worker host,
 /// and make the worker schedulable (step 4 of the construction order).
 ///
@@ -178,17 +211,13 @@ pub async fn worker(parts: WorkerParts<'_>) -> Result<Arc<WorkerHost>, DaemonErr
     }
 
     let factory = EventFactory::new(Arc::clone(parts.clock), Arc::clone(parts.ids));
-    let gateway: Arc<dyn WorkerGateway> = Arc::new(UsageAccountingGateway::new(
-        Arc::new(StoreGateway::new(
-            parts.ports.clone(),
-            factory.clone(),
-            GatewayConfig {
-                lease_ttl: parts.supervisor_config.lease_ttl,
-                ..GatewayConfig::default()
-            },
-        )),
+    let gateway = build_gateway(
+        parts.ports,
+        parts.services,
+        &factory,
+        parts.supervisor_config.lease_ttl,
         parts.usage,
-    ));
+    );
 
     let host = WorkerHost::start(
         HostDeps {

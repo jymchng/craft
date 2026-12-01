@@ -1,0 +1,62 @@
+{
+  "format_version": 1,
+  "scenario": "text_stream",
+  "steps": [
+    {
+      "call": "stream",
+      "events": [
+        "start",
+        "text_delta x15",
+        "usage",
+        "finish"
+      ],
+      "outcome": {
+        "response": {
+          "content": [
+            {
+              "text": "one, two, three, four, five, six, seven, eight",
+              "type": "text"
+            }
+          ],
+          "finish_reason": "stop",
+          "id": "msg_355adb6509144946941327377475b09e",
+          "model": "gpt-6-luna",
+          "raw_finish_reason": "end_turn",
+          "request_id": "<request-id>",
+          "usage": {
+            "cache_read_tokens": 0,
+            "cache_write_tokens": 0,
+            "input_tokens": 18,
+            "output_tokens": 19,
+            "source": "reported",
+            "total_tokens": 37
+          }
+        },
+        "result": "response"
+      },
+      "request": {
+        "messages": [
+          {
+            "content": [
+              {
+                "text": "List the numbers one to eight as words, comma separated.",
+                "type": "text"
+              }
+            ],
+            "role": "user"
+          }
+        ],
+        "model": "gpt-6-luna",
+        "params": {
+          "max_tokens": 96
+        },
+        "response_format": {
+          "type": "text"
+        },
+        "tool_choice": {
+          "type": "auto"
+        }
+      }
+    }
+  ]
+}

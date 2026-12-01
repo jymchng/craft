@@ -1,0 +1,353 @@
+{
+  "exchanges": [
+    {
+      "meta": {
+        "body_bytes": 378,
+        "dropped_response_headers": [
+          "date",
+          "transfer-encoding"
+        ],
+        "head_ms": 2208,
+        "total_ms": 2209
+      },
+      "request": {
+        "body": {
+          "json": {
+            "max_tokens": 192,
+            "messages": [
+              {
+                "content": [
+                  {
+                    "text": "Compare the weather in Oslo and in Lima. Call get_weather once per city, both calls in the same turn.",
+                    "type": "text"
+                  }
+                ],
+                "role": "user"
+              }
+            ],
+            "model": "gpt-6-luna",
+            "tools": [
+              {
+                "description": "Returns the current weather for a city.",
+                "input_schema": {
+                  "properties": {
+                    "city": {
+                      "description": "City name",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "city"
+                  ],
+                  "type": "object"
+                },
+                "name": "get_weather"
+              }
+            ]
+          },
+          "kind": "json"
+        },
+        "headers": {
+          "accept": "application/json",
+          "anthropic-version": "2023-06-01",
+          "x-api-key": "[REDACTED]"
+        },
+        "method": "POST",
+        "path": "/v1/messages"
+      },
+      "response": {
+        "body": {
+          "json": {
+            "content": [
+              {
+                "id": "call_093436c0238a4a6a90e78c3d15d77d95",
+                "input": {
+                  "city": "Oslo"
+                },
+                "name": "get_weather",
+                "type": "tool_use"
+              }
+            ],
+            "id": "msg_6e54490c1fa046c88f4e08abfbd7139c",
+            "model": "gpt-6-luna",
+            "role": "assistant",
+            "stop_reason": "tool_use",
+            "stop_sequence": null,
+            "type": "message",
+            "usage": {
+              "cache_creation_input_tokens": 0,
+              "cache_read_input_tokens": 0,
+              "input_tokens": 153,
+              "output_tokens": 19
+            }
+          },
+          "kind": "json"
+        },
+        "headers": {
+          "content-type": "application/json",
+          "request-id": "req_recorded_0000"
+        },
+        "kind": "http",
+        "status": 200
+      }
+    },
+    {
+      "meta": {
+        "body_bytes": 378,
+        "dropped_response_headers": [
+          "date",
+          "transfer-encoding"
+        ],
+        "head_ms": 2786,
+        "total_ms": 2786
+      },
+      "request": {
+        "body": {
+          "json": {
+            "max_tokens": 192,
+            "messages": [
+              {
+                "content": [
+                  {
+                    "text": "Compare the weather in Oslo and in Lima. Call get_weather once per city, both calls in the same turn.",
+                    "type": "text"
+                  }
+                ],
+                "role": "user"
+              },
+              {
+                "content": [
+                  {
+                    "id": "call_093436c0238a4a6a90e78c3d15d77d95",
+                    "input": {
+                      "city": "Oslo"
+                    },
+                    "name": "get_weather",
+                    "type": "tool_use"
+                  }
+                ],
+                "role": "assistant"
+              },
+              {
+                "content": [
+                  {
+                    "content": "Oslo: 18 C, sunny",
+                    "tool_use_id": "call_093436c0238a4a6a90e78c3d15d77d95",
+                    "type": "tool_result"
+                  }
+                ],
+                "role": "user"
+              }
+            ],
+            "model": "gpt-6-luna",
+            "tools": [
+              {
+                "description": "Returns the current weather for a city.",
+                "input_schema": {
+                  "properties": {
+                    "city": {
+                      "description": "City name",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "city"
+                  ],
+                  "type": "object"
+                },
+                "name": "get_weather"
+              }
+            ]
+          },
+          "kind": "json"
+        },
+        "headers": {
+          "accept": "application/json",
+          "anthropic-version": "2023-06-01",
+          "x-api-key": "[REDACTED]"
+        },
+        "method": "POST",
+        "path": "/v1/messages"
+      },
+      "response": {
+        "body": {
+          "json": {
+            "content": [
+              {
+                "id": "call_18603f3afffd4d518f6997eadbc478c6",
+                "input": {
+                  "city": "Lima"
+                },
+                "name": "get_weather",
+                "type": "tool_use"
+              }
+            ],
+            "id": "msg_f65f371789274a06b80db7d41ca1e59e",
+            "model": "gpt-6-luna",
+            "role": "assistant",
+            "stop_reason": "tool_use",
+            "stop_sequence": null,
+            "type": "message",
+            "usage": {
+              "cache_creation_input_tokens": 0,
+              "cache_read_input_tokens": 0,
+              "input_tokens": 191,
+              "output_tokens": 19
+            }
+          },
+          "kind": "json"
+        },
+        "headers": {
+          "content-type": "application/json",
+          "request-id": "req_recorded_0001"
+        },
+        "kind": "http",
+        "status": 200
+      }
+    },
+    {
+      "meta": {
+        "body_bytes": 362,
+        "dropped_response_headers": [
+          "date",
+          "transfer-encoding"
+        ],
+        "head_ms": 2916,
+        "total_ms": 2916
+      },
+      "request": {
+        "body": {
+          "json": {
+            "max_tokens": 192,
+            "messages": [
+              {
+                "content": [
+                  {
+                    "text": "Compare the weather in Oslo and in Lima. Call get_weather once per city, both calls in the same turn.",
+                    "type": "text"
+                  }
+                ],
+                "role": "user"
+              },
+              {
+                "content": [
+                  {
+                    "id": "call_093436c0238a4a6a90e78c3d15d77d95",
+                    "input": {
+                      "city": "Oslo"
+                    },
+                    "name": "get_weather",
+                    "type": "tool_use"
+                  }
+                ],
+                "role": "assistant"
+              },
+              {
+                "content": [
+                  {
+                    "content": "Oslo: 18 C, sunny",
+                    "tool_use_id": "call_093436c0238a4a6a90e78c3d15d77d95",
+                    "type": "tool_result"
+                  }
+                ],
+                "role": "user"
+              },
+              {
+                "content": [
+                  {
+                    "id": "call_18603f3afffd4d518f6997eadbc478c6",
+                    "input": {
+                      "city": "Lima"
+                    },
+                    "name": "get_weather",
+                    "type": "tool_use"
+                  }
+                ],
+                "role": "assistant"
+              },
+              {
+                "content": [
+                  {
+                    "content": "Lima: 18 C, sunny",
+                    "tool_use_id": "call_18603f3afffd4d518f6997eadbc478c6",
+                    "type": "tool_result"
+                  }
+                ],
+                "role": "user"
+              }
+            ],
+            "model": "gpt-6-luna",
+            "tools": [
+              {
+                "description": "Returns the current weather for a city.",
+                "input_schema": {
+                  "properties": {
+                    "city": {
+                      "description": "City name",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "city"
+                  ],
+                  "type": "object"
+                },
+                "name": "get_weather"
+              }
+            ]
+          },
+          "kind": "json"
+        },
+        "headers": {
+          "accept": "application/json",
+          "anthropic-version": "2023-06-01",
+          "x-api-key": "[REDACTED]"
+        },
+        "method": "POST",
+        "path": "/v1/messages"
+      },
+      "response": {
+        "body": {
+          "json": {
+            "content": [
+              {
+                "text": "Oslo and Lima have the same weather: 18°C and sunny in both cities.",
+                "type": "text"
+              }
+            ],
+            "id": "msg_afb47c6580c74a71b29f63e0e7d6afbe",
+            "model": "gpt-6-luna",
+            "role": "assistant",
+            "stop_reason": "end_turn",
+            "stop_sequence": null,
+            "type": "message",
+            "usage": {
+              "cache_creation_input_tokens": 0,
+              "cache_read_input_tokens": 0,
+              "input_tokens": 229,
+              "output_tokens": 22
+            }
+          },
+          "kind": "json"
+        },
+        "headers": {
+          "content-type": "application/json",
+          "request-id": "req_recorded_0002"
+        },
+        "kind": "http",
+        "status": 200
+      }
+    }
+  ],
+  "format_version": 1,
+  "meta": {
+    "craft_git_rev": "ca1e1bd",
+    "endpoint_kind": "local-proxy",
+    "model": "gpt-6-luna",
+    "notes": "Two cities requested with tool_choice=auto; the model issued 1 call(s) in its first turn and needed 2 follow-up request(s).",
+    "origin": "live",
+    "provider": "anthropic",
+    "recorded_at": "2026-12-01T13:52:38Z",
+    "scenario": "multi_tool_calls"
+  }
+}

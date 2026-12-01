@@ -1,0 +1,57 @@
+{
+  "format_version": 1,
+  "scenario": "lenient_validation",
+  "steps": [
+    {
+      "call": "complete",
+      "outcome": {
+        "response": {
+          "content": [
+            {
+              "text": "Hello!",
+              "type": "text"
+            }
+          ],
+          "finish_reason": "stop",
+          "id": "msg_fafdc9e1d4b3415c87c65b0d58830673",
+          "model": "gpt-6-luna",
+          "raw_finish_reason": "end_turn",
+          "request_id": "<request-id>",
+          "usage": {
+            "cache_read_tokens": 0,
+            "cache_write_tokens": 0,
+            "input_tokens": 12,
+            "output_tokens": 6,
+            "source": "reported",
+            "total_tokens": 18
+          }
+        },
+        "result": "response"
+      },
+      "request": {
+        "messages": [
+          {
+            "content": [
+              {
+                "text": "Reply with one short greeting.",
+                "type": "text"
+              }
+            ],
+            "role": "user"
+          }
+        ],
+        "model": "gpt-6-luna",
+        "params": {
+          "max_tokens": 32,
+          "temperature": 9.0
+        },
+        "response_format": {
+          "type": "text"
+        },
+        "tool_choice": {
+          "type": "auto"
+        }
+      }
+    }
+  ]
+}

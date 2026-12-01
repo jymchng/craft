@@ -1,0 +1,126 @@
+{
+  "format_version": 1,
+  "scenario": "multi_turn_system",
+  "steps": [
+    {
+      "call": "complete",
+      "outcome": {
+        "response": {
+          "content": [
+            {
+              "text": "I’ll remember that your favourite colour is teal.",
+              "type": "text"
+            }
+          ],
+          "finish_reason": "stop",
+          "id": "msg_efef5eaab85043adbebf85491d5f4987",
+          "model": "gpt-6-luna",
+          "raw_finish_reason": "end_turn",
+          "request_id": "<request-id>",
+          "usage": {
+            "cache_read_tokens": 0,
+            "cache_write_tokens": 0,
+            "input_tokens": 32,
+            "output_tokens": 14,
+            "source": "reported",
+            "total_tokens": 46
+          }
+        },
+        "result": "response"
+      },
+      "request": {
+        "messages": [
+          {
+            "content": [
+              {
+                "text": "My favourite colour is teal. Please remember it.",
+                "type": "text"
+              }
+            ],
+            "role": "user"
+          }
+        ],
+        "model": "gpt-6-luna",
+        "params": {
+          "max_tokens": 64
+        },
+        "response_format": {
+          "type": "text"
+        },
+        "system": "You are a terse assistant. Answer in one short sentence.",
+        "tool_choice": {
+          "type": "auto"
+        }
+      }
+    },
+    {
+      "call": "complete",
+      "outcome": {
+        "response": {
+          "content": [
+            {
+              "text": "You said your favourite colour is teal.",
+              "type": "text"
+            }
+          ],
+          "finish_reason": "stop",
+          "id": "msg_1c08546f6a944ed59a19b312cd3f3697",
+          "model": "gpt-6-luna",
+          "raw_finish_reason": "end_turn",
+          "request_id": "<request-id>",
+          "usage": {
+            "cache_read_tokens": 0,
+            "cache_write_tokens": 0,
+            "input_tokens": 61,
+            "output_tokens": 12,
+            "source": "reported",
+            "total_tokens": 73
+          }
+        },
+        "result": "response"
+      },
+      "request": {
+        "messages": [
+          {
+            "content": [
+              {
+                "text": "My favourite colour is teal. Please remember it.",
+                "type": "text"
+              }
+            ],
+            "role": "user"
+          },
+          {
+            "content": [
+              {
+                "text": "I’ll remember that your favourite colour is teal.",
+                "type": "text"
+              }
+            ],
+            "role": "assistant"
+          },
+          {
+            "content": [
+              {
+                "text": "Which colour did I say was my favourite?",
+                "type": "text"
+              }
+            ],
+            "role": "user"
+          }
+        ],
+        "model": "gpt-6-luna",
+        "params": {
+          "max_tokens": 64
+        },
+        "response_format": {
+          "type": "text"
+        },
+        "system": "You are a terse assistant. Answer in one short sentence.",
+        "tool_choice": {
+          "type": "auto"
+        }
+      }
+    }
+  ]
+}

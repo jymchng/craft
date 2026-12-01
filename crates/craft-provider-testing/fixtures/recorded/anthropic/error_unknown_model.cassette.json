@@ -1,0 +1,130 @@
+{
+  "exchanges": [
+    {
+      "meta": {
+        "body_bytes": 2402,
+        "dropped_response_headers": [
+          "content-length",
+          "date"
+        ],
+        "error_message_truncated": true,
+        "head_ms": 14,
+        "total_ms": 14
+      },
+      "request": {
+        "body": {
+          "json": {
+            "max_tokens": 16,
+            "messages": [
+              {
+                "content": [
+                  {
+                    "text": "hi",
+                    "type": "text"
+                  }
+                ],
+                "role": "user"
+              }
+            ],
+            "model": "craft-live-test-no-such-model"
+          },
+          "kind": "json"
+        },
+        "headers": {
+          "accept": "application/json",
+          "anthropic-version": "2023-06-01",
+          "x-api-key": "[REDACTED]"
+        },
+        "method": "POST",
+        "path": "/v1/messages"
+      },
+      "response": {
+        "body": {
+          "json": {
+            "error": {
+              "message": "Unknown model \"craft-live-test-no-such-model\". [truncated by recorder: 2284 characters removed]",
+              "type": "invalid_request_error"
+            },
+            "type": "error"
+          },
+          "kind": "json"
+        },
+        "headers": {
+          "content-type": "application/json",
+          "request-id": "req_recorded_0000"
+        },
+        "kind": "http",
+        "status": 400
+      }
+    },
+    {
+      "meta": {
+        "body_bytes": 2402,
+        "dropped_response_headers": [
+          "content-length",
+          "date"
+        ],
+        "error_message_truncated": true,
+        "head_ms": 11,
+        "total_ms": 11
+      },
+      "request": {
+        "body": {
+          "json": {
+            "max_tokens": 16,
+            "messages": [
+              {
+                "content": [
+                  {
+                    "text": "hi",
+                    "type": "text"
+                  }
+                ],
+                "role": "user"
+              }
+            ],
+            "model": "craft-live-test-no-such-model",
+            "stream": true
+          },
+          "kind": "json"
+        },
+        "headers": {
+          "accept": "text/event-stream",
+          "anthropic-version": "2023-06-01",
+          "x-api-key": "[REDACTED]"
+        },
+        "method": "POST",
+        "path": "/v1/messages"
+      },
+      "response": {
+        "body": {
+          "json": {
+            "error": {
+              "message": "Unknown model \"craft-live-test-no-such-model\". [truncated by recorder: 2284 characters removed]",
+              "type": "invalid_request_error"
+            },
+            "type": "error"
+          },
+          "kind": "json"
+        },
+        "headers": {
+          "content-type": "application/json",
+          "request-id": "req_recorded_0001"
+        },
+        "kind": "http",
+        "status": 400
+      }
+    }
+  ],
+  "format_version": 1,
+  "meta": {
+    "craft_git_rev": "ca1e1bd",
+    "endpoint_kind": "local-proxy",
+    "model": "gpt-6-luna",
+    "notes": "Unknown model, non-streaming and streaming. The endpoint's error message went on to enumerate its models; the recorder kept its first sentence.",
+    "origin": "live",
+    "provider": "anthropic",
+    "recorded_at": "2026-12-01T13:46:32Z",
+    "scenario": "error_unknown_model"
+  }
+}

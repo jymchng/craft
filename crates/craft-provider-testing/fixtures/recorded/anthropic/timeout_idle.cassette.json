@@ -1,0 +1,85 @@
+{
+  "exchanges": [
+    {
+      "meta": {
+        "body_bytes": 3706,
+        "dropped_response_headers": [
+          "connection",
+          "date",
+          "transfer-encoding"
+        ],
+        "head_ms": 4080,
+        "opaque_tokens_scrubbed": 1,
+        "total_ms": 4173
+      },
+      "request": {
+        "body": {
+          "json": {
+            "max_tokens": 768,
+            "messages": [
+              {
+                "content": [
+                  {
+                    "text": "Count from 1 to 150, one number per line.",
+                    "type": "text"
+                  }
+                ],
+                "role": "user"
+              }
+            ],
+            "model": "gpt-6-luna",
+            "stream": true
+          },
+          "kind": "json"
+        },
+        "headers": {
+          "accept": "text/event-stream",
+          "anthropic-version": "2023-06-01",
+          "x-api-key": "[REDACTED]"
+        },
+        "method": "POST",
+        "path": "/v1/messages"
+      },
+      "response": {
+        "body": {
+          "chunks": [
+            {
+              "delay_ms": 90,
+              "text": "event: message_start\ndata: {\"message\":{\"content\":[],\"id\":\"msg_df8f0742cd1e4d4bb58e41bdfe7e5419\",\"model\":\"gpt-6-luna\",\"role\":\"assistant\",\"stop_reason\":null,\"stop_sequence\":null,\"type\":\"message\",\"usage\":{\"input_tokens\":23,\"output_tokens\":0}},\"type\":\"message_start\"}\n\nevent: ping\ndata: {\"type\":\"ping\"}\n\nevent: ping\ndata: {\"type\":\"ping\"}\n\nevent: ping\ndata: {\"type\":\"ping\"}\n\nevent: content_block_start\ndata: {\"content_block\":{\"signature\":\"\",\"thinking\":\"\",\"type\":\"thinking\"},\"index\":0,\"type\":\"content_block_start\"}\n\nevent: content_block_delta\ndata: {\"delta\":{\"signature\":\"opaque_1259b05ecab7218f\",\"type\":\"signature_delta\"},\"index\":0,\"type\":\"content_block_delta\"}\n\nevent: content_block_stop\ndata: {\"index\":0,\"type\":\"content_block_stop\"}\n\n"
+            },
+            {
+              "delay_ms": 0,
+              "text": "event: content_block_start\ndata: {\"content_block\":{\"text\":\"\",\"type\":\"text\"},\"index\":1,\"type\":\"content_block_start\"}\n\n"
+            },
+            {
+              "delay_ms": 0,
+              "text": "event: content_block_delta\ndata: {\"delta\":{\"text\":\"1\",\"type\":\"text_delta\"},\"index\":1,\"type\":\"content_block_delta\"}\n\n"
+            }
+          ],
+          "end": {
+            "error": "timeout_idle"
+          },
+          "kind": "chunks"
+        },
+        "headers": {
+          "cache-control": "no-cache",
+          "content-type": "text/event-stream",
+          "request-id": "req_recorded_0000"
+        },
+        "kind": "http",
+        "status": 200
+      }
+    }
+  ],
+  "format_version": 1,
+  "meta": {
+    "craft_git_rev": "ca1e1bd",
+    "endpoint_kind": "local-proxy",
+    "model": "gpt-6-luna",
+    "notes": "Client idle timeout of 1 ms: the response head arrived, the body failed mid-stream.",
+    "origin": "live",
+    "provider": "anthropic",
+    "recorded_at": "2026-12-01T13:52:44Z",
+    "scenario": "timeout_idle"
+  }
+}

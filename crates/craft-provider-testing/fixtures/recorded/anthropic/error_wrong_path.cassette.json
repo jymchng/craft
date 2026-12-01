@@ -1,0 +1,70 @@
+{
+  "exchanges": [
+    {
+      "meta": {
+        "body_bytes": 118,
+        "dropped_response_headers": [
+          "content-length",
+          "date"
+        ],
+        "head_ms": 3,
+        "total_ms": 3
+      },
+      "request": {
+        "body": {
+          "json": {
+            "max_tokens": 16,
+            "messages": [
+              {
+                "content": [
+                  {
+                    "text": "hi",
+                    "type": "text"
+                  }
+                ],
+                "role": "user"
+              }
+            ],
+            "model": "gpt-6-luna"
+          },
+          "kind": "json"
+        },
+        "headers": {
+          "accept": "application/json",
+          "anthropic-version": "2023-06-01",
+          "x-api-key": "[REDACTED]"
+        },
+        "method": "POST",
+        "path": "/v1/craft-live-test-no-such-route/messages"
+      },
+      "response": {
+        "body": {
+          "json": {
+            "error": {
+              "message": "No route for POST /v1/craft-live-test-no-such-route/messages",
+              "type": "not_found"
+            },
+            "type": "error"
+          },
+          "kind": "json"
+        },
+        "headers": {
+          "content-type": "application/json"
+        },
+        "kind": "http",
+        "status": 404
+      }
+    }
+  ],
+  "format_version": 1,
+  "meta": {
+    "craft_git_rev": "ca1e1bd",
+    "endpoint_kind": "local-proxy",
+    "model": "gpt-6-luna",
+    "notes": "A base_url with a wrong path prefix: what the endpoint answers for an unknown route.",
+    "origin": "live",
+    "provider": "anthropic",
+    "recorded_at": "2026-12-01T13:46:35Z",
+    "scenario": "error_wrong_path"
+  }
+}

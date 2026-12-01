@@ -1,0 +1,84 @@
+{
+  "exchanges": [
+    {
+      "meta": {
+        "body_bytes": 403,
+        "dropped_response_headers": [
+          "date",
+          "transfer-encoding"
+        ],
+        "head_ms": 2700,
+        "total_ms": 2701
+      },
+      "request": {
+        "body": {
+          "json": {
+            "max_tokens": 5,
+            "messages": [
+              {
+                "content": [
+                  {
+                    "text": "Count from 1 to 40, separated by spaces.",
+                    "type": "text"
+                  }
+                ],
+                "role": "user"
+              }
+            ],
+            "model": "gpt-6-luna"
+          },
+          "kind": "json"
+        },
+        "headers": {
+          "accept": "application/json",
+          "anthropic-version": "2023-06-01",
+          "x-api-key": "[REDACTED]"
+        },
+        "method": "POST",
+        "path": "/v1/messages"
+      },
+      "response": {
+        "body": {
+          "json": {
+            "content": [
+              {
+                "text": "1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31 32 33 34 35 36 37 38 39 40",
+                "type": "text"
+              }
+            ],
+            "id": "msg_c2d092f0071d480a8e999232d457bd2c",
+            "model": "gpt-6-luna",
+            "role": "assistant",
+            "stop_reason": "end_turn",
+            "stop_sequence": null,
+            "type": "message",
+            "usage": {
+              "cache_creation_input_tokens": 0,
+              "cache_read_input_tokens": 0,
+              "input_tokens": 18,
+              "output_tokens": 83
+            }
+          },
+          "kind": "json"
+        },
+        "headers": {
+          "content-type": "application/json",
+          "request-id": "req_recorded_0000"
+        },
+        "kind": "http",
+        "status": 200
+      }
+    }
+  ],
+  "format_version": 1,
+  "meta": {
+    "craft_git_rev": "ca1e1bd",
+    "endpoint_kind": "local-proxy",
+    "model": "gpt-6-luna",
+    "notes": "DEVIATION: max_tokens=5 was ignored by the endpoint (83 output tokens, stop_reason \"end_turn\"); the max_tokens => Length mapping is not exercised by this recording.",
+    "origin": "live",
+    "provider": "anthropic",
+    "recorded_at": "2026-12-01T13:46:29Z",
+    "scenario": "max_tokens"
+  }
+}

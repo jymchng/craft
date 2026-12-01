@@ -1,0 +1,171 @@
+{
+  "format_version": 1,
+  "scenario": "tool_call_roundtrip",
+  "steps": [
+    {
+      "call": "complete",
+      "outcome": {
+        "response": {
+          "content": [
+            {
+              "arguments": {
+                "city": "Oslo"
+              },
+              "id": "call_6054ad4c5aac48b39063685d0797bd10",
+              "name": "get_weather",
+              "type": "tool_call"
+            }
+          ],
+          "finish_reason": "tool_calls",
+          "id": "msg_b9002c55977341c48ce5923962864fd1",
+          "model": "gpt-6-luna",
+          "raw_finish_reason": "tool_use",
+          "request_id": "<request-id>",
+          "usage": {
+            "cache_read_tokens": 0,
+            "cache_write_tokens": 0,
+            "input_tokens": 139,
+            "output_tokens": 19,
+            "source": "reported",
+            "total_tokens": 158
+          }
+        },
+        "result": "response"
+      },
+      "request": {
+        "messages": [
+          {
+            "content": [
+              {
+                "text": "What is the weather in Oslo right now?",
+                "type": "text"
+              }
+            ],
+            "role": "user"
+          }
+        ],
+        "model": "gpt-6-luna",
+        "params": {
+          "max_tokens": 128
+        },
+        "response_format": {
+          "type": "text"
+        },
+        "tool_choice": {
+          "name": "get_weather",
+          "type": "tool"
+        },
+        "tools": [
+          {
+            "description": "Returns the current weather for a city.",
+            "name": "get_weather",
+            "parameters": {
+              "properties": {
+                "city": {
+                  "description": "City name",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "city"
+              ],
+              "type": "object"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "call": "complete",
+      "outcome": {
+        "response": {
+          "content": [
+            {
+              "text": "It’s sunny and 18°C in Oslo right now.",
+              "type": "text"
+            }
+          ],
+          "finish_reason": "stop",
+          "id": "msg_c0a15608b984407a831c792e89743b0d",
+          "model": "gpt-6-luna",
+          "raw_finish_reason": "end_turn",
+          "request_id": "<request-id>",
+          "usage": {
+            "cache_read_tokens": 0,
+            "cache_write_tokens": 0,
+            "input_tokens": 177,
+            "output_tokens": 16,
+            "source": "reported",
+            "total_tokens": 193
+          }
+        },
+        "result": "response"
+      },
+      "request": {
+        "messages": [
+          {
+            "content": [
+              {
+                "text": "What is the weather in Oslo right now?",
+                "type": "text"
+              }
+            ],
+            "role": "user"
+          },
+          {
+            "content": [
+              {
+                "arguments": {
+                  "city": "Oslo"
+                },
+                "id": "call_6054ad4c5aac48b39063685d0797bd10",
+                "name": "get_weather",
+                "type": "tool_call"
+              }
+            ],
+            "role": "assistant"
+          },
+          {
+            "content": [
+              {
+                "content": "Oslo: 18 C, sunny",
+                "id": "call_6054ad4c5aac48b39063685d0797bd10",
+                "is_error": false,
+                "type": "tool_result"
+              }
+            ],
+            "role": "tool"
+          }
+        ],
+        "model": "gpt-6-luna",
+        "params": {
+          "max_tokens": 128
+        },
+        "response_format": {
+          "type": "text"
+        },
+        "tool_choice": {
+          "type": "auto"
+        },
+        "tools": [
+          {
+            "description": "Returns the current weather for a city.",
+            "name": "get_weather",
+            "parameters": {
+              "properties": {
+                "city": {
+                  "description": "City name",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "city"
+              ],
+              "type": "object"
+            }
+          }
+        ]
+      }
+    }
+  ]
+}

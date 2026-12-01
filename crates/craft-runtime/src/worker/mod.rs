@@ -26,6 +26,4 @@ pub use endpoint::{
 pub use envelope::EventFactory;
 pub use fenced::{FENCED_ENTITY, fenced, is_fenced};
 pub use gateway::{GatewayConfig, StoreGateway};
-pub use host::{
-    HostConfig, HostDeps, REQUIRES_INTERVENTION_CODE, RUNNER_PANIC_CODE, WorkerHost,
-};
+pub use host::{HostConfig, HostDeps, REQUIRES_INTERVENTION_CODE, RUNNER_PANIC_CODE, WorkerHost};

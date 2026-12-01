@@ -67,7 +67,8 @@ use crate::seam::{
 };
 
 /// Error code recorded when a turn needs a human decision.
-pub const REQUIRES_INTERVENTION_CODE: &str = craft_application::services::REQUIRES_INTERVENTION_CODE;
+pub const REQUIRES_INTERVENTION_CODE: &str =
+    craft_application::services::REQUIRES_INTERVENTION_CODE;
 /// Error code recorded when the turn runner panicked.
 pub const RUNNER_PANIC_CODE: &str = "runtime.panic";
 
@@ -432,7 +433,10 @@ impl WorkerEndpoint for WorkerHost {
             }
         }
         if let Some(hb) = tasks.heartbeat {
-            if tokio::time::timeout(Duration::from_secs(1), hb).await.is_err() {
+            if tokio::time::timeout(Duration::from_secs(1), hb)
+                .await
+                .is_err()
+            {
                 report.leaked_tasks += 1;
             }
         }
@@ -493,6 +497,11 @@ async fn actor_loop(inner: Arc<HostInner>, mut intake: mpsc::Receiver<Intake>) -
         while let Some(joined) = set.join_next().await {
             log_join(Some(joined));
         }
+        // Aborted turn tasks never reached their own cleanup.
+        let orphans: Vec<Arc<TurnHandle>> = lock(&inner.registry).drain().map(|(_, h)| h).collect();
+        for h in orphans {
+            h.settled.send_replace(true);
+        }
     }
     report.leaked = set.len();
     report
@@ -501,7 +510,10 @@ async fn actor_loop(inner: Arc<HostInner>, mut intake: mpsc::Receiver<Intake>) -
 fn log_join(joined: Option<Result<(), tokio::task::JoinError>>) {
     if let Some(Err(e)) = joined {
         if e.is_panic() {
-            tracing::error!(component = "worker_host", "turn task panicked outside the runner");
+            tracing::error!(
+                component = "worker_host",
+                "turn task panicked outside the runner"
+            );
         } else {
             tracing::debug!(component = "worker_host", "turn task aborted");
         }
@@ -783,7 +795,11 @@ async fn settle_parked(
     handle: &TurnHandle,
     approval_id: ApprovalId,
 ) -> Settlement {
-    match inner.gateway.get_approval(&handle.token, &approval_id).await {
+    match inner
+        .gateway
+        .get_approval(&handle.token, &approval_id)
+        .await
+    {
         Ok(_) => {}
         Err(e) if is_fenced(&e) => return Settlement::LeaseLost,
         Err(e) => return Settlement::PersistFailed(e.to_string()),

@@ -92,7 +92,9 @@ impl SupervisorConfig {
     #[must_use]
     pub fn stall_after(&self) -> chrono::Duration {
         let interval = i64::try_from(self.heartbeat_interval.as_secs()).unwrap_or(i64::MAX);
-        chrono::Duration::seconds(interval.saturating_mul(i64::from(self.missed_heartbeat_threshold)))
+        chrono::Duration::seconds(
+            interval.saturating_mul(i64::from(self.missed_heartbeat_threshold)),
+        )
     }
 
     /// Worker health thresholds for `Worker::evaluate_health`.

@@ -98,7 +98,8 @@ impl SupInner {
                 reason,
                 "runtime lost; fencing and recovering"
             );
-            self.fence_and_recover(session, reason, Some(ar.worker)).await?;
+            self.fence_and_recover(session, reason, Some(ar.worker))
+                .await?;
             report.recovered.push(session);
         }
         // Work re-offered by recovery (and queued work blocked earlier).

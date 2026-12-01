@@ -59,7 +59,8 @@ pub struct StoreWorkerDirectory {
 
 impl fmt::Debug for StoreWorkerDirectory {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct("StoreWorkerDirectory").finish_non_exhaustive()
+        f.debug_struct("StoreWorkerDirectory")
+            .finish_non_exhaustive()
     }
 }
 

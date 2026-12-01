@@ -30,9 +30,7 @@ use std::time::Duration;
 
 use async_trait::async_trait;
 use craft_application::ports::{IdGenerator, PortResult};
-use craft_application::services::{
-    ControlAck, Ports, RuntimeControl, SteerInput, TurnScheduler,
-};
+use craft_application::services::{ControlAck, Ports, RuntimeControl, SteerInput, TurnScheduler};
 use craft_domain::clock::Clock;
 use craft_domain::entities::ApprovalRequest;
 use craft_domain::ids::{RuntimeId, SessionId, TurnId, WorkerId};
@@ -218,15 +216,14 @@ impl RuntimeSupervisor {
             for (session, ar) in stragglers {
                 let _ = tokio::time::timeout(
                     Duration::from_secs(1),
-                    self.inner.mark_runtime_for_recovery(session, &ar, "shutdown_deadline"),
+                    self.inner
+                        .mark_runtime_for_recovery(session, &ar, "shutdown_deadline"),
                 )
                 .await;
             }
         }
-        report.runtimes_marked_for_recovery = self
-            .inner
-            .marked
-            .load(std::sync::atomic::Ordering::SeqCst);
+        report.runtimes_marked_for_recovery =
+            self.inner.marked.load(std::sync::atomic::Ordering::SeqCst);
         let tasks = lock(&self.tasks).take();
         if let Some(tasks) = tasks {
             report.leaked_tasks += self.inner.stop_tasks(tasks).await;

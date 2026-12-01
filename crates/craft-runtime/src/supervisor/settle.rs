@@ -7,13 +7,13 @@
 
 use std::sync::Arc;
 
+use craft_application::ports::{AppendOptions, WriteBatch};
 use craft_application::ports::{PortError, PortResult, TurnOutcome, WorkerGateway};
 use craft_domain::entities::{ErrorInfo, OperationKind, RecoveryClass, classify_incomplete};
 use craft_domain::events::EventPayload;
 use craft_domain::events::payloads::RuntimeRecoveringPayload;
 use craft_domain::ids::SessionId;
 use craft_domain::state::{ApprovalStatus, ToolExecutionStatus};
-use craft_application::ports::{AppendOptions, WriteBatch};
 
 use super::inner::{ActiveRuntime, Finalize, SupInner, lock};
 use crate::worker::{HostEvent, REQUIRES_INTERVENTION_CODE, Settlement};
@@ -44,7 +44,10 @@ impl SupInner {
             self.bump();
             return;
         };
-        if let Err(e) = self.apply_settlement(session, active, report.settlement).await {
+        if let Err(e) = self
+            .apply_settlement(session, active, report.settlement)
+            .await
+        {
             tracing::warn!(
                 component = "supervisor",
                 session_id = %session,
@@ -153,7 +156,11 @@ impl SupInner {
         if self.has_unresolved_side_effects(&session).await? {
             // Never blindly repeat: let recovery classify and interrupt.
             return self
-                .fence_and_recover(session, "retry_blocked_by_side_effects", Some(active.worker))
+                .fence_and_recover(
+                    session,
+                    "retry_blocked_by_side_effects",
+                    Some(active.worker),
+                )
                 .await;
         }
         if attempts < u64::from(self.config.max_turn_attempts) {

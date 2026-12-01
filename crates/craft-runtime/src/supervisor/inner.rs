@@ -276,7 +276,8 @@ impl SupInner {
                     }
                 }
                 Finalize::Failed { error, emit } => {
-                    next.mark_failed(error.clone(), now).map_err(PortError::from)?;
+                    next.mark_failed(error.clone(), now)
+                        .map_err(PortError::from)?;
                     if !emit {
                         return self.commit_runtime(&rt, next, None).await.map(|()| true);
                     }
@@ -293,7 +294,9 @@ impl SupInner {
                 }
             };
             let event = self.runtime_event(&rt, payload)?;
-            self.commit_runtime(&rt, next, Some(event)).await.map(|()| true)
+            self.commit_runtime(&rt, next, Some(event))
+                .await
+                .map(|()| true)
         })
         .await
     }
@@ -321,7 +324,9 @@ impl SupInner {
 
     /// Candidate workers with a free slot, least loaded first (ties: earliest
     /// registered, then lowest id): deterministic and fair.
-    pub(super) async fn worker_candidates(&self) -> PortResult<Vec<(Worker, Arc<dyn WorkerEndpoint>)>> {
+    pub(super) async fn worker_candidates(
+        &self,
+    ) -> PortResult<Vec<(Worker, Arc<dyn WorkerEndpoint>)>> {
         let endpoints: Vec<(WorkerId, Arc<dyn WorkerEndpoint>)> = lock(&self.state)
             .endpoints
             .iter()

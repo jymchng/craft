@@ -18,10 +18,9 @@ use craft_domain::entities::{
 use craft_domain::events::EventPayload;
 use craft_domain::events::NewEvent;
 use craft_domain::events::payloads::{
-    ExecutionCreatedPayload, ExecutionRecoveredPayload, ExecutionRefPayload,
-    RuntimeCreatedPayload, RuntimeRestartedPayload, RuntimeStartedPayload,
-    SessionStatusChangedPayload, WorkerAssignedPayload, WorkerLeasePayload,
-    WorkerRecoveredPayload,
+    ExecutionCreatedPayload, ExecutionRecoveredPayload, ExecutionRefPayload, RuntimeCreatedPayload,
+    RuntimeRestartedPayload, RuntimeStartedPayload, SessionStatusChangedPayload,
+    WorkerAssignedPayload, WorkerLeasePayload, WorkerRecoveredPayload,
 };
 use craft_domain::ids::{ExecutionId, SessionId, TurnId};
 use craft_domain::sequence::Generation;
@@ -219,7 +218,13 @@ impl SupInner {
             return Ok(Launched::Dropped);
         };
         let turn = turn.value;
-        if !self.ports.approvals.list_pending(session_id).await?.is_empty() {
+        if !self
+            .ports
+            .approvals
+            .list_pending(session_id)
+            .await?
+            .is_empty()
+        {
             // Pending approvals stay pending; the turn resumes when they resolve.
             return Ok(Launched::Dropped);
         }
@@ -269,7 +274,11 @@ impl SupInner {
         let mut latest: Option<Execution> = None;
         let mut page = PageRequest::first(MAX_PAGE_LIMIT);
         loop {
-            let p = self.ports.executions.list_by_session(session, &page).await?;
+            let p = self
+                .ports
+                .executions
+                .list_by_session(session, &page)
+                .await?;
             if let Some(last) = p.items.into_iter().last() {
                 latest = Some(last.value);
             }
@@ -331,11 +340,11 @@ impl SupInner {
                 (rt, Some(previous))
             }
         };
-        let token = rt.fencing_token().ok_or_else(|| {
-            PortError::Other("runtime has no worker after assignment".to_owned())
-        })?;
-        let lease = ExecutionLease::issue(token, now, self.config.lease_ttl)
-            .map_err(PortError::from)?;
+        let token = rt
+            .fencing_token()
+            .ok_or_else(|| PortError::Other("runtime has no worker after assignment".to_owned()))?;
+        let lease =
+            ExecutionLease::issue(token, now, self.config.lease_ttl).map_err(PortError::from)?;
         if let Err(e) = self.ports.leases.issue(lease, now).await {
             self.abort_launch(&rt, &token, resume, &session.id).await;
             return Err(e);
@@ -343,7 +352,16 @@ impl SupInner {
 
         // ---- one batch: runtime Running + execution + session + events ----
         let committed = self
-            .commit_launch(&mut rt, &session, &turn, &worker, executor_id, previous_generation, &lease, resume)
+            .commit_launch(
+                &mut rt,
+                &session,
+                &turn,
+                &worker,
+                executor_id,
+                previous_generation,
+                &lease,
+                resume,
+            )
             .await;
         let execution_id = match committed {
             Ok(id) => id,
@@ -510,7 +528,9 @@ impl SupInner {
                 events.push(
                     self.runtime_event(
                         rt,
-                        EventPayload::ExecutionStarted(ExecutionRefPayload { execution_id: ex.id }),
+                        EventPayload::ExecutionStarted(ExecutionRefPayload {
+                            execution_id: ex.id,
+                        }),
                     )?
                     .with_execution(ex.id),
                 );

@@ -129,10 +129,15 @@ impl SupInner {
         session: &SessionId,
         turn: &TurnId,
     ) -> PortResult<ControlAck> {
-        Ok(match self.stop_active(session, Some(turn), CancelMode::Interrupt).await {
-            Some(_) => ControlAck::Delivered,
-            None => ControlAck::NoRuntime,
-        })
+        Ok(
+            match self
+                .stop_active(session, Some(turn), CancelMode::Interrupt)
+                .await
+            {
+                Some(_) => ControlAck::Delivered,
+                None => ControlAck::NoRuntime,
+            },
+        )
     }
 
     pub(super) async fn cancel(&self, session: &SessionId) -> PortResult<ControlAck> {
@@ -192,7 +197,8 @@ impl SupInner {
             {
                 let _ = self.ports.leases.release(&l.token, self.now()).await;
             }
-            self.finalize_runtime(runtime, &Finalize::Terminated(why)).await?
+            self.finalize_runtime(runtime, &Finalize::Terminated(why))
+                .await?
         };
         self.bump();
         Ok(if delivered || changed {
@@ -214,7 +220,12 @@ impl SupInner {
         }
     }
 
-    pub(super) fn deliver_input(&self, session: &SessionId, turn: &TurnId, text: &str) -> ControlAck {
+    pub(super) fn deliver_input(
+        &self,
+        session: &SessionId,
+        turn: &TurnId,
+        text: &str,
+    ) -> ControlAck {
         let worker = {
             let st = lock(&self.state);
             match st.active.get(session) {

@@ -77,17 +77,17 @@ impl SupInner {
         // 2. signal workers; each bounds its own wait.
         let worker_deadline = self.config.worker_shutdown_timeout.min(remaining(started));
         report.workers_signalled = endpoints.len();
-        let reports: Vec<HostShutdownReport> = futures::future::join_all(
-            endpoints.iter().map(|ep| ep.shutdown(worker_deadline)),
-        )
-        .await;
+        let reports: Vec<HostShutdownReport> =
+            futures::future::join_all(endpoints.iter().map(|ep| ep.shutdown(worker_deadline)))
+                .await;
         for r in &reports {
             report.turns_aborted += r.aborted;
             report.leaked_tasks += r.leaked_tasks;
         }
 
         // 3. apply what the workers reported.
-        self.flush(remaining(started).min(Duration::from_secs(5))).await;
+        self.flush(remaining(started).min(Duration::from_secs(5)))
+            .await;
 
         // 4. anything still tracked never reported: persist it for recovery.
         let stragglers: Vec<(craft_domain::ids::SessionId, ActiveRuntime)> = lock(&self.state)
@@ -96,7 +96,10 @@ impl SupInner {
             .map(|(s, a)| (*s, a.clone()))
             .collect();
         for (session, ar) in stragglers {
-            if let Err(e) = self.mark_runtime_for_recovery(session, &ar, "shutdown").await {
+            if let Err(e) = self
+                .mark_runtime_for_recovery(session, &ar, "shutdown")
+                .await
+            {
                 tracing::warn!(
                     component = "supervisor",
                     session_id = %session,

@@ -182,7 +182,11 @@ impl StoreGateway {
     }
 
     /// Require that a record names the token's session.
-    fn same_session(token: &FencingToken, record_session: &SessionId, what: &str) -> PortResult<()> {
+    fn same_session(
+        token: &FencingToken,
+        record_session: &SessionId,
+        what: &str,
+    ) -> PortResult<()> {
         if *record_session == token.session_id {
             Ok(())
         } else {
@@ -346,7 +350,9 @@ impl StoreGateway {
             let payload = match outcome {
                 TurnOutcome::Completed { .. } if ex.status == ExecutionStatus::Running => {
                     ex.complete(now).map_err(PortError::from)?;
-                    EventPayload::ExecutionCompleted(ExecutionRefPayload { execution_id: ex.id })
+                    EventPayload::ExecutionCompleted(ExecutionRefPayload {
+                        execution_id: ex.id,
+                    })
                 }
                 TurnOutcome::Failed(error) if !ex.status.is_terminal() => {
                     ex.fail(error.clone(), now).map_err(PortError::from)?;
@@ -372,7 +378,10 @@ impl StoreGateway {
                 }
                 _ => continue,
             };
-            events.push(self.event_for(token, Some(*turn_id), payload)?.with_execution(ex.id));
+            events.push(
+                self.event_for(token, Some(*turn_id), payload)?
+                    .with_execution(ex.id),
+            );
             batch = batch.execution(ex);
         }
 
@@ -388,8 +397,12 @@ impl StoreGateway {
                     .iter()
                     .any(|o| o.id != *turn_id && o.status == TurnStatus::Queued);
                 if more
-                    && let Some(ev) =
-                        self.status_event(token, &mut s, SessionStatus::Queued, Some("next turn queued"))?
+                    && let Some(ev) = self.status_event(
+                        token,
+                        &mut s,
+                        SessionStatus::Queued,
+                        Some("next turn queued"),
+                    )?
                 {
                     events.push(ev);
                 }
@@ -737,7 +750,11 @@ impl WorkerGateway for StoreGateway {
         match self
             .ports
             .events
-            .append(&token.session_id, vec![event], AppendOptions::fenced(*token))
+            .append(
+                &token.session_id,
+                vec![event],
+                AppendOptions::fenced(*token),
+            )
             .await
         {
             Ok(_) => Ok(()),

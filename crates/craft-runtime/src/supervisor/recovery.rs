@@ -138,7 +138,11 @@ impl SupInner {
 
         // 3. Classify and mark.
         self.metrics.worker_restart(reason);
-        let report = self.recovery.recover(&self.operator).await.map_err(super::inner::svc)?;
+        let report = self
+            .recovery
+            .recover(&self.operator)
+            .await
+            .map_err(super::inner::svc)?;
         self.settle_recovered(&report).await?;
 
         // A runtime that never got past `Starting` is not touched by the
@@ -260,7 +264,8 @@ impl SupInner {
         }
         let _ = self.ports.leases.release(&active.token, self.now()).await;
         self.metrics.recovery("marked_for_recovery");
-        self.marked.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        self.marked
+            .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
         Ok(())
     }
 
@@ -339,7 +344,12 @@ impl SupInner {
                 let Some(old) = known.iter().find(|k| k.id == r.record.id) else {
                     continue;
                 };
-                match self.ports.processes.update(r.record.clone(), old.status).await {
+                match self
+                    .ports
+                    .processes
+                    .update(r.record.clone(), old.status)
+                    .await
+                {
                     Ok(()) => report.processes_reconciled += 1,
                     Err(e) if e.is_race() => {}
                     Err(e) => return Err(e),

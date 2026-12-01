@@ -775,6 +775,12 @@ is sent as a JSON string; the stream carries it verbatim).
 
 ### Provider-compatibility matrix (covered by `server_adapters.rs`, run per provider)
 
+The authoritative matrix, one row per capability and adapter with the tests of both layers and the
+live-recorded coverage, is [`provider-compatibility.md`](provider-compatibility.md); a test fails
+when it names a test that does not exist. Connection reuse over real HTTP (one pooled connection
+for N sequential buffered or streamed calls) is pinned by `server_connection_reuse.rs` with
+`MockedProviderServer::accepted_connections()`. The table below summarises `server_adapters.rs`.
+
 | Capability | OpenAI-compatible | Anthropic |
 |---|---|---|
 | Authentication (missing / wrong key => `Authentication`) | yes | yes (+ `anthropic-version`) |
@@ -809,6 +815,10 @@ The three mock layers above are scripted by hand. `craft_provider_testing::recor
 with reality: traffic of a **live** endpoint is recorded once through the production adapter and then
 replayed forever, offline and deterministically, through each mock layer. Full guide, environment
 variables, cassette format and the re-recording procedure: [`live-testing.md`](live-testing.md).
+Two dialects are recorded: Anthropic Messages (`fixtures/recorded/anthropic/`,
+`recorded_anthropic.rs`) and OpenAI-compatible Chat Completions through a LiteLLM proxy
+(`fixtures/recorded/openai/`, `recorded_openai.rs`); the agent loop is recorded once per dialect
+in `craft-runtime` (`agent_recorded.rs`, `agent_recorded_openai.rs`).
 
 ```text
   live test (#[ignore] + env-gated)              default suite (offline)

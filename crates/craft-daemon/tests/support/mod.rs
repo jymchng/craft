@@ -114,14 +114,14 @@ pub fn config(root: &Path, base_url: &str, rules: Vec<PermissionRuleConfig>) -> 
         std::fs::set_permissions(&key_file, std::fs::Permissions::from_mode(0o600)).unwrap();
     }
     let mut config = CraftConfig::default();
-    config.providers = vec![ProviderConfig {
+    config.providers.push(ProviderConfig {
         name: "mock".to_owned(),
         kind: "openai_compatible".to_owned(),
         base_url: Some(base_url.to_owned()),
         api_key: Some(CredentialRef::File(key_file)),
         default_model: Some(MODEL.to_owned()),
         ..ProviderConfig::default()
-    }];
+    });
     config.agent.default_provider = Some("mock".to_owned());
     config.agent.default_model = Some(MODEL.to_owned());
     config.permissions.default_policy = PermissionPolicy::Ask;

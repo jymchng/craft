@@ -345,7 +345,7 @@ mod tests {
     #[tokio::test]
     async fn unusable_entries_are_skipped_not_fatal() {
         let mut config = CraftConfig::default();
-        config.providers = vec![
+        config.providers.extend([
             ProviderConfig {
                 name: "mystery".into(),
                 kind: "carrier-pigeon".into(),
@@ -365,7 +365,7 @@ mod tests {
                 enabled: false,
                 ..ProviderConfig::default()
             },
-        ];
+        ]);
         let stack = build(&config, &redactor(), None).await.unwrap();
         assert!(!stack.is_configured());
         let names: Vec<_> = stack.skipped.iter().map(|s| s.name.as_str()).collect();
@@ -376,13 +376,13 @@ mod tests {
     #[tokio::test]
     async fn a_local_provider_builds_a_router_with_the_configured_model() {
         let mut config = CraftConfig::default();
-        config.providers = vec![ProviderConfig {
+        config.providers.push(ProviderConfig {
             name: "mock".into(),
             kind: "local".into(),
             base_url: Some("http://127.0.0.1:9/v1".into()),
             default_model: Some("mock-model".into()),
             ..ProviderConfig::default()
-        }];
+        });
         let stack = build(&config, &redactor(), None).await.unwrap();
         assert!(stack.is_configured(), "{:?}", stack.skipped);
         assert_eq!(stack.default_model.as_str(), "mock-model");

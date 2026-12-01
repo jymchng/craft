@@ -721,6 +721,79 @@ states what the repository has now (checked against `craft-protocol` and the han
 - **Silent long runs** look dead without a spinner: the steady `◐` and the elapsed ticker must be
   tested at 80x24 so they remain legible.
 
+### 10.15 Changes after the model-backed observations (third pass)
+
+What the observations in §13 confirmed, changed or added to the design above. Everything is
+**[Recommendation]**.
+
+1. **Questions answered from the peek, permission prompts not: Craft goes further.** The reference
+   interface answers a question with numbered choices from the peek (the number fills the input,
+   `Enter` sends) but forces an attach for permission prompts (§13.2, §13.3). §10.7 already lets
+   the Craft hub decide approvals; keep the number-then-`Enter` gesture for questions and for
+   approval options so one habit covers both. The needs-input row text follows the observed
+   pattern `approve <Tool>: <subject>` / `answer: <question>` (the subject is the same text the
+   peek shows in full), and the wait time on a `Needs you` row counts from the **wait start**, not
+   from session creation as in the reference interface (`17m` on a minutes-old wait), as §10.4
+   already specifies.
+2. **Draft and scroll live with the session in the reference interface and with the TUI process in
+   Craft.** Observed: draft and scroll survive hub → conversation round trips because both belong to
+   the session's own process (§13.5, §13.8). In Craft the parked `UiState` gives the same result
+   inside one TUI process (§10.1 item 5) but not across processes. Add to the limits already stated:
+   if cross-client or cross-restart drafts matter, store the draft as a daemon-side client-owned
+   record (`session.draft.set/get`, per principal, not part of the event stream); until then say so
+   in the help text rather than implying parity.
+3. **Subagents (new subsection of the design).** Observed: subagents are not hub rows; the
+   conversation shows a task panel under the footer, nested agents collapse into the parent
+   entry (`claude (+1)`), a subagent's permission prompt appears in the **parent** session, and
+   completion arrives as a transcript line plus a message to the parent (§13.4). Craft's children
+   are real sessions, so:
+   - the hub shows them as an expandable tree under the parent (`Tab` on a row, `↳n` column, §10.4)
+     and **also** gives the conversation a task panel (the existing Tasks overlay `Ctrl+T`, shown
+     as two rows under the composer while any child runs) with `↓` to focus, `Enter` to open the
+     child's session, `x` to interrupt it;
+   - a child's pending approval is a `Needs you` item attributed to the **root session's row**
+     (`approval ×1 from <child title>`), because users act on the task they started; the peek names
+     the child; the decision is still recorded against the child's approval;
+   - elapsed and token counters on a child row update on the coalesced ticker of §10.10 (a changing
+     counter must not by itself force a repaint faster than that);
+   - nesting depth is shown, not hidden (`↳2`), and the daemon's depth limit, once defined, is
+     surfaced as a reason chip on a refused spawn.
+4. **Notifications default.** With the default configuration the reference interface emits nothing
+   (no bell, no desktop notification) while its own hub is open (§13.5). The routing table in §10.9
+   stays, but the terminal-notification channel ships **off by default** (`tui.notify =
+   none|bell|osc`), turned on by configuration; the counts line, the title and the footer count are
+   always on. The footer count must refresh on the hub poll (2 s), not on a slow timer, because the
+   reference's count was absent for 70 s while another session waited.
+5. **Fork.** `/fork` in the reference creates a new background row marked `⑂` that is blocked on its
+   first prompt and listed under `Needs input`. Craft's `session.fork` (existing) creates a child
+   in status `created`; the hub shows it under `Idle` with the activity `send a prompt to start`
+   and the fork mark, **not** under `Needs you`: nothing is waiting on a decision, and counting it
+   as attention would inflate the counts line. Replying from its peek calls `turn.start`.
+6. **Stale summaries.** After an answer given in an attached view the reference row kept the
+   question text as its activity until the next model-written update (§13.8). Craft derives the
+   activity from the event stream (§10.5), so the activity must change on `input.answered` /
+   `permission.decided` in the same frame as the status; add a test.
+7. **Process-alive glyph.** The reference distinguishes `✻` (process alive) from `∙` (process
+   gone, resumes from the saved conversation). Craft's sessions have no per-session OS process, so
+   the equivalent is **runtime state**: `session.runtime_state` of `running | stopped | recovering`
+   already exists in the status vocabulary; render a session whose runtime is stopped but whose
+   history is intact with a dim `○` plus the word `stopped`, and let `Enter` or a reply start a
+   runtime explicitly (never silently).
+8. **Stop semantics.** Observed: `/stop` in the peek ended the session's process and the row read
+   `stopped` (§13.9); Ctrl+X on a header removed every row in the group in one action (two presses
+   within 2 s). Craft keeps interrupt (turn) and terminate (runtime) as two separate commands (§10.6)
+   and keeps the group action behind a confirmation dialog, because "remove all" is the one gesture
+   that is destructive for many rows at once.
+9. **Animations.** The measurements (§13.6) confirm every rule of §10.10: shared phase, one frame
+   for regrouping, no animation on `Needs you`, idle hub silent. Two corrections: the reference's
+   row age is irregular (3-9 s jumps) for model rows, so Craft's single coalesced deadline (every 2
+   s under a minute) is a deliberate improvement, not parity; and the `Flash` on entering `Needs you`
+   is a Craft addition, since the reference interface shows none (a static yellow `✻`). It stays
+   off in reduced motion and during replay.
+10. **Order.** The reference keeps `Working` rows in an unstable order but honours a manual order
+    (`Shift+↑/↓`) once set. Craft keeps §10.3 rule 1 (stable order always) and treats `Shift+↑/↓`
+    as manual order inside a group, persisted per principal once item 4 of §10.12 exists.
+
 ---
 
 ## 11. Verification status

@@ -33,7 +33,7 @@ pub use approval::{
     DurableApprovalSink, LogAuditSink, StoredPolicyStore, configured_rules, default_effect,
 };
 pub use artifact_store::FsArtifactStore;
-pub use conversation::RepoConversationSource;
+pub use conversation::{ExecutorProjectFiles, RepoConversationSource};
 pub use executors::WorkspaceExecutor;
 pub use process::{ManagedProcessControl, ProcessEventRecorder};
 pub use publisher::StoreEventPublisher;

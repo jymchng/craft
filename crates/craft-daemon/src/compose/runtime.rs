@@ -24,10 +24,7 @@ use craft_application::services::{Ports, Services};
 use craft_config::CraftConfig;
 use craft_domain::clock::Clock;
 use craft_execution::ProcessManager;
-use craft_observability::{MetricsRegistry, Redactor, RetryPolicy};
-use craft_runtime::agent::{AgentProfile, AgentRegistry, AgentRunner, RunnerConfig};
-use craft_runtime::context::{ContextEngine, ConversationSource, ProjectInstructions};
-use craft_runtime::seam::TurnRunner;
+use craft_observability::{MetricsRegistry, Redactor};
 use craft_runtime::supervisor::{
     RuntimeSupervisor, SupervisorConfig, SupervisorDeps, SupervisorMetrics,
 };
@@ -38,9 +35,8 @@ use craft_runtime::worker::{
 
 use super::execution::Execution;
 use super::providers::ProviderStack;
-use crate::adapters::{
-    AdmittingRunner, RepoConversationSource, StoreUsageSink, UsageAccountingGateway,
-};
+use super::stack::{self, StackExecution, StackPorts, StackShared};
+use crate::adapters::UsageAccountingGateway;
 use crate::error::DaemonError;
 
 /// Supervisor settings from `[server.background]` and `[shutdown]`.
@@ -94,6 +90,8 @@ pub struct WorkerParts<'a> {
     pub providers: &'a ProviderStack,
     /// The tool host.
     pub tools: Arc<dyn ToolHost>,
+    /// The ports the runner reads and writes through (store-backed).
+    pub stack_ports: &'a StackPorts,
     /// Executors and admission.
     pub execution: &'a Execution,
     /// The supervisor the worker reports to.
@@ -114,31 +112,12 @@ impl std::fmt::Debug for WorkerParts<'_> {
     }
 }
 
-/// The default agent profile: the built-in one, bound to the configured
-/// default provider and model.
-fn default_profile(
-    config: &CraftConfig,
-    providers: &ProviderStack,
-) -> Result<AgentProfile, DaemonError> {
-    let mut profile = AgentRegistry::builtin_default_profile()
-        .map_err(|e| DaemonError::compose("the default agent profile", e))?;
-    if providers.is_configured() {
-        profile = profile.with_model(providers.default_model.clone());
-    }
-    if let Some(name) = config.agent.default_provider.as_deref()
-        && let Ok(id) = craft_domain::names::ProviderId::new(name)
-        && providers.registry.get(&id).is_some()
-    {
-        profile = profile.with_provider(id);
-    }
-    Ok(profile)
-}
-
 /// Build the worker's only way to the control plane: the fenced
 /// [`StoreGateway`], decorated with turn usage accounting.
 ///
-/// This is the single place the gateway is constructed. `services` is passed
-/// so that the live-delivery sink (the application's subscription hub) can be
+/// This is the single place the gateway is constructed (the worker channel
+/// serves the same gateway to worker processes). `services` is passed so that
+/// the live-delivery sink (the application's subscription hub) can be
 /// attached here without touching any caller.
 #[must_use]
 pub fn build_gateway(
@@ -171,43 +150,25 @@ pub fn build_gateway(
 ///
 /// When the runner cannot be built or the worker cannot register.
 pub async fn worker(parts: WorkerParts<'_>) -> Result<Arc<WorkerHost>, DaemonError> {
-    let source: Arc<dyn ConversationSource> = Arc::new(RepoConversationSource::new(
-        parts.ports.clone(),
-        Arc::clone(&parts.execution.executors),
-    ));
-    let context = ContextEngine::default()
-        .with_contributor(Arc::new(ProjectInstructions::new(Arc::clone(&source))));
-
-    let mut runner_config = RunnerConfig::new(parts.providers.default_model.clone());
-    // The loop owns retries (durable attempt records); the router does not
-    // retry (see `compose::providers`).
-    runner_config.retry = RetryPolicy::from_config(&parts.config.retry);
-    runner_config.runtime_version = env!("CARGO_PKG_VERSION").to_owned();
-
-    let runner = AgentRunner::builder()
-        .provider(Arc::clone(&parts.providers.provider))
-        .tools(parts.tools)
-        .conversation_source(source)
-        .context(context)
-        .agents(AgentRegistry::new(default_profile(
-            parts.config,
-            parts.providers,
-        )?))
-        .clock(Arc::clone(parts.clock))
-        .id_generator(Arc::clone(parts.ids))
-        .config(runner_config)
-        .redactor(Arc::clone(parts.redactor))
-        .usage_sink(Arc::new(StoreUsageSink::new(Arc::clone(&parts.usage))))
-        .metrics(parts.metrics.clone())
-        .build()
-        .map_err(|e| DaemonError::compose("the agent runner", e))?;
-    let mut runner: Arc<dyn TurnRunner> = Arc::new(AdmittingRunner::new(
-        Arc::new(runner),
-        parts.execution.admission.clone(),
-    ));
-    if let Some(decorate) = &parts.runner_decorator {
-        runner = decorate(runner);
-    }
+    let runner = stack::runner(
+        parts.config,
+        parts.providers,
+        parts.tools,
+        parts.stack_ports,
+        &StackExecution {
+            executor: Arc::clone(&parts.execution.executor),
+            executor_id: parts.execution.executor_id,
+            executors: Arc::clone(&parts.execution.executors),
+            process_manager: Some(Arc::clone(&parts.execution.process_manager)),
+        },
+        &StackShared {
+            clock: Arc::clone(parts.clock),
+            ids: Arc::clone(parts.ids),
+            redactor: Arc::clone(parts.redactor),
+            metrics: parts.metrics.clone(),
+        },
+        parts.runner_decorator.as_ref(),
+    )?;
 
     let factory = EventFactory::new(Arc::clone(parts.clock), Arc::clone(parts.ids));
     let gateway = build_gateway(

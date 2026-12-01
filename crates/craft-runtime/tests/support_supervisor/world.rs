@@ -29,6 +29,9 @@ use craft_runtime::worker::{
     WorkerHost,
 };
 
+use super::remote::{self, RemoteWorker, TestGateway};
+use craft_runtime::worker::remote::ReportForwarder;
+
 pub type GatewayWrap = Box<dyn FnOnce(Arc<dyn WorkerGateway>) -> Arc<dyn WorkerGateway>>;
 pub type PortsWrap = Box<dyn FnOnce(Ports) -> Ports>;
 
@@ -54,6 +57,8 @@ pub struct StackOptions {
     pub metrics: Option<craft_observability::MetricsRegistry>,
     /// Managed-process supervision.
     pub process_manager: Option<Arc<craft_execution::ProcessManager>>,
+    /// Connect the hosts over the worker channel (see `remote.rs`).
+    pub remote: bool,
 }
 
 impl StackOptions {
@@ -78,6 +83,7 @@ impl StackOptions {
             gateway: None,
             metrics: None,
             process_manager: None,
+            remote: option_env!("CRAFT_TEST_REMOTE_WORKERS").is_some(),
         }
     }
 
@@ -93,8 +99,11 @@ pub struct Stack {
     pub services: Services,
     pub hosts: Vec<Arc<WorkerHost>>,
     pub ports: Ports,
-    /// The store gateway (also what hosts talk to when not wrapped).
-    pub gateway: Arc<StoreGateway>,
+    /// The gateway tests call: the store gateway, or in remote mode the
+    /// worker channel in front of it.
+    pub gateway: Arc<TestGateway>,
+    /// Remote mode: the connected workers.
+    pub remote_workers: Vec<RemoteWorker>,
 }
 
 impl World {
@@ -172,12 +181,49 @@ impl World {
             ports.workers.clone(),
             self.clock.clone(),
         ));
+        let test_gateway = if opts.remote {
+            TestGateway::Remote {
+                store: gateway.clone(),
+                remotes: std::sync::Mutex::default(),
+                fallback: std::sync::Mutex::default(),
+            }
+        } else {
+            TestGateway::Store(gateway.clone())
+        };
         let mut hosts = Vec::new();
+        let mut remote_workers = Vec::new();
         for i in 0..opts.workers {
             let mut cfg = opts.host.clone();
             cfg.name = format!("worker-{i}");
             cfg.capacity = opts.capacity;
             cfg.lease_ttl = opts.supervisor.lease_ttl;
+            if opts.remote {
+                // The host is a worker process in all but address space.
+                let services =
+                    remote::services(&ports, &self.store, self.clock.clone(), host_gateway.clone());
+                let rw = remote::connect(&format!("slot-{i}"), services, sup.clone()).await;
+                let forwarder = ReportForwarder::start(rw.peer.clone(), 64);
+                let host = Arc::new(
+                    WorkerHost::start(
+                        HostDeps {
+                            runner: opts.runner.clone(),
+                            gateway: rw.gateway(),
+                            directory: rw.directory(),
+                            events_tx: forwarder.sender(),
+                            clock: self.clock.clone(),
+                            factory: factory.clone(),
+                        },
+                        cfg,
+                    )
+                    .await
+                    .expect("remote host starts"),
+                );
+                rw.agent.set_host(host.clone(), forwarder);
+                test_gateway.add_remote(host.id(), rw.gateway());
+                hosts.push(host);
+                remote_workers.push(rw);
+                continue;
+            }
             let host = Arc::new(
                 WorkerHost::start(
                     HostDeps {
@@ -216,7 +262,8 @@ impl World {
             services: Services::new(ctx),
             hosts,
             ports,
-            gateway,
+            gateway: Arc::new(test_gateway),
+            remote_workers,
         }
     }
 }

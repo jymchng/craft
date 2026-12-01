@@ -5,6 +5,7 @@
 pub mod faults;
 pub mod helpers;
 pub mod runner;
+pub mod remote;
 pub mod world;
 
 pub use faults::{Fault, FaultyGateway, FaultyUow, Method};

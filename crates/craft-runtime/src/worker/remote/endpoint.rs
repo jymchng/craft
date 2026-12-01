@@ -339,12 +339,14 @@ impl WorkerEndpoint for RemoteWorkerEndpoint {
         if !ep.runs_session(session) {
             return StopResult::NotRunning;
         }
+        if mode == CancelMode::Abandon {
+            // The control plane no longer considers the turn ours, whether or
+            // not the worker answers: its reads are refused from now on.
+            lock(&ep.state).running.remove(session);
+        }
         let Some(peer) = ep.peer() else {
             // Unreachable: it cannot write anything (no channel); a reconnect
             // would find its lease revoked by whoever asked us to stop.
-            if mode == CancelMode::Abandon {
-                lock(&ep.state).running.remove(session);
-            }
             return StopResult::NotRunning;
         };
         let body = match to_value(&DaemonRequest::Stop {
@@ -358,9 +360,6 @@ impl WorkerEndpoint for RemoteWorkerEndpoint {
             .call_with_timeout(body, ep.config.stop_timeout)
             .await
             .and_then(from_value::<WireStopResult>);
-        if mode == CancelMode::Abandon {
-            lock(&ep.state).running.remove(session);
-        }
         match result {
             Ok(r) => r.into(),
             Err(e) => {

@@ -173,3 +173,14 @@ Rules:
 - `craft-config` stays a leaf. The names of the permission categories accepted by
   `[[permissions.rules]]` are therefore duplicated there as strings; a test in `craft-daemon`
   keeps them equal to the domain's `PermissionCategory`.
+
+## Amendment (2026-12-01): `craft-worker`, a second composition root (ADR 0018)
+
+| Crate | May depend on (craft-*) |
+|---|---|
+| `craft-worker` | `craft-daemon` (its shared composition: `compose::stack`, `worker_process`). Clients and test helpers only as dev-dependencies |
+
+The rule "nothing depends on `craft-daemon`" becomes "no **library** depends on
+`craft-daemon`": `craft-worker` is an executable at the top of the graph that shares the
+daemon's composition code instead of duplicating it. Nothing depends on `craft-worker`. The
+graph stays acyclic and no client depends on a runtime crate.

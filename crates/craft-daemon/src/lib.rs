@@ -35,6 +35,8 @@ pub mod compose;
 pub mod daemon;
 pub mod error;
 pub mod lifecycle;
+pub mod worker_process;
+pub mod workers;
 
 pub use compose::RunnerDecorator;
 pub use compose::server::Listen;

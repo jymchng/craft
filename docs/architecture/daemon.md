@@ -10,8 +10,12 @@
 and the only one that names concrete implementations. It contains no session logic. It also owns
 the *process*: the instance lock, the pid file, signal handling and the ordered shutdown.
 
-Nothing depends on `craft-daemon`. A client (TUI, CLI, SDK, web) reaches it only through the
+No library depends on `craft-daemon`. A client (TUI, CLI, SDK, web) reaches it only through the
 public protocol served by `craft-server`; the runtime never learns which client started a turn.
+The one dependent is `craft-worker`, the worker-process executable, which shares the execution
+stack composition (`compose::stack`) and its process logic (`worker_process`) instead of
+duplicating them (ADR 0018). With `[execution.workers] mode = "process"` the daemon composes a
+`WorkerPool` (`workers/`) instead of the in-process worker; see `docs/deployment/workers.md`.
 
 ## 1. Composition
 

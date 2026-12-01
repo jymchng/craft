@@ -54,6 +54,8 @@ use crate::state::{
     AppState, ApprovalPromptUi, Dialog, NOT_AVAILABLE, NoticeLevel, QueuedInput, StreamLink,
 };
 
+/// How long a prompt that interrupts typing ignores decisions (milliseconds).
+const PROMPT_GUARD_MS: i64 = 1_000;
 
 /// Actions processed per event before the dispatcher assumes a loop.
 const MAX_STEPS: usize = 256;
@@ -355,7 +357,10 @@ impl<'a> Cx<'a> {
                 self.state.ui.conversation.composer.set_text(&line);
                 self.notify(
                     NoticeLevel::Info,
-                    format!("/{slash} needs {}: complete it and press Enter", command.arguments),
+                    format!(
+                        "/{slash} needs {}: complete it and press Enter",
+                        command.arguments
+                    ),
                 );
             }
             return;
@@ -447,8 +452,16 @@ impl<'a> Cx<'a> {
         // second), an approval's countdown. An idle screen is not redrawn.
         let timed = self.state.view().is_some_and(|view| {
             view.running_turn().is_some()
-                || view.pending_approvals.iter().any(|a| a.expires_at.is_some())
-        }) || self.state.app.approvals.iter().any(|a| a.expires_at.is_some());
+                || view
+                    .pending_approvals
+                    .iter()
+                    .any(|a| a.expires_at.is_some())
+        }) || self
+            .state
+            .app
+            .approvals
+            .iter()
+            .any(|a| a.expires_at.is_some());
         if expired || disarmed || (second_changed && timed) {
             self.state.ui.redraw = true;
         }
@@ -622,15 +635,14 @@ impl<'a> Cx<'a> {
                     &palette.query,
                 );
                 let chosen = rows.get(palette.selected.min(rows.len().saturating_sub(1)));
-                match chosen {
-                    Some(row) => match &row.unavailable {
+                if let Some(row) = chosen {
+                    match &row.unavailable {
                         Some(reason) => {
                             let text = format!("{}: {reason}", row.title);
                             self.notify(NoticeLevel::Warn, text);
                         }
                         None => self.run_from_palette(&row.id.clone()),
-                    },
-                    None => {}
+                    }
                 }
             }
             UiAction::ClearOrQuit => self.clear_or_quit(),
@@ -760,19 +772,16 @@ impl<'a> Cx<'a> {
     /// Routes a generic presentation action to the focused layer: the dialog
     /// when one is open, otherwise the current screen.
     fn focused(&mut self, action: &UiAction) {
-        match &self.state.ui.overlays.dialog {
-            Some(Dialog::Confirm { .. }) => {
-                if matches!(action, UiAction::Cancel) {
-                    self.close_dialog();
-                }
-                return;
+        let confirming = matches!(self.state.ui.overlays.dialog, Some(Dialog::Confirm { .. }));
+        if confirming {
+            if matches!(action, UiAction::Cancel) {
+                self.close_dialog();
             }
-            Some(Dialog::Approval(_)) => {
-                if self.prompt_input(action) {
-                    return;
-                }
-            }
-            None => {}
+            return;
+        }
+        let prompting = matches!(self.state.ui.overlays.dialog, Some(Dialog::Approval(_)));
+        if prompting && self.prompt_input(action) {
+            return;
         }
         let Some(screen) = self.current_screen() else {
             return;
@@ -933,7 +942,11 @@ impl<'a> Cx<'a> {
                     let text = format!("{}: {}", candidate.insert.trim(), candidate.detail);
                     self.notify(NoticeLevel::Warn, text);
                 } else if candidate.needs_arguments {
-                    self.state.ui.conversation.composer.set_text(&candidate.insert);
+                    self.state
+                        .ui
+                        .conversation
+                        .composer
+                        .set_text(&candidate.insert);
                 } else {
                     let line = candidate.insert.trim().to_owned();
                     self.state.ui.conversation.composer.set_text(&line);
@@ -941,7 +954,11 @@ impl<'a> Cx<'a> {
                 }
             }
             CompletionKind::Argument => {
-                self.state.ui.conversation.composer.set_text(&candidate.insert);
+                self.state
+                    .ui
+                    .conversation
+                    .composer
+                    .set_text(&candidate.insert);
             }
             CompletionKind::Reference => {
                 self.state
@@ -1003,7 +1020,11 @@ impl<'a> Cx<'a> {
             return;
         }
         if self.state.ui.conversation.focus.is_some() {
-            self.push(TuiAction::screen(if up { "focus_prev" } else { "focus_next" }));
+            self.push(TuiAction::screen(if up {
+                "focus_prev"
+            } else {
+                "focus_next"
+            }));
             return;
         }
         let code = if up { KeyCode::Up } else { KeyCode::Down };
@@ -1336,6 +1357,17 @@ impl<'a> Cx<'a> {
             self.notify(NoticeLevel::Info, "That approval is no longer pending");
             return;
         };
+        let ui = &self.state.ui.conversation.prompt;
+        if ui.approval.as_ref() == Some(&approval_id)
+            && ui.guarded_until.is_some_and(|until| self.state.now < until)
+        {
+            self.notify(
+                NoticeLevel::Info,
+                "The request appeared while you were typing: press the key again to decide",
+            );
+            self.state.ui.conversation.prompt.guarded_until = None;
+            return;
+        }
         if !prompt::can_decide(self.state, &approval) {
             self.notify(
                 NoticeLevel::Warn,
@@ -1548,11 +1580,15 @@ impl<'a> Cx<'a> {
             .as_ref()
             .and_then(|id| self.state.approval(id))
             .map_or(0, prompt::default_option);
+        // A prompt that takes the composer's place in the middle of a
+        // sentence ignores decisions for a moment.
+        let typing = shown.is_some() && !self.state.ui.conversation.composer.is_empty();
         self.state.ui.conversation.prompt = ApprovalPromptUi {
             approval: shown,
             selected,
             comment: String::new(),
             commenting: false,
+            guarded_until: typing.then(|| self.state.now + Duration::milliseconds(PROMPT_GUARD_MS)),
         };
     }
 

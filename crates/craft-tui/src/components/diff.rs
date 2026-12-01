@@ -114,7 +114,12 @@ pub fn limit_context(rows: Vec<Row>, context: usize) -> Vec<Row> {
 
 /// Lays out parsed rows at `width` cells.
 #[must_use]
-pub fn render_rows(rows: &[Row], width: usize, theme: &Theme, glyphs: Glyphs) -> Vec<Line<'static>> {
+pub fn render_rows(
+    rows: &[Row],
+    width: usize,
+    theme: &Theme,
+    glyphs: Glyphs,
+) -> Vec<Line<'static>> {
     if width == 0 {
         return Vec::new();
     }
@@ -131,30 +136,31 @@ pub fn render_rows(rows: &[Row], width: usize, theme: &Theme, glyphs: Glyphs) ->
     let gutter = digits + 3;
     let numbered = gutter + 4 <= width;
     let mut lines = Vec::new();
-    let body = |number: u64, sign: &str, text: &str, style: Style, lines: &mut Vec<Line<'static>>| {
-        let clean = rich::clean(text, 4);
-        if !numbered {
-            let mut builder = LineBuilder::new(width);
-            builder.push_hard(sign, style);
+    let body =
+        |number: u64, sign: &str, text: &str, style: Style, lines: &mut Vec<Line<'static>>| {
+            let clean = rich::clean(text, 4);
+            if !numbered {
+                let mut builder = LineBuilder::new(width);
+                builder.push_hard(sign, style);
+                builder.push_hard(&clean, style);
+                lines.extend(builder.finish(true).into_iter().map(Line::from));
+                return;
+            }
+            let mut builder = LineBuilder::new(width - gutter);
             builder.push_hard(&clean, style);
-            lines.extend(builder.finish(true).into_iter().map(Line::from));
-            return;
-        }
-        let mut builder = LineBuilder::new(width - gutter);
-        builder.push_hard(&clean, style);
-        for (index, spans) in builder.finish(true).into_iter().enumerate() {
-            let mut line = if index == 0 {
-                vec![
-                    Span::styled(format!("{number:>digits$} "), theme.line_number),
-                    Span::styled(format!("{sign} "), style),
-                ]
-            } else {
-                vec![Span::raw(" ".repeat(gutter))]
-            };
-            line.extend(spans);
-            lines.push(Line::from(line));
-        }
-    };
+            for (index, spans) in builder.finish(true).into_iter().enumerate() {
+                let mut line = if index == 0 {
+                    vec![
+                        Span::styled(format!("{number:>digits$} "), theme.line_number),
+                        Span::styled(format!("{sign} "), style),
+                    ]
+                } else {
+                    vec![Span::raw(" ".repeat(gutter))]
+                };
+                line.extend(spans);
+                lines.push(Line::from(line));
+            }
+        };
     for row in rows {
         match row {
             Row::Hunk(text) => lines.push(Line::from(rich::truncate(
@@ -292,14 +298,25 @@ mod tests {
         ));
         assert_eq!(
             out,
-            ["@@ -1 +1 @@", "1 + abcdefghij", "    klmnopqrst", "    uvwxyz"]
+            [
+                "@@ -1 +1 @@",
+                "1 + abcdefghij",
+                "    klmnopqrst",
+                "    uvwxyz"
+            ]
         );
     }
 
     #[test]
     fn text_that_is_not_a_diff_is_shown_as_it_is() {
         let theme = Theme::dark();
-        let out = text(&render("binary file changed", 40, &theme, Glyphs::UNICODE, Some(1)));
+        let out = text(&render(
+            "binary file changed",
+            40,
+            &theme,
+            Glyphs::UNICODE,
+            Some(1),
+        ));
         assert_eq!(out, ["binary file changed"]);
     }
 

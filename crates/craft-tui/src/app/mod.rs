@@ -597,7 +597,12 @@ fn config_view(config: &TuiConfig, state: &AppState) -> Vec<(String, String)> {
         ),
         (
             "glyphs".to_owned(),
-            if capabilities.unicode { "unicode" } else { "ascii" }.to_owned(),
+            if capabilities.unicode {
+                "unicode"
+            } else {
+                "ascii"
+            }
+            .to_owned(),
         ),
         ("status_line".to_owned(), segments),
         (

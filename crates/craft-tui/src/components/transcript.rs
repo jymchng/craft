@@ -281,7 +281,9 @@ mod tests {
 
     fn build(transcript: &mut Transcript, entries: &[(&str, u64, usize)]) {
         transcript.rebuild(
-            entries.iter().map(|(id, sig, lines)| ((*id).to_owned(), *sig, *lines)),
+            entries
+                .iter()
+                .map(|(id, sig, lines)| ((*id).to_owned(), *sig, *lines)),
             |_, lines, _| block(lines),
         );
     }
@@ -307,7 +309,10 @@ mod tests {
     #[test]
     fn the_window_yields_exactly_the_visible_lines() {
         let mut transcript = Transcript::default();
-        build(&mut transcript, &[("a", 1, 2), ("b", 1, 0), ("c", 1, 3), ("d", 1, 2)]);
+        build(
+            &mut transcript,
+            &[("a", 1, 2), ("b", 1, 0), ("c", 1, 3), ("d", 1, 2)],
+        );
         let window = |top, height| -> Vec<(usize, usize)> {
             transcript
                 .window(top, height)

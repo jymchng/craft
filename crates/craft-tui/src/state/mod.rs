@@ -19,9 +19,7 @@ pub mod session;
 pub mod ui;
 
 use chrono::{DateTime, Utc};
-use craft_protocol::dto::{
-    ApprovalRequest, Session, SessionStatus, SessionTreeNode, Workspace,
-};
+use craft_protocol::dto::{ApprovalRequest, Session, SessionStatus, SessionTreeNode, Workspace};
 use craft_protocol::ids::{ApprovalId, SessionId, WorkspaceId};
 
 pub use activity::{Activity, ActivityKind, ActivityState};
@@ -35,10 +33,9 @@ pub use session::{
     TextPhase,
 };
 pub use ui::{
-    ApprovalPromptUi, CompletionUi, ConversationUi, Dialog, HistorySearch, InfoTab, InfoUi,
-    ListUi, NewSessionUi, Notice, NoticeLevel, NotificationState, OverlayState, PaletteUi,
-    ParkedSession, QueuedInput, SessionBrowserUi, SessionFilter, TasksTab, TasksUi, TerminalUi,
-    UiPrefs, UiState,
+    ApprovalPromptUi, CompletionUi, ConversationUi, Dialog, HistorySearch, InfoTab, InfoUi, ListUi,
+    NewSessionUi, Notice, NoticeLevel, NotificationState, OverlayState, PaletteUi, ParkedSession,
+    QueuedInput, SessionBrowserUi, SessionFilter, TasksTab, TasksUi, TerminalUi, UiPrefs, UiState,
 };
 
 use crate::navigation::{GuardContext, NavigationSnapshot, RouteId};
@@ -216,7 +213,6 @@ impl AppState {
             session: self.session_id().map(ToString::to_string),
         }
     }
-
 }
 
 #[cfg(test)]

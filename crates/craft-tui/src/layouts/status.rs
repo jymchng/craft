@@ -111,7 +111,10 @@ impl Segment {
     /// Every configuration name.
     #[must_use]
     pub fn ids() -> Vec<&'static str> {
-        DEFAULT_SEGMENTS.iter().map(|segment| segment.id()).collect()
+        DEFAULT_SEGMENTS
+            .iter()
+            .map(|segment| segment.id())
+            .collect()
     }
 }
 
@@ -368,7 +371,8 @@ pub fn parts(ctx: &RenderContext<'_>) -> Vec<(Segment, String, Style)> {
             .position(|(kind, ..)| *kind == Segment::Connection)
             .map(|at| parts.remove(at))
             .or_else(|| {
-                segment(ctx, Segment::Connection).map(|(text, style)| (Segment::Connection, text, style))
+                segment(ctx, Segment::Connection)
+                    .map(|(text, style)| (Segment::Connection, text, style))
             });
         if let Some(problem) = problem {
             parts.insert(0, problem);
@@ -385,7 +389,10 @@ pub fn line(ctx: &RenderContext<'_>, width: usize) -> Line<'static> {
     let separator_width = rich::width(separator);
     let mut parts = parts(ctx);
     let total = |parts: &[(Segment, String, Style)]| -> usize {
-        parts.iter().map(|(_, text, _)| rich::width(text)).sum::<usize>()
+        parts
+            .iter()
+            .map(|(_, text, _)| rich::width(text))
+            .sum::<usize>()
             + separator_width * parts.len().saturating_sub(1)
     };
     let hint = "F1 help";

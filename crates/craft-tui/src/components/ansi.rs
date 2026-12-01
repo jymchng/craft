@@ -40,7 +40,10 @@ pub fn to_lines(text: &str, width: usize, base: Style, color: bool) -> Vec<Line<
                     let style = if color {
                         // Keep only what a transcript should show: colours
                         // and the plain attributes.
-                        let keep = Modifier::BOLD | Modifier::DIM | Modifier::ITALIC | Modifier::UNDERLINED;
+                        let keep = Modifier::BOLD
+                            | Modifier::DIM
+                            | Modifier::ITALIC
+                            | Modifier::UNDERLINED;
                         let mut style = base.patch(Style {
                             fg: span.style.fg,
                             bg: span.style.bg,
@@ -84,18 +87,35 @@ mod tests {
         let lines = to_lines(raw, 40, Style::default(), true);
         let shown = text(&lines);
         assert_eq!(shown[0], "FAILED tests::a");
-        assert!(shown.iter().all(|l| !l.chars().any(char::is_control)), "{shown:?}");
-        assert!(shown.iter().all(|l| !l.contains("[2J") && !l.contains("title")), "{shown:?}");
+        assert!(
+            shown.iter().all(|l| !l.chars().any(char::is_control)),
+            "{shown:?}"
+        );
+        assert!(
+            shown
+                .iter()
+                .all(|l| !l.contains("[2J") && !l.contains("title")),
+            "{shown:?}"
+        );
         assert_eq!(lines[0].spans[0].style.fg, Some(Color::Red));
         // Without colour only the text is kept.
         let mono = to_lines(raw, 40, Style::default(), false);
         assert_eq!(text(&mono), shown);
-        assert!(mono.iter().flat_map(|l| &l.spans).all(|s| s.style.fg.is_none()));
+        assert!(
+            mono.iter()
+                .flat_map(|l| &l.spans)
+                .all(|s| s.style.fg.is_none())
+        );
     }
 
     #[test]
     fn carriage_returns_keep_the_final_state_of_a_line() {
-        let out = text(&to_lines("10%\r50%\r100%\r\nnext", 20, Style::default(), true));
+        let out = text(&to_lines(
+            "10%\r50%\r100%\r\nnext",
+            20,
+            Style::default(),
+            true,
+        ));
         assert_eq!(out, ["100%", "next"]);
     }
 

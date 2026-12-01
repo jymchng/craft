@@ -70,7 +70,10 @@ pub enum Entry<'v> {
 }
 
 fn text_field<'v>(item: &'v ItemView, field: &str) -> Option<&'v str> {
-    item.item.payload.get(field).and_then(|value| value.as_str())
+    item.item
+        .payload
+        .get(field)
+        .and_then(|value| value.as_str())
 }
 
 fn is_lookup(kind: &ItemKind) -> bool {
@@ -109,12 +112,15 @@ pub fn entries(view: &SessionView) -> Vec<(String, Entry<'_>)> {
     for item in &view.items {
         match item.item.kind {
             ItemKind::ToolCall => {
-                if let Some(index) = text_field(item, "tool_call_id").and_then(|id| results.get(id)) {
+                if let Some(index) = text_field(item, "tool_call_id").and_then(|id| results.get(id))
+                {
                     consumed.insert(*index);
                 }
             }
             ItemKind::AgentDelegation => {
-                if let Some(index) = text_field(item, "delegation_id").and_then(|id| answers.get(id)) {
+                if let Some(index) =
+                    text_field(item, "delegation_id").and_then(|id| answers.get(id))
+                {
                     consumed.insert(*index);
                 }
             }
@@ -249,7 +255,11 @@ fn signature(view: &SessionView, entry: &Entry<'_>, expanded: bool, extra: u64) 
                 && let Some(agent) = view.agents.iter().rev().find(|a| a.id.as_str() == id)
             {
                 agent.status.as_str().hash(&mut h);
-                agent.child_session_id.as_ref().map(ToString::to_string).hash(&mut h);
+                agent
+                    .child_session_id
+                    .as_ref()
+                    .map(ToString::to_string)
+                    .hash(&mut h);
             }
         }
         Entry::Lookups(items) => {
@@ -262,7 +272,10 @@ fn signature(view: &SessionView, entry: &Entry<'_>, expanded: bool, extra: u64) 
             6u8.hash(&mut h);
             turn.status.as_str().hash(&mut h);
             turn.completed_at.hash(&mut h);
-            turn.token_usage.as_ref().map(|u| (u.input_tokens, u.output_tokens)).hash(&mut h);
+            turn.token_usage
+                .as_ref()
+                .map(|u| (u.input_tokens, u.output_tokens))
+                .hash(&mut h);
         }
     }
     h.finish()
@@ -411,9 +424,7 @@ pub fn ensure<'c>(
             before,
             Some(Pulse::Pending | Pulse::Running | Pulse::Waiting)
         );
-        let changed_at = if meta.streaming {
-            Some(clock)
-        } else if ended && was_active && live {
+        let changed_at = if meta.streaming || (ended && was_active && live) {
             Some(clock)
         } else if ended {
             stale.and_then(|block| block.changed_at)
@@ -433,7 +444,12 @@ pub fn ensure<'c>(
     // that the next call compares like with like.
     if transcript.wants_highlight() && epoch == 0 {
         let mut again = hasher();
-        (view.revision(), conversation.view_revision, highlighter.epoch()).hash(&mut again);
+        (
+            view.revision(),
+            conversation.view_revision,
+            highlighter.epoch(),
+        )
+            .hash(&mut again);
         transcript.revision = again.finish();
     }
     transcript

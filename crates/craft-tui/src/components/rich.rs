@@ -295,7 +295,10 @@ pub fn prefixed(
 /// The plain text of a line (tests and searching).
 #[must_use]
 pub fn line_text(line: &Line<'_>) -> String {
-    line.spans.iter().map(|span| span.content.as_ref()).collect()
+    line.spans
+        .iter()
+        .map(|span| span.content.as_ref())
+        .collect()
 }
 
 /// Display width of a line.
@@ -333,12 +336,19 @@ mod tests {
         let lines = wrap(&pieces, 11);
         assert_eq!(texts(&lines), ["hello brave", "new world"]);
         // The bold part stays bold and the word is not split.
-        assert!(lines[0].iter().any(|s| s.content == "bra" && s.style == bold));
+        assert!(
+            lines[0]
+                .iter()
+                .any(|s| s.content == "bra" && s.style == bold)
+        );
     }
 
     #[test]
     fn hard_breaks_long_words_and_keeps_explicit_newlines() {
-        assert_eq!(texts(&wrap(&plain("abcdefghij"), 4)), ["abcd", "efgh", "ij"]);
+        assert_eq!(
+            texts(&wrap(&plain("abcdefghij"), 4)),
+            ["abcd", "efgh", "ij"]
+        );
         assert_eq!(texts(&wrap(&plain("a\n\nb"), 10)), ["a", "", "b"]);
         assert_eq!(texts(&wrap(&plain(""), 10)), [""]);
         assert_eq!(texts(&wrap(&plain("a  b"), 10)), ["a  b"]);

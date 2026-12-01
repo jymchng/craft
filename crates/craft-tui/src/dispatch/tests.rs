@@ -19,9 +19,9 @@ use crate::events::{
 };
 use crate::navigation::routes;
 use crate::state::ui::{MAX_QUEUED_INPUTS, MAX_TOASTS};
-use crate::state::{ActivityKind, ActivityState, Caps, Dialog, StreamLink};
+use crate::state::{ActivityKind, ActivityState, Caps, Dialog, NoticeLevel, StreamLink};
 use crate::testing::fixtures::{
-    Harness, SES, approval, approval_dto, item, now, session, sid, snapshot, turn, turn_dto,
+    Harness, SES, TS, approval, approval_dto, item, now, session, sid, snapshot, turn, turn_dto,
 };
 use crate::testing::{alt, char_key, ctrl, key, typed};
 
@@ -182,7 +182,10 @@ fn blank_input_is_not_sent_and_text_without_a_session_is_kept() {
     h.events(typed("  ")).event(key(KeyCode::Enter));
     assert!(start_turn(&h).is_none());
     h.event(key(KeyCode::Enter));
-    assert!(start_turn(&h).is_none(), "Enter on an empty composer does nothing");
+    assert!(
+        start_turn(&h).is_none(),
+        "Enter on an empty composer does nothing"
+    );
 
     let mut h = Harness::new();
     h.events(typed("hello")).event(key(KeyCode::Enter));
@@ -301,7 +304,10 @@ fn escape_never_discards_the_draft_and_ctrl_c_clears_then_asks_to_quit() {
     assert_eq!(h.composer(), "draft", "Esc keeps what was typed");
     h.state.ui.conversation.scroll = 5;
     h.event(key(KeyCode::Esc));
-    assert_eq!(h.state.ui.conversation.scroll, 0, "Esc returns to the newest content");
+    assert_eq!(
+        h.state.ui.conversation.scroll, 0,
+        "Esc returns to the newest content"
+    );
 
     // Ctrl+C clears the draft (Up brings it back) ...
     h.event(ctrl(KeyCode::Char('c')));
@@ -391,7 +397,11 @@ fn slash_commands_resolve_through_the_registry() {
         "{}",
         h.last_notice()
     );
-    assert!(h.requests().iter().all(|(_, r)| !matches!(r, ClientRequest::SessionOp { .. })));
+    assert!(
+        h.requests()
+            .iter()
+            .all(|(_, r)| !matches!(r, ClientRequest::SessionOp { .. }))
+    );
     // Commands are remembered in the input history.
     h.event(ctrl(KeyCode::Char('p')));
     assert_eq!(h.composer(), "/plan");
@@ -838,8 +848,14 @@ fn streaming_text_tool_activity_and_completion_are_projected() {
     assert_eq!(view.active_activities().len(), 3);
     assert_eq!(view.activities()[2].body, "match one");
     let screen = h.screen(100, 30);
-    assert!(screen.contains("running grep"), "the status line names the work\n{screen}");
-    assert!(screen.contains("match one"), "live tool output is shown\n{screen}");
+    assert!(
+        screen.contains("running grep"),
+        "the status line names the work\n{screen}"
+    );
+    assert!(
+        screen.contains("match one"),
+        "live tool output is shown\n{screen}"
+    );
 
     h.emit(
         "item.completed",
@@ -1664,7 +1680,12 @@ fn renders_at_every_required_size_without_overlap() {
             if *name == "approval" {
                 // The prompt takes the composer's place and is never hidden:
                 // the request, every option and the keys are on screen.
-                for needed in ["Shell command", "1. Approve once", "2. Reject", "Enter confirm"] {
+                for needed in [
+                    "Shell command",
+                    "1. Approve once",
+                    "2. Reject",
+                    "Enter confirm",
+                ] {
                     assert!(
                         screen.contains(needed),
                         "{name} {width}x{height}: `{needed}` visible\n{screen}"
@@ -1735,6 +1756,356 @@ fn long_conversations_scroll_and_stay_bounded() {
     );
     h.event(ctrl(KeyCode::End));
     assert_eq!(h.state.ui.conversation.scroll, 0);
+}
+
+// ----- interactive features (PRD 07 phase 4) --------------------------------------------------
+
+fn file_item(n: u64, kind: &str, path: &str) -> serde_json::Value {
+    json!({"item": item(SES, &format!("itm_f{n}"), n, kind, "completed",
+        json!({"path": path, "change": "modified", "additions": 1, "deletions": 0}))})
+}
+
+#[test]
+fn at_completes_paths_seen_in_the_session_and_says_so() {
+    let mut h = Harness::new();
+    h.open_default();
+    h.emit(
+        "item.created",
+        file_item(1, "file_read", "src/parser/mod.rs"),
+    );
+    h.emit("item.created", file_item(2, "file_change", "src/lexer.rs"));
+    h.emit("item.created", file_item(3, "file_read", "docs/guide.md"));
+    h.events(typed("look at @src"));
+    let screen = h.screen(100, 30);
+    assert!(
+        screen.contains("src/lexer.rs") && screen.contains("src/parser/mod.rs"),
+        "{screen}"
+    );
+    assert!(
+        !screen.contains("  docs/guide.md"),
+        "filtered by what was typed\n{screen}"
+    );
+    assert!(
+        screen.contains("paths seen in this session only"),
+        "the popup says where the candidates come from\n{screen}"
+    );
+    // The most recently seen match is first; Tab takes it.
+    h.event(key(KeyCode::Tab));
+    assert_eq!(h.composer(), "look at @src/lexer.rs ");
+    // Enter accepts too instead of sending a half-typed reference.
+    h.events(typed("and @par"));
+    h.event(key(KeyCode::Enter));
+    assert_eq!(
+        h.composer(),
+        "look at @src/lexer.rs and @src/parser/mod.rs "
+    );
+    assert!(start_turn(&h).is_none());
+    // Esc closes the popup for this text and keeps the draft.
+    h.events(typed("@"));
+    assert!(
+        h.screen(100, 30)
+            .contains("paths seen in this session only")
+    );
+    h.event(key(KeyCode::Esc));
+    assert!(
+        !h.screen(100, 30)
+            .contains("paths seen in this session only")
+    );
+    assert!(h.composer().ends_with('@'));
+}
+
+#[test]
+fn slash_popup_lists_commands_and_enter_runs_the_selection() {
+    let mut h = Harness::new();
+    h.open_default();
+    h.events(typed("/he"));
+    let screen = h.screen(100, 30);
+    assert!(
+        screen.contains("/help") && screen.contains("show keys and commands"),
+        "{screen}"
+    );
+    h.event(key(KeyCode::Enter));
+    assert_eq!(h.route(), routes::HELP, "Enter runs the prefix match");
+    h.event(key(KeyCode::Esc));
+    // A command that needs an argument is completed, not run.
+    h.events(typed("/mod"));
+    h.event(key(KeyCode::Enter));
+    assert_eq!(h.composer(), "/mode ");
+    // Down selects; unavailable commands are listed with the reason.
+    h.event(ctrl(KeyCode::Char('u')));
+    h.events(typed("/p"));
+    let screen = h.screen(120, 30);
+    assert!(
+        screen.contains("/plan") && screen.contains("unavailable:"),
+        "{screen}"
+    );
+}
+
+#[test]
+fn history_search_finds_older_inputs_and_can_be_cancelled() {
+    let mut h = Harness::new();
+    h.open_default();
+    for text in ["run the parser tests", "fix the lexer", "run clippy"] {
+        h.state.ui.conversation.composer.remember(text);
+    }
+    h.events(typed("draft"));
+    h.event(ctrl(KeyCode::Char('r')));
+    h.events(typed("run"));
+    assert_eq!(h.composer(), "run clippy", "the newest match");
+    assert!(h.screen(100, 30).contains("history search: run_"));
+    h.event(ctrl(KeyCode::Char('r')));
+    assert_eq!(
+        h.composer(),
+        "run the parser tests",
+        "Ctrl+R again goes further back"
+    );
+    h.event(key(KeyCode::Esc));
+    assert_eq!(h.composer(), "draft", "Esc restores the draft");
+    h.event(ctrl(KeyCode::Char('r')));
+    h.events(typed("lexer"));
+    h.event(key(KeyCode::Enter));
+    assert_eq!(
+        h.composer(),
+        "fix the lexer",
+        "Enter keeps the match without sending"
+    );
+    assert!(start_turn(&h).is_none());
+}
+
+#[test]
+fn large_pastes_collapse_to_a_placeholder_and_expand_on_send() {
+    let mut h = Harness::new();
+    h.open_default();
+    let pasted = (1..=20)
+        .map(|n| format!("line {n}"))
+        .collect::<Vec<_>>()
+        .join("\n");
+    h.events(typed("see: "));
+    h.event(TuiEvent::Input(InputEvent::Paste(pasted.clone())));
+    assert_eq!(h.composer(), "see: [paste #1: 20 lines]");
+    assert!(h.last_notice().contains("Pasted 20 lines"));
+    h.event(key(KeyCode::Enter));
+    assert_eq!(
+        start_turn(&h).map(|(_, text)| text),
+        Some(format!("see: {pasted}"))
+    );
+    // Alt+V shows the text in place instead.
+    let mut h = Harness::new();
+    h.open_default();
+    h.event(TuiEvent::Input(InputEvent::Paste(pasted.clone())));
+    h.event(alt(KeyCode::Char('v')));
+    assert_eq!(h.composer(), pasted);
+    // A short paste is inserted as it is.
+    let mut h = Harness::new();
+    h.event(TuiEvent::Input(InputEvent::Paste("two\nlines".into())));
+    assert_eq!(h.composer(), "two\nlines");
+}
+
+#[test]
+fn a_scrolled_view_stays_put_and_counts_new_items() {
+    let mut h = Harness::new();
+    h.open_default();
+    let message = |n: u64| json!({"item": item(SES, &format!("itm_{n}"), n, "user_message", "completed", json!({"text": format!("message number {n}")}))});
+    for n in 1..=60 {
+        h.emit("item.created", message(n));
+    }
+    h.event(key(KeyCode::PageUp));
+    h.event(key(KeyCode::PageUp));
+    let before = h.screen(80, 24);
+    assert!(!before.contains("message number 60"));
+    let top_line = before.lines().nth(1).unwrap().to_owned();
+    for n in 61..=65 {
+        h.emit("item.created", message(n));
+    }
+    let after = h.screen(80, 24);
+    assert_eq!(
+        after.lines().nth(1).unwrap(),
+        top_line,
+        "new content below does not move a scrolled-up view"
+    );
+    assert!(after.contains("5 new (End follows)"), "{after}");
+    // The mouse wheel scrolls too, and End (empty composer) follows again.
+    h.event(TuiEvent::Input(InputEvent::Scroll(3)));
+    assert!(h.state.ui.conversation.scroll > 0);
+    h.event(key(KeyCode::End));
+    assert_eq!(h.state.ui.conversation.scroll, 0);
+    let tail = h.screen(80, 24);
+    assert!(
+        tail.contains("message number 65") && !tail.contains("new (End"),
+        "{tail}"
+    );
+}
+
+#[test]
+fn the_palette_searches_runs_and_remembers_commands() {
+    let mut h = Harness::new();
+    h.open_default();
+    h.event(key(KeyCode::F(2)));
+    assert_eq!(h.route(), routes::PALETTE);
+    h.events(typed("appr"));
+    assert_eq!(h.state.ui.palette.query, "appr");
+    assert!(h.composer().is_empty(), "typing goes to the palette");
+    let screen = h.screen(100, 30);
+    assert!(
+        screen.contains("Pending approvals") && screen.contains("/approvals"),
+        "{screen}"
+    );
+    h.event(key(KeyCode::Enter));
+    assert_eq!(
+        h.route(),
+        routes::APPROVALS,
+        "Enter runs the selected command"
+    );
+    h.event(key(KeyCode::Esc));
+    // Recently used commands come first for an empty query.
+    h.event(ctrl(KeyCode::Char('g')));
+    let rows =
+        crate::screens::palette::rows(&h.registries.commands, &h.registries.keys, &h.state, "");
+    assert_eq!(rows[0].id.0, "nav.approvals");
+    assert!(rows[0].recent);
+    // Commands that cannot run are listed last with the reason, and say so.
+    let blocked = rows.iter().find(|row| row.slash == "/plan").unwrap();
+    assert!(
+        blocked
+            .unavailable
+            .as_deref()
+            .unwrap()
+            .contains("plan mode enforced")
+    );
+    h.events(typed("plan mode"));
+    h.event(key(KeyCode::Enter));
+    assert!(
+        h.last_notice().contains("Craft needs a plan mode"),
+        "{}",
+        h.last_notice()
+    );
+    // A command with a required argument lands in the composer.
+    h.event(key(KeyCode::F(2)));
+    h.events(typed("change execution"));
+    h.event(key(KeyCode::Enter));
+    assert_eq!(h.composer(), "/mode ");
+}
+
+#[test]
+fn live_deltas_outside_the_event_log_update_the_text_without_advancing_the_sequence() {
+    let mut h = Harness::new();
+    h.open_default();
+    h.emit("item.created", json!({"item": item(SES, "itm_1", 1, "assistant_message", "in_progress", json!({"text": ""}))}));
+    let sequence = h.state.view().unwrap().last_sequence;
+    for (offset, delta) in [(0u64, "Hello"), (5, " wor"), (5, " wor"), (9, "ld")] {
+        h.stream(
+            &sid(SES),
+            crate::client::intake::live_delta("itm_1".parse().unwrap(), "text", offset, delta),
+        );
+    }
+    let view = h.state.view().unwrap();
+    assert_eq!(
+        view.items[0].text(),
+        Some("Hello world"),
+        "duplicates are ignored"
+    );
+    assert_eq!(
+        view.last_sequence, sequence,
+        "the durable sequence is untouched"
+    );
+    assert!(h.screen(80, 24).contains("Hello world"));
+    // The durable completion stays authoritative.
+    h.emit("item.completed", json!({"item": item(SES, "itm_1", 1, "assistant_message", "completed", json!({"text": "Hello, world."}))}));
+    assert_eq!(
+        h.state.view().unwrap().items[0].text(),
+        Some("Hello, world.")
+    );
+}
+
+#[test]
+fn an_observer_sees_the_request_read_only() {
+    let mut h = Harness::new();
+    h.open_default();
+    let attachment = json!({
+        "id": "att_1", "session_id": SES, "client_id": "cli_me", "access_level": "observer",
+        "last_acknowledged_sequence": 0, "connected_at": TS, "last_seen_at": TS
+    });
+    h.emit("session.attached", json!({"attachment": attachment}));
+    h.state.client.subscription.as_mut().unwrap().attachment = Some("att_1".parse().unwrap());
+    h.emit(
+        "permission.requested",
+        json!({"approval": approval(SES, "apr_1", "Push to origin")}),
+    );
+    let screen = h.screen(100, 30);
+    assert!(screen.contains("Waiting for an approver"), "{screen}");
+    assert!(!screen.contains("1. Approve once"), "{screen}");
+    h.event(char_key('a'));
+    assert!(
+        h.take_request(|r| matches!(r, ClientRequest::DecideApproval { .. }))
+            .is_none()
+    );
+    assert!(h.last_notice().contains("without the right to decide"));
+}
+
+#[test]
+fn a_prompt_that_interrupts_typing_does_not_take_the_next_key_as_a_decision() {
+    let mut h = Harness::new();
+    h.open_default();
+    h.events(typed("please rename the "));
+    let mut request = approval(SES, "apr_1", "Read a file");
+    request["risk_level"] = json!("low");
+    h.emit("permission.requested", json!({"approval": request}));
+    // The next letter of the sentence happens to be a decision key.
+    h.event(char_key('a'));
+    assert!(
+        h.take_request(|r| matches!(r, ClientRequest::DecideApproval { .. }))
+            .is_none(),
+        "the first key after the prompt appeared decides nothing"
+    );
+    assert!(h.last_notice().contains("press the key again"));
+    assert_eq!(
+        h.composer(),
+        "please rename the ",
+        "and the draft is untouched"
+    );
+    // A deliberate second press decides.
+    h.event(char_key('a'));
+    assert!(
+        h.take_request(|r| matches!(r, ClientRequest::DecideApproval { .. }))
+            .is_some()
+    );
+}
+
+#[test]
+fn notifications_have_their_own_rows_and_never_cover_a_dialog() {
+    let mut h = Harness::new();
+    h.open_default();
+    h.command("/archive");
+    assert!(matches!(
+        h.state.ui.overlays.dialog,
+        Some(Dialog::Confirm { .. })
+    ));
+    h.action(TuiAction::notify(NoticeLevel::Error, "the server said no"));
+    for (width, height) in [(60, 20), (80, 24), (120, 40)] {
+        let screen = h.screen(width, height);
+        let lines: Vec<&str> = screen.lines().collect();
+        assert!(screen.contains("y confirm   n / Esc cancel"), "{screen}");
+        assert!(screen.contains("Archive session?"), "{screen}");
+        let notice = lines
+            .iter()
+            .position(|l| l.contains("error: the server said no"))
+            .unwrap();
+        assert_eq!(
+            notice,
+            lines.len() - 2,
+            "directly above the status line\n{screen}"
+        );
+    }
+    // Errors stay until dismissed; information leaves by itself.
+    h.event(key(KeyCode::Esc));
+    h.event(TuiEvent::Timer(now() + Duration::seconds(60)));
+    assert!(h.screen(80, 24).contains("the server said no"));
+    h.event(key(KeyCode::Esc));
+    assert!(!h.screen(80, 24).contains("the server said no"));
+    h.action(TuiAction::notify(NoticeLevel::Info, "just so you know"));
+    assert!(h.screen(80, 24).contains("just so you know"));
+    h.event(TuiEvent::Timer(now() + Duration::seconds(70)));
+    assert!(!h.screen(80, 24).contains("just so you know"));
 }
 
 // ----- properties -------------------------------------------------------------------------------

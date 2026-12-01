@@ -256,7 +256,9 @@ pub fn render(ctx: &RenderContext<'_>, frame: &mut Frame<'_>, area: Rect, focuse
             glyphs.ellipsis,
         ));
     }
-    if first > 0 && let Some(line) = lines.first_mut() {
+    if first > 0
+        && let Some(line) = lines.first_mut()
+    {
         // More text above the field.
         line.spans[0] = Span::styled(format!("{} ", glyphs.up), theme.dim);
     }

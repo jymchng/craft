@@ -771,6 +771,10 @@ pub fn register_keybindings(keys: &mut KeybindingRegistry) {
     }
     for number in 1..=PROMPT_DIGITS {
         let digit = char::from_digit(u32::try_from(number).unwrap_or(0), 10).unwrap_or('0');
-        keys.bind_default(approval(), plain(Char(digit)), &format!("prompt.pick{number}"));
+        keys.bind_default(
+            approval(),
+            plain(Char(digit)),
+            &format!("prompt.pick{number}"),
+        );
     }
 }

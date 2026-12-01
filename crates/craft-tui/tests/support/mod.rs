@@ -449,9 +449,14 @@ impl FakeServer {
         let mut state = self.state();
         let n = state.next();
         let id = format!("prc_{n}");
-        state.sessions.get_mut(session).unwrap().processes.push(json!({
-            "id": id, "session_id": session, "command": command, "status": status,
-        }));
+        state
+            .sessions
+            .get_mut(session)
+            .unwrap()
+            .processes
+            .push(json!({
+                "id": id, "session_id": session, "command": command, "status": status,
+            }));
         id
     }
 
@@ -494,7 +499,11 @@ impl FakeServer {
             "decision": if approve { "approve" } else { "reject" },
             "scope": "once", "decided_by": who, "decided_at": TS,
         });
-        let event = if approve { "permission.approved" } else { "permission.rejected" };
+        let event = if approve {
+            "permission.approved"
+        } else {
+            "permission.rejected"
+        };
         state.emit(session, event, json!({"approval": approval}));
         state.set_status(session, "running");
     }

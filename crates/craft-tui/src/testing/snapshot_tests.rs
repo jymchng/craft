@@ -27,7 +27,10 @@ const SIZES: [(u16, u16); 2] = [(80, 24), (60, 20)];
 
 fn snap(name: &str, h: &Harness, sizes: &[(u16, u16)]) {
     for (width, height) in sizes {
-        assert_snapshot!(format!("{name}_{width}x{height}"), h.screen(*width, *height));
+        assert_snapshot!(
+            format!("{name}_{width}x{height}"),
+            h.screen(*width, *height)
+        );
     }
 }
 
@@ -119,7 +122,14 @@ const MARKDOWN: &str = "## What was wrong\n\nThe test raced the **token refresh*
 const DIFF: &str = "--- a/tests/login.rs\n+++ b/tests/login.rs\n@@ -40,6 +40,8 @@ async fn login_refreshes() {\n     let session = login().await;\n-    let token = session.token.clone();\n+    let token = session.refresh().await?;\n+    assert!(!token.is_expired());\n     assert_eq!(token.user, \"ada\");\n }\n";
 
 fn user(h: &mut Harness, text: &str) {
-    emit_item(h, "itm_u", 1, "user_message", "completed", json!({"text": text}));
+    emit_item(
+        h,
+        "itm_u",
+        1,
+        "user_message",
+        "completed",
+        json!({"text": text}),
+    );
 }
 
 #[test]
@@ -132,7 +142,10 @@ fn snapshot_initial_screen() {
 #[test]
 fn snapshot_conversation_with_markdown_and_code() {
     let mut h = open();
-    user(&mut h, "Fix the flaky login test and explain what was wrong.");
+    user(
+        &mut h,
+        "Fix the flaky login test and explain what was wrong.",
+    );
     emit_item(
         &mut h,
         "itm_a",
@@ -520,8 +533,5 @@ fn animation_frames_stay_within_the_budget() {
     // unoptimised build on a busy machine) and still far below real time:
     // it fails if an animation frame starts re-rendering the transcript.
     // `cargo bench` measures the real cost.
-    assert!(
-        elapsed < tick * FRAMES,
-        "{FRAMES} frames took {elapsed:?}"
-    );
+    assert!(elapsed < tick * FRAMES, "{FRAMES} frames took {elapsed:?}");
 }

@@ -71,7 +71,9 @@ pub const fn too_small(area: Rect) -> bool {
 pub fn shell(area: Rect, notice_rows: u16) -> Shell {
     let chrome = u16::from(area.height >= 3);
     let inner = area.height.saturating_sub(2 * chrome);
-    let notices = notice_rows.min(MAX_NOTICE_ROWS).min(inner.saturating_sub(6));
+    let notices = notice_rows
+        .min(MAX_NOTICE_ROWS)
+        .min(inner.saturating_sub(6));
     let body_height = inner - notices;
     Shell {
         header: Rect {
@@ -100,7 +102,11 @@ pub fn shell(area: Rect, notice_rows: u16) -> Shell {
 /// margin when there is room. Narrow terminals get the full width.
 #[must_use]
 pub fn overlay_area(body: Rect) -> Rect {
-    let margin_x = if body.width >= 100 { body.width / 10 } else { 0 };
+    let margin_x = if body.width >= 100 {
+        body.width / 10
+    } else {
+        0
+    };
     let margin_y = u16::from(body.height >= 16);
     Rect {
         x: body.x + margin_x,
@@ -177,7 +183,10 @@ pub fn appearance(state: &AppState, registries: &Registries) -> (Theme, Glyphs) 
     let theme = if depth == ColorDepth::None {
         Theme::monochrome()
     } else {
-        registries.themes.get_or_default(&state.ui.theme).adapted(depth)
+        registries
+            .themes
+            .get_or_default(&state.ui.theme)
+            .adapted(depth)
     };
     (theme, Glyphs::for_unicode(capabilities.unicode))
 }
@@ -185,7 +194,11 @@ pub fn appearance(state: &AppState, registries: &Registries) -> (Theme, Glyphs) 
 /// The header: `craft · workspace · session title`, plus the breadcrumb of
 /// an overlay. The title is what gets cut when the row is too narrow.
 #[must_use]
-pub fn header_line(ctx: &RenderContext<'_>, registries: &Registries, width: usize) -> Line<'static> {
+pub fn header_line(
+    ctx: &RenderContext<'_>,
+    registries: &Registries,
+    width: usize,
+) -> Line<'static> {
     let state = ctx.state;
     let theme = ctx.theme;
     let glyphs = ctx.glyphs;

@@ -126,12 +126,8 @@ pub fn rows(
 
 impl Screen for PaletteScreen {
     fn route(&self) -> RouteDefinition {
-        RouteDefinition::new(
-            routes::PALETTE,
-            "Commands",
-            "search and run any command",
-        )
-        .parent(routes::CONVERSATION)
+        RouteDefinition::new(routes::PALETTE, "Commands", "search and run any command")
+            .parent(routes::CONVERSATION)
     }
 
     fn key_scopes(&self, _state: &AppState) -> Vec<KeyScope> {

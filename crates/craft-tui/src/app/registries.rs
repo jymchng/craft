@@ -11,12 +11,12 @@ use std::sync::Arc;
 use super::config::{ConfigIssue, TuiConfig};
 use crate::actions::TuiAction;
 use crate::animation::AnimationMode;
-use crate::layouts::status::Segment;
 use crate::commands::keybindings::{
     BindingSource, KeyChord, KeyScope, Keybinding, KeybindingRegistry,
 };
 use crate::commands::{CommandCategory, CommandDefinition, CommandId, CommandRegistry, builtin};
 use crate::extensions::{self, ExtensionGrant, RegisteredExtension, TuiExtension};
+use crate::layouts::status::Segment;
 use crate::navigation::{NavigationRegistry, RouteContext, RouteError, RouteId};
 use crate::screens::{self, Screen, ScreenRegistry};
 use crate::themes::{ThemeId, ThemeRegistry};

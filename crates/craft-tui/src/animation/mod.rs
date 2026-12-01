@@ -651,7 +651,7 @@ pub fn sweep(
 /// a frozen or static marker stays in its visible state.
 #[must_use]
 pub fn blink(spec: &BlinkSpec, level: Level, elapsed: Duration) -> bool {
-    level != Level::Full || spec.half.is_zero() || phase(elapsed, spec.half) % 2 == 0
+    level != Level::Full || spec.half.is_zero() || phase(elapsed, spec.half).is_multiple_of(2)
 }
 
 /// True while a completion `since` ago should be emphasised: steady for the
@@ -666,15 +666,11 @@ pub fn flash(spec: &FlashSpec, level: Level, since: Duration, failed: bool) -> b
 /// time since text last arrived: the caret stays on while text arrives
 /// faster than it blinks, and is steady when it may not move.
 #[must_use]
-pub fn caret(
-    spec: &CaretSpec,
-    level: Level,
-    unicode: bool,
-    since_text: Duration,
-) -> &'static str {
+pub fn caret(spec: &CaretSpec, level: Level, unicode: bool, since_text: Duration) -> &'static str {
     let glyph = if unicode { spec.unicode } else { spec.ascii };
-    let visible =
-        level != Level::Full || spec.blink.is_zero() || phase(since_text, spec.blink) % 2 == 0;
+    let visible = level != Level::Full
+        || spec.blink.is_zero()
+        || phase(since_text, spec.blink).is_multiple_of(2);
     if visible { glyph } else { " " }
 }
 

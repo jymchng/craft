@@ -28,11 +28,23 @@ pub const EDITING_KEYS: &[(&str, &str)] = &[
     ("Left / Right, Ctrl+B / Ctrl+F", "move by character"),
     ("Ctrl+Left / Ctrl+Right, Alt+B / Alt+F", "move by word"),
     ("Home / End, Ctrl+A / Ctrl+E", "start / end of the line"),
-    ("Up / Down", "move by line; history at the first / last line"),
-    ("Backspace, Ctrl+H / Delete, Ctrl+D", "delete backward / forward"),
-    ("Ctrl+W, Alt+Backspace / Alt+D", "delete the word before / after the cursor"),
+    (
+        "Up / Down",
+        "move by line; history at the first / last line",
+    ),
+    (
+        "Backspace, Ctrl+H / Delete, Ctrl+D",
+        "delete backward / forward",
+    ),
+    (
+        "Ctrl+W, Alt+Backspace / Alt+D",
+        "delete the word before / after the cursor",
+    ),
     ("Ctrl+K / Ctrl+U", "delete to the end / start of the line"),
-    ("Ctrl+Y", "paste what was last deleted with Ctrl+K, Ctrl+U, Ctrl+W or Alt+D"),
+    (
+        "Ctrl+Y",
+        "paste what was last deleted with Ctrl+K, Ctrl+U, Ctrl+W or Alt+D",
+    ),
     ("Ctrl+Z, Ctrl+_", "undo"),
 ];
 
@@ -477,11 +489,7 @@ impl Editor {
         let typed = matches!(chord.code, KeyCode::Char(_)) && plain;
         let edits = typed
             || matches!(chord.code, KeyCode::Backspace | KeyCode::Delete)
-            || (ctrl
-                && matches!(
-                    chord.code,
-                    KeyCode::Char('w' | 'k' | 'u' | 'y' | 'h' | 'd')
-                ))
+            || (ctrl && matches!(chord.code, KeyCode::Char('w' | 'k' | 'u' | 'y' | 'h' | 'd')))
             || (alt && matches!(chord.code, KeyCode::Char('d')));
         if edits && !(typed && self.typing) {
             self.checkpoint();
@@ -713,7 +721,11 @@ mod tests {
         assert_eq!(editor.text(), "one\nthree");
         editor.set_cursor(0, 3);
         editor.kill_to_end();
-        assert_eq!(editor.text(), "onethree", "at the end of a line Ctrl+K joins");
+        assert_eq!(
+            editor.text(),
+            "onethree",
+            "at the end of a line Ctrl+K joins"
+        );
     }
 
     #[test]

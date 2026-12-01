@@ -64,7 +64,11 @@ pub fn params(form: &NewSessionUi, app: &ApplicationCache) -> Result<SessionCrea
         execution_mode: Some(form.mode()),
         ..SessionCreateParams::default()
     };
-    match form.workspace.checked_sub(1).and_then(|i| app.workspaces.get(i)) {
+    match form
+        .workspace
+        .checked_sub(1)
+        .and_then(|i| app.workspaces.get(i))
+    {
         Some(workspace) => {
             params.workspace_id = Some(workspace.id.clone());
             params.project_id = Some(workspace.project_id.clone());

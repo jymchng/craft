@@ -26,7 +26,10 @@ const SES: &str = "ses_bench";
 
 fn item(n: u64) -> Value {
     let (kind, payload) = match n % 5 {
-        0 => ("user_message", json!({"text": format!("Question number {n}: why does the parser fail on nested blocks?")})),
+        0 => (
+            "user_message",
+            json!({"text": format!("Question number {n}: why does the parser fail on nested blocks?")}),
+        ),
         1 => (
             "assistant_message",
             json!({"text": format!(
@@ -129,7 +132,9 @@ fn stream(first_sequence: u64, deltas: u64) -> Vec<TuiEvent> {
 fn render(c: &mut Criterion) {
     let registries = Registries::builtin();
     let mut group = c.benchmark_group("conversation_5000_items");
-    group.sample_size(10).measurement_time(Duration::from_secs(20));
+    group
+        .sample_size(10)
+        .measurement_time(Duration::from_secs(10));
     let base = state(5_000);
 
     // First frame: every block is laid out (Markdown, diffs, tool output).
@@ -179,6 +184,31 @@ fn render(c: &mut Criterion) {
         });
     });
 
+    // One animation tick while a turn runs, and the frame after it.
+    let mut animated = base.clone();
+    animated.ui.render = RenderCache::default();
+    handle_event(
+        &mut animated,
+        &registries,
+        event(
+            1,
+            "turn.started",
+            json!({"turn": {"id": "trn_bench", "session_id": SES, "sequence": 1,
+                           "status": "running", "created_at": TS, "started_at": TS}}),
+        ),
+    );
+    let _ = render_to_string(&animated, &registries, 120, 40);
+    group.bench_function("animation_tick_and_frame", |b| {
+        b.iter(|| {
+            handle_event(
+                &mut animated,
+                &registries,
+                TuiEvent::Frame(Duration::from_millis(80)),
+            );
+            black_box(render_to_string(&animated, &registries, 120, 40))
+        });
+    });
+
     // Scrolling one page up and drawing.
     let mut scrolling = base.clone();
     scrolling.ui.render = RenderCache::default();
@@ -195,7 +225,9 @@ fn render(c: &mut Criterion) {
 fn intake(c: &mut Criterion) {
     let registries = Registries::builtin();
     let mut group = c.benchmark_group("intake_10000_events");
-    group.sample_size(10).measurement_time(Duration::from_secs(20));
+    group
+        .sample_size(10)
+        .measurement_time(Duration::from_secs(10));
     let base = state(200);
     let events = stream(1, 9_999);
 

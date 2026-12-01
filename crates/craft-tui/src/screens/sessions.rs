@@ -51,7 +51,11 @@ pub fn describe(session: &Session, open: bool, approvals: usize) -> String {
 
 /// The sessions the browser lists for a filter and a search text.
 #[must_use]
-pub fn visible<'a>(app: &'a ApplicationCache, filter: SessionFilter, search: &str) -> Vec<&'a Session> {
+pub fn visible<'a>(
+    app: &'a ApplicationCache,
+    filter: SessionFilter,
+    search: &str,
+) -> Vec<&'a Session> {
     app.search_sessions(search)
         .into_iter()
         .filter(|session| match filter {

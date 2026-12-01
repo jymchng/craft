@@ -293,7 +293,10 @@ fn parts(ctx: &RenderContext<'_>, width: usize) -> Option<Parts> {
     let mut subject_lines: Vec<Line<'static>> = Vec::new();
     if !facts.is_empty() {
         subject_lines.push(Line::from(rich::truncate(
-            vec![Span::styled(format!(" {}", facts.join(glyphs.middot)), theme.dim)],
+            vec![Span::styled(
+                format!(" {}", facts.join(glyphs.middot)),
+                theme.dim,
+            )],
             width,
             glyphs.ellipsis,
         )));
@@ -339,7 +342,10 @@ fn parts(ctx: &RenderContext<'_>, width: usize) -> Option<Parts> {
             tail.push(Line::from(rich::truncate(
                 vec![
                     Span::styled("   comment: ", theme.dim),
-                    Span::styled(format!("{}{cursor}", rich::clean(&ui.comment, 1)), theme.base),
+                    Span::styled(
+                        format!("{}{cursor}", rich::clean(&ui.comment, 1)),
+                        theme.base,
+                    ),
                 ],
                 width,
                 glyphs.ellipsis,

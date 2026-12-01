@@ -205,7 +205,8 @@ fn decorate(
                 if let Some(label) = running_for
                     && rich::line_width(&line) + label.len() + 2 <= width
                 {
-                    line.spans.push(Span::styled(format!("  {label}"), theme.dim));
+                    line.spans
+                        .push(Span::styled(format!("  {label}"), theme.dim));
                 }
             }
             Some(pulse @ (Pulse::Settled | Pulse::Failed)) => {
@@ -218,9 +219,7 @@ fn decorate(
                     )
                     && let Some(mark) = line.spans.first_mut()
                 {
-                    mark.style = mark
-                        .style
-                        .add_modifier(Modifier::BOLD | Modifier::REVERSED);
+                    mark.style = mark.style.add_modifier(Modifier::BOLD | Modifier::REVERSED);
                 }
             }
             _ => {}
@@ -352,7 +351,11 @@ impl ConversationScreen {
         let (width, _) = ui.terminal.size;
         let area = Rect::new(0, 0, width, u16::try_from(ctx.page).unwrap_or(u16::MAX));
         let bottom = composer::wanted_rows(ui, width).min(area.height.saturating_sub(1).max(2));
-        let height = usize::from(regions(area, bottom, ui.conversation.queue.len()).timeline.height);
+        let height = usize::from(
+            regions(area, bottom, ui.conversation.queue.len())
+                .timeline
+                .height,
+        );
         let (total, items) = ctx.app.open.as_ref().map_or((0, 0), |view| {
             let params = LayoutParams {
                 width,
@@ -427,11 +430,10 @@ impl ConversationScreen {
                 (Some(at), true) => Some(at.saturating_sub(1)),
                 (Some(at), false) => (at + 1 < focusable.len()).then_some(at + 1),
             };
-            next.and_then(|at| focusable.get(at))
-                .and_then(|index| {
-                    let (start, len) = transcript.span(*index)?;
-                    Some((transcript.blocks()[*index].id.clone(), start, len))
-                })
+            next.and_then(|at| focusable.get(at)).and_then(|index| {
+                let (start, len) = transcript.span(*index)?;
+                Some((transcript.blocks()[*index].id.clone(), start, len))
+            })
         };
         let conversation = &mut ui.conversation;
         match target {
@@ -682,7 +684,11 @@ impl Screen for ConversationScreen {
         }
         let ui = &ctx.state.ui;
         let prompting = prompt::current(ctx.state).is_some();
-        let queued = if prompting { 0 } else { ui.conversation.queue.len() };
+        let queued = if prompting {
+            0
+        } else {
+            ui.conversation.queue.len()
+        };
         let regions = regions(area, bottom_rows(ctx, area), queued);
         let focused = ui.navigation.current().as_str() == routes::CONVERSATION
             && ui.overlays.dialog.is_none();

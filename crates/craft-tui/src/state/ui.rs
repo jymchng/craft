@@ -174,7 +174,8 @@ impl NotificationState {
     /// when there was one. They remain in the log.
     pub fn dismiss_errors(&mut self) -> bool {
         let before = self.toasts.len();
-        self.toasts.retain(|toast| toast.level != NoticeLevel::Error);
+        self.toasts
+            .retain(|toast| toast.level != NoticeLevel::Error);
         self.toasts.len() != before
     }
 }
@@ -242,6 +243,9 @@ pub struct ApprovalPromptUi {
     pub comment: String,
     /// The comment field has the focus.
     pub commenting: bool,
+    /// Decisions are ignored until then: the prompt appeared while the user
+    /// was typing, and a key meant for the message must not decide it.
+    pub guarded_until: Option<DateTime<Utc>>,
 }
 
 /// Conversation presentation state. Owner: the conversation handlers of the

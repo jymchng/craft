@@ -181,7 +181,12 @@ impl BlockContext<'_> {
     }
 
     /// `mark body…` with the rest of the lines indented under the body.
-    fn marked(&self, mark: &str, mark_style: Style, body: Vec<Vec<Span<'static>>>) -> Vec<Line<'static>> {
+    fn marked(
+        &self,
+        mark: &str,
+        mark_style: Style,
+        body: Vec<Vec<Span<'static>>>,
+    ) -> Vec<Line<'static>> {
         let first = [
             Span::styled(mark.to_owned(), mark_style),
             Span::raw(" ".repeat(2usize.saturating_sub(rich::width(mark)).max(1))),
@@ -290,10 +295,7 @@ impl BlockContext<'_> {
         };
         let mut lines = Vec::new();
         if tail && !expanded && hidden > 0 {
-            lines.push(self.note(format!(
-                "{} {hidden} earlier lines",
-                self.glyphs.ellipsis
-            )));
+            lines.push(self.note(format!("{} {hidden} earlier lines", self.glyphs.ellipsis)));
         }
         lines.extend(ansi::to_lines(
             &selected.join("\n"),
@@ -301,7 +303,7 @@ impl BlockContext<'_> {
             style,
             self.color,
         ));
-        if hidden > 0 && !(tail && !expanded) {
+        if (expanded || !tail) && hidden > 0 {
             lines.push(self.note(if expanded {
                 format!(
                     "{} {hidden} more lines are not shown (the view keeps the first {MAX_EXPANDED_LINES})",
@@ -330,7 +332,11 @@ impl BlockContext<'_> {
             .into_iter()
             .map(|line| line.spans)
             .collect();
-        let widest = wrapped.iter().map(|l| rich::spans_width(l)).max().unwrap_or(0);
+        let widest = wrapped
+            .iter()
+            .map(|l| rich::spans_width(l))
+            .max()
+            .unwrap_or(0);
         let mut lines = Vec::with_capacity(wrapped.len() + 1);
         for (index, mut spans) in wrapped.into_iter().enumerate() {
             // The band is as wide as the widest line, so a short message is
@@ -464,7 +470,11 @@ impl BlockContext<'_> {
         let mut body = Vec::new();
         match &outcome {
             Some(outcome) => {
-                let style = if outcome.is_error { theme.error } else { theme.base };
+                let style = if outcome.is_error {
+                    theme.error
+                } else {
+                    theme.base
+                };
                 body.extend(self.output(&outcome.output, style, expanded, false));
                 if outcome.truncated {
                     body.push(self.note(
@@ -510,7 +520,11 @@ impl BlockContext<'_> {
         } else {
             ActivityState::Completed
         };
-        let style = if payload.is_error { theme.error } else { theme.base };
+        let style = if payload.is_error {
+            theme.error
+        } else {
+            theme.base
+        };
         let mut lines = vec![self.header(state, "tool result", "", Vec::new())];
         let body = self.output(&payload.output, style, expanded, false);
         let expandable = !body.is_empty();
@@ -555,7 +569,11 @@ impl BlockContext<'_> {
             .process_id
             .as_ref()
             .and_then(|id| self.view.log(&LogKey::Process(id.to_string())));
-        let style = if state == ActivityState::Failed { theme.error } else { theme.base };
+        let style = if state == ActivityState::Failed {
+            theme.error
+        } else {
+            theme.base
+        };
         match (&payload.output_excerpt, live) {
             (Some(excerpt), _) => body.extend(self.output(excerpt, style, expanded, false)),
             (None, Some(log)) => {
@@ -663,7 +681,10 @@ impl BlockContext<'_> {
         }
         let mut parts = Vec::new();
         if reads > 0 {
-            parts.push(format!("Read {reads} file{}", if reads == 1 { "" } else { "s" }));
+            parts.push(format!(
+                "Read {reads} file{}",
+                if reads == 1 { "" } else { "s" }
+            ));
         }
         if searches > 0 {
             let noun = if searches == 1 { "search" } else { "searches" };
@@ -741,8 +762,13 @@ impl BlockContext<'_> {
             };
             // Narrow terminals keep one line of context around a change.
             let context = (self.width < 80).then_some(1);
-            let mut rendered = diff::render(bounded, self.result_width(), theme, self.glyphs, context);
-            let limit = if expanded { MAX_EXPANDED_LINES } else { DIFF_PREVIEW_LINES };
+            let mut rendered =
+                diff::render(bounded, self.result_width(), theme, self.glyphs, context);
+            let limit = if expanded {
+                MAX_EXPANDED_LINES
+            } else {
+                DIFF_PREVIEW_LINES
+            };
             let hidden = rendered.len().saturating_sub(limit);
             rendered.truncate(limit);
             body.extend(rendered);
@@ -764,7 +790,12 @@ impl BlockContext<'_> {
     }
 
     /// Work delegated to a child agent, with its answer when it has one.
-    pub fn delegation(&self, call: &ItemView, result: Option<&ItemView>, expanded: bool) -> Rendered {
+    pub fn delegation(
+        &self,
+        call: &ItemView,
+        result: Option<&ItemView>,
+        expanded: bool,
+    ) -> Rendered {
         let theme = self.theme;
         let Ok(ItemPayload::AgentDelegation(payload)) = call.item.typed_payload() else {
             return self.other(call);
@@ -807,10 +838,16 @@ impl BlockContext<'_> {
         let mut lines = vec![self.header(state, "agent", &one_line(&payload.task), facts)];
         let mut body = Vec::new();
         if let Some(child) = &child {
-            body.push(self.note(format!("child session {child} (focus the item and press Tab to open)")));
+            body.push(self.note(format!(
+                "child session {child} (focus the item and press Tab to open)"
+            )));
         }
         if let Some(outcome) = &outcome {
-            let style = if outcome.success { theme.base } else { theme.error };
+            let style = if outcome.success {
+                theme.base
+            } else {
+                theme.error
+            };
             body.extend(self.output(&outcome.summary, style, expanded, false));
         }
         let expandable = outcome.is_some() || child.is_some();
@@ -838,7 +875,11 @@ impl BlockContext<'_> {
         } else {
             ActivityState::Failed
         };
-        let style = if payload.success { theme.base } else { theme.error };
+        let style = if payload.success {
+            theme.base
+        } else {
+            theme.error
+        };
         let mut lines = vec![self.header(state, "agent result", "", Vec::new())];
         lines.extend(self.result(self.output(&payload.summary, style, expanded, false)));
         Rendered {
@@ -924,15 +965,22 @@ impl BlockContext<'_> {
     /// An execution error.
     pub fn error(&self, kind: &str, message: &str, retryable: bool) -> Rendered {
         let theme = self.theme;
-        let mut pieces = vec![(format!("Error{}{}", self.glyphs.middot, one_line(kind)), theme.error)];
+        let mut pieces = vec![(
+            format!("Error{}{}", self.glyphs.middot, one_line(kind)),
+            theme.error,
+        )];
         if retryable {
             pieces.push(("  (retryable)".to_owned(), theme.dim));
         }
         let mut body = rich::wrap(&pieces, self.body_width());
         body.extend(
-            markdown::render_plain(message, self.body_width(), theme.error.remove_modifier(Modifier::BOLD))
-                .into_iter()
-                .map(|l| l.spans),
+            markdown::render_plain(
+                message,
+                self.body_width(),
+                theme.error.remove_modifier(Modifier::BOLD),
+            )
+            .into_iter()
+            .map(|l| l.spans),
         );
         Rendered::lines(self.marked(self.glyphs.failed, theme.error, body))
     }
@@ -1023,7 +1071,10 @@ impl BlockContext<'_> {
                     parts.push(format!("completed in {label}"));
                 }
                 if let Some(usage) = &turn.token_usage {
-                    parts.push(format!("{} tokens", tokens_label(usage.input_tokens, usage.output_tokens)));
+                    parts.push(format!(
+                        "{} tokens",
+                        tokens_label(usage.input_tokens, usage.output_tokens)
+                    ));
                 }
                 if let Some(cost) = &turn.cost_usage {
                     parts.push(cost_label(&cost.currency, cost.micros));
@@ -1037,7 +1088,9 @@ impl BlockContext<'_> {
                     self.glyphs.ellipsis,
                 );
                 Rendered::lines(vec![Line::from(
-                    std::iter::once(Span::raw("  ")).chain(spans).collect::<Vec<_>>(),
+                    std::iter::once(Span::raw("  "))
+                        .chain(spans)
+                        .collect::<Vec<_>>(),
                 )])
             }
             _ => Rendered::default(),

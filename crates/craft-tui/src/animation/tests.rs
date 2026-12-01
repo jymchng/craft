@@ -34,9 +34,15 @@ fn the_spec_table_holds_the_recommended_values() {
     assert_eq!((SPECS.sweep.band, SPECS.sweep.period), (4, ms(3_000)));
     assert_eq!((SPECS.sweep.cell, SPECS.sweep.cell_256), (ms(40), ms(80)));
     assert_eq!(SPECS.blink.half, ms(500));
-    assert_eq!((SPECS.flash.success, SPECS.flash.failure), (ms(240), ms(400)));
+    assert_eq!(
+        (SPECS.flash.success, SPECS.flash.failure),
+        (ms(240), ms(400))
+    );
     assert_eq!(SPECS.toast.hint, ms(800));
-    assert_eq!((SPECS.toast.info, SPECS.toast.warning), (ms(4_000), ms(6_000)));
+    assert_eq!(
+        (SPECS.toast.info, SPECS.toast.warning),
+        (ms(4_000), ms(6_000))
+    );
     assert_eq!((SPECS.caret.unicode, SPECS.caret.blink), ("▍", ms(530)));
     assert_eq!(SPECS.unfocused_after, ms(2_000));
     assert!(SPECS.spinner.ascii.iter().all(|glyph| glyph.is_ascii()));
@@ -79,11 +85,17 @@ fn the_sweep_travels_left_to_right_then_rests() {
     assert_eq!(sweep_position(spec, depth, width, ms(79)), Some(0));
     assert_eq!(sweep_position(spec, depth, width, ms(80)), Some(1));
     // Twice as fast with 24-bit colour.
-    assert_eq!(sweep_position(spec, ColorDepth::TrueColor, width, ms(80)), Some(2));
+    assert_eq!(
+        sweep_position(spec, ColorDepth::TrueColor, width, ms(80)),
+        Some(2)
+    );
     // It leaves past the right edge and rests until the next period.
     let done = spec.cell_256 * u32::try_from(width + usize::from(spec.band)).unwrap();
     assert_eq!(sweep_position(spec, depth, width, done), None);
-    assert_eq!(sweep_position(spec, depth, width, spec.period - ms(1)), None);
+    assert_eq!(
+        sweep_position(spec, depth, width, spec.period - ms(1)),
+        None
+    );
     assert_eq!(sweep_position(spec, depth, width, spec.period), Some(0));
     // Off without enough colours.
     for depth in [ColorDepth::Ansi16, ColorDepth::None] {
@@ -152,7 +164,10 @@ fn blink_flash_and_caret() {
     assert!(!blink(&SPECS.blink, Level::Full, half));
     assert!(blink(&SPECS.blink, Level::Full, half * 2));
     for level in [Level::Frozen, Level::Reduced, Level::Off] {
-        assert!(blink(&SPECS.blink, level, half), "stays in its visible state");
+        assert!(
+            blink(&SPECS.blink, level, half),
+            "stays in its visible state"
+        );
     }
 
     // The flash is steady for its duration; a failure flashes longer.
@@ -181,7 +196,11 @@ fn blink_flash_and_caret() {
 #[test]
 fn counters_show_the_real_value_and_easing_never_overshoots() {
     let full = Level::Full;
-    assert_eq!(counter(&SPECS.counter, full, 100, 200, ms(0)), 200, "no easing");
+    assert_eq!(
+        counter(&SPECS.counter, full, 100, 200, ms(0)),
+        200,
+        "no easing"
+    );
     let eased = CounterSpec { ease: ms(300) };
     assert_eq!(counter(&eased, full, 100, 200, ms(0)), 100);
     assert_eq!(counter(&eased, full, 100, 200, ms(300)), 200);
@@ -205,7 +224,10 @@ fn elapsed_labels() {
 #[test]
 fn modes_parse_and_adapt_to_the_terminal() {
     assert_eq!(AnimationMode::parse("Full"), Some(AnimationMode::Full));
-    assert_eq!(AnimationMode::parse(" reduced "), Some(AnimationMode::Reduced));
+    assert_eq!(
+        AnimationMode::parse(" reduced "),
+        Some(AnimationMode::Reduced)
+    );
     assert_eq!(AnimationMode::parse("off"), Some(AnimationMode::Off));
     assert_eq!(AnimationMode::parse("fast"), None);
     let full = AnimationMode::Full;
@@ -222,7 +244,10 @@ fn modes_parse_and_adapt_to_the_terminal() {
 #[test]
 fn the_clock_only_moves_when_it_is_advanced_and_freezes_unfocused() {
     let mut state = AnimationState::default();
-    assert_eq!((state.elapsed, state.level()), (Duration::ZERO, Level::Full));
+    assert_eq!(
+        (state.elapsed, state.level()),
+        (Duration::ZERO, Level::Full)
+    );
     state.advance(ms(80));
     state.advance(ms(80));
     assert_eq!(state.elapsed, ms(160));
@@ -325,7 +350,11 @@ fn modes_focus_and_reconnects_decide_the_demand() {
     let mut h = running_harness();
     for mode in [AnimationMode::Reduced, AnimationMode::Off] {
         h.state.ui.animation.mode = mode;
-        assert_eq!(demand(&h.state), None, "{mode:?}: static, nothing scheduled");
+        assert_eq!(
+            demand(&h.state),
+            None,
+            "{mode:?}: static, nothing scheduled"
+        );
     }
     h.state.ui.animation.mode = AnimationMode::Full;
     h.state.ui.animation.slow_link = true;

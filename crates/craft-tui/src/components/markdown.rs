@@ -207,7 +207,11 @@ impl<'a> Renderer<'a> {
     fn emit_wrapped(&mut self, pieces: &[Piece]) {
         self.blank();
         let (first, rest) = self.prefixes();
-        let room = self.o.width.saturating_sub(rich::spans_width(&first)).max(1);
+        let room = self
+            .o
+            .width
+            .saturating_sub(rich::spans_width(&first))
+            .max(1);
         let lines = rich::wrap(pieces, room);
         self.out.extend(rich::prefixed(lines, &first, &rest));
         self.gap = true;
@@ -387,7 +391,10 @@ impl<'a> Renderer<'a> {
                 }
                 for (index, cell) in row.iter().enumerate() {
                     let mut pieces: Vec<Piece> = Vec::new();
-                    let name = header.get(index).map(|h| pieces_text(h)).unwrap_or_default();
+                    let name = header
+                        .get(index)
+                        .map(|h| pieces_text(h))
+                        .unwrap_or_default();
                     if !name.is_empty() {
                         pieces.push((format!("{name}: "), bold));
                     }
@@ -551,11 +558,8 @@ impl<'a> Renderer<'a> {
                 self.pop_style();
                 let image = tag == TagEnd::Image;
                 if let Some((url, from)) = self.links.pop() {
-                    let shown: String = self
-                        .inline
-                        .get(from..)
-                        .map(pieces_text)
-                        .unwrap_or_default();
+                    let shown: String =
+                        self.inline.get(from..).map(pieces_text).unwrap_or_default();
                     let url = rich::clean(&url, 1);
                     let style = self.style();
                     if image {
@@ -655,7 +659,8 @@ impl<'a> Renderer<'a> {
 
 fn render_document(text: &str, options: RenderOptions<'_>, open_fence: bool) -> Rendered {
     let mut renderer = Renderer::new(options, open_fence);
-    let extensions = Options::ENABLE_TABLES | Options::ENABLE_STRIKETHROUGH | Options::ENABLE_TASKLISTS;
+    let extensions =
+        Options::ENABLE_TABLES | Options::ENABLE_STRIKETHROUGH | Options::ENABLE_TASKLISTS;
     let mut parser = Parser::new_ext(text, extensions).peekable();
     while let Some(event) = parser.next() {
         let last = parser.peek().is_none();
@@ -780,10 +785,8 @@ fn scan(text: &str) -> (usize, bool) {
             {
                 fence = None;
             }
-            (None, None) => {
-                if previous_blank && offset > 0 && starts_block(content) {
-                    boundary = offset;
-                }
+            (None, None) if previous_blank && offset > 0 && starts_block(content) => {
+                boundary = offset;
             }
             _ => {}
         }
@@ -894,12 +897,37 @@ mod tests {
                 "Small"
             ]
         );
-        assert!(find(&rendered, "Title").style.add_modifier.contains(Modifier::UNDERLINED));
-        assert!(find(&rendered, "bold").style.add_modifier.contains(Modifier::BOLD));
-        assert!(find(&rendered, "italic").style.add_modifier.contains(Modifier::ITALIC));
-        assert!(find(&rendered, "gone").style.add_modifier.contains(Modifier::CROSSED_OUT));
+        assert!(
+            find(&rendered, "Title")
+                .style
+                .add_modifier
+                .contains(Modifier::UNDERLINED)
+        );
+        assert!(
+            find(&rendered, "bold")
+                .style
+                .add_modifier
+                .contains(Modifier::BOLD)
+        );
+        assert!(
+            find(&rendered, "italic")
+                .style
+                .add_modifier
+                .contains(Modifier::ITALIC)
+        );
+        assert!(
+            find(&rendered, "gone")
+                .style
+                .add_modifier
+                .contains(Modifier::CROSSED_OUT)
+        );
         assert_eq!(find(&rendered, "code").style.fg, theme.code.fg);
-        assert!(find(&rendered, "Small").style.add_modifier.contains(Modifier::BOLD));
+        assert!(
+            find(&rendered, "Small")
+                .style
+                .add_modifier
+                .contains(Modifier::BOLD)
+        );
     }
 
     #[test]
@@ -982,7 +1010,10 @@ mod tests {
     #[test]
     fn links_show_text_and_target() {
         assert_eq!(
-            lines("See [the docs](https://example.com/docs) and <https://example.com>.", 80),
+            lines(
+                "See [the docs](https://example.com/docs) and <https://example.com>.",
+                80
+            ),
             ["See the docs (https://example.com/docs) and https://example.com."]
         );
         assert_eq!(
@@ -996,7 +1027,12 @@ mod tests {
         let source = "| Name | Count |\n|:-----|------:|\n| alpha | 1 |\n| beta | 20 |";
         assert_eq!(
             lines(source, 40),
-            ["Name  │ Count", "──────┼──────", "alpha │     1", "beta  │    20"]
+            [
+                "Name  │ Count",
+                "──────┼──────",
+                "alpha │     1",
+                "beta  │    20"
+            ]
         );
     }
 
@@ -1051,7 +1087,10 @@ mod tests {
         );
         // Unclosed emphasis and half a link are shown as typed.
         assert_eq!(lines("this is **bol", 40), ["this is **bol"]);
-        assert_eq!(lines("see [the doc](http://exa", 40), ["see [the doc](http://exa"]);
+        assert_eq!(
+            lines("see [the doc](http://exa", 40),
+            ["see [the doc](http://exa"]
+        );
         // Half a table row is still a table.
         let out = lines("| a | b |\n|---|---|\n| 1 |", 40);
         assert_eq!(out[0], "a │ b");

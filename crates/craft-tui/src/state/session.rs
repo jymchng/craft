@@ -472,7 +472,13 @@ impl SessionView {
     /// [`Self::last_sequence`]; the durable `item.completed` remains
     /// authoritative. Returns false when the item is unknown or `field` is
     /// not `text`.
-    pub fn apply_live_delta(&mut self, item_id: &ItemId, field: &str, offset: u64, delta: &str) -> bool {
+    pub fn apply_live_delta(
+        &mut self,
+        item_id: &ItemId,
+        field: &str,
+        offset: u64,
+        delta: &str,
+    ) -> bool {
         if field != "text" {
             return false;
         }

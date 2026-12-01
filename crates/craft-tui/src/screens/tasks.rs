@@ -192,7 +192,10 @@ impl Screen for TasksScreen {
         let width = usize::from(area.width);
         let tasks = &state.ui.tasks;
         let agents = agent_rows(&state.app);
-        let processes = state.view().map(|view| view.processes.as_slice()).unwrap_or(&[]);
+        let processes = state
+            .view()
+            .map(|view| view.processes.as_slice())
+            .unwrap_or(&[]);
         let tab = |label: String, active: bool| {
             Span::styled(
                 format!(" {label} "),
@@ -206,8 +209,14 @@ impl Screen for TasksScreen {
                     tasks.tab == TasksTab::Processes,
                 ),
                 Span::raw(" "),
-                tab(format!("Agents ({})", agents.len()), tasks.tab == TasksTab::Agents),
-                Span::styled("   Tab switches, Enter opens a child, Esc closes", theme.dim),
+                tab(
+                    format!("Agents ({})", agents.len()),
+                    tasks.tab == TasksTab::Agents,
+                ),
+                Span::styled(
+                    "   Tab switches, Enter opens a child, Esc closes",
+                    theme.dim,
+                ),
             ],
             width,
             glyphs.ellipsis,
@@ -246,7 +255,11 @@ impl Screen for TasksScreen {
             TasksTab::Agents => agents
                 .iter()
                 .map(|agent| {
-                    let mark = if agent.active { glyphs.running } else { glyphs.dot };
+                    let mark = if agent.active {
+                        glyphs.running
+                    } else {
+                        glyphs.dot
+                    };
                     let indent = "  ".repeat(agent.depth.min(8));
                     let branch = if agent.depth > 0 { glyphs.branch } else { "" };
                     let session = agent

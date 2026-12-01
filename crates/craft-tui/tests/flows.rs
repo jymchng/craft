@@ -315,9 +315,11 @@ async fn two_tuis_converge_and_share_approvals() {
         server.requests("permission.approve")[0]["params"]["scope"],
         "session"
     );
-    assert!(notices(&two)
+    assert!(
+        notices(&two)
             .iter()
-            .any(|n| n.starts_with("Approval approved")));
+            .any(|n| n.starts_with("Approval approved"))
+    );
     assert_eq!(
         one.state().view().unwrap().projection(),
         two.state().view().unwrap().projection()

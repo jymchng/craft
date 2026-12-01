@@ -148,9 +148,7 @@ fn references(state: &AppState, query: &str) -> Vec<Candidate> {
     let mut scored: Vec<(i32, usize, String)> = seen_paths(state)
         .into_iter()
         .enumerate()
-        .filter_map(|(recency, path)| {
-            fuzzy_score(query, &path).map(|score| (score, recency, path))
-        })
+        .filter_map(|(recency, path)| fuzzy_score(query, &path).map(|score| (score, recency, path)))
         .collect();
     scored.sort_by(|a, b| b.0.cmp(&a.0).then_with(|| a.1.cmp(&b.1)));
     scored
@@ -267,7 +265,13 @@ pub fn render(ctx: &RenderContext<'_>, frame: &mut Frame<'_>, area: Rect, comple
     // Below 80 columns only the selected row shows its description.
     let two_columns = width >= 80;
     let mut lines: Vec<Line<'static>> = Vec::new();
-    for (index, candidate) in completion.items.iter().enumerate().skip(start).take(list_rows) {
+    for (index, candidate) in completion
+        .items
+        .iter()
+        .enumerate()
+        .skip(start)
+        .take(list_rows)
+    {
         let is_selected = index == selected;
         let pointer = if is_selected { glyphs.pointer } else { " " };
         let style = if candidate.disabled {
@@ -310,7 +314,9 @@ pub fn render(ctx: &RenderContext<'_>, frame: &mut Frame<'_>, area: Rect, comple
         )));
     }
     lines.truncate(visible);
-    let height = u16::try_from(lines.len()).unwrap_or(area.height).min(area.height);
+    let height = u16::try_from(lines.len())
+        .unwrap_or(area.height)
+        .min(area.height);
     let target = Rect {
         y: area.y + area.height - height,
         height,

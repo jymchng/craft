@@ -82,8 +82,7 @@ async fn start_turn(app: &mut App, text: &str) {
     send(app, typed(text));
     app.handle(key(KeyCode::Enter));
     until(app, "the turn to start", |s| {
-        s.view().is_some_and(|v| v.active_turn().is_some())
-            && s.ui.conversation.sending.is_none()
+        s.view().is_some_and(|v| v.active_turn().is_some()) && s.ui.conversation.sending.is_none()
     })
     .await;
 }
@@ -103,10 +102,17 @@ async fn streaming_renders_partial_markdown_and_settles_on_completion() {
     caught_up(&mut app, &server, &session).await;
     let text = screen(&app);
     assert!(text.contains("● Plan"), "{text}");
-    assert!(text.contains("First **check the"), "open emphasis is shown as typed\n{text}");
+    assert!(
+        text.contains("First **check the"),
+        "open emphasis is shown as typed\n{text}"
+    );
     assert!(text.contains("responding"), "{text}");
 
-    server.delta(&session, &message, " cache**.\n\n```rust\nfn main() {\n    let x = 1;");
+    server.delta(
+        &session,
+        &message,
+        " cache**.\n\n```rust\nfn main() {\n    let x = 1;",
+    );
     caught_up(&mut app, &server, &session).await;
     let text = screen(&app);
     assert!(text.contains("First check the cache."), "{text}");
@@ -147,19 +153,33 @@ async fn queued_input_steering_and_interrupting() {
     assert_eq!(app.state().ui.conversation.queue.len(), 2);
     assert_eq!(server.requests("turn.start").len(), 1, "nothing was sent");
     let text = screen(&app);
-    assert!(text.contains("queued 1: second") && text.contains("queued 2: third"), "{text}");
-    assert!(text.contains("2 queued"), "the status line counts them\n{text}");
+    assert!(
+        text.contains("queued 1: second") && text.contains("queued 2: third"),
+        "{text}"
+    );
+    assert!(
+        text.contains("2 queued"),
+        "the status line counts them\n{text}"
+    );
 
     // "Send now": Alt+S with an empty composer steers the oldest queued one.
     app.handle(craft_tui::testing::alt(KeyCode::Char('s')));
     until(&mut app, "the steering call", |_| true).await;
-    assert!(server.eventually(|s| s.requests("turn.steer").len() == 1).await);
+    assert!(
+        server
+            .eventually(|s| s.requests("turn.steer").len() == 1)
+            .await
+    );
     assert_eq!(server.requests("turn.steer")[0]["params"]["text"], "second");
     assert_eq!(app.state().ui.conversation.queue.len(), 1);
 
     // Esc interrupts the running turn and nothing else.
     app.handle(key(KeyCode::Esc));
-    assert!(server.eventually(|s| s.requests("session.interrupt").len() == 1).await);
+    assert!(
+        server
+            .eventually(|s| s.requests("session.interrupt").len() == 1)
+            .await
+    );
     assert!(!app.state().should_quit);
     assert_eq!(
         app.state().ui.conversation.queue.len(),
@@ -179,13 +199,23 @@ async fn an_approval_decided_or_expired_elsewhere_closes_the_prompt_and_says_who
     app.start();
     open(&mut app, &session).await;
 
-    server.request_approval(&session, "Delete the build directory", Some(json!({"command": "rm -rf build"})));
+    server.request_approval(
+        &session,
+        "Delete the build directory",
+        Some(json!({"command": "rm -rf build"})),
+    );
     until(&mut app, "the prompt", |s| {
         matches!(s.ui.overlays.dialog, Some(Dialog::Approval(_)))
     })
     .await;
     let text = screen(&app);
-    for needed in ["Shell command", "HIGH RISK", "command: rm -rf build", "1. Approve once", "2. Reject"] {
+    for needed in [
+        "Shell command",
+        "HIGH RISK",
+        "command: rm -rf build",
+        "1. Approve once",
+        "2. Reject",
+    ] {
         assert!(text.contains(needed), "`{needed}` missing\n{text}");
     }
     assert_eq!(
@@ -200,7 +230,10 @@ async fn an_approval_decided_or_expired_elsewhere_closes_the_prompt_and_says_who
 
     // Another client decides.
     server.decide_elsewhere(&session, false, "usr_reviewer");
-    until(&mut app, "the prompt to close", |s| s.ui.overlays.dialog.is_none()).await;
+    until(&mut app, "the prompt to close", |s| {
+        s.ui.overlays.dialog.is_none()
+    })
+    .await;
     assert_eq!(last_notice(&app), "Approval rejected by usr_reviewer");
     assert!(app.state().pending_approvals().is_empty());
 
@@ -211,8 +244,14 @@ async fn an_approval_decided_or_expired_elsewhere_closes_the_prompt_and_says_who
     })
     .await;
     server.expire_approval(&session);
-    until(&mut app, "the prompt to close", |s| s.ui.overlays.dialog.is_none()).await;
-    assert_eq!(last_notice(&app), "Approval expired: nobody decided in time");
+    until(&mut app, "the prompt to close", |s| {
+        s.ui.overlays.dialog.is_none()
+    })
+    .await;
+    assert_eq!(
+        last_notice(&app),
+        "Approval expired: nobody decided in time"
+    );
 
     // A third one is decided here, with a comment.
     server.request_approval(&session, "Run the tests", None);
@@ -225,11 +264,17 @@ async fn an_approval_decided_or_expired_elsewhere_closes_the_prompt_and_says_who
     app.handle(key(KeyCode::Enter));
     app.handle(key(KeyCode::Up));
     app.handle(key(KeyCode::Enter));
-    until(&mut app, "the decision", |s| s.pending_approvals().is_empty()).await;
+    until(&mut app, "the decision", |s| {
+        s.pending_approvals().is_empty()
+    })
+    .await;
     let approve = &server.requests("permission.approve")[0];
     assert_eq!(approve["params"]["scope"], "once");
     assert_eq!(approve["params"]["comment"], "looks safe");
-    assert!(app.state().ui.conversation.composer.is_empty(), "the comment never reached the draft");
+    assert!(
+        app.state().ui.conversation.composer.is_empty(),
+        "the comment never reached the draft"
+    );
     app.shutdown(Duration::from_secs(3)).await;
 }
 
@@ -252,13 +297,19 @@ async fn tasks_overlay_lists_processes_and_agents_and_opens_a_child_and_back() {
     // Leave a draft and a scroll position behind.
     send(&mut app, typed("draft for the parent"));
     app.handle(ctrl(KeyCode::Char('t')));
-    assert_eq!(app.state().ui.navigation.current().as_str(), routes::EXECUTIONS);
+    assert_eq!(
+        app.state().ui.navigation.current().as_str(),
+        routes::EXECUTIONS
+    );
     until(&mut app, "processes and tree", |s| {
         s.app.tree.is_some() && s.view().is_some_and(|v| !v.processes.is_empty())
     })
     .await;
     let text = screen(&app);
-    assert!(text.contains("cargo watch") && text.contains("[running]"), "{text}");
+    assert!(
+        text.contains("cargo watch") && text.contains("[running]"),
+        "{text}"
+    );
     app.handle(key(KeyCode::Tab));
     let text = screen(&app);
     assert!(text.contains("Research the parser"), "{text}");
@@ -269,7 +320,10 @@ async fn tasks_overlay_lists_processes_and_agents_and_opens_a_child_and_back() {
         s.session_id().map(ToString::to_string).as_deref() == Some(child.as_str()) && live(s)
     })
     .await;
-    assert_eq!(app.state().ui.navigation.current().as_str(), routes::CONVERSATION);
+    assert_eq!(
+        app.state().ui.navigation.current().as_str(),
+        routes::CONVERSATION
+    );
     assert!(app.state().ui.conversation.composer.is_empty());
     assert!(screen(&app).contains("child 1"), "{}", screen(&app));
     command(&mut app, "/back");
@@ -277,9 +331,16 @@ async fn tasks_overlay_lists_processes_and_agents_and_opens_a_child_and_back() {
         s.session_id().map(ToString::to_string).as_deref() == Some(session.as_str()) && live(s)
     })
     .await;
-    assert_eq!(app.state().ui.conversation.composer.text(), "draft for the parent");
+    assert_eq!(
+        app.state().ui.conversation.composer.text(),
+        "draft for the parent"
+    );
     command_after_clear(&mut app, "/back");
-    assert!(last_notice(&app).contains("/back") || last_notice(&app).contains("no child"), "{}", last_notice(&app));
+    assert!(
+        last_notice(&app).contains("/back") || last_notice(&app).contains("no child"),
+        "{}",
+        last_notice(&app)
+    );
     app.shutdown(Duration::from_secs(3)).await;
 }
 
@@ -308,16 +369,28 @@ async fn commands_that_wait_for_a_capability_say_which_one() {
             "{line}: {notice}"
         );
     }
-    assert!(server.requests("turn.start").is_empty(), "nothing was faked");
+    assert!(
+        server.requests("turn.start").is_empty(),
+        "nothing was faked"
+    );
     // They are listed, dimmed, in the completion popup and in the help.
     send(&mut app, typed("/pl"));
     let text = screen(&app);
-    assert!(text.contains("/plan") && text.contains("unavailable: not available yet"), "{text}");
+    assert!(
+        text.contains("/plan") && text.contains("unavailable: not available yet"),
+        "{text}"
+    );
     app.handle(ctrl(KeyCode::Char('c')));
     command(&mut app, "/help");
     let help = render_to_string(app.state(), app.registries(), 160, 300);
-    assert!(help.contains("/compact") && help.contains("Craft needs a protocol method"), "{help}");
-    assert!(help.contains("Shift+Enter is not distinguishable from Enter"), "{help}");
+    assert!(
+        help.contains("/compact") && help.contains("Craft needs a protocol method"),
+        "{help}"
+    );
+    assert!(
+        help.contains("Shift+Enter is not distinguishable from Enter"),
+        "{help}"
+    );
     app.handle(key(KeyCode::Esc));
 
     // /clear is honest: a new session in the same place, the old one stays.
@@ -327,7 +400,13 @@ async fn commands_that_wait_for_a_capability_say_which_one() {
     })
     .await;
     assert_eq!(server.requests("session.create").len(), 1);
-    assert!(app.state().app.sessions.iter().any(|s| s.id.as_str() == session));
+    assert!(
+        app.state()
+            .app
+            .sessions
+            .iter()
+            .any(|s| s.id.as_str() == session)
+    );
     app.shutdown(Duration::from_secs(3)).await;
 }
 
@@ -338,7 +417,10 @@ async fn the_new_session_form_creates_and_sends_the_first_message() {
     let mut app = server.app("one").await;
     app.start();
     command(&mut app, "/new");
-    assert_eq!(app.state().ui.navigation.current().as_str(), routes::NEW_SESSION);
+    assert_eq!(
+        app.state().ui.navigation.current().as_str(),
+        routes::NEW_SESSION
+    );
     until(&mut app, "the workspaces", |s| !s.app.workspaces.is_empty()).await;
     send(&mut app, typed("Tidy the parser"));
     app.handle(key(KeyCode::Down));
@@ -349,7 +431,10 @@ async fn the_new_session_form_creates_and_sends_the_first_message() {
     app.handle(key(KeyCode::Down));
     send(&mut app, typed("start with the lexer"));
     let text = screen(&app);
-    assert!(text.contains("api-server") && text.contains("background"), "{text}");
+    assert!(
+        text.contains("api-server") && text.contains("background"),
+        "{text}"
+    );
     app.handle(key(KeyCode::Down));
     app.handle(key(KeyCode::Enter));
     until(&mut app, "the first turn", |s| {
@@ -415,10 +500,71 @@ async fn the_loop_animates_a_running_turn_and_caps_the_frame_rate() {
     let frames = run_for(&mut app, Duration::from_secs(8)).await;
     // 8 s at an 80 ms tick is 100 animation frames.
     assert!(frames >= 60, "a running turn painted only {frames} frames");
-    assert!(frames <= 8_000 / 33 + 10, "the paint cap was exceeded: {frames}");
+    assert!(
+        frames <= 8_000 / 33 + 10,
+        "the paint cap was exceeded: {frames}"
+    );
     // Without focus for two seconds the spinner slows down.
     app.handle(TuiEvent::Terminal(TerminalEvent::FocusLost));
     app.advance(Duration::from_secs(2));
     assert_eq!(app.animation_demand(), Some(Duration::from_millis(320)));
     app.shutdown(Duration::from_secs(3)).await;
+}
+
+/// Highlighting runs on a worker after a frame asked for it; the next frame
+/// shows the colours. The render itself never parses code.
+#[tokio::test]
+async fn code_blocks_are_highlighted_by_the_worker_after_the_first_frame() {
+    let server = FakeServer::full();
+    let session = server.add_session("Code", "created");
+    let mut app = server.app("one").await;
+    app.start();
+    open(&mut app, &session).await;
+    start_turn(&mut app, "show code").await;
+    let message = server.begin_assistant(&session);
+    server.delta(
+        &session,
+        &message,
+        "```rust\nfn main() { let n = 42; }\n```\n",
+    );
+    server.complete_item(&session, &message, None);
+    caught_up(&mut app, &server, &session).await;
+
+    let keyword = craft_tui::layouts::appearance(app.state(), app.registries())
+        .0
+        .syn_keyword;
+    let keyword_colour = |terminal: &Terminal<TestBackend>| {
+        let buffer = terminal.backend().buffer();
+        let text = craft_tui::testing::buffer_text(buffer);
+        let (row, line) = text
+            .lines()
+            .enumerate()
+            .find(|(_, line)| line.contains("fn main"))
+            .expect("the code line is on screen");
+        let column = line.chars().position(|c| c == 'f').unwrap();
+        buffer
+            .cell((u16::try_from(column).unwrap(), u16::try_from(row).unwrap()))
+            .unwrap()
+            .fg
+    };
+    let mut terminal = Terminal::new(TestBackend::new(100, 30)).unwrap();
+    app.draw(&mut terminal).unwrap();
+    // The first job also loads the syntax definitions, which is slow in an
+    // unoptimised build: that is exactly why it is not done while rendering.
+    assert!(
+        app.pump_until(Duration::from_secs(120), |s| {
+            s.ui.render.highlighter().stats().parsed > 0
+        })
+        .await,
+        "the highlighting worker did not finish"
+    );
+    app.draw(&mut terminal).unwrap();
+    assert_eq!(
+        Some(keyword_colour(&terminal)),
+        keyword.fg,
+        "`fn` is drawn as a keyword"
+    );
+    assert!(!app.state().ui.render.highlighter().has_pending());
+    let report = app.shutdown(Duration::from_secs(3)).await;
+    assert_eq!(report.live_tasks, 0, "the worker is owned and joined");
 }

@@ -52,8 +52,7 @@ fn editing_keys() -> String {
 }
 
 fn commands(registries: &Registries) -> String {
-    let mut out =
-        String::from("| Command | What it does | Availability |\n|---|---|---|\n");
+    let mut out = String::from("| Command | What it does | Availability |\n|---|---|---|\n");
     for command in registries.commands.commands() {
         let Some(slash) = &command.slash else {
             continue;
@@ -107,7 +106,11 @@ fn animation_specs() -> String {
         ("Unfocused freeze after", ms(s.unfocused_after)),
         (
             "Spinner frames (Unicode)",
-            format!("`{}` at {}", s.spinner.unicode.join(" "), ms(s.spinner.interval)),
+            format!(
+                "`{}` at {}",
+                s.spinner.unicode.join(" "),
+                ms(s.spinner.interval)
+            ),
         ),
         (
             "Spinner frames (ASCII)",
@@ -120,13 +123,25 @@ fn animation_specs() -> String {
         ("Spinner while unfocused", ms(s.spinner.unfocused_interval)),
         (
             "Spinner, reduced motion",
-            format!("`{}` / `{}` static", s.spinner.reduced_unicode, s.spinner.reduced_ascii),
+            format!(
+                "`{}` / `{}` static",
+                s.spinner.reduced_unicode, s.spinner.reduced_ascii
+            ),
         ),
         ("Sweep width", format!("{} cells", s.sweep.band)),
-        ("Sweep speed, 24-bit colour", format!("{} per cell", ms(s.sweep.cell))),
-        ("Sweep speed, 256 colours", format!("{} per cell", ms(s.sweep.cell_256))),
+        (
+            "Sweep speed, 24-bit colour",
+            format!("{} per cell", ms(s.sweep.cell)),
+        ),
+        (
+            "Sweep speed, 256 colours",
+            format!("{} per cell", ms(s.sweep.cell_256)),
+        ),
         ("Sweep period", ms(s.sweep.period)),
-        ("Running marker blink", format!("{} / {}", ms(s.blink.half), ms(s.blink.half))),
+        (
+            "Running marker blink",
+            format!("{} / {}", ms(s.blink.half), ms(s.blink.half)),
+        ),
         ("Completion flash, success", ms(s.flash.success)),
         ("Completion flash, failure", ms(s.flash.failure)),
         ("Notification, double-press hint", ms(s.toast.hint)),

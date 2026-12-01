@@ -148,3 +148,59 @@ fn invalid_configuration_yields_actionable_issues_and_safe_defaults() {
     );
     assert_eq!(registries.themes.ids().len(), 4);
 }
+
+#[test]
+fn presentation_settings_are_validated_with_actionable_issues() {
+    let mut registries = Registries::builtin();
+    let config = TuiConfig {
+        status_line: Some(vec!["state".into(), "model".into(), "weather".into()]),
+        tool_preview_lines: Some(0),
+        text_measure: Some(80),
+        composer_max_rows: Some(999),
+        paste_collapse_lines: Some(20),
+        animations: Some("sparkly".into()),
+        tmux: Some(serde_json::json!("not a table")),
+        ..TuiConfig::default()
+    };
+    let applied = registries.apply_config(&config);
+    assert_eq!(
+        applied.status_segments,
+        Some(vec!["state".to_owned(), "model".to_owned()])
+    );
+    assert_eq!(
+        (
+            applied.preview_lines,
+            applied.measure,
+            applied.composer_rows,
+            applied.paste_lines
+        ),
+        (None, Some(80), None, Some(20))
+    );
+    assert_eq!(applied.animations, None);
+    let issues: Vec<String> = applied.issues.iter().map(ToString::to_string).collect();
+    for expected in [
+        "config `status_line[2]`: unknown segment `weather` (known: state, elapsed",
+        "config `tool_preview_lines`: 0 is outside 1..=50",
+        "config `composer_max_rows`: 999 is outside 1..=50",
+        "config `animations`: `sparkly` is not full, reduced or off",
+        "config `tmux`: must be a table",
+    ] {
+        assert!(
+            issues.iter().any(|issue| issue.contains(expected)),
+            "`{expected}` missing in {issues:?}"
+        );
+    }
+    assert_eq!(issues.len(), 5, "{issues:?}");
+
+    let valid = TuiConfig {
+        animations: Some("reduced".into()),
+        tmux: Some(serde_json::json!({"managed": true})),
+        ..TuiConfig::default()
+    };
+    let applied = registries.apply_config(&valid);
+    assert!(applied.issues.is_empty(), "{:?}", applied.issues);
+    assert_eq!(
+        applied.animations,
+        Some(crate::animation::AnimationMode::Reduced)
+    );
+}

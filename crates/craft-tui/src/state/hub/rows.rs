@@ -39,6 +39,9 @@ pub struct HubRow<'a> {
     pub depth: u8,
     /// Child sessions among the loaded sessions.
     pub children: usize,
+    /// Child sessions that wait for the user (the parent row carries their
+    /// attention: child sessions are not rows of their own).
+    pub children_need_you: usize,
     /// The session the user left with `←`.
     pub came_from: bool,
     /// Dispatched from this hub; its first turn is on its way.
@@ -143,17 +146,32 @@ fn make_row<'a>(
         starting,
     )?;
     let pinned = hub.is_pinned(&session.id);
+    let kids = children
+        .get(&session.id)
+        .map(Vec::as_slice)
+        .unwrap_or_default();
+    let children_need_you = kids
+        .iter()
+        .filter(|kid| {
+            let pending = approvals.get(&kid.id).map_or(0, Vec::len);
+            let seen = hub.seen.get(&kid.id).copied();
+            group_of(kid, pending, seen, false) == Some(HubGroup::NeedsYou)
+        })
+        .count();
     Some(HubRow {
         session,
         group: if pinned {
             HubGroup::Pinned
+        } else if children_need_you > 0 {
+            HubGroup::NeedsYou
         } else {
             state_group
         },
         state_group,
         approvals: pending,
         depth: 0,
-        children: children.get(&session.id).map_or(0, Vec::len),
+        children: kids.len(),
+        children_need_you,
         came_from: hub.came_from.as_ref() == Some(&session.id),
         starting,
     })
@@ -161,9 +179,11 @@ fn make_row<'a>(
 
 /// The rows of the hub, grouped and ordered, filter applied.
 ///
-/// Root sessions are rows. A child session (its parent is loaded) is a row
-/// of its own only when it needs the user or is pinned; otherwise it is
-/// listed under its parent while the parent is expanded.
+/// Root sessions are rows; a session with sixteen child agents is one row
+/// with a `↳16` marker. A child session (its parent is loaded) is listed
+/// under its parent only while the parent is expanded (`Tab`), or on its own
+/// when the user pinned it. A child that needs the user moves its parent
+/// into `Needs you` instead of getting a row.
 #[must_use]
 pub fn rows(state: &AppState) -> Vec<HubRow<'_>> {
     rows_of(&state.app, &state.ui.hub)
@@ -212,7 +232,7 @@ pub fn rows_of<'a>(app: &'a ApplicationCache, hub: &HubUi) -> Vec<HubRow<'a>> {
             .parent_session_id
             .as_ref()
             .is_some_and(|p| loaded.contains(p));
-        if !child || row.group == HubGroup::NeedsYou || row.group == HubGroup::Pinned {
+        if !child || row.group == HubGroup::Pinned {
             out.push(row);
         }
     }
@@ -564,7 +584,12 @@ impl HubCounts {
 pub fn counts(rows: &[HubRow<'_>]) -> HubCounts {
     let mut counts = HubCounts::default();
     for row in rows.iter().filter(|row| row.depth == 0) {
-        match row.state_group {
+        let group = if row.children_need_you > 0 {
+            HubGroup::NeedsYou
+        } else {
+            row.state_group
+        };
+        match group {
             HubGroup::NeedsYou => counts.needs_you += 1,
             HubGroup::Running => counts.running += 1,
             HubGroup::Failed => counts.failed += 1,

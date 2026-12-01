@@ -120,7 +120,7 @@ fn rows_are_grouped_and_ordered_by_stable_keys() {
 }
 
 #[test]
-fn children_are_listed_under_an_expanded_parent_or_when_they_need_you() {
+fn children_are_listed_only_under_an_expanded_parent() {
     let mut s = state();
     let parent = with("ses_1", "running", 9);
     let mut quiet = with("ses_2", "running", 8);
@@ -134,15 +134,20 @@ fn children_are_listed_under_an_expanded_parent_or_when_they_need_you() {
             .map(|r| (r.session.id.to_string(), r.depth))
             .collect()
     };
-    assert_eq!(ids(&s), [("ses_3".to_owned(), 0), ("ses_1".to_owned(), 0)]);
-    assert_eq!(rows(&s)[1].children, 2);
+    // One row for the parent; the waiting child moves it into needs you.
+    assert_eq!(ids(&s), [("ses_1".to_owned(), 0)]);
+    let parent = &rows(&s)[0];
+    assert_eq!(parent.children, 2);
+    assert_eq!(parent.children_need_you, 1);
+    assert_eq!(parent.group, HubGroup::NeedsYou);
+    assert_eq!(parent.state_group, HubGroup::Running);
     s.ui.hub.expanded.insert(sid("ses_1"));
     assert_eq!(
         ids(&s),
         [
-            ("ses_3".to_owned(), 0),
             ("ses_1".to_owned(), 0),
-            ("ses_2".to_owned(), 1)
+            ("ses_2".to_owned(), 1),
+            ("ses_3".to_owned(), 1)
         ]
     );
 }

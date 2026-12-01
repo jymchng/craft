@@ -548,9 +548,12 @@ sessions browser, Ctrl+S, finds them).
 
 "Seen" is client-local: the first session list after start is the baseline
 (old failures are not news), and opening or peeking a session marks it seen.
-Rows never move because a session printed output. Child sessions (a parent
-that is loaded) are rows of their own only when they need the user or are
-pinned; `Tab` lists the others under their parent.
+Rows never move because a session printed output. A session with child
+agents is **one row** with a `↳N` marker (as the reference interface keeps a
+session with sixteen agents as one row): child sessions are listed under
+their parent only while it is expanded (`Tab`). A child that waits for the
+user moves its parent into `Needs you` with the chip `agent needs you`
+(`agents ×N need you`); `Tab` then `Space` on the child opens its approval.
 
 Row columns: selection pointer, state glyph, title (`min(28, 40 %)`, 24 on
 small terminals; the `came from` row in bold), attachment badge `● n`
@@ -589,8 +592,9 @@ list only while the input is empty.
 ### 15.4 Peek, approvals and dispatch
 
 The peek panel shows the status, mode, attachments, age and id of the
-selected row, its pending approvals, its child sessions (`session.tree`,
-asked only when the loaded list shows children) and the newest transcript
+selected row, its pending approvals, a child-agent summary (count, active, waiting, the first three with
+their state; from `session.tree`, asked only when the loaded list shows
+children) and the newest transcript
 entries (`transcript.get latest`, eight entries, fetched again only when the
 session's `last_event_sequence` moved). It takes 40 % of the rows (all of
 them under 24 rows); moving the selection moves the peek.

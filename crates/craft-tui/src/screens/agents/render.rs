@@ -265,14 +265,19 @@ fn activity(row: &HubRow<'_>, ctx: &RenderContext<'_>) -> (String, Style) {
 
 /// The reason chip of a `Needs you` row (§10.3 rule 5).
 fn chip(row: &HubRow<'_>, ctx: &RenderContext<'_>) -> Option<String> {
-    if row.state_group != HubGroup::NeedsYou {
-        return None;
-    }
     let times = if ctx.state.ui.terminal.capabilities.unicode {
         "×"
     } else {
         "x"
     };
+    if row.state_group != HubGroup::NeedsYou {
+        // A child agent waits for the user: the parent row says so.
+        return match row.children_need_you {
+            0 => None,
+            1 => Some("agent needs you".to_owned()),
+            n => Some(format!("agents {times}{n} need you")),
+        };
+    }
     Some(match (row.approvals.len(), row.session.status) {
         (0, SessionStatus::WaitingForInput) => "question".to_owned(),
         (0, SessionStatus::Failed) => "failed".to_owned(),
@@ -574,25 +579,62 @@ fn render_peek(ctx: &RenderContext<'_>, frame: &mut Frame<'_>, area: Rect, rows:
     }
     let peek = &state.app.hub_peek;
     let ours = peek.session_id.as_ref() == Some(&session.id);
-    if let Some(tree) = peek.tree.as_ref().filter(|_| ours) {
-        let running = tree
-            .children
+    // Child agents: a summary (`session.tree` when loaded, else the loaded
+    // session list), the first three by name.
+    let kids: Vec<(String, craft_protocol::dto::SessionStatus)> =
+        match peek.tree.as_ref().filter(|_| ours) {
+            Some(tree) => tree
+                .children
+                .iter()
+                .map(|child| (child.session.title.clone(), child.session.status))
+                .collect(),
+            None => state
+                .app
+                .sessions
+                .iter()
+                .filter(|s| s.parent_session_id.as_ref() == Some(&session.id))
+                .map(|s| (s.title.clone(), s.status))
+                .collect(),
+        };
+    if !kids.is_empty() {
+        let active = kids
             .iter()
-            .filter(|child| crate::state::is_active_status(child.session.status))
+            .filter(|(_, status)| crate::state::is_active_status(*status))
             .count();
+        let mut head = format!("child agents: {} ({active} active)", kids.len());
+        if row.children_need_you > 0 {
+            head.push_str(&format!(", {} need you", row.children_need_you));
+        }
+        head.push_str("; Tab lists them");
         lines.push(Line::styled(
-            text::truncate(
-                &format!("child sessions: {} ({running} active)", tree.children.len()),
-                width,
-                glyphs.ellipsis,
-            ),
-            theme.dim,
+            text::truncate(&head, width, glyphs.ellipsis),
+            if row.children_need_you > 0 {
+                theme.warn
+            } else {
+                theme.dim
+            },
         ));
-    } else if row.children > 0 {
-        lines.push(Line::styled(
-            format!("child sessions: {} (Tab lists them)", row.children),
-            theme.dim,
-        ));
+        for (title, status) in kids.iter().take(3) {
+            lines.push(Line::styled(
+                text::truncate(
+                    &format!(
+                        "  {}{}: {}",
+                        glyphs.branch,
+                        status.as_str().replace('_', " "),
+                        text::sanitize(title)
+                    ),
+                    width,
+                    glyphs.ellipsis,
+                ),
+                theme.dim,
+            ));
+        }
+        if kids.len() > 3 {
+            lines.push(Line::styled(
+                format!("  {} {} more", glyphs.ellipsis, kids.len() - 3),
+                theme.dim,
+            ));
+        }
     }
     match (ours, &peek.unavailable) {
         (true, Some(reason)) => lines.push(Line::styled(

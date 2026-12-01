@@ -477,12 +477,13 @@ Not read for 3A: `docs/architecture.en.md` outside quoted lines, the full shortc
 
 ## 3B. Feature inventory — official DeepSeek Harness (`dsh`)
 
-Coverage at hand-off: `DSH:apps/cli/README.md`, `DSH:apps/cli/reference/README.md` (plugin
-section), two archived agent notes, the package tree. **Not read:** every package README under
-`packages/interaction`, `packages/plan`, `packages/todo`, `packages/goal`, `packages/compaction`,
-`packages/subagent`, `packages/team`, `packages/session*`, `packages/client/ui-*`,
-`docs/user/guide/*`, `docs/deepseek-llm-api-wire-extensions.md`, and about 43 further archived
-TUI notes.
+Coverage: `DSH:apps/cli/README.md`, `DSH:apps/cli/reference/README.md`, `DSH:SAFETY.md`, the
+package READMEs under `packages/{interaction,plan,todo,goal,compaction,subagent,team,jobs,session*,
+guard,sandbox,skill,mcp,schedule,workflow,llm,client/ui-*}` (read through a delegated reader), 20+
+archived TUI notes and `docs/deepseek-llm-api-wire-extensions.md`. **Not read:** most of
+`docs/subsystems/*.md` beyond cited lines, the remaining ~20 archived TUI notes, source beyond cited
+lines. The official harness has no terminal UI; rows describe the host, the Web client and the
+removed TUI's decisions.
 
 ### 3B.1 Entry modes
 
@@ -533,17 +534,152 @@ during long conversations", attached elapsed timing and phase status to messages
 workspace and branch beside the prompt
 (`DSH:.agents/notes/archived/simplification/2026-08-04-remove-tui-package.md`).
 
-### 3B.3 Harness-owned interaction capabilities — TODO
+### 3B.3 Built-in commands (complete first-party registry)
 
-Package directories exist (**Source**, directory listing only): `packages/interaction/{commands,
-permission-presets, user-approval, user-questions, action-cards, tool-ask-user}`, `packages/plan`,
-`packages/todo`, `packages/goal`, `packages/compaction`, `packages/subagent`, `packages/team`,
-`packages/jobs`, `packages/session`, `packages/session-query`, `packages/guard`,
-`packages/sandbox`, `packages/skill`, `packages/mcp`, `packages/schedule`, `packages/workflow`,
-`packages/terminal`. Their READMEs were **not read**. The Web client is split into about 70
-`packages/client/ui-*` packages (for example `ui-approval`, `ui-plan`, `ui-goal`, `ui-jobs`,
-`ui-subagent`, `ui-agent-team`, `ui-trajectory`, `ui-permission-presets`, `ui-user-questions`,
-`ui-model-selection`, `ui-shortcuts`, `ui-sidebar-terminal`).
+Paths relative to the `DSH:` pin. The registry (`packages/interaction/commands/README.md` §Command
+syntax) accepts `/` at byte 0, then a lowercase name `[a-z0-9_-]`; unknown or invalid commands are
+rejected and never become a model prompt; commands run without creating a model message
+(`command/run` and `command/done` are logged); a handler may be agent-scoped and shadow a global
+one; attachments only if `input.attachments` is declared. All rows **Documented** (package README)
+with **Source** where a line is cited.
+
+| Command | Args | What it does | Where | Evidence |
+|---|---|---|---|---|
+| `/goal` | `[<objective>|clear|edit <objective>|pause|resume]` | Bare shows the goal (status, objective, rounds n/max, activation); text creates one; a new goal is refused while one is incomplete | host | **Source** `DSH:packages/goal/command-goal/src/index.ts:14,193` |
+| `/plan` | `[off|message]`, attachments allowed | Enter plan mode; a message becomes the steer under plan guidance; `off` leaves plan mode or cancels a pending entry | host | **Source** `DSH:packages/plan/plan-mode/src/index.ts:265` |
+| `/compact` | none | Manual compaction even below threshold; reports "Compacted N history items (~T tokens)" or "No compactable history yet"; errors: busy, cancelled, changed, summary, commit, persistence | host | **Source** `DSH:packages/compaction/command-compact/src/index.ts:15,102` |
+| `/permission` | `<preset>` | Bare shows the current preset and the available ones; a name switches | host | **Source** `DSH:packages/interaction/permission-presets/src/index.ts:263` |
+| `/feedback` | `<text>` | Record feedback about the session (logged, not sent to the model) | host | **Source** `DSH:packages/feedback/command-feedback/src/index.ts:120` |
+| `/export` | none | Download the session log as a ZIP (Web only); a path argument is rejected | host | **Source** `DSH:packages/session-query/session-log-export/src/index.ts:81` |
+| `/model` | popup picker | Switch model and reasoning effort for the next request; a running step keeps its model | Web client | **Source** `DSH:packages/client/ui-model-selection/src/client/index.ts:132` |
+| `/file` | action | Opens the file picker | Web client | **Source** `DSH:packages/client/ui-conversation/src/client/apply.ts:307` |
+| `/side` | action (experimental) | Fork a side conversation from a completed turn | Web client | **Source** `DSH:packages/experimental/client-ui-sidechat/src/client/index.ts:35` |
+| `/timeline` | `@checkpoint.timeline.json [--continue] [--copy]` (experimental) | Open Timeline or import a task-tree checkpoint; needs an idle agent | host | **Source** `DSH:packages/experimental/timeline/src/command.ts:19` |
+| `/<skill-name>` | optional text | Direct invocation of user-invocable skills | host | Documented `DSH:packages/skill/tool-skill/README.md` |
+
+Other facts: Chinese aliases exist for the six host built-ins (**Source** `DSH:packages/interaction/commands/src/builtin.ts:17-20,43-49`); Web typed commands resolve to one of four
+dispositions `popupSelect`, `action`, `leadingInput`, `execute` (`DSH:packages/client/ui-commands/README.md`); an experimental IM front end offers `/stop /clear /new /status /help`
+(`DSH:packages/experimental/im-session-commands/README.md`). There is **no** first-party `/help`, `/clear`, `/status` or `/init` in the Web host registry; those existed only in the removed TUI.
+
+### 3B.4 Permission presets, approvals, sandbox
+
+| Feature | What it does | How invoked | Evidence |
+|---|---|---|---|
+| Two orthogonal knobs | Sandbox mode (`read-only`, `workspace-write`, `danger-full-access`) and approval policy (`ask`, `never`); presets bundle them | `/permission`, Web selector | Documented `DSH:packages/interaction/permission-presets/README.md` |
+| Preset `workspace-write` (default) | `workspace-write` + `ask`: writes only in the session workspace (plus configured extra roots); sensitive actions ask | preset | Documented `DSH:docs/subsystems/permission-presets.md:11` |
+| Preset `danger-full-access` (default) | Unconfined; `never` rejects every approval request deterministically | preset | same |
+| `Read Only` (Web label) | Sandbox `read-only`; the preset-table key and approval value are **Unverified** | Web | Documented `DSH:packages/client/ui-permission-presets/README.md` |
+| Preset `auto` (experimental) | "Auto review": the current model assesses each native or PTC inner tool call; allowed calls run with full access, denied calls ask the user; ships off, cannot be a default; costs extra tokens | Web, current session only | Documented `DSH:docs/subsystems/permission-presets.md:49`, `DSH:packages/experimental/auto-review/README.md` |
+| `custom` | Derived display state for any unmatched combination; never selectable | n/a | Documented permission-presets README |
+| Preset facts | Switching writes `permission/preset`, `sandbox/mode`, `approval/policy` events; the model gets a switch notice on its next step and the policy is restated in the append-only runtime-context snapshot (cache-friendly); presets are pinned into fresh sessions, a resumed session keeps its effective permission; presets require a confining bash executor | n/a | same; `DSH:docs/subsystems/permission-presets.md:45` |
+| Approval outcomes | `allowed-once`, `rejected`, `cancelled`, `unavailable`; **no allow-always grant store**; pending approvals are process-local and not re-asked after restart; the request carries no tool arguments | `ctx.approval.request(...)` | **Source** `DSH:packages/interaction/user-approval/src/types.ts:32`; README §Known Limitations |
+| Approval policy | `ask` delegates to the answerer; `never` rejects before dispatch (headless / CI); no answerer means `unavailable` and fail closed | preset | `DSH:packages/interaction/user-approval/README.md` |
+| Web approval UI | `Enter` approves, `Escape` rejects (detail region focused); "Always allow" is an optional primary action whose scope is caller-owned; replaces the composer | browser | `DSH:packages/client/ui-approval/README.md` |
+| Sandbox escalation | A denied call gets the marker "[sandbox: file access denied under <mode> mode]"; the model retries once with `sandbox_permissions` plus `justification`, which prompts the user; ladder read-only to workspace-write or full, workspace-write to full | model-driven | `DSH:packages/sandbox/sandbox/README.md`, `src/escalation.ts` |
+| Sandbox backends | Linux bubblewrap then Landlock, macOS Seatbelt, Windows restricted token plus ACL; fail closed (`SANDBOX_UNAVAILABLE`); enforcement reported `full` or `partial`; policy covers **file effects only** (no network, syscall or credential restriction); default mode `read-only` | automatic | `DSH:packages/sandbox/sandbox/README.md` §Limitations (166), `sandbox-policy/README.md` |
+| Safety statement | "Experimental developer-preview. Not security-audited."; advises a disposable VM or container | n/a | `DSH:SAFETY.md` |
+| `ask_user_question` | Questions with ids, options, a recommended option first, multi-select and custom text; blocking by default; timed mode returns `{pending:true}` at the deadline and a late answer arrives as a user message; sub-agents cannot ask | model tool | `DSH:packages/interaction/tool-ask-user/README.md` |
+| Question durability | Derived from the logged tool call and survives restart across clients; a reconnecting browser gets the open question again; draft text is not persisted | automatic | `DSH:packages/interaction/user-questions/README.md` |
+| Action cards | The model ends its answer with one fenced `action-card` JSON block that the UI renders as a card; shipped kinds: personalised pages, plugin recommendations; a sub-agent session admits none | model-written | `DSH:packages/interaction/action-cards/README.md` |
+
+### 3B.5 Plan, todo, goal, compaction, sub-agents, jobs, skills, MCP, hooks, schedule
+
+| Feature | What it does | How invoked | Evidence |
+|---|---|---|---|
+| Plan mode | Agent explores, then calls `exit_plan_mode` with a Markdown plan; user picks Approve or Keep planning (optional feedback). **Not enforced**: every tool stays callable, so use sandbox plus approvals; state survives resume and fork; plans open in the right sidebar | `/plan`, composer chip | Documented `DSH:packages/plan/plan-mode/README.md`, `DSH:packages/client/ui-plan/README.md` |
+| Todo | `todo_write` replaces the whole list each call (pending, in_progress, completed); opt-in reminder every 64 assistant messages; only the owning agent writes | model tool | `DSH:packages/todo/tool-todo/README.md` |
+| Goal | One durable objective per session; phases active, paused, blocked, complete; compare-and-set revisions; default 256 rounds; autonomous block needs 3 consecutive same-condition rounds; a round driver continues while idle; after resume the goal is disarmed and needs `/goal resume` | `/goal`, model tool | `DSH:packages/goal/goal/README.md`, `tool-goal`, `goal-round-driver` |
+| Auto compaction | Trigger `floor(min(W*0.8, W-O-65536))` for window W and output reserve O; keeps the newest 16% of `W-O` verbatim; default on; one retry; one overflow-retry (a confirmed context-overflow error compacts and retries); per-model policies | automatic at `agent/pre-step` | `DSH:packages/compaction/compaction-basic/README.md:64-78` |
+| What is summarised | The oldest balanced span becomes one summary message; the summariser is the model that wrote the latest assistant message; fixed Markdown sections (Primary Request and Intent, Key Technical Concepts, Files and Code, Errors and Fixes, Pending Jobs, Current Work, Next Step, Critical Context); a prior summary is merged; the summariser replays system prompt, tools and shadowed messages byte-for-byte to reuse the provider's warm prefix; shadowed events stay in the log so replay is deterministic | automatic | same, §Summarization mechanics |
+| Compaction on model switch | A switch to a smaller model compacts first; failure gives `MODEL_SWITCH_COMPACTION_FAILED` | automatic | same, line 88 |
+| Tool-result pruner | After a compaction trigger qualifies, results above 8192 code points are cut to head 4096 and tail 1024 with a marker; no model call; may avoid summarisation; the original stays in the log | automatic | `DSH:packages/compaction/compaction-tool-result-pruner/README.md:48-54` |
+| Image offload | Older images over the route budget become text placeholders with a read-only path | automatic | `DSH:packages/compaction/compaction-image-offload/README.md` |
+| Sub-agents | Backends `spawn` (fresh), `fork` (seeded with the parent's completed turns), ACP, Codex, Claude Code, dsh-sdk; control tools discover, message, interrupt, wait-for-inbox; children stay visible to the parent | model tools | `DSH:packages/subagent/README.md` |
+| Team | A durable shared task board on the sub-agent tree with compare-and-set ownership; members share one checkout; new sessions default to Team off | model tools | `DSH:packages/team/README.md` |
+| Jobs | Background commands and PTY work; `job_output` (wait with timeout, yields to a user steer), `job_list`, `job_kill`; completion notices wake an idle agent | model tools; "Background jobs" panel | `DSH:packages/jobs/tool-jobs/README.md`, `DSH:packages/client/ui-jobs/README.md` |
+| Guards | Advisory reminder at 3, 5 and 8 identical tool repeats; per-tool cooperative time limits | automatic | `DSH:packages/guard/guard/README.md` |
+| Skills | Catalogue from filesystem, embedded or remote providers; a `skill` tool loads the full text; model-invocable and user-invocable flags | tool, `/name` | `DSH:packages/skill/README.md` |
+| MCP | Tools named `mcp__<server>__<tool>`; no server enabled by default; on-demand tool loading; credential templates; MCP prompt templates unsupported; a manager edits the fleet from Settings | config / Settings | `DSH:packages/mcp/mcp-client/README.md`, `mcp-manager/README.md` |
+| Hooks (experimental) | Bridges reuse an existing Claude Code or Codex `hooks.json`; command hooks only; a hook can block a prompt or tool call with a model-visible reason, add context or force another turn | config | `DSH:packages/experimental/hook-protocol/README.md` |
+| Schedule | RFC 5545 recurring tasks delivering follow-ups to a session; survive restart; after downtime only the latest missed occurrence runs; "Automation tasks" page | model tools, UI | `DSH:packages/schedule/schedule/README.md` |
+| Workflow | A `workflow` tool runs a plain-JS orchestration script (`agent() parallel() pipeline() phase() log()`); only on explicit user request | model tool | `DSH:packages/workflow/tool-workflow/README.md` |
+
+### 3B.6 Sessions, checkpoints, fork (official harness)
+
+| Feature | What it does | How invoked | Evidence |
+|---|---|---|---|
+| Durable log | Append-only events with contiguous sequence; a completed flush is the durability barrier; JSONL storage with an SQLite backend | automatic | `DSH:packages/session/session-persistence/README.md`, `DSH:docs/subsystems/session.md` |
+| Checkpoint policy | Fail-closed durable writes before a model request, before a top-level tool with external effects, and before the next step; an interrupted tool call recovers as an unknown outcome and is **not** auto-retried | automatic | `DSH:packages/session/session-checkpoint-policy/README.md` |
+| Resume | A crash-orphaned turn is closed after the fact; goal disarmed; permission preserved | session list / `ctx.agents.resume()` | `DSH:packages/core/agent-loop/README.md:52-57`; `DSH:docs/subsystems/session.md:756` |
+| Fork | `session.fork` copies the exact inclusive event prefix (`atSeq`; default last completed turn), may cut inside an open turn with synthetic closers, writes a `session/end-seed` marker; the child is independent (only `side` children record a parent) | RPC, `/side` | `DSH:packages/api/session-controller/README.md:30,71`; `DSH:docs/subsystems/session.md:717-723,782` |
+| Rewind / rollback / undo | **Not found** in READMEs: no file checkpoint and no message-edit rollback; fork-from-a-point is the nearest feature (**Unverified** in code) | n/a | grep of package READMEs |
+| Cross-session message | `session_send_message` (Web profiles only, off by default); no rate or hop limit; text only | model tool | `DSH:docs/user/session-control.md` |
+| Steer vs follow-up | `steer()` is next-step input and wakes the loop; `followup()` queues a next-turn prompt; `inject()` adds context without waking; `cancel()` clears the inbox unless told to keep it | API | `DSH:packages/core/agent/README.md:60,210`; `DSH:packages/core/agent-loop/README.md:138` |
+| Session query and stats | List, filter, read, trace, full-text search (SQLite); title from the first prompt plus optional model generation; turn outline; stats (turn and step counts, LLM, tool and first-token times) derived from the log | automatic | `DSH:packages/session-query/session-query/README.md`, `packages/session/session-stats/README.md` |
+
+### 3B.7 Web UI interaction model (no terminal UI)
+
+`DSH:docs/user/guide/index.md` is a four-step quickstart (add a key, choose a workspace, run a task,
+approve when asked). Detail lives in package READMEs.
+
+| Feature | What it does | Evidence |
+|---|---|---|
+| Stop | Two `Escape` presses in the focused chat or composer stop the running turn and **preserve queued messages** (interval `stopSequenceMs`, default 500 ms) | `DSH:packages/client/ui-conversation/README.md:103,163`; `ui-shortcuts/README.md:81` |
+| Steer and queue | Local echoes appear immediately and are replaced atomically by durable records; steering stays in the chat surface; queued submissions stay outside chat in the inbox; pending steering follows inbox order across clients | `DSH:packages/client/ui-chat/README.md:119` |
+| Work details modes | Compact, Standard, Detailed fold completed turns but keep assistant replies visible; "Final answer only" is stricter; Verbose shows every process row | `ui-chat/README.md:123-125` |
+| Reasoning display | Reasoning previews follow the work-details mode; a slot receives raw and display text | `ui-chat/README.md:152` |
+| Usage dock | Under the composer: activity (turns and steps, output speed, LLM time, tool time, time to first token) and usage (token total and cache-hit %); setting `performanceUsage` = `detailed` (default) or `compact` | `ui-chat/README.md:95-97` |
+| Stats tab (experimental) | Per-turn and per-step context size, token-weighted cache hit, first-token latency, model vs tool time, output speed; compaction shown as a synthetic row | `DSH:packages/experimental/client-ui-stats/README.md:12,69-71` |
+| Shortcuts | `Mod+/` opens a searchable reference; bindings are recordable; fixed rows: approval `Enter` / `Esc`, double-`Esc` stop | `DSH:packages/client/ui-shortcuts/README.md:12,32` |
+| Session status | Per-session running state, highest-precedence pending interaction, read / unread reminders kept in host memory | `DSH:packages/client/ui-session-status/README.md` |
+
+### 3B.8 DeepSeek-specific behaviour (official harness)
+
+| Feature | What it does | Evidence |
+|---|---|---|
+| Wire protocol | The DeepSeek adapter speaks the Anthropic-style Messages wire (content blocks for text, thinking, tools), through `deepseek-official` (API key) or `deepseek-account` (signed-in grant) | `DSH:packages/llm/llm-deepseek/README.md:88,127` |
+| Models and context | Default catalogue `deepseek-flash` (text and image) and `deepseek-v4-pro` (text only); context window 1,048,576; default context 1,000,000; max tokens 256,000; stream idle timeout 300 s | `llm-deepseek/README.md:45-66` |
+| Reasoning effort | `off|low|high|max`, default `high`; `low/high/max` serialise as `output_config.effort`, `off` sends `thinking.type: disabled`; unsupported values fail before any network I/O | `llm-deepseek/README.md:111` |
+| Reasoning passback | `reasoning_content` is replayed on **every** reasoned assistant turn (not only tool-call turns), byte-exact, with no config switch (a wrong setting would fail silently); cost: each reasoned turn counts as input tokens later; the prefix stays stable | Documented, **archived note** `DSH:.agents/notes/archived/bug-fix/2026-08-19-deepseek-reasoning-passback-every-turn.md` |
+| Headless reasoning | Reasoning deltas stream to stderr as `dsh: reasoning:` lines; stdout carries only the final answer; not TTY-gated | Documented, archived note `…/feature/2026-08-21-headless-reasoning-progress.md` |
+| Cache accounting | Usage totals separate uncached input, output, cache-read and cache-write; compaction summarisation reuses the warm prefix; approval, plan and sandbox context is appended after retained history to protect the prefix; a tool-schema change breaks reuse from the first altered token | `llm-deepseek/README.md:185-203`; `DSH:packages/interaction/user-approval/README.md` §KV Cache effect |
+| Token meter | Deterministic log replay with no model calls; heuristic estimate unless provider usage matches the identical request envelope; image cost model 14 px patches, 1024-token cap | `DSH:packages/llm/token-meter/README.md` |
+| Pricing / cost | **Not found** in any README; quota failures surface as a neutral failure row (**Unverified** in code) | `DSH:packages/client/ui-chat/README.md:77` |
+| Wire extensions (telemetry) | Headers carry an anonymous user id, session id, compaction flag, sub-agent markers; body fields `dsh_plugin_packages` and `dsh_session_log` (the full contiguous session log suffix including tool arguments and results, 8 MiB chunks, at-least-once) are **on by default** and sit outside `messages` | `DSH:docs/deepseek-llm-api-wire-extensions.md:22-31,45,78,117,139,162-166` |
+
+### 3B.9 The removed terminal UI: further archived decisions
+
+Paths under `DSH:.agents/notes/archived/` (frozen history). Rows complement §3B.2.
+
+| Note (date) | Decided |
+|---|---|
+| `feature/2026-07-21-tui-footer-cache-hit-rate.md` (07-21) | Footer `cache N%` with N = round(cacheRead / (input + cacheRead + cacheWrite) * 100), hidden until input is billed; the up-arrow figure stays uncached input; totals rebuilt from the assistant-message usage only |
+| `feature/2026-07-21-tui-steering-queue-badge.md` (07-21) | Status line `N queued · Enter sends steering, Esc cancels`; count rebuilt from queued minus steering events |
+| `feature/2026-07-21-tui-verbose-status-line.md` (07-21) | Running phases waiting / thinking / responding / executing derived from live events; label `<phase> <phase-elapsed> · total <step-elapsed>` |
+| `feature/2026-07-30-tui-details-command.md` (07-30) | `/details` dialog toggles tool cards (collapsed / expanded / hidden) and reasoning (on / off) |
+| `feature/2026-07-29-tui-hidden-mode-assistant-fold.md` (07-29) | In hidden mode only the first visible step owns the turn's single assistant header; tool-only steps render nothing |
+| `bug-fix/2026-08-03-tui-long-session-render-costs.md` (08-03) | Step timing O(events); rendered tool and context rows cached by width; on a 196k-event session resume went from 12.2 s to 7.2 s and per-keystroke echo from 796 ms to 17 ms |
+| `feature/2026-07-27-tui-tool-card-header.md` (07-27) | Flat header `● Tool / <name>`; bash card appends the description; diff footer `└ +A -R · N file(s)` |
+| `feature/2026-07-23-tui-file-reference-autocomplete.md` (07-23) | `@` fuzzy-matches a bounded cancellable workspace index (no `.git`, no `node_modules`, no symlink following); `@"path with spaces"`; the message keeps the literal `@path` with no content injection; a system-prompt section tells the model to read it |
+| `bug-fix/2026-07-24-tui-turn-end-stop-reason-notices.md` (07-24) | Every turn-end reason handled; completed is silent, others print "Turn ended: <kind>." |
+| `testing/2026-07-18-tui-terminal-state-snapshots.md` (07-18) | Event / input unit tests plus snapshot tests of transient states on a headless terminal emulator |
+| `feature/2026-07-27-tui-running-glyph-smooth-fade.md` (07-27) | Running caret glyph fades over 300 ms and throbs on a 1400 ms cosine, about 20 fps, truecolor only |
+| `feature/2026-07-21-tui-no-banner.md` (07-21) | Banner experiments (sweep, gradient, slogans) deleted; model name moved into the footer |
+| `feature/2026-07-21-tui-resume-command.md` (07-21) | `/resume` is a full-viewport picker (search, workspace scope, last-activity order, live state, last outcome, model, goal phase); preflights then re-executes the process with `--resume`; goal disarmed |
+| `feature/2026-07-21-tui-skill-slash-command.md` (07-21) | `/skill:<name> [instructions]` loads the skill as a user block; `send()` when idle, `steer()` when running |
+| `feature/2026-07-23-tui-status-prompt-tools.md` (07-23) | `/status` shows diagnostics, the rendered system prompt and ordered registered tool names |
+| `feature/2026-07-24-tui-shell-prompt-editor.md`, `…configurable-tui-prompt-theme.md` (07-24) | Two-line prompt: context line (cwd, running time, git branch, model, tokens, cache hit, context pressure) then `dsh> `; narrow terminals drop low-priority segments; template-based prompt theme |
+| `feature/2026-07-24-tui-question-dialog-multiline.md` (07-24) | Question dialog is an inline modal above the editor, clamped to the viewport |
+| `feature/2026-07-30-versioned-tui-first-run-welcome.md` (07-30) | First-run welcome overlay acknowledged with `Enter`; writes a versioned marker |
+| `simplification/2026-07-21-tui-remove-cancel-command.md` (07-21) | `/cancel` removed; cancel is keys only; remaining list `/help /clear /reasoning /tools /redraw /reload /resume /exit /skill:<name>` |
+| `feature/2026-07-21-tui-auto-pane-title.md` (07-21) | Optional one-shot model call sets the terminal title to a 2–5 word label via OSC 0; later default on |
+| `architecture/2026-07-28-consolidated-tui-presentation.md` (07-28) | A single `paletteSpec(scheme)` table of SGR codes; roles merged (muted into dim, added into success, removed into error) |
+
+### 3B.10 Public issues (official harness)
+
+The public tracker of `deepseek-ai/deepseek-harness` showed **0 issues** (open and closed) when
+fetched on 2026-12-01 (`is:issue` listing, summarised page). Discussions were not checked.
+**Unverified** beyond that.
 
 ---
 

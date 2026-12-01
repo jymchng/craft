@@ -364,12 +364,7 @@ impl McpClient {
         });
         let (notice_tx, notice_rx) = mpsc::channel(NOTICE_CAPACITY);
         let (reply_tx, reply_rx) = mpsc::channel(REPLY_CAPACITY);
-        let dispatcher = tokio::spawn(dispatch(
-            Arc::clone(&shared),
-            in_rx,
-            notice_tx,
-            reply_tx,
-        ));
+        let dispatcher = tokio::spawn(dispatch(Arc::clone(&shared), in_rx, notice_tx, reply_tx));
         let replier = tokio::spawn(reply_loop(Arc::clone(&shared), reply_rx));
         let mut client = Self {
             shared,

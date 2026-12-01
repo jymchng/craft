@@ -2117,36 +2117,41 @@ unless marked. The V2 docs moved TUI pages under `/docs/cli/*`; old flat URLs re
 
 ### 2.12 Coverage map by requested area
 
-Row counts are the number of feature rows in the tables of the named sections (counted after the final edit with a
-script; the keybinding and slash figures count command ids, not rows). "Observed" means exercised in §2.8.
+"Rows" = feature rows (table rows, header excluded) in the named sections, counted by script after the final edit;
+the keybinding figure is the 251 command ids, which equals the row count of §2.4. Rows are not unique features
+(a feature can have a row in a table of its own area and one in the observation table), so the counts show depth of
+coverage, not product size. "Observed" means exercised in §2.8.
 
-| Area | Where | Features inventoried | Hands-on observed |
+| Area | Where | Rows | Hands-on observed |
 |---|---|---|---|
-| Launch, CLI, modes | §2.1, §2.9.1 | 31 + 15 | Yes: `--standalone`, `--server`, `serve`, `run`, version, service clash |
-| Layout and sidebar | §2.6 topic 1, 12; §2.8 rows 1–3 | 24 | Yes (tab strip, sidebar at 140 columns, footer) |
-| Composer, `!`, `@`, attachments | §2.5 | 17 topics | `!` and slash popup observed; `@` and attachments source only |
-| Slash commands | §2.3, §2.8 | 36 TUI + 4 server (50 names with aliases) | Yes (popup list) |
-| Keybindings, leader, customisation | §2.4, §2.2 | 251 ids; 38 config keys | Palette labels observed; leader hint `ctrl+x l` observed |
-| Rendering, diffs, reasoning | §2.6 topics 2, 5, 13 | 22 | Collapsed activity rows, diff viewer, compaction summary |
-| Streaming, scroll | §2.6 topic 3 | 10 | Spinner and `esc interrupt` bar only |
-| Tool renderers | §2.6 topic 4; §2.9.4 | 24 | `edit`, `read`, `shell`, `subagent` rows |
-| Permissions | §2.6 topic 7; §2.10.1; §2.8 rows 8–9 | 28 | Yes |
-| Agents, modes, subagents | §2.7 group D; §2.10.2; §2.8 rows 6, 13, 14 | 24 | Yes |
-| Sessions: child nav, fork, revert, rename, export, compact, timeline, share | §2.6 topics 6, 10, 11; §2.7 group F; §2.10.4 | 40 | Yes except rename and share |
-| Context and cost | §2.6 topic 17 | 8 | Sidebar tokens and percent; cost line not shown for the dummy model |
-| Model and provider pickers | §2.7 groups C, E | 22 | Yes (picker) |
-| File changes, LSP, MCP, formatter | §2.6 topic 13; §2.10.5 | 14 | Diff viewer; `No MCP servers` |
-| Themes, UI config | §2.2, §2.7 groups G, H | 38 keys + 34 themes | Picker |
-| Notifications | §2.7 group J | 9 | Not exercised |
-| Mouse, scroll, selection | §2.6 topics 15, 16 | 14 | Not exercised (tmux send-keys only) |
-| Command palette | §2.7 groups A, B | 10 | Yes |
-| Editor integration | §2.5 topics 9, 10 | 8 | Not exercised |
-| Headless, run, serve, attach, web, multi-client | §2.9 | 52 | Yes |
-| Plugins, custom commands | §2.7 group L; §2.10.3 | 18 | `/plugins`, `/skills` names only |
-| Diagnostics | §2.7 groups L, M | 10 | `/status`, `/help` |
-| Update | §2.7 group N | 6 | Not exercised (auto-update disabled) |
-| Animations | §2.7 group I | 14 | Spinner frames seen |
-| Accessibility | §2.5 topic 16, §2.6 topic 19, §2.7 group P | 9 | Not exercised |
+| Launch, CLI, exit epilogue | §2.1, §2.7 group O | 42 | `--standalone`, `--server`, `serve`, `run`, version, port clash |
+| Layout, sidebar, terminal pane, header and footer | §2.6 topics 1, 12, 14, 18 | 59 | Tab strip, sidebar at 140 columns, footer |
+| Composer, `!`, `@`, attachments, history, stash | §2.5 | 201 | `!` shell mode and slash popup; `@` and attachments source only |
+| Slash commands (TUI + server) | §2.3, §2.8, §2.10.3 | 44 rows, 50 names | Popup list |
+| Keybindings, leader, customisation | §2.4 | 251 ids | Palette bindings and `ctrl+x` notation |
+| Rendering: messages, grouping, diffs | §2.6 topics 2, 5 | 54 | Collapsed activity rows, compaction summary |
+| Streaming, scroll, virtualisation | §2.6 topic 3 | 19 | Spinner and `esc interrupt` bar only |
+| Tool renderers | §2.6 topic 4 | 28 | `edit`, `read`, `shell`, `subagent` rows |
+| Forms, find in session | §2.6 topics 8, 9 | 23 | Not exercised |
+| Permissions | §2.6 topic 7, §2.10.1 | 38 | Yes |
+| Agents, modes, subagents | §2.6 topic 6, §2.7 group D, §2.10.2 | 27 | Yes |
+| Sessions: child nav, fork, revert, rename, export, compact, timeline, share, tabs, list | §2.6 topics 10–11, §2.7 group F, §2.10.4 | 89 | Yes, except rename and share |
+| Context and cost | §2.6 topic 17 | 7 | Sidebar tokens and percent |
+| Model and provider pickers, auth | §2.7 groups C, E | 50 | Model picker |
+| File changes, diff viewer, LSP, formatter | §2.6 topic 13, §2.10.5 | 33 | Diff viewer |
+| Themes and UI configuration | §2.2, §2.7 groups G, H | 105 (40 config keys, 34 themes) | Theme picker |
+| Notifications and sounds | §2.7 group J | 15 | Not exercised |
+| Mouse, scroll, selection, copy | §2.6 topics 15, 16 | 35 | Not exercised |
+| Command palette, dialogs, toasts, help | §2.7 groups A, B | 61 | Palette, help |
+| Editor integration | §2.5 topics 9, 10 | 21 | Not exercised |
+| Headless, run, mini, serve, attach, web, multi-client, reconnect | §2.9, §2.7 group K | 65 | Yes |
+| Plugins, custom commands, skills | §2.7 group L, §2.10.3 | 45 | Names in the slash list only |
+| Diagnostics (status, debug, usage, MCP, pair) | §2.7 group M | 16 | `/status`, `/help` |
+| Update flow | §2.7 group N | 9 | Not exercised |
+| Animations and spinners | §2.7 group I | 27 | Spinner frames seen |
+| Accessibility | §2.5 topic 16, §2.6 topic 19, §2.7 group P | 21 | Not exercised |
+| Cross-cutting "surprises" | §2.5 topic 17, §2.6 topic 20, §2.7 group Q | 41 | — |
+| Hands-on observations / docs cross-check / complaint themes | §2.8, §2.11, §4 | 25 / 18 / 33 | — |
 
 ---
 

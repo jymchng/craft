@@ -28,8 +28,12 @@ url = { workspace = true }
 # Append further dependencies below (one line each, keep sorted within your section).
 # --- transport/common ---
 # --- provider ---
+# (provider) no additional runtime dependencies are required by MockedProvider.
 # --- server ---
 
 [dev-dependencies]
 proptest = { workspace = true }
 tempfile = { workspace = true }
+# --- provider (dev) ---
+craft-config = { workspace = true }
+tokio = { workspace = true, features = ["test-util"] }

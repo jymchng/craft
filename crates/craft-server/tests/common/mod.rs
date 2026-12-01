@@ -39,7 +39,7 @@ impl Default for Options {
 pub struct TestServer {
     pub harness: Harness,
     pub handle: ServerHandle,
-    pub tokens: Arc<MemoryTokenStore>,
+    pub tokens: Arc<dyn TokenStore>,
     pub dir: TempDir,
     pub services: Services,
 }
@@ -55,7 +55,7 @@ impl TestServer {
         harness: Harness,
         opts: Options,
         dir: TempDir,
-        tokens: Arc<MemoryTokenStore>,
+        tokens: Arc<dyn TokenStore>,
     ) -> Self {
         let services = Services::new(Arc::clone(&harness.ctx));
         let relay: RelayHandle = services.start_relay();
@@ -69,7 +69,7 @@ impl TestServer {
         let server = Server::builder()
             .services(services.clone())
             .config(config)
-            .token_store(tokens.clone() as Arc<dyn TokenStore>)
+            .token_store(tokens.clone())
             .relay(relay)
             .build()
             .unwrap();

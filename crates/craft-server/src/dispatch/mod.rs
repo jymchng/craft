@@ -168,13 +168,16 @@ impl Dispatcher {
         session_hint: Option<&str>,
     ) -> Result<(Value, bool), RpcError> {
         let shared = &self.shared;
-        let typed = Request::from_jsonrpc(request)?;
-        let method = typed.method();
+        // The method is resolved from its name first so that authentication
+        // is decided before the params are looked at: an unauthenticated
+        // caller learns nothing about parameter schemas.
+        let method: Method = request.method.parse()?;
         check_protocol_version(conn, meta)?;
 
         // ---- authentication ------------------------------------------------
         let spec = method.spec();
         let auth = self.authenticated(conn, spec.requires_auth()).await?;
+        let typed = Request::from_jsonrpc(request)?;
         // ---- access requirement (admin) ---------------------------------------
         if spec.access == AccessRequirement::Admin && !auth.as_ref().is_some_and(AuthContext::is_admin) {
             return Err(authorization_error("admin"));

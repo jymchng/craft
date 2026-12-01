@@ -53,10 +53,19 @@ impl Conn {
                         let Ok(v) = serde_json::from_str::<Value>(&text) else { continue };
                         let has_outcome = v.get("result").is_some() || v.get("error").is_some();
                         if has_outcome {
-                            if let Some(id) = v.get("id").and_then(Value::as_i64)
-                                && let Some(tx) = p.lock().unwrap().remove(&id)
-                            {
-                                let _ = tx.send(v);
+                            let waiter = v
+                                .get("id")
+                                .and_then(Value::as_i64)
+                                .and_then(|id| p.lock().unwrap().remove(&id));
+                            match waiter {
+                                Some(tx) => {
+                                    let _ = tx.send(v);
+                                }
+                                // Unmatched responses (errors with a null id) are
+                                // surfaced like notifications.
+                                None => {
+                                    let _ = note_tx.send(v);
+                                }
                             }
                         } else if v.get("id").is_some() {
                             let _ = req_tx.send(v);

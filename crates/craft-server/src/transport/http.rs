@@ -175,8 +175,9 @@ fn peer_info(state: &HttpState, peer: SocketAddr) -> PeerInfo {
 }
 
 fn bearer(headers: &HeaderMap) -> Option<&str> {
-    let value = headers.get(header::AUTHORIZATION)?.to_str().ok()?;
-    let (scheme, token) = value.split_once(' ')?;
+    let value = headers.get(header::AUTHORIZATION)?.to_str().ok()?.trim();
+    let (scheme, token) = value.split_once(char::is_whitespace).unwrap_or((value, ""));
+    // `Bearer` without a token is a (failing) credential, not anonymous access.
     scheme.eq_ignore_ascii_case("bearer").then_some(token.trim())
 }
 

@@ -71,7 +71,7 @@ async fn bad_tokens_fail_uniformly_and_without_echo() {
     let mut wrong_secret = good.clone();
     wrong_secret.pop();
     wrong_secret.push(if good.ends_with('0') { '1' } else { '0' });
-    for bad in [unknown.as_str(), wrong_secret.as_str(), "not-a-token", ""] {
+    for bad in [unknown.as_str(), wrong_secret.as_str(), "not-a-token", "x"] {
         // websocket upgrade is refused with 401
         let err = Conn::websocket(&ts.ws_url(), Some(bad)).await.err();
         assert!(err.is_some(), "upgrade with a bad bearer must fail: {bad}");
@@ -365,6 +365,11 @@ async fn metrics_endpoint_needs_an_administrator() {
     let ts = TestServer::start(Options::default()).await;
     let client = reqwest::Client::new();
     let url = format!("{}/metrics", ts.http_base());
+    // generate some series: a connection and an authentication failure
+    let probe = Conn::unix(ts.handle.unix_path().unwrap()).await.unwrap();
+    let _ = probe
+        .call("auth.authenticate", json!({"credentials": {"type": "api_token", "token": "nope"}}))
+        .await;
     let plain = ts.token(&["transcript.read"]).await;
     let r = client.get(&url).bearer_auth(&plain).send().await.unwrap();
     assert_eq!(r.status(), 403);

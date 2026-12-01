@@ -19,7 +19,7 @@ use super::Call;
 use crate::error_map::not_implemented;
 use crate::mapping::agent as map;
 use crate::mapping::execution::offset_page;
-use crate::mapping::{HandlerResult, dom, event as event_map};
+use crate::mapping::{HandlerResult, dom, event_payload};
 
 const RECENT_EVENTS: u64 = 20;
 /// Upper bound on delegations visited by a recursive listing.
@@ -115,11 +115,11 @@ pub(crate) async fn handle(call: &Call<'_>, request: Request) -> HandlerResult<R
             Response::AgentInspect(AgentInspectResult {
                 agent: map::node(&inspection.view)?,
                 recent_items: Vec::new(),
-                recent_events: page
-                    .events
-                    .iter()
-                    .map(event_map::envelope)
-                    .collect::<HandlerResult<Vec<_>>>()?,
+                recent_events: event_payload::envelopes_strict(
+                    &call.svc.ctx.ports,
+                    page.events.iter(),
+                )
+                .await?,
                 pending_approvals: Vec::new(),
             })
         }

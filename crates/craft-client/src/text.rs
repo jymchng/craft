@@ -195,11 +195,12 @@ impl Entry {
     }
 }
 
-/// Where the documented and the currently emitted payload shapes keep an
-/// item's id and text.
+/// The id and text of the item an `item.*` event carries.
 fn item_ref(payload: &Value) -> Option<(ItemId, Option<&str>)> {
-    // Documented shape: `{"item": {"id", "payload": {"text"}}}`.
-    // Shape emitted for worker-produced items: `{"item_id", "payload": {...}}`.
+    // The documented shape, which servers emit: `ItemEventPayload`,
+    // `{"item": {"id", "payload": {"text"}}}`.
+    // Tolerated for event streams recorded from servers before the payload
+    // conformance fix: the stored shape `{"item_id", "payload": {...}}`.
     let (id, body) = match payload.get("item") {
         Some(item) => (item.get("id")?, item.get("payload")),
         None => (payload.get("item_id")?, payload.get("payload")),
@@ -263,11 +264,16 @@ impl ItemTextTracker {
                 }
             }
             event_types::MESSAGE_UPDATED => {
-                // `{message_id, through_delta_index, chars}`: the item row
-                // now holds a newer snapshot.
+                // The snapshot notice (`MessageEventPayload` with `snapshot`):
+                // the item row now holds a newer snapshot. It carries no
+                // text, so it is only a reason to refetch when a hole is
+                // open.
                 let id: ItemId = event
                     .payload
-                    .get("message_id")
+                    .pointer("/entry/item_id")
+                    // Servers before the payload conformance fix sent the
+                    // stored shape.
+                    .or_else(|| event.payload.get("message_id"))
                     .and_then(Value::as_str)?
                     .parse()
                     .ok()?;

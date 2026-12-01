@@ -38,10 +38,33 @@ pub struct ExecutionEventPayload {
 /// Payload of `message.created`, `message.updated`, `message.finalized` and
 /// `message.redacted`. `message.finalized` carries the authoritative entry;
 /// clients replace any streamed partial content with it.
+///
+/// `message.updated` with [`snapshot`](Self::snapshot) set is the durable
+/// **"a newer snapshot is stored"** notice of a streaming message: the server
+/// persisted the content produced so far (the item row), and `entry` is sent
+/// **without `content`** (`partial: true`). The text itself is not repeated
+/// in the event log: a client that needs it (it lost live `stream.notify`
+/// updates, or joined late) fetches the item (`item.get`) or the transcript
+/// entry; a client whose live text is already at or beyond
+/// `snapshot.text_bytes` needs nothing.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct MessageEventPayload {
     /// The entry after the change.
     pub entry: TranscriptEntry,
+    /// Present on the snapshot notice (see above); absent otherwise.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub snapshot: Option<MessageSnapshotInfo>,
+}
+
+/// What a persisted streaming snapshot covers (`message.updated`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MessageSnapshotInfo {
+    /// The snapshot includes every live `item.delta` update of the item up to
+    /// and including this `stream_seq`.
+    pub through_stream_seq: u64,
+    /// Length of the stored text in bytes: the `offset` at which the next
+    /// delta after the snapshot applies.
+    pub text_bytes: u64,
 }
 
 /// Payload of `provider.invocation.started`, `.completed`, `.failed` and

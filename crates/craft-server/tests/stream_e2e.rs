@@ -42,6 +42,7 @@ use craft_domain::events::payloads::{
 use craft_domain::events::{EventPayload, NewEvent};
 use craft_domain::ids::{SessionId, TurnId, WorkerId};
 use craft_protocol::capabilities::CapabilitySet;
+use craft_protocol::events::{ItemEventPayload, MessageEventPayload};
 use craft_protocol::methods::ItemGetParams;
 use craft_runtime::worker::{EventFactory, GatewayConfig, StoreGateway};
 use futures::StreamExt;
@@ -67,6 +68,8 @@ struct Observed {
     completed: bool,
     durable_types: Vec<String>,
     durable_sequences: Vec<u64>,
+    /// `item.*` / `message.updated` events decoded as their documented type.
+    typed_payloads: usize,
 }
 
 type Shared = Arc<Mutex<Observed>>;
@@ -169,7 +172,25 @@ async fn consume(client: Client, session: SessionId, after: u64, shared: Shared)
                 }
             }
             SessionEvent::Event(e) => {
+                // The server sends the documented payload types, nothing
+                // else: the SDK's typed views decode real events.
+                let mut typed = 0;
+                if e.event_type.starts_with("item.") {
+                    let p: ItemEventPayload = e
+                        .payload_as()
+                        .unwrap_or_else(|err| panic!("{}: {err}: {}", e.event_type, e.payload));
+                    assert!(p.item.raw.is_some(), "items carry their fallback");
+                    assert!(e.payload.get("item_id").is_none(), "no stored shape");
+                    typed += 1;
+                }
+                if e.event_type == "message.updated" {
+                    let p: MessageEventPayload = e.payload_as().unwrap();
+                    assert!(p.snapshot.is_some(), "the snapshot notice");
+                    assert!(p.entry.content.is_empty(), "no text in the notice");
+                    typed += 1;
+                }
                 let mut o = shared.lock().unwrap();
+                o.typed_payloads += typed;
                 o.durable_types.push(e.event_type.clone());
                 o.durable_sequences.push(e.sequence);
             }
@@ -364,6 +385,10 @@ async fn the_sdk_reconstructs_streamed_text_and_then_sees_the_durable_completion
             !o.durable_types.iter().any(|t| t == "item.delta"),
             "{name}: {:?}",
             o.durable_types
+        );
+        assert!(
+            o.typed_payloads >= 6,
+            "{name}: item.created, item.started, 3 snapshot notices, item.completed: {o:?}"
         );
         for expected in ["item.created", "message.updated", "item.completed"] {
             assert!(

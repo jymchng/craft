@@ -141,6 +141,47 @@ fn the_fixture_drives_the_reference_client_helpers() {
     assert_eq!(text.text(), "Hello world");
 }
 
+// ---- the durable snapshot notice ---------------------------------------------
+
+/// `message.updated` is the durable counterpart of the live deltas: it says
+/// that a newer snapshot is stored and what it covers, and carries no text.
+#[test]
+fn snapshot_notice_fixture_roundtrips_and_carries_no_content() {
+    use craft_protocol::events::{EventEnvelope, MessageEventPayload, MessageSnapshotInfo};
+    let original = fixture("event_message_updated_snapshot");
+    let envelope: EventEnvelope = serde_json::from_value(original.clone()).unwrap();
+    assert_eq!(serde_json::to_value(&envelope).unwrap(), original);
+    assert_eq!(envelope.event_type, event_types::MESSAGE_UPDATED);
+    assert!(envelope.is_known_type());
+
+    let payload: MessageEventPayload = envelope.payload_as().unwrap();
+    assert_eq!(serde_json::to_value(&payload).unwrap(), original["payload"]);
+    assert_eq!(
+        payload.snapshot,
+        Some(MessageSnapshotInfo {
+            through_stream_seq: 16,
+            text_bytes: 4096,
+        })
+    );
+    assert!(payload.entry.partial);
+    assert!(payload.entry.content.is_empty());
+    assert_eq!(payload.entry.item_id.unwrap().as_str(), "itm_01JASSIST");
+
+    // A client that tracks the live stream decides from the notice alone
+    // whether it needs the stored text: here it is behind (hole after 3 bytes).
+    let mut text = TextAccumulator::default();
+    let _ = text.apply(0, "Hel");
+    assert!((text.text().len() as u64) < 4096);
+
+    // The field is additive: entries without it (every other `message.*`
+    // event, older servers) still decode, and it is absent when unset.
+    let mut plain = original["payload"].clone();
+    plain.as_object_mut().unwrap().remove("snapshot");
+    let payload: MessageEventPayload = serde_json::from_value(plain.clone()).unwrap();
+    assert!(payload.snapshot.is_none());
+    assert_eq!(serde_json::to_value(&payload).unwrap(), plain);
+}
+
 // ---- forward compatibility -------------------------------------------------
 
 fn add_unknown_fields(v: &mut Value) {

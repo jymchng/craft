@@ -11,8 +11,8 @@ use craft_protocol::dto::{
     AgentDelegationPayload, AgentResultPayload, ApprovalRequestPayload, ApprovalResponsePayload,
     AssistantMessagePayload, AttachmentPayload, CommandExecutionPayload, ErrorItemPayload,
     FileChangeKind, FileChangePayload, FileReadPayload, ImageInputPayload, Item as WireItem,
-    ItemKind as WireKind, ItemStatus as WireStatus, ReasoningSummaryPayload, SearchHit,
-    SearchResultPayload, StatusUpdatePayload, ToolCallPayload, ToolResultPayload,
+    ItemKind as WireKind, ItemStatus as WireStatus, RawRepresentation, ReasoningSummaryPayload,
+    SearchHit, SearchResultPayload, StatusUpdatePayload, ToolCallPayload, ToolResultPayload,
     UserMessagePayload,
 };
 use craft_protocol::events::{CursorInvalidDetails, cursor_invalid_error};
@@ -177,7 +177,18 @@ pub fn item(i: &Item) -> HandlerResult<WireItem> {
         created_at: i.created_at,
         completed_at: i.completed_at,
         payload: payload(&i.payload)?,
-        raw: None,
+        raw: Some(raw(i)?),
+    })
+}
+
+/// The kind-independent fallback every item carries: a plain-text rendering
+/// (the same one the transcript uses) for clients that cannot render the
+/// item's kind or lack the capability for it. A redacted item renders as a
+/// redaction marker.
+fn raw(i: &Item) -> HandlerResult<RawRepresentation> {
+    Ok(RawRepresentation {
+        media_type: "text/plain".to_owned(),
+        content: super::transcript::entry(i)?.display_text(),
     })
 }
 

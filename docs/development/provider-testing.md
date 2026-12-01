@@ -546,3 +546,255 @@ A complete, compiling version of this example is the crate-level rustdoc of
 limit, fallback from a failing mock to a second mock, circuit-breaker tripping, and stream retry
 only before the first event. Use `#[tokio::test(start_paused = true)]` so backoff and scripted
 delays are virtual, and `craft_observability::ManualClock` for the breaker.
+
+<!-- ====================================================================== -->
+<!-- SECTION: MockedProviderServer                                          -->
+<!-- ====================================================================== -->
+
+## MockedProviderServer
+
+`craft_provider_testing::server::MockedProviderServer` is a real HTTP server on a loopback port that
+emulates a provider API. Point a production adapter's `base_url` at it and the **real
+`ReqwestTransport`** plus the real adapter run end to end over a socket: URL construction, headers,
+authentication, serialisation, response parsing, SSE streaming, error mapping, timeouts and
+cancellation. Source: `crates/craft-provider-testing/src/server/`. Requirements: PRD 03 §6, §8.3,
+§10, §11, §14.3.
+
+Use it when the *HTTP client itself* matters (it is the layer that proves the production transport and
+an adapter work together). Use `MockedTransport` when no socket is needed (deterministic, virtual
+time) and `MockedProvider` when HTTP is irrelevant. The server is a front end of the same
+`common::MockEngine` as `MockedTransport`, so matching, sequencing, recording, strict/permissive
+behaviour and redaction are identical (see the sections above).
+
+### Quick start
+
+```rust
+use std::sync::Arc;
+use craft_provider::{CallContext, OpenAiCompatibleProvider, Provider, ReqwestTransport};
+use craft_provider_testing::server::MockedProviderServer;
+
+let server = MockedProviderServer::builder()
+    .openai()                                  // POST /v1/chat/completions, GET /v1/models
+    .require_api_key("test-key")               // wrong or missing key => native 401
+    .respond_with_text("Hello from the mock!") // answer #0 of the chat endpoint
+    .build()
+    .await?;
+
+let provider = OpenAiCompatibleProvider::builder()
+    .api_key("test-key")
+    .base_url(server.openai_base_url())        // http://127.0.0.1:PORT/v1
+    .transport(Arc::new(ReqwestTransport::new()?))
+    .build()?;
+let reply = provider.complete(request, &CallContext::new()).await?;
+assert_eq!(reply.text(), "Hello from the mock!");
+
+server.assert_request_count(1);
+server.request(0)
+    .assert_method("POST")
+    .assert_path("/v1/chat/completions")
+    .assert_bearer_token("test-key")
+    .assert_model("mock-model")
+    .assert_messages_contain("user", "hi");
+server.assert_all_expectations_matched();
+server.shutdown().await;
+```
+
+A complete, compiling version is the module rustdoc of `craft_provider_testing::server`.
+
+### Lifecycle
+
+| Step | Behaviour |
+|---|---|
+| `build().await` | Binds `127.0.0.1:0` (ephemeral port, loopback only) and starts **one** supervisor task. Bind failure is `ServerError::Bind { addr, source }`; inconsistent configuration is `ServerError::Configuration { problems }` (all problems listed). |
+| non-loopback address | `bind(addr)` with a non-loopback address fails with `ServerError::NonLoopbackBind` unless `dangerously_allow_non_loopback_bind()` is called. The mock has no real authentication and records requests: do not expose it. |
+| `local_addr()`, `base_url()` | The real bound address and `http://127.0.0.1:PORT`. `openai_base_url()` / `anthropic_base_url()` add `/v1`; `url(path)` builds any URL. |
+| `shutdown().await` | Closes the listener (the port is free again), lets in-flight exchanges finish for the grace period (builder `shutdown_grace`, default 5 s; `shutdown_within(d)` overrides), then cancels waits and aborts what is left. Returns only when **all** spawned tasks ended (`task_monitor().live() == 0`). Idempotent. Returns a `ShutdownReport { graceful, connections_aborted, connection_panics, accept_errors }`. |
+| `drop` without `shutdown` | Cancels the server's tokens and aborts the supervisor task. It never blocks, never panics and works outside a runtime. Aborted tasks end when the runtime next schedules them, so the **port is released shortly after the drop (the runtime's next turn), not inside `drop`**; the supervisor's `JoinSet` aborts every connection task when it is dropped. In-flight exchanges end as `ExchangeOutcome::ServerShutdown`. Prefer `shutdown().await` when a test must know that everything has ended. |
+
+Task ownership: the only tasks are the supervisor (accept loop, owns the listener and a `JoinSet`) and
+one task per connection, all under one `CancellationToken` pair (`stop` = graceful, `hard` = forceful).
+Response bodies are polled by hyper inside the connection task and scripted delays are `tokio::time`
+waits, so nothing is spawned per request. A panicking response function costs only its own connection
+(counted in `ShutdownReport::connection_panics`). `TaskMonitor` (`server.task_monitor()`, cloneable)
+counts live tasks and outlives the handle, so tests can prove that nothing leaked. There is no global
+state; servers are independent and safe under Cargo's parallel test runner.
+
+### Defining what the server answers
+
+Three forms, which can be mixed.
+
+1. **Routes**: `route(method, pattern)` returns the `ExpectationBuilder` of `MockedTransport`, so every
+   matching criterion (`header`, `query`, `json_body_contains`, `body_contains`, `times`, `in_sequence`,
+   ...) and every response form (`respond_with_json/text/raw/empty/sse/stream/error/sequence/fn`) is
+   available. `pattern` may contain `{param}` segments; `route_with_params(method, pattern, |req, params|
+   ..)` hands the percent-decoded parameters to the handler (`PathPattern` is public for custom use).
+2. **A provider preset**: `.openai()` or `.anthropic()` registers the provider's standard routes and
+   enables the scripting methods below. One server emulates one provider (their `/v1/models` collide).
+3. **An ordered catch-all**: `respond_to_any(spec)` answers any request nothing claimed, FIFO.
+
+Expectations are tried in declaration order, with the API-key guard first and the preset's routes last
+(so custom routes override the preset). Strict mode (default): a request nothing can answer gets status
+`501` (configurable with `unmatched_status`) and a body `{"mock_error": {"kind", "request_sequence",
+"message", "hint"}}` plus `x-mock-error`; the body never echoes the request (no query, headers or
+body), and a structured `MockError` is recorded (`mock_errors()`). Permissive mode (`permissive()` /
+`permissive_with(spec)`): the fallback is served, the request is recorded as unmatched, no error.
+
+Selection, sequencing and concurrency semantics are those of `MockEngine`: the request body is read
+completely, then the request enters one short critical section (never held across `.await`) that
+assigns the sequence number, records it, selects the expectation and consumes exactly one response of a
+sequence, FIFO. **Arrival order is the order in which complete requests reach that critical section.**
+Delays and streaming happen afterwards and never change which request received which response (a test
+sends 64 concurrent requests with *decreasing* delays and checks the assignment).
+
+### Provider presets and scripting
+
+Scripting methods append to the **FIFO list of answers of the chat endpoint** (`POST
+/v1/chat/completions` or `POST /v1/messages`). Whether an answer is JSON or SSE is part of the script, so
+streaming against a JSON answer fails exactly like against a misbehaving provider.
+
+| Method | Answer |
+|---|---|
+| `respond_with_text(t)`, `respond_with_tool_calls([ToolCall])`, `respond_with_reply(Reply)` | non-streaming `200` |
+| `stream_text(t)`, `stream_tool_calls(..)`, `stream_reply(Reply)`, `stream_reply_with(Reply, StreamOptions)` | streaming `200 text/event-stream` |
+| `respond_with_error(ApiError)` | provider-native error (status, schema, `retry-after`) |
+| `respond_with_spec(ResponseSpec)` | anything else (malformed JSON, delays, transport failures, raw SSE) |
+| `repeat_last_answer()` | the last answer repeats instead of failing the next request |
+| `models(ids)`, `default_model(name)` | `GET /v1/models` content and the model reported in answers |
+| `require_api_key(key)` | credentials guard (below) |
+
+`Reply` is the provider-neutral script of one answer: `Reply::text`, `empty`, `tool_calls`, `json`,
+`with_text`, `with_reasoning`, `with_signed_reasoning`, `with_tool_call(ToolCall)`, `finish_reason`,
+`raw_finish_reason`, `usage_tokens` / `usage` / `no_usage`, `response_id`, `served_model`, `request_id`.
+It mirrors `MockResponse`'s vocabulary and converts from the production `ChatResponse`
+(`Reply::from_chat_response`). `MockResponse`, `MockToolCall` and `MockStreamChunk` expose no read
+accessors, so the server cannot render them directly; `Reply::from_mock_response(&MockResponse).await`
+bridges through the public `MockedProvider` API, so one scenario script can drive both the runtime-level
+mock and the HTTP-level one. Latency and chunk pacing of the `MockResponse` are not carried over (use
+`StreamOptions`).
+
+The renderers behind the presets are public and return plain `ResponseSpec`s, so they work in any route
+or in `MockedTransport` too: `emulation::openai::{chat_completion, chat_stream, models, error,
+error_event, check_auth, ..}` and `emulation::anthropic::{message, message_stream, models_page, error,
+error_event, check_auth, ..}`. `chat_completion_body`, `chat_stream_events`, `message_body`,
+`message_stream_events` return the raw JSON / SSE events.
+
+**Authentication emulation.** With `require_api_key(key)` every request under `/v1/` is checked before
+any other route and never consumes a scripted answer:
+
+| Provider | Required | Failure |
+|---|---|---|
+| OpenAI | `Authorization: Bearer <key>` | `401` `{"error": {"type": "invalid_request_error", "code": "invalid_api_key", ..}}` |
+| Anthropic | `x-api-key: <key>` and `anthropic-version` | `401` `{"type": "error", "error": {"type": "authentication_error"}}`; missing version: `400 invalid_request_error` |
+
+The adapter maps these to `ProviderErrorKind::Authentication` (tests run the real adapter with a wrong
+key). Use clearly fake keys (`"test-key"`); the key is registered with the diagnostics redactor and never
+printed (not even in `Debug` of the builder).
+
+**Errors** (`ApiError`): `authentication` (401), `permission` (403), `invalid_request(msg)` (400),
+`model_not_found(model)` (404), `rate_limited()` (429, `.retry_after(d)` adds the header, rounded up to
+whole seconds), `context_length_exceeded()` (400, the providers' real wording), `server(5xx)`,
+`overloaded()` (Anthropic `529 overloaded_error`, OpenAI `503`), each in the provider's own schema,
+with `.message(..)` and `.request_id(..)` overrides.
+
+### Streaming and SSE
+
+Streamed bodies are **not buffered**: the server pulls the next chunk from the `StepPlayer` only when
+the HTTP layer asks for more (the client reading), and yields to the scheduler after every chunk so each
+scripted chunk is flushed as its own write (TCP_NODELAY is set). `text/event-stream` responses get
+`Cache-Control: no-cache`. Framing comes from `SseEvent` (`event:`, `data:` per line, blank-line
+terminator); provider terminal markers are part of the emulation (`data: [DONE]` for OpenAI,
+`message_stop` for Anthropic).
+
+`StreamOptions` controls delivery of a streamed `Reply`:
+
+| Option | Effect |
+|---|---|
+| `chunk_size(n)` | text, reasoning and tool-argument text split into pieces of at most `n` characters (partial tool arguments) |
+| `event_delay(d)` | silence before every event |
+| `split_bytes(n)` | every event cut into body chunks of at most `n` bytes: one event arrives over several TCP writes |
+| `without_terminal_marker()` | no `[DONE]` / `message_stop`, clean close |
+| `without_usage()`, `without_pings()` | omit the OpenAI usage chunk / Anthropic `ping` events |
+| `truncate_after(n)` | first `n` events, then a clean close (client sees a truncated stream) |
+| `truncate_mid_event(n, bytes)` | `n` events plus the first `bytes` bytes of the next one, then a clean close |
+| `abort_after(n)` | first `n` events, then the connection is aborted (client sees a transport error, not a clean EOF) |
+| `error_after(n, ApiError)` | first `n` events, then a provider-native error event |
+| `hang_after(n)` | first `n` events, then silence until the client disconnects: proves incremental delivery, drives idle timeouts and cancellation tests |
+
+Raw scripts work too (`ResponseSpec::stream(200, steps)`): `StreamStep::Chunk`, `Delay`, `Error` (aborts
+the connection), `End`, `Hang`; running out of steps is a clean close. A `ResponseSpec::error(..)` closes
+the connection before any head, for every `TransportFailure` variant (a server cannot emulate a refused
+connection or a client-side timeout; use `delayed(..)` or `Hang` for timeouts).
+
+**Client disconnects and cancellation** are detected: when the client closes the connection (drops the
+stream, cancels, times out) the HTTP layer drops the response body, the script stops and the exchange
+ends as `ExchangeOutcome::ClientDisconnected`. `server.exchange(seq)` / `exchanges()` return an
+`Exchange { sequence, status, outcome }` (`Pending`, `Completed`, `MockError`, `ScriptedAbort`,
+`ClientDisconnected`, `ServerShutdown`); `wait_for_outcome(seq, outcome).await` and
+`wait_until_finished(seq).await` are notification based. The engine additionally reports dropped bodies
+through `interrupted_streams()` / `open_streams()` / `assert_streams_completed()`.
+
+### Recording and assertions
+
+| API | Purpose |
+|---|---|
+| `received_requests()`, `request_count()`, `last_request()`, `clear_requests()`, `unmatched_requests()`, `matched_route(&req)`, `expectation_status()`, `mock_errors()` | recorded `RecordedRequest`s (method, path, query, headers incl. repeated and case-insensitive, body, content type, sequence, `received_at`, matched expectation). These methods are synchronous. `clear_requests` keeps counting sequence numbers. |
+| `wait_for_request().await`, `wait_for_request_count(n).await` | notification based (no polling, no sleeps); wrap in `tokio::time::timeout` |
+| `assert_request_count`, `assert_all_expectations_matched`, `assert_no_mock_errors`, `assert_no_unmatched_requests`, `assert_request_matches(i, &matcher)`, `assert_requests_in_order(&[matchers])`, `assert_request_count_matching(&matcher, n)` | server-wide assertions (panic with the redacted diagnostic); `verify_*` / `check_*` return `Result` |
+| `server.request(i)` / `server.last()` returning `RequestAssertions` | `assert_method`, `assert_path`, `assert_query`, `assert_header(_present)`, `assert_bearer_token(key)`, `assert_api_key(header, key)`, `assert_content_type`, `assert_json_contains`, `assert_json_pointer`, `assert_model`, `assert_messages_contain(role, text)`, `assert_tools(names)`, `assert_param(name, value)`, `assert_streaming(bool)`, `assert_matches(&matcher)`; each also as non-panicking `check_*` returning `AssertionError` |
+
+`assert_messages_contain` understands both providers' serialisation (string or block content, the
+Anthropic top-level `system`, OpenAI `role: "tool"` and Anthropic `tool_result` blocks). Credentials are
+compared **without being printed**; failure messages name JSON pointers, roles and counts, never request
+bodies or secret values; every free-text fragment passes through the server's redactor. The `assert_*`
+helpers (and only they) panic; the mock itself never does.
+
+### Security
+
+Loopback by default (non-loopback needs the loudly named opt-in); dummy keys only; request bodies are
+never logged or printed (diagnostics show lengths unless `Diagnostics::with_bodies()` is passed to the
+builder); sensitive headers and query values are redacted in every `Debug`/`Display`; the mock-error
+answer never echoes the request. Request bodies are bounded (`max_request_body_bytes`, default 16 MiB; a
+larger declared `content-length` gets `413`, such requests are not recorded). The server accepts any
+HTTP/1.1 client on the loopback interface and is not hardened for hostile input: it is test
+infrastructure.
+
+### Wire-format fidelity
+
+`tests/server_wire_formats.rs` compares the key paths of every emulated payload (non-streaming bodies,
+each SSE chunk kind, error bodies, models) with the fixtures in
+`crates/craft-provider/tests/fixtures/{openai,anthropic}/` (optional keys that fixtures trim are listed
+explicitly), `tests/server_adapters.rs` runs each scenario through the real `OpenAiCompatibleProvider`
+and `AnthropicProvider` and `tests/server_proptest.rs` checks that for arbitrary scripts the streamed
+and non-streamed answers accumulate to the same response for both providers.
+
+Known emulation notes: Chat Completions cannot interleave text and tool calls (a reply that does is
+flattened identically in JSON and stream); the Messages API always reports usage (a stream of a reply
+with `no_usage()` makes the adapter yield zero usage); `FinishReason::ContentFilter` has no Anthropic
+stop reason and maps to `Other`; Anthropic non-streaming `tool_use.input` cannot carry invalid JSON (it
+is sent as a JSON string; the stream carries it verbatim).
+
+### Provider-compatibility matrix (covered by `server_adapters.rs`, run per provider)
+
+| Capability | OpenAI-compatible | Anthropic |
+|---|---|---|
+| Authentication (missing / wrong key => `Authentication`) | yes | yes (+ `anthropic-version`) |
+| Endpoint construction, serialisation, model, messages, tools, params | yes | yes |
+| Text, empty, tool call, multiple / mixed tool calls | yes | yes |
+| Streaming text, streaming tool calls with partial arguments, usage, finish reasons | yes | yes |
+| Errors: 400, 401, 403, 404, 429 + `retry-after`, 5xx, context length, overloaded | yes | yes |
+| Malformed JSON, unparsable tool arguments | yes | yes |
+| Mid-stream abort, mid-stream error event, truncation, missing terminal marker, event cut mid-way | yes | yes |
+| Response / idle timeout, cancellation (call context, dropped stream) | yes | yes |
+| `list_models` (Anthropic: paginated) | yes | yes |
+| Router: retry on 429, retry before first event, fallback OpenAI -> Anthropic | yes | yes |
+
+### Adding a new provider's server tests
+
+1. Add a `Dialect` and a module under `server/emulation/` that renders the provider's real payloads
+   (non-streaming, SSE, models, errors) as `ResponseSpec`s from `Reply`; check the key paths against
+   fixtures in `craft-provider/tests/fixtures/<provider>/` in `tests/server_wire_formats.rs`.
+2. Add the provider's routes and auth check to `MockedProviderServerBuilder::assemble`.
+3. Add a `Flavor` to `tests/server_adapters.rs` (`builder`, `provider`, `chat_path`) so every scenario
+   runs against it, and a router fallback test in `tests/server_router.rs`.
+
+<!-- ===================== END SECTION: MockedProviderServer ================= -->

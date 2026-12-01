@@ -80,8 +80,9 @@ pub use item::{
 };
 pub use lease::{ExecutionLease, FencingToken};
 pub use permission::{
-    CategoryFilter, PermissionCategory, PermissionContext, PermissionPolicy, PolicyEffect,
-    PolicyResolution, PolicyScope, RiskLevel, TargetFilter, resolve_policies,
+    CategoryFilter, GrantScope, PermissionCategory, PermissionContext, PermissionMode,
+    PermissionPolicy, PolicyEffect, PolicyResolution, PolicyScope, RiskLevel, TargetFilter,
+    resolve_policies,
 };
 pub use process::ProcessRecord;
 pub use provider::{

@@ -85,6 +85,111 @@ pub enum RiskLevel {
     Critical,
 }
 
+/// How widely an "allow for ..." grant created from an approval applies
+/// (PRD §16.3). Ordered from narrowest to widest.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum GrantScope {
+    /// Only the approving session.
+    Session,
+    /// Every session in the workspace.
+    Workspace,
+    /// Every session in the project.
+    Project,
+}
+
+impl GrantScope {
+    /// Every grant scope, narrowest first.
+    pub const ALL: [GrantScope; 3] = [Self::Session, Self::Workspace, Self::Project];
+
+    /// Stable lowercase name (the serde name).
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Session => "session",
+            Self::Workspace => "workspace",
+            Self::Project => "project",
+        }
+    }
+}
+
+/// The durable, per-session permission mode the daemon enforces in every
+/// permission evaluation (Claude Code parity: default / accept-edits / plan /
+/// bypass).
+///
+/// A mode can only **narrow** what policy allows, or **pre-approve** actions
+/// within its documented set that policy would otherwise *ask* about. It can
+/// never turn a policy `deny` into anything else.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PermissionMode {
+    /// Policy alone decides.
+    #[default]
+    Default,
+    /// File writes inside the workspace that policy would ask about are
+    /// approved automatically; everything else (shell, git, network, writes
+    /// outside the workspace, explicit `ask` rules) behaves as `Default`.
+    AcceptEdits,
+    /// Read-only: mutating categories (file writes, shell, git, packages,
+    /// processes, containers, remote execution, delegation) are denied; the
+    /// agent can still read and propose.
+    Plan,
+    /// Everything policy would ask about is approved automatically; policy
+    /// `deny` still wins. Only selectable when the daemon configuration
+    /// enables it (`permissions.allow_bypass_mode`, default off).
+    Bypass,
+}
+
+impl PermissionMode {
+    /// Every mode.
+    pub const ALL: [PermissionMode; 4] = [
+        Self::Default,
+        Self::AcceptEdits,
+        Self::Plan,
+        Self::Bypass,
+    ];
+
+    /// Stable lowercase name (the serde name).
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Default => "default",
+            Self::AcceptEdits => "accept_edits",
+            Self::Plan => "plan",
+            Self::Bypass => "bypass",
+        }
+    }
+
+    /// Whether `category` is refused outright in this mode (only `Plan`
+    /// refuses anything).
+    #[must_use]
+    pub const fn forbids(self, category: PermissionCategory) -> bool {
+        matches!(self, Self::Plan) && category.is_mutating()
+    }
+}
+
+impl std::fmt::Display for PermissionMode {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(self.as_str())
+    }
+}
+
+impl PermissionCategory {
+    /// Whether the category can change state outside the agent's own
+    /// reasoning: everything except reading files, reading the network and
+    /// reading credentials. `Plan` mode denies these.
+    ///
+    /// `NetworkAccess` is treated as a read (the built-in `http_fetch` is a
+    /// GET with a recorded result); policy still applies to it in plan mode.
+    #[must_use]
+    pub const fn is_mutating(self) -> bool {
+        !matches!(
+            self,
+            Self::FilesystemRead | Self::NetworkAccess | Self::CredentialAccess
+        )
+    }
+}
+
 /// Where a policy applies.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(tag = "type", content = "id", rename_all = "snake_case")]

@@ -7,6 +7,7 @@ use craft_domain::authz::AccessLevel;
 use craft_domain::entities::{
     ApprovalDecision, ApprovalRule, ArtifactRef, DecisionKind, DivergenceKind, ErrorInfo,
     ExecutionKind, ExecutionMode, FinishReason, ItemKind, ItemPayload, PermissionCategory,
+    PermissionMode,
     PolicyEffect, ProviderUsage, ReplayMode, ResourceUsage, RetryReason, RiskLevel,
     StatusUpdatePayload, TokenUsage, TranscriptEntryKind,
 };
@@ -194,12 +195,14 @@ fn sample(t: EventType) -> EventPayload {
             request_payload_summary: "cargo test".into(),
             rule: ApprovalRule::MultipleRequired { required: 2 },
             expires_at: ts(),
+            approval: None,
         }),
         T::PermissionApproved => P::PermissionApproved(resolved()),
         T::PermissionRejected => P::PermissionRejected(resolved()),
         T::PermissionExpired => P::PermissionExpired(PermissionExpiredPayload {
             approval_id: ApprovalId::new(),
             expired_at: ts(),
+            approval: None,
         }),
         T::AgentSpawned => P::AgentSpawned(AgentSpawnedPayload {
             agent_execution_id: AgentExecutionId::new(),
@@ -466,6 +469,14 @@ fn sample_prd04(t: EventType) -> EventPayload {
             replay_sequence: Some(Sequence::new(7).unwrap()),
             description: "different tool order".into(),
         }),
+        T::SessionPermissionModeChanged => {
+            P::SessionPermissionModeChanged(SessionPermissionModeChangedPayload {
+                from: PermissionMode::Default,
+                to: PermissionMode::Plan,
+                changed_by: Some(UserId::new()),
+                reason: Some("review first".into()),
+            })
+        }
         // The original 50 types are handled by `sample`.
         T::SessionCreated
         | T::SessionUpdated
@@ -532,6 +543,7 @@ fn resolved() -> PermissionResolvedPayload {
             reason: Some("ok".into()),
             decided_at: ts(),
         }],
+        approval: None,
     }
 }
 

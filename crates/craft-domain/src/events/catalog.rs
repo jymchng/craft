@@ -359,6 +359,10 @@ define_events! {
     ReplayCompleted => ("replay.completed", ReplayCompletedPayload, Replay),
     ReplayFailed => ("replay.failed", ReplayFailedPayload, Replay),
     ReplayDiverged => ("replay.diverged", ReplayDivergedPayload, Replay),
+    // craft additions (after PRD 01 / PRD 04)
+    SessionPermissionModeChanged => (
+        "session.permission_mode.changed", SessionPermissionModeChangedPayload, Session
+    ),
 }
 
 impl EventType {
@@ -490,18 +494,23 @@ mod tests {
         "replay.diverged",
     ];
 
+    /// Event types craft added after the PRD catalogs (documented in
+    /// `docs/architecture/event-model.md` and `docs/api/events.md`).
+    const CRAFT_EVENT_NAMES: &[&str] = &["session.permission_mode.changed"];
+
     #[test]
     fn catalog_matches_prd_exactly() {
         let catalog: Vec<&str> = EventType::ALL.iter().map(|t| t.as_str()).collect();
         let expected: Vec<&str> = PRD_EVENT_NAMES
             .iter()
             .chain(PRD04_EVENT_NAMES)
+            .chain(CRAFT_EVENT_NAMES)
             .copied()
             .collect();
         assert_eq!(catalog, expected);
         assert_eq!(PRD_EVENT_NAMES.len(), 50);
         assert_eq!(PRD04_EVENT_NAMES.len(), 35);
-        assert_eq!(EventType::ALL.len(), 85);
+        assert_eq!(EventType::ALL.len(), 85 + CRAFT_EVENT_NAMES.len());
     }
 
     #[test]

@@ -14,8 +14,8 @@ use serde::{Deserialize, Serialize};
 
 use crate::authz::AccessLevel;
 use crate::entities::{
-    ApprovalDecision, ApprovalRule, ErrorInfo, ExecutionMode, ItemKind, ItemPayload,
-    PermissionCategory, ResourceUsage, RiskLevel, TokenUsage,
+    ApprovalDecision, ApprovalRequest, ApprovalRule, ErrorInfo, ExecutionMode, ItemKind,
+    ItemPayload, PermissionCategory, PermissionMode, ResourceUsage, RiskLevel, TokenUsage,
 };
 use crate::ids::{
     AgentExecutionId, ApprovalId, ArtifactId, AttachmentId, CheckpointId, ClientId, DelegationId,
@@ -145,6 +145,23 @@ pub struct SessionExecutionModeChangedPayload {
     pub from: ExecutionMode,
     /// New mode.
     pub to: ExecutionMode,
+}
+
+/// `session.permission_mode.changed`: the daemon-enforced permission mode
+/// of the session changed. Applies to permission evaluations after this
+/// event; approvals already pending are unaffected.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SessionPermissionModeChangedPayload {
+    /// Previous mode.
+    pub from: PermissionMode,
+    /// New mode.
+    pub to: PermissionMode,
+    /// User who changed it.
+    #[serde(default)]
+    pub changed_by: Option<UserId>,
+    /// Optional free-text reason (redacted, bounded).
+    #[serde(default)]
+    pub reason: Option<String>,
 }
 
 /// `session.attached`
@@ -406,6 +423,11 @@ pub struct PermissionRequestedPayload {
     pub rule: ApprovalRule,
     /// Deadline.
     pub expires_at: DateTime<Utc>,
+    /// Snapshot of the approval as created (including the grant scopes the
+    /// approver may choose). Lets every client render the full request from
+    /// the event alone; absent in events written before it existed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub approval: Option<Box<ApprovalRequest>>,
 }
 
 /// `permission.approved` / `permission.rejected`
@@ -415,15 +437,23 @@ pub struct PermissionResolvedPayload {
     pub approval_id: ApprovalId,
     /// Votes that led to the outcome.
     pub decisions: Vec<ApprovalDecision>,
+    /// Snapshot of the approval after the decision; absent in events written
+    /// before it existed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub approval: Option<Box<ApprovalRequest>>,
 }
 
 /// `permission.expired`
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PermissionExpiredPayload {
     /// Approval.
     pub approval_id: ApprovalId,
     /// When it expired.
     pub expired_at: DateTime<Utc>,
+    /// Snapshot of the expired approval; absent in events written before it
+    /// existed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub approval: Option<Box<ApprovalRequest>>,
 }
 
 // ---- agent ---------------------------------------------------------------

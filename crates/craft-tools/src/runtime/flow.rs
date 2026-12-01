@@ -80,6 +80,10 @@ fn denial(cause: &DenialCause) -> (&'static str, &'static str) {
             "permission.expired",
             "permission denied: the approval expired without a decision; the action was not performed",
         ),
+        DenialCause::PermissionMode(_) => (
+            "permission.plan_mode",
+            "permission denied: plan mode: read-only. The session is in plan mode, so file writes, shell commands and other changes are not performed; read what you need and describe the changes you propose instead",
+        ),
         _ => (
             "permission.cancelled",
             "permission denied: the approval was cancelled",

@@ -156,9 +156,14 @@ pub use broker::{
     ApprovalVerdict, Authorization, BrokerConfig, DenialCause, PermissionBroker, Resolution,
     Resolved,
 };
-pub use engine::{Decision, Evaluation, PartEvaluation, PolicyEngine, PolicyRule, ReasonKind};
+pub use engine::{
+    Decision, Evaluation, PLAN_MODE_REASON, PartEvaluation, PolicyEngine, PolicyRule, ReasonKind,
+};
 pub use error::{AuditError, PermissionError, SinkError, StoreError};
-pub use grant::{GrantError, GrantLimits, GrantScope, GrantSpec, GrantTarget, build_grant_rules};
+pub use grant::{
+    GrantError, GrantLimits, GrantScope, GrantSpec, GrantTarget, build_grant_rules,
+    grant_rules_for_approval, offered_scopes,
+};
 pub use permit::{ExecutionPermit, PermitError, PermitSource, request_fingerprint};
 pub use request::{AuthContext, PermissionRequest, RequestScope, Target};
 pub use sink::{

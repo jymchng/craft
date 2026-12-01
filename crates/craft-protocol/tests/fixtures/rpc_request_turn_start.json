@@ -1,0 +1,17 @@
+{
+  "jsonrpc": "2.0",
+  "id": "req-42",
+  "method": "turn.start",
+  "params": {
+    "session_id": "ses_01JSESSION",
+    "input": {
+      "text": "Please fix the flaky test"
+    },
+    "queue_if_busy": false
+  },
+  "meta": {
+    "correlation_id": "cor-turn-start-1",
+    "idempotency_key": "idem-9f2c",
+    "protocol_version": 1
+  }
+}

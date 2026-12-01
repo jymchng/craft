@@ -1,0 +1,26 @@
+{
+  "schema_version": 1,
+  "id": "ses_01JSESSION",
+  "project_id": "prj_01JPROJECT",
+  "workspace_id": "wks_01JWORKSPACE",
+  "owner_id": "usr_local",
+  "title": "Fix flaky test",
+  "status": "running",
+  "execution_mode": "background",
+  "configuration": {
+    "provider": "anthropic",
+    "model": "claude-sonnet",
+    "max_tokens": 200000
+  },
+  "tags": [
+    "ci"
+  ],
+  "current_turn_id": "trn_01JTURN",
+  "current_runtime_id": "rtm_01JRUNTIME",
+  "last_event_sequence": 104,
+  "attached_clients": 0,
+  "revision": 7,
+  "created_at": "2026-12-01T09:00:00Z",
+  "updated_at": "2026-12-01T10:00:00Z",
+  "last_activity_at": "2026-12-01T10:00:00Z"
+}

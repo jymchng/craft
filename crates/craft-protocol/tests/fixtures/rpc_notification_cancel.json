@@ -1,0 +1,8 @@
+{
+  "jsonrpc": "2.0",
+  "method": "$/cancelRequest",
+  "params": {
+    "id": "srv-1",
+    "reason": "decided elsewhere"
+  }
+}

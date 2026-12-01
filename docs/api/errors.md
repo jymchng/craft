@@ -1,0 +1,104 @@
+# Errors
+
+Errors exposed to clients are always structured (PRD 24.1): a JSON-RPC error
+object whose `data` member carries craft's `ErrorData`.
+
+```json
+{
+  "jsonrpc": "2.0",
+  "id": 7,
+  "error": {
+    "code": -32008,
+    "message": "event history before the requested cursor is no longer available; fetch a snapshot and resubscribe",
+    "data": {
+      "kind": "cursor_expired",
+      "retryable": false,
+      "correlation_id": "cor-sub-1",
+      "retry_after_ms": null,
+      "details": { "session_id": "ses_01J...", "requested_after_sequence": 5,
+                  "earliest_available_sequence": 120, "head_sequence": 400,
+                  "snapshot_required": true }
+    }
+  }
+}
+```
+
+| `data` member | Meaning |
+|---|---|
+| `kind` | Taxonomy category (`ErrorKind`), stable snake_case. Match on this, not on `message`. |
+| `retryable` | Repeating the **identical** request after a backoff may succeed. Never implies that a non-idempotent side effect is safe to repeat; use idempotency keys (PRD 24.2, 34.8). |
+| `correlation_id` | Correlation id of the failed request, for log lookup. |
+| `retry_after_ms` | Suggested minimum delay (rate limits, unavailability). |
+| `details` | Kind-specific structured data, documented below. |
+
+`message` is human-readable, already redacted, and not stable. Secrets, tokens and
+environment values never appear in errors.
+
+## Code ranges
+
+| Range | Owner |
+|---|---|
+| `-32700`, `-32600`..`-32603` | JSON-RPC 2.0 standard errors |
+| `-32001`..`-32019` | craft request-level errors |
+| `-32020`..`-32039` | craft subsystem failures |
+| `-32040`..`-32099` | reserved for future craft codes |
+| anything else | not used by craft; surfaced as `ErrorCode::Other(i64)` |
+
+Codes are never reassigned. Clients must treat unknown codes and unknown `kind`
+strings (`ErrorKind::Unknown`) as generic failures, using `retryable`.
+
+## Code table
+
+| Code | Name | `kind` | Retryable | When | `details` |
+|---|---|---|---|---|---|
+| `-32700` | `parse_error` | `protocol_failure` | no | Frame is not valid JSON (or not UTF-8). | none |
+| `-32600` | `invalid_request` | `protocol_failure` | no | Valid JSON but not a single valid JSON-RPC 2.0 request/notification/response (batch arrays are rejected, `id: null`, bad `params` type, ...). | none |
+| `-32601` | `method_not_found` | `protocol_failure` | no | Unknown method, or one not offered by this server. | `{method}` |
+| `-32602` | `invalid_params` | `validation` | no | Params do not match the method schema (wrong type, wrong id prefix, missing field). | serde message in `message` |
+| `-32603` | `internal_error` | `internal` | no | Unclassified internal failure. The correlation id identifies the server log entry. | none |
+| `-32001` | `authentication` | `authentication` | no | Missing, invalid, expired or revoked credentials; method needs auth before `auth.authenticate`. | `{reason}` |
+| `-32002` | `authorization` | `authorization` | no | Authenticated but the access level or scope is insufficient. | `{required_access, actual_access?}` |
+| `-32003` | `validation` | `validation` | no | Semantically invalid request (missing `confirm`, invalid state transition input, limits exceeded). | `{field?, reason}` |
+| `-32004` | `not_found` | `not_found` | no | Resource does not exist or is not visible to the caller. | `{resource, id}` |
+| `-32005` | `session_conflict` | `session_conflict` | no | Conflicts with current state: another turn is active, stale `expected_revision`, conflicting approval decision, stale runtime generation. | `{current_revision?, active_turn_id?, existing_decision?}` |
+| `-32006` | `idempotency_conflict` | `idempotency_conflict` | no | Idempotency key reused with different parameters. | `{idempotency_key}` |
+| `-32007` | `cursor_invalid` | `cursor_invalid` | no | Malformed cursor, or `after_sequence` beyond the session head. | `CursorInvalidDetails {reason, head_sequence?}` |
+| `-32008` | `cursor_expired` | `cursor_expired` | no | History before the cursor was compacted or archived. Recover with `event.snapshot`, then resubscribe. | `CursorExpiredDetails {session_id, requested_after_sequence, earliest_available_sequence, head_sequence, snapshot_required}` |
+| `-32009` | `unsupported_capability` | `unsupported_capability` | no | The client lacks a capability the operation needs, or the server does not offer a required one. | `{capability, missing: [..]}` |
+| `-32010` | `rate_limited` | `rate_limited` | yes | Rate limit exceeded. | `{limit, window_secs}` and `retry_after_ms` |
+| `-32011` | `unsupported_protocol_version` | `unsupported_protocol_version` | no | No overlap between client and server protocol versions. | `{client:{min,max}, server:{min,max}, hint}` |
+| `-32012` | `cancelled` | `cancelled` | no | The request was cancelled (`$/cancelRequest`). | none |
+| `-32013` | `unavailable` | `unavailable` | yes | Server starting, draining or temporarily overloaded. | `retry_after_ms` |
+| `-32020` | `runtime_failure` | `runtime_failure` | no | The agent runtime failed. | `{runtime_id?}` |
+| `-32021` | `provider_failure` | `provider_failure` | yes | A model provider failed (after fallbacks). | `{provider?, upstream_status?}` |
+| `-32022` | `tool_failure` | `tool_failure` | no | A tool failed. | `{tool?, tool_execution_id?}` |
+| `-32023` | `execution_failure` | `execution_failure` | no | An execution backend failed. | `{executor_id?}` |
+| `-32024` | `database_failure` | `database_failure` | yes | Persistence layer failure; no partial logical state is ever committed. | none |
+| `-32025` | `protocol_failure` | `protocol_failure` | no | Protocol-level violation not covered by a standard JSON-RPC code (for example a response that violates event ordering rules). | free-form |
+| `-32026` | `recovery_failure` | `recovery_failure` | no | Runtime or session recovery failed; operator action may be required. | `{runtime_id?, session_id?}` |
+| `-32027` | `configuration_failure` | `configuration_failure` | no | Invalid or missing server configuration. | `{key?}` |
+
+## Client handling guidance
+
+| Situation | Client behaviour |
+|---|---|
+| `-32001` | Re-authenticate (`auth.authenticate` with a `session` credential, then credentials); do not retry blindly. |
+| `-32005` on `turn.start` | Another turn is active: attach/subscribe, or retry with `queue_if_busy`. |
+| `-32005` on `permission.*` | Someone else decided first: fetch `permission.get` and display the recorded decision. |
+| `-32006` | Bug in the client: the idempotency key was reused for a different request. |
+| `-32007` | Drop the cursor and restart from the first page (lists) or from a snapshot (events). |
+| `-32008` | `event.snapshot`, rebase the `GapDetector` (`reset`), resubscribe from the snapshot sequence. |
+| `-32009` | Hide or disable the feature; do not retry. |
+| `-32010` / `-32013` | Wait `retry_after_ms` (with jitter), then retry; budget the retries. |
+| `-32011` | Show "upgrade the client/server" using `details.hint`; do not retry. |
+| `-32021`, `-32024` with `retryable` | Retry with exponential backoff and jitter only for `read_only`/`natural`/keyed requests. |
+| `-32022`, `-32023` | Tool/execution failures are never retried automatically (they may be destructive). |
+
+## Rust API
+
+`craft_protocol::error::{ErrorCode, ErrorKind, ErrorData}` and
+`craft_protocol::jsonrpc::RpcError` (`from_kind`, `with_details`,
+`with_correlation_id`, `error_data()`, `kind()`, `is_retryable()`).
+`craft_protocol::events::{cursor_expired_error, cursor_invalid_error}` and
+`craft_protocol::version::NegotiationError::into_rpc_error` build the canonical
+cursor and version errors.

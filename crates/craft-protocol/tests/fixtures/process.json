@@ -1,0 +1,16 @@
+{
+  "schema_version": 1,
+  "id": "prc_01JPROC",
+  "session_id": "ses_01JSESSION",
+  "runtime_id": "rtm_01JRUNTIME",
+  "command": "npm",
+  "arguments": [
+    "run",
+    "dev"
+  ],
+  "working_directory": "/work/app",
+  "pid": 4242,
+  "executor_id": "exe_local",
+  "status": "running",
+  "started_at": "2026-12-01T10:00:00Z"
+}

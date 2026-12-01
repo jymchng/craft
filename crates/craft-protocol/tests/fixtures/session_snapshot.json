@@ -1,0 +1,109 @@
+{
+  "schema_version": 1,
+  "session": {
+    "schema_version": 1,
+    "id": "ses_01JSESSION",
+    "project_id": "prj_01JPROJECT",
+    "workspace_id": "wks_01JWORKSPACE",
+    "owner_id": "usr_local",
+    "title": "Fix flaky test",
+    "status": "running",
+    "execution_mode": "background",
+    "configuration": {
+      "provider": "anthropic",
+      "model": "claude-sonnet",
+      "max_tokens": 200000
+    },
+    "tags": [
+      "ci"
+    ],
+    "current_turn_id": "trn_01JTURN",
+    "current_runtime_id": "rtm_01JRUNTIME",
+    "last_event_sequence": 104,
+    "attached_clients": 0,
+    "revision": 7,
+    "created_at": "2026-12-01T09:00:00Z",
+    "updated_at": "2026-12-01T10:00:00Z",
+    "last_activity_at": "2026-12-01T10:00:00Z"
+  },
+  "last_event_sequence": 104,
+  "turns": [
+    {
+      "schema_version": 1,
+      "id": "trn_01JTURN",
+      "session_id": "ses_01JSESSION",
+      "sequence": 3,
+      "status": "running",
+      "input_message_id": "itm_01JUSER",
+      "runtime_id": "rtm_01JRUNTIME",
+      "created_at": "2026-12-01T09:59:58Z",
+      "started_at": "2026-12-01T10:00:00Z",
+      "token_usage": {
+        "input_tokens": 1200,
+        "output_tokens": 80
+      },
+      "cost_usage": {
+        "currency": "USD",
+        "micros": 4200
+      }
+    }
+  ],
+  "items": [],
+  "history_truncated": false,
+  "runtime": {
+    "schema_version": 1,
+    "id": "rtm_01JRUNTIME",
+    "session_id": "ses_01JSESSION",
+    "worker_id": "wrk_01JWORKER",
+    "executor_id": "exe_local",
+    "status": "running",
+    "generation": 2,
+    "heartbeat_at": "2026-12-01T10:00:00Z",
+    "started_at": "2026-12-01T09:59:59Z",
+    "recovery_state": "none",
+    "checkpoint_id": "chk_01JCHECK"
+  },
+  "pending_approvals": [
+    {
+      "schema_version": 1,
+      "id": "apr_01JAPPROVAL",
+      "session_id": "ses_01JSESSION",
+      "turn_id": "trn_01JTURN",
+      "runtime_id": "rtm_01JRUNTIME",
+      "tool_execution_id": "tex_01JTOOL",
+      "requesting_agent": "agt_main",
+      "action_description": "Run `cargo test`",
+      "risk_level": "medium",
+      "requested_permissions": [
+        "shell_execution"
+      ],
+      "request_payload_summary": {
+        "command": "cargo test"
+      },
+      "expires_at": "2026-12-01T10:30:00Z",
+      "status": "pending",
+      "created_at": "2026-12-01T10:00:00Z"
+    }
+  ],
+  "active_agents": [],
+  "active_processes": [
+    {
+      "schema_version": 1,
+      "id": "prc_01JPROC",
+      "session_id": "ses_01JSESSION",
+      "runtime_id": "rtm_01JRUNTIME",
+      "command": "npm",
+      "arguments": [
+        "run",
+        "dev"
+      ],
+      "working_directory": "/work/app",
+      "pid": 4242,
+      "executor_id": "exe_local",
+      "status": "running",
+      "started_at": "2026-12-01T10:00:00Z"
+    }
+  ],
+  "attachments": [],
+  "generated_at": "2026-12-01T10:00:00Z"
+}

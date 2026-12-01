@@ -1,0 +1,17 @@
+{
+  "schema_version": 1,
+  "id": "itm_01JFUTURE",
+  "session_id": "ses_01JSESSION",
+  "kind": "hologram_projection",
+  "status": "completed",
+  "sequence": 13,
+  "created_at": "2026-12-01T10:00:00Z",
+  "payload": {
+    "frames": 3,
+    "future_field": true
+  },
+  "raw": {
+    "media_type": "text/plain",
+    "content": "3-frame hologram"
+  }
+}

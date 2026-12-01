@@ -1,0 +1,14 @@
+{
+  "client_id": "cli_01JTUI",
+  "user_id": "usr_local",
+  "info": {
+    "client_type": "tui",
+    "name": "craft-tui",
+    "version": "0.1.0"
+  },
+  "status": "active",
+  "attached_session_ids": [
+    "ses_01JSESSION"
+  ],
+  "last_seen_at": "2026-12-01T10:00:00Z"
+}

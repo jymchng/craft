@@ -1,0 +1,27 @@
+{
+  "jsonrpc": "2.0",
+  "id": "srv-1",
+  "method": "permission.request",
+  "params": {
+    "approval": {
+      "schema_version": 1,
+      "id": "apr_01JAPPROVAL",
+      "session_id": "ses_01JSESSION",
+      "turn_id": "trn_01JTURN",
+      "runtime_id": "rtm_01JRUNTIME",
+      "tool_execution_id": "tex_01JTOOL",
+      "requesting_agent": "agt_main",
+      "action_description": "Run `cargo test`",
+      "risk_level": "medium",
+      "requested_permissions": [
+        "shell_execution"
+      ],
+      "request_payload_summary": {
+        "command": "cargo test"
+      },
+      "expires_at": "2026-12-01T10:30:00Z",
+      "status": "pending",
+      "created_at": "2026-12-01T10:00:00Z"
+    }
+  }
+}

@@ -1,0 +1,35 @@
+$ (cwd=$STUDY/project-edge) npx --yes skills@1.9.1 add $STUDY/fixtures/edge-skill -a universal -y
+┌   skills 
+│
+│  Tip: use the --yes (-y) and --global (-g) flags to install without prompts.
+│
+◇  Source: $STUDY/fixtures/edge-skill
+│
+◇  Local path validated
+│
+│
+●  Skill: edge-fixture
+│
+│  Synthetic skill used only to test hash edge cases.
+│
+◇  Installation Summary ──────────╮
+│                                 │
+│  ./.agents/skills/edge-fixture  │
+│    universal: Universal         │
+│                                 │
+├─────────────────────────────────╯
+│
+◒  Installing skills…◐  Installing skills…◓  Installing skills…[SKILLS_BROKEN_SYMLINK] Skipping broken symlink: $STUDY/fixtures/edge-skill/link-broken
+[SKILLS_SYMLINK_OUTSIDE_SKILL] Skipping symlink that points outside the skill directory: $STUDY/fixtures/edge-skill/link-outside.txt
+◑  Installing skills…[SKILLS_SYMLINK_CYCLE] Skipping symlink that creates a directory cycle: $STUDY/fixtures/edge-skill/link-loop
+◇  Installation complete
+│
+◇  Installed 1 skill ─────────────────╮
+│                                     │
+│  ✓ edge-fixture (copied)            │
+│    → ./.agents/skills/edge-fixture  │
+│                                     │
+├─────────────────────────────────────╯
+│
+└  Done!  Review skills before use; they run with full agent permissions.
+exit=0

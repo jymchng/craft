@@ -1,0 +1,10 @@
+$ (cwd=$STUDY/project) npx --yes skills@1.9.1 experimental_install -a universal --dry-run
+│
+●  5 skills already installed (use --force to reinstall)
+│
+▲  std does not match skills-lock.json; would restore the locked version
+│
+●  Would restore 1 skill from skills-lock.json into .agents/skills/
+│
+│  std from $STUDY/ai-skills-copy
+exit=0

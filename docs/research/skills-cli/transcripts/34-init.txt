@@ -1,0 +1,12 @@
+$ (cwd=$STUDY/project-init) npx --yes skills@1.9.1 init demo-skill
+Initialized skill: demo-skill
+Created:
+  demo-skill/SKILL.md
+Next steps:
+  1. Edit demo-skill/SKILL.md to define your skill instructions
+  2. Update the name and description in the frontmatter
+Publishing:
+  GitHub:  Push to a repo, then npx skills add <owner>/<repo>
+  URL:     Host the file, then npx skills add https://example.com/demo-skill/SKILL.md
+Browse existing skills for inspiration at https://skills.sh/
+exit=0

@@ -1,0 +1,41 @@
+        13  .hidden
+        23  10.txt
+        22  9.txt
+        22  B.txt
+       111  SKILL.md
+        22  Z.txt
+        24  a b.txt
+        24  a-b.txt
+        24  a.b.txt
+        22  a.txt
+        24  a/b.txt
+        24  a_b.txt
+        10  binary-nonul.bin
+         8  binary-nul.bin
+        14  crlf.txt
+         0  empty.txt
+        18  exec.sh
+        11  latin1.txt
+         6  link-dir/inner.txt
+       111  link-file.md
+         4  link-to-pycache/x.pyc
+        14  lone-cr.txt
+        45  metadata.json.d/x.txt
+         9  mixed.txt
+        38  node_modules/dep/index.js
+         6  realdir/inner.txt
+        34  vcs-file/.git
+        22  z.txt
+        23  é.txt
+        26  日本.md
+  skip (excluded)  __pycache__
+  skip (excluded)  __pypackages__
+  skip (broken)    link-broken
+  follow symlink  link-file.md
+  skip (loop)      link-loop/
+  skip (outside)   link-outside.txt
+  skip (excluded)  metadata.json
+  skip (excluded)  nested/.git
+  skip (excluded)  pkg/__pycache__
+  skip (excluded)  sub/metadata.json
+d6a0b94b569042c32d782d42198db32c7a921f8449e75f82b0b6254367b61301

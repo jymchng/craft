@@ -1,0 +1,44 @@
+
+███████╗██╗  ██╗██╗██╗     ██╗     ███████╗
+██╔════╝██║ ██╔╝██║██║     ██║     ██╔════╝
+███████╗█████╔╝ ██║██║     ██║     ███████╗
+╚════██║██╔═██╗ ██║██║     ██║     ╚════██║
+███████║██║  ██╗██║███████╗███████╗███████║
+╚══════╝╚═╝  ╚═╝╚═╝╚══════╝╚══════╝╚══════╝
+
+┌   skills 
+│
+│  Tip: use the --yes (-y) and --global (-g) flags to install without prompts.
+[?25l│
+◇  Source: $STUDY/ai-skills-copy
+[?25h[?25l│
+◇  Local path validated
+[?25h[?25l│
+◇  Found 5 skills
+[?25h
+│
+◇  Available Skills
+│
+│    project-website
+│
+│      Create, repair and deploy a documentation website for any software project, in any language: a Next.js site with version-tagged docs (/docs/<version>/<page>), copy-as-markdown on every page, raw-markdown and MCP endpoints for AI agen
+│
+│    python-project
+│
+│      Configure, repair and standardise a Python project's engineering scaffolding — packaging, dependencies, lint, formatting, typing, tests, coverage, git hooks, CI and releases — with uv, nox, ruff, ty, pytest + coverage.py, prek, Hatch
+│
+│    typescript-application
+│
+│      Build, review and harden production-grade TypeScript applications: Node.js APIs and services, MCP servers, Cloudflare Workers and Wasmer Edge apps, background workers, CLIs and pnpm monorepos. Enforces strict tsconfig, runtime valida
+│
+│    vulnerabilities-scan
+│
+│      Repository-wide security audit that produces validated, CVSS 4.0-scored findings and consistent Markdown, HTML and PDF reports. Use when asked to scan, audit, assess, review or report on the security of a codebase, repository, applic
+│
+│    webapp-project
+│
+│      Production-shaped Next.js App Router web app delivery: scaffold from the bundled template, model PostgreSQL with Drizzle ORM, add Better Auth sign-in (16 OAuth providers) with multi-tenant authorisation, build screens with Server Com
+
+│
+└  Use --skill <name> to install specific skills
+

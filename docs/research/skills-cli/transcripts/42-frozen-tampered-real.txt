@@ -1,0 +1,15 @@
+$ (cwd=$STUDY/project) npx --yes skills@1.9.1 experimental_install -a universal --frozen-lockfile --force
+│
+●  Restoring 6 skills from skills-lock.json into .agents/skills/
+│
+◒  Downloading 1 source…◐  Downloading 1 source…◓  Downloading 1 source…◑  Downloading 1 source…◒  Downloading 1 source…◐  Downloading 1 source…◓  Downloading 1 source…◑  Downloading 1 source…◒  Downloading 1 source….◐  Downloading 1 source
+(node:PID) Warning: Keys with collection values will be stringified due to JS Object restrictions: "{ project_name }". Set mapAsMap: true to use object keys.
+(Use `node --trace-warnings ...` to show where the warning was created)
+◇  Downloaded 1 source
+│
+■  Failed to restore project-website, python-project, std, typescript-application, vulnerabilities-scan, webapp-project from $STUDY/ai-skills-copy: Cannot install with --frozen-lockfile because skills-lock.json is not up to date:
+│    std has changed since skills-lock.json was written
+│  Run again with --no-frozen-lockfile to update it.
+│
+■  Failed to restore 6 skills from skills-lock.json: project-website, python-project, std, typescript-application, vulnerabilities-scan, webapp-project
+exit=1

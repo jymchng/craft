@@ -1,0 +1,6 @@
+  project-website: refs-mentions=11 scripts-mentions=13 template-mentions=6 llms-mentions=2 distinct-reference-files=5 of 5
+  python-project: refs-mentions=16 scripts-mentions=11 template-mentions=3 llms-mentions=8 distinct-reference-files=5 of 5
+  typescript-application: refs-mentions=22 scripts-mentions=0 template-mentions=3 llms-mentions=0 distinct-reference-files=16 of 16
+  vulnerabilities-scan: refs-mentions=21 scripts-mentions=3 template-mentions=1 llms-mentions=0 distinct-reference-files=8 of 8
+  webapp-project: refs-mentions=45 scripts-mentions=0 template-mentions=2 llms-mentions=0 distinct-reference-files=19 of 19
+  github-workflows/std: refs-mentions=34 scripts-mentions=2 template-mentions=5 llms-mentions=0 distinct-reference-files=12 of 12

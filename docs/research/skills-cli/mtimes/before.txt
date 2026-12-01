@@ -1,0 +1,20 @@
+== $AI_SKILLS
+2026-11-30 10:36:34.051373635 +0100
+== ~/.agents
+2026-11-30 12:30:08.743177223 +0100
+== ~/.config/agents
+stat: cannot statx '~/.config/agents': No such file or directory
+== ~/.claude
+2026-12-01 18:11:15.802232563 +0100
+== ~/.codex
+2026-12-01 18:03:05.809451582 +0100
+== ~/.config/opencode
+2026-11-08 11:18:43.602610805 +0100
+
+ai-skills tree (path, mtime, size, type) sha256 + count:
+8b1b103059b3a1269d7eb49082c05600310cd13e63fc2beba4082d98d8a76b3d  -
+90561
+~/.agents tree sha256:
+dd096ac4c8e8b5368282475c9bee33c5cf50187737f920ed33c7fa87cad284b2  -
+~/.config/agents exists?
+ls: cannot access '~/.config/agents': No such file or directory

@@ -1,0 +1,5 @@
+$ (cwd=$STUDY/project) npx --yes skills@1.9.1 check
+Checking for skill updates…
+No project skills to update.
+Install project skills with npx skills add <package>
+exit=0

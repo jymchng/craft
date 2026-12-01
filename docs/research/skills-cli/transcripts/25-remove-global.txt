@@ -1,0 +1,10 @@
+$ (cwd=$STUDY/project-claude) npx --yes skills@1.9.1 remove std -g -y
+│
+◇  Found 6 unique installed skill(s)
+│
+◇  Removal process complete
+│
+◆  Successfully removed 1 skill(s)
+│
+└  Done!
+exit=0

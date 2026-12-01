@@ -1,0 +1,10 @@
+d .
+d ./.claude
+d ./.claude/skills
+d ./.claude/skills/project-website
+d ./.claude/skills/python-project
+d ./.claude/skills/std
+d ./.claude/skills/typescript-application
+d ./.claude/skills/vulnerabilities-scan
+d ./.claude/skills/webapp-project
+f ./skills-lock.json

@@ -1,0 +1,35 @@
+$ (cwd=$STUDY/project-claude) npx --yes skills@1.9.1 add $STUDY/ai-skills-copy --full-depth -s webapp-project -a claude-code -a universal -g -y
+┌   skills 
+│
+│  Tip: use the --yes (-y) and --global (-g) flags to install without prompts.
+│
+◇  Source: $STUDY/ai-skills-copy
+│
+◇  Local path validated
+│
+(node:PID) Warning: Keys with collection values will be stringified due to JS Object restrictions: "{ project_name }". Set mapAsMap: true to use object keys.
+(Use `node --trace-warnings ...` to show where the warning was created)
+◇  Found 6 skills
+│
+●  Selected 1 skill: webapp-project
+│
+◇  Installation Summary ────────────╮
+│                                   │
+│  ~/.agents/skills/webapp-project  │
+│    universal: Universal           │
+│    symlink → Claude Code          │
+│                                   │
+├───────────────────────────────────╯
+│
+◇  Installation complete
+│
+◇  Installed 1 skill ─────────────────╮
+│                                     │
+│  ✓ ~/.agents/skills/webapp-project  │
+│    universal: Universal             │
+│    symlinked: Claude Code           │
+│                                     │
+├─────────────────────────────────────╯
+│
+└  Done!  Review skills before use; they run with full agent permissions.
+exit=0

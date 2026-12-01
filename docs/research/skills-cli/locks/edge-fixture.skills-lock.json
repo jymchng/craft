@@ -1,0 +1,10 @@
+{
+  "version": 2,
+  "skills": {
+    "edge-fixture": {
+      "source": "../fixtures/edge-skill",
+      "sourceType": "local",
+      "computedHash": "d6a0b94b569042c32d782d42198db32c7a921f8449e75f82b0b6254367b61301"
+    }
+  }
+}

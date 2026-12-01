@@ -1,0 +1,24 @@
+---
+source: crates/craft-tui/src/testing/snapshot_tests.rs
+expression: "h.screen(*width, *height)"
+---
+craft · api-server · Fix the flaky login test
+❯ Run the tests.
+
+
+
+
+
+
+
+
+── ▲ Shell command ─────────────────────────────────────────
+ requested by agt_main · risk low · expires in 90s
+   Run a shell command in the workspace
+   command: cargo test login
+   reason: verify the fix
+ ▶ 1. Approve once
+   2. Approve for this session
+   3. Reject
+ Up/Down select, Enter confirm, 1-3 choose, c comment, Esc …
+▲ waiting for approval · 0s · 1 approval(s)          F1 help

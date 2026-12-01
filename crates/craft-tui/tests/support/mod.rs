@@ -406,9 +406,9 @@ impl FakeServer {
     pub fn add_workspace(&self, name: &str, directory: &str, branch: Option<&str>) -> String {
         let mut state = self.state();
         let n = state.next();
-        let id = format!("wsp_{n}");
+        let id = format!("wks_{n}");
         let mut workspace = json!({
-            "id": id, "project_id": "prj_1", "name": name, "kind": "local",
+            "id": id, "project_id": "prj_1", "name": name, "kind": "local_directory",
             "working_directory": directory, "created_at": TS, "updated_at": TS,
         });
         if let Some(branch) = branch {

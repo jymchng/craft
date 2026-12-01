@@ -1,0 +1,28 @@
+---
+source: crates/craft-tui/src/testing/snapshot_tests.rs
+expression: "h.screen(80, 24)"
+---
+craft · api-server · Fix the flaky login test
+
+
+
+
+
+
+
+
+
+                      No messages yet. Type below to start.
+
+
+
+
+
+
+
+▶ /mode <foreground|background>  change the execution mode of this session
+  /model                         unavailable: not available yet: Craft needs a …
+  /permissions                   unavailable: not available yet: Craft needs a …
+────────────────────────────────────────────────────────────────────────────────
+❯ /mo
+completed · craft-large · src/api-server (fix/login)                     F1 help

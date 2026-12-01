@@ -1,0 +1,24 @@
+---
+source: crates/craft-tui/src/testing/snapshot_tests.rs
+expression: "h.screen(*width, *height)"
+---
+craft · api-server · Fix the flaky login test
+
+
+
+
+
+
+
+▶ /help                          show keys and commands
+  /sessions
+  /resume [session id]
+  /approvals
+  /tasks
+  /agents
+  /new [title]
+  /clear
+  ↓ 25 more
+────────────────────────────────────────────────────────────
+❯ /
+completed · craft-large                              F1 help

@@ -1,0 +1,28 @@
+---
+source: crates/craft-tui/src/testing/snapshot_tests.rs
+expression: "h.screen(*width, *height)"
+---
+craft · api-server · Fix the flaky login test
+
+
+
+
+
+
+
+
+                      No messages yet. Type below to start.
+
+
+
+
+
+
+
+
+
+────────────────────────────────────────────────────────────────────────────────
+❯ Message craft, / for commands, @ for paths
+ error: message failed: the session is archived. Your text was kept; submit it
+ again  (Esc dismisses)  (+1 more, /status lists them)
+completed · craft-large · src/api-server (fix/login)                     F1 help

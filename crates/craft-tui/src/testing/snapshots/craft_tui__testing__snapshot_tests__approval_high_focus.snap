@@ -1,0 +1,6 @@
+---
+source: crates/craft-tui/src/testing/snapshot_tests.rs
+expression: focused
+---
+ ▶ 2. Reject
+RRRRRRRRRRRR

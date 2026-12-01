@@ -314,7 +314,7 @@ fn announce_new_approvals(cx: &mut Cx<'_>, fresh: &[ApprovalRequest]) {
     if new > 0 {
         cx.notify(
             NoticeLevel::Warn,
-            format!("{new} approval(s) waiting in other sessions (Ctrl+A)"),
+            format!("{new} approval(s) waiting in other sessions (Alt+A)"),
         );
     }
 }

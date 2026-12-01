@@ -80,7 +80,8 @@ struct Renderer<'a> {
     inline: Vec<Piece>,
     styles: Vec<Style>,
     containers: Vec<Container>,
-    lists: Vec<Option<u64>>,
+    /// Per open list: the next number (ordered lists) and the items so far.
+    lists: Vec<(Option<u64>, usize)>,
     links: Vec<(String, usize)>,
     code: Option<(String, String)>,
     table: Option<Table>,
@@ -452,23 +453,30 @@ impl<'a> Renderer<'a> {
                 if !self.lists.is_empty() {
                     self.gap = false;
                 }
-                self.lists.push(start);
+                self.lists.push((start, 0));
             }
             Tag::Item => {
                 self.flush_inline();
                 let nested = self.lists.len() > 1;
-                let marker = match self.lists.last_mut() {
-                    Some(Some(number)) => {
-                        let marker = format!("{number}. ");
-                        *number += 1;
-                        marker
+                let bullet = format!("{} ", self.o.glyphs.bullet);
+                let (marker, first_item) = match self.lists.last_mut() {
+                    Some((number, items)) => {
+                        let first_item = *items == 0;
+                        *items += 1;
+                        let marker = match number {
+                            Some(number) => {
+                                let marker = format!("{number}. ");
+                                *number += 1;
+                                marker
+                            }
+                            None => bullet,
+                        };
+                        (marker, first_item)
                     }
-                    _ => format!("{} ", self.o.glyphs.bullet),
+                    None => (bullet, true),
                 };
-                let first_item = !self
-                    .out
-                    .last()
-                    .is_some_and(|line| rich::line_width(line) > 0);
+                // Only the first item of a top-level list is set off from
+                // what precedes it; the items themselves are tight.
                 if nested || !first_item {
                     self.gap = false;
                 }

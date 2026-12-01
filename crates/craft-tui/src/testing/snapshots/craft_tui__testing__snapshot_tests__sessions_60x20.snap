@@ -1,0 +1,24 @@
+---
+source: crates/craft-tui/src/testing/snapshot_tests.rs
+expression: "h.screen(*width, *height)"
+---
+craft · api-server · Fix the flaky login test › Sessions
+
+╭ Sessions ────────────────────────────────────────────────╮
+│[recent]  active   waiting   background                   │
+│/ search  Enter open  n new  x archive  Tab filter  Esc c…│
+│▶ Fix the flaky login test  [completed] foreground / open…│
+│  Upgrade the web framework  [running] foreground / detac…│
+│  Write release notes  [waiting for approval] foreground …│
+│                                                          │
+│                                                          │
+│                                                          │
+│                                                          │
+│                                                          │
+│                                                          │
+│                                                          │
+│                                                          │
+│                                                          │
+╰──────────────────────────────────────────────────────────╯
+❯ Message craft, / for commands, @ for paths
+completed · craft-large                              F1 help

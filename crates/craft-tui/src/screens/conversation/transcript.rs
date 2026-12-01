@@ -308,7 +308,16 @@ fn render_entry(
             ItemKind::ApprovalResponse => context.approval_response(item),
             ItemKind::Error => match item.item.typed_payload() {
                 Ok(ItemPayload::Error(p)) => {
-                    context.error(&format!("{:?}", p.kind), &p.message, false)
+                    // The kind as the server wrote it, so a kind this
+                    // version does not know is still named.
+                    let kind = item
+                        .item
+                        .payload
+                        .get("kind")
+                        .and_then(|kind| kind.as_str())
+                        .unwrap_or("unknown")
+                        .replace('_', " ");
+                    context.error(&kind, &p.message, false)
                 }
                 _ => context.other(item),
             },

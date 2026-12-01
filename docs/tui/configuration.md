@@ -1,0 +1,115 @@
+# Craft TUI configuration
+
+The TUI reads no files and no environment variables for its configuration.
+The host that starts it (the `craft` CLI) loads the user's configuration and
+maps it into `craft_tui::TuiConfig`, which is passed through
+`TuiOptions::with_config`. This document describes that struct.
+
+Configuration is validated when it is applied. An invalid value never stops
+the TUI from starting: it produces a `ConfigIssue { field, problem }` with an
+actionable message, the default is used instead, and the issues are shown as
+notifications. `/config` shows the configuration in effect.
+
+## Settings
+
+| Field | Type | Default | Meaning | Validation |
+|---|---|---|---|---|
+| `theme` | string | `dark` (`monochrome` without colour) | theme id | must be a built-in or custom theme |
+| `custom_themes` | list of `ThemeSpec` | none | user themes | each spec is validated; an invalid one is ignored |
+| `keybindings` | list of `{scope, chord, command}` | none | overrides; `command: "none"` unbinds | scope, chord and command id are checked |
+| `default_screen` | string | `conversation` | route shown at start-up | must exist and need no session |
+| `ascii` | bool | detected from the locale | force ASCII (`true`) or Unicode glyphs | |
+| `color` | bool | detected (`NO_COLOR`, `TERM`) | force colour on or off | |
+| `mouse` | bool | `false` | enable mouse reporting (wheel scrolling) | ignored when the terminal has no mouse support |
+| `bell` | bool | `false` | ring the bell on warnings and errors | |
+| `reduced_motion` | bool | `false` | at most `animations = reduced` | |
+| `animations` | `full` \| `reduced` \| `off` | `full` | motion (see below) | other values are reported |
+| `toast_secs` | 1..=60 | 4 | lifetime of information notifications; warnings stay at least six seconds, errors until dismissed | out of range: default |
+| `refresh_secs` | 1..=3600 | 5 | interval of the background refresh of sessions and approvals | out of range: default |
+| `status_line` | list of segment ids | every segment | status-line segments in order of priority | unknown ids are reported and skipped |
+| `markdown` | bool | `true` | render assistant messages as Markdown | |
+| `syntax_highlighting` | bool | `true` | highlight fenced code | |
+| `expand_tool_output` | bool | `false` | show tool output expanded instead of as a preview | |
+| `tool_preview_lines` | 1..=50 | 3 | output lines of a collapsed result | out of range: default |
+| `text_measure` | 40..=400 | 100 | widest text column of the transcript | out of range: default |
+| `composer_max_rows` | 1..=50 | a third of the terminal, at least 3 | most rows the composer may take | out of range: default |
+| `paste_collapse_lines` | 1..=1000 | 8 | pastes with more lines become a placeholder | out of range: default |
+| `alternate_screen` | bool | when the terminal has one | use the alternate screen | |
+| `keyboard_enhancement` | bool | when the terminal supports it | ask for distinct modified keys (Shift+Enter as a new line) | |
+| `tmux` | table | none | settings of the tmux integration | passed through unchanged; validated by the tmux module |
+| `extensions` | map of id to value | none | initial state of registered extensions | unknown ids are reported |
+
+## Status-line segments
+
+Segments are shown in the configured order and dropped from the right when
+the terminal is narrow, so the order is the priority. A segment without a
+value is omitted. A connection problem is always shown first.
+
+<!-- generated:segments -->
+| Order | Segment id |
+|---|---|
+| 1 | `state` |
+| 2 | `elapsed` |
+| 3 | `approvals` |
+| 4 | `model` |
+| 5 | `queue` |
+| 6 | `workspace` |
+| 7 | `processes` |
+| 8 | `agents` |
+| 9 | `tokens` |
+| 10 | `cost` |
+| 11 | `mode` |
+| 12 | `attachment` |
+| 13 | `clients` |
+| 14 | `loading` |
+| 15 | `connection` |
+<!-- /generated:segments -->
+
+What each segment shows and where it comes from is in
+[`design.md`](design.md#6-status-line-research-144).
+
+## Themes
+
+Built in: `dark`, `light`, `high-contrast`, `monochrome`.
+
+A custom theme is a `ThemeSpec { id, base, tokens }`: it starts from a
+built-in theme (`base`, default `dark`) and overrides tokens. A token value is
+a space-separated list of `fg=<colour>`, `bg=<colour>` and modifiers (`bold`,
+`dim`, `italic`, `underlined`, `reversed`). Colours are ANSI names (`red`,
+`light-blue`, `dark-gray`, …), `#rrggbb`, or an index `0`-`255`.
+
+Tokens: `base`, `dim`, `accent`, `ok`, `warn`, `error`, `selection`, `focus`,
+`border`, `user`, `assistant`, `tool`, `diff_add`, `diff_del`, `diff_hunk`,
+`diff_context`, `line_number`, `header`, `status`, `prompt`, `user_band`,
+`heading`, `code`, `code_block`, `gutter`, `link`, `quote`, `focus_line`,
+`badge`, `syn_keyword`, `syn_string`, `syn_comment`, `syn_number`, `syn_type`,
+`syn_function`, `syn_constant`.
+
+An unknown base, an unknown token or an unparsable value rejects the whole
+theme with one issue per problem.
+
+The theme is adapted to the terminal: 24-bit colours become the nearest
+256-colour or 16-colour entry (`COLORTERM`, `TERM`), subtle backgrounds are
+dropped below 256 colours, and without colour (`NO_COLOR`, `TERM=dumb`) the
+monochrome theme is used.
+
+## Motion
+
+| `animations` | Behaviour |
+|---|---|
+| `full` | spinner, sweep, blinking marker of running tools, completion flash, streaming caret |
+| `reduced` | every indicator is static; elapsed counters keep updating once per second |
+| `off` | plain state glyphs; the output does not depend on the animation clock |
+
+`full` becomes `reduced` when `reduced_motion` is set and on terminals
+without colour or Unicode. The timings are listed in
+[`design.md`](design.md#10-motion).
+
+## Terminal behaviour
+
+* Raw mode, the alternate screen, bracketed paste and focus reporting are
+  enabled on entry and restored on every exit path (normal exit, error,
+  panic, SIGINT/SIGTERM/SIGHUP).
+* The kitty keyboard protocol is enabled only when the terminal answers the
+  query; mouse reporting only when `mouse` is set.
+* Nothing but the renderer writes to the terminal while the TUI is active.

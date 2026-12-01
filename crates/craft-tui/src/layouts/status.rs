@@ -388,7 +388,14 @@ pub fn line(ctx: &RenderContext<'_>, width: usize) -> Line<'static> {
         parts.iter().map(|(_, text, _)| rich::width(text)).sum::<usize>()
             + separator_width * parts.len().saturating_sub(1)
     };
-    while parts.len() > 1 && total(&parts) > width {
+    let hint = "F1 help";
+    // The hint keeps its place at the right edge; the segments share the rest.
+    let room = if width >= 30 {
+        width - hint.len() - 2
+    } else {
+        width
+    };
+    while parts.len() > 1 && total(&parts) > room {
         parts.pop();
     }
     let mut spans: Vec<Span<'static>> = Vec::new();
@@ -422,8 +429,7 @@ pub fn line(ctx: &RenderContext<'_>, width: usize) -> Line<'static> {
             spans.push(Span::styled(text, *style));
         }
     }
-    let mut spans = rich::truncate(spans, width, ctx.glyphs.ellipsis);
-    let hint = "F1 help";
+    let mut spans = rich::truncate(spans, room, ctx.glyphs.ellipsis);
     let used = rich::spans_width(&spans);
     if used + hint.len() + 2 <= width {
         spans.push(Span::raw(" ".repeat(width - used - hint.len())));

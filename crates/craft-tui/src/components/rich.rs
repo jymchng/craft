@@ -49,6 +49,8 @@ pub struct LineBuilder {
     lines: Vec<Vec<Span<'static>>>,
     current: Vec<Span<'static>>,
     used: usize,
+    /// The current line continues a wrapped one (leading spaces are dropped).
+    continuation: bool,
 }
 
 impl LineBuilder {
@@ -60,6 +62,7 @@ impl LineBuilder {
             lines: Vec::new(),
             current: Vec::new(),
             used: 0,
+            continuation: false,
         }
     }
 
@@ -121,6 +124,7 @@ impl LineBuilder {
         if self.used > 0 && self.used + word_width > self.width {
             self.trim_trailing_space();
             self.newline();
+            self.continuation = true;
         }
         if word_width <= self.width.saturating_sub(self.used) {
             for (text, style) in word {
@@ -178,11 +182,15 @@ impl LineBuilder {
                 if separator == '\n' {
                     self.trim_trailing_space();
                     self.newline();
-                } else if self.used > 0 && self.used < self.width {
-                    self.append(" ", *style);
+                    self.continuation = false;
                 } else if self.used >= self.width {
                     self.trim_trailing_space();
                     self.newline();
+                    self.continuation = true;
+                } else if self.used > 0 || !self.continuation {
+                    // Indentation at the start of a line is kept; a space
+                    // that would start a continuation line is dropped.
+                    self.append(" ", *style);
                 }
                 rest = &rest[chunk.len() + 1..];
             }

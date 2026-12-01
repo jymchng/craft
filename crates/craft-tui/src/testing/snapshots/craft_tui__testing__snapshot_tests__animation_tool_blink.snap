@@ -1,0 +1,7 @@
+---
+source: crates/craft-tui/src/testing/snapshot_tests.rs
+expression: blink
+---
+   0 ms: ◆ bash(cargo test)  running  7s
+ 500 ms: ◇ bash(cargo test)  running  7s
+1000 ms: ◆ bash(cargo test)  running  7s

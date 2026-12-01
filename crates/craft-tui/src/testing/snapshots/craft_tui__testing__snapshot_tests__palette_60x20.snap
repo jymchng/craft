@@ -1,0 +1,24 @@
+---
+source: crates/craft-tui/src/testing/snapshot_tests.rs
+expression: "h.screen(*width, *height)"
+---
+craft · api-server · Fix the flaky login test › Commands
+
+╭ Commands ────────────────────────────────────────────────╮
+│❯ _  type to search, Enter runs, Esc closes               │
+│▶ Help and keyboard shortcuts    /help · F1               │
+│  Command palette                                         │
+│  Browse sessions                                         │
+│  Resume a session                                        │
+│  Pending approvals                                       │
+│  Background tasks                                        │
+│  Child agents                                            │
+│  Back to the conversation                                │
+│  Go back                                                 │
+│  New session                                             │
+│  Start over                                              │
+│  Interrupt the active turn                               │
+│  Cancel active and queued tur…                           │
+╰──────────────────────────────────────────────────────────╯
+❯ Message craft, / for commands, @ for paths
+completed · craft-large                              F1 help

@@ -1,14 +1,19 @@
-# TUI architecture (`craft-tui`): the foundation
+# TUI architecture (`craft-tui`)
 
-Status: **foundation** (PRD 07 Phase 2 on the structure of PRD 06). The
-architecture, state model, client integration, registries and test harness are
-in place. The presentation is deliberately plain. The visual design, the
-richer interactive features and the tmux integration are later phases; the
-section [What the next phases fill in](#what-the-next-phases-fill-in) lists
-exactly what is missing and where it plugs in.
+Status: the foundation (PRD 07 Phase 2 on the structure of PRD 06) plus the
+visual interface and the interactive features (PRD 07 Phases 3 and 4). The
+tmux integration (Phase 5) is a separate module; `/tmux` is only reserved in
+the command registry.
 
-Sources: PRD 01 §17 and §27, PRD 06 (architecture), PRD 07 §5 to §12 and §15,
-ADR 0001 (headless first), ADR 0005 (protocol), ADR 0007 (crate boundaries).
+This document describes the structure: the loop, the state layers, the
+contracts between modules and the rules that are enforced mechanically. What
+the interface looks like and why is in [`docs/tui/design.md`](../tui/design.md);
+keys are in [`docs/tui/keybindings.md`](../tui/keybindings.md), settings in
+[`docs/tui/configuration.md`](../tui/configuration.md).
+
+Sources: PRD 01 §17 and §27, PRD 06 (architecture), PRD 07 §5 to §15,
+ADR 0001 (headless first), ADR 0005 (protocol), ADR 0007 (crate boundaries),
+ADR 0013 (rendering dependencies).
 
 ## Principle
 
@@ -34,7 +39,7 @@ flowchart LR
         timer["timer"]
         signal["signals"]
     end
-    sources -->|"TuiEvent (typed, 7 categories)"| loop["event loop<br/>app::App::run"]
+    sources -->|"TuiEvent (typed, 7 categories)"| loop["event loop<br/>app::App::run<br/>paint cap, animation clock"]
     loop --> dispatch["dispatch::handle_event<br/>keys -> commands -> TuiAction<br/>one central router"]
     dispatch -->|"state transitions"| state["AppState<br/>application cache / client state / UI state"]
     dispatch -->|"Effect::Request {id, ClientRequest}"| runner
@@ -54,9 +59,15 @@ flowchart LR
    I/O, so input can never block event processing.
 4. The loop hands `Effect::Request` to the client runner without waiting,
    drains whatever else is already queued (bounded, input first), and renders
-   one frame.
-5. The runner performs the protocol calls on owned tasks and answers with a
+   at most one frame per 33 ms, and only when something visible changed
+   (`UiState::redraw`).
+5. While `animation::demand` reports motion bound to real state the loop
+   also schedules animation frames (`TuiEvent::Frame`); otherwise it arms no
+   animation timer.
+6. The runner performs the protocol calls on owned tasks and answers with a
    background event carrying the same request id.
+7. Syntax highlighting queued by a render runs on a blocking worker owned by
+   the app's task set; when it is done it asks for a redraw.
 
 ## Modules
 
@@ -66,12 +77,13 @@ flowchart LR
 | `actions` | `TuiAction` (six categories), `Effect` | protocol DTOs |
 | `dispatch` | the one dispatcher: events and actions to state and effects | state, registries |
 | `state` | `AppState` and its three layers; `SessionView` projection; activity model | protocol DTOs |
-| `client` | `ClientRequest`/`ClientResponse` vocabulary and the `ClientRunner` | **`craft-client`** |
+| `client` | `ClientRequest`/`ClientResponse` vocabulary, the `ClientRunner`, the stream intake adapter (`client::intake`) | **`craft-client`** |
+| `animation` | the animation clock, the spec table, pure primitives, `demand` | state (read-only) |
 | `navigation` | `NavigationRegistry`, `RouteDefinition`, guards, `NavigationState` | nothing UI |
 | `commands` | `CommandRegistry` (keys and slash commands), `KeybindingRegistry` | state (read-only) |
 | `screens` | the `Screen` contract, `ScreenRegistry`, plain built-in screens | state (read-only), components |
-| `components` | reusable models and widgets (composer `Editor`, text, lists, panels) | themes |
-| `layouts` | shell geometry and the single render entry point | screens, components |
+| `components` | reusable models and renderers: composer `Editor`, styled text layout (`rich`), `markdown`, `highlight`, `diff`, `ansi`, the block cache (`transcript`), lists, panels | themes |
+| `layouts` | shell geometry, header, notifications, status line (`layouts::status`), the single render entry point | screens, components |
 | `themes` | `Theme` tokens, built-in themes, validated custom themes, `Glyphs` | - |
 | `terminal` | `TerminalGuard`, `TerminalCapabilities`, input conversion, signals | crossterm, tokio |
 | `extensions` | `TuiExtension`, scoped registrars, grants, isolation | registries |
@@ -88,8 +100,7 @@ Mechanically enforced rules (`tests/architecture.rs`):
 * `components` do not depend on `screens`; `navigation` does not depend on
   widgets; `screens`/`layouts` never reach the runner or the dispatcher;
 * `extensions` never see `AppState` or the client;
-* nothing prints to stdout/stderr; there is no storage dependency; there is
-  no `tmux` module yet.
+* nothing prints to stdout/stderr; there is no storage dependency.
 
 ## State: three layers
 
@@ -103,6 +114,16 @@ Mechanically enforced rules (`tests/architecture.rs`):
 
 Only the dispatcher mutates `AppState`. Screens receive `&mut UiState` plus the
 other two layers read-only; render code receives `&AppState`.
+
+Two things in the UI state are not state in the strict sense and are
+documented as such:
+
+* `UiState::render` is a **memo** (`components::transcript::RenderCache`):
+  the wrapped lines of the transcript and the highlighting results. It
+  compares equal to any other cache, a clone shares it, and losing it costs
+  a re-render. It is the only thing a render writes.
+* `UiState::animation` is the **animation clock**: it advances only through
+  `TuiEvent::Frame`, so rendering stays a pure function of the state.
 
 ### The session projection
 
@@ -151,6 +172,9 @@ The renderer consumes activities; it never parses rendered text.
 | composer text / history | 256 KiB / 200 entries |
 | queued inputs / drafts | 32 / 16 |
 | toasts / notification log | 4 / 200 |
+| output looked at per item / lines of an expanded item | 256 KiB / 400 |
+| highlighted block / queue / cache | 64 KiB, 3 000 lines / 64 jobs / 256 results, 4 MiB |
+| expansion toggles / collapsed pastes / session back stack | 256 / 16 / 16 |
 | sessions listed / approvals | 500 / 256 |
 | pending requests | 64 |
 | back stack / recent routes | 32 / 8 |
@@ -163,8 +187,8 @@ The renderer consumes activities; it never parses rendered text.
 | Category | Type | Examples |
 |---|---|---|
 | Navigation | `NavAction` | `To(NavTarget)`, `Back` |
-| Presentation | `UiAction` | `Move`, `Page`, `Activate`, `Cancel`, `Input`, `Paste`, `Composer(..)`, `Confirm`, `ShowApproval`, `Notify`, `SetTheme` |
-| Client request | `ClientAction` | `Refresh`, `OpenSession`, `ReloadSession`, `LoadHistory`, `CancelPending`, `RetryLast` |
+| Presentation | `UiAction` | `Move`, `Page`, `Activate`, `Cancel`, `Input`, `Paste`, `Composer(..)`, `Prompt(..)`, `RunCommand`, `ClearOrQuit`, `Confirm`, `ShowApproval`, `Notify`, `SetTheme` |
+| Client request | `ClientAction` | `Refresh`, `OpenSession`, `OpenChild`, `Back`, `LoadTasks`, `LoadWorkspaces`, `ReloadSession`, `LoadHistory`, `CancelPending`, `RetryLast` |
 | Application command | `AppCommand` | `SendMessage`, `Steer`, `Interrupt`, `CancelTurns`, `Archive`, `Fork`, `SetMode`, `Attach`, `Detach`, `CreateSession`, `Approve`, `Reject` |
 | Extension | `ExtensionAction` | addressed to one extension's handler |
 | System | `SystemAction` | `Quit`, `ForceQuit`, `Bell` |
@@ -189,9 +213,11 @@ Asynchronous requests:
   (`/retry`) issues it again. A rejected message is handed back to the
   composer instead.
 
-After every event two invariants are re-established (`Cx::settle`): the
-approval dialog follows the pending approvals of the open session, and the
-local input queue drains when no turn is active.
+After every event the invariants are re-established (`Cx::settle`): the
+approval prompt follows the pending approvals of the open session, its
+selection belongs to the approval it shows (the focus starts on the safe
+default for the request's risk), and the local input queue drains when no
+turn is active.
 
 ## Client integration
 
@@ -200,6 +226,11 @@ local input queue drains when no turn is active.
 * Each request runs on a task in the runner's `JoinSet` under one
   `CancellationToken`; results are sent into the bounded event channel with
   `send().await`.
+* Every item of the session stream passes through one function,
+  `client::intake::stream_event`. Text deltas arrive today as durable
+  `item.delta` events; the unsequenced live channel the SDK is gaining maps
+  to `StreamEvent::Delta` there, which `SessionView::apply_live_delta`
+  already reduces.
 * Opening a session is one task: attach (if negotiated), `event.snapshot`,
   answer the request, then `subscribe_session(after = snapshot sequence)` and
   forward the stream. The dispatcher therefore always sees "snapshot, then
@@ -243,13 +274,22 @@ panel. There is no sidebar.
 
 | Route | Screen | Presentation |
 |---|---|---|
-| `conversation` | timeline, queued inputs, composer | primary |
-| `sessions` | session browser with search | overlay |
+| `conversation` | transcript, queued inputs, composer or approval prompt | primary |
+| `sessions` | session browser: filters, search, archive | overlay |
+| `new-session` | form: title, workspace, project, mode, first message | overlay |
+| `executions` | tasks: processes and child agents of the open session | overlay |
 | `approvals` | pending approvals of every session | overlay |
+| `palette` | command palette | overlay |
+| `settings` | status and the configuration in effect | overlay |
 | `help` | keys and commands, generated from the registries | overlay |
 
-Route ids reserved for later screens: `home`, `workspaces`, `new-session`,
-`executions`, `agents`, `artifacts`, `settings` (`navigation::routes`).
+Route ids still reserved: `home`, `workspaces`, `agents`, `artifacts`
+(`navigation::routes`).
+
+A child session opened from a delegation or from the tasks overlay pushes
+its parent on `ConversationUi::session_stack`; `/back` returns. The parked
+state of a session that is not open (draft, cursor, scroll, expansions,
+collapsed pastes) is restored when it is opened again.
 
 ### The screen contract
 
@@ -259,7 +299,7 @@ pub trait Screen: Send + Sync {
     fn presentation(&self) -> Presentation;                       // default: Overlay
     fn key_scopes(&self, state: &AppState) -> Vec<KeyScope>;      // default: [Screen(id), Component("list")]
     fn on_enter(&self, state: &AppState) -> Vec<TuiAction>;       // default: none
-    fn update(&self, ui: &mut UiState, ctx: &UpdateContext<'_>, action: &UiAction) -> Vec<TuiAction>;
+    fn update(&self, ui: &mut UiState, ctx: &UpdateContext<'_>, action: &UiAction) -> Vec<TuiAction>;   // ctx carries the theme and glyphs so that layout shares the render cache
     fn render(&self, ctx: &RenderContext<'_>, frame: &mut Frame<'_>, area: Rect);
 }
 ```
@@ -277,10 +317,14 @@ user of the component; keys arrive through model methods and bindings live in
 the central registry; effects are returned as actions; empty states are
 explicit; status is text as well as colour; every glyph has an ASCII fallback.
 
-Available now: `editor::Editor` (the composer model: multiline buffer, cursor
-and word movement, word and line deletion, bounded history with draft stash,
-paste normalisation), `text` (cell-width aware wrap, truncate, sanitize),
-`widgets` (panel, selectable list, empty state, geometry helpers).
+Available: `editor::Editor` (the composer model: multiline buffer, readline
+keys, kill and yank, undo, bounded history, paste normalisation), `rich`
+(wrapping, truncating and padding styled spans by cell width and grapheme),
+`markdown` (CommonMark plus tables to lines, with an incremental mode for
+streaming text), `highlight` (bounded, off the render path), `diff`
+(numbered unified diffs), `ansi` (tool output to styled lines, sanitised),
+`transcript` (the block cache), `text` and `widgets` (plain text helpers,
+panel, list, empty state).
 
 ## Commands and keybindings
 
@@ -291,70 +335,25 @@ Keys and slash commands resolve through the same registry; the palette of the
 interactive phase will use `CommandRegistry::search` (fuzzy, context-aware,
 unavailable commands listed last with the reason).
 
-### Slash commands
+The command table (with what is available and what waits for a Craft
+capability) is generated into
+[`docs/tui/design.md`](../tui/design.md#7-commands); the key table into
+[`docs/tui/keybindings.md`](../tui/keybindings.md). Both are produced from
+`Registries::builtin()` by `tests/docs.rs`, which fails when they drift.
 
-| Command | Effect |
-|---|---|
-| `/help` | help overlay |
-| `/sessions` | session browser |
-| `/resume [session id]`, `/open` | open a session (no argument: browser) |
-| `/new [title]` | create a session and open it |
-| `/interrupt` | interrupt the active turn |
-| `/cancel` | cancel active and queued turns (confirmation) |
-| `/steer <text>` | send guidance to the running turn |
-| `/archive` | archive the session (confirmation) |
-| `/fork [title]` | fork the session |
-| `/mode <foreground\|background>` | change execution mode |
-| `/attach`, `/detach` | attachment (detach also closes the session locally) |
-| `/history` | load older history (`transcript.read`) |
-| `/unqueue` | drop queued inputs |
-| `/approvals` | pending approvals overlay |
-| `/theme [id]` | switch theme (no argument: next) |
-| `/status` | connection, session and pending work |
-| `/refresh`, `/stop`, `/retry` | reload; cancel the pending request; retry the last failure |
-| `/exit`, `/quit`, `/q` | leave the TUI |
-| `/model`, `/permissions`, `/plan`, `/compact`, `/clear`, `/agents`, `/tasks`, `/config`, `/tmux` | **reserved**: registered so the names are taken; they answer "arrives with the interactive/tmux phase" |
-
-Unknown commands suggest similar names. A single line starting with `/` and a
-letter is a command and is executed by Enter; anything else is a message.
-
-### Default keys
+A command that needs a capability Craft does not have is registered with
+`CommandDefinition::unavailable(slash, title, description, missing)`: it is
+listed everywhere, dimmed, and names the missing capability; it has no
+behaviour to fake.
 
 Scopes are resolved most specific first: `component:<name>` of the focused
-component, `screen:<route>`, then `global`. The help overlay is generated
-from the live registry and therefore always shows the bindings in effect,
-including user overrides and recorded conflicts.
+component, `screen:<route>`, then `global`. Conflict detection: registering a
+second command on the same `(scope, chord)` is a `KeyConflict`. Defaults and
+extensions are refused; a user binding wins and the override is recorded.
 
-| Scope | Key | Command |
-|---|---|---|
-| global | Ctrl+Q | exit |
-| global | F1 | help |
-| global | Ctrl+O | session browser |
-| global | Ctrl+A | pending approvals |
-| global | Ctrl+L | refresh |
-| composer | Enter | new line (executes a slash command line) |
-| composer | Ctrl+Enter, Alt+Enter, Ctrl+S | submit |
-| composer | Tab | complete slash command or argument |
-| composer | Ctrl+P / Ctrl+N | history previous / next (also Up/Down at the first/last line) |
-| composer | Alt+Up | move the newest queued input back into the composer |
-| composer | Alt+S | send the text to the running turn (steer) |
-| composer | Esc | clear the input, then return to the newest content |
-| composer | Ctrl+C | interrupt the active turn (never quits) |
-| composer | PageUp / PageDown, Ctrl+Home / Ctrl+End | scroll the timeline |
-| composer (text) | arrows, Home/End, Ctrl+Left/Right, Alt+B/F, Backspace, Delete, Ctrl+W, Ctrl+K, Ctrl+U | editing (`Editor::handle_key`) |
-| list | j/k, Up/Down, PageUp/PageDown, g/G, Home/End | move |
-| list | Enter / Esc, q | activate / close |
-| screen:sessions | `/`, n, x | search, new session, archive selected |
-| search | Enter / Esc | keep filter / clear filter |
-| dialog | y / n, Esc | confirm / cancel (Enter does nothing: the safe default is "no") |
-| dialog (approval) | a / s / r / Esc | approve once / allow for session (only when offered) / reject / decide later |
-
-Ctrl+Enter is indistinguishable from Enter on terminals without the kitty
-keyboard protocol; Alt+Enter and Ctrl+S always work.
-
-Conflict detection: registering a second command on the same `(scope, chord)`
-is a `KeyConflict`. Defaults and extensions are refused; a user binding wins
-and the override is recorded. `KeybindingRegistry::conflicts()` lists both.
+The text-editing keys of the composer (`Editor::handle_key`,
+`EDITING_KEYS`) are the editor's contract, not commands; the help overlay
+lists them next to the registry's bindings.
 
 ### Input queue and steering
 
@@ -363,25 +362,28 @@ queued locally, shown above the composer and sent one at a time when the turn
 ends. Alt+Up edits the newest queued input, `/unqueue` drops the queue. Each
 input gets its own idempotency key (`<instance>-<n>`), sent as
 `meta.idempotency_key` of `turn.start`. Steering is explicit (`/steer`,
-Alt+S): nothing is silently redirected into a running turn. The queue is
-presentation state: it is not shared between clients and is discarded (with
-a confirmation on quit, a warning on session switch) if it was not sent.
+Alt+S, Ctrl+Enter): nothing is silently redirected into a running turn. The
+queue is presentation state: it is not shared between clients and is
+discarded (with a confirmation on quit, a warning on session switch) if it
+was not sent.
 
 ## Themes and terminal capabilities
 
-* `Theme` is a struct of semantic tokens (`base`, `dim`, `accent`, `ok`,
-  `warn`, `error`, `selection`, `focus`, `border`, `user`, `assistant`,
-  `tool`, `diff_add`, `diff_del`, `diff_hunk`). Render code uses tokens only.
+* `Theme` is a struct of semantic tokens (text, status, messages, diff,
+  Markdown, syntax classes, header, status line, focus). Render code uses
+  tokens only; the token list is in `docs/tui/configuration.md`.
 * Built in: `dark` (default), `light`, `high-contrast`, `monochrome`.
 * Custom themes are `ThemeSpec`s (`id`, `base`, `tokens`) validated by
   `Theme::from_spec`; an invalid spec is rejected with one issue per problem
   and nothing is applied.
+* `Theme::adapted(ColorDepth)` degrades a theme: 24-bit to 256 colours, to
+  16 colours (subtle backgrounds dropped), to none (monochrome).
 * `Glyphs::UNICODE` / `Glyphs::ASCII` hold every symbol and the border set.
-* `TerminalCapabilities` (unicode, color, true color, mouse, alternate
-  screen, images, hyperlinks, clipboard, cursor positioning, resize) is
+* `TerminalCapabilities` (unicode, colour, 24-bit and 256 colours, mouse,
+  alternate screen, synchronized output, keyboard enhancement, ...) is
   detected from `TERM`, `COLORTERM`, `NO_COLOR`, locale variables and known
-  terminal markers by a pure function. No colour selects the monochrome
-  theme; no Unicode selects ASCII glyphs; configuration can force either.
+  terminal markers by a pure function; the keyboard protocol is asked from
+  the terminal at start-up. Configuration can force glyphs and colour.
 
 ## Extensions
 
@@ -416,16 +418,9 @@ dynamic loading.
 TUI reads no files and does not depend on `craft-config`; the CLI maps its
 configuration into it.
 
-| Field | Meaning | Validation |
-|---|---|---|
-| `theme` | theme id | must be registered, else default |
-| `custom_themes` | `ThemeSpec`s | each validated, invalid ones ignored |
-| `keybindings` | `{scope, chord, command}`; `command: "none"` unbinds | scope, chord and command id checked |
-| `default_screen` | start route when no session is opened | must exist and need no session |
-| `ascii`, `color` | force glyph set / colour | - |
-| `mouse`, `bell`, `reduced_motion` | terminal behaviour, notifications, animation | - |
-| `toast_secs`, `refresh_secs` | 1..=60, 1..=3600 | out of range: default |
-| `extensions` | initial store per extension id | unknown id reported |
+The fields, their defaults and their validation are listed in
+[`docs/tui/configuration.md`](../tui/configuration.md). `TuiConfig::tmux` is
+an opaque table passed through to the tmux integration.
 
 Every problem is a `ConfigIssue { field, problem }` with an actionable
 message; start-up never fails because of configuration, and the issues are
@@ -433,9 +428,10 @@ shown as notifications.
 
 ## Terminal safety
 
-* `TerminalGuard<O: TerminalOps>` enters raw mode, the alternate screen and
-  bracketed paste, and restores them on drop, exactly once. If entering fails
-  half way, what was switched is restored.
+* `TerminalGuard<O: TerminalOps>` enters raw mode, the alternate screen,
+  bracketed paste and focus reporting (plus the keyboard protocol and mouse
+  reporting when enabled), and restores them on drop, exactly once. If
+  entering fails half way, what was switched is restored.
 * `install_panic_hook` restores the terminal before the panic message is
   printed (skipped for isolated extension panics).
 * `shutdown_signal` resolves on SIGINT, SIGTERM and SIGHUP; the loop then
@@ -450,11 +446,12 @@ shown as notifications.
 
 `layouts::shell`, `overlay_area`, `dialog_area` and
 `screens::conversation::regions` are pure and total. Tests render every
-screen and dialog at 60x20, 80x24, 120x40 and 160x50 and assert: header on the
-first row, status on the last, composer visible, approval decisions visible,
-and no panic at tiny or degenerate sizes (1x1, 10x3, 300x2). The status line
-drops nonessential parts from the end until it fits. A dialog shorter than
-its content keeps its *end* (the decisions) visible.
+screen and the approval prompt at 60x20, 80x24, 120x40 and 160x50 and assert:
+header on the first row, status on the last, composer visible, approval
+options visible, and no panic at tiny or degenerate sizes. Below 40x10 a
+notice replaces the interface (keys keep working). The status line drops
+segments from the right until it fits. The approval prompt keeps its title,
+options and key hints and cuts its subject.
 
 ## Multi-client behaviour
 
@@ -472,51 +469,30 @@ phase can feed it from `Client::presence()` without a new event category.
 |---|---|
 | dispatcher, every action and event category | `src/dispatch/tests.rs` (server-less `Harness`) |
 | projection: bounds, idempotence, replay == snapshot + tail (model-based property) | `src/state/tests.rs` |
-| composer, keybindings, commands, navigation, themes, text, terminal guard | unit tests next to each module |
+| Markdown (every element, partial input, streaming equals full render, never panics, never wider than the viewport), highlighter bounds, diff, ANSI, styled wrapping | unit and property tests next to each component |
+| animation primitives at exact instants, demand bound to state, "no animation, no tick" property | `src/animation/tests.rs` |
+| snapshots (`insta`, plain text, fixed clocks) of every screen at two or more sizes, animation frames, reduced motion, the per-frame budget | `src/testing/snapshot_tests.rs` |
+| composer, keybindings, commands, navigation, themes, terminal guard | unit tests next to each module |
 | properties: arbitrary input never panics dispatcher or renderer, determinism, bounded collections | `src/dispatch/tests.rs` |
-| rendering at the required sizes, tiny sizes, ASCII fallback | `src/dispatch/tests.rs` |
-| event sequences against a fake server over `memory_pair()` | `tests/flows.rs`, `tests/support` |
-| reconnect, resync, missing capabilities, failures, cancellation, event loop on `TestBackend`, shutdown deadline, no leaked tasks | `tests/flows.rs` |
+| event sequences against a fake server over `memory_pair()`: conversation, reconnect, resync, capabilities, failures, shutdown | `tests/flows.rs`, `tests/support` |
+| streaming with partial Markdown, queue and steering, interrupt, approvals decided elsewhere, tasks and child sessions, unavailable commands, the form, frame scheduling with a paused clock | `tests/interactive.rs` |
+| documentation tables generated from the registries | `tests/docs.rs` |
 | dependency and layering rules | `tests/architecture.rs` |
+| benchmarks: 5 000-item conversation, 10 000-event intake | `benches/render.rs` |
 
-Assertions look for substrings in rendered text (`testing::render_to_string`)
-instead of comparing whole screens, so restyling does not break behaviour
-tests.
+Behaviour tests look for substrings in rendered text
+(`testing::render_to_string`); only the snapshot tests compare whole screens.
 
-## What the next phases fill in
+## What is not done
 
-**Visual phase** (PRD 07 Phase 3; waits for `docs/tui/ux-research.md`):
-
-* `screens::conversation::timeline_lines` is the single seam for message
-  rendering: Markdown, syntax highlighting, tool activity presentation with
-  expand/collapse, diff rendering (the model already carries diffs and
-  `Caps::rich_diff`), streaming cursor, incremental/cached layout for long
-  histories (today the timeline is rebuilt per frame).
-* `layouts::render`: header content, status line content and configuration,
-  toast and dialog styling, spinner (`Glyphs::spinner`, `UiPrefs::reduced_motion`).
-* Themes: the token set is expected to grow; `Theme::TOKENS` and `ThemeSpec`
-  extend without API change. True-colour palettes can key off
-  `TerminalCapabilities::true_color`.
-* Mouse: capability and mode switch exist; no mouse events are mapped.
-
-**Interactive phase** (PRD 07 Phase 4):
-
-* Command palette overlay on `CommandRegistry::search` (plus recents).
-* Screens for the reserved routes: home, workspaces, new-session form,
-  execution monitor (processes, logs, runtime), agent hierarchy
-  (`session.tree`), artifacts and file changes, settings; debug views
-  (timeline, provider and tool inspectors, traces, replay). Each needs
-  `ClientRequest`/`ResponseData` variants, a runner arm, a sub-state and a
-  `Screen`; none needs a dispatcher change.
-* The reserved slash commands (`/model`, `/permissions`, `/plan`, `/compact`,
-  `/clear`, `/agents`, `/tasks`, `/config`), file reference completion,
-  presence display, session pinning.
-* Plan mode needs application support first (see gaps).
-
-**tmux phase** (PRD 07 Phase 5): everything; `/tmux` is only reserved.
-
-**Quality**: benches for large conversation rendering and high-volume event
-processing (PRD 06 §17), per-component docs, an extension authoring guide.
+* tmux integration (PRD 07 Phase 5): everything; `/tmux` is reserved and
+  `TuiConfig::tmux` is passed through.
+* Screens for `home`, `workspaces`, `artifacts`; debug views (timeline,
+  provider and tool inspectors, traces, replay).
+* Fetching the complete output of a truncated tool result, presence display,
+  session pinning.
+* The capabilities listed in `docs/tui/design.md` §14 (`/model`,
+  `/permissions`, `/plan`, `/compact`).
 
 ## Protocol and SDK gaps found
 
@@ -532,4 +508,12 @@ processing (PRD 06 §17), per-component docs, an extension authoring guide.
 * How a client should answer `waiting_for_input` without an `input.request`
   handler is not specified; the TUI offers explicit steering only.
 * There is no catalog of agent profiles, and no protocol notion of plan mode
-  or permission mode yet (`/plan`, `/permissions` stay reserved).
+  or permission mode yet (`/plan`, `/permissions` are listed as unavailable).
+* A tool result item carries a `ToolExecutionId`, `tool_invocation.get` takes
+  a `ToolInvocationId`: there is no direct way to fetch the full output of a
+  truncated result.
+* `PermissionDecisionResult` does not say whether a wider grant was created.
+* No method lists the files of a workspace (`@` completion uses paths seen in
+  the session).
+* crossterm cannot query synchronized-output support; it is inferred from the
+  terminal's identity.

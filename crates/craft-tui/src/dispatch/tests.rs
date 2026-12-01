@@ -139,37 +139,53 @@ fn terminal_events_update_ui_state_and_shutdown_quits() {
 
 // ----- composer, submission, queue ------------------------------------------------------------
 
+// The foundation used Enter for a new line and a modified Enter to submit.
+// PRD 07 phase 4 inverts that on purpose (docs/tui/ux-research.md §14.3):
+// Enter submits; Ctrl+J, Alt+Enter and backslash-Enter insert a new line.
 #[test]
-fn typing_goes_to_the_composer_and_modified_enter_submits() {
+fn enter_submits_and_the_newline_keys_insert_line_breaks() {
     let mut h = Harness::new();
     h.open_default();
-    h.events(typed("fix it\nplease"));
-    assert_eq!(h.composer(), "fix it\nplease", "Enter inserts a line break");
-    h.event(alt(KeyCode::Enter));
+    h.events(typed("fix it")).event(alt(KeyCode::Enter));
+    h.events(typed("please")).event(ctrl(KeyCode::Char('j')));
+    h.events(typed("now\\")).event(key(KeyCode::Enter));
+    assert_eq!(
+        h.composer(),
+        "fix it\nplease\nnow\n",
+        "Alt+Enter, Ctrl+J and a trailing backslash insert line breaks"
+    );
+    h.events(typed("thanks"));
+    assert!(start_turn(&h).is_none());
+    h.event(key(KeyCode::Enter));
     assert_eq!(
         start_turn(&h),
-        Some(("t-1".into(), "fix it\nplease".into()))
+        Some(("t-1".into(), "fix it\nplease\nnow\nthanks".into()))
     );
     assert!(h.composer().is_empty());
     assert!(h.state.ui.conversation.sending.is_some());
-    // Ctrl+Enter and Ctrl+S submit as well.
-    for submit in [ctrl(KeyCode::Enter), ctrl(KeyCode::Char('s'))] {
-        let mut h = Harness::new();
-        h.open_default();
-        h.events(typed("x")).event(submit);
-        assert!(start_turn(&h).is_some());
-    }
+    // Shift+Enter is a new line where the terminal reports it distinctly.
+    let mut h = Harness::new();
+    h.open_default();
+    h.events(typed("a"));
+    h.event(TuiEvent::key(crossterm::event::KeyEvent::new(
+        KeyCode::Enter,
+        crossterm::event::KeyModifiers::SHIFT,
+    )));
+    assert_eq!(h.composer(), "a\n");
+    assert!(start_turn(&h).is_none());
 }
 
 #[test]
 fn blank_input_is_not_sent_and_text_without_a_session_is_kept() {
     let mut h = Harness::new();
     h.open_default();
-    h.events(typed("  ")).event(alt(KeyCode::Enter));
+    h.events(typed("  ")).event(key(KeyCode::Enter));
     assert!(start_turn(&h).is_none());
+    h.event(key(KeyCode::Enter));
+    assert!(start_turn(&h).is_none(), "Enter on an empty composer does nothing");
 
     let mut h = Harness::new();
-    h.events(typed("hello")).event(alt(KeyCode::Enter));
+    h.events(typed("hello")).event(key(KeyCode::Enter));
     assert!(start_turn(&h).is_none());
     assert_eq!(h.composer(), "hello", "nothing typed is lost");
     assert!(h.last_notice().contains("Open a session first"));
@@ -180,20 +196,20 @@ fn input_is_queued_while_a_turn_is_active_and_sent_afterwards() {
     let mut h = Harness::new();
     h.open_default();
     running_turn(&mut h, "trn_1", 1);
-    h.events(typed("second")).event(alt(KeyCode::Enter));
-    h.events(typed("third")).event(alt(KeyCode::Enter));
+    h.events(typed("second")).event(key(KeyCode::Enter));
+    h.events(typed("third")).event(key(KeyCode::Enter));
     assert!(
         start_turn(&h).is_none(),
         "nothing is sent while the turn runs"
     );
     assert_eq!(h.state.ui.conversation.queue.len(), 2);
-    assert!(h.screen(80, 24).contains("queued #1: second"));
+    assert!(h.screen(80, 24).contains("queued 1: second"));
 
     // Editing: Alt+Up moves the newest queued input back into the composer.
     h.event(alt(KeyCode::Up));
     assert_eq!(h.composer(), "third");
     assert_eq!(h.state.ui.conversation.queue.len(), 1);
-    h.events(typed("!")).event(alt(KeyCode::Enter));
+    h.events(typed("!")).event(key(KeyCode::Enter));
 
     h.emit(
         "turn.completed",
@@ -239,7 +255,7 @@ fn queue_is_bounded_and_can_be_cleared() {
 fn failed_submission_returns_the_text() {
     let mut h = Harness::new();
     h.open_default();
-    h.events(typed("do it")).event(alt(KeyCode::Enter));
+    h.events(typed("do it")).event(key(KeyCode::Enter));
     let (id, _) = h
         .take_request(|r| matches!(r, ClientRequest::StartTurn { .. }))
         .unwrap();
@@ -278,14 +294,39 @@ fn steering_targets_the_running_turn() {
 }
 
 #[test]
-fn escape_cancels_input_then_scroll() {
+fn escape_never_discards_the_draft_and_ctrl_c_clears_then_asks_to_quit() {
     let mut h = Harness::new();
     h.open_default();
     h.events(typed("draft")).event(key(KeyCode::Esc));
-    assert!(h.composer().is_empty());
+    assert_eq!(h.composer(), "draft", "Esc keeps what was typed");
     h.state.ui.conversation.scroll = 5;
     h.event(key(KeyCode::Esc));
-    assert_eq!(h.state.ui.conversation.scroll, 0);
+    assert_eq!(h.state.ui.conversation.scroll, 0, "Esc returns to the newest content");
+
+    // Ctrl+C clears the draft (Up brings it back) ...
+    h.event(ctrl(KeyCode::Char('c')));
+    assert!(h.composer().is_empty());
+    assert!(!h.state.should_quit);
+    h.event(key(KeyCode::Up));
+    assert_eq!(h.composer(), "draft");
+    h.event(ctrl(KeyCode::Char('c')));
+    // ... and with nothing to clear it asks first: only an immediate second
+    // press leaves, and leaving never touches the session.
+    h.event(ctrl(KeyCode::Char('c')));
+    assert!(!h.state.should_quit);
+    assert!(h.screen(80, 24).contains("Press Ctrl+C again to leave"));
+    h.event(char_key('x'));
+    h.event(ctrl(KeyCode::Char('u')));
+    h.event(ctrl(KeyCode::Char('c')));
+    assert!(!h.state.should_quit, "another key in between disarms");
+    h.event(ctrl(KeyCode::Char('c')));
+    assert!(h.state.should_quit);
+    assert!(
+        h.requests()
+            .iter()
+            .all(|(_, r)| !matches!(r, ClientRequest::SessionOp { .. })),
+        "quitting sends no session command"
+    );
 }
 
 #[test]
@@ -342,8 +383,15 @@ fn slash_commands_resolve_through_the_registry() {
         ))
         .is_some()
     );
+    // A command that waits for a Craft capability says which one.
     h.command("/plan");
-    assert!(h.last_notice().contains("reserved"), "{}", h.last_notice());
+    assert!(
+        h.last_notice()
+            .contains("not available yet: Craft needs a plan mode enforced by the application"),
+        "{}",
+        h.last_notice()
+    );
+    assert!(h.requests().iter().all(|(_, r)| !matches!(r, ClientRequest::SessionOp { .. })));
     // Commands are remembered in the input history.
     h.event(ctrl(KeyCode::Char('p')));
     assert_eq!(h.composer(), "/plan");
@@ -394,7 +442,16 @@ fn tab_completes_slash_commands_and_arguments() {
     assert_eq!(h.composer(), "/mode background ");
     h.event(ctrl(KeyCode::Char('u')));
     h.events(typed("/s")).event(key(KeyCode::Tab));
-    assert_eq!(h.composer(), "/s", "ambiguous: nothing to extend");
+    assert_eq!(
+        h.composer(),
+        "/sessions",
+        "ambiguous: Tab takes the selected row of the popup"
+    );
+    h.event(ctrl(KeyCode::Char('u')));
+    h.events(typed("/s"));
+    h.event(key(KeyCode::Down));
+    h.event(key(KeyCode::Tab));
+    assert_ne!(h.composer(), "/sessions", "Down selects another candidate");
 }
 
 #[test]
@@ -407,11 +464,9 @@ fn commands_needing_a_session_say_so() {
         h.last_notice()
     );
     h.command("/status");
-    assert!(
-        h.last_notice().contains("no session open"),
-        "{}",
-        h.last_notice()
-    );
+    assert_eq!(h.route(), routes::SETTINGS);
+    assert!(h.screen(80, 24).contains("no session is open"));
+    h.event(key(KeyCode::Esc));
     h.command("/new My task");
     let request = h
         .take_request(|r| matches!(r, ClientRequest::CreateSession(_)))
@@ -454,7 +509,7 @@ fn overlays_open_close_and_preserve_conversation_context() {
     h.open_default();
     h.events(typed("half written"));
     h.state.ui.conversation.scroll = 3;
-    h.event(ctrl(KeyCode::Char('o')));
+    h.event(ctrl(KeyCode::Char('s')));
     assert_eq!(h.route(), routes::SESSIONS);
     assert!(
         h.take_request(|r| matches!(r, ClientRequest::ListSessions))
@@ -575,11 +630,16 @@ fn approval_dialog_opens_decides_and_closes() {
     );
     let screen = h.screen(80, 24);
     assert!(
-        screen.contains("Run rm -rf build") && screen.contains("risk: HIGH"),
+        screen.contains("Run rm -rf build") && screen.contains("HIGH RISK"),
         "{screen}"
     );
-    assert!(screen.contains("a approve once   r reject"), "{screen}");
-    assert!(!screen.contains("allow for session"));
+    assert!(
+        screen.contains("1. Approve once") && screen.contains("2. Reject"),
+        "{screen}"
+    );
+    assert!(!screen.contains("for this session"));
+    // A dangerous request starts with the focus on Reject.
+    assert_eq!(h.state.ui.conversation.prompt.selected, 1);
     // Typing does not leak into the composer while the dialog is open.
     h.events(typed("zz"));
     assert!(h.composer().is_empty());
@@ -619,7 +679,7 @@ fn session_scope_is_offered_only_when_the_server_lists_it() {
     let mut request = approval(SES, "apr_1", "Edit files");
     request["request_payload_summary"] = json!({"offered_scopes": ["once", "session"]});
     h.emit("permission.requested", json!({"approval": request}));
-    assert!(h.screen(90, 24).contains("s allow for session"));
+    assert!(h.screen(90, 24).contains("2. Approve for this session"));
     h.event(char_key('s'));
     let request = h
         .take_request(|r| matches!(r, ClientRequest::DecideApproval { .. }))
@@ -655,7 +715,7 @@ fn dismissed_approval_stays_pending_and_resolution_elsewhere_closes_the_dialog()
         "it does not pop up again by itself"
     );
     // It is still reachable from the approvals overlay.
-    h.event(ctrl(KeyCode::Char('a')));
+    h.event(alt(KeyCode::Char('a')));
     assert_eq!(h.route(), routes::APPROVALS);
     assert!(h.screen(80, 24).contains("[HIGH] Push"));
     h.event(key(KeyCode::Enter));
@@ -759,7 +819,9 @@ fn streaming_text_tool_activity_and_completion_are_projected() {
         (&ActivityKind::AssistantText, ActivityState::Running)
     );
     assert!(activity.streaming);
-    assert!(h.screen(80, 24).contains("assistant [running]"));
+    let screen = h.screen(80, 24);
+    assert!(screen.contains("● Looking at the parser"), "{screen}");
+    assert!(screen.contains("responding"), "{screen}");
 
     // Two tools run concurrently next to the streaming message.
     let call = |n: u32| json!({"tool_call_id": format!("c{n}"), "tool_name": "grep", "arguments": {"q": n}, "tool_execution_id": format!("tex_{n}")});
@@ -775,7 +837,9 @@ fn streaming_text_tool_activity_and_completion_are_projected() {
     let view = h.state.view().unwrap();
     assert_eq!(view.active_activities().len(), 3);
     assert_eq!(view.activities()[2].body, "match one");
-    assert!(h.screen(100, 30).contains("3 active"));
+    let screen = h.screen(100, 30);
+    assert!(screen.contains("running grep"), "the status line names the work\n{screen}");
+    assert!(screen.contains("match one"), "live tool output is shown\n{screen}");
 
     h.emit(
         "item.completed",
@@ -805,7 +869,7 @@ fn streaming_text_tool_activity_and_completion_are_projected() {
     assert_eq!(h.last_notice(), "Turn completed");
     let screen = h.screen(100, 30);
     assert!(
-        screen.contains("tool grep") && screen.contains("[failed]"),
+        screen.contains("grep(") && screen.contains("failed"),
         "{screen}"
     );
 }
@@ -826,7 +890,7 @@ fn tool_call_waiting_for_an_approval_is_marked() {
         h.state.view().unwrap().activities()[0].state,
         ActivityState::AwaitingApproval
     );
-    assert!(h.screen(80, 24).contains("[awaiting approval]"));
+    assert!(h.screen(80, 24).contains("waiting for approval"));
 }
 
 #[test]
@@ -1035,9 +1099,11 @@ fn background_refresh_failures_do_not_spam() {
     assert_eq!(shown, 3, "a failing first load is reported every time");
     assert_eq!(
         h.state.ui.notifications.toasts.len(),
-        1,
-        "older toasts expired"
+        3,
+        "errors stay until they are dismissed"
     );
+    assert!(h.state.ui.notifications.dismiss_errors());
+    assert!(h.state.ui.notifications.toasts.is_empty());
     let mut h = Harness::new();
     h.event(TuiEvent::Timer(now()));
     let (id, _) = h
@@ -1145,10 +1211,18 @@ fn destructive_commands_ask_first() {
 fn interrupt_detach_and_fork() {
     let mut h = Harness::new();
     h.open_default();
-    h.event(ctrl(KeyCode::Char('c')));
+    h.command("/interrupt");
     assert_eq!(h.last_notice(), "No turn is active");
+    h.event(key(KeyCode::Esc));
+    assert!(
+        h.requests()
+            .iter()
+            .all(|(_, r)| !matches!(r, ClientRequest::SessionOp { .. })),
+        "Esc without a running turn interrupts nothing"
+    );
     running_turn(&mut h, "trn_1", 1);
-    h.event(ctrl(KeyCode::Char('c')));
+    // Esc interrupts the turn that is running.
+    h.event(key(KeyCode::Esc));
     assert!(
         h.take_request(|r| matches!(
             r,
@@ -1159,7 +1233,7 @@ fn interrupt_detach_and_fork() {
         ))
         .is_some()
     );
-    assert!(!h.state.should_quit, "Ctrl+C never quits the TUI");
+    assert!(!h.state.should_quit, "interrupting never quits the TUI");
 
     h.command("/fork Second try");
     let (id, _) = h
@@ -1521,7 +1595,7 @@ mod extension {
         h.action(TuiAction::navigate("notes"));
         assert_eq!(h.route(), routes::CONVERSATION);
         // The rest of the TUI is unaffected.
-        h.events(typed("still works")).event(alt(KeyCode::Enter));
+        h.events(typed("still works")).event(key(KeyCode::Enter));
         assert!(start_turn(&h).is_some());
 
         let mut h = harness(ExtensionGrant::UI_ONLY);
@@ -1580,22 +1654,27 @@ fn renders_at_every_required_size_without_overlap() {
             );
             let status = lines[lines.len() - 1];
             assert!(
-                status.contains("connected") || status.contains("syncing"),
+                !status.trim().is_empty() && !status.starts_with(' '),
                 "{name} {width}x{height}: status line\n{screen}"
             );
             assert!(
                 status.ends_with("F1 help"),
                 "{name} {width}x{height}: {status}"
             );
-            // The composer is never pushed off screen.
-            assert!(
-                lines.iter().any(|line| line.starts_with('>')),
-                "{name} {width}x{height}: composer\n{screen}"
-            );
             if *name == "approval" {
+                // The prompt takes the composer's place and is never hidden:
+                // the request, every option and the keys are on screen.
+                for needed in ["Shell command", "1. Approve once", "2. Reject", "Enter confirm"] {
+                    assert!(
+                        screen.contains(needed),
+                        "{name} {width}x{height}: `{needed}` visible\n{screen}"
+                    );
+                }
+            } else {
+                // The composer is never pushed off screen.
                 assert!(
-                    screen.contains("a approve once"),
-                    "{name} {width}x{height}: decisions visible\n{screen}"
+                    lines.iter().any(|line| line.starts_with('❯')),
+                    "{name} {width}x{height}: composer\n{screen}"
                 );
             }
         }
@@ -1612,6 +1691,9 @@ fn tiny_and_odd_sizes_never_panic() {
         (20, 2),
         (20, 5),
         (25, 6),
+        (39, 30),
+        (40, 9),
+        (40, 10),
         (300, 2),
         (3, 80),
     ] {

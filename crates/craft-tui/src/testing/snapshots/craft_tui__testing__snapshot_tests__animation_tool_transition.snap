@@ -1,0 +1,10 @@
+---
+source: crates/craft-tui/src/testing/snapshot_tests.rs
+expression: transition
+---
+✔ bash(cargo test)
+R.BBBB............
+✔ bash(cargo test)
+R.BBBB............
+✔ bash(cargo test)
+..BBBB............

@@ -923,6 +923,12 @@ impl<'a> Cx<'a> {
                 if self.reg.commands.by_slash(&typed).is_some() {
                     return false;
                 }
+                // Enter runs what the user is typing or has chosen, never a
+                // loose match: a misspelt name gets the "did you mean" error.
+                let name = candidate.insert.trim().trim_start_matches('/');
+                if selected == 0 && !name.starts_with(&typed) {
+                    return false;
+                }
                 if candidate.disabled {
                     let text = format!("{}: {}", candidate.insert.trim(), candidate.detail);
                     self.notify(NoticeLevel::Warn, text);
@@ -1319,10 +1325,6 @@ impl<'a> Cx<'a> {
             ),
             _ => return,
         };
-        let Some(approval) = self.state.approval(&approval_id).cloned() else {
-            self.notify(NoticeLevel::Info, "That approval is no longer pending");
-            return;
-        };
         if !self.state.client.caps.approve {
             self.notify(
                 NoticeLevel::Warn,
@@ -1330,6 +1332,10 @@ impl<'a> Cx<'a> {
             );
             return;
         }
+        let Some(approval) = self.state.approval(&approval_id).cloned() else {
+            self.notify(NoticeLevel::Info, "That approval is no longer pending");
+            return;
+        };
         if !prompt::can_decide(self.state, &approval) {
             self.notify(
                 NoticeLevel::Warn,

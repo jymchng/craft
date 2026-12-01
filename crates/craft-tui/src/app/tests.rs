@@ -47,8 +47,8 @@ fn valid_configuration_is_applied() {
             tokens: [("accent".to_owned(), "fg=yellow bold".to_owned())].into(),
         }],
         keybindings: vec![
-            binding("component:composer", "enter", "composer.submit"),
-            binding("global", "ctrl+o", "none"),
+            binding("component:composer", "enter", "composer.newline"),
+            binding("global", "ctrl+s", "none"),
             binding("screen:sessions", "f5", "app.refresh"),
         ],
         default_screen: Some("sessions".to_owned()),
@@ -70,13 +70,13 @@ fn valid_configuration_is_applied() {
             .keys
             .lookup(&composer, KeyChord::plain(KeyCode::Enter))
             .map(|c| c.0.as_str()),
-        Some("composer.submit"),
+        Some("composer.newline"),
         "the user override wins"
     );
     assert_eq!(
         registries
             .keys
-            .lookup(&[KeyScope::Global], KeyChord::ctrl(KeyCode::Char('o'))),
+            .lookup(&[KeyScope::Global], KeyChord::ctrl(KeyCode::Char('s'))),
         None
     );
     assert_eq!(

@@ -208,8 +208,8 @@ impl BlockContext<'_> {
         if let Some(label) = label {
             tail.push(Span::styled(format!("  {label}"), style));
         }
-        for fact in facts {
-            tail.push(Span::raw("  "));
+        for (index, fact) in facts.into_iter().enumerate() {
+            tail.push(Span::raw(if index == 0 { "  " } else { " " }));
             tail.push(fact);
         }
         let lead = rich::width(glyph).max(1) + 1;
@@ -988,8 +988,12 @@ impl BlockContext<'_> {
                 let (kind, message, retryable) = turn.error.as_ref().map_or_else(
                     || ("turn failed".to_owned(), String::new(), false),
                     |error| {
+                        let kind = serde_json::to_value(error.kind)
+                            .ok()
+                            .and_then(|kind| kind.as_str().map(|k| k.replace('_', " ")))
+                            .unwrap_or_else(|| "unknown".to_owned());
                         (
-                            format!("turn failed: {:?}", error.kind),
+                            format!("turn failed: {kind}"),
                             error.message.clone(),
                             error.retryable,
                         )

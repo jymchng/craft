@@ -1,0 +1,24 @@
+---
+source: crates/craft-tui/src/testing/snapshot_tests.rs
+expression: "h.screen(*width, *height)"
+---
+craft · api-server · Fix the flaky login test
+❯ Apply the fix.
+
+✔ Update(tests/login.rs)  +2 −1
+  ⎿ @@ -40,6 +40,8 @@ async fn login_refreshes() {
+    40       let session = login().await;
+    41 −     let token = session.token.clone();
+    41 +     let token = session.refresh().await?;
+    42 +     assert!(!token.is_expired());
+    43       assert_eq!(token.user, "ada");
+    … 1 unchanged
+
+  completed in 12s · 1.8k in / 412 out tokens
+
+
+
+
+────────────────────────────────────────────────────────────
+❯ Message craft, / for commands, @ for paths
+completed · craft-large                              F1 help

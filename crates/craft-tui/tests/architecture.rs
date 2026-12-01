@@ -253,7 +253,7 @@ fn only_the_client_module_talks_to_the_sdk() {
 #[test]
 fn rendering_performs_no_io() {
     assert_absent(
-        &["components", "screens", "layouts", "themes"],
+        &["components", "screens", "layouts", "themes", "animation"],
         &[
             "std::fs",
             "std::net",

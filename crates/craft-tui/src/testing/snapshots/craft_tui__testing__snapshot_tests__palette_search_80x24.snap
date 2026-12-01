@@ -1,0 +1,28 @@
+---
+source: crates/craft-tui/src/testing/snapshot_tests.rs
+expression: "h.screen(*width, *height)"
+---
+craft · api-server · Fix the flaky login test › Commands
+
+╭ Commands ────────────────────────────────────────────────────────────────────╮
+│❯ sess_                                                                       │
+│▶ Browse sessions              /sessions · Ctrl+s                             │
+│  New session                                                                 │
+│  Archive this session                                                        │
+│  Attach to this session                                                      │
+│  Detach from this session                                                    │
+│  Fork this session                                                           │
+│  Resume a session                                                            │
+│  Exit                                                                        │
+│  Move to the background                                                      │
+│  Move to the foreground                                                      │
+│  Refresh                                                                     │
+│  Show status                                                                 │
+│  Start over                                                                  │
+│  Change execution mode                                                       │
+│  Child agents                                                                │
+│  Pending approvals                                                           │
+│  Help and keyboard shortcuts                                                 │
+╰──────────────────────────────────────────────────────────────────────────────╯
+❯ Message craft, / for commands, @ for paths
+completed · craft-large · src/api-server (fix/login)                     F1 help

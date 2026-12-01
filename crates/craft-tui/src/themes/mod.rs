@@ -1095,8 +1095,9 @@ mod tests {
         assert_eq!(rgb_to_256(0, 0, 0), 16);
         assert_eq!(rgb_to_256(255, 255, 255), 231);
         assert_eq!(rgb_to_256(255, 0, 0), 196);
-        assert_eq!(nearest_ansi16((250, 10, 10)), Color::LightRed);
-        assert_eq!(nearest_ansi16(indexed_rgb(46)), Color::LightGreen);
+        assert_eq!(nearest_ansi16((250, 10, 10)), Color::Red);
+        assert_eq!(nearest_ansi16((245, 80, 80)), Color::LightRed);
+        assert_eq!(nearest_ansi16(indexed_rgb(46)), Color::Green);
         assert_eq!(
             downgrade(Color::Yellow, ColorDepth::Ansi16, true),
             Color::Yellow

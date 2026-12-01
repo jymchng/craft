@@ -30,10 +30,11 @@ use std::collections::VecDeque;
 use chrono::{DateTime, Duration, Utc};
 use craft_protocol::dto::{ApprovalScope, ApprovalStatus, DecisionKind};
 use craft_protocol::ids::SessionId;
+use crossterm::event::KeyCode;
 
 use crate::actions::{
     AppCommand, ClientAction, ComposerAction, Effect, ExtensionAction, NavAction, NavTarget,
-    SystemAction, TuiAction, UiAction,
+    PromptAction, SystemAction, TuiAction, UiAction,
 };
 use crate::app::registries::Registries;
 use crate::client::{ClientRequest, RequestId, SessionOp};
@@ -45,9 +46,14 @@ use crate::events::{
 use crate::extensions::{ExtensionView, isolate};
 use crate::layouts;
 use crate::navigation::routes;
+use crate::screens::conversation::completion::{self, Completion, CompletionKind};
+use crate::screens::conversation::prompt::{self, Decision};
 use crate::screens::{Presentation, Screen, UpdateContext};
-use crate::state::ui::MAX_QUEUED_INPUTS;
-use crate::state::{AppState, Dialog, NOT_AVAILABLE, NoticeLevel, QueuedInput, StreamLink};
+use crate::state::ui::{MAX_FIELD_CHARS, MAX_QUEUED_INPUTS, MAX_SESSION_STACK};
+use crate::state::{
+    AppState, ApprovalPromptUi, Dialog, NOT_AVAILABLE, NoticeLevel, QueuedInput, StreamLink,
+};
+
 
 /// Actions processed per event before the dispatcher assumes a loop.
 const MAX_STEPS: usize = 256;
@@ -56,7 +62,11 @@ const MAX_STEPS: usize = 256;
 /// execute.
 pub fn handle_event(state: &mut AppState, registries: &Registries, event: TuiEvent) -> Vec<Effect> {
     state.client.stats.events = state.client.stats.events.saturating_add(1);
+    // A wall-clock tick only needs a new frame when something on screen
+    // depends on the time; `on_tick` decides. Everything else redraws.
+    let quiet = matches!(event, TuiEvent::Timer(_));
     let mut cx = Cx::new(state, registries);
+    let popup_before = cx.popup_open();
     match event {
         TuiEvent::Input(InputEvent::Key(key)) => {
             if let Some(chord) = KeyChord::from_event(&key) {
@@ -64,26 +74,42 @@ pub fn handle_event(state: &mut AppState, registries: &Registries, event: TuiEve
             }
         }
         TuiEvent::Input(InputEvent::Paste(text)) => cx.push(UiAction::Paste(text)),
+        TuiEvent::Input(InputEvent::Scroll(rows)) => cx.push(UiAction::Move(isize::from(rows))),
         TuiEvent::Application(event) => responses::on_app_event(&mut cx, event),
         TuiEvent::Connection(status) => cx.on_connection(status),
         TuiEvent::Background(response) => responses::on_response(&mut cx, response),
         TuiEvent::Terminal(TerminalEvent::Resize(width, height)) => {
             cx.state.ui.terminal.size = (width, height);
         }
-        TuiEvent::Terminal(TerminalEvent::FocusGained) => cx.state.ui.terminal.focused = true,
-        TuiEvent::Terminal(TerminalEvent::FocusLost) => cx.state.ui.terminal.focused = false,
+        TuiEvent::Terminal(TerminalEvent::FocusGained) => {
+            cx.state.ui.terminal.focused = true;
+            cx.state.ui.animation.set_focused(true);
+        }
+        TuiEvent::Terminal(TerminalEvent::FocusLost) => {
+            cx.state.ui.terminal.focused = false;
+            cx.state.ui.animation.set_focused(false);
+        }
         TuiEvent::Terminal(TerminalEvent::Shutdown) => cx.push(SystemAction::ForceQuit),
+        TuiEvent::Terminal(TerminalEvent::Redraw) => {}
         TuiEvent::Timer(now) => cx.on_tick(now),
+        TuiEvent::Frame(delta) => cx.state.ui.animation.advance(delta),
         TuiEvent::Extension(event) => cx.on_extension_event(&event),
     }
-    cx.finish()
+    let effects = cx.finish(popup_before);
+    if !quiet {
+        state.ui.redraw = true;
+    }
+    effects
 }
 
 /// Dispatches one action and returns the effects to execute.
 pub fn dispatch(state: &mut AppState, registries: &Registries, action: TuiAction) -> Vec<Effect> {
     let mut cx = Cx::new(state, registries);
+    let popup_before = cx.popup_open();
     cx.queue.push_back(action);
-    cx.finish()
+    let effects = cx.finish(popup_before);
+    state.ui.redraw = true;
+    effects
 }
 
 /// Effects to run at start-up: load sessions and approvals, enter the start
@@ -106,7 +132,9 @@ pub fn start(
             session,
         )));
     }
-    cx.finish()
+    let effects = cx.finish(false);
+    state.ui.redraw = true;
+    effects
 }
 
 /// The dispatcher's working context for one event.
@@ -133,11 +161,39 @@ impl<'a> Cx<'a> {
         self.queue.push_back(action.into());
     }
 
-    fn finish(mut self) -> Vec<Effect> {
+    fn finish(mut self, popup_before: bool) -> Vec<Effect> {
         self.drain();
         self.settle();
         self.drain();
+        // A popup that just opened starts at its first row.
+        if !popup_before && self.popup_open() {
+            self.state.ui.conversation.completion.selected = 0;
+        }
         self.fx
+    }
+
+    fn on_conversation(&self) -> bool {
+        self.state.ui.navigation.current().as_str() == routes::CONVERSATION
+    }
+
+    /// The completion popup for the current composer content, when the
+    /// composer has the focus.
+    fn completion(&self) -> Option<Completion> {
+        if !self.on_conversation() || self.state.ui.overlays.dialog.is_some() {
+            return None;
+        }
+        // Cheap pre-check: most text completes nothing.
+        let composer = &self.state.ui.conversation.composer;
+        let first = composer.lines().first().map_or("", String::as_str);
+        let (_, token) = composer.token_before_cursor();
+        if !first.starts_with('/') && !token.starts_with('@') {
+            return None;
+        }
+        completion::completion(self.state, &self.reg.commands)
+    }
+
+    fn popup_open(&self) -> bool {
+        self.completion().is_some()
     }
 
     fn drain(&mut self) {
@@ -250,23 +306,62 @@ impl<'a> Cx<'a> {
 
     /// Key scopes active right now, most specific first.
     fn key_scopes(&self) -> Vec<KeyScope> {
-        let mut scopes = if self.state.ui.overlays.dialog.is_some() {
-            vec![KeyScope::component("dialog")]
-        } else {
+        let screen_scopes = || {
             self.current_screen()
                 .map(|screen| screen.key_scopes(self.state))
                 .unwrap_or_default()
+        };
+        let mut scopes = match &self.state.ui.overlays.dialog {
+            Some(Dialog::Confirm { .. }) => vec![KeyScope::component("dialog")],
+            // On the conversation the screen itself adds the prompt's scope
+            // in front of the composer's; over another screen the prompt
+            // has the keys to itself.
+            Some(Dialog::Approval(_)) if !self.on_conversation() => {
+                let commenting = self.state.ui.conversation.prompt.commenting;
+                vec![KeyScope::component(if commenting {
+                    "approval-comment"
+                } else {
+                    "approval"
+                })]
+            }
+            _ => screen_scopes(),
         };
         scopes.push(KeyScope::Global);
         scopes
     }
 
     fn on_key(&mut self, chord: KeyChord) {
+        // Only an immediate second Ctrl+C leaves: any other key disarms.
+        if chord != KeyChord::ctrl(KeyCode::Char('c')) {
+            self.state.ui.conversation.quit_armed = None;
+        }
         let scopes = self.key_scopes();
         match self.reg.keys.lookup(&scopes, chord) {
             Some(command) => self.run_command(&command.clone(), ""),
             None => self.push(UiAction::Input(chord)),
         }
+    }
+
+    /// Runs a command chosen in the palette. A command with a required
+    /// argument is written into the composer for the user to complete.
+    fn run_from_palette(&mut self, id: &CommandId) {
+        let Some(command) = self.reg.commands.get(id) else {
+            self.notify(NoticeLevel::Warn, format!("unknown command `{id}`"));
+            return;
+        };
+        if let (Some(slash), true) = (&command.slash, command.arguments.starts_with('<')) {
+            let line = format!("/{slash} ");
+            if self.on_conversation() {
+                self.state.ui.conversation.composer.set_text(&line);
+                self.notify(
+                    NoticeLevel::Info,
+                    format!("/{slash} needs {}: complete it and press Enter", command.arguments),
+                );
+            }
+            return;
+        }
+        self.state.ui.note_command(id);
+        self.run_command(&id.clone(), "");
     }
 
     fn run_command(&mut self, id: &CommandId, args: &str) {
@@ -298,11 +393,11 @@ impl<'a> Cx<'a> {
             .next()
             .unwrap_or_default()
             .to_ascii_lowercase();
-        let owner = self
-            .reg
-            .commands
-            .by_slash(&name)
-            .and_then(|c| c.extension.clone());
+        let known = self.reg.commands.by_slash(&name);
+        let owner = known.and_then(|c| c.extension.clone());
+        if let Some(id) = known.map(|c| c.id.clone()) {
+            self.state.ui.note_command(&id);
+        }
         let result = match &owner {
             Some(extension) if self.extension_disabled(extension) => {
                 Err(CommandError::Unavailable {
@@ -337,8 +432,26 @@ impl<'a> Cx<'a> {
     // ----- time and connection -----------------------------------------------------------------
 
     fn on_tick(&mut self, now: DateTime<Utc>) {
+        let second_changed = now.timestamp() != self.state.now.timestamp();
         self.state.now = now;
+        let toasts = self.state.ui.notifications.toasts.len();
         self.state.ui.notifications.expire(now);
+        let expired = self.state.ui.notifications.toasts.len() != toasts;
+        let conversation = &mut self.state.ui.conversation;
+        let disarmed = conversation.quit_armed.is_some_and(|until| now > until);
+        if disarmed {
+            conversation.quit_armed = None;
+        }
+        // Redraw only for what the passing of time changes on screen: a
+        // notification that is gone, a running turn's timer (once per
+        // second), an approval's countdown. An idle screen is not redrawn.
+        let timed = self.state.view().is_some_and(|view| {
+            view.running_turn().is_some()
+                || view.pending_approvals.iter().any(|a| a.expires_at.is_some())
+        }) || self.state.app.approvals.iter().any(|a| a.expires_at.is_some());
+        if expired || disarmed || (second_changed && timed) {
+            self.state.ui.redraw = true;
+        }
         let interval = Duration::seconds(self.state.ui.prefs.refresh_secs.max(1));
         let due = self
             .state
@@ -402,6 +515,8 @@ impl<'a> Cx<'a> {
                     return;
                 }
                 if let Some(session) = target.session {
+                    // A deliberate switch forgets the way back to a parent.
+                    self.state.ui.conversation.session_stack.clear();
                     self.open_session(session);
                 }
                 self.state.ui.navigation.go(target.route.clone());
@@ -466,6 +581,7 @@ impl<'a> Cx<'a> {
             }
             UiAction::ShowApproval(id) => {
                 if self.state.approval(&id).is_some() {
+                    self.state.ui.conversation.dismissed.retain(|d| d != &id);
                     self.state.ui.overlays.dialog = Some(Dialog::Approval(id));
                 } else {
                     self.notify(NoticeLevel::Info, "That approval is no longer pending");
@@ -495,6 +611,29 @@ impl<'a> Cx<'a> {
                 self.notify(NoticeLevel::Info, text);
             }
             UiAction::Composer(action) => self.composer(action),
+            UiAction::Prompt(action) => self.prompt(action),
+            UiAction::RunCommand(id) => self.run_from_palette(&id),
+            UiAction::Screen(name) if name == "palette:run" => {
+                let palette = &self.state.ui.palette;
+                let rows = crate::screens::palette::rows(
+                    &self.reg.commands,
+                    &self.reg.keys,
+                    self.state,
+                    &palette.query,
+                );
+                let chosen = rows.get(palette.selected.min(rows.len().saturating_sub(1)));
+                match chosen {
+                    Some(row) => match &row.unavailable {
+                        Some(reason) => {
+                            let text = format!("{}: {reason}", row.title);
+                            self.notify(NoticeLevel::Warn, text);
+                        }
+                        None => self.run_from_palette(&row.id.clone()),
+                    },
+                    None => {}
+                }
+            }
+            UiAction::ClearOrQuit => self.clear_or_quit(),
             generic => self.focused(&generic),
         }
     }
@@ -507,14 +646,133 @@ impl<'a> Cx<'a> {
         }
     }
 
+    // ----- approval prompt ---------------------------------------------------------------------
+
+    fn prompt_approval(&self) -> Option<craft_protocol::dto::ApprovalRequest> {
+        match &self.state.ui.overlays.dialog {
+            Some(Dialog::Approval(id)) => self.state.approval(id).cloned(),
+            _ => None,
+        }
+    }
+
+    fn prompt(&mut self, action: PromptAction) {
+        let Some(approval) = self.prompt_approval() else {
+            return;
+        };
+        match action {
+            PromptAction::Comment => {
+                if prompt::can_decide(self.state, &approval) {
+                    self.state.ui.conversation.prompt.commenting = true;
+                }
+            }
+            PromptAction::EndComment(keep) => {
+                let ui = &mut self.state.ui.conversation.prompt;
+                ui.commenting = false;
+                if !keep {
+                    ui.comment.clear();
+                }
+            }
+            PromptAction::Pick(number) => {
+                let options = prompt::options(&approval);
+                if number == 0 || number > options.len() {
+                    return;
+                }
+                self.state.ui.conversation.prompt.selected = number - 1;
+                // A digit decides at once, except for a dangerous request:
+                // there it only moves the focus and Enter has to confirm.
+                if !prompt::is_dangerous(approval.risk_level) {
+                    self.prompt(PromptAction::Confirm);
+                }
+            }
+            PromptAction::Confirm => {
+                let options = prompt::options(&approval);
+                let ui = &self.state.ui.conversation.prompt;
+                let Some(option) = options.get(ui.selected.min(options.len().saturating_sub(1)))
+                else {
+                    return;
+                };
+                let comment = (!ui.comment.trim().is_empty()).then(|| ui.comment.trim().to_owned());
+                let approval_id = approval.id.clone();
+                self.push(match option.decision {
+                    Decision::Approve(scope) => AppCommand::Approve {
+                        approval_id,
+                        scope,
+                        comment,
+                    },
+                    Decision::Reject => AppCommand::Reject {
+                        approval_id,
+                        comment,
+                    },
+                });
+            }
+        }
+    }
+
+    /// Keys and generic actions while the approval prompt is shown. Returns
+    /// false for what the prompt does not use (scrolling goes to the screen).
+    fn prompt_input(&mut self, action: &UiAction) -> bool {
+        let Some(approval) = self.prompt_approval() else {
+            return false;
+        };
+        let commenting = self.state.ui.conversation.prompt.commenting;
+        match action {
+            UiAction::Cancel if commenting => self.prompt(PromptAction::EndComment(false)),
+            UiAction::Cancel => self.close_dialog(),
+            UiAction::Activate if commenting => self.prompt(PromptAction::EndComment(true)),
+            UiAction::Activate => self.prompt(PromptAction::Confirm),
+            UiAction::Move(delta) if !commenting => {
+                let count = prompt::options(&approval).len();
+                let ui = &mut self.state.ui.conversation.prompt;
+                ui.selected = ui
+                    .selected
+                    .saturating_add_signed(*delta)
+                    .min(count.saturating_sub(1));
+            }
+            UiAction::Input(chord) if commenting => {
+                let comment = &mut self.state.ui.conversation.prompt.comment;
+                match chord.code {
+                    KeyCode::Backspace => {
+                        comment.pop();
+                    }
+                    _ => {
+                        if let Some(c) = chord.text_char()
+                            && !c.is_control()
+                            && comment.chars().count() < MAX_FIELD_CHARS
+                        {
+                            comment.push(c);
+                        }
+                    }
+                }
+            }
+            UiAction::Paste(text) if commenting => {
+                let comment = &mut self.state.ui.conversation.prompt.comment;
+                let room = MAX_FIELD_CHARS.saturating_sub(comment.chars().count());
+                comment.extend(text.chars().filter(|c| !c.is_control()).take(room));
+            }
+            // The composer is hidden behind the prompt: stray typing must
+            // neither decide anything nor end up in the draft.
+            UiAction::Input(_) | UiAction::Paste(_) | UiAction::Move(_) => {}
+            _ => return false,
+        }
+        true
+    }
+
     /// Routes a generic presentation action to the focused layer: the dialog
     /// when one is open, otherwise the current screen.
     fn focused(&mut self, action: &UiAction) {
-        if self.state.ui.overlays.dialog.is_some() {
-            if matches!(action, UiAction::Cancel) {
-                self.close_dialog();
+        match &self.state.ui.overlays.dialog {
+            Some(Dialog::Confirm { .. }) => {
+                if matches!(action, UiAction::Cancel) {
+                    self.close_dialog();
+                }
+                return;
             }
-            return;
+            Some(Dialog::Approval(_)) => {
+                if self.prompt_input(action) {
+                    return;
+                }
+            }
+            None => {}
         }
         let Some(screen) = self.current_screen() else {
             return;
@@ -528,13 +786,16 @@ impl<'a> Cx<'a> {
             }
             return;
         }
-        let page = layouts::page_rows(self.state.ui.terminal.size, screen.presentation());
+        let page = layouts::page_rows(self.state, screen.presentation());
+        let (theme, glyphs) = layouts::appearance(self.state, self.reg);
         let state = &mut *self.state;
         let context = UpdateContext {
             app: &state.app,
             client: &state.client,
             commands: &self.reg.commands,
             keys: &self.reg.keys,
+            theme: &theme,
+            glyphs,
             page,
         };
         let ui = &mut state.ui;
@@ -548,6 +809,8 @@ impl<'a> Cx<'a> {
         }
     }
 
+    // ----- composer ------------------------------------------------------------------------------
+
     fn composer(&mut self, action: ComposerAction) {
         let primary = self
             .current_screen()
@@ -555,21 +818,16 @@ impl<'a> Cx<'a> {
         if !primary {
             return;
         }
-        let text = self.state.ui.conversation.composer.text();
         match action {
-            ComposerAction::Submit => self.submit(&text),
+            ComposerAction::Submit => self.enter(),
             ComposerAction::Newline => {
-                if is_command_line(&text) {
-                    self.submit(&text);
-                } else {
-                    self.state.ui.conversation.composer.newline();
-                }
+                self.state.ui.conversation.search = None;
+                self.state.ui.conversation.composer.newline();
             }
-            ComposerAction::Complete => {
-                if let Some(completed) = self.reg.commands.complete_line(self.state, &text) {
-                    self.state.ui.conversation.composer.set_text(&completed);
-                }
-            }
+            ComposerAction::Complete => self.complete(),
+            ComposerAction::Up => self.vertical(true),
+            ComposerAction::Down => self.vertical(false),
+            ComposerAction::Escape => self.escape(),
             ComposerAction::HistoryPrev => {
                 self.state.ui.conversation.composer.history_prev();
             }
@@ -599,20 +857,221 @@ impl<'a> Cx<'a> {
                 );
             }
             ComposerAction::Steer => {
-                if let Some(text) = self.state.ui.conversation.composer.take() {
+                let conversation = &mut self.state.ui.conversation;
+                if let Some(text) = conversation.composer.take() {
+                    let text = conversation.expand_pastes(&text);
+                    conversation.pastes.clear();
                     self.push(AppCommand::Steer(text));
+                } else if let Some(queued) = conversation.queue.pop_front() {
+                    self.push(AppCommand::Steer(queued.text));
+                } else {
+                    self.notify(NoticeLevel::Info, "Nothing to send to the running turn");
                 }
             }
         }
     }
 
+    /// Enter in the composer.
+    fn enter(&mut self) {
+        let conversation = &mut self.state.ui.conversation;
+        if conversation.search.take().is_some() {
+            // The match stays in the composer, ready to edit or send.
+            return;
+        }
+        if let Some(completion) = self.completion()
+            && self.accept_on_enter(&completion)
+        {
+            return;
+        }
+        let conversation = &mut self.state.ui.conversation;
+        if conversation.focus.is_some() {
+            self.push(TuiAction::screen("toggle"));
+            return;
+        }
+        // A backslash at the end of the input continues on a new line.
+        let composer = &mut conversation.composer;
+        let (row, col) = composer.cursor();
+        let last = row + 1 == composer.lines().len();
+        let line = &composer.lines()[row];
+        if last && col == line.chars().count() && line.ends_with('\\') {
+            composer.backspace();
+            composer.newline();
+            return;
+        }
+        let text = composer.text();
+        self.submit(&text);
+    }
+
+    /// Enter with the completion popup open. Returns false when the input
+    /// should simply be submitted.
+    fn accept_on_enter(&mut self, completion: &Completion) -> bool {
+        let selected = self
+            .state
+            .ui
+            .conversation
+            .completion
+            .selected
+            .min(completion.items.len().saturating_sub(1));
+        let Some(candidate) = completion.items.get(selected) else {
+            // Nothing to accept (a reference without candidates).
+            return false;
+        };
+        let text = self.state.ui.conversation.composer.text();
+        match completion.kind {
+            CompletionKind::Command => {
+                let typed = text.trim().trim_start_matches('/').to_ascii_lowercase();
+                if self.reg.commands.by_slash(&typed).is_some() {
+                    return false;
+                }
+                if candidate.disabled {
+                    let text = format!("{}: {}", candidate.insert.trim(), candidate.detail);
+                    self.notify(NoticeLevel::Warn, text);
+                } else if candidate.needs_arguments {
+                    self.state.ui.conversation.composer.set_text(&candidate.insert);
+                } else {
+                    let line = candidate.insert.trim().to_owned();
+                    self.state.ui.conversation.composer.set_text(&line);
+                    self.submit(&line);
+                }
+            }
+            CompletionKind::Argument => {
+                self.state.ui.conversation.composer.set_text(&candidate.insert);
+            }
+            CompletionKind::Reference => {
+                self.state
+                    .ui
+                    .conversation
+                    .composer
+                    .replace_before_cursor(completion.from, &candidate.insert);
+            }
+        }
+        true
+    }
+
+    /// Tab in the composer: complete without running anything.
+    fn complete(&mut self) {
+        let Some(completion) = self.completion() else {
+            return;
+        };
+        let selected = self
+            .state
+            .ui
+            .conversation
+            .completion
+            .selected
+            .min(completion.items.len().saturating_sub(1));
+        let Some(candidate) = completion.items.get(selected) else {
+            return;
+        };
+        let text = self.state.ui.conversation.composer.text();
+        match completion.kind {
+            CompletionKind::Reference => self
+                .state
+                .ui
+                .conversation
+                .composer
+                .replace_before_cursor(completion.from, &candidate.insert),
+            _ => {
+                // With the first row selected, Tab extends to what all
+                // candidates share before it commits to one.
+                let shared = (selected == 0)
+                    .then(|| self.reg.commands.complete_line(self.state, &text))
+                    .flatten();
+                let line = shared.unwrap_or_else(|| candidate.insert.clone());
+                self.state.ui.conversation.composer.set_text(&line);
+            }
+        }
+    }
+
+    /// Up and Down in the composer: the popup, then the transcript focus,
+    /// then the text.
+    fn vertical(&mut self, up: bool) {
+        if let Some(completion) = self.completion().filter(|c| !c.items.is_empty()) {
+            let ui = &mut self.state.ui.conversation.completion;
+            let last = completion.items.len() - 1;
+            ui.selected = if up {
+                ui.selected.min(last).saturating_sub(1)
+            } else {
+                (ui.selected + 1).min(last)
+            };
+            return;
+        }
+        if self.state.ui.conversation.focus.is_some() {
+            self.push(TuiAction::screen(if up { "focus_prev" } else { "focus_next" }));
+            return;
+        }
+        let code = if up { KeyCode::Up } else { KeyCode::Down };
+        self.push(UiAction::Input(KeyChord::plain(code)));
+    }
+
+    /// Esc in the composer. It never discards the draft.
+    fn escape(&mut self) {
+        if self.popup_open() {
+            let text = self.state.ui.conversation.composer.text();
+            self.state.ui.conversation.completion.dismissed = Some(text);
+            return;
+        }
+        let conversation = &mut self.state.ui.conversation;
+        if let Some(search) = conversation.search.take() {
+            conversation.composer.set_text(&search.saved);
+            return;
+        }
+        if conversation.focus.take().is_some() {
+            return;
+        }
+        // Errors stay until they are dismissed; Esc does that too.
+        let dismissed = self.state.ui.notifications.dismiss_errors();
+        if self.state.view().is_some_and(|v| v.active_turn().is_some()) {
+            self.push(AppCommand::Interrupt);
+            return;
+        }
+        if !dismissed {
+            self.push(UiAction::Cancel);
+        }
+    }
+
+    /// Ctrl+C: clear the draft; with nothing to clear, ask before leaving.
+    fn clear_or_quit(&mut self) {
+        let now = self.state.now;
+        let plain_conversation = self.on_conversation() && self.state.ui.overlays.dialog.is_none();
+        let conversation = &mut self.state.ui.conversation;
+        if plain_conversation && !conversation.composer.is_empty() {
+            let draft = conversation.composer.text();
+            conversation.composer.remember(&draft);
+            conversation.composer.clear();
+            conversation.pastes.clear();
+            conversation.search = None;
+            conversation.quit_armed = None;
+            self.notify(NoticeLevel::Info, "Draft cleared (Up brings it back)");
+            return;
+        }
+        if conversation.quit_armed.is_some_and(|until| now <= until) {
+            conversation.quit_armed = None;
+            self.push(SystemAction::Quit);
+            return;
+        }
+        // The hint is shown exactly as long as the second press counts.
+        let window = self.state.ui.animation.specs.toast.hint;
+        let window = Duration::from_std(window).unwrap_or_else(|_| Duration::seconds(1));
+        self.state.ui.conversation.quit_armed = Some(now + window);
+        self.state.ui.notifications.push_hint(
+            "Press Ctrl+C again to leave. Sessions keep running on the server.",
+            now,
+            window,
+        );
+    }
+
     fn submit(&mut self, text: &str) {
         if is_command_line(text) {
-            let composer = &mut self.state.ui.conversation.composer;
-            composer.remember(text);
-            composer.clear();
+            let conversation = &mut self.state.ui.conversation;
+            conversation.composer.remember(text);
+            conversation.composer.clear();
+            conversation.pastes.clear();
             self.run_slash(text);
         } else if let Some(text) = self.state.ui.conversation.composer.take() {
+            let conversation = &mut self.state.ui.conversation;
+            let text = conversation.expand_pastes(&text);
+            conversation.pastes.clear();
             self.push(AppCommand::SendMessage(text));
         }
         // Blank input: nothing to send, nothing to report.
@@ -628,6 +1087,35 @@ impl<'a> Cx<'a> {
                 self.request(ClientRequest::ListApprovals);
             }
             ClientAction::OpenSession(session) => self.open_session(session),
+            ClientAction::OpenChild(session) => {
+                if let Some(parent) = self.open_id() {
+                    let stack = &mut self.state.ui.conversation.session_stack;
+                    if stack.len() >= MAX_SESSION_STACK {
+                        stack.remove(0);
+                    }
+                    stack.push(parent);
+                }
+                self.open_session(session);
+                self.state.ui.navigation.go(routes::CONVERSATION.into());
+            }
+            ClientAction::Back => match self.state.ui.conversation.session_stack.pop() {
+                Some(parent) => {
+                    self.open_session(parent);
+                    self.state.ui.navigation.go(routes::CONVERSATION.into());
+                }
+                None => self.notify(NoticeLevel::Info, "No parent session to return to"),
+            },
+            ClientAction::LoadTasks => {
+                if let Some(session_id) = self.open_id() {
+                    self.request(ClientRequest::ListProcesses {
+                        session_id: session_id.clone(),
+                    });
+                    self.request(ClientRequest::SessionTree { session_id });
+                }
+            }
+            ClientAction::LoadWorkspaces => {
+                self.request(ClientRequest::ListWorkspaces);
+            }
             ClientAction::CloseSession => self.close_session(),
             ClientAction::ReloadSession => {
                 if let Some(session_id) = self.open_id() {
@@ -707,6 +1195,7 @@ impl<'a> Cx<'a> {
         let lost = self.state.ui.conversation.unsent();
         self.state.ui.conversation.park(&session_id);
         self.state.client.subscription = None;
+        self.state.app.tree = None;
         if matches!(self.state.ui.overlays.dialog, Some(Dialog::Approval(_))) {
             self.state.ui.overlays.dialog = None;
         }
@@ -779,7 +1268,7 @@ impl<'a> Cx<'a> {
             }
             self.notify(
                 NoticeLevel::Warn,
-                "Open a session first (Ctrl+O or /sessions)",
+                "Open a session first (Ctrl+S or /sessions)",
             );
             return;
         };
@@ -808,21 +1297,31 @@ impl<'a> Cx<'a> {
     }
 
     fn decide(&mut self, command: &AppCommand) {
-        let (approval_id, decision, scope) = match command {
+        let (approval_id, decision, scope, comment) = match command {
             AppCommand::Approve {
                 approval_id,
-                for_session,
+                scope,
+                comment,
             } => (
                 approval_id.clone(),
                 DecisionKind::Approve,
-                Some(if *for_session {
-                    ApprovalScope::Session
-                } else {
-                    ApprovalScope::Once
-                }),
+                Some(*scope),
+                comment.clone(),
             ),
-            AppCommand::Reject { approval_id } => (approval_id.clone(), DecisionKind::Reject, None),
+            AppCommand::Reject {
+                approval_id,
+                comment,
+            } => (
+                approval_id.clone(),
+                DecisionKind::Reject,
+                None,
+                comment.clone(),
+            ),
             _ => return,
+        };
+        let Some(approval) = self.state.approval(&approval_id).cloned() else {
+            self.notify(NoticeLevel::Info, "That approval is no longer pending");
+            return;
         };
         if !self.state.client.caps.approve {
             self.notify(
@@ -831,8 +1330,22 @@ impl<'a> Cx<'a> {
             );
             return;
         }
-        if self.state.approval(&approval_id).is_none() {
-            self.notify(NoticeLevel::Info, "That approval is no longer pending");
+        if !prompt::can_decide(self.state, &approval) {
+            self.notify(
+                NoticeLevel::Warn,
+                "This client is attached without the right to decide approvals",
+            );
+            return;
+        }
+        // A wider scope is only sent when the request offers it.
+        if let Some(scope) = scope
+            && scope != ApprovalScope::Once
+            && !prompt::offered_scopes(&approval).contains(&scope)
+        {
+            self.notify(
+                NoticeLevel::Warn,
+                format!("The server does not offer \"approve for {scope}\" for this request"),
+            );
             return;
         }
         let already = self.state.client.is_pending(|request| {
@@ -843,6 +1356,7 @@ impl<'a> Cx<'a> {
                 approval_id,
                 decision,
                 scope,
+                comment,
             });
         }
     }
@@ -852,6 +1366,7 @@ impl<'a> Cx<'a> {
     fn send_message(&mut self, session_id: SessionId, text: String) {
         let key = self.state.client.mint_key();
         let busy = self.state.view().is_some_and(|v| v.active_turn().is_some());
+        self.state.ui.notifications.dismiss_errors();
         let conversation = &mut self.state.ui.conversation;
         conversation.queue_paused = false;
         conversation.scroll = 0;
@@ -1009,7 +1524,30 @@ impl<'a> Cx<'a> {
     /// Re-establishes the cross-cutting invariants after an event.
     fn settle(&mut self) {
         self.sync_approval_dialog();
+        self.sync_prompt();
         self.flush_queue();
+    }
+
+    /// The prompt's selection and comment belong to one approval: when
+    /// another one is shown, the focus goes to that request's safe default.
+    fn sync_prompt(&mut self) {
+        let shown = match &self.state.ui.overlays.dialog {
+            Some(Dialog::Approval(id)) => Some(id.clone()),
+            _ => None,
+        };
+        if self.state.ui.conversation.prompt.approval == shown {
+            return;
+        }
+        let selected = shown
+            .as_ref()
+            .and_then(|id| self.state.approval(id))
+            .map_or(0, prompt::default_option);
+        self.state.ui.conversation.prompt = ApprovalPromptUi {
+            approval: shown,
+            selected,
+            comment: String::new(),
+            commenting: false,
+        };
     }
 
     /// The approval dialog follows the pending approvals of the open session:

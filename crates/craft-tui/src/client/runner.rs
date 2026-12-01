@@ -25,16 +25,17 @@
 use std::collections::HashMap;
 use std::time::Duration;
 
-use craft_client::{Client, ClientError, SessionEvent, SubscribeOptions};
+use craft_client::{Client, ClientError, SubscribeOptions};
 use craft_protocol::dto::{DecisionKind, SessionConfig};
 use craft_protocol::error::ErrorKind;
 use craft_protocol::ids::{IdempotencyKey, SessionId};
 use craft_protocol::methods::{
     EventSnapshotParams, ForkPoint, PermissionApproveParams, PermissionListParams,
-    PermissionRejectParams, SessionAttachParams, SessionCancelParams, SessionDetachParams,
-    SessionForkParams, SessionIdParams, SessionInterruptParams, SessionListParams,
-    SessionResumeParams, SessionSetExecutionModeParams, TranscriptGetParams, TurnInput,
-    TurnStartParams, TurnSteerParams,
+    PermissionRejectParams, ProcessListParams, SessionAttachParams, SessionCancelParams,
+    SessionDetachParams, SessionForkParams, SessionIdParams, SessionInterruptParams,
+    SessionListParams, SessionResumeParams, SessionSetExecutionModeParams, SessionTreeParams,
+    TranscriptGetParams, TurnInput, TurnStartParams, TurnSteerParams, WorkspaceGetParams,
+    WorkspaceListParams,
 };
 use craft_protocol::pagination::PageRequest;
 use craft_protocol::{ErrorCode, dto::ApprovalStatus};
@@ -43,6 +44,7 @@ use tokio::sync::mpsc;
 use tokio::task::{AbortHandle, JoinSet};
 use tokio_util::sync::CancellationToken;
 
+use super::intake;
 use super::request::{
     ClientRequest, ClientResponse, HistoryPage, Opened, RequestId, ResponseData, SessionOp,
 };
@@ -294,6 +296,7 @@ async fn perform(client: &Client, request: ClientRequest) -> Result<ResponseData
             approval_id,
             decision,
             scope,
+            comment,
         } => {
             let result = match decision {
                 DecisionKind::Approve => {
@@ -303,7 +306,7 @@ async fn perform(client: &Client, request: ClientRequest) -> Result<ResponseData
                             approval_id,
                             scope,
                             expires_at: None,
-                            comment: None,
+                            comment,
                         })
                         .await?
                 }
@@ -312,12 +315,41 @@ async fn perform(client: &Client, request: ClientRequest) -> Result<ResponseData
                         .permissions()
                         .reject(PermissionRejectParams {
                             approval_id,
-                            comment: None,
+                            comment,
                         })
                         .await?
                 }
             };
             ResponseData::Approval(Box::new(result.approval))
+        }
+        ClientRequest::GetWorkspace(workspace_id) => {
+            let result = client
+                .workspaces()
+                .get(WorkspaceGetParams { workspace_id })
+                .await?;
+            ResponseData::Workspace(Box::new(result.workspace))
+        }
+        ClientRequest::ListWorkspaces => {
+            let params = WorkspaceListParams {
+                project_id: None,
+                page: page(),
+            };
+            ResponseData::Workspaces(client.workspaces().list(params).await?.items)
+        }
+        ClientRequest::ListProcesses { session_id } => {
+            let params = ProcessListParams {
+                session_id,
+                status: Vec::new(),
+                page: page(),
+            };
+            ResponseData::Processes(client.processes().list(params).await?.items)
+        }
+        ClientRequest::SessionTree { session_id } => {
+            let params = SessionTreeParams {
+                session_id,
+                max_depth: Some(4),
+            };
+            ResponseData::Tree(Box::new(client.sessions().tree(params).await?.root))
         }
     })
 }
@@ -491,17 +523,11 @@ async fn open_session(
             item = subscription.next() => item,
         };
         let event = match item {
-            Some(Ok(SessionEvent::Event(envelope))) => StreamEvent::Event(Box::new(envelope)),
-            Some(Ok(SessionEvent::Live { head_sequence })) => StreamEvent::Live { head_sequence },
-            Some(Ok(SessionEvent::Reconnecting { attempt, cause })) => {
-                StreamEvent::Reconnecting { attempt, cause }
-            }
-            Some(Ok(SessionEvent::Reconnected { resumed_after })) => {
-                StreamEvent::Reconnected { resumed_after }
-            }
-            Some(Ok(SessionEvent::Resynced { snapshot, .. })) => StreamEvent::Resynced(snapshot),
-            // A stream item this version does not know: nothing to project.
-            Some(Ok(_)) => continue,
+            Some(Ok(event)) => match intake::stream_event(event) {
+                Some(event) => event,
+                // A stream item this version does not know: nothing to project.
+                None => continue,
+            },
             Some(Err(error)) => {
                 let _ = forward(StreamEvent::Ended(Some(error.to_string()))).await;
                 break;

@@ -16,6 +16,32 @@ use crossterm::event::{KeyCode, KeyModifiers};
 pub const MAX_INPUT_BYTES: usize = 256 * 1024;
 /// Submitted inputs remembered for history navigation.
 pub const HISTORY_CAPACITY: usize = 200;
+/// Undo steps kept.
+pub const UNDO_CAPACITY: usize = 64;
+/// Above this size no undo snapshots are taken (each one copies the text).
+pub const UNDO_MAX_BYTES: usize = 64 * 1024;
+
+/// The editing keys handled by [`Editor::handle_key`], for the help screen.
+/// Commands (submit, new line, completion, ...) are bound in the keybinding
+/// registry; these are the text-editing primitives of the composer.
+pub const EDITING_KEYS: &[(&str, &str)] = &[
+    ("Left / Right, Ctrl+B / Ctrl+F", "move by character"),
+    ("Ctrl+Left / Ctrl+Right, Alt+B / Alt+F", "move by word"),
+    ("Home / End, Ctrl+A / Ctrl+E", "start / end of the line"),
+    ("Up / Down", "move by line; history at the first / last line"),
+    ("Backspace, Ctrl+H / Delete, Ctrl+D", "delete backward / forward"),
+    ("Ctrl+W, Alt+Backspace / Alt+D", "delete the word before / after the cursor"),
+    ("Ctrl+K / Ctrl+U", "delete to the end / start of the line"),
+    ("Ctrl+Y", "paste what was last deleted with Ctrl+K, Ctrl+U, Ctrl+W or Alt+D"),
+    ("Ctrl+Z, Ctrl+_", "undo"),
+];
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct Snapshot {
+    lines: Vec<String>,
+    row: usize,
+    col: usize,
+}
 
 /// Multiline text buffer with a cursor and submission history.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -29,6 +55,12 @@ pub struct Editor {
     history_pos: Option<usize>,
     /// The draft that was being typed when history browsing started.
     stash: Option<String>,
+    /// What the last kill command removed (Ctrl+Y inserts it).
+    kill: String,
+    undo: Vec<Snapshot>,
+    /// The previous edit was a typed character: consecutive ones share one
+    /// undo step.
+    typing: bool,
 }
 
 impl Default for Editor {
@@ -40,6 +72,9 @@ impl Default for Editor {
             history: RingBuffer::new(HISTORY_CAPACITY),
             history_pos: None,
             stash: None,
+            kill: String::new(),
+            undo: Vec::new(),
+            typing: false,
         }
     }
 }
@@ -79,6 +114,73 @@ impl Editor {
         self.lines.iter().map(String::len).sum::<usize>() + self.lines.len().saturating_sub(1)
     }
 
+    /// Puts the cursor at `(row, column)`, clamped to the text.
+    pub fn set_cursor(&mut self, row: usize, col: usize) {
+        self.row = row.min(self.lines.len() - 1);
+        self.col = col.min(self.line_chars(self.row));
+    }
+
+    /// Remembered inputs, oldest first.
+    pub fn history(&self) -> impl DoubleEndedIterator<Item = &String> {
+        self.history.iter()
+    }
+
+    /// The word-like token that ends at the cursor: the text between the
+    /// previous whitespace and the cursor, with its start column.
+    #[must_use]
+    pub fn token_before_cursor(&self) -> (usize, String) {
+        let chars: Vec<char> = self.lines[self.row].chars().collect();
+        let end = self.col.min(chars.len());
+        let mut start = end;
+        while start > 0 && !chars[start - 1].is_whitespace() {
+            start -= 1;
+        }
+        (start, chars[start..end].iter().collect())
+    }
+
+    /// Replaces the characters `from..cursor` of the current line by `text`.
+    pub fn replace_before_cursor(&mut self, from: usize, text: &str) {
+        self.checkpoint();
+        let from = from.min(self.col);
+        let start = byte_index(&self.lines[self.row], from);
+        let end = byte_index(&self.lines[self.row], self.col);
+        self.lines[self.row].replace_range(start..end, "");
+        self.col = from;
+        self.insert_str(text);
+    }
+
+    /// Records the current content as an undo step.
+    fn checkpoint(&mut self) {
+        self.typing = false;
+        if self.len_bytes() > UNDO_MAX_BYTES {
+            self.undo.clear();
+            return;
+        }
+        let snapshot = Snapshot {
+            lines: self.lines.clone(),
+            row: self.row,
+            col: self.col,
+        };
+        if self.undo.last() != Some(&snapshot) {
+            if self.undo.len() >= UNDO_CAPACITY {
+                self.undo.remove(0);
+            }
+            self.undo.push(snapshot);
+        }
+    }
+
+    /// Reverts the last edit. Returns false when there is nothing to undo.
+    pub fn undo(&mut self) -> bool {
+        self.typing = false;
+        let Some(snapshot) = self.undo.pop() else {
+            return false;
+        };
+        self.lines = snapshot.lines;
+        self.row = snapshot.row;
+        self.col = snapshot.col;
+        true
+    }
+
     /// Replaces the content and puts the cursor at the end.
     pub fn set_text(&mut self, text: &str) {
         self.lines = vec![String::new()];
@@ -94,6 +196,8 @@ impl Editor {
         self.col = 0;
         self.history_pos = None;
         self.stash = None;
+        self.undo.clear();
+        self.typing = false;
     }
 
     fn line_chars(&self, row: usize) -> usize {
@@ -229,14 +333,60 @@ impl Editor {
         }
         let from = byte_index(&self.lines[self.row], start);
         let to = byte_index(&self.lines[self.row], self.col);
+        self.kill = self.lines[self.row][from..to].to_owned();
         self.lines[self.row].replace_range(from..to, "");
         self.col = start;
     }
 
-    /// Deletes from the cursor to the end of the line.
+    /// Deletes from the cursor to the end of the line (the newline itself
+    /// when the cursor is already there). The removed text can be pasted
+    /// back with [`Self::yank`].
     pub fn kill_to_end(&mut self) {
         let at = byte_index(&self.lines[self.row], self.col);
-        self.lines[self.row].truncate(at);
+        if at == self.lines[self.row].len() {
+            if self.row + 1 < self.lines.len() {
+                self.delete();
+            }
+            return;
+        }
+        self.kill = self.lines[self.row].split_off(at);
+    }
+
+    /// Deletes from the start of the line to the cursor.
+    pub fn kill_to_start(&mut self) {
+        let at = byte_index(&self.lines[self.row], self.col);
+        if at == 0 {
+            return;
+        }
+        let rest = self.lines[self.row].split_off(at);
+        self.kill = std::mem::replace(&mut self.lines[self.row], rest);
+        self.col = 0;
+    }
+
+    /// Deletes the word after the cursor (within the line).
+    pub fn delete_word_forward(&mut self) {
+        let chars: Vec<char> = self.lines[self.row].chars().collect();
+        if self.col >= chars.len() {
+            self.delete();
+            return;
+        }
+        let mut end = self.col;
+        while end < chars.len() && chars[end].is_whitespace() {
+            end += 1;
+        }
+        while end < chars.len() && !chars[end].is_whitespace() {
+            end += 1;
+        }
+        let from = byte_index(&self.lines[self.row], self.col);
+        let to = byte_index(&self.lines[self.row], end);
+        self.kill = self.lines[self.row][from..to].to_owned();
+        self.lines[self.row].replace_range(from..to, "");
+    }
+
+    /// Inserts what the last kill command removed.
+    pub fn yank(&mut self) {
+        let text = self.kill.clone();
+        self.insert_str(&text);
     }
 
     /// Moves the cursor one character left (wrapping to the previous line).
@@ -314,26 +464,51 @@ impl Editor {
     }
 
     /// Applies a key that no command claimed. This is the composer's keyboard
-    /// contract: printable characters insert; Backspace/Delete remove;
-    /// arrows, Home and End move; Ctrl+Left/Right (or Alt+b/f) move by word;
-    /// Ctrl+W deletes the word before the cursor, Ctrl+K to the end of the
-    /// line, Ctrl+U everything. Up on the first line and Down on the last
-    /// line browse the history. Returns false when the key means nothing here.
+    /// contract (listed in [`EDITING_KEYS`]): printable characters insert,
+    /// the readline/emacs keys move and delete, Ctrl+Y pastes the last kill
+    /// and Ctrl+Z undoes. Up on the first line and Down on the last line
+    /// browse the history. Returns false when the key means nothing here.
     pub fn handle_key(&mut self, chord: KeyChord) -> bool {
         let ctrl = chord.modifiers == KeyModifiers::CONTROL;
         let alt = chord.modifiers == KeyModifiers::ALT;
         let plain = chord.modifiers.is_empty();
+        // Edits that change the text take an undo snapshot first; typing a
+        // run of characters is one step.
+        let typed = matches!(chord.code, KeyCode::Char(_)) && plain;
+        let edits = typed
+            || matches!(chord.code, KeyCode::Backspace | KeyCode::Delete)
+            || (ctrl
+                && matches!(
+                    chord.code,
+                    KeyCode::Char('w' | 'k' | 'u' | 'y' | 'h' | 'd')
+                ))
+            || (alt && matches!(chord.code, KeyCode::Char('d')));
+        if edits && !(typed && self.typing) {
+            self.checkpoint();
+        }
+        self.typing = typed;
         match chord.code {
             KeyCode::Char(c) if plain => {
                 self.insert_char(c);
             }
             KeyCode::Char('w') if ctrl => self.delete_word_back(),
             KeyCode::Char('k') if ctrl => self.kill_to_end(),
-            KeyCode::Char('u') if ctrl => self.clear(),
+            KeyCode::Char('u') if ctrl => self.kill_to_start(),
+            KeyCode::Char('y') if ctrl => self.yank(),
+            KeyCode::Char('a') if ctrl => self.move_home(),
+            KeyCode::Char('e') if ctrl => self.move_end(),
+            KeyCode::Char('b') if ctrl => self.move_left(),
+            KeyCode::Char('f') if ctrl => self.move_right(),
+            KeyCode::Char('h') if ctrl => self.backspace(),
+            KeyCode::Char('d') if ctrl => self.delete(),
+            KeyCode::Char('z' | '_' | '7') if ctrl => {
+                self.undo();
+            }
             KeyCode::Left if ctrl => self.move_word_left(),
             KeyCode::Right if ctrl => self.move_word_right(),
             KeyCode::Char('b') if alt => self.move_word_left(),
             KeyCode::Char('f') if alt => self.move_word_right(),
+            KeyCode::Char('d') if alt => self.delete_word_forward(),
             KeyCode::Backspace if alt || ctrl => self.delete_word_back(),
             KeyCode::Backspace => self.backspace(),
             KeyCode::Delete => self.delete(),
@@ -492,6 +667,63 @@ mod tests {
         editor.move_home();
         editor.kill_to_end();
         assert!(editor.is_empty());
+    }
+
+    #[test]
+    fn emacs_keys_kill_yank_and_undo() {
+        use crossterm::event::KeyCode::Char;
+        let ctrl = |c| KeyChord::ctrl(Char(c));
+        let mut editor = Editor::default();
+        for c in "alpha beta gamma".chars() {
+            editor.handle_key(KeyChord::plain(Char(c)));
+        }
+        editor.handle_key(ctrl('a'));
+        assert_eq!(editor.cursor(), (0, 0));
+        editor.handle_key(KeyChord::alt(Char('f')));
+        assert_eq!(editor.cursor(), (0, 5));
+        editor.handle_key(KeyChord::alt(Char('d')));
+        assert_eq!(editor.text(), "alpha gamma");
+        editor.handle_key(ctrl('e'));
+        editor.handle_key(ctrl('y'));
+        assert_eq!(editor.text(), "alpha gamma beta");
+        editor.handle_key(ctrl('u'));
+        assert_eq!(editor.text(), "", "Ctrl+U deletes to the start of the line");
+        editor.handle_key(ctrl('y'));
+        assert_eq!(editor.text(), "alpha gamma beta");
+        editor.handle_key(ctrl('b'));
+        editor.handle_key(ctrl('d'));
+        assert_eq!(editor.text(), "alpha gamma bet");
+        editor.handle_key(ctrl('h'));
+        assert_eq!(editor.text(), "alpha gamma be");
+        // Undo walks back through the edits; a typed run is one step.
+        assert!(editor.undo());
+        assert_eq!(editor.text(), "alpha gamma bet");
+        editor.handle_key(ctrl('z'));
+        assert_eq!(editor.text(), "alpha gamma beta");
+        while editor.undo() {}
+        assert_eq!(editor.text(), "", "the typed run was a single step");
+    }
+
+    #[test]
+    fn ctrl_u_and_ctrl_k_work_per_line() {
+        let mut editor = Editor::default();
+        editor.insert_str("one\ntwo three");
+        editor.set_cursor(1, 4);
+        editor.kill_to_start();
+        assert_eq!(editor.text(), "one\nthree");
+        editor.set_cursor(0, 3);
+        editor.kill_to_end();
+        assert_eq!(editor.text(), "onethree", "at the end of a line Ctrl+K joins");
+    }
+
+    #[test]
+    fn tokens_before_the_cursor_can_be_replaced() {
+        let mut editor = Editor::default();
+        editor.insert_str("look at @src/ma");
+        assert_eq!(editor.token_before_cursor(), (8, "@src/ma".to_owned()));
+        editor.replace_before_cursor(8, "@src/main.rs ");
+        assert_eq!(editor.text(), "look at @src/main.rs ");
+        assert_eq!(editor.history().count(), 0);
     }
 
     #[test]

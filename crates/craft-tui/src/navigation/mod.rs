@@ -47,6 +47,8 @@ pub mod routes {
     pub const SETTINGS: &str = "settings";
     /// Help and keyboard shortcuts.
     pub const HELP: &str = "help";
+    /// Command palette.
+    pub const PALETTE: &str = "palette";
 }
 
 /// Unique identifier of a route.

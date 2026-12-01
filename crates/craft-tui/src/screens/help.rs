@@ -11,6 +11,7 @@ use super::{RenderContext, Screen, UpdateContext};
 use crate::actions::{NavAction, TuiAction, UiAction};
 use crate::commands::keybindings::KeybindingRegistry;
 use crate::commands::{CommandCategory, CommandRegistry};
+use crate::components::editor::EDITING_KEYS;
 use crate::components::text;
 use crate::navigation::{RouteDefinition, routes};
 use crate::state::{AppState, UiState};
@@ -32,6 +33,23 @@ pub fn help_lines(
     state: Option<&AppState>,
 ) -> Vec<String> {
     let mut lines = Vec::new();
+    // Which key inserts a new line depends on what the terminal reports.
+    let shift_enter = match state.map(|s| s.ui.prefs.shift_enter) {
+        Some(true) => "Shift+Enter also works: this terminal reports it distinctly.",
+        Some(false) => {
+            "Shift+Enter is not distinguishable from Enter in this terminal: it submits."
+        }
+        None => "Shift+Enter works where the terminal reports it distinctly.",
+    };
+    lines.push("New line".to_owned());
+    lines.push("  Ctrl+J, Alt+Enter, or a backslash followed by Enter.".to_owned());
+    lines.push(format!("  {shift_enter}"));
+    lines.push(String::new());
+    lines.push("Keys: editing text in the composer".to_owned());
+    for (keys, effect) in EDITING_KEYS {
+        lines.push(format!("  {keys:<38} {effect}"));
+    }
+    lines.push(String::new());
     for scope in keys.scopes() {
         lines.push(format!("Keys: {scope}"));
         for binding in keys.in_scope(&scope) {
@@ -63,6 +81,8 @@ pub fn help_lines(
         };
         if command.reserved {
             description.push_str(" (reserved, not available yet)");
+        } else if let Some(missing) = &command.missing {
+            description.push_str(&format!(" (not available yet: Craft needs {missing})"));
         } else if let Some(Err(reason)) = state.map(|s| command.availability(s)) {
             description.push_str(&format!(" (unavailable: {reason})"));
         }

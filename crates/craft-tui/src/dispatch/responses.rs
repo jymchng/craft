@@ -5,17 +5,20 @@
 //! This is the only code that writes the application cache. Everything it
 //! writes comes from the server, which is what keeps the cache a projection.
 
-use craft_protocol::dto::{ApprovalRequest, ApprovalStatus, Session, SessionStatus, TurnStatus};
+use craft_protocol::dto::{
+    ApprovalRequest, ApprovalScope, ApprovalStatus, Session, SessionStatus, TurnStatus,
+};
+use craft_protocol::events::event_types as et;
 use craft_protocol::ids::SessionId;
 
 use super::Cx;
-use crate::actions::{ClientAction, NavAction, NavTarget};
+use crate::actions::{AppCommand, ClientAction, NavAction, NavTarget};
 use crate::client::{ClientRequest, ClientResponse, Opened, ResponseData, SessionOp};
 use crate::events::{AppEvent, ErrorClass, FailureKind, StreamEvent, TuiFailure};
 use crate::navigation::routes;
 use crate::state::{
-    FailedRequest, MAX_APPROVALS, MAX_SESSIONS, NOT_AVAILABLE, NoticeLevel, SessionNotice,
-    SessionView, StreamLink, SubscriptionState,
+    FailedRequest, MAX_APPROVALS, MAX_SESSIONS, MAX_WORKSPACES, NOT_AVAILABLE, NoticeLevel,
+    SessionNotice, SessionView, StreamLink, SubscriptionState,
 };
 
 pub(super) fn on_app_event(cx: &mut Cx<'_>, event: AppEvent) {
@@ -42,12 +45,25 @@ fn on_stream(cx: &mut Cx<'_>, session_id: &SessionId, event: StreamEvent) {
         StreamEvent::Event(envelope) => {
             cx.state.client.stats.session_events += 1;
             let notices = view.apply_event(&envelope);
+            // A state change of an item or a tool is emphasised for a moment:
+            // keep animation frames coming for that long.
+            let kind = envelope.event_type.as_str();
+            let transition = (kind.starts_with("item.") || kind.starts_with("tool.execution."))
+                && !et::is_partial_content(kind);
+            if transition && live {
+                let animation = &mut cx.state.ui.animation;
+                let hold = animation.specs.flash.failure + animation.specs.tick;
+                animation.hold(hold);
+            }
             // Replayed history is not news: only live events raise toasts.
             if live {
                 for notice in notices {
                     session_notice(cx, notice);
                 }
             }
+        }
+        StreamEvent::Delta(delta) => {
+            view.apply_live_delta(&delta.item_id, &delta.field, delta.offset, &delta.delta);
         }
         StreamEvent::Live { .. } => subscription.link = StreamLink::Live,
         StreamEvent::Reconnecting { attempt, cause } => {
@@ -94,8 +110,25 @@ fn session_notice(cx: &mut Cx<'_>, notice: SessionNotice) {
                 format!("Approval requested: {}", approval.action_description),
             );
         }
-        SessionNotice::ApprovalResolved { status, .. } => {
-            cx.notify(NoticeLevel::Info, format!("Approval {status}"));
+        SessionNotice::ApprovalResolved {
+            approval_id,
+            status,
+            decided_by,
+        } => {
+            // This client's own decision is reported by its response.
+            let own = cx.state.client.is_pending(|request| {
+                matches!(request, ClientRequest::DecideApproval { approval_id: id, .. } if id == &approval_id)
+            });
+            if !own {
+                let text = match (status, decided_by) {
+                    (ApprovalStatus::Expired, _) => {
+                        "Approval expired: nobody decided in time".to_owned()
+                    }
+                    (status, Some(who)) => format!("Approval {status} by {who}"),
+                    (status, None) => format!("Approval {status} (decided elsewhere)"),
+                };
+                cx.notify(NoticeLevel::Info, text);
+            }
         }
         SessionNotice::ChildFinished { success, task, .. } => {
             if success {
@@ -183,6 +216,39 @@ fn on_failure(cx: &mut Cx<'_>, request: ClientRequest, failure: TuiFailure) {
             cx.notify(NoticeLevel::Warn, "That approval was already decided");
             cx.push(ClientAction::Refresh);
         }
+        ClientRequest::GetWorkspace(id) => {
+            // The header and status line simply do without the workspace.
+            retryable = false;
+            if !cx.state.app.unknown_workspaces.contains(id) {
+                cx.state.app.unknown_workspaces.push(id.clone());
+                cx.state.app.unknown_workspaces.truncate(MAX_WORKSPACES);
+            }
+            let now = cx.state.now;
+            cx.state.ui.notifications.log_only(level, message, now);
+        }
+        ClientRequest::ListWorkspaces
+        | ClientRequest::ListProcesses { .. }
+        | ClientRequest::SessionTree { .. } => {
+            retryable = false;
+            if failure.is_unsupported() {
+                cx.notify(
+                    NoticeLevel::Info,
+                    format!("{message}; showing what the event stream reported"),
+                );
+            } else {
+                cx.notify(level, message);
+            }
+        }
+        ClientRequest::CreateSession(_) => {
+            // The first message typed into the form is not lost.
+            let conversation = &mut cx.state.ui.conversation;
+            if let Some(text) = conversation.pending_initial.take()
+                && conversation.composer.is_empty()
+            {
+                conversation.composer.set_text(&text);
+            }
+            cx.notify(level, message);
+        }
         _ => cx.notify(level, message),
     }
     if retryable && failure.kind != FailureKind::Cancelled {
@@ -267,7 +333,19 @@ fn opened(cx: &mut Cx<'_>, session_id: &SessionId, opened: Opened) {
         }
     } else {
         cx.state.app.open = Some(SessionView::from_snapshot(snapshot));
+        cx.state.app.tree = None;
         cx.state.ui.conversation.unpark(session_id);
+        if let Some(text) = cx.state.ui.conversation.pending_initial.take() {
+            cx.push(AppCommand::SendMessage(text));
+        }
+    }
+    if let Some(workspace) = &session.workspace_id {
+        let app = &cx.state.app;
+        let known = app.workspaces.iter().any(|w| &w.id == workspace)
+            || app.unknown_workspaces.contains(workspace);
+        if !known {
+            cx.request(ClientRequest::GetWorkspace(workspace.clone()));
+        }
     }
     let previous = cx.state.client.subscription.take().filter(|_| reload);
     cx.state.client.subscription = Some(SubscriptionState {
@@ -380,6 +458,7 @@ fn on_success(cx: &mut Cx<'_>, request: ClientRequest, data: ResponseData) {
                     && view.session.id == session.id
                 {
                     view.session = (*session).clone();
+                    view.touch();
                 }
                 cx.state.app.upsert_session(*session);
                 cx.notify(
@@ -392,13 +471,45 @@ fn on_success(cx: &mut Cx<'_>, request: ClientRequest, data: ResponseData) {
                 format!("{} done", capitalize(op.label())),
             ),
         },
-        (ClientRequest::DecideApproval { .. }, ResponseData::Approval(approval)) => {
+        (ClientRequest::GetWorkspace(_), ResponseData::Workspace(workspace)) => {
+            cx.state.app.upsert_workspace(*workspace);
+        }
+        (ClientRequest::ListWorkspaces, ResponseData::Workspaces(mut workspaces)) => {
+            workspaces.truncate(MAX_WORKSPACES);
+            cx.state.app.workspaces = workspaces;
+        }
+        (ClientRequest::ListProcesses { session_id }, ResponseData::Processes(processes)) => {
+            if let Some(view) = cx.state.app.open.as_mut()
+                && view.session.id == session_id
+            {
+                view.set_processes(processes);
+            }
+        }
+        (ClientRequest::SessionTree { session_id }, ResponseData::Tree(tree)) => {
+            if cx.state.session_id() == Some(&session_id) {
+                cx.state.app.tree = Some(*tree);
+            }
+        }
+        (ClientRequest::DecideApproval { scope, .. }, ResponseData::Approval(approval)) => {
             if approval.status != ApprovalStatus::Pending {
                 cx.state.app.approvals.retain(|a| a.id != approval.id);
                 if let Some(view) = cx.state.app.open.as_mut() {
                     view.pending_approvals.retain(|a| a.id != approval.id);
+                    view.touch();
                 }
             }
+            // `PermissionDecisionResult` does not say whether a wider grant
+            // was created, so the TUI does not claim it was.
+            let wider = scope
+                .filter(|scope| *scope != ApprovalScope::Once)
+                .filter(|_| approval.status == ApprovalStatus::Approved)
+                .map(|scope| {
+                    format!(
+                        " (approval for the {scope} was requested; the server does not report \
+                         whether that grant was created)"
+                    )
+                })
+                .unwrap_or_default();
             let level = if approval.status == ApprovalStatus::Approved {
                 NoticeLevel::Success
             } else {
@@ -407,7 +518,7 @@ fn on_success(cx: &mut Cx<'_>, request: ClientRequest, data: ResponseData) {
             cx.notify(
                 level,
                 format!(
-                    "{}: {}",
+                    "{}: {}{wider}",
                     capitalize(approval.status.as_str()),
                     approval.action_description
                 ),

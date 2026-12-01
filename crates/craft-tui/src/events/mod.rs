@@ -12,10 +12,12 @@
 //! errors never disappear silently: every failed request ends up in the
 //! notification log.
 
+use std::time::Duration;
+
 use chrono::{DateTime, Utc};
 use craft_protocol::dto::{Presence, SessionSnapshot};
 use craft_protocol::events::EventEnvelope;
-use craft_protocol::ids::SessionId;
+use craft_protocol::ids::{ItemId, SessionId};
 use crossterm::event::KeyEvent;
 
 use crate::client::ClientResponse;
@@ -46,6 +48,24 @@ pub enum InputEvent {
     Key(KeyEvent),
     /// A bracketed paste.
     Paste(String),
+    /// The mouse wheel: rows to scroll, negative is up. Only delivered when
+    /// mouse reporting is enabled; every scroll also has a key.
+    Scroll(i16),
+}
+
+/// A piece of text that is being produced right now, outside the durable
+/// event log (the SDK's unsequenced stream updates). The durable completion
+/// event remains authoritative.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveDelta {
+    /// The item that grows.
+    pub item_id: ItemId,
+    /// The field that grows (`text`).
+    pub field: String,
+    /// Byte offset of `delta` in the field.
+    pub offset: u64,
+    /// The new text.
+    pub delta: String,
 }
 
 /// One item of a session's event stream, mirroring the SDK's `SessionEvent`.
@@ -53,6 +73,8 @@ pub enum InputEvent {
 pub enum StreamEvent {
     /// A durable event.
     Event(Box<EventEnvelope>),
+    /// A live, unsequenced text delta.
+    Delta(LiveDelta),
     /// Replay finished; live delivery began.
     Live {
         /// Head sequence at the switch.
@@ -121,6 +143,9 @@ pub enum TerminalEvent {
     FocusLost,
     /// A termination signal arrived or the input stream ended.
     Shutdown,
+    /// Something outside the state became ready to be shown (highlighting
+    /// results): draw again.
+    Redraw,
 }
 
 /// An event raised by an extension (delivered to that extension's handler).
@@ -149,6 +174,9 @@ pub enum TuiEvent {
     Terminal(TerminalEvent),
     /// Timer events: the wall clock advanced.
     Timer(DateTime<Utc>),
+    /// Timer events: the animation clock advanced by this much. Only
+    /// scheduled while an animation is active.
+    Frame(Duration),
     /// Extension events.
     Extension(ExtensionEvent),
 }
@@ -163,7 +191,7 @@ impl TuiEvent {
             Self::Connection(_) => EventCategory::Connection,
             Self::Background(_) => EventCategory::Background,
             Self::Terminal(_) => EventCategory::Terminal,
-            Self::Timer(_) => EventCategory::Timer,
+            Self::Timer(_) | Self::Frame(_) => EventCategory::Timer,
             Self::Extension(_) => EventCategory::Extension,
         }
     }

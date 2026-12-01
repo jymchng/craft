@@ -11,11 +11,12 @@
 //! navigation and presentation actions freely but application commands only
 //! when it was granted that capability.
 
-use craft_protocol::dto::ExecutionMode;
+use craft_protocol::dto::{ApprovalScope, ExecutionMode};
 use craft_protocol::ids::{ApprovalId, SessionId};
 use craft_protocol::methods::SessionCreateParams;
 
 use crate::client::{ClientRequest, RequestId};
+use crate::commands::CommandId;
 use crate::commands::keybindings::KeyChord;
 use crate::navigation::RouteId;
 use crate::state::NoticeLevel;
@@ -79,12 +80,23 @@ pub enum NavAction {
 /// Actions of the message composer.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ComposerAction {
-    /// Submit the text (as a message, or as a slash command).
+    /// Enter: accept the completion, toggle the focused transcript item, or
+    /// submit the text (as a message, or as a slash command). A trailing
+    /// backslash turns it into a line break.
     Submit,
-    /// Insert a line break (a single-line slash command is executed instead).
+    /// Insert a line break.
     Newline,
-    /// Complete the slash command being typed.
+    /// Complete the command or path being typed.
     Complete,
+    /// Up: move in the completion popup or the transcript focus, else in the
+    /// text (history at the first line).
+    Up,
+    /// Down: the counterpart of [`ComposerAction::Up`].
+    Down,
+    /// Esc: close the popup, leave history search or the transcript focus,
+    /// else interrupt the active turn, else return to the newest content.
+    /// Never discards the draft.
+    Escape,
     /// Previous input from the history.
     HistoryPrev,
     /// Next input from the history.
@@ -93,8 +105,23 @@ pub enum ComposerAction {
     EditQueued,
     /// Drop every queued input.
     ClearQueue,
-    /// Send the composer text to the running turn instead of queueing it.
+    /// Send the composer text (or, when it is empty, the oldest queued
+    /// input) to the running turn instead of queueing it.
     Steer,
+}
+
+/// Actions of the approval prompt.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PromptAction {
+    /// A digit: choose option `n` (1-based). For a dangerous request it only
+    /// moves the focus; Enter still has to confirm.
+    Pick(usize),
+    /// Decide what the focused option says.
+    Confirm,
+    /// Start typing a comment.
+    Comment,
+    /// Leave the comment field, keeping (`true`) or discarding the text.
+    EndComment(bool),
 }
 
 /// Presentation actions. Generic ones (`Move`, `Activate`, ...) are routed to
@@ -127,6 +154,13 @@ pub enum UiAction {
     Screen(String),
     /// Composer actions.
     Composer(ComposerAction),
+    /// Approval prompt actions.
+    Prompt(PromptAction),
+    /// Run a command by id (the palette). A command that needs arguments is
+    /// put into the composer instead.
+    RunCommand(CommandId),
+    /// Ctrl+C: clear the draft; with an empty draft, ask before leaving.
+    ClearOrQuit,
     /// Close the dialog.
     CloseOverlay,
     /// Ask for confirmation before dispatching `action`.
@@ -162,6 +196,14 @@ pub enum ClientAction {
     Refresh,
     /// Open a session (snapshot + subscription), replacing the open one.
     OpenSession(SessionId),
+    /// Open a child session, remembering the open one for [`Self::Back`].
+    OpenChild(SessionId),
+    /// Return to the session a child session was opened from.
+    Back,
+    /// Load the processes and the session tree of the open session.
+    LoadTasks,
+    /// Load the workspaces (names for the header, choices for the form).
+    LoadWorkspaces,
     /// Drop the open session's subscription and local view.
     CloseSession,
     /// Reload the open session from a fresh snapshot.
@@ -208,13 +250,17 @@ pub enum AppCommand {
     Approve {
         /// The approval.
         approval_id: ApprovalId,
-        /// Approve for the rest of the session instead of once.
-        for_session: bool,
+        /// How far the approval reaches (only scopes the request offers).
+        scope: ApprovalScope,
+        /// Optional comment for the audit trail.
+        comment: Option<String>,
     },
     /// Reject an approval request.
     Reject {
         /// The approval.
         approval_id: ApprovalId,
+        /// Optional comment for the audit trail.
+        comment: Option<String>,
     },
 }
 

@@ -70,6 +70,13 @@ tracing-appender = "0.2"
 tracing-subscriber = { version = "0.3", features = ["env-filter", "json"] }
 url = "2.5"
 uuid = { version = "1", features = ["v7", "serde"] }
+# --- TUI rendering (ADR 0013) ---
+ansi-to-tui = "8"
+insta = "1"
+pulldown-cmark = { version = "0.13", default-features = false }
+syntect = { version = "5.3", default-features = false, features = ["parsing", "default-syntaxes", "regex-fancy"] }
+unicode-segmentation = "1.12"
+unicode-width = "0.2"
 
 [workspace.lints.rust]
 unsafe_code = "forbid"

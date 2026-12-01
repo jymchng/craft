@@ -6,14 +6,18 @@
 //! message. Sub-states live here rather than inside screens so that context
 //! is preserved when the user navigates away and back (§10.3).
 
-use std::collections::{BTreeMap, VecDeque};
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
 use chrono::{DateTime, Duration, Utc};
+use craft_protocol::dto::ExecutionMode;
 use craft_protocol::ids::{ApprovalId, SessionId};
 
 use super::ring::RingBuffer;
 use crate::actions::TuiAction;
+use crate::animation::AnimationState;
+use crate::commands::CommandId;
 use crate::components::editor::Editor;
+use crate::components::transcript::RenderCache;
 use crate::navigation::{NavigationState, RouteId};
 use crate::terminal::TerminalCapabilities;
 use crate::themes::ThemeId;
@@ -28,6 +32,16 @@ pub const MAX_QUEUED_INPUTS: usize = 32;
 pub const MAX_DRAFTS: usize = 16;
 /// Dismissed approval dialogs remembered.
 pub const MAX_DISMISSED: usize = 64;
+/// Transcript items whose expansion was toggled, remembered per session.
+pub const MAX_EXPANDED: usize = 256;
+/// Collapsed pastes kept for one draft.
+pub const MAX_PASTES: usize = 16;
+/// Sessions remembered for "back" after opening a child session.
+pub const MAX_SESSION_STACK: usize = 16;
+/// Commands remembered as recently used.
+pub const MAX_RECENT_COMMANDS: usize = 8;
+/// Characters accepted by a one-line text field (search, form fields).
+pub const MAX_FIELD_CHARS: usize = 200;
 
 /// Severity of a notification.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -69,14 +83,21 @@ pub struct Notice {
 }
 
 /// Notifications. Owner: the dispatcher (`UiAction::Notify`, timer).
+///
+/// Lifetimes follow the severity: information and success leave after
+/// `ttl_secs`, warnings after `warn_secs`, and errors stay until they are
+/// dismissed (Esc, or sending the next message). Everything is also kept in
+/// the log, which `/status` shows.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct NotificationState {
     /// Toasts currently shown.
     pub toasts: RingBuffer<Notice>,
     /// Everything raised recently, newest last (nothing disappears silently).
     pub log: RingBuffer<Notice>,
-    /// Seconds a toast stays visible.
+    /// Seconds an information or success toast stays visible.
     pub ttl_secs: i64,
+    /// Seconds a warning stays visible.
+    pub warn_secs: i64,
 }
 
 impl Default for NotificationState {
@@ -84,13 +105,19 @@ impl Default for NotificationState {
         Self {
             toasts: RingBuffer::new(MAX_TOASTS),
             log: RingBuffer::new(MAX_NOTICE_LOG),
-            ttl_secs: 6,
+            ttl_secs: 4,
+            warn_secs: 6,
         }
     }
 }
 
 impl NotificationState {
-    fn notice(&self, level: NoticeLevel, text: impl Into<String>, now: DateTime<Utc>) -> Notice {
+    fn notice(
+        level: NoticeLevel,
+        text: impl Into<String>,
+        now: DateTime<Utc>,
+        lifetime: Option<Duration>,
+    ) -> Notice {
         let mut text: String = text.into();
         if text.chars().count() > 300 {
             text = text.chars().take(297).collect();
@@ -100,27 +127,55 @@ impl NotificationState {
             level,
             text,
             at: now,
-            expires_at: now + Duration::seconds(self.ttl_secs.max(1)),
+            // Without a lifetime the notice stays until it is dismissed.
+            expires_at: lifetime.map_or(DateTime::<Utc>::MAX_UTC, |lifetime| now + lifetime),
+        }
+    }
+
+    /// How long a toast of `level` stays (`None`: until dismissed).
+    #[must_use]
+    pub fn lifetime(&self, level: NoticeLevel) -> Option<Duration> {
+        match level {
+            NoticeLevel::Info | NoticeLevel::Success => {
+                Some(Duration::seconds(self.ttl_secs.max(1)))
+            }
+            NoticeLevel::Warn => Some(Duration::seconds(self.warn_secs.max(self.ttl_secs).max(1))),
+            NoticeLevel::Error => None,
         }
     }
 
     /// Raises a notification: a toast plus a log entry.
     pub fn push(&mut self, level: NoticeLevel, text: impl Into<String>, now: DateTime<Utc>) {
-        let notice = self.notice(level, text, now);
+        let notice = Self::notice(level, text, now, self.lifetime(level));
         self.log.push(notice.clone());
+        self.toasts.push(notice);
+    }
+
+    /// Shows a short-lived hint (for example "press again to leave") for
+    /// exactly `lifetime`. Hints are not logged.
+    pub fn push_hint(&mut self, text: impl Into<String>, now: DateTime<Utc>, lifetime: Duration) {
+        let notice = Self::notice(NoticeLevel::Info, text, now, Some(lifetime));
         self.toasts.push(notice);
     }
 
     /// Records a notification in the log without showing a toast (repeated
     /// background failures).
     pub fn log_only(&mut self, level: NoticeLevel, text: impl Into<String>, now: DateTime<Utc>) {
-        let notice = self.notice(level, text, now);
+        let notice = Self::notice(level, text, now, self.lifetime(level));
         self.log.push(notice);
     }
 
     /// Drops expired toasts.
     pub fn expire(&mut self, now: DateTime<Utc>) {
         self.toasts.retain(|toast| toast.expires_at > now);
+    }
+
+    /// Removes the toasts that stay until dismissed (errors). Returns true
+    /// when there was one. They remain in the log.
+    pub fn dismiss_errors(&mut self) -> bool {
+        let before = self.toasts.len();
+        self.toasts.retain(|toast| toast.level != NoticeLevel::Error);
+        self.toasts.len() != before
     }
 }
 
@@ -131,6 +186,62 @@ pub struct QueuedInput {
     pub key: String,
     /// The message.
     pub text: String,
+}
+
+/// The parked presentation state of a session that is not open: what comes
+/// back when the user returns to it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ParkedSession {
+    /// The session.
+    pub session: SessionId,
+    /// The composer text.
+    pub draft: String,
+    /// Composer cursor as `(row, column)`.
+    pub cursor: (usize, usize),
+    /// Lines scrolled up from the newest content.
+    pub scroll: usize,
+    /// Transcript line count the scroll offset refers to.
+    pub scroll_total: usize,
+    /// Collapsed pastes referenced by the draft.
+    pub pastes: Vec<(u32, String)>,
+    /// Items whose expansion was toggled.
+    pub expanded: BTreeSet<String>,
+    /// The detailed view was on.
+    pub detailed: bool,
+}
+
+/// The completion popup above the composer. Owner: the conversation screen.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct CompletionUi {
+    /// Selected candidate.
+    pub selected: usize,
+    /// The composer text for which the user closed the popup; it stays
+    /// closed until the text changes.
+    pub dismissed: Option<String>,
+}
+
+/// Reverse history search (Ctrl+R). Owner: the conversation screen.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct HistorySearch {
+    /// What is searched for.
+    pub query: String,
+    /// Matches to skip (each further Ctrl+R goes one match back).
+    pub skip: usize,
+    /// The draft to restore when the search is cancelled.
+    pub saved: String,
+}
+
+/// The approval prompt. Owner: the dispatcher's approval handlers.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct ApprovalPromptUi {
+    /// The approval the selection and comment belong to.
+    pub approval: Option<ApprovalId>,
+    /// Focused option.
+    pub selected: usize,
+    /// Optional comment sent with the decision.
+    pub comment: String,
+    /// The comment field has the focus.
+    pub commenting: bool,
 }
 
 /// Conversation presentation state. Owner: the conversation handlers of the
@@ -147,10 +258,40 @@ pub struct ConversationUi {
     pub queue_paused: bool,
     /// Lines scrolled up from the newest content (0 follows the tail).
     pub scroll: usize,
+    /// Transcript line count when `scroll` was last set. New content below a
+    /// scrolled-up view grows the total, and the difference keeps the view
+    /// where it was.
+    pub scroll_total: usize,
+    /// Items the session had when the user left the tail (for "N new").
+    pub seen_items: u64,
     /// Approvals whose dialog the user dismissed (they stay pending).
     pub dismissed: Vec<ApprovalId>,
-    /// Composer drafts of sessions that are not open, most recent last.
-    pub drafts: Vec<(SessionId, String)>,
+    /// Parked state of sessions that are not open, most recent last.
+    pub drafts: Vec<ParkedSession>,
+    /// The focused transcript item (by block id), if the user is browsing.
+    pub focus: Option<String>,
+    /// Items whose expansion differs from the default.
+    pub expanded: BTreeSet<String>,
+    /// Bumped whenever `expanded`, `detailed` or `focus` changes.
+    pub view_revision: u64,
+    /// Detailed view: every item expanded, hidden items shown.
+    pub detailed: bool,
+    /// Completion popup.
+    pub completion: CompletionUi,
+    /// Reverse history search, when active.
+    pub search: Option<HistorySearch>,
+    /// Large pastes shown as placeholders in the composer, by number.
+    pub pastes: Vec<(u32, String)>,
+    /// Number of the next collapsed paste.
+    pub next_paste: u32,
+    /// Approval prompt selection and comment.
+    pub prompt: ApprovalPromptUi,
+    /// Until when a second Ctrl+C leaves the TUI.
+    pub quit_armed: Option<DateTime<Utc>>,
+    /// Sessions to return to (`/back`) after opening a child session.
+    pub session_stack: Vec<SessionId>,
+    /// A message to send as soon as a session created by this TUI is open.
+    pub pending_initial: Option<String>,
 }
 
 impl ConversationUi {
@@ -160,13 +301,36 @@ impl ConversationUi {
         self.queue.len() + usize::from(self.sending.is_some())
     }
 
-    /// Stores the composer text as the draft of `session` and resets the
-    /// per-session state (queue, scroll).
+    /// The parked draft of `session`, if any.
+    #[must_use]
+    pub fn draft_of(&self, session: &SessionId) -> Option<&str> {
+        self.drafts
+            .iter()
+            .find(|parked| &parked.session == session)
+            .map(|parked| parked.draft.as_str())
+    }
+
+    /// Parks the presentation state of `session` (draft, cursor, scroll,
+    /// expansions) and resets the per-session state. The queue is dropped:
+    /// it belongs to the session that is being left.
     pub fn park(&mut self, session: &SessionId) {
         let draft = self.composer.text();
-        self.drafts.retain(|(id, _)| id != session);
-        if !draft.trim().is_empty() {
-            self.drafts.push((session.clone(), draft));
+        self.drafts.retain(|parked| &parked.session != session);
+        let worth_keeping = !draft.trim().is_empty()
+            || self.scroll > 0
+            || !self.expanded.is_empty()
+            || self.detailed;
+        if worth_keeping {
+            self.drafts.push(ParkedSession {
+                session: session.clone(),
+                draft,
+                cursor: self.composer.cursor(),
+                scroll: self.scroll,
+                scroll_total: self.scroll_total,
+                pastes: std::mem::take(&mut self.pastes),
+                expanded: std::mem::take(&mut self.expanded),
+                detailed: self.detailed,
+            });
             if self.drafts.len() > MAX_DRAFTS {
                 self.drafts.remove(0);
             }
@@ -176,14 +340,31 @@ impl ConversationUi {
         self.sending = None;
         self.queue_paused = false;
         self.scroll = 0;
+        self.scroll_total = 0;
+        self.seen_items = 0;
         self.dismissed.clear();
+        self.focus = None;
+        self.expanded.clear();
+        self.detailed = false;
+        self.completion = CompletionUi::default();
+        self.search = None;
+        self.pastes.clear();
+        self.prompt = ApprovalPromptUi::default();
+        self.view_revision = self.view_revision.wrapping_add(1);
     }
 
-    /// Restores the draft of `session` into the composer, if one was parked.
+    /// Restores what was parked for `session`, if anything.
     pub fn unpark(&mut self, session: &SessionId) {
-        if let Some(index) = self.drafts.iter().position(|(id, _)| id == session) {
-            let (_, draft) = self.drafts.remove(index);
-            self.composer.set_text(&draft);
+        if let Some(index) = self.drafts.iter().position(|p| &p.session == session) {
+            let parked = self.drafts.remove(index);
+            self.composer.set_text(&parked.draft);
+            self.composer.set_cursor(parked.cursor.0, parked.cursor.1);
+            self.scroll = parked.scroll;
+            self.scroll_total = parked.scroll_total;
+            self.pastes = parked.pastes;
+            self.expanded = parked.expanded;
+            self.detailed = parked.detailed;
+            self.view_revision = self.view_revision.wrapping_add(1);
         }
     }
 
@@ -196,6 +377,35 @@ impl ConversationUi {
             }
         }
     }
+
+    /// Flips the expansion of a transcript item.
+    pub fn toggle_expanded(&mut self, id: &str) {
+        if !self.expanded.remove(id) {
+            if self.expanded.len() >= MAX_EXPANDED {
+                self.expanded.pop_first();
+            }
+            self.expanded.insert(id.to_owned());
+        }
+        self.view_revision = self.view_revision.wrapping_add(1);
+    }
+
+    /// Replaces the placeholders of collapsed pastes in `text` by their
+    /// content.
+    #[must_use]
+    pub fn expand_pastes(&self, text: &str) -> String {
+        let mut out = text.to_owned();
+        for (number, content) in &self.pastes {
+            let lines = content.lines().count();
+            out = out.replace(&paste_placeholder(*number, lines), content);
+        }
+        out
+    }
+}
+
+/// The placeholder shown in the composer for collapsed paste `number`.
+#[must_use]
+pub fn paste_placeholder(number: u32, lines: usize) -> String {
+    format!("[paste #{number}: {lines} lines]")
 }
 
 /// Session browser presentation state. Owner: the sessions screen.
@@ -207,6 +417,123 @@ pub struct SessionBrowserUi {
     pub search: String,
     /// The search field has the focus.
     pub searching: bool,
+    /// Which sessions are listed.
+    pub filter: SessionFilter,
+}
+
+/// Which sessions the browser lists.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum SessionFilter {
+    /// Every session, most recent first.
+    #[default]
+    Recent,
+    /// Sessions doing or about to do work.
+    Active,
+    /// Sessions waiting for an approval or for input.
+    Waiting,
+    /// Sessions in background or scheduled execution mode.
+    Background,
+}
+
+impl SessionFilter {
+    /// Every filter, in tab order.
+    pub const ALL: [Self; 4] = [Self::Recent, Self::Active, Self::Waiting, Self::Background];
+
+    /// Tab label.
+    #[must_use]
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::Recent => "recent",
+            Self::Active => "active",
+            Self::Waiting => "waiting",
+            Self::Background => "background",
+        }
+    }
+
+    /// The filter `step` tabs further (wrapping).
+    #[must_use]
+    pub fn cycle(self, step: isize) -> Self {
+        let index = Self::ALL.iter().position(|f| *f == self).unwrap_or(0);
+        let len = Self::ALL.len() as isize;
+        let next = (index as isize + step).rem_euclid(len);
+        Self::ALL[usize::try_from(next).unwrap_or(0)]
+    }
+}
+
+/// Command palette presentation state. Owner: the palette screen.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct PaletteUi {
+    /// What the user typed.
+    pub query: String,
+    /// Selected row.
+    pub selected: usize,
+}
+
+/// Which list of the tasks overlay has the focus.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum TasksTab {
+    /// Managed processes of the session.
+    #[default]
+    Processes,
+    /// Child agents and their sessions.
+    Agents,
+}
+
+/// Tasks overlay presentation state. Owner: the tasks screen.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct TasksUi {
+    /// Focused list.
+    pub tab: TasksTab,
+    /// Selected row of the focused list.
+    pub selected: usize,
+}
+
+/// New-session form presentation state. Owner: the new-session screen.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct NewSessionUi {
+    /// Focused field.
+    pub field: usize,
+    /// Session title.
+    pub title: String,
+    /// Index into the known workspaces plus one (0 is "no workspace").
+    pub workspace: usize,
+    /// Project id typed by hand (used when no workspace is chosen).
+    pub project: String,
+    /// Background instead of foreground execution.
+    pub background: bool,
+    /// First message, sent once the session is open.
+    pub message: String,
+}
+
+impl NewSessionUi {
+    /// The execution mode selected in the form.
+    #[must_use]
+    pub const fn mode(&self) -> ExecutionMode {
+        if self.background {
+            ExecutionMode::Background
+        } else {
+            ExecutionMode::Foreground
+        }
+    }
+}
+
+/// Which page of the information overlay is shown.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum InfoTab {
+    /// Connection, session and recent notifications.
+    #[default]
+    Status,
+    /// The effective TUI configuration.
+    Config,
+}
+
+/// Information overlay presentation state. Owner: the info screen.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct InfoUi {
+    /// Shown page.
+    pub tab: InfoTab,
+    /// First visible line.
+    pub scroll: usize,
 }
 
 /// A generic "selected row plus scroll offset" state for simple list screens.
@@ -264,6 +591,7 @@ impl Default for TerminalUi {
 
 /// User preferences that affect presentation. Owner: configuration.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[allow(clippy::struct_excessive_bools)]
 pub struct UiPrefs {
     /// Ring the terminal bell on warnings and errors.
     pub bell: bool,
@@ -271,6 +599,22 @@ pub struct UiPrefs {
     pub refresh_secs: i64,
     /// Avoid spinners and other animation.
     pub reduced_motion: bool,
+    /// Render assistant messages as Markdown.
+    pub markdown: bool,
+    /// Highlight fenced code blocks.
+    pub highlighting: bool,
+    /// Show tool output expanded by default.
+    pub expand_tools: bool,
+    /// Output lines shown for a collapsed tool result.
+    pub preview_lines: u16,
+    /// Widest text column of the transcript.
+    pub measure: u16,
+    /// Most rows the composer may take (0: a third of the screen).
+    pub composer_rows: u16,
+    /// Pastes with more lines than this are collapsed to a placeholder.
+    pub paste_lines: u16,
+    /// Shift+Enter is reported distinctly by this terminal.
+    pub shift_enter: bool,
 }
 
 impl Default for UiPrefs {
@@ -279,6 +623,14 @@ impl Default for UiPrefs {
             bell: false,
             refresh_secs: 5,
             reduced_motion: false,
+            markdown: true,
+            highlighting: true,
+            expand_tools: false,
+            preview_lines: 3,
+            measure: 100,
+            composer_rows: 0,
+            paste_lines: 8,
+            shift_enter: false,
         }
     }
 }
@@ -296,6 +648,14 @@ pub struct UiState {
     pub approvals: ListUi,
     /// Help screen.
     pub help: ListUi,
+    /// Command palette.
+    pub palette: PaletteUi,
+    /// Tasks overlay (processes and child agents).
+    pub tasks: TasksUi,
+    /// New-session form.
+    pub new_session: NewSessionUi,
+    /// Status and configuration overlay.
+    pub info: InfoUi,
     /// Dialogs.
     pub overlays: OverlayState,
     /// Toasts and the notification log.
@@ -313,9 +673,29 @@ pub struct UiState {
     pub extensions: BTreeMap<String, serde_json::Value>,
     /// Extensions disabled after a failure.
     pub failed_extensions: Vec<String>,
+    /// Status-line segments to show, in order (see `layouts::status`).
+    pub status_segments: Vec<String>,
+    /// Commands run from the palette or as slash commands, most recent first.
+    pub recent_commands: Vec<CommandId>,
+    /// The effective configuration as `(setting, value)` rows for `/config`.
+    pub config_view: Vec<(String, String)>,
+    /// The animation clock and mode.
+    pub animation: AnimationState,
+    /// Render memo (wrapped transcript lines, highlighting results).
+    pub render: RenderCache,
+    /// Something visible changed since the last frame. Set by the dispatcher,
+    /// cleared by the event loop when it draws.
+    pub redraw: bool,
 }
 
 impl UiState {
+    /// Remembers `command` as recently used.
+    pub fn note_command(&mut self, command: &CommandId) {
+        self.recent_commands.retain(|c| c != command);
+        self.recent_commands.insert(0, command.clone());
+        self.recent_commands.truncate(MAX_RECENT_COMMANDS);
+    }
+
     /// Fresh UI state showing `route`.
     #[must_use]
     pub fn new(route: RouteId) -> Self {
@@ -333,6 +713,16 @@ impl UiState {
             last_refresh: None,
             extensions: BTreeMap::new(),
             failed_extensions: Vec::new(),
+            palette: PaletteUi::default(),
+            tasks: TasksUi::default(),
+            new_session: NewSessionUi::default(),
+            info: InfoUi::default(),
+            status_segments: Vec::new(),
+            recent_commands: Vec::new(),
+            config_view: Vec::new(),
+            animation: AnimationState::default(),
+            render: RenderCache::default(),
+            redraw: true,
         }
     }
 }

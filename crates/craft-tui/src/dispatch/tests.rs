@@ -434,7 +434,8 @@ fn capabilities_gate_commands() {
     assert!(h.requests().is_empty());
     h.action(AppCommand::Approve {
         approval_id: "apr_1".parse().unwrap(),
-        for_session: false,
+        scope: craft_protocol::dto::ApprovalScope::Once,
+        comment: None,
     });
     assert!(h.last_notice().contains("not available on this server"));
     h.action(ClientAction::LoadHistory);

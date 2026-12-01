@@ -30,6 +30,12 @@
 //! Components must not depend on screens (dependency rule §2.3.8); an
 //! architecture test enforces it.
 
+pub mod ansi;
+pub mod diff;
 pub mod editor;
+pub mod highlight;
+pub mod markdown;
+pub mod rich;
 pub mod text;
+pub mod transcript;
 pub mod widgets;

@@ -1,16 +1,29 @@
-//! The application shell: where screens, overlays, dialogs, toasts and the
-//! status line go (PRD 07 §11, §12).
+//! The application shell: where screens, overlays, dialogs, notices and the
+//! status line go (PRD 07 §6.1, §6.5, §11, §12).
 //!
-//! Conversation-first: the primary screen always fills the body, the current
-//! overlay route (if any) is drawn in a centered panel above it, a dialog
-//! above that. There is no permanent sidebar. Geometry is computed by pure
-//! functions ([`shell`], [`overlay_area`], [`dialog_area`]) that are total
-//! for every terminal size, so regions never overlap and the composer and
-//! approval prompts are never pushed off screen.
+//! Conversation-first, top to bottom:
+//!
+//! ```text
+//! header   one row:  craft · workspace · session title
+//! body     the conversation (transcript, composer or approval prompt);
+//!          an overlay screen is a panel above it, a confirmation a small box
+//! notices  zero to two rows: the newest notification, never over anything
+//! status   one row: facts from real data (see `status`)
+//! ```
+//!
+//! There is no sidebar. Geometry is computed by pure functions ([`shell`],
+//! [`overlay_area`], [`dialog_area`]) that are total for every terminal size,
+//! so regions never overlap and the composer and the approval prompt are
+//! never pushed off screen. Notifications have their own rows between the
+//! body and the status line: they cannot cover a dialog, a panel or the
+//! prompt.
 //!
 //! [`render`] is the single render entry point: `fn(&AppState, &Registries,
-//! &mut Frame)`. It performs no I/O and does not mutate anything. The look is
-//! intentionally plain; the visual phase restyles it behind these functions.
+//! &mut Frame)`. It performs no I/O, reads no clock (the wall clock and the
+//! animation clock are fields of the state) and mutates nothing but the
+//! render memo.
+
+pub mod status;
 
 use ratatui::Frame;
 use ratatui::layout::Rect;
@@ -18,35 +31,48 @@ use ratatui::text::{Line, Span};
 use ratatui::widgets::{Block, Paragraph};
 
 use crate::app::registries::Registries;
-use crate::components::{text, widgets};
-use crate::events::ConnectionStatus;
+use crate::components::{rich, text, widgets};
 use crate::extensions::isolate;
-use crate::screens::approvals::dialog_lines;
+use crate::screens::conversation::{self, prompt};
 use crate::screens::{Presentation, RenderContext};
-use crate::state::{AppState, Dialog, NoticeLevel, StreamLink};
-use crate::themes::{Glyphs, Theme};
+use crate::state::{AppState, Dialog, NoticeLevel};
+use crate::themes::{ColorDepth, Glyphs, Theme};
 
-/// Below this size only a one-line notice is drawn.
-pub const MIN_WIDTH: u16 = 20;
-/// Below this size only a one-line notice is drawn.
-pub const MIN_HEIGHT: u16 = 5;
+/// Below this width only a notice is drawn.
+pub const MIN_WIDTH: u16 = 40;
+/// Below this height only a notice is drawn.
+pub const MIN_HEIGHT: u16 = 10;
+/// Rows a notification may take.
+pub const MAX_NOTICE_ROWS: u16 = 2;
 
 /// The fixed regions of the shell.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Shell {
-    /// One-line header (empty on very small terminals).
+    /// One-line header.
     pub header: Rect,
     /// Screen area.
     pub body: Rect,
-    /// One-line status (empty on very small terminals).
+    /// Notification rows (empty when there is nothing to say).
+    pub notices: Rect,
+    /// One-line status.
     pub status: Rect,
 }
 
-/// Splits the terminal area into header, body and status line.
+/// True when the terminal is too small for the interface.
 #[must_use]
-pub fn shell(area: Rect) -> Shell {
-    let chrome = u16::from(area.height >= MIN_HEIGHT);
-    let body_height = area.height.saturating_sub(2 * chrome);
+pub const fn too_small(area: Rect) -> bool {
+    area.width < MIN_WIDTH || area.height < MIN_HEIGHT
+}
+
+/// Splits the terminal area into header, body, notices and status line.
+/// `notice_rows` is taken from the body, never from the chrome, and never
+/// more than leaves the body six rows.
+#[must_use]
+pub fn shell(area: Rect, notice_rows: u16) -> Shell {
+    let chrome = u16::from(area.height >= 3);
+    let inner = area.height.saturating_sub(2 * chrome);
+    let notices = notice_rows.min(MAX_NOTICE_ROWS).min(inner.saturating_sub(6));
+    let body_height = inner - notices;
     Shell {
         header: Rect {
             height: chrome,
@@ -57,8 +83,13 @@ pub fn shell(area: Rect) -> Shell {
             height: body_height,
             ..area
         },
-        status: Rect {
+        notices: Rect {
             y: area.y + chrome + body_height,
+            height: notices,
+            ..area
+        },
+        status: Rect {
+            y: area.y + chrome + body_height + notices,
             height: chrome,
             ..area
         },
@@ -66,11 +97,11 @@ pub fn shell(area: Rect) -> Shell {
 }
 
 /// The panel of an overlay screen inside the body: most of the body, with a
-/// margin when there is room.
+/// margin when there is room. Narrow terminals get the full width.
 #[must_use]
 pub fn overlay_area(body: Rect) -> Rect {
-    let margin_x = if body.width >= 60 { body.width / 12 } else { 0 };
-    let margin_y = u16::from(body.height >= 12);
+    let margin_x = if body.width >= 100 { body.width / 10 } else { 0 };
+    let margin_y = u16::from(body.height >= 16);
     Rect {
         x: body.x + margin_x,
         y: body.y + margin_y,
@@ -87,36 +118,98 @@ pub fn dialog_area(area: Rect, lines: usize) -> Rect {
     widgets::centered(area, width, height)
 }
 
+/// The lines of the notification area: the newest notification, wrapped to
+/// at most [`MAX_NOTICE_ROWS`] rows, with a count of the others.
+#[must_use]
+pub fn notice_lines(state: &AppState, width: usize) -> Vec<String> {
+    let toasts = &state.ui.notifications.toasts;
+    let Some(newest) = toasts.back() else {
+        return Vec::new();
+    };
+    let others = toasts.len() - 1;
+    let mut message = format!("{}: {}", newest.level.label(), text::sanitize(&newest.text));
+    if newest.level == NoticeLevel::Error {
+        message.push_str("  (Esc dismisses)");
+    }
+    if others > 0 {
+        message.push_str(&format!("  (+{others} more, /status lists them)"));
+    }
+    let mut lines = text::wrap(&message, width.saturating_sub(1).max(1));
+    let limit = usize::from(MAX_NOTICE_ROWS);
+    if lines.len() > limit {
+        lines.truncate(limit);
+        if let Some(last) = lines.last_mut() {
+            *last = text::truncate(&format!("{last}..."), width.saturating_sub(1), "...");
+        }
+    }
+    lines
+}
+
 /// Rows available to a screen of the given presentation, for paging.
 #[must_use]
-pub fn page_rows(size: (u16, u16), presentation: Presentation) -> usize {
-    let body = shell(Rect::new(0, 0, size.0, size.1)).body;
+pub fn page_rows(state: &AppState, presentation: Presentation) -> usize {
+    let (width, height) = state.ui.terminal.size;
+    let notices = notice_lines(state, usize::from(width)).len();
+    let body = shell(
+        Rect::new(0, 0, width, height),
+        u16::try_from(notices).unwrap_or(0),
+    )
+    .body;
     usize::from(match presentation {
         Presentation::Primary => body.height,
         Presentation::Overlay => widgets::inner(overlay_area(body)).height,
     })
 }
 
-/// The theme and glyphs in effect: the selected theme, degraded to
-/// monochrome and ASCII when the terminal cannot do better.
+/// How many colours the terminal of `state` shows.
+#[must_use]
+pub fn color_depth(state: &AppState) -> ColorDepth {
+    state.ui.terminal.capabilities.color_depth()
+}
+
+/// The theme and glyphs in effect: the selected theme adapted to the colour
+/// depth of the terminal (24-bit, 256, 16, none), and ASCII glyphs when the
+/// terminal cannot do better.
 #[must_use]
 pub fn appearance(state: &AppState, registries: &Registries) -> (Theme, Glyphs) {
     let capabilities = &state.ui.terminal.capabilities;
-    let theme = if capabilities.color {
-        registries.themes.get_or_default(&state.ui.theme)
-    } else {
+    let depth = color_depth(state);
+    let theme = if depth == ColorDepth::None {
         Theme::monochrome()
+    } else {
+        registries.themes.get_or_default(&state.ui.theme).adapted(depth)
     };
     (theme, Glyphs::for_unicode(capabilities.unicode))
 }
 
-fn header_line(state: &AppState, registries: &Registries, glyphs: Glyphs, width: usize) -> String {
-    let mut parts = vec!["craft".to_owned()];
+/// The header: `craft · workspace · session title`, plus the breadcrumb of
+/// an overlay. The title is what gets cut when the row is too narrow.
+#[must_use]
+pub fn header_line(ctx: &RenderContext<'_>, registries: &Registries, width: usize) -> Line<'static> {
+    let state = ctx.state;
+    let theme = ctx.theme;
+    let glyphs = ctx.glyphs;
+    let mut spans = vec![Span::styled("craft", theme.accent)];
+    let push = |text: String, spans: &mut Vec<Span<'static>>| {
+        spans.push(Span::styled(glyphs.middot.to_owned(), theme.header));
+        spans.push(Span::styled(text::sanitize(&text), theme.header));
+    };
     if let Some(view) = state.view() {
-        parts.push(view.session.title.clone());
-        if let Some(model) = &view.session.configuration.model {
-            parts.push(model.clone());
+        let workspace = view
+            .session
+            .workspace_id
+            .as_ref()
+            .and_then(|id| state.app.workspaces.iter().find(|w| &w.id == id));
+        if let Some(workspace) = workspace {
+            push(workspace.name.clone(), &mut spans);
         }
+        if !state.ui.conversation.session_stack.is_empty() {
+            push(
+                format!("child {}", state.ui.conversation.session_stack.len()),
+                &mut spans,
+            );
+        }
+        push(view.session.title.clone(), &mut spans);
     }
     let route = state.ui.navigation.current();
     let overlay = registries
@@ -124,145 +217,47 @@ fn header_line(state: &AppState, registries: &Registries, glyphs: Glyphs, width:
         .get(route)
         .is_some_and(|screen| screen.presentation() == Presentation::Overlay);
     if overlay {
-        parts.extend(registries.navigation.breadcrumbs(route).into_iter().skip(1));
-    }
-    text::truncate(
-        &text::sanitize(&parts.join(glyphs.separator)),
-        width,
-        glyphs.ellipsis,
-    )
-}
-
-/// The status line: essential facts first, nonessential ones dropped from the
-/// end until the line fits.
-#[must_use]
-pub fn status_parts(state: &AppState) -> Vec<String> {
-    let mut parts = Vec::new();
-    parts.push(match &state.client.connection {
-        ConnectionStatus::Connected => match state.client.link() {
-            Some(StreamLink::Reconnecting { .. }) => "reconnecting".to_owned(),
-            Some(StreamLink::Replaying | StreamLink::Connecting) => "syncing".to_owned(),
-            Some(StreamLink::Ended { .. }) => "stream ended".to_owned(),
-            Some(StreamLink::Unavailable) => "no live updates".to_owned(),
-            Some(StreamLink::Live) | None => "connected".to_owned(),
-        },
-        ConnectionStatus::Reconnecting { attempt, .. } => format!("reconnecting ({attempt})"),
-        ConnectionStatus::Closed { .. } => "disconnected".to_owned(),
-    });
-    if let Some(view) = state.view() {
-        // Execution state and attachment are separate facts (PRD 01 §27.2).
-        parts.push(view.session.status.as_str().replace('_', " "));
-        let attached = state
-            .client
-            .subscription
-            .as_ref()
-            .is_some_and(|s| s.attachment.is_some());
-        parts.push(format!(
-            "{} / {}",
-            view.session.execution_mode,
-            if attached { "attached" } else { "viewing" }
-        ));
-        let active = view.active_activities().len();
-        if active > 0 {
-            parts.push(format!("{active} active"));
+        for crumb in registries.navigation.breadcrumbs(route).into_iter().skip(1) {
+            spans.push(Span::styled(glyphs.separator.to_owned(), theme.header));
+            spans.push(Span::styled(crumb, theme.header));
         }
     }
-    let approvals = state.pending_approvals().len();
-    if approvals > 0 {
-        parts.push(format!("{approvals} approval(s)"));
-    }
-    let queued = state.ui.conversation.unsent();
-    if queued > 0 {
-        parts.push(format!("{queued} queued"));
-    }
-    if let Some(pending) = state.client.foreground_pending().next() {
-        parts.push(format!("loading {}", pending.request.label()));
-    }
-    parts.push("F1 help".to_owned());
-    parts
+    Line::from(rich::truncate(spans, width, glyphs.ellipsis))
 }
 
-fn status_line(state: &AppState, width: usize) -> String {
-    let mut parts = status_parts(state);
-    loop {
-        let line = parts.join(" | ");
-        if text::width(&line) <= width || parts.len() <= 1 {
-            return text::truncate(&line, width, "");
-        }
-        // The last entry is the help hint; drop the one before it first.
-        let drop = parts.len().saturating_sub(2).max(1);
-        parts.remove(drop.min(parts.len() - 1));
-    }
-}
-
-fn render_toasts(
-    state: &AppState,
-    theme: &Theme,
-    glyphs: Glyphs,
-    frame: &mut Frame<'_>,
-    body: Rect,
-) {
-    let toasts = &state.ui.notifications.toasts;
-    if toasts.is_empty() || body.width < 12 || body.height < 4 {
+fn render_notices(ctx: &RenderContext<'_>, frame: &mut Frame<'_>, area: Rect) {
+    if area.height == 0 || area.width == 0 {
         return;
     }
-    let max_width = usize::from(body.width.saturating_sub(2)).min(70);
-    // The first body row is left free: that is where the conversation shows
-    // its connection banner, which a toast must not hide.
-    let rows = usize::from(body.height) - 3;
-    for (row, toast) in toasts.iter().enumerate().take(rows) {
-        let style = match toast.level {
-            NoticeLevel::Info => theme.dim,
-            NoticeLevel::Success => theme.ok,
-            NoticeLevel::Warn => theme.warn,
-            NoticeLevel::Error => theme.error,
-        };
-        let line = text::truncate(
-            &format!(" {}: {} ", toast.level.label(), text::sanitize(&toast.text)),
-            max_width,
-            glyphs.ellipsis,
-        );
-        let width = u16::try_from(text::width(&line))
-            .unwrap_or(body.width)
-            .min(body.width);
-        let area = Rect {
-            x: body.x + body.width - width,
-            y: body.y + 1 + u16::try_from(row).unwrap_or(0),
-            width,
-            height: 1,
-        };
-        frame.render_widget(ratatui::widgets::Clear, area);
-        frame.render_widget(Paragraph::new(Line::styled(line, style)), area);
-    }
-}
-
-fn render_dialog(
-    state: &AppState,
-    theme: &Theme,
-    glyphs: Glyphs,
-    frame: &mut Frame<'_>,
-    area: Rect,
-) {
-    let Some(dialog) = &state.ui.overlays.dialog else {
+    let state = ctx.state;
+    let theme = ctx.theme;
+    let Some(newest) = state.ui.notifications.toasts.back() else {
         return;
     };
-    let (title, lines) = match dialog {
-        Dialog::Confirm { title, message, .. } => (
-            title.clone(),
-            vec![
-                message.clone(),
-                String::new(),
-                "y confirm   n / Esc cancel".to_owned(),
-            ],
-        ),
-        Dialog::Approval(id) => match state.approval(id) {
-            Some(approval) => (
-                format!("Approval required ({} risk)", approval.risk_level),
-                dialog_lines(approval, state.now, state.client.caps.approve),
-            ),
-            None => return,
-        },
+    // Notifications appear and leave in one frame.
+    let style = match newest.level {
+        NoticeLevel::Info => theme.dim,
+        NoticeLevel::Success => theme.ok,
+        NoticeLevel::Warn => theme.warn,
+        NoticeLevel::Error => theme.error,
     };
+    let lines: Vec<Line<'static>> = notice_lines(state, usize::from(area.width))
+        .into_iter()
+        .take(usize::from(area.height))
+        .map(|line| Line::styled(format!(" {line}"), style))
+        .collect();
+    frame.render_widget(Paragraph::new(lines), area);
+}
+
+fn render_confirm(ctx: &RenderContext<'_>, frame: &mut Frame<'_>, area: Rect) {
+    let Some(Dialog::Confirm { title, message, .. }) = &ctx.state.ui.overlays.dialog else {
+        return;
+    };
+    let lines = [
+        message.clone(),
+        String::new(),
+        "y confirm   n / Esc cancel".to_owned(),
+    ];
     let inner_width = usize::from(dialog_area(area, 0).width.saturating_sub(2));
     let wrapped: Vec<String> = lines
         .iter()
@@ -271,9 +266,9 @@ fn render_dialog(
     let inner = widgets::panel(
         frame,
         dialog_area(area, wrapped.len()),
-        &title,
-        theme,
-        glyphs,
+        title,
+        ctx.theme,
+        ctx.glyphs,
     );
     // When the box is shorter than the content the *end* is kept visible:
     // that is where the available decisions are listed.
@@ -281,9 +276,42 @@ fn render_dialog(
     let lines: Vec<Line<'_>> = wrapped
         .into_iter()
         .skip(skip)
-        .map(|line| Line::styled(line, theme.base))
+        .map(|line| Line::styled(line, ctx.theme.base))
         .collect();
     frame.render_widget(Paragraph::new(lines), inner);
+}
+
+fn render_too_small(ctx: &RenderContext<'_>, frame: &mut Frame<'_>, area: Rect) {
+    let width = usize::from(area.width);
+    let mut lines = vec![Line::styled(
+        text::truncate(
+            &format!("craft: terminal too small (needs {MIN_WIDTH}x{MIN_HEIGHT})"),
+            width,
+            "",
+        ),
+        ctx.theme.warn,
+    )];
+    // Keys keep working: say what they do for the thing that cannot wait.
+    if let Some((approval, ..)) = prompt::current(ctx.state) {
+        lines.push(Line::styled(
+            text::truncate(
+                &format!("approval: {}", text::sanitize(&approval.action_description)),
+                width,
+                ctx.glyphs.ellipsis,
+            ),
+            ctx.theme.base,
+        ));
+        lines.push(Line::styled(
+            text::truncate("a approve once, r reject, Esc later", width, ""),
+            ctx.theme.dim,
+        ));
+    } else {
+        lines.push(Line::styled(
+            text::truncate("Esc interrupts, Ctrl+Q exits", width, ""),
+            ctx.theme.dim,
+        ));
+    }
+    frame.render_widget(Paragraph::new(lines), area);
 }
 
 /// Draws the whole interface.
@@ -294,24 +322,25 @@ pub fn render(state: &AppState, registries: &Registries, frame: &mut Frame<'_>) 
     }
     let (theme, glyphs) = appearance(state, registries);
     frame.render_widget(Block::default().style(theme.base), area);
-    if area.width < MIN_WIDTH || area.height < 2 {
-        let line = text::truncate("craft: terminal too small", usize::from(area.width), "");
-        frame.render_widget(Paragraph::new(Line::styled(line, theme.warn)), area);
-        return;
-    }
-    let shell = shell(area);
     let ctx = RenderContext {
         state,
         theme: &theme,
         glyphs,
+        depth: color_depth(state),
         commands: &registries.commands,
         keys: &registries.keys,
         navigation: &registries.navigation,
     };
+    if too_small(area) {
+        render_too_small(&ctx, frame, area);
+        return;
+    }
+    let width = usize::from(area.width);
+    let notices = notice_lines(state, width).len();
+    let shell = shell(area, u16::try_from(notices).unwrap_or(0));
     if shell.header.height > 0 {
-        let line = header_line(state, registries, glyphs, usize::from(area.width));
         frame.render_widget(
-            Paragraph::new(Line::styled(line, theme.accent)),
+            Paragraph::new(header_line(&ctx, registries, width)),
             shell.header,
         );
     }
@@ -322,10 +351,17 @@ pub fn render(state: &AppState, registries: &Registries, frame: &mut Frame<'_>) 
     if let Some(screen) = registries.screens.get(route)
         && screen.presentation() == Presentation::Overlay
     {
+        // An approval prompt keeps its place at the bottom of the body; the
+        // panel takes the rows above it.
+        let mut panel = shell.body;
+        if prompt::current(state).is_some() {
+            let bottom = conversation::bottom_rows(&ctx, shell.body);
+            panel.height = panel.height.saturating_sub(bottom);
+        }
         let definition = screen.route();
         let inner = widgets::panel(
             frame,
-            overlay_area(shell.body),
+            overlay_area(panel),
             &definition.title,
             &theme,
             glyphs,
@@ -352,13 +388,9 @@ pub fn render(state: &AppState, registries: &Registries, frame: &mut Frame<'_>) 
             );
         }
     }
-    render_toasts(state, &theme, glyphs, frame, shell.body);
-    render_dialog(state, &theme, glyphs, frame, area);
+    render_confirm(&ctx, frame, shell.body);
+    render_notices(&ctx, frame, shell.notices);
     if shell.status.height > 0 {
-        let line = status_line(state, usize::from(area.width));
-        frame.render_widget(
-            Paragraph::new(Line::from(Span::styled(line, theme.dim))),
-            shell.status,
-        );
+        frame.render_widget(Paragraph::new(status::line(&ctx, width)), shell.status);
     }
 }

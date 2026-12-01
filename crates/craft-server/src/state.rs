@@ -157,6 +157,9 @@ pub struct ServerShared {
     pub tasks: TaskTracker,
     /// Process control port.
     pub process: Arc<dyn ProcessControl>,
+    /// Checkpoints and rewind (ADR 0018); `None` when no file snapshot store
+    /// is attached.
+    pub rewind: Option<Arc<craft_application::services::RewindService>>,
     /// Instance facts.
     pub info: ServerInfo,
     /// Drain coordination.

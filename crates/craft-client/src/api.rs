@@ -256,6 +256,11 @@ api_namespaces! {
         unsubscribe => "session.unsubscribe", SessionUnsubscribe(m::SessionUnsubscribeParams) -> m::SessionUnsubscribeResult;
         set_execution_mode => "session.set_execution_mode", SessionSetExecutionMode(m::SessionSetExecutionModeParams) -> m::SessionResult;
         tree => "session.tree", SessionTree(m::SessionTreeParams) -> m::SessionTreeResult;
+        rewind => "session.rewind", SessionRewind(m::SessionRewindParams) -> m::SessionRewindResult;
+        checkpoints_list => "session.checkpoints.list", SessionCheckpointsList(m::SessionCheckpointsListParams) -> m::SessionCheckpointsListResult;
+    }
+    files => FilesApi, "files" {
+        changed => "files.changed", FilesChanged(m::FilesChangedParams) -> m::FilesChangedResult;
     }
     turns => TurnsApi, "turn" {
         start => "turn.start", TurnStart(m::TurnStartParams) -> m::TurnStartResult;

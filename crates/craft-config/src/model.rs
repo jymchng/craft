@@ -46,6 +46,8 @@ pub struct CraftConfig {
     pub circuit_breaker: CircuitBreakerConfig,
     /// Shutdown deadlines.
     pub shutdown: ShutdownConfig,
+    /// File snapshots for checkpoints and rewind (`[checkpoints]`, ADR 0018).
+    pub checkpoints: CheckpointsConfig,
 }
 
 impl Default for CraftConfig {
@@ -65,6 +67,7 @@ impl Default for CraftConfig {
             retry: RetryConfig::default(),
             circuit_breaker: CircuitBreakerConfig::default(),
             shutdown: ShutdownConfig::default(),
+            checkpoints: CheckpointsConfig::default(),
         }
     }
 }
@@ -709,6 +712,37 @@ impl Default for ShutdownConfig {
             deadline_seconds: 60,
             connection_drain_seconds: 10,
             process_policy: ProcessShutdownPolicy::Terminate,
+        }
+    }
+}
+
+/// File snapshots for checkpoints and rewind (`[checkpoints]`, ADR 0018).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct CheckpointsConfig {
+    /// Record pre-images before file-mutating tool calls.
+    pub enabled: bool,
+    /// Files larger than this are recorded as not restorable.
+    pub max_file_bytes: u64,
+    /// Keep the snapshots of at most this many turns per session.
+    pub keep_turns: u32,
+    /// Keep at most this many pre-image bytes per session.
+    pub max_session_bytes: u64,
+    /// Record binary files as not restorable instead of storing them.
+    pub skip_binary: bool,
+    /// Directory names whose contents are never snapshotted.
+    pub ignored_dirs: Vec<String>,
+}
+
+impl Default for CheckpointsConfig {
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            max_file_bytes: 4 * 1024 * 1024,
+            keep_turns: 100,
+            max_session_bytes: 256 * 1024 * 1024,
+            skip_binary: false,
+            ignored_dirs: vec![".git".to_owned()],
         }
     }
 }

@@ -48,6 +48,10 @@ pub enum EventCategory {
     Checkpoint,
     /// `replay.*` (PRD 04)
     Replay,
+    /// `files.*`: workspace files restored by a rewind (ADR 0018).
+    Files,
+    /// `snapshot.*`: file snapshot retention (ADR 0018).
+    Snapshot,
 }
 
 /// How an event type is persisted and delivered (PRD 04 §4.3).
@@ -359,6 +363,10 @@ define_events! {
     ReplayCompleted => ("replay.completed", ReplayCompletedPayload, Replay),
     ReplayFailed => ("replay.failed", ReplayFailedPayload, Replay),
     ReplayDiverged => ("replay.diverged", ReplayDivergedPayload, Replay),
+    // Checkpoints and rewind (ADR 0018)
+    SessionRewound => ("session.rewound", SessionRewoundPayload, Session),
+    FilesRestored => ("files.restored", FilesRestoredPayload, Files),
+    SnapshotPruned => ("snapshot.pruned", SnapshotPrunedPayload, Snapshot),
 }
 
 impl EventType {
@@ -490,18 +498,22 @@ mod tests {
         "replay.diverged",
     ];
 
+    /// The checkpoint-and-rewind additions (ADR 0018), after the PRD 04 set.
+    const REWIND_EVENT_NAMES: &[&str] = &["session.rewound", "files.restored", "snapshot.pruned"];
+
     #[test]
     fn catalog_matches_prd_exactly() {
         let catalog: Vec<&str> = EventType::ALL.iter().map(|t| t.as_str()).collect();
         let expected: Vec<&str> = PRD_EVENT_NAMES
             .iter()
             .chain(PRD04_EVENT_NAMES)
+            .chain(REWIND_EVENT_NAMES)
             .copied()
             .collect();
         assert_eq!(catalog, expected);
         assert_eq!(PRD_EVENT_NAMES.len(), 50);
         assert_eq!(PRD04_EVENT_NAMES.len(), 35);
-        assert_eq!(EventType::ALL.len(), 85);
+        assert_eq!(EventType::ALL.len(), 88);
     }
 
     #[test]
@@ -574,6 +586,8 @@ mod tests {
                 EventCategory::Worker => "worker.",
                 EventCategory::Checkpoint => "checkpoint.",
                 EventCategory::Replay => "replay.",
+                EventCategory::Files => "files.",
+                EventCategory::Snapshot => "snapshot.",
             }));
         }
     }

@@ -145,6 +145,15 @@ const SHUTDOWN: &[(&str, Node)] = &[
     ("process_policy", Node::Leaf),
 ];
 
+const CHECKPOINTS: &[(&str, Node)] = &[
+    ("enabled", Node::Leaf),
+    ("max_file_bytes", Node::Leaf),
+    ("keep_turns", Node::Leaf),
+    ("max_session_bytes", Node::Leaf),
+    ("skip_binary", Node::Leaf),
+    ("ignored_dirs", Node::Leaf),
+];
+
 pub(crate) const ROOT: &[(&str, Node)] = &[
     ("config_version", Node::Leaf),
     ("server", Node::Table(SERVER)),
@@ -160,6 +169,7 @@ pub(crate) const ROOT: &[(&str, Node)] = &[
     ("retry", Node::Table(RETRY)),
     ("circuit_breaker", Node::Table(CIRCUIT_BREAKER)),
     ("shutdown", Node::Table(SHUTDOWN)),
+    ("checkpoints", Node::Table(CHECKPOINTS)),
 ];
 
 /// A deprecated configuration key.

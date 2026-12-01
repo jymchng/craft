@@ -313,6 +313,9 @@ impl Needs {
             | P::ReplayCompleted(_)
             | P::ReplayFailed(_)
             | P::ReplayDiverged(_)
+            | P::SessionRewound(_)
+            | P::FilesRestored(_)
+            | P::SnapshotPruned(_)
             | P::Unknown(_) => {}
         }
     }

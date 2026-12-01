@@ -56,7 +56,7 @@ use std::time::Duration;
 
 use async_trait::async_trait;
 use craft_application::ports::{
-    ArtifactStore, EventPublisher, ToolCallRequest, ToolDisposition, ToolExecutionRepo, ToolHost,
+    ArtifactStore, EventPublisher, FileMutationHook, ToolCallRequest, ToolDisposition, ToolExecutionRepo, ToolHost,
     ToolHostError, ToolInvocationContext, ToolScope, ToolSpec, UnitOfWork,
 };
 use craft_domain::clock::{Clock, SystemClock};
@@ -142,6 +142,7 @@ pub struct ToolRuntime {
     pub(crate) clock: Arc<dyn Clock>,
     pub(crate) redactor: Arc<Redactor>,
     pub(crate) metrics: Option<Arc<MetricsRegistry>>,
+    pub(crate) file_hook: Option<Arc<dyn FileMutationHook>>,
     pub(crate) process_managers: RwLock<HashMap<ExecutorId, Arc<ProcessManager>>>,
     pub(crate) config: ToolRuntimeConfig,
     pub(crate) locks: Arc<KeyedLocks>,
@@ -204,6 +205,7 @@ impl ToolRuntime {
             clock: None,
             redactor: None,
             metrics: None,
+            file_hook: None,
             config: ToolRuntimeConfig::default(),
         }
     }
@@ -245,6 +247,7 @@ pub struct ToolRuntimeBuilder {
     clock: Option<Arc<dyn Clock>>,
     redactor: Option<Arc<Redactor>>,
     metrics: Option<Arc<MetricsRegistry>>,
+    file_hook: Option<Arc<dyn FileMutationHook>>,
     config: ToolRuntimeConfig,
 }
 
@@ -285,6 +288,16 @@ impl ToolRuntimeBuilder {
         self
     }
 
+    /// Announce file-mutating calls to `hook` (checkpoints and rewind, ADR
+    /// 0018): before a body whose tool reports a
+    /// [`file_effect`](crate::Tool::file_effect) runs, and again after it
+    /// ended. Without it, nothing is snapshotted.
+    #[must_use]
+    pub fn file_mutation_hook(mut self, hook: Arc<dyn FileMutationHook>) -> Self {
+        self.file_hook = Some(hook);
+        self
+    }
+
     /// Replace the configuration.
     #[must_use]
     pub fn config(mut self, config: ToolRuntimeConfig) -> Self {
@@ -316,6 +329,7 @@ impl ToolRuntimeBuilder {
             clock: self.clock.unwrap_or_else(|| Arc::new(SystemClock)),
             redactor,
             metrics: self.metrics,
+            file_hook: self.file_hook,
             process_managers: RwLock::new(HashMap::new()),
             config: self.config,
             locks: Arc::new(KeyedLocks::default()),

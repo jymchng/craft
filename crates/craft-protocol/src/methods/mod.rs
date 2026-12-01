@@ -56,6 +56,7 @@ mod permission;
 mod process;
 mod project;
 mod replay;
+mod rewind;
 mod runtime;
 mod session;
 mod system;
@@ -79,6 +80,7 @@ pub use permission::*;
 pub use process::*;
 pub use project::*;
 pub use replay::*;
+pub use rewind::*;
 pub use runtime::*;
 pub use session::*;
 pub use system::*;
@@ -450,6 +452,12 @@ define_methods! {
     SessionSetExecutionMode => "session.set_execution_mode", SessionSetExecutionModeParams, SessionResult, A::Editor, I::Natural;
     /// `session.tree`: parent/child hierarchy.
     SessionTree => "session.tree", SessionTreeParams, SessionTreeResult, A::Observer, I::ReadOnly;
+    /// `session.rewind`: restore files and/or the conversation to a turn boundary (ADR 0018).
+    SessionRewind => "session.rewind", SessionRewindParams, SessionRewindResult, A::Editor, I::Keyed;
+    /// `session.checkpoints.list`: user turns with change summaries (rewind picker).
+    SessionCheckpointsList => "session.checkpoints.list", SessionCheckpointsListParams, SessionCheckpointsListResult, A::Observer, I::ReadOnly;
+    /// `files.changed`: files changed by a session or one turn.
+    FilesChanged => "files.changed", FilesChangedParams, FilesChangedResult, A::Observer, I::ReadOnly;
     // ---- turn ----
     /// `turn.start`
     TurnStart => "turn.start", TurnStartParams, TurnStartResult, A::Editor, I::Keyed;

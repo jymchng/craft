@@ -43,12 +43,17 @@ use crate::ports::{BlobInfo, ContentHash, PageCursor, PageRequest, SortDirection
 mod approvals;
 mod artifacts;
 mod events;
+mod file_snapshots;
 mod misc;
 mod records;
 mod runtime;
 mod sessions;
 mod state;
 mod transcript;
+
+pub use file_snapshots::{
+    MemoryEntry, MemoryFileSnapshotRepo, MemorySnapshotBlobs, MemoryWorkspaceFiles, sha256_hex,
+};
 
 use state::State;
 

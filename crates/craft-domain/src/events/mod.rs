@@ -32,6 +32,7 @@ mod envelope;
 mod execution_payloads;
 mod kind;
 pub mod payloads;
+mod rewind_payloads;
 mod upcast;
 
 pub use catalog::{

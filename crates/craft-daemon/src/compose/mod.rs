@@ -15,6 +15,7 @@
 //! Nothing here listens, recovers or accepts work: that is
 //! [`Daemon::start`](crate::Daemon::start).
 
+pub mod checkpoints;
 pub mod execution;
 pub mod mcp;
 pub mod providers;
@@ -106,6 +107,8 @@ pub struct Composition {
     pub redactor: Arc<Redactor>,
     /// MCP servers (started by `Daemon::start`, stopped on shutdown).
     pub mcp: craft_mcp::McpManager,
+    /// Checkpoints and rewind (ADR 0018).
+    pub rewind: Arc<craft_application::services::RewindService>,
 }
 
 impl std::fmt::Debug for Composition {
@@ -169,9 +172,18 @@ pub async fn build(
         ServiceLimits::default(),
     ));
     let services = Services::new(Arc::clone(&ctx));
+    let checkpoints = checkpoints::build(&config.checkpoints, paths, &ctx, &storage)?;
 
     let providers = providers::build(config, &redactor, Some(&metrics)).await?;
-    let tools = tools::build(config, &ctx, &storage, &execution, &redactor, &metrics)?;
+    let tools = tools::build(
+        config,
+        &ctx,
+        &storage,
+        &execution,
+        &redactor,
+        &metrics,
+        checkpoints.hook.clone(),
+    )?;
     let mcp = mcp::build(config, &tools.registry, &redactor)?;
 
     let usage: Arc<dyn UsageRepo> = Arc::new(storage.store.clone());
@@ -214,5 +226,6 @@ pub async fn build(
         metrics,
         redactor,
         mcp,
+        rewind: checkpoints.service,
     })
 }

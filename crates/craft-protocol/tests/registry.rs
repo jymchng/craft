@@ -203,6 +203,7 @@ fn every_prd_namespace_has_methods() {
         assert!(
             PRD_NAMESPACES.contains(&ns)
                 || ns == "diagnostics"
+                || ns == "files"
                 || DEBUGGING_NAMESPACES.contains(&ns),
             "method {m} uses undocumented namespace {ns}"
         );

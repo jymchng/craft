@@ -3,7 +3,7 @@
 
 use std::sync::Arc;
 
-use craft_application::ports::{ConfigStore, ToolHost};
+use craft_application::ports::{ConfigStore, FileMutationHook, ToolHost};
 use craft_application::services::ServiceContext;
 use craft_config::CraftConfig;
 use craft_domain::ids::UserId;
@@ -43,6 +43,7 @@ pub fn build(
     execution: &Execution,
     redactor: &Arc<Redactor>,
     metrics: &MetricsRegistry,
+    file_hook: Option<Arc<dyn FileMutationHook>>,
 ) -> Result<Tools, DaemonError> {
     let documents: Arc<dyn ConfigStore> = Arc::new(storage.store.clone());
     let rules = configured_rules(&config.permissions, UserId::new(), ctx.now())
@@ -66,7 +67,7 @@ pub fn build(
     register_builtins(&registry, &BuiltinConfig::default())
         .map_err(|e| DaemonError::compose("the built-in tools", e))?;
 
-    let runtime = ToolRuntime::builder(ToolRuntimeDeps {
+    let mut builder = ToolRuntime::builder(ToolRuntimeDeps {
         registry: Arc::clone(&registry),
         broker: Arc::clone(&broker),
         executors: Arc::clone(&execution.executors),
@@ -79,9 +80,13 @@ pub fn build(
     .metrics(Arc::new(metrics.clone()))
     .event_publisher(Arc::new(StoreEventPublisher::new(Arc::clone(
         &ctx.ports.events,
-    ))))
-    .build()
-    .map_err(|e| DaemonError::compose("the tool runtime", e))?;
+    ))));
+    if let Some(hook) = file_hook {
+        builder = builder.file_mutation_hook(hook);
+    }
+    let runtime = builder
+        .build()
+        .map_err(|e| DaemonError::compose("the tool runtime", e))?;
     runtime.register_process_manager(
         execution.executor_id,
         Arc::clone(&execution.process_manager),

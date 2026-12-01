@@ -63,6 +63,7 @@ pub struct ServerBuilder {
     config: Option<ServerConfig>,
     tokens: Option<Arc<dyn TokenStore>>,
     process: Option<Arc<dyn ProcessControl>>,
+    rewind: Option<Arc<craft_application::services::RewindService>>,
     metrics: Option<MetricsRegistry>,
     relay: Option<RelayHandle>,
     sweeper: Option<SweeperHandle>,
@@ -101,6 +102,15 @@ impl ServerBuilder {
     #[must_use]
     pub fn process_control(mut self, process: Arc<dyn ProcessControl>) -> Self {
         self.process = Some(process);
+        self
+    }
+
+    /// The checkpoint-and-rewind service behind `session.rewind`,
+    /// `session.checkpoints.list` and `files.changed` (ADR 0018). Without it
+    /// those methods answer `unsupported_capability`.
+    #[must_use]
+    pub fn rewind_service(mut self, rewind: Arc<craft_application::services::RewindService>) -> Self {
+        self.rewind = Some(rewind);
         self
     }
 
@@ -162,6 +172,7 @@ impl ServerBuilder {
             process: self
                 .process
                 .unwrap_or_else(|| Arc::new(UnavailableProcessControl)),
+            rewind: self.rewind,
             lifecycle: Arc::new(Lifecycle::new()),
             owner: tokio::sync::OnceCell::new(),
         });

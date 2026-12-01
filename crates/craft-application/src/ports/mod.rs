@@ -25,6 +25,7 @@ mod ephemeral;
 mod error;
 mod event_store;
 mod execution;
+mod file_snapshot;
 mod gateway;
 mod ids;
 mod misc;
@@ -52,6 +53,11 @@ pub use event_store::{
     OutboxEntry, OutboxId, OutboxStore, cursor_expired, cursor_invalid, is_cursor_expired,
 };
 pub use execution::{ExecutionRepo, ProcessRepo, ProviderInvocationRepo, ToolExecutionRepo};
+pub use file_snapshot::{
+    FileEffect, FileMutation, FileMutationHook, FileSnapshot, FileSnapshotRepo, FileState,
+    NewFileSnapshot, PreImage, RewindRecord, RewindStatus, ShellCaveat, SnapshotBlobStore,
+    WorkspaceFiles,
+};
 pub use gateway::{
     ApprovalSink, EventPublisher, ProviderUsageSink, ResumeContext, TurnOutcome, WorkerGateway,
 };

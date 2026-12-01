@@ -24,6 +24,7 @@ pub mod principal;
 pub mod project;
 pub mod recovery;
 pub mod relay;
+pub mod rewind;
 pub mod session;
 pub mod snapshot;
 pub mod testing;
@@ -63,6 +64,10 @@ pub use project::{
 };
 pub use recovery::{REQUIRES_INTERVENTION_CODE, RecoveryReport, RecoveryService};
 pub use relay::{OutboxRelay, RelayHandle, RelaySink, ShutdownReport};
+pub use rewind::{
+    ChangedFile, FileChangeKind, FileRestore, FileRestoreStatus, FileSnapshotRecorder,
+    RewindOutcome, RewindRequest, RewindService, SnapshotDeps, SnapshotPolicy, TurnCheckpoint,
+};
 pub use session::{CreateSession, ForkRequest, SessionPatch, SessionService};
 pub use snapshot::SessionSnapshotView;
 pub use turn::{

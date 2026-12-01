@@ -25,6 +25,7 @@ mod conversation;
 mod executors;
 mod process;
 mod publisher;
+mod snapshot_files;
 mod usage;
 mod workspace_ops;
 
@@ -37,5 +38,6 @@ pub use conversation::RepoConversationSource;
 pub use executors::WorkspaceExecutor;
 pub use process::{ManagedProcessControl, ProcessEventRecorder};
 pub use publisher::StoreEventPublisher;
+pub use snapshot_files::{FsSnapshotBlobs, LocalWorkspaceFiles};
 pub use usage::{StoreUsageSink, UsageAccountingGateway};
 pub use workspace_ops::GitWorkspaceOps;

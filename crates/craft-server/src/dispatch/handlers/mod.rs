@@ -35,6 +35,7 @@ mod item;
 mod permission;
 mod process;
 mod project;
+mod rewind;
 mod runtime;
 mod session;
 mod system;
@@ -74,7 +75,16 @@ pub(crate) async fn route(call: &Call<'_>, request: Request) -> HandlerResult<Re
         "client" => client::handle(call, request).await,
         "project" => project::handle(call, request).await,
         "workspace" => workspace::handle(call, request).await,
+        "session"
+            if matches!(
+                request,
+                Request::SessionRewind(_) | Request::SessionCheckpointsList(_)
+            ) =>
+        {
+            rewind::handle(call, request).await
+        }
         "session" => session::handle(call, request).await,
+        "files" => rewind::handle(call, request).await,
         "turn" => turn::handle(call, request).await,
         "item" => item::handle(call, request).await,
         "permission" => permission::handle(call, request).await,

@@ -502,7 +502,21 @@ impl SessionService {
         source: &SessionId,
         req: ForkRequest,
     ) -> ServiceResult<Versioned<Session>> {
-        self.derive(principal, source, req, Operation::Fork, "session.fork")
+        self.derive(principal, source, req, Operation::Fork, "session.fork", false)
+            .await
+    }
+
+    /// Like [`fork`](Self::fork), but the fork point itself is **excluded**:
+    /// the new conversation ends just before `req.point` (used by
+    /// `session.rewind` with boundary `before`, ADR 0018). Recorded as
+    /// `metadata["forked_from"]["exclusive"] = true`.
+    pub async fn fork_before(
+        &self,
+        principal: &Principal,
+        source: &SessionId,
+        req: ForkRequest,
+    ) -> ServiceResult<Versioned<Session>> {
+        self.derive(principal, source, req, Operation::Fork, "session.fork", true)
             .await
     }
 
@@ -522,6 +536,7 @@ impl SessionService {
             },
             Operation::Clone,
             "session.clone",
+            false,
         )
         .await
     }
@@ -533,6 +548,7 @@ impl SessionService {
         req: ForkRequest,
         op: Operation,
         name: &'static str,
+        exclusive: bool,
     ) -> ServiceResult<Versioned<Session>> {
         let cmd = self.ctx.command(principal, name);
         self.ctx
@@ -585,6 +601,12 @@ impl SessionService {
                         "source_head_sequence": head.map(craft_domain::sequence::Sequence::get),
                     }),
                 );
+                if exclusive
+                    && let Some(serde_json::Value::Object(lineage)) =
+                        new.metadata.get_mut("forked_from")
+                {
+                    lineage.insert("exclusive".to_owned(), serde_json::Value::Bool(true));
+                }
                 let created = self.ctx.event(
                     &cmd,
                     new.id,

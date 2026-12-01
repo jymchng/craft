@@ -364,6 +364,7 @@ impl Daemon {
             .services(composition.services.clone())
             .config(server_config)
             .process_control(Arc::clone(&composition.process_control))
+            .rewind_service(Arc::clone(&composition.rewind))
             .metrics_registry(composition.metrics.clone())
             .build()
             .map_err(|e| DaemonError::Server(e.to_string()))?

@@ -1098,6 +1098,10 @@ pub(super) fn payload(ev: &Event, l: &Loaded) -> HandlerResult<Value> {
             }))?;
             to_value(&payload)
         }
+        // ---- checkpoints and rewind (ADR 0018): self-contained ------------
+        P::SessionRewound(p) => to_value(p),
+        P::FilesRestored(p) => to_value(p),
+        P::SnapshotPruned(p) => to_value(p),
         // ---- forward compatibility ---------------------------------------
         P::Unknown(raw) => Ok(raw.clone()),
     }

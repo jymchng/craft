@@ -12,6 +12,7 @@
 //! | Permissions | `ApprovalRepo`, `PolicyRepo`, `DelegationRepo` |
 //! | History | `EventStore`, `OutboxStore`, `UnitOfWork` |
 //! | Recovery and debugging | `CheckpointStore`, `SnapshotStore`, `ReplayStore`, `RedactionStore` |
+//! | Checkpoints and rewind | `FileSnapshotRepo` (migration 0004, ADR 0018) |
 //! | Cross-cutting | `UsageRepo`, `ConfigStore`, `IdempotencyStore` |
 //!
 //! Not implemented here, on purpose: `ArtifactStore` is a content-addressed **blob** port whose
@@ -57,6 +58,7 @@ mod entities;
 mod error;
 mod events;
 mod execution;
+mod file_snapshots;
 mod misc;
 mod recovery;
 mod runtime;

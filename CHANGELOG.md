@@ -7,3 +7,6 @@ All notable changes to this project are documented here, following
 
 ### Added
 - Workspace scaffolding.
+- `craft-application::services`: project, workspace, session, turn, attachment, event / subscription,
+  approval, orchestration, recovery and diagnostics services with an outbox relay and approval sweeper
+  (see `docs/architecture/application-services.md`).

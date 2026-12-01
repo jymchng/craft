@@ -58,12 +58,22 @@ Parallel (disjoint crates):
 | Workstream | Crate | Key deliverables | PRD |
 |---|---|---|---|
 | Persistence | `craft-storage` | Migrations (all §20.2 tables), SQLite repos, transactional event append + per-session sequence allocation, turn lease acquisition, optimistic concurrency, idempotency keys, outbox, snapshots, checkpoints, retention; migration tests from earlier schema versions; crash/rollback tests (AC-022) | §8.1, §20, §6.6 |
-| Providers | `craft-provider` + `craft-provider-testing` | `Provider` trait + capabilities, streaming, an `HttpTransport` abstraction (production impl on reqwest), OpenAI-compatible (also local endpoints), Anthropic, router with fallback, retry + circuit breaker use, usage tracking, credential resolution (env/file refs). **Per `prds/03-provider-testing-strategy.md`**: `craft-provider-testing` supplies three distinct layers: `MockedTransport` (transport-level mock), `MockedProvider` (implements the production `Provider` trait; scripted turns, tool calls, streaming, errors, cancellation), `MockedProviderServer` (local axum server emulating OpenAI/Anthropic APIs so the real transport + SSE streaming path is exercised). Deterministic, concurrency-safe, no network/credentials. Axum lives only in the testing crate, not in `craft-provider`. | §12, PRD 03 |
+| Providers (core) | `craft-provider` | `Provider` trait + capabilities + production streaming event types, `HttpTransport` abstraction (production impl on reqwest, cancellation/timeouts), OpenAI-compatible (also local endpoints) and Anthropic adapters, router with fallback, retry + circuit breaker use, usage tracking, credential resolution (env/file refs). Must expose transport + provider seams so test doubles can reuse the production abstractions (PRD 03 §2.2). No test-only code in production paths. | §12, PRD 03 |
 | Execution | `craft-execution` | `Executor` trait (capability-based), local executor (cwd, env filtering, timeouts, output limits, cancellation, process-tree kill), process manager (start/stop/restart/signal/logs), container executor (Docker CLI), SSH adapter (honestly scoped) | §7.6, §15 |
 | Git/workspace | `craft-git` | Repo detection, status/diff, branch, worktree create/remove, commit inspect/create, workspace manager, snapshot/restore; isolation tests (AC-020) | §15.3–15.4 |
 | Permissions | `craft-permissions` | Policy engine (scopes, time-limited, command match), broker, approval lifecycle rules (multi-approver, expiry never → approved), audit records | §16 |
 
 Exit: each crate tested in isolation; storage integration tests pass on file and in-memory SQLite; no cross-crate cycles.
+
+### Wave 2b — Provider testing foundation (PRD 03)
+Starts once `craft-provider` is merged. Crate: `craft-provider-testing` (axum + reqwest only here; production crates never depend on it, except as dev-dependency from integration tests in `craft-provider/tests/` or `craft-provider-testing/tests/`, which avoids duplicate-type problems). I create the crate skeleton and public module layout first (`transport/`, `provider/`, `server/`, `fixtures/`, `diagnostics/`), then three agents work in parallel worktrees with module-level ownership:
+| Workstream | Module | PRD 03 |
+|---|---|---|
+| MockedTransport | `transport/`: request capture, composable matchers, JSON/raw/text/empty/delayed/error/timeout/streaming responses, ordered sequences with documented concurrent selection, strict/permissive modes, assertions, secret redaction | §4, §8.1 |
+| MockedProvider | `provider/`: implements production `Provider`; text/tool-call/multi-tool/structured/finish/usage; scenarios (exhaustion, fallback, concurrency); streaming incl. partial tool-call args, delays, mid-stream errors, cancellation; structured errors distinguishing provider/transport/runtime; invocation recording | §5, §8.2 |
+| MockedProviderServer | `server/`: ephemeral loopback port, base URL, route matching, sequences, delays, SSE streaming without buffering, request recording + `wait_for_request`, assertions, graceful shutdown with documented Drop behavior, OpenAI + Anthropic wire emulation | §6, §8.3 |
+Then sequentially: **compatibility agent** (fixtures per provider, MockedTransport + MockedProviderServer integration tests for every adapter, §7 matrix, timeout/cancellation tests) and **docs/review agent** (`docs/development/provider-testing.md`, compiling examples, ergonomics + concurrency review).
+Exit: PRD 03 §14.1–14.4 and §14.6 checked; §14.5 (runtime coverage) and §8.5/8.6 (agent-runtime + end-to-end) are completed in Waves 3–4 once the runtime and server exist, using `MockedProvider` / `MockedProviderServer`.
 
 ### Wave 3 — Application services and server (Phase 2)
 | Workstream | Deliverables |
@@ -115,7 +125,7 @@ Exit: AC-001…AC-024 each mapped to a passing test (matrix kept in `docs/develo
 
 ## 4. Additional PRDs
 
-- `prds/03-provider-testing-strategy.md` — added during Wave 1. The file on disk currently ends at §2.1 (objective + "three distinct layers" only); the detailed requirements are missing. The Wave 2 provider workstream implements the three layers described in §1/§2.1 and records its design decisions in `docs/development/provider-testing.md`; any later additions to PRD 03 will be reconciled after that wave.
+- `prds/03-provider-testing-strategy.md` — full PRD now present. Implemented in Wave 2b (testing crate + provider compatibility) with runtime/e2e coverage (§8.5, §8.6, §14.5) finishing in Waves 3–4. Its acceptance checklist (§14) is tracked in `docs/development/acceptance-matrix.md` alongside AC-001…AC-024.
 - Agent-loop (Wave 4) and server (Wave 3) tests consume `MockedProvider` / `MockedProviderServer` instead of any real provider.
 
 ## 5. Known scope risks

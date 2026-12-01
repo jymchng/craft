@@ -38,10 +38,10 @@ Forbidden edges: domain → anything infra; runtime → tui/server; tui/cli → 
 
 ## 2. Waves
 
-### Wave 0 — Scaffolding (done)
+### Wave 0 — Scaffolding (DONE)
 Workspace root, lints, toolchain, rustfmt/clippy config, CHANGELOG, roadmap, initial commit. Repo-local git identity set.
 
-### Wave 1 — Contracts (in progress)
+### Wave 1 — Contracts (DONE — merged; fmt/clippy/test green)
 Parallel worktrees:
 | Workstream | Output | PRD |
 |---|---|---|
@@ -150,3 +150,8 @@ Exit: AC-001…AC-024 each mapped to a passing test (matrix kept in `docs/develo
 - Windows named pipes, real container/remote executors and OS keyring integration need platforms/tools that may be unavailable in this environment; these are implemented behind traits with documented limits and tests where possible.
 - Real provider calls need credentials; providers are verified against mock HTTP servers and a scripted mock provider.
 - Research claims about Codex/OpenCode are labelled Verified/Unverified in `docs/research/`.
+
+## 6. Status log
+
+- Wave 0 done. Wave 1 merged into `main`: `craft-domain` (225+ tests), `craft-protocol` (100 tests + doctests, standalone), `craft-config`, `craft-observability`, research/ADR/architecture docs. Workspace gates green.
+- Wave 1b (PRD 04 domain/protocol addendum) + Wave 1c (application ports) and the Wave 2 leaf crates that only need `craft-domain` (provider, execution, git, permissions, artifacts) run in parallel next; `craft-storage` follows once ports + domain addendum are merged.

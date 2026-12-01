@@ -561,3 +561,75 @@ exercise each rule.
   tell the user to re-run the CLI.
 - The CLI recomputes the hash of every locked skill on each project `list` and on
   `experimental_install`. For a 25 MB skill that is the dominant cost.
+
+## 5. Skill format as used by the six skills
+
+Structure only; no skill content is reproduced. Source: `survey/skills-structure.txt`
+(`scripts/survey_skills.py`) and `survey/skill-body-mentions.txt`. All six `SKILL.md` files are
+UTF-8, LF line endings, no BOM, YAML frontmatter delimited by `---` on its own lines at the top of
+the file, then a Markdown body.
+
+### 5.1 Frontmatter fields
+
+| Field | Present in | Value shape | Notes |
+|---|---|---|---|
+| `name` | 6 of 6 | single-line string, 3 to 22 chars, all `^[a-z0-9-]+$` | Equals the folder name in all six (`std` is the folder `github-workflows/std`). The CLI requires it to be a string. |
+| `description` | 6 of 6 | single-line string, 244 to 1005 chars (1011 bytes max) | None exceeds 1024 characters. Long single-line prose: it is what a model sees when choosing a skill. |
+| `compatibility` | 3 of 6 (`project-website`, `python-project`, `vulnerabilities-scan`) | single-line string, 288 to 373 chars | Free text on required tools or runtimes, not a structured list. |
+| `license` | 3 of 6 (same three) | string, 3 chars | A short SPDX-style identifier. |
+| `argument-hint` | 1 of 6 (`python-project`) | string, 117 chars | A slash-command style usage hint. |
+
+Not used by any of the six: `allowed-tools`, `metadata` (and so `metadata.internal`), `version`,
+`model`, `disable-model-invocation`, `user-invocable`, lists or nested maps of any kind. Every field
+is a flat scalar on one line, so a YAML subset parser would be enough for these skills, though the
+CLI itself uses a full YAML parser and accepts maps (`metadata`) and other types. The frontmatter
+block is 267 to 1569 bytes.
+
+How the CLI reads it (`Source`, `parseFrontmatter` and `parseSkillMd`, `remove.mjs:2166`,
+`2637`): the regexp `^﻿?---\r?\n([\s\S]*?)\r?\n---\r?\n?([\s\S]*)$`; no match means empty
+data, so the skill is skipped as "missing name". `name` and `description` must be non-empty strings
+after `sanitizeMetadata` (terminal escape sequences stripped, newline runs replaced by a space,
+trimmed). `metadata.internal: true|"true"|"1"` hides a skill unless `INSTALL_INTERNAL_SKILLS` is
+set or the skill is named explicitly. Unknown fields are ignored, not rejected.
+
+### 5.2 Body and bundle shape
+
+| Skill | `SKILL.md` bytes | Body lines | h1/h2/h3 | Files in bundle | Bundle bytes | Top-level directories | Other top-level files |
+|---|---|---|---|---|---|---|---|
+| project-website | 14,298 | 216 | 2/5/8 | 111 | 381,841 | `references/` (5), `scripts/` (2), `template/` (91), `template-chat/`, `tests/` (3) | `AGENTS.md`, `CLAUDE.md`, `README.md`, `LICENSE`, `.gitignore` |
+| python-project | 32,250 | 463 | 1/8/11 | 44 | 290,543 | `references/` (5), `scripts/` (2), `skills/`, `template/` (25), `tests/` (2) | `llms.txt`, `llms-full.txt`, `AGENTS.md`, `CLAUDE.md`, `README.md`, `CHANGELOG.md`, `LICENSE`, `.gitignore` |
+| typescript-application | 10,812 | 170 | 1/8/7 | 222 | 1,034,857 | `references/` (16), `templates/` (201), `tests/` (1) | `AGENTS.md`, `CLAUDE.md`, `README.md` |
+| vulnerabilities-scan | 16,871 | 224 | 1/5/9 | 949 | 24,734,698 | `references/` (8), `scripts/` (44), `templates/` (4), `tests/` (137), `docs/`, `schemas/`, `prds/`, plus dot-directories `.agenthicc`, `.pytest_cache`, `.research`, `.ruff_cache`, `.scratch` | `README.md`, `.gitignore` |
+| webapp-project | 21,032 | 327 | 1/6/9 | 232 | 1,198,206 | `references/` (19), `template/` (208), `tests/` (1), `docs/` | `README.md` |
+| std | 8,358 | 143 | 1/7/0 | 25 | 96,308 | `references/` (12), `scripts/` (2), `templates/` (8), `tests/` (2) | none |
+
+Observations:
+
+- **Progressive disclosure is the design.** Bodies are 8 to 32 KB (143 to 463 lines) and point at
+  their own `references/*.md`: every file in `references/` is named in the body of all six skills
+  (distinct references named equals files present: 5/5, 5/5, 16/16, 8/8, 19/19, 12/12). The body is
+  therefore a router; the detail is loaded on demand with ordinary file reads. A host that loads
+  only `SKILL.md` and lets the agent open `references/` files by relative path is sufficient.
+- **References are relative paths with no link syntax.** The body mentions `references/<file>.md`
+  and `scripts/<file>` in prose or code spans, not as Markdown links, so relative-link resolution
+  against the skill directory is a convention the host must supply, not something a Markdown
+  parser gives for free.
+- **`scripts/` are Python.** Present in four skills (2, 2, 44, 2 files). 52 files in `project-website` and 2 in `vulnerabilities-scan`, 3 in
+  `webapp-project` carry the executable bit. Nothing in this study executed them.
+- **`llms.txt` / `llms-full.txt`** exist only in `python-project` (2,289 and 10,070 bytes); its body
+  mentions them 8 times. The other five have none. They are ordinary files to the CLI and to the hash.
+- **Bundles are not small.** Four skills carry a full project `template/` or `templates/` tree (91
+  to 208 files, up to 1 MB), and `vulnerabilities-scan` carries tests, fixtures, research notes and
+  tool caches (24.7 MB, 733 JSON files, 7 binary files, 3 CRLF text files). `AGENTS.md` and
+  `CLAUDE.md` inside a skill folder are skill-maintenance instructions, not project instructions;
+  a loader that scans for `AGENTS.md` / `CLAUDE.md` must not descend into skill folders.
+- **Skills contain nested `SKILL.md` files.** `python-project/template/skills/{{project_name}}/SKILL.md`
+  is a template for generated projects. A recursive "find every `SKILL.md`" would register it with
+  an unsubstituted `{{project_name}}` as its name; the CLI's full-depth scan rejects it only
+  because the YAML parses as a map and fails the string check.
+- **Nesting depth varies.** Five skills sit directly under the source root; `std` sits at
+  `github-workflows/std` (one grouping directory). Installed, they are all flat
+  `<skills-dir>/<name>/`.
+- **Skills assume a host.** The three `compatibility` strings describe tool requirements; the
+  `description` strings are written as trigger conditions ("Use when ..."). Neither field is
+  machine-structured.

@@ -39,3 +39,4 @@ proptest = { workspace = true }
 tempfile = { workspace = true }
 # --- agent/context (dev) ---
 # --- supervisor/worker (dev) ---
+tokio = { workspace = true, features = ["test-util"] }

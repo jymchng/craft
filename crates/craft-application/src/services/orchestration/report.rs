@@ -619,16 +619,16 @@ impl OrchestrationService {
         let Some((turn, fresh)) = created else {
             return Ok(None);
         };
-        if fresh || turn.status == TurnStatus::Queued {
-            if let Err(e) = ctx.collab.scheduler.enqueue(&parent, &turn.id).await {
-                tracing::warn!(
-                    component = "application",
-                    operation = cmd.operation,
-                    session_id = %parent,
-                    error = %e,
-                    "scheduler hand-off of a wake turn failed; it stays queued durably"
-                );
-            }
+        if (fresh || turn.status == TurnStatus::Queued)
+            && let Err(e) = ctx.collab.scheduler.enqueue(&parent, &turn.id).await
+        {
+            tracing::warn!(
+                component = "application",
+                operation = cmd.operation,
+                session_id = %parent,
+                error = %e,
+                "scheduler hand-off of a wake turn failed; it stays queued durably"
+            );
         }
         Ok(Some(turn.id))
     }

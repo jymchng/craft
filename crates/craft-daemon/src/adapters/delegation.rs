@@ -293,7 +293,7 @@ impl DelegationBackend for OrchestrationBackend {
                     .status(&principal, &caller.session_id, delegation)
                     .await
                     .map_err(|e| tool_error(&e))?;
-                DelegationPoll::Finished(self.report(&view, Some(&outcome)).await)
+                DelegationPoll::Finished(Box::new(self.report(&view, Some(&outcome)).await))
             }
         })
     }

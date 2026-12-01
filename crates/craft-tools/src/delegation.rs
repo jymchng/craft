@@ -202,7 +202,7 @@ pub enum DelegationPoll {
     /// Still working.
     Pending,
     /// Finished; this call owns the result and returns it now.
-    Finished(DelegationReport),
+    Finished(Box<DelegationReport>),
     /// Finished, but the result is delivered to the parent as a new message
     /// (a wake turn) instead of this call.
     DeliveredLater,

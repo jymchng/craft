@@ -191,7 +191,7 @@ resumption, and a `/branch` copy of it. `S#` is a row in `docs/research/tui/hand
 | `~/.claude/plugins/cache/` | `caveman/` only | `caveman/` only (`toy-market/` was left behind with an orphan marker by uninstall and deleted by hand) |
 | `~/.claude/keybindings.json` | absent | absent (created for T-KEY-01, deleted) |
 | `~/.claude.json` SHA-256 | `e93dce5c…bfb573` at the start of round 2 | `59a86b5b…94c30` (other sessions also write this file) |
-| `~/.claude.json` top-level key set | 86 keys listed at the start | same key set (compared by name; values not diffed because no pre-image was kept). Keys known to be written by this study: `projects["<sandbox>"]`, `numStartups`, `tipsHistory`, `tipLifetimeShownCounts`, `skillUsage`, `pluginUsage`, `promptQueueUseCount`, `btwUseCount`, `lastPlanModeUse` |
+| `~/.claude.json` top-level key set | 81 keys at the end (the start listing was compared by name) | same key set (compared by name; values not diffed because no pre-image was kept). Keys known to be written by this study: `projects["<sandbox>"]`, `numStartups`, `tipsHistory`, `tipLifetimeShownCounts`, `skillUsage`, `pluginUsage`, `promptQueueUseCount`, `btwUseCount`, `lastPlanModeUse` |
 | User plugins and marketplaces read | names only: marketplaces `anthropic-plugin-directory`, `caveman`, `claude-plugins-official`; plugin `caveman@caveman` | not enabled, disabled, updated or removed |
 | Project-level state in the sandbox | n/a | `.claude/settings.json` was reformatted by Claude Code when the marketplace was added (arrays expanded); `.claude/settings.local.json` holds `outputStyle: default`, the `fail.sh` allow rule and `enabledMcpjsonServers` |
 

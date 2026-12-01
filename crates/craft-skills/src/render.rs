@@ -144,8 +144,12 @@ impl SkillSet {
                     .for_skill(name),
                 ),
                 None => plan.diagnostics.push(
-                    Diagnostic::warning("unknown_skill", "", "no skill with this name is installed")
-                        .for_skill(name),
+                    Diagnostic::warning(
+                        "unknown_skill",
+                        "",
+                        "no skill with this name is installed",
+                    )
+                    .for_skill(name),
                 ),
             }
         }
@@ -195,7 +199,8 @@ impl SkillSet {
         }
         for name in &activated {
             if let Some(e) = self.entries.get(*name) {
-                plan.snippets.push(render_activated(e, activation.requested));
+                plan.snippets
+                    .push(render_activated(e, activation.requested));
                 plan.activated.push((*name).to_owned());
             }
         }
@@ -247,7 +252,10 @@ fn render_catalog(entries: &[&SkillEntry], limits: &SkillLimits) -> SkillSnippet
             "- `{}` ({}): {} [{}]\n",
             e.name(),
             e.skill.provenance.label(),
-            clip(&e.skill.manifest.description, limits.catalog_description_chars),
+            clip(
+                &e.skill.manifest.description,
+                limits.catalog_description_chars
+            ),
             e.skill.skill_md().display()
         );
         if omitted > 0 || content.len() + line.len() > limits.max_catalog_bytes {

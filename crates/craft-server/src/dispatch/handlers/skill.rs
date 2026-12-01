@@ -108,10 +108,9 @@ async fn workspace_dir(call: &Call<'_>, p: &CatalogScopeParams) -> HandlerResult
 }
 
 fn catalog<'a>(call: &'a Call<'_>) -> HandlerResult<&'a dyn SkillCatalog> {
-    call.shared
-        .skills
-        .as_deref()
-        .ok_or_else(|| ServiceError::unsupported("no skill catalog is attached to this server").into())
+    call.shared.skills.as_deref().ok_or_else(|| {
+        ServiceError::unsupported("no skill catalog is attached to this server").into()
+    })
 }
 
 pub(crate) async fn handle(call: &Call<'_>, request: Request) -> HandlerResult<Response> {

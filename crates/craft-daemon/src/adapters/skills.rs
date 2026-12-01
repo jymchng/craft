@@ -279,7 +279,12 @@ mod tests {
     #[tokio::test]
     async fn provider_and_catalog_share_the_registry() {
         let dir = tempfile::tempdir().unwrap();
-        write_skill(dir.path(), "lint", "allowed-tools: fs_read\n", "Run the linter.");
+        write_skill(
+            dir.path(),
+            "lint",
+            "allowed-tools: fs_read\n",
+            "Run the linter.",
+        );
         let adapter = SkillsAdapter::new(SkillRegistry::new(
             SkillsConfig::default().with_trust(SkillTrust::AllProjects),
         ));
@@ -289,19 +294,25 @@ mod tests {
         assert!(!none[0].content.contains("Run the linter."));
         assert_eq!(adapter.tool_limit(&ctx(dir.path(), &[]), &[]).await, None);
 
-        let on = adapter.skill_snippets(&ctx(dir.path(), &["lint"]), &[]).await;
+        let on = adapter
+            .skill_snippets(&ctx(dir.path(), &["lint"]), &[])
+            .await;
         assert!(on.iter().any(|s| s.content.contains("Run the linter.")));
         assert_eq!(
             adapter.tool_limit(&ctx(dir.path(), &["lint"]), &[]).await,
             Some(BTreeSet::from([ToolId::new("fs_read").unwrap()]))
         );
 
-        let listing = SkillCatalog::list(&adapter, Some(dir.path())).await.unwrap();
+        let listing = SkillCatalog::list(&adapter, Some(dir.path()))
+            .await
+            .unwrap();
         assert_eq!(listing.skills.len(), 1);
         assert!(listing.skills[0].trusted);
         assert_eq!(listing.skills[0].integrity, "no_lock_file");
         write_skill(dir.path(), "fmt", "", "Format.");
-        let reload = SkillCatalog::reload(&adapter, Some(dir.path())).await.unwrap();
+        let reload = SkillCatalog::reload(&adapter, Some(dir.path()))
+            .await
+            .unwrap();
         assert_eq!(reload.added, ["fmt"]);
         let got = SkillCatalog::get(&adapter, Some(dir.path()), &SkillId::new("fmt").unwrap())
             .await

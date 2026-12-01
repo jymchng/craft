@@ -32,9 +32,7 @@
 use std::sync::Arc;
 
 use craft_domain::authz::Operation;
-use craft_domain::entities::{
-    FencingToken, Item, ItemPayload, SkillActivation, Turn, UserMessage,
-};
+use craft_domain::entities::{FencingToken, Item, ItemPayload, SkillActivation, Turn, UserMessage};
 use craft_domain::events::EventPayload;
 use craft_domain::events::payloads::{
     ErrorPayload, ItemCreatedPayload, ReasonPayload, TurnCompletedPayload, TurnCreatedPayload,

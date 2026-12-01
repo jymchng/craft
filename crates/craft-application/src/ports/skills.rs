@@ -121,8 +121,11 @@ pub trait SkillCatalog: Send + Sync + Debug {
     async fn list(&self, workspace: Option<&Path>) -> PortResult<SkillListing>;
 
     /// One skill (from the last scan; scans when nothing is loaded yet).
-    async fn get(&self, workspace: Option<&Path>, name: &SkillId)
-    -> PortResult<Option<SkillSummary>>;
+    async fn get(
+        &self,
+        workspace: Option<&Path>,
+        name: &SkillId,
+    ) -> PortResult<Option<SkillSummary>>;
 
     /// Rescan and report the difference.
     async fn reload(&self, workspace: Option<&Path>) -> PortResult<SkillReload>;

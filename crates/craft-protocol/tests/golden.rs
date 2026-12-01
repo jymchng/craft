@@ -103,7 +103,12 @@ fn turn_start_with_skills_roundtrips_and_stays_optional() {
     }))
     .unwrap();
     assert!(plain.skills.is_empty());
-    assert!(serde_json::to_value(&plain).unwrap().get("skills").is_none());
+    assert!(
+        serde_json::to_value(&plain)
+            .unwrap()
+            .get("skills")
+            .is_none()
+    );
 }
 
 #[test]

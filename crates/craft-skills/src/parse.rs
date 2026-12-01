@@ -225,12 +225,12 @@ pub fn parse_skill_md(
     limits: &SkillLimits,
 ) -> Result<ParsedSkill, Vec<Diagnostic>> {
     let text = text.strip_prefix('\u{feff}').unwrap_or(text);
-    let (fm, body) = split_frontmatter(text).map_err(|(code, msg)| {
-        vec![
-            Diagnostic::error(code, path, msg)
-                .with_hint("start SKILL.md with `---`, then `name:` and `description:`, then `---`"),
-        ]
-    })?;
+    let (fm, body) =
+        split_frontmatter(text).map_err(|(code, msg)| {
+            vec![Diagnostic::error(code, path, msg).with_hint(
+                "start SKILL.md with `---`, then `name:` and `description:`, then `---`",
+            )]
+        })?;
     let mut errors = Vec::new();
     let mut warnings = Vec::new();
     if fm.len() > limits.max_frontmatter_bytes {
@@ -289,7 +289,9 @@ pub fn parse_skill_md(
                 errors.push(
                     Diagnostic::error("invalid_name", path, format!("`name` {why}"))
                         .for_skill(s.clone())
-                        .with_hint("use lowercase letters, digits and single hyphens, e.g. `pdf-tools`"),
+                        .with_hint(
+                            "use lowercase letters, digits and single hyphens, e.g. `pdf-tools`",
+                        ),
                 );
             }
             Some(s)
@@ -350,7 +352,9 @@ pub fn parse_skill_md(
             Diagnostic::warning(
                 "name_mismatch",
                 path,
-                format!("`name` is `{n}` but the directory is `{d}`; the skill is registered as `{n}`"),
+                format!(
+                    "`name` is `{n}` but the directory is `{d}`; the skill is registered as `{n}`"
+                ),
             )
             .for_skill(n.clone())
             .with_hint("rename the directory or the skill so they match"),
@@ -490,7 +494,8 @@ mod tests {
 
     #[test]
     fn crlf_and_bom_are_accepted() {
-        let p = parse("\u{feff}---\r\nname: my-skill\r\ndescription: d\r\n---\r\nbody\r\n").unwrap();
+        let p =
+            parse("\u{feff}---\r\nname: my-skill\r\ndescription: d\r\n---\r\nbody\r\n").unwrap();
         assert_eq!(p.manifest.name, "my-skill");
         assert_eq!(p.manifest.description, "d");
         assert_eq!(p.body, "body\r\n");
@@ -518,25 +523,42 @@ mod tests {
 
     #[test]
     fn allowed_tools_as_list() {
-        let p = parse("---\nname: my-skill\ndescription: d\nallowed-tools:\n  - fs_read\n  - shell\n---\n")
-            .unwrap();
+        let p = parse(
+            "---\nname: my-skill\ndescription: d\nallowed-tools:\n  - fs_read\n  - shell\n---\n",
+        )
+        .unwrap();
         assert_eq!(p.manifest.allowed_tools, ["fs_read", "shell"]);
         assert_eq!(codes(&Ok(p)), ["empty_body"]);
     }
 
     #[test]
     fn missing_fields_are_errors() {
-        assert_eq!(codes(&parse("---\ndescription: d\n---\n")), ["missing_name"]);
-        assert_eq!(codes(&parse("---\nname: my-skill\n---\n")), ["missing_description"]);
+        assert_eq!(
+            codes(&parse("---\ndescription: d\n---\n")),
+            ["missing_name"]
+        );
+        assert_eq!(
+            codes(&parse("---\nname: my-skill\n---\n")),
+            ["missing_description"]
+        );
         assert_eq!(
             codes(&parse("---\nname: my-skill\ndescription: '  '\n---\n")),
             ["missing_description"]
         );
         assert_eq!(codes(&parse("no front matter")), ["missing_frontmatter"]);
-        assert_eq!(codes(&parse("---\nname: x\n")), ["unterminated_frontmatter"]);
-        assert_eq!(codes(&parse("---\n- a\n- b\n---\n")), ["frontmatter_not_a_map"]);
+        assert_eq!(
+            codes(&parse("---\nname: x\n")),
+            ["unterminated_frontmatter"]
+        );
+        assert_eq!(
+            codes(&parse("---\n- a\n- b\n---\n")),
+            ["frontmatter_not_a_map"]
+        );
         assert_eq!(codes(&parse("---\n---\nbody")), ["frontmatter_not_a_map"]);
-        assert_eq!(codes(&parse("---\nname: [unclosed\n---\n")), ["invalid_yaml"]);
+        assert_eq!(
+            codes(&parse("---\nname: [unclosed\n---\n")),
+            ["invalid_yaml"]
+        );
         assert_eq!(
             codes(&parse("---\nname: a\nname: b\ndescription: d\n---\n")),
             ["invalid_yaml"]
@@ -576,7 +598,12 @@ mod tests {
         let big_fm = format!("---\nname: a\ndescription: {}\n---\n", "x".repeat(50));
         let r = parse_skill_md(p, &big_fm, None, &limits);
         assert_eq!(r.unwrap_err()[0].code, "frontmatter_too_large");
-        let r = parse_skill_md(p, "---\nname: a\ndescription: d\n---\n0123456789x", None, &limits);
+        let r = parse_skill_md(
+            p,
+            "---\nname: a\ndescription: d\n---\n0123456789x",
+            None,
+            &limits,
+        );
         assert_eq!(r.unwrap_err()[0].code, "body_too_large");
         let long = format!("---\nname: a\ndescription: {}\n---\nb", "y".repeat(1100));
         let r = parse_skill_md(p, &long, None, &SkillLimits::default()).unwrap();
@@ -585,7 +612,8 @@ mod tests {
 
     #[test]
     fn alias_bombs_are_rejected_by_the_budget() {
-        let mut bomb = String::from("---\nname: a\ndescription: d\na0: &a0 [x, x, x, x, x, x, x, x, x, x]\n");
+        let mut bomb =
+            String::from("---\nname: a\ndescription: d\na0: &a0 [x, x, x, x, x, x, x, x, x, x]\n");
         for i in 1..12 {
             let prev = i - 1;
             bomb.push_str(&format!(
@@ -607,8 +635,9 @@ mod tests {
 
     #[test]
     fn disable_model_invocation_is_read() {
-        let p = parse("---\nname: my-skill\ndescription: d\ndisable-model-invocation: true\n---\nb")
-            .unwrap();
+        let p =
+            parse("---\nname: my-skill\ndescription: d\ndisable-model-invocation: true\n---\nb")
+                .unwrap();
         assert!(p.manifest.disable_model_invocation);
     }
 }

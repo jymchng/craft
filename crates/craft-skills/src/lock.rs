@@ -103,11 +103,7 @@ impl LockFile {
     /// A diagnostic when the JSON or its shape is invalid.
     pub fn parse(path: &Path, text: &str) -> Result<Self, Diagnostic> {
         let value: Value = serde_json::from_str(text).map_err(|e| {
-            Diagnostic::error(
-                "invalid_lock_file",
-                path,
-                format!("not valid JSON: {e}"),
-            )
+            Diagnostic::error("invalid_lock_file", path, format!("not valid JSON: {e}"))
         })?;
         let Value::Object(obj) = value else {
             return Err(Diagnostic::error(
@@ -120,12 +116,7 @@ impl LockFile {
         let mut skills = BTreeMap::new();
         if let Some(Value::Object(entries)) = obj.get("skills") {
             for (name, entry) in entries {
-                let field = |k: &str| {
-                    entry
-                        .get(k)
-                        .and_then(Value::as_str)
-                        .map(str::to_owned)
-                };
+                let field = |k: &str| entry.get(k).and_then(Value::as_str).map(str::to_owned);
                 skills.insert(
                     name.clone(),
                     LockEntry {
@@ -194,7 +185,10 @@ fn is_sha256_hex(s: &str) -> bool {
 /// # Errors
 ///
 /// A diagnostic when the file is unreadable, too large or invalid.
-pub fn read_lock_file(workspace: &Path, limits: &SkillLimits) -> Result<Option<LockFile>, Diagnostic> {
+pub fn read_lock_file(
+    workspace: &Path,
+    limits: &SkillLimits,
+) -> Result<Option<LockFile>, Diagnostic> {
     let path = workspace.join(LOCK_FILE_NAME);
     let meta = match fs::metadata(&path) {
         Ok(m) => m,
@@ -214,9 +208,8 @@ pub fn read_lock_file(workspace: &Path, limits: &SkillLimits) -> Result<Option<L
             "the lock file is not a regular file",
         ));
     }
-    let text = read_bounded_string(&path, limits.max_lock_bytes).map_err(|why| {
-        Diagnostic::error("unreadable_lock_file", &path, why)
-    })?;
+    let text = read_bounded_string(&path, limits.max_lock_bytes)
+        .map_err(|why| Diagnostic::error("unreadable_lock_file", &path, why))?;
     LockFile::parse(&path, &text).map(Some)
 }
 
@@ -355,17 +348,15 @@ pub fn inventory(dir: &Path, limits: &SkillLimits) -> Result<Inventory, Diagnost
                     return Err(Diagnostic::error(
                         "skill_too_large",
                         dir,
-                        format!(
-                            "the skill is larger than {} bytes",
-                            limits.max_total_bytes
-                        ),
+                        format!("the skill is larger than {} bytes", limits.max_total_bytes),
                     )
                     .with_hint("remove build output and caches from the skill directory"));
                 }
             }
         }
     }
-    inv.files.sort_by(|a, b| a.rel.as_bytes().cmp(b.rel.as_bytes()));
+    inv.files
+        .sort_by(|a, b| a.rel.as_bytes().cmp(b.rel.as_bytes()));
     Ok(inv)
 }
 
@@ -429,8 +420,7 @@ pub fn hash_inventory(inv: &Inventory, limits: &SkillLimits) -> Result<String, D
     for f in &inv.files {
         let content = read_bounded(&f.path, remaining)
             .map_err(|why| Diagnostic::error("unreadable_skill", &f.path, why))?;
-        remaining =
-            remaining.saturating_sub(u64::try_from(content.len()).unwrap_or(u64::MAX));
+        remaining = remaining.saturating_sub(u64::try_from(content.len()).unwrap_or(u64::MAX));
         feed(&mut h, &f.rel, normalize_content(content));
     }
     Ok(hex(&h.finalize()))
@@ -500,8 +490,8 @@ mod tests {
         ));
         assert_eq!(lock.integrity_for("zzz", empty), Integrity::NoLockEntry);
 
-        let v1 = LockFile::parse(p, r#"{"version":1,"skills":{"a":{"computedHash":"abc"}}}"#)
-            .unwrap();
+        let v1 =
+            LockFile::parse(p, r#"{"version":1,"skills":{"a":{"computedHash":"abc"}}}"#).unwrap();
         assert!(matches!(
             v1.integrity_for("a", || unreachable!()),
             Integrity::Unverified { .. }

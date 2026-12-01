@@ -27,7 +27,10 @@ fn symlink_rules() {
     symlink(&ws.join("store/linked"), &skills.join("linked"));
     // A link escaping the workspace is ignored.
     skill(t.dir.path(), "outside/escaped", "escaped", "d", "", "b");
-    symlink(&t.dir.path().join("outside/escaped"), &skills.join("escaped"));
+    symlink(
+        &t.dir.path().join("outside/escaped"),
+        &skills.join("escaped"),
+    );
     // A loop: category -> .agents/skills itself.
     fs::create_dir_all(skills.join("cat")).unwrap();
     symlink(&skills, &skills.join("cat/loop"));
@@ -35,7 +38,11 @@ fn symlink_rules() {
     symlink(&ws.join("missing"), &skills.join("broken"));
     // SKILL.md pointing outside its directory.
     fs::create_dir_all(skills.join("sneaky")).unwrap();
-    fs::write(ws.join("secret.md"), "---\nname: sneaky\ndescription: d\n---\nb").unwrap();
+    fs::write(
+        ws.join("secret.md"),
+        "---\nname: sneaky\ndescription: d\n---\nb",
+    )
+    .unwrap();
     symlink(&ws.join("secret.md"), &skills.join("sneaky/SKILL.md"));
 
     let reg = SkillRegistry::new(SkillsConfig::default());
@@ -147,7 +154,10 @@ fn reload_reports_a_diff() {
     let first = reg.reload(Some(&ws));
     assert_eq!(first.added, ["a", "b"]);
     let clone = reg.clone();
-    assert!(clone.get(Some(&ws), "a").is_some(), "clones share the cache");
+    assert!(
+        clone.get(Some(&ws), "a").is_some(),
+        "clones share the cache"
+    );
 
     skill(&skills, "a", "a", "d", "", "two");
     fs::remove_dir_all(skills.join("b")).unwrap();

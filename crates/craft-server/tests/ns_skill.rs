@@ -11,12 +11,12 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
 use async_trait::async_trait;
+use common::Options;
 use craft_application::ports::{
     PortResult, ShadowedSkill, SkillCatalog, SkillListing, SkillProblem, SkillProvenance,
     SkillReload, SkillSummary,
 };
 use craft_domain::names::SkillId;
-use common::Options;
 use ns_support::{Fx, assert_err};
 use serde_json::json;
 
@@ -46,7 +46,10 @@ fn summary(name: &str, provenance: SkillProvenance, trusted: bool) -> SkillSumma
 #[async_trait]
 impl SkillCatalog for FakeCatalog {
     async fn list(&self, workspace: Option<&Path>) -> PortResult<SkillListing> {
-        self.seen.lock().unwrap().push(workspace.map(Path::to_path_buf));
+        self.seen
+            .lock()
+            .unwrap()
+            .push(workspace.map(Path::to_path_buf));
         let mut skills = vec![summary("notes", SkillProvenance::User, true)];
         if workspace.is_some() {
             skills.insert(0, summary("deploy", SkillProvenance::Project, false));
@@ -138,7 +141,9 @@ async fn skill_list_resolves_the_workspace_of_a_session_or_workspace() {
 #[tokio::test]
 async fn skill_list_rejects_bad_and_foreign_ids() {
     let (fx, _) = fx_with_catalog().await;
-    let e = fx.err("skill.list", json!({"session_id": "wks_nope"})).await;
+    let e = fx
+        .err("skill.list", json!({"session_id": "wks_nope"}))
+        .await;
     assert_err(&e, -32602, "invalid_params");
     let unknown = craft_domain::ids::WorkspaceId::new().to_string();
     let e = fx.err("skill.list", json!({"workspace_id": unknown})).await;
@@ -170,7 +175,10 @@ async fn turn_start_records_activated_skills_and_validates_them() {
         .await
         .unwrap();
     assert_eq!(stored.value.activated_skills.len(), 1);
-    assert_eq!(stored.value.activated_skills[0].name.as_str(), "release-check");
+    assert_eq!(
+        stored.value.activated_skills[0].name.as_str(),
+        "release-check"
+    );
     assert_eq!(
         stored.value.activated_skills[0].arguments.as_deref(),
         Some("v1.2.0")

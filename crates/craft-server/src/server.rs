@@ -53,9 +53,9 @@ use crate::dispatch::Dispatcher;
 use crate::error::ServerError;
 use crate::metrics::ServerMetrics;
 use crate::ports::{ProcessControl, UnavailableProcessControl};
-use craft_application::ports::SkillCatalog;
 use crate::state::{Lifecycle, ServerInfo, ServerShared};
 use crate::transport::TransportEnv;
+use craft_application::ports::SkillCatalog;
 
 /// Builder of a [`Server`].
 #[derive(Default)]

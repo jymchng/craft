@@ -47,20 +47,25 @@ fn discovers_the_fixture_with_documented_precedence() {
     // `.agents/skills` wins over `.claude/skills`.
     let review = set.get("code-review").unwrap();
     assert!(review.skill.dir.starts_with(ws.join(".agents/skills")));
-    assert!(set.shadowed.iter().any(|s| s.name == "code-review"
-        && s.hidden.starts_with(ws.join(".claude/skills"))));
+    assert!(
+        set.shadowed
+            .iter()
+            .any(|s| s.name == "code-review" && s.hidden.starts_with(ws.join(".claude/skills")))
+    );
     // The symlinked `.claude/skills/pdf-link` is the same skill: shadowed.
-    assert!(set
-        .shadowed
-        .iter()
-        .any(|s| s.name == "pdf-tools" && s.hidden.ends_with("pdf-link")));
+    assert!(
+        set.shadowed
+            .iter()
+            .any(|s| s.name == "pdf-tools" && s.hidden.ends_with("pdf-link"))
+    );
     // Catalog layout at level three is found; level four is not.
-    assert!(set
-        .get("changelog")
-        .unwrap()
-        .skill
-        .dir
-        .ends_with("catalog/writing/changelog"));
+    assert!(
+        set.get("changelog")
+            .unwrap()
+            .skill
+            .dir
+            .ends_with("catalog/writing/changelog")
+    );
     assert!(set.get("release-notes").is_none());
     // A nested SKILL.md below a skill is not a separate skill.
     assert!(set.get("nested-child").is_none());
@@ -69,7 +74,11 @@ fn discovers_the_fixture_with_documented_precedence() {
     let c = codes(&set);
     assert!(c.contains(&("internal_skill", Some("internal-helper".into()))));
     assert!(c.contains(&("missing_description", Some("broken-skill".into()))));
-    assert!(set.entries.values().all(|e| e.skill.provenance == Provenance::Project));
+    assert!(
+        set.entries
+            .values()
+            .all(|e| e.skill.provenance == Provenance::Project)
+    );
 }
 
 #[test]
@@ -97,12 +106,27 @@ fn lock_file_integrity() {
     let ws = fixture();
     let reg = registry(SkillsConfig::default());
     let set = reg.resolve_for(Some(&ws));
-    assert_eq!(set.get("pdf-tools").unwrap().skill.integrity, Integrity::Verified);
-    assert_eq!(set.get("code-review").unwrap().skill.integrity, Integrity::Verified);
-    assert_eq!(set.get("changelog").unwrap().skill.integrity, Integrity::NoLockEntry);
+    assert_eq!(
+        set.get("pdf-tools").unwrap().skill.integrity,
+        Integrity::Verified
+    );
+    assert_eq!(
+        set.get("code-review").unwrap().skill.integrity,
+        Integrity::Verified
+    );
+    assert_eq!(
+        set.get("changelog").unwrap().skill.integrity,
+        Integrity::NoLockEntry
+    );
     let tampered = set.get("tampered").unwrap();
-    assert!(matches!(tampered.skill.integrity, Integrity::Mismatch { .. }));
-    assert!(!tampered.available(), "a mismatch makes the skill unavailable");
+    assert!(matches!(
+        tampered.skill.integrity,
+        Integrity::Mismatch { .. }
+    ));
+    assert!(
+        !tampered.available(),
+        "a mismatch makes the skill unavailable"
+    );
     assert!(codes(&set).contains(&("integrity_mismatch", Some("tampered".into()))));
 
     let warn = registry(SkillsConfig::default().with_integrity(IntegrityPolicy::Warn));

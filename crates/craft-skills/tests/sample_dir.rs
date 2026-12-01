@@ -13,9 +13,7 @@
 
 use std::path::PathBuf;
 
-use craft_skills::{
-    Integrity, IntegrityPolicy, Severity, SkillRegistry, SkillTrust, SkillsConfig,
-};
+use craft_skills::{Integrity, IntegrityPolicy, Severity, SkillRegistry, SkillTrust, SkillsConfig};
 
 #[test]
 fn sample_directory_loads_and_verifies() {
@@ -61,9 +59,10 @@ fn sample_directory_loads_and_verifies() {
         .entries
         .values()
         .filter_map(|e| match &e.skill.integrity {
-            Integrity::Mismatch { expected, actual } => {
-                Some(format!("{}: expected {expected}, actual {actual}", e.name()))
-            }
+            Integrity::Mismatch { expected, actual } => Some(format!(
+                "{}: expected {expected}, actual {actual}",
+                e.name()
+            )),
             _ => None,
         })
         .collect();

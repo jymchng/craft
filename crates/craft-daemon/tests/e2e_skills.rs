@@ -62,7 +62,10 @@ async fn an_installed_skill_is_listed_and_activated_per_turn() {
     let repo = git_repo(&[
         ("README.md", "# demo\n"),
         (".agents/skills/release-check/SKILL.md", SKILL),
-        (".agents/skills/release-check/references/policy.md", "Tags are signed.\n"),
+        (
+            ".agents/skills/release-check/references/policy.md",
+            "Tags are signed.\n",
+        ),
     ]);
     // Tests never read the real home directory: no user locations.
     let daemon = start_with_skills(

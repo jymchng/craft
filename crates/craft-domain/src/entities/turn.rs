@@ -98,7 +98,10 @@ impl SkillActivation {
             {
                 return Err(ValidationError::new(
                     "skills",
-                    format!("arguments of `{}` exceed {MAX_SKILL_ARGUMENTS_BYTES} bytes", a.name),
+                    format!(
+                        "arguments of `{}` exceed {MAX_SKILL_ARGUMENTS_BYTES} bytes",
+                        a.name
+                    ),
                 ));
             }
         }

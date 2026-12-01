@@ -198,7 +198,11 @@ impl SkillRegistry {
             Ok(l) => (l, None),
             Err(d) => (None, Some(d)),
         };
-        let mut layer = load_locations(&config.discovery.project_locations(ws), lock.as_ref(), config);
+        let mut layer = load_locations(
+            &config.discovery.project_locations(ws),
+            lock.as_ref(),
+            config,
+        );
         if let Some(d) = lock_diag {
             layer.diagnostics.insert(0, d);
         }

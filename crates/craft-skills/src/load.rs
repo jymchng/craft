@@ -112,7 +112,11 @@ pub fn load_candidate(
             return None;
         }
         Err(e) => {
-            diags.push(Diagnostic::error("unreadable_skill", &skill_md, e.to_string()));
+            diags.push(Diagnostic::error(
+                "unreadable_skill",
+                &skill_md,
+                e.to_string(),
+            ));
             return None;
         }
     }
@@ -171,12 +175,15 @@ pub fn load_candidate(
             let msg = format!(
                 "the files do not match skills-lock.json (expected {expected}, found {actual})"
             );
-            let hint = "reinstall with `npx skills install`, or update the lock with `npx skills update`";
+            let hint =
+                "reinstall with `npx skills install`, or update the lock with `npx skills update`";
             match config.integrity {
                 IntegrityPolicy::Enforce => {
-                    diags.push(Diagnostic::error("integrity_mismatch", &candidate.dir, &msg)
-                        .for_skill(&name)
-                        .with_hint(hint));
+                    diags.push(
+                        Diagnostic::error("integrity_mismatch", &candidate.dir, &msg)
+                            .for_skill(&name)
+                            .with_hint(hint),
+                    );
                     problem.get_or_insert(msg);
                 }
                 IntegrityPolicy::Warn => diags.push(

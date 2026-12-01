@@ -10,6 +10,7 @@
 //!
 //! | Module | Contents |
 //! |---|---|
+//! | [`services`] | the application service layer: sessions, turns, events and subscriptions, approvals, orchestration, recovery, diagnostics |
 //! | [`ports`] | repository, event-store, outbox, unit-of-work, blob-store, telemetry and runtime-facing traits, [`PortError`](ports::PortError), pagination |
 //! | `memory` (feature `memory`) | complete in-memory implementations of the repository and event-store ports, for tests of services/server/runtime without SQLite |
 //! | `contract` (feature `contract-tests`) | backend-independent contract test suites; `craft-storage` runs the same suites against SQLite |
@@ -36,6 +37,7 @@
 #![warn(missing_docs)]
 
 pub mod ports;
+pub mod services;
 
 #[cfg(feature = "memory")]
 pub mod memory;

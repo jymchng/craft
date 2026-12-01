@@ -35,10 +35,11 @@ thiserror = { workspace = true }
 tokio = { workspace = true }
 tokio-util = { workspace = true }
 chrono = { workspace = true }
+tracing = { workspace = true }
 
 [dev-dependencies]
 # Only for the event-name consistency test (tests/protocol_event_names.rs).
 craft-protocol = { workspace = true }
 craft-application = { path = ".", features = ["memory", "contract-tests"] }
 proptest = { workspace = true }
-tokio = { workspace = true }
+tokio = { workspace = true, features = ["test-util"] }

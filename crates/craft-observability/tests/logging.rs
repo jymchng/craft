@@ -57,7 +57,10 @@ fn log_fields_and_messages_are_redacted_in_every_format() {
             tracing::info!(
                 password = "hunter2xyz",
                 api_key = "abc123def456",
-                concat!("login with token=tok_live_12345 and sk-ant", "-api03-abcdEFGH1234567890abcdEFGH")
+                concat!(
+                    "login with token=tok_live_12345 and sk-ant",
+                    "-api03-abcdEFGH1234567890abcdEFGH"
+                )
             );
             tracing::warn!(
                 url = "postgres://craft:s3cr3tpw@db/craft",

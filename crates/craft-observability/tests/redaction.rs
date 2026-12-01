@@ -19,7 +19,10 @@ fn fresh() -> Redactor {
 const POSITIVES: &[(&str, &str)] = &[
     // Provider and platform key formats
     (
-        concat!("key sk-ant", "-api03-abcdEFGH1234567890abcdEFGH1234567890 used"),
+        concat!(
+            "key sk-ant",
+            "-api03-abcdEFGH1234567890abcdEFGH1234567890 used"
+        ),
         "abcdEFGH1234567890abcdEFGH",
     ),
     (
@@ -35,14 +38,23 @@ const POSITIVES: &[(&str, &str)] = &[
         "abcdefghijklmnopqrstuvwxyz0123456789",
     ),
     (
-        concat!("pat githu", "b_pat_11AAAAAAA0abcdefghijklmnopqrstuvwxyz0123456789 ok"),
+        concat!(
+            "pat githu",
+            "b_pat_11AAAAAAA0abcdefghijklmnopqrstuvwxyz0123456789 ok"
+        ),
         "abcdefghijklmnopqrstuvwxyz0123456789",
     ),
     (
-        concat!("slack xo", "xb-123456789012-1234567890123-abcdefghijklmnopqrstuvwx"),
+        concat!(
+            "slack xo",
+            "xb-123456789012-1234567890123-abcdefghijklmnopqrstuvwx"
+        ),
         "123456789012-1234567890123",
     ),
-    (concat!("aws AK", "IAIOSFODNN7EXAMPLE here"), concat!("AK", "IAIOSFODNN7EXAMPLE")),
+    (
+        concat!("aws AK", "IAIOSFODNN7EXAMPLE here"),
+        concat!("AK", "IAIOSFODNN7EXAMPLE"),
+    ),
     (
         concat!("google AI", "zaSyA1234567890abcdefghijklmnopqrstuv end"),
         "SyA1234567890abcdefghijklmnopqrstuv",
@@ -60,7 +72,11 @@ const POSITIVES: &[(&str, &str)] = &[
         "abcdefghijklmnopqrstuvwxyzABCDEFGH1234",
     ),
     (
-        concat!("jwt e", "yJhbGciOiJIUzI1NiJ9.e", "yJzdWIiOiIxMjM0NTY3ODkwIn0.abcdefghijklmnop_-xyz"),
+        concat!(
+            "jwt e",
+            "yJhbGciOiJIUzI1NiJ9.e",
+            "yJzdWIiOiIxMjM0NTY3ODkwIn0.abcdefghijklmnop_-xyz"
+        ),
         concat!("e", "yJzdWIiOiIxMjM0NTY3ODkwIn0"),
     ),
     // Headers
@@ -128,15 +144,24 @@ const POSITIVES: &[(&str, &str)] = &[
     ),
     // Private keys
     (
-        concat!("-----", "BEGIN RSA PRIVATE KEY-----\nMIIEpAIBAAKCAQEA7bq98\nabcdef\n-----END RSA PRIVATE KEY----- trailing"),
+        concat!(
+            "-----",
+            "BEGIN RSA PRIVATE KEY-----\nMIIEpAIBAAKCAQEA7bq98\nabcdef\n-----END RSA PRIVATE KEY----- trailing"
+        ),
         "MIIEpAIBAAKCAQEA7bq98",
     ),
     (
-        concat!("-----", "BEGIN OPENSSH PRIVATE KEY-----\nb3BlbnNzaC1rZXktdjEAAAAA"),
+        concat!(
+            "-----",
+            "BEGIN OPENSSH PRIVATE KEY-----\nb3BlbnNzaC1rZXktdjEAAAAA"
+        ),
         "b3BlbnNzaC1rZXktdjEAAAAA",
     ),
     (
-        concat!("-----", "BEGIN PRIVATE KEY-----\nMIIEvQIBADANBgkq\n-----END PRIVATE KEY-----"),
+        concat!(
+            "-----",
+            "BEGIN PRIVATE KEY-----\nMIIEvQIBADANBgkq\n-----END PRIVATE KEY-----"
+        ),
         "MIIEvQIBADANBgkq",
     ),
 ];
@@ -170,7 +195,10 @@ const NEGATIVES: &[&str] = &[
     "token: <your-token-here>",
     "password=null secret=false",
     "turn_id=7 session_id=s-1 component=runtime operation=submit",
-    concat!("-----", "BEGIN CERTIFICATE-----\nMIIDdzCCAl+gAwIBAgIE\n-----END CERTIFICATE-----"),
+    concat!(
+        "-----",
+        "BEGIN CERTIFICATE-----\nMIIDdzCCAl+gAwIBAgIE\n-----END CERTIFICATE-----"
+    ),
     "",
     "plain ordinary log line with nothing sensitive",
 ];
@@ -233,7 +261,11 @@ fn surrounding_text_is_preserved() {
 #[test]
 fn multiple_secrets_in_one_string() {
     let r = redactor();
-    let out = r.redact_str(concat!("a=1 password=aaaaaa token=bbbbbb AK", "IAIOSFODNN7EXAMPLE sk-ant", "-api03-abcdEFGH1234567890abcdEFGH"));
+    let out = r.redact_str(concat!(
+        "a=1 password=aaaaaa token=bbbbbb AK",
+        "IAIOSFODNN7EXAMPLE sk-ant",
+        "-api03-abcdEFGH1234567890abcdEFGH"
+    ));
     for s in [
         "aaaaaa",
         "bbbbbb",

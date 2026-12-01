@@ -1,0 +1,17 @@
+{
+  "session_id": "ses_01JSESSION",
+  "after_sequence": 100,
+  "filter": {
+    "types": [
+      "item.*",
+      "turn.*"
+    ],
+    "exclude_types": [
+      "item.delta"
+    ]
+  },
+  "batch": {
+    "max_events": 100,
+    "max_delay_ms": 50
+  }
+}

@@ -1,0 +1,22 @@
+{
+  "schema_version": 1,
+  "id": "itm_01JFILE",
+  "session_id": "ses_01JSESSION",
+  "turn_id": "trn_01JTURN",
+  "kind": "file_change",
+  "status": "completed",
+  "sequence": 12,
+  "created_at": "2026-12-01T10:00:00Z",
+  "completed_at": "2026-12-01T10:00:00Z",
+  "payload": {
+    "path": "src/main.rs",
+    "change": "modified",
+    "diff": "--- a/src/main.rs\n+++ b/src/main.rs\n@@ -1 +1 @@\n-old\n+new\n",
+    "additions": 1,
+    "deletions": 1
+  },
+  "raw": {
+    "media_type": "text/x-diff",
+    "content": "modified src/main.rs (+1 -1)"
+  }
+}

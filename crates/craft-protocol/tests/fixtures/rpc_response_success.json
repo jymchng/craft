@@ -1,0 +1,42 @@
+{
+  "jsonrpc": "2.0",
+  "id": "req-42",
+  "result": {
+    "turn": {
+      "schema_version": 1,
+      "id": "trn_01JTURN",
+      "session_id": "ses_01JSESSION",
+      "sequence": 3,
+      "status": "running",
+      "input_message_id": "itm_01JUSER",
+      "runtime_id": "rtm_01JRUNTIME",
+      "created_at": "2026-12-01T09:59:58Z",
+      "started_at": "2026-12-01T10:00:00Z",
+      "token_usage": {
+        "input_tokens": 1200,
+        "output_tokens": 80
+      },
+      "cost_usage": {
+        "currency": "USD",
+        "micros": 4200
+      }
+    },
+    "input_item": {
+      "schema_version": 1,
+      "id": "itm_01JUSER",
+      "session_id": "ses_01JSESSION",
+      "turn_id": "trn_01JTURN",
+      "kind": "user_message",
+      "status": "completed",
+      "sequence": 11,
+      "created_at": "2026-12-01T10:00:00Z",
+      "payload": {
+        "text": "Please fix the flaky test"
+      }
+    }
+  },
+  "meta": {
+    "correlation_id": "cor-turn-start-1",
+    "idempotent_replay": true
+  }
+}

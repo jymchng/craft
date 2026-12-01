@@ -1,0 +1,13 @@
+{
+  "schema_version": 1,
+  "id": "rtm_01JRUNTIME",
+  "session_id": "ses_01JSESSION",
+  "worker_id": "wrk_01JWORKER",
+  "executor_id": "exe_local",
+  "status": "running",
+  "generation": 2,
+  "heartbeat_at": "2026-12-01T10:00:00Z",
+  "started_at": "2026-12-01T09:59:59Z",
+  "recovery_state": "none",
+  "checkpoint_id": "chk_01JCHECK"
+}

@@ -1,0 +1,19 @@
+{
+  "event_id": "evt_01J0105",
+  "event_type": "session.teleported",
+  "schema_version": 1,
+  "sequence": 105,
+  "session_id": "ses_01JSESSION",
+  "runtime_id": "rtm_01JRUNTIME",
+  "runtime_generation": 2,
+  "timestamp": "2026-12-01T10:00:00Z",
+  "correlation_id": "cor-turn-start-1",
+  "causation_id": "evt_01J0100",
+  "payload": {
+    "anything": [
+      1,
+      2,
+      3
+    ]
+  }
+}

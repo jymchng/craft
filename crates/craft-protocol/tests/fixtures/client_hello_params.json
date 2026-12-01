@@ -1,0 +1,18 @@
+{
+  "client": {
+    "client_type": "mobile",
+    "name": "craft-mobile",
+    "version": "1.2.0"
+  },
+  "protocol": {
+    "min": 1,
+    "max": 1
+  },
+  "capabilities": [
+    "message.input",
+    "notifications",
+    "permission.approve",
+    "session.attach",
+    "session.subscribe"
+  ]
+}

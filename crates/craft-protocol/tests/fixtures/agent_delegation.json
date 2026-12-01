@@ -1,0 +1,10 @@
+{
+  "schema_version": 1,
+  "id": "dlg_01JDELEG",
+  "parent_session_id": "ses_01JSESSION",
+  "child_session_id": "ses_01JCHILD",
+  "assigned_agent_id": "agt_reviewer",
+  "task_description": "Review the diff",
+  "status": "running",
+  "created_at": "2026-12-01T10:00:00Z"
+}

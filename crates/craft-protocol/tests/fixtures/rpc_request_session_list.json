@@ -1,0 +1,22 @@
+{
+  "jsonrpc": "2.0",
+  "id": 1,
+  "method": "session.list",
+  "params": {
+    "filter": {
+      "status": [
+        "running",
+        "waiting_for_approval"
+      ],
+      "tags": [
+        "ci"
+      ],
+      "archived": "exclude"
+    },
+    "sort": {
+      "field": "last_activity",
+      "direction": "desc"
+    },
+    "limit": 25
+  }
+}

@@ -1,0 +1,28 @@
+[package]
+name = "craft-protocol"
+description = "Public, UI-independent, versioned wire contract for the craft agent platform (standalone: no craft-* dependencies)."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[features]
+default = []
+# Enables `generate()` helpers (UUIDv7-based) on id types for clients that mint
+# correlation ids, idempotency keys and client-side ids.
+uuid = ["dep:uuid"]
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+chrono.workspace = true
+uuid = { workspace = true, optional = true }
+
+[dev-dependencies]
+proptest.workspace = true
+
+[lints]
+workspace = true

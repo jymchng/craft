@@ -1,0 +1,22 @@
+  Status:       on · last used today
+  Marketplace:  toy-market
+  Scope:        project
+  Version:      0.0.1
+
+  Sandbox plugin: one command, one skill, one hook
+
+  Installed components:
+  ● Commands: ping
+  ● Agents: echoer
+  ● Skills: whisper
+  ● Hooks: UserPromptSubmit
+
+  ❯ Disable plugin
+    Add to favorites
+    Mark for update
+    Update now
+    Uninstall
+    Back to plugin list
+
+  ↑/↓ to navigate · ←/→ to switch · Enter to select · Esc to go back
+

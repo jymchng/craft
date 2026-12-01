@@ -1,0 +1,14 @@
+
+● Monitor "Toy plugin monitor: three ticks" stream ended
+
+∴ Notifying ticker completion
+
+● Ticker finished.
+
+✻ Cooked for 9s · done 7:44 PM
+
+─────────────────────────────────────────────────────────────────────────────────────────────────────────── r2-session ─
+❯ 
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  [sb] gpt-6-luna | ctx 4% | sandbox-cc
+  ⏸ manual mode on · ← N agents

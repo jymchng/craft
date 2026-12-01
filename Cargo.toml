@@ -22,6 +22,7 @@ craft-provider = { path = "crates/craft-provider" }
 craft-execution = { path = "crates/craft-execution" }
 craft-git = { path = "crates/craft-git" }
 craft-permissions = { path = "crates/craft-permissions" }
+craft-artifacts = { path = "crates/craft-artifacts" }
 craft-tools = { path = "crates/craft-tools" }
 craft-runtime = { path = "crates/craft-runtime" }
 craft-server = { path = "crates/craft-server" }
@@ -45,6 +46,7 @@ regex = "1"
 reqwest = { version = "0.13", default-features = false, features = ["json", "stream", "rustls"] }
 serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"
+sha2 = "0.10"
 sqlx = { version = "0.9", default-features = false, features = ["runtime-tokio", "sqlite", "migrate", "chrono"] }
 tempfile = "3.27"
 thiserror = "2"

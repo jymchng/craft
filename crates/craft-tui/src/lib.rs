@@ -1,18 +1,158 @@
-//! Terminal UI client (PRD 01 §17). A pure presentation layer over the public
-//! protocol via `craft-client`.
+//! Terminal UI client for craft: the architectural foundation.
 //!
-//! Entry point: [`run`]. The CLI (`craft` with no arguments) calls it with an
-//! already-connected client.
+//! The TUI is a **client of Craft, not the owner of Craft's application
+//! logic**. It depends on `craft-client` and `craft-protocol` and on no other
+//! craft crate (enforced by `tests/architecture.rs`); it contains no agent
+//! loop, no persistence and no permission evaluation. Quitting or crashing
+//! the TUI never affects a session.
+//!
+//! # Architecture
+//!
+//! ```text
+//!  events (typed)            actions (typed)             effects
+//!  ─────────────►  dispatch  ───────────────►  dispatch  ─────────►  client runner
+//!  input, server,  (keys ► commands)           (one central          (async tasks,
+//!  timer, signals                               router)               the only SDK user)
+//!                                 │
+//!                                 ▼
+//!                  AppState = application cache + client state + UI state
+//!                                 │
+//!                                 ▼
+//!                  render(&AppState, &Registries, &mut Frame)   (pure, no I/O)
+//! ```
+//!
+//! | Module | Role |
+//! |---|---|
+//! | [`events`] | typed event categories and typed errors |
+//! | [`actions`] | typed actions (six categories) and effects |
+//! | [`dispatch`] | the central dispatcher: events and actions to state and effects |
+//! | [`state`] | three state layers; the session projection and activity model |
+//! | [`client`] | the client integration layer (requests, responses, runner) |
+//! | [`navigation`] | route registry, guards, back stack, breadcrumbs |
+//! | [`commands`] | command registry (keys and slash commands), keybinding registry |
+//! | [`screens`] | the `Screen` contract, screen registry, plain built-in screens |
+//! | [`components`] | reusable models and widgets (composer editor, text, lists) |
+//! | [`layouts`] | the shell: geometry and the single render entry point |
+//! | [`themes`] | theme tokens, built-in themes, validated custom themes, glyphs |
+//! | [`terminal`] | lifecycle guard, capability detection, input conversion, signals |
+//! | [`extensions`] | in-process extension trait, scoped registration, isolation |
+//! | [`app`] | wiring, configuration, the central event loop |
+//! | [`testing`] | headless helpers |
+//!
+//! This crate is the *foundation*: the presentation is deliberately plain
+//! (conversation first, temporary overlays, no sidebar). The visual design,
+//! Markdown and syntax highlighting, the richer interactive features and the
+//! tmux integration are later phases that plug into the contracts defined
+//! here; see `docs/architecture/tui.md`.
+//!
+//! Entry point: [`run`]. A host connects a [`craft_client::Client`]
+//! (declaring [`recommended_capabilities`]) and passes it in.
 #![warn(missing_docs)]
 
+pub mod actions;
+pub mod app;
+pub mod client;
+pub mod commands;
+pub mod components;
+pub mod dispatch;
+pub mod events;
+pub mod extensions;
+pub mod layouts;
+pub mod navigation;
+pub mod screens;
+pub mod state;
+pub mod terminal;
+pub mod testing;
+pub mod themes;
+
+use std::sync::Arc;
+use std::time::Duration;
+
 use craft_client::Client;
+
+pub use app::{App, ConfigIssue, Registries, ShutdownReport, TuiConfig};
+pub use extensions::{ExtensionGrant, RegisteredExtension, TuiExtension};
+pub use navigation::NavigationSnapshot;
+pub use state::recommended_capabilities;
+pub use terminal::TerminalCapabilities;
 
 /// Options for [`run`].
 #[derive(Debug, Clone, Default)]
 #[non_exhaustive]
 pub struct TuiOptions {
-    /// Session to open immediately (otherwise the dashboard is shown).
+    /// Session to open immediately.
     pub open_session: Option<String>,
+    /// Presentation and interaction preferences. The TUI never reads
+    /// configuration files itself: the host maps its configuration into this.
+    pub config: TuiConfig,
+    /// Extensions to register, each with its grant.
+    pub extensions: Vec<RegisteredExtension>,
+    /// Where the user was when a previous instance ended (route restoration).
+    pub restore: Option<NavigationSnapshot>,
+    /// Terminal capabilities; detected from the environment when `None`.
+    pub capabilities: Option<TerminalCapabilities>,
+    /// Unique name of this instance (prefix of the idempotency keys it
+    /// mints); generated when `None`.
+    pub instance: Option<String>,
+    /// How long shutdown may take before remaining tasks are aborted
+    /// (default 3 seconds).
+    pub shutdown_deadline: Option<Duration>,
+}
+
+impl TuiOptions {
+    /// Opens `session` at start-up.
+    #[must_use]
+    pub fn with_open_session(mut self, session: impl Into<String>) -> Self {
+        self.open_session = Some(session.into());
+        self
+    }
+
+    /// Sets the configuration.
+    #[must_use]
+    pub fn with_config(mut self, config: TuiConfig) -> Self {
+        self.config = config;
+        self
+    }
+
+    /// Registers an extension with its grant.
+    #[must_use]
+    pub fn with_extension(
+        mut self,
+        extension: Arc<dyn TuiExtension>,
+        grant: ExtensionGrant,
+    ) -> Self {
+        self.extensions
+            .push(RegisteredExtension { extension, grant });
+        self
+    }
+
+    /// Restores a previous navigation position.
+    #[must_use]
+    pub fn with_restore(mut self, snapshot: NavigationSnapshot) -> Self {
+        self.restore = Some(snapshot);
+        self
+    }
+
+    /// Uses these terminal capabilities instead of detecting them.
+    #[must_use]
+    pub fn with_capabilities(mut self, capabilities: TerminalCapabilities) -> Self {
+        self.capabilities = Some(capabilities);
+        self
+    }
+
+    /// Names this instance.
+    #[must_use]
+    pub fn with_instance(mut self, instance: impl Into<String>) -> Self {
+        self.instance = Some(instance.into());
+        self
+    }
+
+    /// Sets the shutdown deadline.
+    #[must_use]
+    pub fn with_shutdown_deadline(mut self, deadline: Duration) -> Self {
+        self.shutdown_deadline = Some(deadline);
+        self
+    }
 }
 
 /// TUI failure.
@@ -27,11 +167,46 @@ pub enum TuiError {
     Client(#[from] craft_client::ClientError),
 }
 
-/// Run the TUI until the user quits. Restores the terminal on every exit path.
-/// Exiting (or crashing) never affects daemon-side sessions.
+/// Run the TUI until the user quits. Restores the terminal on every exit path
+/// (normal exit, error, panic, SIGINT/SIGTERM/SIGHUP). Exiting (or crashing)
+/// never affects daemon-side sessions.
+///
+/// While the TUI is active nothing but the renderer writes to the terminal;
+/// diagnostics go through `tracing` to wherever the host configured.
 ///
 /// # Errors
-/// Returns [`TuiError`] on terminal or unrecoverable client failure.
-pub async fn run(_client: Client, _options: TuiOptions) -> Result<(), TuiError> {
-    Err(TuiError::Terminal("TUI not implemented yet".into()))
+/// Returns [`TuiError`] on terminal failure.
+pub async fn run(client: Client, options: TuiOptions) -> Result<(), TuiError> {
+    use ratatui::Terminal;
+    use ratatui::backend::CrosstermBackend;
+    use terminal::{CrosstermOps, TerminalGuard};
+
+    let io_error = |error: std::io::Error| TuiError::Terminal(error.to_string());
+    let deadline = options.shutdown_deadline.unwrap_or(Duration::from_secs(3));
+    let mouse = options.config.mouse;
+    let bell = options.config.bell;
+    let mut app = App::new(client, options);
+    app.set_audible_bell(bell);
+
+    terminal::install_panic_hook();
+    let capabilities = app.state().ui.terminal.capabilities;
+    let mut guard = TerminalGuard::enter(CrosstermOps::for_capabilities(&capabilities, mouse))
+        .map_err(io_error)?;
+    let result = async {
+        let mut terminal =
+            Terminal::new(CrosstermBackend::new(std::io::stdout())).map_err(io_error)?;
+        terminal.clear().map_err(io_error)?;
+        let input = app.spawn_terminal_input();
+        app.run(&mut terminal, input, async {
+            let signal = terminal::shutdown_signal().await;
+            tracing::info!(signal, "shutting down on signal");
+        })
+        .await
+    }
+    .await;
+    // Restore first so that nothing below can leave the terminal in raw mode.
+    let restored = guard.restore().map_err(io_error);
+    let report = app.shutdown(deadline).await;
+    tracing::debug!(?report, "tui stopped");
+    result.and(restored)
 }

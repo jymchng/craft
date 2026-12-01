@@ -1,0 +1,831 @@
+//! A small scripted fake of the craft server for TUI tests, built on the
+//! SDK's public in-memory transport.
+//!
+//! This is NOT the real server. It speaks just enough of the protocol for a
+//! client: hello/negotiation, session list/create/attach, snapshots,
+//! subscribe with replay then live, replay, ack, turns, approvals, plus
+//! failure injection (errors, unanswered requests, dropped connections,
+//! compacted history). It keeps a tiny authoritative model per session so
+//! that snapshots and events agree.
+
+#![allow(
+    dead_code,
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::missing_panics_doc
+)]
+
+use std::collections::{BTreeMap, HashMap, HashSet};
+use std::sync::{Arc, Mutex, MutexGuard};
+use std::time::Duration;
+
+use craft_client::transport::{MemoryAcceptor, MemoryConnector, memory_pair};
+use craft_client::{Client, ConnectOptions, Endpoint, Jitter, ReconnectPolicy, RetryPolicy};
+use craft_protocol::capabilities::CapabilitySet;
+use craft_protocol::error::ErrorKind;
+use craft_protocol::jsonrpc::RpcError;
+use craft_tui::{App, TuiOptions, recommended_capabilities};
+use serde_json::{Value, json};
+use tokio::sync::mpsc;
+use tokio::task::JoinSet;
+
+pub const TS: &str = "2026-12-01T10:00:00Z";
+
+/// Every capability the TUI can use.
+pub fn all_features() -> Vec<String> {
+    recommended_capabilities()
+        .iter()
+        .map(ToString::to_string)
+        .collect()
+}
+
+enum Cmd {
+    Send(String),
+    Drop,
+}
+
+struct Conn {
+    tx: mpsc::UnboundedSender<Cmd>,
+    /// `(subscription id, session id)`.
+    subs: Vec<(String, String)>,
+}
+
+#[derive(Default)]
+struct SessionModel {
+    session: Value,
+    events: Vec<Value>,
+    turns: Vec<Value>,
+    items: Vec<Value>,
+    approvals: Vec<Value>,
+    /// Lowest sequence still available for replay.
+    earliest: u64,
+}
+
+#[derive(Default)]
+struct State {
+    features: Vec<String>,
+    sessions: BTreeMap<String, SessionModel>,
+    order: Vec<String>,
+    conns: Vec<Conn>,
+    requests: Vec<(String, Value)>,
+    failures: HashMap<String, RpcError>,
+    held: HashSet<String>,
+    turn_keys: HashMap<String, Value>,
+    counter: u64,
+    connections: usize,
+}
+
+impl State {
+    fn next(&mut self) -> u64 {
+        self.counter += 1;
+        self.counter
+    }
+
+    fn head(&self, session: &str) -> u64 {
+        self.sessions[session].events.len() as u64
+    }
+
+    fn snapshot(&self, session: &str) -> Value {
+        let model = &self.sessions[session];
+        json!({
+            "session": model.session,
+            "last_event_sequence": model.events.len(),
+            "turns": model.turns,
+            "items": model.items,
+            "pending_approvals": model.approvals,
+            "generated_at": TS,
+        })
+    }
+
+    /// Appends a durable event and pushes it live to every subscriber.
+    fn emit(&mut self, session: &str, event_type: &str, payload: Value) -> u64 {
+        let model = self.sessions.get_mut(session).unwrap();
+        let sequence = model.events.len() as u64 + 1;
+        let envelope = json!({
+            "event_id": format!("evt_{session}_{sequence}"),
+            "event_type": event_type,
+            "sequence": sequence,
+            "session_id": session,
+            "timestamp": TS,
+            "correlation_id": "cor-test",
+            "payload": payload,
+        });
+        model.events.push(envelope.clone());
+        model.session["last_event_sequence"] = json!(sequence);
+        for conn in &self.conns {
+            for (subscription, subscribed) in &conn.subs {
+                if subscribed == session {
+                    let batch = json!({
+                        "jsonrpc": "2.0",
+                        "method": "event.notify",
+                        "params": {
+                            "subscription_id": subscription,
+                            "session_id": session,
+                            "phase": "live",
+                            "after_sequence": sequence - 1,
+                            "through_sequence": sequence,
+                            "events": [envelope],
+                        }
+                    });
+                    let _ = conn.tx.send(Cmd::Send(batch.to_string()));
+                }
+            }
+        }
+        sequence
+    }
+
+    fn set_status(&mut self, session: &str, status: &str) {
+        let model = self.sessions.get_mut(session).unwrap();
+        let from = model.session["status"].clone();
+        if from == status {
+            return;
+        }
+        model.session["status"] = json!(status);
+        self.emit(
+            session,
+            "session.status.changed",
+            json!({"from": from, "to": status}),
+        );
+    }
+
+    fn upsert_item(&mut self, session: &str, item: &Value) {
+        let items = &mut self.sessions.get_mut(session).unwrap().items;
+        match items.iter_mut().find(|i| i["id"] == item["id"]) {
+            Some(slot) => *slot = item.clone(),
+            None => items.push(item.clone()),
+        }
+    }
+
+    fn new_item(&mut self, session: &str, kind: &str, status: &str, payload: Value) -> Value {
+        let n = self.next();
+        let model = &self.sessions[session];
+        let turn = model
+            .turns
+            .last()
+            .map(|t| t["id"].clone())
+            .unwrap_or(Value::Null);
+        let mut item = json!({
+            "id": format!("itm_{n}"),
+            "session_id": session,
+            "kind": kind,
+            "status": status,
+            "sequence": model.items.len() + 1,
+            "created_at": TS,
+            "payload": payload,
+        });
+        if !turn.is_null() {
+            item["turn_id"] = turn;
+        }
+        self.upsert_item(session, &item);
+        self.emit(session, "item.created", json!({"item": item}));
+        item
+    }
+}
+
+fn error_value(error: &RpcError) -> Value {
+    serde_json::to_value(error).unwrap()
+}
+
+fn reply(id: &Value, outcome: Result<Value, RpcError>) -> String {
+    match outcome {
+        Ok(result) => json!({"jsonrpc": "2.0", "id": id, "result": result}).to_string(),
+        Err(error) => json!({"jsonrpc": "2.0", "id": id, "error": error_value(&error)}).to_string(),
+    }
+}
+
+fn not_found(what: &str) -> RpcError {
+    RpcError::from_kind(ErrorKind::NotFound, format!("{what} not found"))
+}
+
+/// The scripted fake server.
+pub struct FakeServer {
+    state: Arc<Mutex<State>>,
+    connector: MemoryConnector,
+    tasks: JoinSet<()>,
+}
+
+fn lock(state: &Mutex<State>) -> MutexGuard<'_, State> {
+    state
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
+impl FakeServer {
+    /// Starts a server offering `features`.
+    pub fn start(features: Vec<String>) -> Self {
+        let (connector, acceptor) = memory_pair();
+        let state = Arc::new(Mutex::new(State {
+            features,
+            ..State::default()
+        }));
+        let mut tasks = JoinSet::new();
+        tasks.spawn(accept_loop(acceptor, state.clone()));
+        Self {
+            state,
+            connector,
+            tasks,
+        }
+    }
+
+    /// A server with every capability the TUI can use.
+    pub fn full() -> Self {
+        Self::start(all_features())
+    }
+
+    pub fn endpoint(&self) -> Endpoint {
+        Endpoint::Memory(self.connector.clone())
+    }
+
+    /// Connects an SDK client with fast reconnects, declaring `capabilities`.
+    pub async fn client_with(&self, capabilities: CapabilitySet) -> Client {
+        let options = ConnectOptions::new(self.endpoint())
+            .with_capabilities(capabilities)
+            .with_request_timeout(Duration::from_secs(5))
+            .with_reconnect(ReconnectPolicy {
+                initial_backoff: Duration::from_millis(5),
+                max_backoff: Duration::from_millis(40),
+                jitter: Jitter::None,
+                ..ReconnectPolicy::default()
+            })
+            .with_retry(RetryPolicy {
+                max_attempts: 2,
+                initial_backoff: Duration::from_millis(5),
+                max_backoff: Duration::from_millis(20),
+                jitter: Jitter::None,
+                ..RetryPolicy::default()
+            });
+        Client::connect(options)
+            .await
+            .expect("fake server accepts the client")
+    }
+
+    /// Connects a client declaring everything the TUI recommends.
+    pub async fn client(&self) -> Client {
+        self.client_with(recommended_capabilities()).await
+    }
+
+    /// A headless TUI instance connected to this server.
+    pub async fn app(&self, instance: &str) -> App {
+        let options = TuiOptions::default()
+            .with_instance(instance)
+            .with_capabilities(craft_tui::TerminalCapabilities::MODERN);
+        App::new(self.client().await, options)
+    }
+
+    fn state(&self) -> MutexGuard<'_, State> {
+        lock(&self.state)
+    }
+
+    // ----- scripting: model --------------------------------------------------------------
+
+    pub fn add_session(&self, title: &str, status: &str) -> String {
+        let mut state = self.state();
+        add_session(&mut state, title, status)
+    }
+
+    pub fn emit(&self, session: &str, event_type: &str, payload: Value) -> u64 {
+        self.state().emit(session, event_type, payload)
+    }
+
+    pub fn head(&self, session: &str) -> u64 {
+        self.state().head(session)
+    }
+
+    pub fn set_status(&self, session: &str, status: &str) {
+        self.state().set_status(session, status);
+    }
+
+    /// Starts an assistant message (in progress, empty text).
+    pub fn begin_assistant(&self, session: &str) -> String {
+        let item = self.state().new_item(
+            session,
+            "assistant_message",
+            "in_progress",
+            json!({"text": ""}),
+        );
+        item["id"].as_str().unwrap().to_owned()
+    }
+
+    /// Streams `text` as an `item.delta` at the current end of the item.
+    pub fn delta(&self, session: &str, item_id: &str, text: &str) {
+        let mut state = self.state();
+        let model = state.sessions.get_mut(session).unwrap();
+        let item = model.items.iter_mut().find(|i| i["id"] == item_id).unwrap();
+        let current = item["payload"]["text"]
+            .as_str()
+            .unwrap_or_default()
+            .to_owned();
+        item["payload"]["text"] = json!(format!("{current}{text}"));
+        state.emit(
+            session,
+            "item.delta",
+            json!({"item_id": item_id, "field": "text", "offset": current.len(), "delta": text}),
+        );
+    }
+
+    /// Completes an item (`item.completed`), optionally replacing its payload.
+    pub fn complete_item(&self, session: &str, item_id: &str, payload: Option<Value>) {
+        let mut state = self.state();
+        let model = state.sessions.get_mut(session).unwrap();
+        let item = model.items.iter_mut().find(|i| i["id"] == item_id).unwrap();
+        item["status"] = json!("completed");
+        if let Some(payload) = payload {
+            item["payload"] = payload;
+        }
+        let item = item.clone();
+        state.emit(session, "item.completed", json!({"item": item}));
+    }
+
+    /// Starts a tool call (in progress).
+    pub fn tool_call(&self, session: &str, tool: &str, arguments: Value) -> String {
+        let mut state = self.state();
+        let n = state.next();
+        let payload = json!({
+            "tool_call_id": format!("call_{n}"),
+            "tool_name": tool,
+            "arguments": arguments,
+            "tool_execution_id": format!("tex_{n}"),
+        });
+        let item = state.new_item(session, "tool_call", "in_progress", payload);
+        item["id"].as_str().unwrap().to_owned()
+    }
+
+    /// Adds a completed tool result.
+    pub fn tool_result(&self, session: &str, output: &str) -> String {
+        let payload = json!({"tool_call_id": "call_x", "output": output});
+        let item = self
+            .state()
+            .new_item(session, "tool_result", "completed", payload);
+        item["id"].as_str().unwrap().to_owned()
+    }
+
+    /// Adds an item of an arbitrary kind (for unknown-kind tolerance).
+    pub fn raw_item(&self, session: &str, kind: &str, payload: Value) -> String {
+        let item = self.state().new_item(session, kind, "completed", payload);
+        item["id"].as_str().unwrap().to_owned()
+    }
+
+    /// Requests an approval and moves the session to `waiting_for_approval`.
+    pub fn request_approval(&self, session: &str, action: &str, summary: Option<Value>) -> String {
+        let mut state = self.state();
+        let n = state.next();
+        let mut approval = json!({
+            "id": format!("apr_{n}"),
+            "session_id": session,
+            "action_description": action,
+            "risk_level": "high",
+            "requested_permissions": ["shell_execution"],
+            "status": "pending",
+            "created_at": TS,
+        });
+        if let Some(summary) = summary {
+            approval["request_payload_summary"] = summary;
+        }
+        state
+            .sessions
+            .get_mut(session)
+            .unwrap()
+            .approvals
+            .push(approval.clone());
+        state.emit(
+            session,
+            "permission.requested",
+            json!({"approval": approval}),
+        );
+        state.set_status(session, "waiting_for_approval");
+        format!("apr_{n}")
+    }
+
+    /// Completes the newest turn and the session.
+    pub fn complete_turn(&self, session: &str) {
+        let mut state = self.state();
+        let model = state.sessions.get_mut(session).unwrap();
+        let Some(turn) = model.turns.last_mut() else {
+            return;
+        };
+        turn["status"] = json!("completed");
+        let turn = turn.clone();
+        model.session["current_turn_id"] = Value::Null;
+        model
+            .session
+            .as_object_mut()
+            .unwrap()
+            .remove("current_turn_id");
+        state.emit(session, "turn.completed", json!({"turn": turn}));
+        state.set_status(session, "completed");
+    }
+
+    /// Discards replayable history: cursors older than the head are expired.
+    pub fn compact(&self, session: &str) {
+        let mut state = self.state();
+        let head = state.head(session);
+        state.sessions.get_mut(session).unwrap().earliest = head + 1;
+    }
+
+    // ----- scripting: faults and inspection ------------------------------------------------
+
+    /// Closes every connection (the SDK reconnects).
+    pub fn drop_connections(&self) {
+        let mut state = self.state();
+        for conn in state.conns.drain(..) {
+            let _ = conn.tx.send(Cmd::Drop);
+        }
+    }
+
+    pub fn connections(&self) -> usize {
+        self.state().connections
+    }
+
+    /// Makes `method` fail with `kind` until [`Self::clear_failure`].
+    pub fn fail(&self, method: &str, kind: ErrorKind, message: &str) {
+        self.state()
+            .failures
+            .insert(method.to_owned(), RpcError::from_kind(kind, message));
+    }
+
+    pub fn clear_failure(&self, method: &str) {
+        self.state().failures.remove(method);
+    }
+
+    /// Makes the server swallow requests of `method` (never answer).
+    pub fn hold(&self, method: &str) {
+        self.state().held.insert(method.to_owned());
+    }
+
+    /// The whole request objects (`method`, `params`, `meta`) seen for `method`.
+    pub fn requests(&self, method: &str) -> Vec<Value> {
+        self.state()
+            .requests
+            .iter()
+            .filter(|(m, _)| m == method)
+            .map(|(_, v)| v.clone())
+            .collect()
+    }
+
+    pub fn subscribers(&self, session: &str) -> usize {
+        self.state()
+            .conns
+            .iter()
+            .map(|c| c.subs.iter().filter(|(_, s)| s == session).count())
+            .sum()
+    }
+
+    /// Polls until `condition` holds or two seconds passed.
+    pub async fn eventually(&self, mut condition: impl FnMut(&Self) -> bool) -> bool {
+        for _ in 0..400 {
+            if condition(self) {
+                return true;
+            }
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+        condition(self)
+    }
+}
+
+fn add_session(state: &mut State, title: &str, status: &str) -> String {
+    let id = format!("ses_{}", state.next());
+    let session = json!({
+        "id": id,
+        "owner_id": "usr_owner",
+        "title": title,
+        "status": status,
+        "execution_mode": "foreground",
+        "created_at": TS,
+        "updated_at": TS,
+        "last_event_sequence": 0,
+    });
+    state.sessions.insert(
+        id.clone(),
+        SessionModel {
+            session,
+            earliest: 1,
+            ..SessionModel::default()
+        },
+    );
+    state.order.insert(0, id.clone());
+    id
+}
+
+async fn accept_loop(mut acceptor: MemoryAcceptor, state: Arc<Mutex<State>>) {
+    let mut conns = JoinSet::new();
+    while let Some(mut peer) = acceptor.accept().await {
+        let (tx, mut rx) = mpsc::unbounded_channel();
+        let index = {
+            let mut guard = lock(&state);
+            guard.connections += 1;
+            guard.conns.push(Conn {
+                tx: tx.clone(),
+                subs: Vec::new(),
+            });
+            guard.connections
+        };
+        let state = state.clone();
+        conns.spawn(async move {
+            loop {
+                tokio::select! {
+                    command = rx.recv() => match command {
+                        Some(Cmd::Send(text)) => {
+                            if peer.send_text(text).await.is_err() {
+                                break;
+                            }
+                        }
+                        Some(Cmd::Drop) | None => break,
+                    },
+                    text = peer.recv_text() => match text {
+                        Some(text) => handle(&state, &tx, index, &text),
+                        None => break,
+                    },
+                }
+            }
+            lock(&state).conns.retain(|c| !c.tx.same_channel(&tx));
+        });
+    }
+}
+
+fn handle(state: &Mutex<State>, tx: &mpsc::UnboundedSender<Cmd>, connection: usize, text: &str) {
+    let Ok(message) = serde_json::from_str::<Value>(text) else {
+        return;
+    };
+    let Some(method) = message["method"].as_str().map(str::to_owned) else {
+        return;
+    };
+    let id = message["id"].clone();
+    let params = message.get("params").cloned().unwrap_or(json!({}));
+    let mut state = lock(state);
+    state.requests.push((method.clone(), message.clone()));
+    if id.is_null() {
+        return; // notification ($/cancelRequest, event.ack as notification)
+    }
+    if state.held.contains(&method) {
+        return;
+    }
+    if let Some(error) = state.failures.get(&method) {
+        let _ = tx.send(Cmd::Send(reply(&id, Err(error.clone()))));
+        return;
+    }
+    let mut frames = Vec::new();
+    let outcome = respond(
+        &mut state,
+        tx,
+        connection,
+        &method,
+        &params,
+        &message,
+        &id,
+        &mut frames,
+    );
+    if let Some(outcome) = outcome {
+        frames.insert(0, reply(&id, outcome));
+    }
+    for frame in frames {
+        let _ = tx.send(Cmd::Send(frame));
+    }
+}
+
+#[allow(clippy::too_many_arguments, clippy::too_many_lines)]
+fn respond(
+    state: &mut State,
+    tx: &mpsc::UnboundedSender<Cmd>,
+    connection: usize,
+    method: &str,
+    params: &Value,
+    message: &Value,
+    id: &Value,
+    frames: &mut Vec<String>,
+) -> Option<Result<Value, RpcError>> {
+    let session = params["session_id"].as_str().unwrap_or_default().to_owned();
+    let known = |state: &State| state.sessions.contains_key(&session);
+    Some(match method {
+        "client.hello" => {
+            let offered = CapabilitySet::try_from_names(state.features.clone()).unwrap();
+            let declared: CapabilitySet =
+                serde_json::from_value(params["capabilities"].clone()).unwrap_or_default();
+            Ok(json!({
+                "client_id": format!("cli_fake{connection}"),
+                "connection_id": format!("con_{connection}"),
+                "protocol_version": params["protocol"]["max"],
+                "capabilities": declared.intersection(&offered),
+                "server": {
+                    "protocol": params["protocol"],
+                    "server_version": "fake-0",
+                    "features": offered,
+                    "limits": {"max_page_size": 500, "max_event_batch": 500, "max_frame_bytes": 4194304}
+                },
+                "auth": {"required": false, "credential_types": []}
+            }))
+        }
+        "auth.authenticate" => {
+            Ok(json!({"principal": {"user_id": "usr_owner"}, "session_token": "sess-1"}))
+        }
+        "client.bye" => Ok(json!({})),
+        "session.list" => {
+            let items: Vec<Value> = state
+                .order
+                .iter()
+                .map(|id| state.sessions[id].session.clone())
+                .filter(|s| s["status"] != "archived")
+                .collect();
+            Ok(json!({"items": items, "page": {}}))
+        }
+        "session.create" => {
+            let title = params["title"].as_str().unwrap_or("Untitled").to_owned();
+            let id = add_session(state, &title, "created");
+            Ok(json!({"session": state.sessions[&id].session}))
+        }
+        _ if !session.is_empty() && !known(state) => Err(not_found("session")),
+        "session.attach" => {
+            let n = state.next();
+            Ok(json!({
+                "attachment": {
+                    "id": format!("att_{n}"), "session_id": session, "client_id": "cli_fake",
+                    "access_level": "owner", "last_acknowledged_sequence": 0,
+                    "connected_at": TS, "last_seen_at": TS
+                },
+                "session": state.sessions[&session].session,
+                "head_sequence": state.head(&session),
+            }))
+        }
+        "session.detach" => Ok(json!({"detached": true})),
+        "session.archive" => {
+            state.sessions.get_mut(&session).unwrap().session["status"] = json!("archived");
+            Ok(json!({"session": state.sessions[&session].session}))
+        }
+        "session.interrupt" => {
+            let model = state.sessions.get_mut(&session).unwrap();
+            let turn = model
+                .turns
+                .last_mut()
+                .filter(|t| t["status"] == "running")
+                .map(|turn| {
+                    turn["status"] = json!("interrupted");
+                    turn.clone()
+                });
+            if let Some(turn) = turn {
+                state.emit(&session, "turn.interrupted", json!({"turn": turn}));
+                state.set_status(&session, "interrupted");
+            }
+            Ok(json!({"session": state.sessions[&session].session}))
+        }
+        "event.snapshot" => Ok(json!({"snapshot": state.snapshot(&session)})),
+        "session.subscribe" => {
+            let head = state.head(&session);
+            let after = params["after_sequence"].as_u64().unwrap_or(head);
+            let earliest = state.sessions[&session].earliest;
+            if after > head {
+                return Some(Err(RpcError::from_kind(
+                    ErrorKind::CursorInvalid,
+                    "cursor beyond head",
+                )));
+            }
+            if after + 1 < earliest {
+                return Some(Err(RpcError::from_kind(
+                    ErrorKind::CursorExpired,
+                    "history compacted",
+                )));
+            }
+            let n = state.next();
+            let subscription = format!("sub_{n}");
+            frames.push(reply(
+                id,
+                Ok(json!({
+                    "subscription_id": subscription, "session_id": session,
+                    "after_sequence": after, "replayed_through": head, "snapshot_recommended": false
+                })),
+            ));
+            let events = &state.sessions[&session].events[after as usize..];
+            let notify = |phase: &str, from: u64, events: &[Value]| {
+                json!({"jsonrpc": "2.0", "method": "event.notify", "params": {
+                    "subscription_id": subscription, "session_id": session, "phase": phase,
+                    "after_sequence": from, "through_sequence": head, "events": events,
+                }})
+                .to_string()
+            };
+            if !events.is_empty() {
+                frames.push(notify("replay", after, events));
+            }
+            frames.push(notify("live", head, &[]));
+            // Registered in the same critical section as reading the head:
+            // nothing can be lost between replay and live.
+            if let Some(conn) = state.conns.iter_mut().find(|c| c.tx.same_channel(tx)) {
+                conn.subs.push((subscription, session));
+            }
+            return None;
+        }
+        "session.unsubscribe" => {
+            if let Some(conn) = state.conns.iter_mut().find(|c| c.tx.same_channel(tx)) {
+                conn.subs.retain(|(_, s)| s != &session);
+            }
+            Ok(json!({"unsubscribed": true}))
+        }
+        "event.replay" => {
+            let head = state.head(&session);
+            let after = params["after_sequence"].as_u64().unwrap_or(0);
+            if after + 1 < state.sessions[&session].earliest {
+                return Some(Err(RpcError::from_kind(
+                    ErrorKind::CursorExpired,
+                    "history compacted",
+                )));
+            }
+            let events = &state.sessions[&session].events[(after.min(head)) as usize..];
+            Ok(json!({
+                "session_id": session, "after_sequence": after, "through_sequence": head,
+                "events": events, "head_sequence": head, "has_more": false
+            }))
+        }
+        "event.ack" => Ok(json!({
+            "session_id": session, "last_acknowledged_sequence": params["sequence"]
+        })),
+        "turn.start" => {
+            let key = message["meta"]["idempotency_key"]
+                .as_str()
+                .unwrap_or_default()
+                .to_owned();
+            if let Some(previous) = state.turn_keys.get(&key) {
+                return Some(Ok(previous.clone()));
+            }
+            let n = state.next();
+            let model = state.sessions.get_mut(&session).unwrap();
+            let turn = json!({
+                "id": format!("trn_{n}"), "session_id": session,
+                "sequence": model.turns.len() + 1, "status": "running", "created_at": TS,
+            });
+            model.turns.push(turn.clone());
+            model.session["current_turn_id"] = turn["id"].clone();
+            state.emit(&session, "turn.started", json!({"turn": turn}));
+            state.set_status(&session, "running");
+            let text = params["input"]["text"].clone();
+            let item = state.new_item(&session, "user_message", "completed", json!({"text": text}));
+            let result = json!({"turn": turn, "input_item": item});
+            if !key.is_empty() {
+                state.turn_keys.insert(key, result.clone());
+            }
+            Ok(result)
+        }
+        "turn.steer" => {
+            let session = state
+                .sessions
+                .iter()
+                .find(|(_, m)| m.turns.iter().any(|t| t["id"] == params["turn_id"]))
+                .map(|(id, _)| id.clone());
+            match session {
+                Some(session) => {
+                    let text = params["text"].clone();
+                    let item = state.new_item(
+                        &session,
+                        "user_message",
+                        "completed",
+                        json!({"text": text}),
+                    );
+                    let turn = state.sessions[&session].turns.last().cloned().unwrap();
+                    Ok(json!({"turn": turn, "item": item}))
+                }
+                None => Err(not_found("turn")),
+            }
+        }
+        "permission.list" => {
+            let items: Vec<Value> = state
+                .sessions
+                .values()
+                .flat_map(|m| m.approvals.iter().cloned())
+                .collect();
+            Ok(json!({"items": items, "page": {}}))
+        }
+        "permission.approve" | "permission.reject" => {
+            let found = state.sessions.iter().find_map(|(id, m)| {
+                m.approvals
+                    .iter()
+                    .position(|a| a["id"] == params["approval_id"])
+                    .map(|index| (id.clone(), index))
+            });
+            match found {
+                None => Err(RpcError::from_kind(
+                    ErrorKind::SessionConflict,
+                    "approval already decided",
+                )),
+                Some((session, index)) => {
+                    let mut approval = state
+                        .sessions
+                        .get_mut(&session)
+                        .unwrap()
+                        .approvals
+                        .remove(index);
+                    let approved = method == "permission.approve";
+                    approval["status"] = json!(if approved { "approved" } else { "rejected" });
+                    let event = if approved {
+                        "permission.approved"
+                    } else {
+                        "permission.rejected"
+                    };
+                    state.emit(&session, event, json!({"approval": approval}));
+                    state.set_status(&session, "running");
+                    Ok(json!({"approval": approval, "applied": true}))
+                }
+            }
+        }
+        "transcript.get" => Ok(json!({
+            "entries": [], "head_event_sequence": state.head(&session),
+            "has_more_before": false, "has_more_after": false, "page": {}
+        })),
+        other => Err(RpcError::method_not_found(other)),
+    })
+}

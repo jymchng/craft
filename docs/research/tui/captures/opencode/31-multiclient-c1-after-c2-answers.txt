@@ -1,0 +1,19 @@
+   Single-word reply request     • Shell echo output request     +
+
+  ┃                                                                                                 Shell echo output request
+  ┃  run echo hi with the shell tool and report the output
+  ┃                                                                                                 Context
+                                                                                                    5,630 tokens
+     + 1 command                                                                                    3% used
+
+     Output: hi
+
+     Build · gpt-6-luna · 4m 46s · 12.8 tok/s
+
+  ┃
+  ┃
+  ┃
+  ┃  Build · gpt-6-luna Local Gateway
+  ╹▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀
+  /tmp/craft-oc-sandbox:main                                          5.6K (3%)  ctrl+p commands    /tmp/craft-oc-sandbox:main
+

@@ -1,0 +1,21 @@
+   Single-word reply request     ! Shell echo output request     +
+
+  ┃                                                                                                 Shell echo output request
+  ┃  run echo hi with the shell tool and report the output
+  ┃
+
+  ┃
+  ┃  ⠙ echo hi
+  ┃
+
+     Press ctrl+b to move running work to the background
+
+  ┃
+  ┃  △ Permission required
+  ┃
+  ┃  $ echo hi
+  ┃
+  ┃
+  ┃   Allow once   Always allow   Reject           ctrl+f fullscreen  ⇆ select  enter confirm
+  ┃                                                                                                 /tmp/craft-oc-sandbox:main
+

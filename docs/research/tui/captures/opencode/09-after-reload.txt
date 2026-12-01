@@ -1,0 +1,43 @@
+   Single-word reply request     +
+                                                                                                           ┃                             ┃
+  ┃                                                                                                 Single-┃  Configuration reloaded  x  ┃
+  ┃  reply with the single word ok                                                                         ┃                             ┃
+  ┃                                                                                                 Context
+                                                                                                    5,887 tokens
+     ok                                                                                             3% used
+
+     Build · gpt-6-luna · 7.3s · 43.9 tok/s
+
+     Switched agent from Build to Plan
+
+     ◈ Instructions updated: core/agent
+
+  ┃
+  ┃  use the write tool to create notes.txt containing the word hi
+  ┃
+
+     I can’t create files while in Plan mode. Switch agents to make that change.
+
+     Plan · gpt-6-luna · 4.3s · 71.4 tok/s
+
+     Switched agent from Plan to Build
+
+     ◈ Instructions updated: core/agent
+
+  ┃
+  ┃  use the write tool to create notes.txt containing the word hi
+  ┃
+
+     + 1 edit
+
+     Created notes.txt containing hi.
+
+     Build · gpt-6-luna · 8.6s · 53.8 tok/s
+
+  ┃
+  ┃
+  ┃
+  ┃  Build · gpt-6-luna Local Gateway
+  ╹▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀
+  /tmp/craft-oc-sandbox:main                                          5.9K (3%)  ctrl+p commands    /tmp/craft-oc-sandbox:main
+

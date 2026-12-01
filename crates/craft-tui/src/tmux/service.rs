@@ -1110,7 +1110,8 @@ impl<E: TmuxExec> TmuxService<E> {
     /// Runs `command` on the service's bounded task set and delivers the
     /// outcome on `outcomes` (a bounded channel: a slow consumer slows the
     /// task, nothing is dropped). The task is cancelled by
-    /// [`TmuxService::shutdown`].
+    /// [`TmuxService::shutdown`]; a task cancelled that way delivers no
+    /// outcome.
     ///
     /// # Errors
     /// [`TmuxError::Refused`] when too many operations are already pending,
@@ -1144,7 +1145,10 @@ impl<E: TmuxExec> TmuxService<E> {
                 () = cancel.cancelled() => Err(TmuxError::Cancelled { operation: "tmux".to_owned() }),
                 result = service.execute(command, confirmation) => result,
             };
+            // After shutdown nobody is listening: a cancelled task reports
+            // nothing rather than racing the closing channel.
             tokio::select! {
+                biased;
                 () = cancel.cancelled() => {}
                 sent = outcomes.send(TmuxOutcome { id, result }) => {
                     if sent.is_err() {

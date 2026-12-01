@@ -9,7 +9,10 @@
 //!   `-f /dev/null`. They never address the default server or any other
 //!   socket: [`ScopedExec`] panics if the code under test tries. The server
 //!   is killed by a drop guard, and every test ends with
-//!   [`TestServer::finish`], which asserts that no server is left.
+//!   [`TestServer::finish`], which asserts that no server is left. A drop
+//!   guard cannot run when the test process is aborted, so each server also
+//!   has a watchdog process that removes it (and only it) once the test
+//!   process is gone.
 
 #![allow(
     dead_code,
@@ -19,7 +22,7 @@
 )]
 
 use std::path::{Path, PathBuf};
-use std::process::{Command, Output};
+use std::process::{Child, Command, Output, Stdio};
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -128,7 +131,14 @@ pub struct TestServer {
     /// The executor handed to the code under test.
     pub exec: ScopedExec,
     finished: bool,
+    watchdog: Option<Child>,
 }
+
+/// Waits for the process given as `$1` to disappear, then stops the tmux
+/// server on socket `$3` using the executable `$2`. The script is a
+/// constant: the values are positional parameters, never part of its text.
+const WATCHDOG: &str =
+    "while kill -0 \"$1\" 2>/dev/null; do sleep 1; done; exec \"$2\" -L \"$3\" kill-server";
 
 impl TestServer {
     /// Prepares a private server environment, or prints why the test is
@@ -157,12 +167,29 @@ impl TestServer {
             socket: socket.clone(),
             log: Arc::new(Mutex::new(Vec::new())),
         };
+        // If this test process dies without running destructors (an abort,
+        // a kill), the watchdog still removes this test's server. It is
+        // given this test's socket and temporary directory and nothing else.
+        let watchdog = Command::new("/bin/sh")
+            .args(["-c", WATCHDOG, "craft-test-watchdog"])
+            .arg(std::process::id().to_string())
+            .arg(&binary)
+            .arg(&socket)
+            .env_clear()
+            .env("PATH", std::env::var_os("PATH").unwrap_or_default())
+            .env("TMUX_TMPDIR", dir.path())
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .ok();
         Some(Self {
             dir,
             socket,
             binary,
             exec,
             finished: false,
+            watchdog,
         })
     }
 
@@ -277,6 +304,11 @@ impl Drop for TestServer {
         if !self.finished {
             // A failing test: still never leave a server behind.
             let _ = self.user(&["kill-server"]);
+        }
+        // The destructor ran, so the watchdog is not needed any more.
+        if let Some(mut watchdog) = self.watchdog.take() {
+            let _ = watchdog.kill();
+            let _ = watchdog.wait();
         }
     }
 }

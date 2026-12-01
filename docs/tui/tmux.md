@@ -450,3 +450,19 @@ managed server is used when managed mode is on.
 
 Run them with `cargo test -p craft-tui --all-features tmux`. The integration test functions are
 prefixed `tmux_` so that this filter selects them.
+
+How the real-tmux tests stay away from a developer's tmux:
+
+- The executor they hand to the code under test (`ScopedExec`) panics on any command that is not
+  for the test's own socket (`tmux -V`, which contacts no server, is the one exception).
+- "User" actions in a test (a pane the user opens, a server restart) run tmux directly, also only
+  on that socket, with a cleared environment.
+- The server is stopped by a drop guard on every exit path that runs destructors. For the paths
+  that do not (the test process is aborted or killed), a small watchdog process per server waits
+  for the test process to disappear and then stops that one server.
+- `HOME` is the temporary directory and panes start `/bin/sh`, so no personal start-up file runs.
+
+`tmux_futures_stay_small` guards a failure found while testing against a real server: with the
+process executor's future embedded in every caller, an unoptimised build overflowed a 2 MiB
+thread stack. `TmuxClient` now boxes the executor's future; the test keeps the facade's futures
+below 16 KiB.

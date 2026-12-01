@@ -277,7 +277,10 @@ impl<E: TmuxExec> TmuxClient<E> {
 
     async fn run_invocation(&self, invocation: TmuxInvocation) -> Result<TmuxOutput, TmuxError> {
         let operation = invocation.operation().to_owned();
-        let result = self.exec.run(invocation).await;
+        // Boxed so that the size of an executor's future (a process, its
+        // pipes and buffers) does not propagate into every caller's future
+        // and stack frame. One allocation per tmux process is negligible.
+        let result = Box::pin(self.exec.run(invocation)).await;
         match &result {
             Ok(_) => tracing::trace!(operation, "tmux command succeeded"),
             Err(error) => tracing::debug!(operation, %error, "tmux command failed"),

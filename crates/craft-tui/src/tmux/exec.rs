@@ -442,7 +442,9 @@ where
     let Some(mut reader) = reader else {
         return Ok(captured);
     };
-    let mut buffer = [0_u8; 8192];
+    // On the heap: a buffer inside the future would make every future that
+    // awaits a tmux command kilobytes larger.
+    let mut buffer = vec![0_u8; 8192];
     loop {
         let read = reader.read(&mut buffer).await?;
         if read == 0 {

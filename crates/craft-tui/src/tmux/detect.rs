@@ -503,7 +503,8 @@ mod tests {
     #[test]
     fn version_parsing_matrix() {
         // (output, release, suffix, development)
-        let cases: [(&str, Option<(u32, u32)>, &str, bool); 12] = [
+        type Case = (&'static str, Option<(u32, u32)>, &'static str, bool);
+        let cases: [Case; 12] = [
             ("tmux 3.6\n", Some((3, 6)), "", false),
             ("tmux 3.3a\n", Some((3, 3)), "a", false),
             ("tmux 3.0\n", Some((3, 0)), "", false),

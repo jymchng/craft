@@ -540,3 +540,56 @@ async fn tmux_the_child_environment_is_minimal() {
     assert!(default.lines().any(|line| line == "TMUX_PANE=%0"));
     assert!(!default.contains("do-not-forward"));
 }
+
+/// Regression guard. The futures of the facade are polled on ordinary
+/// 2 MiB thread stacks, and in an unoptimised build every `.await` puts its
+/// future on the stack before storing it. When the executor's future (with
+/// its read buffers) was embedded in every caller, the facade overflowed
+/// the stack against a real tmux. The executor's future is boxed now; this
+/// keeps it that way.
+#[tokio::test]
+async fn tmux_futures_stay_small() {
+    let dir = tempfile::tempdir().unwrap();
+    let exec = ProcessTmuxExec::new();
+    let mut invocation = TmuxInvocation::new(
+        fake_tmux(),
+        SocketSelector::Named("craft-test-fake".into()),
+        vec!["-V".into()],
+    );
+    invocation.timeout = Duration::from_secs(20);
+    let run = exec.run(invocation);
+    assert!(
+        std::mem::size_of_val(&run) < 8 * 1024,
+        "{}",
+        std::mem::size_of_val(&run)
+    );
+    run.await.unwrap();
+
+    let mut config = TmuxServiceConfig::new(dir.path().join("registry.json")).with_managed(
+        WorkspaceConfig::new(WorkspaceId::new("ws").unwrap(), dir.path()),
+    );
+    config.binary = Some(fake_tmux());
+    let service = TmuxService::new(exec, config, MapEnv::default());
+    let limit = 16 * 1024;
+    let status = service.status();
+    assert!(
+        std::mem::size_of_val(&status) < limit,
+        "{}",
+        std::mem::size_of_val(&status)
+    );
+    drop(status);
+    let refresh = service.refresh();
+    assert!(
+        std::mem::size_of_val(&refresh) < limit,
+        "{}",
+        std::mem::size_of_val(&refresh)
+    );
+    drop(refresh);
+    let execute = service.execute(TmuxCommand::New(WindowKind::Shell), None);
+    assert!(
+        std::mem::size_of_val(&execute) < limit,
+        "{}",
+        std::mem::size_of_val(&execute)
+    );
+    drop(execute);
+}

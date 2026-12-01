@@ -23,7 +23,10 @@
 //! processing: a key press and a server event are both a few microseconds of
 //! pure state transition.
 
+mod hub;
 mod responses;
+
+pub use hub::{LEFT_HINT, dispatch_title};
 
 use std::collections::VecDeque;
 
@@ -48,7 +51,7 @@ use crate::layouts;
 use crate::navigation::routes;
 use crate::screens::conversation::completion::{self, Completion, CompletionKind};
 use crate::screens::conversation::prompt::{self, Decision};
-use crate::screens::{Presentation, Screen, UpdateContext};
+use crate::screens::{Screen, UpdateContext};
 use crate::state::ui::{MAX_FIELD_CHARS, MAX_QUEUED_INPUTS, MAX_SESSION_STACK};
 use crate::state::{
     AppState, ApprovalPromptUi, Dialog, NOT_AVAILABLE, NoticeLevel, QueuedInput, StreamLink,
@@ -97,8 +100,9 @@ pub fn handle_event(state: &mut AppState, registries: &Registries, event: TuiEve
         TuiEvent::Frame(delta) => cx.state.ui.animation.advance(delta),
         TuiEvent::Extension(event) => cx.on_extension_event(&event),
     }
-    let effects = cx.finish(popup_before);
-    if !quiet {
+    let (effects, unchanged) = cx.finish(popup_before);
+    // A background refresh that brought nothing new paints nothing.
+    if !quiet && !unchanged {
         state.ui.redraw = true;
     }
     effects
@@ -109,7 +113,7 @@ pub fn dispatch(state: &mut AppState, registries: &Registries, action: TuiAction
     let mut cx = Cx::new(state, registries);
     let popup_before = cx.popup_open();
     cx.queue.push_back(action);
-    let effects = cx.finish(popup_before);
+    let (effects, _) = cx.finish(popup_before);
     state.ui.redraw = true;
     effects
 }
@@ -134,7 +138,7 @@ pub fn start(
             session,
         )));
     }
-    let effects = cx.finish(false);
+    let (effects, _) = cx.finish(false);
     state.ui.redraw = true;
     effects
 }
@@ -146,6 +150,8 @@ struct Cx<'a> {
     fx: Vec<Effect>,
     queue: VecDeque<TuiAction>,
     steps: usize,
+    /// Set by a background answer that changed nothing on screen.
+    unchanged: bool,
 }
 
 impl<'a> Cx<'a> {
@@ -156,6 +162,7 @@ impl<'a> Cx<'a> {
             fx: Vec::new(),
             queue: VecDeque::new(),
             steps: 0,
+            unchanged: false,
         }
     }
 
@@ -163,7 +170,9 @@ impl<'a> Cx<'a> {
         self.queue.push_back(action.into());
     }
 
-    fn finish(mut self, popup_before: bool) -> Vec<Effect> {
+    /// Runs the queued actions and the invariants. Returns the effects and
+    /// whether the event changed nothing visible.
+    fn finish(mut self, popup_before: bool) -> (Vec<Effect>, bool) {
         self.drain();
         self.settle();
         self.drain();
@@ -171,7 +180,8 @@ impl<'a> Cx<'a> {
         if !popup_before && self.popup_open() {
             self.state.ui.conversation.completion.selected = 0;
         }
-        self.fx
+        let unchanged = self.unchanged;
+        (self.fx, unchanged)
     }
 
     fn on_conversation(&self) -> bool {
@@ -337,6 +347,10 @@ impl<'a> Cx<'a> {
         if chord != KeyChord::ctrl(KeyCode::Char('c')) {
             self.state.ui.conversation.quit_armed = None;
         }
+        // Only an immediate second Left leaves to the hub.
+        if chord != KeyChord::plain(KeyCode::Left) {
+            self.disarm_left();
+        }
         let scopes = self.key_scopes();
         match self.reg.keys.lookup(&scopes, chord) {
             Some(command) => self.run_command(&command.clone(), ""),
@@ -437,6 +451,7 @@ impl<'a> Cx<'a> {
     // ----- time and connection -----------------------------------------------------------------
 
     fn on_tick(&mut self, now: DateTime<Utc>) {
+        let before = self.state.now;
         let second_changed = now.timestamp() != self.state.now.timestamp();
         self.state.now = now;
         let toasts = self.state.ui.notifications.toasts.len();
@@ -462,9 +477,20 @@ impl<'a> Cx<'a> {
             .approvals
             .iter()
             .any(|a| a.expires_at.is_some());
-        if expired || disarmed || (second_changed && timed) {
+        let hub = &mut self.state.ui.hub;
+        let stop_expired = hub.stop_armed.as_ref().is_some_and(|(_, until)| now > *until);
+        if stop_expired {
+            hub.stop_armed = None;
+        }
+        if hub.left_armed.is_some_and(|until| now > until) {
+            hub.left_armed = None;
+        }
+        // The hub's age column: one redraw when a visible label changes.
+        let ages = self.hub_ages_changed(before, now);
+        if expired || disarmed || stop_expired || ages || (second_changed && timed) {
             self.state.ui.redraw = true;
         }
+        self.hub_tick(now);
         let interval = Duration::seconds(self.state.ui.prefs.refresh_secs.max(1));
         let due = self
             .state
@@ -806,6 +832,7 @@ impl<'a> Cx<'a> {
             theme: &theme,
             glyphs,
             page,
+            now: state.now,
         };
         let ui = &mut state.ui;
         match isolate(|| screen.update(ui, &context, action)) {
@@ -821,13 +848,11 @@ impl<'a> Cx<'a> {
     // ----- composer ------------------------------------------------------------------------------
 
     fn composer(&mut self, action: ComposerAction) {
-        let primary = self
-            .current_screen()
-            .is_some_and(|screen| screen.presentation() == Presentation::Primary);
-        if !primary {
+        if !self.on_conversation() {
             return;
         }
         match action {
+            ComposerAction::LeaveLeft => self.leave_left(),
             ComposerAction::Submit => self.enter(),
             ComposerAction::Newline => {
                 self.state.ui.conversation.search = None;
@@ -1060,6 +1085,17 @@ impl<'a> Cx<'a> {
     /// Ctrl+C: clear the draft; with nothing to clear, ask before leaving.
     fn clear_or_quit(&mut self) {
         let now = self.state.now;
+        let on_hub = self.state.ui.navigation.current().as_str() == routes::AGENTS;
+        if on_hub && self.state.ui.overlays.dialog.is_none() && !self.state.ui.hub.input.is_empty()
+        {
+            let input = &mut self.state.ui.hub.input;
+            let text = input.text();
+            input.remember(&text);
+            input.clear();
+            self.state.ui.conversation.quit_armed = None;
+            self.notify(NoticeLevel::Info, "Input cleared (Up brings it back)");
+            return;
+        }
         let plain_conversation = self.on_conversation() && self.state.ui.overlays.dialog.is_none();
         let conversation = &mut self.state.ui.conversation;
         if plain_conversation && !conversation.composer.is_empty() {
@@ -1112,7 +1148,14 @@ impl<'a> Cx<'a> {
                 self.state.ui.last_refresh = Some(self.state.now);
                 self.request(ClientRequest::ListSessions);
                 self.request(ClientRequest::ListApprovals);
+                if self.hub_visible() {
+                    self.state.ui.hub.last_poll = Some(self.state.now);
+                    self.refresh_peek(false);
+                }
             }
+            ClientAction::HubPoll => self.hub_poll(),
+            ClientAction::LeaveToHub => self.leave_to_hub(),
+            ClientAction::PeekSession(session) => self.peek_session(session),
             ClientAction::OpenSession(session) => self.open_session(session),
             ClientAction::OpenChild(session) => {
                 if let Some(parent) = self.open_id() {
@@ -1288,6 +1331,12 @@ impl<'a> Cx<'a> {
             self.decide(&command);
             return;
         }
+        match command {
+            AppCommand::Dispatch(text) => return self.hub_dispatch(text),
+            AppCommand::Rename { session_id, title } => return self.hub_rename(session_id, title),
+            AppCommand::Stop(session_id) => return self.hub_stop(session_id),
+            _ => {}
+        }
         let Some(session_id) = self.open_id() else {
             if let AppCommand::SendMessage(text) = &command {
                 // Do not lose what the user typed.
@@ -1318,7 +1367,10 @@ impl<'a> Cx<'a> {
             AppCommand::CreateSession(_)
             | AppCommand::Archive(_)
             | AppCommand::Approve { .. }
-            | AppCommand::Reject { .. } => return,
+            | AppCommand::Reject { .. }
+            | AppCommand::Dispatch(_)
+            | AppCommand::Rename { .. }
+            | AppCommand::Stop(_) => return,
         };
         self.request(ClientRequest::SessionOp { session_id, op });
     }
@@ -1372,6 +1424,16 @@ impl<'a> Cx<'a> {
             self.notify(
                 NoticeLevel::Warn,
                 "This client is attached without the right to decide approvals",
+            );
+            return;
+        }
+        // Never approve what is not shown in full (the hub's prompt shares
+        // its rows with the list).
+        if decision == DecisionKind::Approve && !self.hub_prompt_fits() {
+            self.notify(
+                NoticeLevel::Warn,
+                "The whole request does not fit here: open the session (Esc, then Enter) or \
+                 enlarge the terminal to read it before approving; r still rejects",
             );
             return;
         }

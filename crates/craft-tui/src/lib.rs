@@ -80,10 +80,24 @@ pub use navigation::NavigationSnapshot;
 pub use state::recommended_capabilities;
 pub use terminal::TerminalCapabilities;
 
+/// Where the TUI starts.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[non_exhaustive]
+pub enum Entry {
+    /// The conversation (`craft`): the session to open, or none.
+    #[default]
+    Conversation,
+    /// The agent hub (`craft agents`): no conversation is opened, and `Esc`
+    /// at the hub's root leaves the TUI.
+    Agents,
+}
+
 /// Options for [`run`].
 #[derive(Debug, Clone, Default)]
 #[non_exhaustive]
 pub struct TuiOptions {
+    /// Where the TUI starts (default: the conversation).
+    pub entry: Entry,
     /// Session to open immediately.
     pub open_session: Option<String>,
     /// Presentation and interaction preferences. The TUI never reads
@@ -104,6 +118,13 @@ pub struct TuiOptions {
 }
 
 impl TuiOptions {
+    /// Starts at `entry` (`Entry::Agents` for `craft agents`).
+    #[must_use]
+    pub fn with_entry(mut self, entry: Entry) -> Self {
+        self.entry = entry;
+        self
+    }
+
     /// Opens `session` at start-up.
     #[must_use]
     pub fn with_open_session(mut self, session: impl Into<String>) -> Self {

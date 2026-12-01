@@ -170,6 +170,17 @@ fn definitions() -> Vec<CommandDefinition> {
         .describe("child agents of this session; Enter opens one")
         .available(need_session),
         CommandDefinition::simple(
+            "agents.show",
+            "Agent hub",
+            Cat::Navigation,
+            vec![TuiAction::Client(ClientAction::LeaveToHub)],
+        )
+        .slash("hub")
+        .describe(
+            "every session at a glance (Left twice on an empty composer); the open session \
+             keeps running",
+        ),
+        CommandDefinition::simple(
             "nav.conversation",
             "Back to the conversation",
             Cat::Navigation,
@@ -548,6 +559,34 @@ fn definitions() -> Vec<CommandDefinition> {
             "Send to the running turn now",
             ComposerAction::Steer,
         ),
+        composer(
+            "conversation.leave_to_hub",
+            "Cursor left; twice on an empty composer: the agent hub",
+            ComposerAction::LeaveLeft,
+        ),
+        screen(
+            "agents.enter",
+            "Open the row, fold the group, or start the typed task",
+            "hub:enter",
+        ),
+        screen("agents.open", "Open the selected session", "hub:open"),
+        screen("agents.peek", "Peek at the selected session", "hub:peek"),
+        screen("agents.group_prev", "Previous group", "hub:group_prev"),
+        screen("agents.group_next", "Next group", "hub:group_next"),
+        screen("agents.pin", "Pin or unpin the session", "hub:pin"),
+        screen("agents.rename", "Rename the session", "hub:rename"),
+        screen("agents.find", "Filter the sessions", "hub:find"),
+        screen(
+            "agents.stop",
+            "Interrupt the session; again: archive",
+            "hub:stop",
+        ),
+        screen(
+            "agents.children",
+            "List the child sessions under the row",
+            "hub:children",
+        ),
+        screen("agents.help", "Help (input empty)", "hub:help"),
         screen(
             "composer.expand_pastes",
             "Show collapsed pastes",
@@ -668,6 +707,7 @@ pub fn register_keybindings(keys: &mut KeybindingRegistry) {
     let palette = || KeyScope::component("palette");
     let form = || KeyScope::component("form");
     let sessions = || KeyScope::screen(routes::SESSIONS);
+    let hub = || KeyScope::screen(routes::AGENTS);
     let table: Vec<(KeyScope, KeyChord, &str)> = vec![
         // ----- global -----
         (global(), ctrl(Char('q')), "app.exit"),
@@ -704,6 +744,7 @@ pub fn register_keybindings(keys: &mut KeybindingRegistry) {
         (composer(), ctrl(Down), "transcript.focus_next"),
         (composer(), alt(Char('k')), "transcript.focus_prev"),
         (composer(), alt(Char('j')), "transcript.focus_next"),
+        (composer(), plain(Left), "conversation.leave_to_hub"),
         // ----- a focused transcript item -----
         (transcript(), plain(Enter), "transcript.toggle"),
         (transcript(), plain(Tab), "transcript.open_child"),
@@ -727,6 +768,25 @@ pub fn register_keybindings(keys: &mut KeybindingRegistry) {
         (sessions(), plain(Char('/')), "ui.search"),
         (sessions(), plain(Char('n')), "nav.new-session"),
         (sessions(), plain(Char('x')), "ui.archive"),
+        // ----- agent hub (the dispatch input has the focus) -----
+        (hub(), plain(Up), "ui.up"),
+        (hub(), plain(Down), "ui.down"),
+        (hub(), plain(PageUp), "ui.page_up"),
+        (hub(), plain(PageDown), "ui.page_down"),
+        (hub(), plain(Home), "ui.first"),
+        (hub(), plain(End), "ui.last"),
+        (hub(), plain(Enter), "agents.enter"),
+        (hub(), plain(Right), "agents.open"),
+        (hub(), plain(Char(' ')), "agents.peek"),
+        (hub(), plain(Esc), "ui.cancel"),
+        (hub(), alt(Up), "agents.group_prev"),
+        (hub(), alt(Down), "agents.group_next"),
+        (hub(), alt(Char('p')), "agents.pin"),
+        (hub(), alt(Char('r')), "agents.rename"),
+        (hub(), ctrl(Char('f')), "agents.find"),
+        (hub(), alt(Char('x')), "agents.stop"),
+        (hub(), plain(Tab), "agents.children"),
+        (hub(), plain(Char('?')), "agents.help"),
         // ----- search field -----
         (search(), plain(Enter), "ui.activate"),
         (search(), plain(Esc), "ui.cancel"),

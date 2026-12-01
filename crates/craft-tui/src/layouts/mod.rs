@@ -35,6 +35,7 @@ use crate::components::{rich, text, widgets};
 use crate::extensions::isolate;
 use crate::screens::conversation::{self, prompt};
 use crate::screens::{Presentation, RenderContext};
+use crate::navigation::{RouteId, routes};
 use crate::state::{AppState, Dialog, NoticeLevel};
 use crate::themes::{ColorDepth, Glyphs, Theme};
 
@@ -167,6 +168,31 @@ pub fn page_rows(state: &AppState, presentation: Presentation) -> usize {
     })
 }
 
+/// The route of the primary screen drawn under everything else: the current
+/// route when it is a primary screen (the conversation or the agent hub),
+/// else the most recent primary route on the back stack (an overlay opened
+/// from the hub is drawn over the hub), else the default primary screen.
+#[must_use]
+pub fn base_route(state: &AppState, registries: &Registries) -> Option<RouteId> {
+    let primary = |route: &RouteId| {
+        registries
+            .screens
+            .get(route)
+            .is_some_and(|screen| screen.presentation() == Presentation::Primary)
+    };
+    let navigation = &state.ui.navigation;
+    if primary(navigation.current()) {
+        return Some(navigation.current().clone());
+    }
+    navigation
+        .back_stack()
+        .iter()
+        .rev()
+        .find(|route| primary(route))
+        .cloned()
+        .or_else(|| registries.screens.primary().map(|screen| screen.route().id))
+}
+
 /// How many colours the terminal of `state` shows.
 #[must_use]
 pub fn color_depth(state: &AppState) -> ColorDepth {
@@ -207,7 +233,10 @@ pub fn header_line(
         spans.push(Span::styled(glyphs.middot.to_owned(), theme.header));
         spans.push(Span::styled(text::sanitize(&text), theme.header));
     };
-    if let Some(view) = state.view() {
+    let hub = base_route(state, registries).is_some_and(|r| r.as_str() == routes::AGENTS);
+    if hub {
+        push("agents".to_owned(), &mut spans);
+    } else if let Some(view) = state.view() {
         let workspace = view
             .session
             .workspace_id
@@ -357,7 +386,10 @@ pub fn render(state: &AppState, registries: &Registries, frame: &mut Frame<'_>) 
             shell.header,
         );
     }
-    if let Some(primary) = registries.screens.primary() {
+    let base = base_route(state, registries)
+        .and_then(|route| registries.screens.get(&route))
+        .or_else(|| registries.screens.primary());
+    if let Some(primary) = base {
         primary.render(&ctx, frame, shell.body);
     }
     let route = state.ui.navigation.current();
@@ -367,7 +399,8 @@ pub fn render(state: &AppState, registries: &Registries, frame: &mut Frame<'_>) 
         // An approval prompt keeps its place at the bottom of the body; the
         // panel takes the rows above it.
         let mut panel = shell.body;
-        if prompt::current(state).is_some() {
+        let on_conversation = base.is_some_and(|b| b.route().id.as_str() == routes::CONVERSATION);
+        if on_conversation && prompt::current(state).is_some() {
             let bottom = conversation::bottom_rows(&ctx, shell.body);
             panel.height = panel.height.saturating_sub(bottom);
         }

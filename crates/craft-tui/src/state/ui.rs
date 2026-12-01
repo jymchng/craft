@@ -19,6 +19,7 @@ use crate::commands::CommandId;
 use crate::components::editor::Editor;
 use crate::components::transcript::RenderCache;
 use crate::navigation::{NavigationState, RouteId};
+use crate::state::hub::HubUi;
 use crate::terminal::TerminalCapabilities;
 use crate::themes::ThemeId;
 
@@ -619,6 +620,10 @@ pub struct UiPrefs {
     pub paste_lines: u16,
     /// Shift+Enter is reported distinctly by this terminal.
     pub shift_enter: bool,
+    /// Seconds between two polls of the agent hub while it is visible.
+    pub hub_refresh_secs: i64,
+    /// `Left` twice on an empty composer leaves to the agent hub.
+    pub left_opens_hub: bool,
 }
 
 impl Default for UiPrefs {
@@ -635,6 +640,8 @@ impl Default for UiPrefs {
             composer_rows: 0,
             paste_lines: 8,
             shift_enter: false,
+            hub_refresh_secs: 2,
+            left_opens_hub: true,
         }
     }
 }
@@ -660,6 +667,8 @@ pub struct UiState {
     pub new_session: NewSessionUi,
     /// Status and configuration overlay.
     pub info: InfoUi,
+    /// The agent hub.
+    pub hub: HubUi,
     /// Dialogs.
     pub overlays: OverlayState,
     /// Toasts and the notification log.
@@ -721,6 +730,7 @@ impl UiState {
             tasks: TasksUi::default(),
             new_session: NewSessionUi::default(),
             info: InfoUi::default(),
+            hub: HubUi::default(),
             status_segments: Vec::new(),
             recent_commands: Vec::new(),
             config_view: Vec::new(),

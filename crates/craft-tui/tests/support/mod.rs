@@ -941,12 +941,32 @@ fn respond(
             }
         }
         "permission.list" => {
+            // Like the server: one session when a session id is given.
+            let wanted = params["session_id"].as_str();
             let items: Vec<Value> = state
                 .sessions
-                .values()
-                .flat_map(|m| m.approvals.iter().cloned())
+                .iter()
+                .filter(|(id, _)| wanted.is_none_or(|w| w == id.as_str()))
+                .flat_map(|(_, m)| m.approvals.iter().cloned())
                 .collect();
             Ok(json!({"items": items, "page": {}}))
+        }
+        "session.update" => {
+            let model = state.sessions.get_mut(&session).unwrap();
+            let revision = model.session["revision"].as_u64().unwrap_or(0);
+            if let Some(expected) = params["expected_revision"].as_u64()
+                && expected != revision
+            {
+                return Some(Err(RpcError::from_kind(
+                    ErrorKind::SessionConflict,
+                    "revision mismatch",
+                )));
+            }
+            if let Some(title) = params["title"].as_str() {
+                model.session["title"] = json!(title);
+            }
+            model.session["revision"] = json!(revision + 1);
+            Ok(json!({"session": model.session}))
         }
         "permission.approve" | "permission.reject" => {
             let found = state.sessions.iter().find_map(|(id, m)| {

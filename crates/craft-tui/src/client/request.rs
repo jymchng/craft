@@ -141,6 +141,45 @@ pub enum ClientRequest {
         /// The session.
         session_id: SessionId,
     },
+    /// `permission.list` of one session, pending only (the server requires
+    /// a session id).
+    ListSessionApprovals {
+        /// The session.
+        session_id: SessionId,
+    },
+    /// `transcript.get latest`: the newest entries, for the hub's peek.
+    PeekTranscript {
+        /// The session.
+        session_id: SessionId,
+    },
+    /// `session.create` from the hub's dispatch input; the first turn
+    /// follows as [`ClientRequest::DispatchTurn`].
+    DispatchSession {
+        /// What to create.
+        params: Box<SessionCreateParams>,
+        /// The first message.
+        text: String,
+        /// Idempotency key of the first turn.
+        key: String,
+    },
+    /// `turn.start` of a session dispatched from the hub.
+    DispatchTurn {
+        /// The session.
+        session_id: SessionId,
+        /// Idempotency key.
+        key: String,
+        /// The message.
+        text: String,
+    },
+    /// `session.update { title }`.
+    RenameSession {
+        /// The session.
+        session_id: SessionId,
+        /// The new title.
+        title: String,
+        /// Revision the rename was made against.
+        expected_revision: Option<u64>,
+    },
 }
 
 impl ClientRequest {
@@ -161,6 +200,11 @@ impl ClientRequest {
             Self::ListWorkspaces => "workspaces",
             Self::ListProcesses { .. } => "processes",
             Self::SessionTree { .. } => "agents",
+            Self::ListSessionApprovals { .. } => "approvals",
+            Self::PeekTranscript { .. } => "peek",
+            Self::DispatchSession { .. } => "new session",
+            Self::DispatchTurn { .. } => "first message",
+            Self::RenameSession { .. } => "rename",
         }
     }
 
@@ -177,6 +221,8 @@ impl ClientRequest {
                 | Self::ListWorkspaces
                 | Self::ListProcesses { .. }
                 | Self::SessionTree { .. }
+                | Self::ListSessionApprovals { .. }
+                | Self::PeekTranscript { .. }
         )
     }
 
@@ -192,6 +238,8 @@ impl ClientRequest {
                 | Self::ListWorkspaces
                 | Self::ListProcesses { .. }
                 | Self::SessionTree { .. }
+                | Self::ListSessionApprovals { .. }
+                | Self::PeekTranscript { .. }
         )
     }
 }

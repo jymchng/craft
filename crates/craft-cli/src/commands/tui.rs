@@ -1,6 +1,6 @@
 //! `craft` with no command: connect and hand the client to the terminal UI.
 
-use craft_tui::{TuiError, TuiOptions};
+use craft_tui::{Entry, TuiError, TuiOptions};
 
 use crate::connect::{self, ConnectionKind};
 use crate::context::Ctx;
@@ -19,6 +19,16 @@ fn tui_options(_ctx: &mut Ctx) -> TuiOptions {
 /// Connects and runs the TUI. Without a running daemon the exact command to
 /// start one is printed (exit 3); the CLI never starts a daemon implicitly.
 pub async fn run(ctx: &mut Ctx) -> Result<(), CliError> {
+    run_entry(ctx, Entry::Conversation).await
+}
+
+/// `craft agents`: the terminal UI opened on the agent hub instead of a
+/// conversation (`Esc` at the hub's root leaves; sessions keep running).
+pub async fn run_agents(ctx: &mut Ctx) -> Result<(), CliError> {
+    run_entry(ctx, Entry::Agents).await
+}
+
+async fn run_entry(ctx: &mut Ctx, entry: Entry) -> Result<(), CliError> {
     let (client, _) = connect::connect_as(ctx, ConnectionKind::Streaming)
         .await
         .map_err(|mut error| {
@@ -27,7 +37,7 @@ pub async fn run(ctx: &mut Ctx) -> Result<(), CliError> {
             }
             error
         })?;
-    let options = tui_options(ctx);
+    let options = tui_options(ctx).with_entry(entry);
     match craft_tui::run(client, options).await {
         Ok(()) => Ok(()),
         Err(TuiError::Client(error)) => Err(error.into()),

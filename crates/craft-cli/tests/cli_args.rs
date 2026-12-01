@@ -252,6 +252,7 @@ const VALID: &[&[&str]] = &[
     &["replay", "start", "rpl_1", "--confirm-side-effects"],
     &["replay", "cancel", "rpl_1", "--reason", "r"],
     &["completions", "bash"],
+    &["agents"],
 ];
 
 #[test]
@@ -395,6 +396,13 @@ fn a_token_can_never_be_passed_as_an_argument() {
         .collect();
     assert!(names.contains(&"token-file"));
     assert!(!names.contains(&"token"));
+}
+
+#[test]
+fn agents_opens_the_terminal_ui_on_the_hub() {
+    let cli = parse(&["agents"]).unwrap();
+    assert!(matches!(cli.command, Some(Command::Agents)));
+    assert!(parse(&["agents", "extra"]).is_err());
 }
 
 #[test]

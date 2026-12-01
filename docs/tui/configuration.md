@@ -37,6 +37,13 @@ notifications. `/config` shows the configuration in effect.
 | `alternate_screen` | bool | when the terminal has one | use the alternate screen | |
 | `keyboard_enhancement` | bool | when the terminal supports it | ask for distinct modified keys (Shift+Enter as a new line) | |
 | `extensions` | map of id to value | none | initial state of registered extensions | unknown ids are reported |
+| `left_opens_hub` | bool | `true` | `Left` twice on an empty composer leaves to the agent hub (the session keeps running) | |
+| `hub_refresh_secs` | 1..=60 | 2 | poll interval of the agent hub while it is visible (10 s while the terminal is unfocused; doubling up to 30 s after failures) | out of range: default |
+| `hub_pins` | list of session ids | none | sessions pinned in the agent hub at start-up (pins are client-local; `App::hub_pins` returns the current ones for the host to keep) | invalid ids are reported and skipped |
+
+The start screen is chosen by the host with `TuiOptions::with_entry`:
+`Entry::Conversation` (`craft`) or `Entry::Agents` (`craft agents`, the agent
+hub without a conversation).
 
 ## Status-line segments
 

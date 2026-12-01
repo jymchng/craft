@@ -12,6 +12,7 @@
 pub mod approval;
 pub mod attachment;
 pub mod context;
+pub mod control;
 pub mod diagnostics;
 pub mod error;
 pub mod event;
@@ -28,10 +29,15 @@ pub mod testing;
 pub mod transitions;
 pub mod turn;
 
+pub use attachment::{
+    AttachRequest, AttachResult, AttachmentService, ClientCapabilities, ClientHello, Negotiated,
+    Presence, Registration, ServerCapabilities,
+};
 pub use context::{
     ApprovalConfig, Collaborators, CommandCtx, DiagnosticsConfig, Ports, QueuePolicy, RelayConfig,
     ServiceContext, ServiceLimits, SubscriptionLimits,
 };
+pub use control::StopOutcome;
 pub use error::{ErrorKind, ServiceError, ServiceResult};
 pub use external::{
     ApprovalPolicyEngine, ControlAck, DomainRulesOnly, PolicyVerdict, RuntimeControl, SteerInput,
@@ -40,4 +46,8 @@ pub use external::{
 pub use principal::{Grant, Principal, SessionAccess};
 pub use project::{
     CreateProject, CreateWorkspace, ProjectNeed, ProjectPatch, ProjectService, WorkspaceService,
+};
+pub use session::{CreateSession, ForkRequest, SessionPatch, SessionService};
+pub use turn::{
+    MAX_INPUT_BYTES, StartDisposition, StartTurn, StartedTurn, SteerOutcome, TurnService,
 };

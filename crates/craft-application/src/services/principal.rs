@@ -192,6 +192,12 @@ impl SessionAccess {
         !self.base.is_empty()
     }
 
+    /// Whether the principal itself holds `level` (before any attachment cap).
+    #[must_use]
+    pub fn holds(&self, level: AccessLevel) -> bool {
+        self.base.contains(&level)
+    }
+
     /// Whether `op` is permitted: some base level allows it **and** the
     /// attachment cap (when present) allows it too.
     #[must_use]

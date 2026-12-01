@@ -191,8 +191,10 @@ before the live switch marker. They are **droppable**
 (`ConnectionCtx::send_droppable`): they may use at most half of the outbound
 queue, and when that half is full the notification is dropped, counted
 (`craft_server_stream_updates_total{outcome}`) and the next update of each
-affected entity is sent with `gap: true`. A slow consumer of stream updates is
-never disconnected; only durable traffic can close a connection as slow. Over
+affected entity is sent with `gap: true`. While that half is full the bridge
+drops updates before mapping or serializing them, so a slow client costs no CPU
+for output it will not receive. A slow consumer of stream updates is never
+disconnected; only durable traffic can close a connection as slow. Over
 SSE they are `event: stream` without an `id:`. No sequence number is ever
 ephemeral and stream updates never move a cursor (ADR 0015).
 

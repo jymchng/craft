@@ -379,9 +379,9 @@ impl ItemTextTracker {
     /// Applies one item of a [`SessionSubscription`](crate::SessionSubscription)
     /// stream and returns the ids that changed or need a refetch:
     ///
-    /// * [`SessionEvent::Event`]: [`apply`](Self::apply);
-    /// * [`SessionEvent::Stream`]: [`apply_stream`](Self::apply_stream);
-    /// * [`SessionEvent::Resynced`]: history was replaced by a snapshot, so
+    /// * a [`SessionEvent::Event`] goes to [`apply`](Self::apply);
+    /// * a [`SessionEvent::Stream`] goes to [`apply_stream`](Self::apply_stream);
+    /// * on [`SessionEvent::Resynced`] history was replaced by a snapshot, so
     ///   every unfinished item is marked [`TextState::NeedsRefetch`]
     ///   ([`invalidate_streaming`](Self::invalidate_streaming));
     /// * everything else (including `Reconnected`: after a reconnect the

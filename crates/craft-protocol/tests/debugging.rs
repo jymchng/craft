@@ -76,7 +76,9 @@ const NEW_METHODS: &[&str] = &[
 
 #[test]
 fn registry_counts_and_dispatch_for_the_new_methods() {
-    assert_eq!(Method::ALL.len(), 87 + NEW_METHODS.len());
+    // 87 original methods, the debugging additions, and the 7 session-control
+    // and workspace-view methods (see golden_session_controls.rs).
+    assert_eq!(Method::ALL.len(), 87 + NEW_METHODS.len() + 7);
     for name in NEW_METHODS {
         let method: Method = name.parse().unwrap();
         assert_eq!(method.as_str(), *name);

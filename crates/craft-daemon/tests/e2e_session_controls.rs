@@ -172,6 +172,7 @@ async fn manual_compaction_summarizes_keeps_history_and_feeds_the_next_turn() {
         // The compaction turn's summarization call (non-streaming).
         .respond_with_text("SUMMARY: lexer and parser discussed, tests pending.")
         .stream_text("Continuing after the summary.")
+        .stream_text("One more answer.")
         .build()
         .await
         .unwrap();

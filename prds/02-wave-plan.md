@@ -58,7 +58,7 @@ Parallel (disjoint crates):
 | Workstream | Crate | Key deliverables | PRD |
 |---|---|---|---|
 | Persistence | `craft-storage` | Migrations (all §20.2 tables), SQLite repos, transactional event append + per-session sequence allocation, turn lease acquisition, optimistic concurrency, idempotency keys, outbox, snapshots, checkpoints, retention; migration tests from earlier schema versions; crash/rollback tests (AC-022) | §8.1, §20, §6.6 |
-| Providers | `craft-provider` | `Provider` trait + capabilities, streaming, mock, OpenAI-compatible (also local endpoints), Anthropic, router with fallback, retry + circuit breaker use, usage tracking, credential resolution (env/file refs) | §12 |
+| Providers | `craft-provider` + `craft-provider-testing` | `Provider` trait + capabilities, streaming, an `HttpTransport` abstraction (production impl on reqwest), OpenAI-compatible (also local endpoints), Anthropic, router with fallback, retry + circuit breaker use, usage tracking, credential resolution (env/file refs). **Per `prds/03-provider-testing-strategy.md`**: `craft-provider-testing` supplies three distinct layers: `MockedTransport` (transport-level mock), `MockedProvider` (implements the production `Provider` trait; scripted turns, tool calls, streaming, errors, cancellation), `MockedProviderServer` (local axum server emulating OpenAI/Anthropic APIs so the real transport + SSE streaming path is exercised). Deterministic, concurrency-safe, no network/credentials. Axum lives only in the testing crate, not in `craft-provider`. | §12, PRD 03 |
 | Execution | `craft-execution` | `Executor` trait (capability-based), local executor (cwd, env filtering, timeouts, output limits, cancellation, process-tree kill), process manager (start/stop/restart/signal/logs), container executor (Docker CLI), SSH adapter (honestly scoped) | §7.6, §15 |
 | Git/workspace | `craft-git` | Repo detection, status/diff, branch, worktree create/remove, commit inspect/create, workspace manager, snapshot/restore; isolation tests (AC-020) | §15.3–15.4 |
 | Permissions | `craft-permissions` | Policy engine (scopes, time-limited, command match), broker, approval lifecycle rules (multi-approver, expiry never → approved), audit records | §16 |
@@ -113,7 +113,12 @@ Exit: AC-001…AC-024 each mapped to a passing test (matrix kept in `docs/develo
 4. Fix integration mismatches (naming, error types, duplicated abstractions) before the next wave starts.
 5. Update this file, `docs/roadmap.md` and `CHANGELOG.md`; commit.
 
-## 4. Known scope risks
+## 4. Additional PRDs
+
+- `prds/03-provider-testing-strategy.md` — added during Wave 1. The file on disk currently ends at §2.1 (objective + "three distinct layers" only); the detailed requirements are missing. The Wave 2 provider workstream implements the three layers described in §1/§2.1 and records its design decisions in `docs/development/provider-testing.md`; any later additions to PRD 03 will be reconciled after that wave.
+- Agent-loop (Wave 4) and server (Wave 3) tests consume `MockedProvider` / `MockedProviderServer` instead of any real provider.
+
+## 5. Known scope risks
 
 - The PRD describes a multi-quarter product. Each wave reports what is verified vs. still missing; nothing is claimed production-ready while acceptance criteria remain unmet.
 - Windows named pipes, real container/remote executors and OS keyring integration need platforms/tools that may be unavailable in this environment; these are implemented behind traits with documented limits and tests where possible.

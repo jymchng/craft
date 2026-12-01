@@ -27,7 +27,7 @@ What came from where:
 | The two existing studies | Layout, composer, rendering, tool display, permission prompts, footer, tmux behaviour, motion. Cited by section, not re-derived |
 | Official docs (74 pages downloaded as markdown; index at `https://code.claude.com/docs/llms.txt`) | Slash-command list, keybinding actions, interactive mode, fullscreen renderer, permission modes, checkpoints, sessions, agent view, Monitor tool, plugin components. Read in full by the lead for those pages; the remaining pages were being digested by two helper agents when the study was stopped (partial tables in `handoff/digest-*-partial.md`, **not reviewed**) |
 | `claude --help`, `claude plugin --help` and sub-help | CLI flags and subcommands |
-| New hands-on (19 trials, one interactive session, own sandbox) | Trust dialog with project configuration, project MCP approval, MCP prompt and tool, custom command, skill, project status line, hooks, the complete `/` menu of this build, Monitor tool lifecycle, plugin validation |
+| New hands-on (18 trials, one interactive session, own sandbox) | Trust dialog with project configuration, project MCP approval, MCP prompt and tool, custom command, skill, project status line, hooks, the complete `/` menu of this build, Monitor tool lifecycle, plugin validation |
 | Web survey (63 sources) | Claims to verify; weaknesses. Stored in `handoff/survey-sources.md`; only a few claims were tested |
 
 Documentation describes the current release; where a page states a minimum version it is at or

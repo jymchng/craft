@@ -41,4 +41,3 @@ tempfile = { workspace = true }
 craft-provider-testing = { path = "../craft-provider-testing" }
 tokio = { workspace = true, features = ["test-util"] }
 # --- supervisor/worker (dev) ---
-tokio = { workspace = true, features = ["test-util"] }

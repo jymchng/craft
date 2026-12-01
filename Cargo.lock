@@ -450,6 +450,7 @@ version = "0.1.0"
 dependencies = [
  "async-trait",
  "bytes",
+ "craft-config",
  "craft-domain",
  "craft-observability",
  "craft-provider",

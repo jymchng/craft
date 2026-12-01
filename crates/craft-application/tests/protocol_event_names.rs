@@ -3,10 +3,8 @@
 //!
 //! * `protocol_names_are_all_known_to_the_domain` always runs: nothing the
 //!   protocol advertises may be missing from the domain catalog.
-//! * `catalogs_are_identical` is the full two-way check. It is `#[ignore]`d
-//!   until the protocol addendum (PRD 04 event names) is merged; at the time
-//!   this test was written `craft-protocol` still listed only the original 50
-//!   names. Run it with `-- --ignored` to see the current gap.
+//! * `catalogs_are_identical` is the full two-way check (domain and protocol
+//!   catalogs must match exactly; the protocol addendum has been merged).
 
 use std::collections::BTreeSet;
 
@@ -43,7 +41,6 @@ fn the_original_event_names_are_in_both() {
 }
 
 #[test]
-#[ignore = "enabled once protocol addendum merges"]
 fn catalogs_are_identical() {
     let (d, p) = (domain(), protocol());
     let only_domain: Vec<_> = d.difference(&p).copied().collect();

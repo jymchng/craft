@@ -20,7 +20,7 @@
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use super::EventBatch;
+use super::{EventBatch, StreamNotifyParams};
 use crate::capabilities::names;
 use crate::dto::{ApprovalRequest, ApprovalScope, DecisionKind, Presence};
 use crate::ids::{ItemId, SessionId};
@@ -179,6 +179,8 @@ impl ServerRequest {
 pub enum ServerNotification {
     /// `event.notify`
     Event(EventBatch),
+    /// `stream.notify`: live-only stream updates (never replayed).
+    Stream(StreamNotifyParams),
     /// `presence.notify`
     Presence(PresenceNotifyParams),
     /// `$/cancelRequest`
@@ -191,8 +193,19 @@ impl ServerNotification {
     pub const fn method(&self) -> &'static str {
         match self {
             Self::Event(_) => super::METHOD_EVENT_NOTIFY,
+            Self::Stream(_) => super::METHOD_STREAM_NOTIFY,
             Self::Presence(_) => METHOD_PRESENCE_NOTIFY,
             Self::CancelRequest(_) => METHOD_CANCEL_REQUEST,
+        }
+    }
+
+    /// Capability a client must have negotiated to receive this notification.
+    #[must_use]
+    pub const fn required_capability(&self) -> Option<&'static str> {
+        match self {
+            Self::Event(_) => Some(names::SESSION_SUBSCRIBE),
+            Self::Stream(_) => Some(names::STREAMING),
+            Self::Presence(_) | Self::CancelRequest(_) => None,
         }
     }
 
@@ -211,6 +224,9 @@ impl ServerNotification {
             super::METHOD_EVENT_NOTIFY => {
                 Self::Event(serde_json::from_value(params).map_err(invalid)?)
             }
+            super::METHOD_STREAM_NOTIFY => {
+                Self::Stream(serde_json::from_value(params).map_err(invalid)?)
+            }
             METHOD_PRESENCE_NOTIFY => {
                 Self::Presence(serde_json::from_value(params).map_err(invalid)?)
             }
@@ -227,6 +243,7 @@ impl ServerNotification {
         let method = self.method();
         let params = match self {
             Self::Event(p) => serde_json::to_value(p).ok(),
+            Self::Stream(p) => serde_json::to_value(p).ok(),
             Self::Presence(p) => serde_json::to_value(p).ok(),
             Self::CancelRequest(p) => serde_json::to_value(p).ok(),
         };

@@ -1,0 +1,830 @@
+//! Semantic validation of a typed [`CraftConfig`]: value ranges and
+//! cross-field constraints. Structural checks (unknown keys etc.) live in
+//! [`crate::schema`].
+
+use std::collections::HashSet;
+use std::net::IpAddr;
+
+use crate::diagnostic::Diagnostic;
+use crate::model::*;
+
+/// Whether `host` is a loopback address or the name `localhost`.
+pub fn is_loopback_host(host: &str) -> bool {
+    let h = host.trim().trim_start_matches('[').trim_end_matches(']');
+    if h.eq_ignore_ascii_case("localhost") {
+        return true;
+    }
+    h.parse::<IpAddr>()
+        .map(|ip| ip.to_canonical().is_loopback())
+        .unwrap_or(false)
+}
+
+/// Whether `name` is a plausible environment variable name.
+fn valid_env_name(name: &str) -> bool {
+    let mut chars = name.chars();
+    matches!(chars.next(), Some(c) if c.is_ascii_alphabetic() || c == '_')
+        && chars.all(|c| c.is_ascii_alphanumeric() || c == '_')
+}
+
+fn check_credential(path: &str, cred: &CredentialRef, out: &mut Vec<Diagnostic>) {
+    match cred {
+        CredentialRef::Env(name) if !valid_env_name(name) => out.push(
+            Diagnostic::error(
+                format!("{path}.env"),
+                format!("`{name}` is not a valid environment variable name"),
+            )
+            .with_hint("use letters, digits and underscores, e.g. ANTHROPIC_API_KEY"),
+        ),
+        CredentialRef::Keyring(r) if r.trim().is_empty() => {
+            out.push(Diagnostic::error(
+                format!("{path}.keyring"),
+                "keyring reference must not be empty",
+            ));
+        }
+        CredentialRef::File(p) if p.as_os_str().is_empty() => {
+            out.push(Diagnostic::error(
+                format!("{path}.file"),
+                "file reference must not be empty",
+            ));
+        }
+        _ => {}
+    }
+}
+
+const LEVELS: [&str; 6] = ["off", "error", "warn", "info", "debug", "trace"];
+
+fn check_log_level(spec: &str, out: &mut Vec<Diagnostic>) {
+    let path = "observability.log_level";
+    if spec.trim().is_empty() {
+        out.push(
+            Diagnostic::error(path, "log level must not be empty")
+                .with_hint("e.g. \"info\" or \"info,craft_runtime=debug\""),
+        );
+        return;
+    }
+    for directive in spec.split(',').map(str::trim) {
+        if directive.is_empty() {
+            out.push(Diagnostic::error(path, "empty directive in log level list"));
+            continue;
+        }
+        if directive.contains('[') {
+            continue; // span/field directives: left to tracing-subscriber
+        }
+        if let Some((_, level)) = directive.rsplit_once('=')
+            && !LEVELS.contains(&level.trim().to_ascii_lowercase().as_str())
+        {
+            out.push(
+                Diagnostic::error(
+                    path,
+                    format!("invalid level `{level}` in directive `{directive}`"),
+                )
+                .with_hint("valid levels: off, error, warn, info, debug, trace"),
+            );
+        }
+    }
+}
+
+fn check_http_url(path: &str, url: &str, out: &mut Vec<Diagnostic>) {
+    let Some((scheme, rest)) = url.split_once("://") else {
+        out.push(
+            Diagnostic::error(path, format!("`{url}` is not a URL"))
+                .with_hint("expected http:// or https://"),
+        );
+        return;
+    };
+    if scheme != "http" && scheme != "https" {
+        out.push(
+            Diagnostic::error(path, format!("unsupported URL scheme `{scheme}`"))
+                .with_hint("expected http:// or https://"),
+        );
+        return;
+    }
+    if scheme == "http" {
+        let authority = rest.split(['/', '?', '#']).next().unwrap_or("");
+        let host = authority.rsplit_once('@').map_or(authority, |(_, h)| h);
+        let host = if host.starts_with('[') {
+            host.split(']')
+                .next()
+                .unwrap_or(host)
+                .trim_start_matches('[')
+        } else {
+            host.split(':').next().unwrap_or(host)
+        };
+        if !is_loopback_host(host) {
+            out.push(
+                Diagnostic::warning(
+                    path,
+                    "plain http to a non-loopback host transmits credentials unencrypted",
+                )
+                .with_hint("use https://"),
+            );
+        }
+    }
+}
+
+impl CraftConfig {
+    /// Validates value ranges and cross-field constraints.
+    ///
+    /// Structural problems in the raw TOML (unknown keys, type errors, literal
+    /// secrets) are reported earlier by the loader; see [`crate::ConfigLoader`].
+    pub fn validate(&self) -> Vec<Diagnostic> {
+        let mut out = Vec::new();
+        self.validate_version(&mut out);
+        self.validate_server(&mut out);
+        self.validate_database(&mut out);
+        self.validate_session_agent_execution_events(&mut out);
+        self.validate_observability(&mut out);
+        self.validate_providers(&mut out);
+        self.validate_mcp(&mut out);
+        self.validate_resilience(&mut out);
+        out
+    }
+
+    fn validate_version(&self, out: &mut Vec<Diagnostic>) {
+        if self.config_version > CURRENT_CONFIG_VERSION {
+            out.push(
+                Diagnostic::error(
+                    "config_version",
+                    format!(
+                        "configuration version {} is newer than the supported version {CURRENT_CONFIG_VERSION}",
+                        self.config_version
+                    ),
+                )
+                .with_hint("upgrade craft or lower config_version"),
+            );
+        } else if self.config_version < CURRENT_CONFIG_VERSION {
+            out.push(
+                Diagnostic::warning(
+                    "config_version",
+                    format!("configuration version {} is outdated", self.config_version),
+                )
+                .with_hint("run the configuration migration"),
+            );
+        }
+    }
+
+    fn validate_server(&self, out: &mut Vec<Diagnostic>) {
+        let s = &self.server;
+        if s.host.trim().is_empty() {
+            out.push(Diagnostic::error("server.host", "host must not be empty"));
+        }
+        let loopback = is_loopback_host(&s.host);
+        if !loopback && !s.allow_remote {
+            out.push(
+                Diagnostic::error(
+                    "server.host",
+                    format!(
+                        "`{}` is not a loopback address; remote access requires explicit opt-in",
+                        s.host
+                    ),
+                )
+                .with_hint(
+                    "set server.allow_remote = true and configure server.auth, or bind 127.0.0.1",
+                ),
+            );
+        }
+        if s.allow_remote && s.auth.mode == AuthMode::None {
+            out.push(
+                Diagnostic::error("server.auth.mode", "remote access is enabled but authentication is disabled")
+                    .with_hint("set server.auth.mode = \"token\" and server.auth.token = { env = \"CRAFT_TOKEN\" }"),
+            );
+        }
+        if s.allow_remote && loopback {
+            out.push(Diagnostic::warning(
+                "server.allow_remote",
+                "allow_remote has no effect for a loopback host",
+            ));
+        }
+        if s.allow_remote && !loopback {
+            out.push(
+                Diagnostic::warning("server.host", "remote listener has no built-in TLS; terminate TLS in front of it or use a tunnel")
+                    .with_hint("do not expose the plain listener to untrusted networks"),
+            );
+        }
+        match (&s.auth.mode, &s.auth.token) {
+            (AuthMode::Token, None) if s.allow_remote => out.push(
+                Diagnostic::error(
+                    "server.auth.token",
+                    "token authentication requires a token reference",
+                )
+                .with_hint("e.g. token = { env = \"CRAFT_TOKEN\" }"),
+            ),
+            (AuthMode::None, Some(_)) => out.push(Diagnostic::warning(
+                "server.auth.token",
+                "a token is configured but authentication mode is \"none\"",
+            )),
+            _ => {}
+        }
+        if let Some(t) = &s.auth.token {
+            check_credential("server.auth.token", t, out);
+        }
+        if let Some(sock) = &s.unix_socket {
+            if sock.as_os_str().is_empty() {
+                out.push(Diagnostic::error(
+                    "server.unix_socket",
+                    "socket path must not be empty",
+                ));
+            } else if sock.as_os_str().len() > 100 {
+                out.push(
+                    Diagnostic::warning(
+                        "server.unix_socket",
+                        "path exceeds the ~104 byte unix socket limit on some platforms",
+                    )
+                    .with_hint("use a shorter path"),
+                );
+            }
+        }
+
+        let b = &s.background;
+        if b.heartbeat_interval_seconds == 0 {
+            out.push(Diagnostic::error(
+                "server.background.heartbeat_interval_seconds",
+                "must be at least 1",
+            ));
+        }
+        if b.missed_heartbeat_threshold == 0 {
+            out.push(Diagnostic::error(
+                "server.background.missed_heartbeat_threshold",
+                "must be at least 1",
+            ));
+        }
+        if b.lease_ttl_seconds <= b.heartbeat_interval_seconds {
+            out.push(
+                Diagnostic::error(
+                    "server.background.lease_ttl_seconds",
+                    format!(
+                        "lease_ttl_seconds ({}) must be greater than heartbeat_interval_seconds ({})",
+                        b.lease_ttl_seconds, b.heartbeat_interval_seconds
+                    ),
+                )
+                .with_hint("a healthy worker would otherwise lose its lease between heartbeats"),
+            );
+        } else if b.lease_ttl_seconds
+            < b.heartbeat_interval_seconds
+                .saturating_mul(u64::from(b.missed_heartbeat_threshold))
+        {
+            out.push(
+                Diagnostic::warning(
+                    "server.background.lease_ttl_seconds",
+                    "lease expires before missed_heartbeat_threshold heartbeats can be missed",
+                )
+                .with_hint("set lease_ttl_seconds >= heartbeat_interval_seconds * missed_heartbeat_threshold"),
+            );
+        }
+        if b.worker_shutdown_timeout_seconds > self.shutdown.deadline_seconds {
+            out.push(
+                Diagnostic::error(
+                    "server.background.worker_shutdown_timeout_seconds",
+                    format!(
+                        "worker shutdown timeout ({}s) exceeds the daemon shutdown deadline ({}s)",
+                        b.worker_shutdown_timeout_seconds, self.shutdown.deadline_seconds
+                    ),
+                )
+                .with_hint("raise shutdown.deadline_seconds or lower the worker timeout"),
+            );
+        }
+    }
+
+    fn validate_database(&self, out: &mut Vec<Diagnostic>) {
+        let d = &self.database;
+        match d.backend {
+            DatabaseBackend::Sqlite => {
+                if d.url.is_some() {
+                    out.push(Diagnostic::warning(
+                        "database.url",
+                        "ignored for the sqlite backend",
+                    ));
+                }
+                if d.password.is_some() {
+                    out.push(Diagnostic::warning(
+                        "database.password",
+                        "ignored for the sqlite backend",
+                    ));
+                }
+                if d.path.as_ref().is_some_and(|p| p.as_os_str().is_empty()) {
+                    out.push(Diagnostic::error("database.path", "path must not be empty"));
+                }
+            }
+            DatabaseBackend::Postgres => {
+                match &d.url {
+                    None => out.push(
+                        Diagnostic::error(
+                            "database.url",
+                            "the postgres backend requires a connection URL",
+                        )
+                        .with_hint("e.g. url = \"postgres://craft@localhost/craft\""),
+                    ),
+                    Some(u)
+                        if !(u.starts_with("postgres://") || u.starts_with("postgresql://")) =>
+                    {
+                        out.push(Diagnostic::error(
+                            "database.url",
+                            "URL must start with postgres:// or postgresql://",
+                        ));
+                    }
+                    Some(_) => {}
+                }
+                if d.path.is_some() {
+                    out.push(Diagnostic::warning(
+                        "database.path",
+                        "ignored for the postgres backend",
+                    ));
+                }
+            }
+        }
+        if let Some(p) = &d.password {
+            check_credential("database.password", p, out);
+        }
+    }
+
+    fn validate_session_agent_execution_events(&self, out: &mut Vec<Diagnostic>) {
+        if self.session.max_concurrent_turns_per_session == 0 {
+            out.push(Diagnostic::error(
+                "session.max_concurrent_turns_per_session",
+                "must be at least 1",
+            ));
+        }
+        if self.session.default_execution_mode == ExecutionMode::Background
+            && !self.server.background.enabled
+        {
+            out.push(
+                Diagnostic::error(
+                    "session.default_execution_mode",
+                    "default mode is \"background\" but server.background.enabled is false",
+                )
+                .with_hint("enable server.background or use \"foreground\""),
+            );
+        }
+        if self.agent.default_model.is_some() && self.agent.default_provider.is_none() {
+            out.push(Diagnostic::warning(
+                "agent.default_model",
+                "default_model is set without agent.default_provider",
+            ));
+        }
+        if let Some(p) = &self.agent.default_provider
+            && !self.providers.is_empty()
+            && !self.providers.iter().any(|c| &c.name == p)
+        {
+            out.push(
+                Diagnostic::warning(
+                    "agent.default_provider",
+                    format!("provider `{p}` is not defined under [[providers]]"),
+                )
+                .with_hint("add a [[providers]] entry with this name"),
+            );
+        }
+        if self.execution.command_timeout_seconds == 0 {
+            out.push(Diagnostic::error(
+                "execution.command_timeout_seconds",
+                "must be at least 1",
+            ));
+        }
+        for (i, name) in self.execution.env_passthrough.iter().enumerate() {
+            if !valid_env_name(name) {
+                out.push(Diagnostic::error(
+                    format!("execution.env_passthrough[{i}]"),
+                    format!("`{name}` is not a valid environment variable name"),
+                ));
+            }
+        }
+        if self.events.snapshot_interval == 0 {
+            out.push(Diagnostic::error(
+                "events.snapshot_interval",
+                "must be at least 1",
+            ));
+        }
+        if self.permissions.default_policy == PermissionPolicy::Allow {
+            out.push(
+                Diagnostic::warning(
+                    "permissions.default_policy",
+                    "\"allow\" runs unmatched operations without asking",
+                )
+                .with_hint("prefer \"ask\" and add explicit allow rules"),
+            );
+        }
+    }
+
+    fn validate_observability(&self, out: &mut Vec<Diagnostic>) {
+        check_log_level(&self.observability.log_level, out);
+        if !self.observability.redaction.enabled {
+            out.push(
+                Diagnostic::warning(
+                    "observability.redaction.enabled",
+                    "log redaction is disabled; secrets may reach logs",
+                )
+                .with_hint("leave redaction enabled outside controlled debugging"),
+            );
+        }
+        for (i, pat) in self
+            .observability
+            .redaction
+            .extra_patterns
+            .iter()
+            .enumerate()
+        {
+            if pat.is_empty() {
+                out.push(Diagnostic::error(
+                    format!("observability.redaction.extra_patterns[{i}]"),
+                    "pattern must not be empty (it would match everywhere)",
+                ));
+            }
+        }
+        if self
+            .observability
+            .log_dir
+            .as_ref()
+            .is_some_and(|p| p.as_os_str().is_empty())
+        {
+            out.push(Diagnostic::error(
+                "observability.log_dir",
+                "path must not be empty",
+            ));
+        }
+    }
+
+    fn validate_providers(&self, out: &mut Vec<Diagnostic>) {
+        let mut seen = HashSet::new();
+        for (i, p) in self.providers.iter().enumerate() {
+            let base = format!("providers[{i}]");
+            if p.name.trim().is_empty() {
+                out.push(Diagnostic::error(
+                    format!("{base}.name"),
+                    "provider name must not be empty",
+                ));
+            } else if !seen.insert(p.name.as_str()) {
+                out.push(Diagnostic::error(
+                    format!("{base}.name"),
+                    format!("duplicate provider name `{}`", p.name),
+                ));
+            }
+            if p.kind.trim().is_empty() {
+                out.push(Diagnostic::error(
+                    format!("{base}.kind"),
+                    "provider kind must not be empty",
+                ));
+            }
+            if let Some(url) = &p.base_url {
+                check_http_url(&format!("{base}.base_url"), url, out);
+            }
+            if let Some(k) = &p.api_key {
+                check_credential(&format!("{base}.api_key"), k, out);
+            }
+            if p.request_timeout_seconds == 0 {
+                out.push(Diagnostic::error(
+                    format!("{base}.request_timeout_seconds"),
+                    "must be at least 1",
+                ));
+            }
+        }
+    }
+
+    fn validate_mcp(&self, out: &mut Vec<Diagnostic>) {
+        let mut seen = HashSet::new();
+        for (i, s) in self.mcp.servers.iter().enumerate() {
+            let base = format!("mcp.servers[{i}]");
+            if s.name.trim().is_empty() {
+                out.push(Diagnostic::error(
+                    format!("{base}.name"),
+                    "server name must not be empty",
+                ));
+            } else if !seen.insert(s.name.as_str()) {
+                out.push(Diagnostic::error(
+                    format!("{base}.name"),
+                    format!("duplicate MCP server name `{}`", s.name),
+                ));
+            }
+            match s.transport {
+                McpTransport::Stdio => {
+                    if s.command.as_deref().is_none_or(|c| c.trim().is_empty()) {
+                        out.push(Diagnostic::error(
+                            format!("{base}.command"),
+                            "stdio transport requires a command",
+                        ));
+                    }
+                    if s.url.is_some() {
+                        out.push(Diagnostic::warning(
+                            format!("{base}.url"),
+                            "ignored for the stdio transport",
+                        ));
+                    }
+                }
+                McpTransport::Http => {
+                    match &s.url {
+                        None => out.push(Diagnostic::error(
+                            format!("{base}.url"),
+                            "http transport requires a url",
+                        )),
+                        Some(u) => check_http_url(&format!("{base}.url"), u, out),
+                    }
+                    if s.command.is_some() {
+                        out.push(Diagnostic::warning(
+                            format!("{base}.command"),
+                            "ignored for the http transport",
+                        ));
+                    }
+                }
+            }
+            for (k, r) in &s.env_refs {
+                check_credential(&format!("{base}.env_refs.{k}"), r, out);
+            }
+            if s.startup_timeout_seconds == 0 {
+                out.push(Diagnostic::error(
+                    format!("{base}.startup_timeout_seconds"),
+                    "must be at least 1",
+                ));
+            }
+        }
+    }
+
+    fn validate_resilience(&self, out: &mut Vec<Diagnostic>) {
+        let r = &self.retry;
+        if r.max_attempts == 0 {
+            out.push(Diagnostic::error(
+                "retry.max_attempts",
+                "must be at least 1 (1 disables retries)",
+            ));
+        }
+        if r.initial_backoff_ms > r.max_backoff_ms {
+            out.push(Diagnostic::error(
+                "retry.initial_backoff_ms",
+                format!(
+                    "initial backoff ({}ms) exceeds max_backoff_ms ({}ms)",
+                    r.initial_backoff_ms, r.max_backoff_ms
+                ),
+            ));
+        }
+        if !r.multiplier.is_finite() || r.multiplier < 1.0 {
+            out.push(Diagnostic::error(
+                "retry.multiplier",
+                "must be a finite number >= 1.0",
+            ));
+        }
+        if !r.budget_token_ratio.is_finite() || !(0.0..=1.0).contains(&r.budget_token_ratio) {
+            out.push(Diagnostic::error(
+                "retry.budget_token_ratio",
+                "must be between 0.0 and 1.0",
+            ));
+        }
+        let c = &self.circuit_breaker;
+        for (name, v) in [
+            ("failure_threshold", c.failure_threshold),
+            ("success_threshold", c.success_threshold),
+            ("half_open_max_calls", c.half_open_max_calls),
+        ] {
+            if v == 0 {
+                out.push(Diagnostic::error(
+                    format!("circuit_breaker.{name}"),
+                    "must be at least 1",
+                ));
+            }
+        }
+        if c.open_duration_seconds == 0 {
+            out.push(Diagnostic::error(
+                "circuit_breaker.open_duration_seconds",
+                "must be at least 1",
+            ));
+        }
+        let s = &self.shutdown;
+        if s.deadline_seconds == 0 {
+            out.push(Diagnostic::error(
+                "shutdown.deadline_seconds",
+                "must be at least 1: shutdown must have a deadline",
+            ));
+        }
+        if s.connection_drain_seconds > s.deadline_seconds {
+            out.push(Diagnostic::error(
+                "shutdown.connection_drain_seconds",
+                "connection drain time exceeds the shutdown deadline",
+            ));
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::Severity;
+
+    fn errors(c: &CraftConfig) -> Vec<Diagnostic> {
+        c.validate()
+            .into_iter()
+            .filter(|d| d.severity == Severity::Error)
+            .collect()
+    }
+
+    #[test]
+    fn default_config_is_valid_and_quiet() {
+        assert_eq!(CraftConfig::default().validate(), vec![]);
+    }
+
+    #[test]
+    fn loopback_detection() {
+        for h in [
+            "127.0.0.1",
+            "::1",
+            "[::1]",
+            "localhost",
+            "LOCALHOST",
+            "127.5.5.5",
+            "::ffff:127.0.0.1",
+        ] {
+            assert!(is_loopback_host(h), "{h}");
+        }
+        for h in [
+            "0.0.0.0",
+            "::",
+            "192.168.1.2",
+            "example.com",
+            "",
+            "10.0.0.1",
+        ] {
+            assert!(!is_loopback_host(h), "{h}");
+        }
+    }
+
+    #[test]
+    fn remote_bind_requires_opt_in_and_auth() {
+        let mut c = CraftConfig::default();
+        c.server.host = "0.0.0.0".into();
+        let e = errors(&c);
+        assert!(
+            e.iter()
+                .any(|d| d.path == "server.host" && d.message.contains("explicit opt-in"))
+        );
+
+        c.server.allow_remote = true;
+        let e = errors(&c);
+        assert!(e.iter().any(|d| d.path == "server.auth.mode"));
+
+        c.server.auth.mode = AuthMode::Token;
+        let e = errors(&c);
+        assert!(e.iter().any(|d| d.path == "server.auth.token"));
+
+        c.server.auth.token = Some(CredentialRef::Env("CRAFT_TOKEN".into()));
+        assert!(errors(&c).is_empty());
+    }
+
+    #[test]
+    fn heartbeat_must_be_below_lease_ttl() {
+        let mut c = CraftConfig::default();
+        c.server.background.heartbeat_interval_seconds = 30;
+        c.server.background.lease_ttl_seconds = 30;
+        let e = errors(&c);
+        assert!(
+            e.iter()
+                .any(|d| d.path == "server.background.lease_ttl_seconds")
+        );
+    }
+
+    #[test]
+    fn short_lease_warns() {
+        let mut c = CraftConfig::default();
+        c.server.background.heartbeat_interval_seconds = 10;
+        c.server.background.lease_ttl_seconds = 15;
+        let d = c.validate();
+        assert!(
+            d.iter().any(|d| d.severity == Severity::Warning
+                && d.path == "server.background.lease_ttl_seconds")
+        );
+        assert!(!crate::has_errors(&d));
+    }
+
+    #[test]
+    fn worker_timeout_bounded_by_shutdown_deadline() {
+        let mut c = CraftConfig::default();
+        c.shutdown.deadline_seconds = 10;
+        assert!(
+            errors(&c)
+                .iter()
+                .any(|d| d.path.ends_with("worker_shutdown_timeout_seconds"))
+        );
+    }
+
+    #[test]
+    fn database_rules() {
+        let mut c = CraftConfig::default();
+        c.database.backend = DatabaseBackend::Postgres;
+        assert!(errors(&c).iter().any(|d| d.path == "database.url"));
+        c.database.url = Some("mysql://x".into());
+        assert!(errors(&c).iter().any(|d| d.path == "database.url"));
+        c.database.url = Some("postgres://craft@localhost/craft".into());
+        c.database.password = Some(CredentialRef::Env("PGPASSWORD".into()));
+        assert!(errors(&c).is_empty());
+    }
+
+    #[test]
+    fn credential_refs_are_checked() {
+        let mut c = CraftConfig::default();
+        c.providers.push(ProviderConfig {
+            name: "a".into(),
+            kind: "k".into(),
+            api_key: Some(CredentialRef::Env("not valid!".into())),
+            ..Default::default()
+        });
+        assert!(
+            errors(&c)
+                .iter()
+                .any(|d| d.path == "providers[0].api_key.env")
+        );
+    }
+
+    #[test]
+    fn providers_and_agent_cross_checks() {
+        let mut c = CraftConfig::default();
+        c.providers.push(ProviderConfig {
+            name: "a".into(),
+            kind: "k".into(),
+            ..Default::default()
+        });
+        c.providers.push(ProviderConfig {
+            name: "a".into(),
+            kind: "k".into(),
+            ..Default::default()
+        });
+        assert!(
+            errors(&c)
+                .iter()
+                .any(|d| d.message.contains("duplicate provider"))
+        );
+        c.providers.pop();
+        c.agent.default_provider = Some("missing".into());
+        assert!(
+            c.validate()
+                .iter()
+                .any(|d| d.path == "agent.default_provider")
+        );
+        c.agent.default_provider = Some("a".into());
+        assert!(c.validate().is_empty());
+    }
+
+    #[test]
+    fn mcp_transport_requirements() {
+        let mut c = CraftConfig::default();
+        c.mcp.servers.push(McpServerConfig {
+            name: "s".into(),
+            ..Default::default()
+        });
+        assert!(
+            errors(&c)
+                .iter()
+                .any(|d| d.path == "mcp.servers[0].command")
+        );
+        c.mcp.servers[0].transport = McpTransport::Http;
+        assert!(errors(&c).iter().any(|d| d.path == "mcp.servers[0].url"));
+        c.mcp.servers[0].url = Some("https://mcp.example/".into());
+        assert!(errors(&c).is_empty());
+    }
+
+    #[test]
+    fn log_level_validation() {
+        let mut c = CraftConfig::default();
+        c.observability.log_level = "info,craft_runtime=debug".into();
+        assert!(c.validate().is_empty());
+        c.observability.log_level = "craft=loud".into();
+        assert!(
+            errors(&c)
+                .iter()
+                .any(|d| d.path == "observability.log_level")
+        );
+        c.observability.log_level = String::new();
+        assert!(!errors(&c).is_empty());
+    }
+
+    #[test]
+    fn retry_and_breaker_ranges() {
+        let mut c = CraftConfig::default();
+        c.retry.max_attempts = 0;
+        c.retry.initial_backoff_ms = 10_000;
+        c.retry.max_backoff_ms = 1_000;
+        c.retry.multiplier = 0.5;
+        c.circuit_breaker.failure_threshold = 0;
+        let paths: Vec<_> = errors(&c).into_iter().map(|d| d.path).collect();
+        for p in [
+            "retry.max_attempts",
+            "retry.initial_backoff_ms",
+            "retry.multiplier",
+            "circuit_breaker.failure_threshold",
+        ] {
+            assert!(paths.iter().any(|x| x == p), "missing {p} in {paths:?}");
+        }
+    }
+
+    #[test]
+    fn permissive_defaults_warn() {
+        let mut c = CraftConfig::default();
+        c.permissions.default_policy = PermissionPolicy::Allow;
+        c.observability.redaction.enabled = false;
+        let w: Vec<_> = c.validate().into_iter().map(|d| d.path).collect();
+        assert!(w.contains(&"permissions.default_policy".to_owned()));
+        assert!(w.contains(&"observability.redaction.enabled".to_owned()));
+    }
+
+    #[test]
+    fn version_checks() {
+        let c = CraftConfig {
+            config_version: 99,
+            ..CraftConfig::default()
+        };
+        assert!(errors(&c).iter().any(|d| d.path == "config_version"));
+    }
+}

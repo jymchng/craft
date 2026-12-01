@@ -398,6 +398,7 @@ them. They are conveniences over durable state, never the source of truth
 | Method | Kind | Params | Result | Required capability |
 |---|---|---|---|---|
 | `event.notify` | notification | `EventBatch` | n/a | `session.subscribe` |
+| `stream.notify` | notification | `StreamNotifyParams` | n/a | `streaming` (and a subscription to the session). Live-only, best effort, never replayed ([events.md](events.md#ephemeral-stream-updates)). |
 | `presence.notify` | notification | `PresenceNotifyParams` | n/a | none |
 | `permission.request` | request | `PermissionRequestParams` | `PermissionRequestResult` | `interactive_approval` |
 | `input.request` | request | `InputRequestParams` | `InputRequestResult` | `message.input` |

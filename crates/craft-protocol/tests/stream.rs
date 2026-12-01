@@ -132,11 +132,12 @@ fn the_fixture_drives_the_reference_client_helpers() {
     );
     // The lost range is a hole the accumulator refuses to paper over.
     assert_eq!(text.text(), "Hel");
-    assert_eq!(text.apply(9, "rld"), ApplyOutcome::Gap { expected: 3 });
-    // After refetching the durable snapshot the later delta splices on.
+    assert_eq!(text.apply(8, "rld"), ApplyOutcome::Gap { expected: 3 });
+    // After refetching the durable snapshot the later delta splices on, and
+    // an overlapping one contributes only its new suffix.
     text.finish_with("Hello wo");
-    assert_eq!(text.apply(8, "r"), ApplyOutcome::Applied);
-    assert_eq!(text.apply(9, "rld"), ApplyOutcome::Applied);
+    assert_eq!(text.apply(8, "rld"), ApplyOutcome::Applied);
+    assert_eq!(text.apply(6, "world"), ApplyOutcome::Duplicate);
     assert_eq!(text.text(), "Hello world");
 }
 

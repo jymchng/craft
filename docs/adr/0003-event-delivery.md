@@ -50,6 +50,10 @@ store to be authoritative and broadcast to be only a delivery mechanism.
    with byte offsets and appears in the event log as coalesced pointer events. After an item
    completes, its delta rows may be compacted per retention policy; replays substitute one
    `event.compacted {from_sequence, to_sequence}` marker so sequences stay gap-free for clients.
+   *Amended by ADR 0015:* coalesced delta batches (`item.delta`, `tool.execution.output`,
+   `process.output`, `agent.progress`) are not stored at all. They are ephemeral stream updates
+   delivered live in `stream.notify`; the durable record is the item snapshot and the
+   finalizing event. Compaction applies only to delta rows written before that change.
 10. Clients detect sequence gaps and respond by re-requesting replay; they never invent state.
 
 ## Consequences

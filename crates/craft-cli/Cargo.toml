@@ -1,0 +1,57 @@
+[package]
+name = "craft-cli"
+description = "The `craft` command-line client: a protocol client for the craft daemon plus daemon bootstrap and local diagnostics."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[lib]
+name = "craft_cli"
+path = "src/lib.rs"
+
+[[bin]]
+name = "craft"
+path = "src/main.rs"
+
+[features]
+default = []
+# `wss://` and `https://` endpoints (rustls), forwarded to the SDK.
+tls = ["craft-client/tls"]
+
+# Dependency rule (PRD 18, AC-014): the CLI is a protocol client. Among craft
+# crates it may depend ONLY on the five below; `tests/dependency_rule.rs`
+# fails on any other. Never add domain/application/runtime/storage crates.
+[dependencies]
+craft-client = { workspace = true }
+craft-protocol = { workspace = true, features = ["uuid"] }
+craft-config = { workspace = true }
+craft-observability = { workspace = true }
+craft-tui = { workspace = true }
+# Decoding `artifact.read` content when downloading a diagnostic bundle.
+base64 = { workspace = true }
+chrono = { workspace = true }
+clap = { workspace = true }
+# Shell completion scripts generated from the clap model (`craft completions`).
+# Maintained by the clap project and versioned with clap itself.
+clap_complete = { workspace = true }
+futures = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+thiserror = { workspace = true }
+tokio = { workspace = true }
+toml = { workspace = true }
+tracing = { workspace = true }
+
+[target.'cfg(unix)'.dependencies]
+# Safe wrappers for kill(2) and geteuid(2): signalling the daemon and
+# validating file ownership without `unsafe`.
+nix = { workspace = true, features = ["user"] }
+
+[dev-dependencies]
+tempfile = { workspace = true }

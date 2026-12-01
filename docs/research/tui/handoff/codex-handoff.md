@@ -1,13 +1,13 @@
 # Handoff: Codex CLI terminal UI study
 
 - Date: 2026-12-01
-- State: stopped mid-study on the coordinator's instruction; to be continued by another agent
-- Deliverable in progress: `docs/research/tui/codex-tui-features.md` (partial, committed)
+- State: **complete** for everything reachable without live model output. A second agent merged the six source-pass notes
+  into the deliverable. What remains is in section 4.
+- Deliverable: `docs/research/tui/codex-tui-features.md` (complete, committed)
 - Captures: `docs/research/tui/captures/codex/` (36 sanitized text excerpts, committed)
-- Branch: `worktree-agent-a669bd8614f3a3c89`
-- Worktree: `/root/rust_projects/craft/.claude/worktrees/agent-a669bd8614f3a3c89`
+- Branch of the continuation: `worktree-agent-a0a7bb25ae1ce19c0` (predecessor: `worktree-agent-a669bd8614f3a3c89`)
 
-This file is self-contained. Read it, then the partial deliverable, then continue from §6.
+This file keeps the study log, setup recipe and pitfalls for any follow-up hands-on pass.
 
 ---
 
@@ -144,101 +144,40 @@ activity inspection; head-and-tail fold line; in-app find; rich resume picker; u
 popup; reconnect progress; retained warnings queue; paste placeholder; trust prompt that states
 the risk; shell-mode indicator; many session verbs; daemon-backed TUI with remote attach.
 
-### 2.1 Unreviewed source-pass notes
+### 2.1 Source-pass notes
 
-Six parallel read-only source passes were started with line-citation requirements and told to
-stop at handoff. Their notes are in `/root/.cache/craft-tui-research/notes/`. **None has been
-reviewed or spot-checked. Treat every row as Unverified until a cited range is opened.**
-
-| File | Area | State at handoff |
-|---|---|---|
-| `01-composer.md` | Composer, paste, history, mentions, queueing, vim, shell | See §5 |
-| `02-rendering.md` | Markdown, streaming, exec cells, diffs, MCP, plans | Written (334 lines, about 150 rows, with a `NOT COVERED` section) |
-| `03-approvals-modes.md` | Approvals, sandbox, permissions, model, plan, review, goal | Written (267 lines, about 130 rows, with a `NOT COVERED` section) |
-| `04-sessions-layout.md` | Layout, sessions, transcript, agents, diagnostics | See §5 |
-| `05-chrome-motion.md` | Onboarding, footer, status line, theme, notifications, animation, accessibility, updates | See §5 |
-| `06-keymap-config-ext.md` | Full keymap, `[tui]` config keys, CLI flags, exec mode, extensions, feature flags | See §5 |
-
-Claims reported by the two finished passes (their words, unchecked):
-
-- Rendering: reasoning is never written to the main transcript (status header and Ctrl+T
-  only); the stream commit tick is 8.33 ms with one line per tick and a live preview of the
-  unterminated last line; model-run command output shows only the first three rows; duration
-  and `✓`/`✗` appear only in the detailed transcript; tables are borderless with rule lines and
-  a key/value fallback; rendering is gated by config (`tui.rendering.*`, `tui.animations`,
-  `tui.raw_output_mode`), not by feature flags.
-- Approvals: no `--full-auto` (replaced by `--approve-for-me`); `-a` accepts only `on-request`
-  and `never`; `wire_api` accepts only `responses`; the patch approval modal lists paths and
-  opens the diff fullscreen with Ctrl+A; Esc cancels the current request and clears all queued
-  approvals; only Plan and Default collaboration modes exist; `/approve` re-authorizes one
-  retry of an auto-review denial. The pass itself flagged a few line ranges as counted rather
-  than re-grepped (`event_dispatch.rs:3100-3104`, `thread_goal_actions.rs:304-328`,
-  `service_tiers.rs:1-159`).
+The six note files in `/root/.cache/craft-tui-research/notes/` were reviewed and merged into the deliverable by the
+continuation; keep them only as raw material. The two claims the predecessor flagged as unchecked (`event_dispatch.rs:3100-3104`,
+`thread_goal_actions.rs:304-328`, `service_tiers.rs:1-159`) are marked Unverified in the deliverable where used.
 
 ---
 
-## 3. Done versus not done, against the deliverable outline
+## 3. Done versus not done (after the continuation)
 
-| # | Section | State |
-|---|---|---|
-| 1 | Method and versions | **Done** |
-| 2 | Feature inventory: launch, onboarding, trust | Partly done (hands-on). Missing: update prompt, model-migration prompt, hooks review, tips |
-| 2 | Overall layout | Partly done. Missing: inline mode, `/tui`, `/raw`, sidebar, resize, mouse settings |
-| 2 | Input composer | Partly done. Missing: editing keys, history Up/Down, queue/steer, image paste, editor, vim, thresholds |
-| 2 | Slash commands | **Done** for the list. Missing: what each opens; why seven are hidden; `/fast` origin |
-| 2 | Keybindings | Sheet and pressed keys only. **Complete keymap not done** |
-| 2 | Conversation rendering | **Not done** (three observed rows) |
-| 2 | Streaming | **Not done** (working and reconnect rows only) |
-| 2 | Tool/command display | User shell only. Model cells, diffs, MCP, web search **not done** |
-| 2 | Approval and sandbox | Presets and flags only. **Prompt anatomy not done** |
-| 2 | Sessions | Resume picker done. Backtrack semantics, fork, export, copy, side conversation **not done** |
-| 2 | Context management | **Not done** beyond `/status` fields |
-| 2 | Model, effort, profiles, providers | Mostly done hands-on; source confirmation missing |
-| 2 | Plan/todo, review, subagents, cloud | **Not done** beyond names |
-| 2 | MCP, plugins, skills, hooks, presets | **Not done** beyond names |
-| 2 | Theming, status line, title | Hands-on done; config keys missing |
-| 2 | Notifications, animations, accessibility | **Not done** |
-| 2 | Headless modes, diagnostics, update, IDE | Names from `--help` only |
-| 3 | Distinctive features | Provisional list of 15 |
-| 4 | Weaknesses and complaints | **Not done** (three own observations; no issue search) |
-| 5 | Mapping hints for Craft | Provisional table |
-| 6 | Open questions | Written |
-| — | Official documentation and changelog | **Not fetched at all** |
+| Area | State |
+|---|---|
+| Method, versions, isolation | Done |
+| Feature inventory, every area of the outline (2.1-2.28) | Done: 465 table rows. Model-output features are source-only |
+| Slash commands | Done: all 66 variants, gating explained; `/debug-config` absence unresolved |
+| Keybindings | Done: every default context, fixed keys, remapping mechanism |
+| Approval prompt anatomy | Done from source (options, keys, default highlight, decisions) |
+| Distinctive features, weaknesses, mapping, open questions | Done (weaknesses from observation and source only) |
+| Official docs | Two pages fetched via redirect; thin on TUI detail |
 
----
+## 4. What remains (optional follow-up)
 
-## 4. Next steps, in priority order
-
-1. **Review the note files.** For each file in `/root/.cache/craft-tui-research/notes/`, open a
-   sample of cited ranges (at least every claim that will be quoted as distinctive, plus a
-   random tenth). Fix or drop rows that do not match. Then merge the rows into the matching
-   section of `codex-tui-features.md`, replacing the `TODO` rows, with the label
-   `Source path:lines@3d86e43`.
-2. **Redo the passes that did not finish** (see §5): composer, sessions and layout, chrome and
-   motion, keymap/config/extensions. The original briefs are reproduced in spirit by the
-   question lists in §1.2 and the deliverable outline; the keymap pass and the `[tui]` config
-   table are the most valuable.
-3. **Complete keybinding table** from `tui/src/keymap.rs` and `keymap/`, one table per context,
-   and reconcile it with the observed sheet (`captures/codex/08-shortcuts-overlay.txt`).
-4. **Approval prompt anatomy** from `tui/src/bottom_pane/approval_overlay.rs`: options, keys,
-   default row, scopes, trace lines. This matters most for Craft's approval design.
-5. **Fetch official documentation**: `developers.openai.com/codex` (CLI features, slash
-   commands, config reference, sandbox and approvals, changelog). Label rows `Documented` with
-   URLs. Use it to resolve conflicts between source and observation.
-6. **Search issues and discussions** on `github.com/openai/codex` for TUI complaints (alternate
-   screen and scrollback, copy/paste, flicker, tmux and SSH, key conflicts) for §4.
-7. **More hands-on, no model needed**: other sizes (80x24, 60x20, 160x50) and resize;
-   `--no-alt-screen`; `/tui`; `/raw`; `/keymap`; `/config`; `/vim`; `/diff` after editing a
-   sandbox file; `/copy`, `/export`; `/agents` and the Left key; `/side`; `/hooks`, `/skills`,
-   `/mcp`, `/presets`, `/pets`, `/goal`, `/review` menus; `/feedback` menu (do not submit);
-   Ctrl+G with `EDITOR` set; history Up/Down; a single Ctrl+C on a fresh empty composer; a slow
-   `!sleep 5` to see the running state and interruption; mouse flags after enabling any mouse
-   setting found in config.
-8. **Decide on a Responses endpoint.** If the owner provides one (or allows a throwaway mock
-   that replays a canned SSE stream), observe streaming, tool cells, diffs and approvals
-   hands-on. Otherwise state clearly that those sections are source-only.
-9. Revise §3 (distinctive features) and §5 (mapping) once the source rows are in, and recount
-   features per area for the final report.
+1. **Hands-on with model output.** Needs a Responses-compatible endpoint or a canned-SSE mock. Would confirm streaming,
+   tool cells, diffs, approval prompts, plan acceptance, compaction, review and subagents (all source-only now).
+2. **Hands-on, no model needed, not yet done:** other sizes (80x24, 60x20, 160x50) and resize; `--no-alt-screen`; `/tui`;
+   `/raw`; `/keymap`; `/config`; `/vim`; `/diff` after editing a sandbox file; `/copy`, `/export`; `/agents`; `/side`;
+   `/hooks`, `/skills`, `/mcp`, `/presets`, `/goal`, `/review` menus; Ctrl+G with `EDITOR`; mouse flags with a mouse setting.
+3. **Issue-tracker complaints** (GitHub issues and discussions) were not searched; section 4 of the deliverable is
+   observation- and source-based. The remaining official pages (config, sandbox, AGENTS.md, changelog) were not read.
+4. Unresolved: why `/debug-config` was absent from the walked popup; mid-turn model change for local sessions; whether
+   `NO_COLOR` is honoured via `supports_color`; goal continuation engine; `codex review` findings view.
+5. The helper sub-agent route was unavailable in the continuation (concurrent-agent limit), so the merge and the
+   spot-checks were done by one agent. About 30 distinctive claims and all 329 qualified citations were checked (see the
+   deliverable section 1.2); the rest of the source rows were not re-opened individually.
 
 ---
 
@@ -289,3 +228,12 @@ Claims reported by the two finished passes (their words, unchecked):
 | Scratch directories | Left in place under `/root/.cache/craft-tui-research/`: `codex-src`, `codex-home`, `sandbox-codex`, `captures`, `notes`, `bin`, plus `paste.txt`, `paste2.txt` |
 | Main checkout | Never touched |
 | Files written in the repository | `docs/research/tui/codex-tui-features.md`, `docs/research/tui/captures/codex/*.txt` (36), `docs/research/tui/handoff/codex-handoff.md` |
+
+### 6.1 Continuation (second agent, 2026-12-01)
+
+| Item | State |
+|---|---|
+| Hands-on runs | None. No `codex` process and no tmux server were started; nothing to clean up |
+| `~/.codex` before and after | `ls -la --time-style=full-iso` at start and end: `auth.json` 2026-11-25 07:57:38, `config.toml` 2026-11-30 14:35:39, `history.jsonl` 2026-12-01 03:38:47 unchanged; only the daemon-owned `logs_2.sqlite*` and `models_cache.json` (daemon-owned) moved. No file under `~/.codex` was opened |
+| Web access | Two official doc pages fetched (no private data sent) |
+| Files written in the repository | the deliverable and this handoff only |

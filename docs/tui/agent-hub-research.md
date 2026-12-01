@@ -945,3 +945,56 @@ with `enter to open and answer`. The subagent waited 12 minutes for the answer w
 **Subagents are not hub rows [Observed].** In every probe the hub showed exactly one row per
 dispatched session; `state.json` has `children: null` and `inFlight { tasks, kinds:
 [local_agent, session_cron] }` counting them. The hub shows no child count or tree.
+
+### 13.5 Attention routing, attach, return, draft
+
+**[Observed]**
+
+- **No notification was emitted.** Across nine recordings (about 450 kB: dispatches, a permission
+  prompt, a question, subagents, five concurrent agents) the byte stream never contained a bell or
+  an OSC 9/777 desktop-notification sequence; tmux's `window_bell_flag` stayed 0. Attention is
+  expressed only by the group (`Needs input`), the counts line, and the terminal title
+  (`1 awaiting input · claude agents`, set with OSC 0 in the same write as the regrouping). The
+  documented notification channel was not configured in this isolated config, so this says what
+  the default produces, not what the feature can do (`85-animation-measurements-model-rows.txt`).
+- **Attached view while another agent needed input** (`84-…`): for 70 s with another session in
+  `Needs input` the attached footer stayed `auto mode on (shift+tab to cycle)`; no `← N agents`
+  count and no title change appeared, and the new `Needs input` row was visible only after
+  returning (`82-hub-needs-input-above-completed.txt`). The `← for agents` hint was shown for a
+  short time after attaching and then dropped.
+- **Draft survives a round trip [Observed]** (`83-reattach-draft-kept.txt`): text typed into an
+  attached session's composer (`draft-keep-me-12345`, not sent) was still there after `Ctrl+Z`
+  to the hub and `Enter` back into the same session. The draft lives in the session process the
+  hub attaches to, not in a hub-side snapshot. Scroll position was not tested.
+- **Attach and return keys [Observed]:** `Enter` on a row attaches (a `Waiting for session to
+  redraw… Ctrl+Z to detach` screen for about 3 s, then the transcript); `Ctrl+Z` returns to the
+  hub with the row selected and the footer hint `enter to return`; `←` on an empty composer also
+  returns, with a single press in this attached context. A turn keeps running while the hub is
+  shown (the permission probe finished its write after `←`).
+- **Process glyph [Observed]:** after the hub had been left alone for a few minutes the finished
+  rows changed from `✻` to `∙` (process exited; they resume from the saved conversation), while
+  the most recently attached row stayed `✻`.
+- **Not exercised:** the first-press `Press ← again to background` flow from a conversation that
+  was started outside the hub, because no conversation could be launched in this pass (the hub is
+  the only Claude Code process I may touch). Its behaviour is as in §2 from the earlier pass.
+
+### 13.6 Animations of model-backed rows
+
+Raw table: `85-animation-measurements-model-rows.txt`. Recording a1-multi: idle, then 1, 3, 5
+agents.
+
+| Question | Result |
+|---|---|
+| Glyph cycle | Same six glyphs and ping-pong order as shell jobs; median period 1492 ms (n=37) against 1402 ms for shell jobs; step interval median 197 ms on the host's 100 ms grid |
+| Shared phase | **Rows with recent output share the same glyph in one write**: snapshots with all five rows busy showed five identical glyphs (`81-…`). Rows that were quiet (`starting…`, empty activity) showed a static `✻`, so a snapshot mixing glyphs is normal (`80-…`). Same rule as the shell rows |
+| Cost with 1 / 3 / 5 working rows | 204 / 364 / 295-443 B/s at 5.0-5.2 writes/s; median write 45 / 68 / 66-92 B. About 11 B per extra animating row per write, smaller than the 15-20 B seen with shell rows because the rows are only partly active |
+| Idle | 0 bytes in 17 s with six finished rows; a single silent working row gave a 56.8 s gap with no write |
+| Row age | Under a minute the age moved in jumps of 3-9 s (`1s`→`6s`→`15s`→`25s`; median 5.6 s), together with activity-text updates, not a 2 s ticker; from a minute on `1m`, `2m`... |
+| Needs-input row | Static `✻` in colour 220, bold name, no pulse, no flash; arrival is one 226 B write plus a 64 B write for the activity |
+| Group change | One frame each (355 B Working→Completed; 226 B Working→Needs input; 1 kB when five rows moved) |
+| Row order | Working rows were again not in a stable order: the five rows rearranged between consecutive snapshots (`80-…` vs `81-…`) |
+| Glyph on idle rows | `✻` while the process is alive, `∙` when it has exited |
+
+Comparison with the shell-job pass: same glyph set, same cycle, same shared phase and same
+instant regrouping; the row age is irregular for model rows; the cost per animating row is lower
+only because fewer rows were active at any instant.

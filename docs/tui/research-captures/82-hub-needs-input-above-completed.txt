@@ -1,0 +1,30 @@
+
+Claude Code v2.1.333
+New sessions: gpt-6-luna · high effort
+~/.cache/craft-ux-research/sandbox
+1 awaiting input · 11 completed
+
+  Needs input
+  ✻ gamma-delta naming                answer: Should I name…   3m
+
+  Completed
+  ✻ long.txt chunk notes              Read `long.txt` in ei…   4m
+❯ ✻ long.txt chunk synopsis           long.txt summarized i…   4m
+  ✻ long.txt eight-chunk review       `long.txt` was read i…   3m
+  ✻ long.txt chunk summaries          Provided one sentence…   4m
+  ✻ long.txt section summaries        Read `long.txt` in ei…   3m
+  ✻ docs .claude inventory            The agent’s results c…   1m
+  ∙ alpha.txt beta.txt choice         You chose beta.txt.      2m
+  ∙ example.com page title            `perm-test.txt` is re…   1m
+  ∙ bash sleep output                 Command output was `d…   3m
+  ∙ note.txt text file                `note.txt` is ready o…   1m
+  ∙ craft-ux-probe directory listing  6                       58s
+
+
+
+
+
+─────────────────────────────────────────────────────────────────
+❯ describe a task for a new session
+─────────────────────────────────────────────────────────────────
+  gpt-6-luna · enter to return · space to reply · ? for shortcuts

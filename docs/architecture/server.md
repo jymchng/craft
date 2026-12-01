@@ -140,14 +140,29 @@ deployments (see [deployment/local.md](../deployment/local.md)).
   unsafe) equals the daemon owner uid (configurable); loopback TCP peers only
   when `AuthPolicy::LocalOwnerOnly`. Others are dropped before a byte is read.
   The local owner is a server administrator.
-* **API tokens**: `ctk_<id>_<secret>`, 256 bits from the OS CSPRNG; only the
-  SHA-256 of the secret is stored; verification is constant-time and does the
-  same work for unknown ids; scopes (`admin`, or a grant name such as
-  `transcript.read`, `debug.inspect`, `raw_payload.read`), expiry, revocation;
-  the secret is returned **once** by `auth.token.create`; no scope escalation.
-  Presented as `Authorization: Bearer` (authenticates HTTP requests and
-  WebSocket/SSE connections up front) or as the `api_token` credential of
-  `auth.authenticate`.
+* **API tokens**: `ctk_<id>_<secret>`, 256 bits from the OS CSPRNG. A record
+  stores a random 16-byte salt and `SHA-256(salt || secret)`, never the token;
+  verification is constant-time and does the same work for unknown ids; scopes
+  (`admin`, or a grant name such as `transcript.read`, `debug.inspect`,
+  `raw_payload.read`), expiry, revocation, coarse last use (persisted at most
+  once a minute); the secret is returned **once** by `auth.token.create`; no
+  scope escalation. `auth.token.list` shows metadata only (own tokens; admins
+  every user's). Presented as `Authorization: Bearer` (authenticates HTTP
+  requests and WebSocket/SSE connections up front) or as the `api_token`
+  credential of `auth.authenticate`.
+* **Token stores**: `MemoryTokenStore` (nothing survives a restart; tests and
+  embedders) and `DurableTokenStore` (write-through to the application's
+  `ApiTokenRepo`, the `api_tokens` table in SQLite; the daemon uses it). Both
+  keep a verification cache, so the per-request revocation check never reads
+  storage; only create, revoke, import and the last-use update write.
+* **Configuration tokens**: the embedder resolves `[server.auth] token`
+  (`env` / private `file`) and hands it to `ServerBuilder::config_tokens`; at
+  `serve` it is imported (`TokenStore::import_config`) as the local owner with
+  `admin`, salted and hashed like any token, under a record id derived from the
+  configuration path. A value of any shape is accepted and compared in constant
+  time; rotating the value replaces the record (a revoked one becomes usable
+  again only with a new value); a reference removed from the configuration is
+  revoked at the next start. The value is never logged.
 * Failures are answered with one coarse `-32001` after a uniform delay, audited
   (rate-limited log lines, no credential material) and counted.
 * Revocation closes live connections authenticated with the token and is
@@ -211,17 +226,39 @@ informational: entries appear on hello, update on traffic, disappear on close or
 
 ## Shutdown
 
-`ServerHandle::shutdown(deadline)` (also triggered by `system.shutdown`), bounded
-and idempotent:
+Two phases, so that an embedder can stop the control plane between them while
+clients are still connected and subscribed (the daemon does exactly that, see
+[daemon.md](daemon.md#shutdown)):
+
+**`ServerHandle::begin_drain()`**: immediate, idempotent.
 
 1. stop accepting, mark draining (new requests: `-32013 serverShuttingDown`);
-2. `system.notice {kind: "shutting_down"}` to every bidirectional connection;
+2. `system.notice {kind: "shutting_down"}` to every bidirectional connection.
+
+In-flight requests keep running and subscriptions keep delivering: events
+committed while draining (a parked turn's `runtime.recovering`, process exits)
+still reach subscribers.
+
+**`ServerHandle::close(deadline)`**: bounded and idempotent; begins draining
+first if nobody did.
+
 3. wait for in-flight requests (up to the deadline);
-4. stop the outbox relay (which drains committed events) and the approval sweeper;
-5. close all connections (WebSocket 1001), await supervisors; tasks still
-   running at the deadline are aborted (`ShutdownReport.tasks_remaining` is
-   asserted to be 0);
-6. remove the unix socket file.
+4. when a relay was handed over (`ServerBuilder::relay`), let it deliver every
+   committed event to the hub;
+5. flush subscriptions: every bridge writes what the hub already queued for it
+   (without waiting for more) and ends; bounded by 2 s
+   (`ShutdownReport.subscriptions_flushed`);
+6. close all connections (the writer flushes its queue first; WebSocket 1001),
+   await supervisors; tasks still running at the deadline are aborted
+   (`ShutdownReport.tasks_remaining` is asserted to be 0);
+7. stop the relay and the approval sweeper when they were handed over;
+8. remove the unix socket file.
+
+`ServerHandle::shutdown(deadline)` is both phases back to back. `system.shutdown`
+begins draining and then closes, unless the server was built with
+`ServerBuilder::managed_shutdown(true)`: then it only drains and resolves
+`ServerHandle::shutdown_requested()`, and the embedder runs its own ordered
+sequence around `close`.
 
 Sessions, turns and runtimes are untouched; clients reconnect and resume from
 the durable log (tested across a server restart on the same store).

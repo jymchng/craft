@@ -213,6 +213,7 @@ api_namespaces! {
         authenticate => "auth.authenticate", AuthAuthenticate(m::AuthAuthenticateParams) -> m::AuthAuthenticateResult;
         token_create => "auth.token.create", AuthTokenCreate(m::AuthTokenCreateParams) -> m::AuthTokenCreateResult;
         token_revoke => "auth.token.revoke", AuthTokenRevoke(m::AuthTokenRevokeParams) -> m::AuthTokenRevokeResult;
+        token_list => "auth.token.list", AuthTokenList(m::AuthTokenListParams) -> m::AuthTokenListResult;
     }
     clients => ClientsApi, "client" {
         hello => "client.hello", ClientHello(m::ClientHelloParams) -> m::ClientHelloResult;

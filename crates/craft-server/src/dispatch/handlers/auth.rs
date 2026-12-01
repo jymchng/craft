@@ -1,4 +1,4 @@
-//! `auth.*`: authentication, token creation and revocation.
+//! `auth.*`: authentication, token creation, listing and revocation.
 //!
 //! Failure policy: every failed `auth.authenticate` is answered with the same
 //! coarse `authentication` error after the same delay
@@ -12,13 +12,13 @@ use std::collections::BTreeSet;
 use craft_protocol::ids::{TokenId, UserId as WireUserId};
 use craft_protocol::jsonrpc::RpcError;
 use craft_protocol::methods::{
-    AuthAuthenticateResult, AuthTokenCreateResult, AuthTokenRevokeResult, Credentials, Request,
-    Response,
+    AuthAuthenticateResult, AuthTokenCreateResult, AuthTokenListParams, AuthTokenListResult,
+    AuthTokenRevokeResult, Credentials, Request, Response, TokenSummary,
 };
 
 use super::Call;
 use super::client::register_pending_client;
-use crate::auth::{AuthContext, NewToken, TokenError, scopes};
+use crate::auth::{AuthContext, NewToken, TokenError, TokenInfo, scopes};
 use crate::error_map::{
     authentication_error, authorization_error, not_implemented, validation_error,
 };
@@ -29,6 +29,7 @@ pub(crate) async fn handle(call: &Call<'_>, request: Request) -> HandlerResult<R
         Request::AuthAuthenticate(p) => authenticate(call, p.credentials).await,
         Request::AuthTokenCreate(p) => create_token(call, p).await,
         Request::AuthTokenRevoke(p) => revoke_token(call, p.token_id.as_str()).await,
+        Request::AuthTokenList(p) => list_tokens(call, p).await,
         other => Err(not_implemented(other.method().as_str(), "not an auth method").into()),
     }
 }
@@ -69,6 +70,7 @@ async fn authenticate(call: &Call<'_>, credentials: Credentials) -> HandlerResul
                         TokenError::Invalid => "token_invalid",
                         TokenError::Expired => "token_expired",
                         TokenError::Revoked => "token_revoked",
+                        TokenError::Unavailable => "token_store_unavailable",
                     };
                     return Err(fail(call, reason).await.into());
                 }
@@ -155,9 +157,64 @@ async fn revoke_token(call: &Call<'_>, token_id: &str) -> HandlerResult<Response
         Some(info) => auth.is_admin() || info.user_id == auth.user_id,
         None => false,
     };
-    let revoked = owned && shared.tokens.revoke(token_id).await;
+    let revoked = owned
+        && shared
+            .tokens
+            .revoke(token_id, shared.now())
+            .await
+            .map_err(|e| crate::error_map::internal_error(&e.to_string(), None))?;
     if revoked {
         shared.connections.close_for_token(token_id);
     }
     Ok(Response::AuthTokenRevoke(AuthTokenRevokeResult { revoked }))
+}
+
+/// `auth.token.list`: metadata of the caller's tokens (an admin: every
+/// user's, optionally narrowed to one). Never secrets or digests.
+async fn list_tokens(call: &Call<'_>, p: AuthTokenListParams) -> HandlerResult<Response> {
+    let shared = call.shared;
+    let Some(auth) = &call.auth else {
+        return Err(authentication_error("not_authenticated").into());
+    };
+    let requested = match &p.user_id {
+        Some(u) => Some(crate::mapping::dom(u.as_str(), "user_id")?),
+        None => None,
+    };
+    let user = if auth.is_admin() {
+        requested
+    } else {
+        // Another user's tokens look like no tokens (no existence leak).
+        match requested {
+            Some(u) if u != auth.user_id => {
+                return Ok(Response::AuthTokenList(AuthTokenListResult {
+                    tokens: Vec::new(),
+                }));
+            }
+            _ => Some(auth.user_id),
+        }
+    };
+    let now = shared.now();
+    let tokens = shared
+        .tokens
+        .list(user)
+        .await
+        .into_iter()
+        .filter(|t| p.include_inactive || t.is_active(now))
+        .map(|t| summary(&t))
+        .collect::<Result<Vec<_>, _>>()?;
+    Ok(Response::AuthTokenList(AuthTokenListResult { tokens }))
+}
+
+fn summary(t: &TokenInfo) -> Result<TokenSummary, crate::mapping::HandlerError> {
+    Ok(TokenSummary {
+        token_id: wire::<TokenId>(&t.id)?,
+        user_id: wire::<WireUserId>(&t.user_id)?,
+        name: t.name.clone(),
+        scopes: t.scopes.iter().cloned().collect(),
+        source: t.source.label().to_owned(),
+        created_at: t.created_at,
+        expires_at: t.expires_at,
+        revoked_at: t.revoked_at,
+        last_used_at: t.last_used_at,
+    })
 }

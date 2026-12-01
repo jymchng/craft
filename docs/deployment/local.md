@@ -70,12 +70,32 @@ a server administrator and can mint API tokens for other clients:
  "meta":{"idempotency_key":"mint-laptop-web-1"}}
 ```
 
-The result carries `token` (`ctk_...`) **once**; only its SHA-256 is stored.
+The result carries `token` (`ctk_...`) **once**; only a salted SHA-256 digest is
+stored (table `api_tokens`), so tokens, their revocation and their last use
+survive daemon restarts.
 Scopes: `admin` (everything, including `system.shutdown`, `diagnostics.run`,
 `/metrics`), or a grant name (`transcript.read`, `debug.inspect`, `trace.read`,
 `raw_payload.read`, ...). A caller cannot mint scopes it does not hold.
 Revoke with `auth.token.revoke {"token_id": "tok_..."}`: connections using the
-token are closed immediately.
+token are closed immediately. `auth.token.list` shows your tokens (an admin sees
+every user's; `"include_inactive": true` adds revoked and expired ones):
+metadata only, never a secret.
+
+A deployment can also declare one token in the configuration, which the daemon
+imports at every start (it acts as the local owner, with `admin`):
+
+```toml
+[server.auth]
+mode = "token"
+token = { file = "/etc/craft/server-token" }   # chmod 600; or { env = "CRAFT_TOKEN" }
+```
+
+The value may have any shape (for example `openssl rand -hex 32`). With
+`mode = "token"` the daemon refuses to start when the reference cannot be
+resolved (missing variable, missing file, or a file readable by group or
+others). Rotating the value replaces the stored digest; removing the reference
+revokes the imported token at the next start. The CLI presents the same
+reference (or `CRAFT_TOKEN`) when it connects.
 
 Use a token over HTTP or WebSocket:
 

@@ -13,6 +13,7 @@ use craft_protocol::events::event_types;
 use craft_protocol::methods::Method;
 use craft_protocol::version::VersionRange;
 use tokio::sync::{Notify, OnceCell};
+use tokio_util::sync::CancellationToken;
 use tokio_util::task::TaskTracker;
 
 use crate::auth::{AuthAudit, TokenStore};
@@ -44,6 +45,9 @@ pub struct Lifecycle {
     started: Instant,
     shutdown_requested: Notify,
     requested: Mutex<Option<Duration>>,
+    /// Fired by the close phase of a shutdown: subscription bridges write
+    /// what is already queued for them and end.
+    closing: CancellationToken,
 }
 
 impl Lifecycle {
@@ -55,7 +59,23 @@ impl Lifecycle {
             started: Instant::now(),
             shutdown_requested: Notify::new(),
             requested: Mutex::new(None),
+            closing: CancellationToken::new(),
         }
+    }
+
+    /// Fired when the server enters the close phase of a shutdown (after
+    /// draining): subscription bridges flush and end.
+    pub(crate) fn closing(&self) -> &CancellationToken {
+        &self.closing
+    }
+
+    /// Whether a shutdown was requested (`system.shutdown`).
+    #[must_use]
+    pub fn is_shutdown_requested(&self) -> bool {
+        self.requested
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .is_some()
     }
 
     /// Whether the server is draining: new requests are refused with
@@ -107,7 +127,7 @@ impl Lifecycle {
             .requested
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(grace);
-        self.shutdown_requested.notify_one();
+        self.shutdown_requested.notify_waiters();
     }
 
     pub(crate) async fn shutdown_requested(&self) -> Duration {

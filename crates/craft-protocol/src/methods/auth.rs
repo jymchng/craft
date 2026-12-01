@@ -158,3 +158,53 @@ pub struct AuthTokenRevokeResult {
     /// already revoked (idempotent).
     pub revoked: bool,
 }
+
+/// Params of `auth.token.list`.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub struct AuthTokenListParams {
+    /// Only tokens of this user. Callers without the `admin` scope always see
+    /// only their own user's tokens; an admin sees every user's unless this
+    /// narrows it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub user_id: Option<UserId>,
+    /// Include revoked and expired tokens (default: active ones only).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub include_inactive: bool,
+}
+
+/// One token as `auth.token.list` shows it: metadata only, never the secret
+/// or anything derived from it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TokenSummary {
+    /// Token record id.
+    pub token_id: TokenId,
+    /// The user the token acts as.
+    pub user_id: UserId,
+    /// Name.
+    pub name: String,
+    /// Granted scopes.
+    #[serde(default)]
+    pub scopes: Vec<String>,
+    /// Where the token came from: `api` (`auth.token.create`) or `config`
+    /// (imported from the server configuration at startup). Open-ended.
+    pub source: String,
+    /// Creation time.
+    pub created_at: DateTime<Utc>,
+    /// Expiry.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub expires_at: Option<DateTime<Utc>>,
+    /// Revocation time.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub revoked_at: Option<DateTime<Utc>>,
+    /// Last successful authentication (coarse, about a minute).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last_used_at: Option<DateTime<Utc>>,
+}
+
+/// Result of `auth.token.list`, ordered by creation time.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AuthTokenListResult {
+    /// The tokens.
+    #[serde(default)]
+    pub tokens: Vec<TokenSummary>,
+}

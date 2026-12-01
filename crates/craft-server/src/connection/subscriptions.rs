@@ -18,6 +18,17 @@
 //!    (`next.after_sequence == previous.through_sequence`), also over sequences
 //!    withheld by the filter or by capability gating.
 //!
+//! # Server shutdown
+//!
+//! When the server enters the close phase of a shutdown (after the control
+//! plane has parked its turns and the outbox relay has delivered the final
+//! committed events to the hub), every bridge takes what the hub has already
+//! queued for it (without waiting, bounded by [`CLOSE_DRAIN_FRAMES`]),
+//! writes it, and ends. Only then are connections closed, and the writer
+//! flushes the outbound queue before the transport closes, so a subscriber
+//! receives the events that describe the shutdown (for example
+//! `runtime.recovering`) before its connection ends.
+//!
 //! A subscription whose hub buffer overflows is terminated by the hub
 //! (`ResyncRequired`); the bridge reports it with a `system.notice`
 //! notification (`kind = "resync_required"`, carrying the cursor to resume
@@ -91,6 +102,9 @@ const MAX_STREAM_GAP_MARKERS: usize = 256;
 /// size, so one notification stays far below frame limits however large the
 /// producer's chunks are.
 const STREAM_NOTIFY_SOFT_BYTES: usize = 256 * 1024;
+/// Upper bound of hub frames a bridge takes when the server closes: what is
+/// already queued is written, nothing is awaited.
+const CLOSE_DRAIN_FRAMES: usize = 4096;
 
 /// `session.subscribe`.
 pub(crate) async fn subscribe(
@@ -187,7 +201,8 @@ pub(crate) async fn subscribe(
         stream_bytes: 0,
         stream_gaps: Vec::new(),
     };
-    conn.spawn(run(bridge, sub, gate, cancel));
+    let closing = shared.lifecycle.closing().clone();
+    conn.spawn(run(bridge, sub, gate, cancel, closing));
     Ok(Response::SessionSubscribe(SubscribeResult {
         subscription_id: sub_id,
         session_id: wire_session,
@@ -254,6 +269,7 @@ async fn run(
     mut sub: Subscription,
     gate: oneshot::Receiver<()>,
     cancel: CancellationToken,
+    closing: CancellationToken,
 ) {
     tokio::select! {
         _ = gate => {}
@@ -271,6 +287,7 @@ async fn run(
         let first = if b.phase == SubscriptionPhase::Replay {
             tokio::select! {
                 () = cancel.cancelled() => break,
+                () = closing.cancelled() => { drain_on_close(&mut b, &mut sub, &mut end); break }
                 r = tokio::time::timeout(REPLAY_IDLE_POLL, sub.next()) => match r {
                     Ok(f) => f,
                     Err(_) => {
@@ -287,6 +304,7 @@ async fn run(
         } else {
             tokio::select! {
                 () = cancel.cancelled() => break,
+                () = closing.cancelled() => { drain_on_close(&mut b, &mut sub, &mut end); break }
                 f = sub.next() => f,
             }
         };
@@ -315,6 +333,29 @@ async fn run(
         b.notify_end(&end);
     }
     finish(&b, &mut sub);
+}
+
+/// The server is closing: write what the hub already queued for this
+/// subscription, without waiting for more, then let the bridge end.
+fn drain_on_close(b: &mut Bridge, sub: &mut Subscription, end: &mut Option<End>) {
+    use futures::FutureExt;
+
+    let mut batch: Vec<EventEnvelope> = Vec::new();
+    let mut taken = 0;
+    while end.is_none() && taken < CLOSE_DRAIN_FRAMES {
+        let Some(frame) = sub.next().now_or_never() else {
+            break;
+        };
+        let dt = sub.delivered_through().map_or(0, Sequence::get);
+        b.take(frame, &mut batch, end, dt);
+        taken += 1;
+        if batch.len() >= b.shared.config.limits.max_event_batch {
+            b.flush(std::mem::take(&mut batch), dt);
+        }
+    }
+    let dt = sub.delivered_through().map_or(0, Sequence::get);
+    b.flush(batch, dt);
+    b.flush_stream();
 }
 
 /// Bytes of text an ephemeral frame carries (what dominates its wire size).

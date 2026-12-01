@@ -134,6 +134,7 @@ struct Inner {
     gates: Mutex<HashMap<RequestId, oneshot::Sender<()>>>,
     last_inbound_ms: AtomicU64,
     started: Instant,
+    auth_failures: std::sync::atomic::AtomicU32,
 }
 
 /// Cheap-to-clone handle to a connection's state.
@@ -182,7 +183,16 @@ impl ConnectionCtx {
             gates: Mutex::new(HashMap::new()),
             last_inbound_ms: AtomicU64::new(0),
             started: Instant::now(),
+            auth_failures: std::sync::atomic::AtomicU32::new(0),
         }))
+    }
+
+    /// Counts one failed authentication on this connection; returns the total.
+    pub fn note_auth_failure(&self) -> u32 {
+        self.0
+            .auth_failures
+            .fetch_add(1, std::sync::atomic::Ordering::AcqRel)
+            .saturating_add(1)
     }
 
     /// A context for one stateless HTTP request: no push channel.

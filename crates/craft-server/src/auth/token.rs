@@ -53,6 +53,8 @@ pub const TOKEN_ID_PREFIX: &str = "tok_";
 const LAST_USE_RESOLUTION: Duration = Duration::seconds(60);
 /// Bytes of salt per record.
 const SALT_BYTES: usize = 16;
+/// Configured tokens shorter than this are accepted with a warning.
+const MIN_CONFIG_TOKEN_CHARS: usize = 24;
 
 /// Why a presented token was not accepted, or a token operation failed. The
 /// wire error for a failed authentication is always the same coarse
@@ -515,6 +517,16 @@ impl Core {
             if value.trim().is_empty() {
                 report.rejected += 1;
                 continue;
+            }
+            if value.chars().count() < MIN_CONFIG_TOKEN_CHARS {
+                // Accepted (existing deployments keep working), but a short
+                // shared secret is open to online guessing.
+                tracing::warn!(
+                    component = "server",
+                    reference = %token.reference,
+                    min_chars = MIN_CONFIG_TOKEN_CHARS,
+                    "the configured token is short; use a long random value"
+                );
             }
             let id = config_record_id(&token.reference);
             wanted.insert(id.clone());

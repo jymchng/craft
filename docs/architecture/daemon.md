@@ -347,12 +347,9 @@ The full table, with honest status per criterion, is `docs/development/acceptanc
   `fail_delegation` are not called by the runtime, so the delegation stays `running` and the
   parent never receives `agent.completed` / `agent.failed`. The agent loop has no delegation tool
   either: children are spawned by clients, not by a parent's model.
-* **Live deltas**: the live-delivery sink of the subscription hub is not attached to the gateway
-  or to the tool event publisher yet. Both attachment points are marked `HOOK(ephemeral-sink)`
-  (`compose::runtime::build_gateway`, the one place the gateway is built, and
-  `adapters::publisher`). Until then clients get durable events only; live tool output is
-  dropped, never stored. Durable truth (`item.completed`, the transcript, the tool record) is
-  unaffected.
+* **Live output without a worker token**: tool output published without a fencing token (a
+  tool invoked outside a turn) is dropped, never delivered; tool output is truncated at the tool
+  runtime's `max_output_events` per call, as before.
 * **Steering**: the agent runner does not consume the steer inbox; `turn.steer` input is durable
   and seen by the next model request only if the loop re-reads the transcript.
 * **Grants**: `permission.approve` cannot attach an "allow for ..." grant yet (ADR 0014).

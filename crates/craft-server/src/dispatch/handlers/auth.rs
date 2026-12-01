@@ -5,6 +5,9 @@
 //! (`limits.auth_failure_delay`), whatever the reason (unknown token, wrong
 //! secret, expired, revoked, ineligible peer). The precise reason goes to the
 //! rate-limited audit log and a bounded metric label, never to the client.
+//! A persistent connection that fails more than
+//! `limits.max_auth_failures_per_connection` times is closed (policy
+//! violation) after the answer, which bounds online guessing per connection.
 //! Credential material is never logged or echoed.
 
 use std::collections::BTreeSet;
@@ -42,8 +45,20 @@ async fn fail(call: &Call<'_>, reason: &'static str) -> RpcError {
         reason,
     );
     shared.metrics.auth_failure(reason);
+    let failures = call.conn.note_auth_failure();
     // Uniform delay so timing does not reveal which check failed.
     tokio::time::sleep(shared.config.limits.auth_failure_delay).await;
+    if call.conn.is_bidirectional()
+        && failures > shared.config.limits.max_auth_failures_per_connection
+    {
+        // The answer is still queued by the dispatcher; the writer flushes
+        // it on a policy-violation close.
+        shared.metrics.auth_failure("too_many_failures");
+        call.conn
+            .close(crate::connection::CloseReason::PolicyViolation(
+                "too many failed authentications".to_owned(),
+            ));
+    }
     authentication_error("invalid_credentials")
 }
 

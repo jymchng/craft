@@ -141,13 +141,15 @@ is to delete what should not have been written.
 | Emit `item.updated` with the full text at every snapshot | Storage quadratic in message length; kept as an option for producers, the row snapshot plus a small `message.updated` notice is the default |
 | Validate the fence on every ephemeral batch | Two store reads per token batch; `fence_ttl = 0` remains available where that is acceptable |
 
-## Follow-ups (not part of this decision's implementation)
+## Follow-ups
 
-- `EventStore::append` still accepts `EphemeralStream` types (historical logs, and writers that
-  bypass the gateway). Rejecting them at the store, as it already rejects telemetry-only types,
-  would turn the rule into an invariant; it needs a migration story for existing rows.
-- `craft-tools` publishes `tool.execution.output` through the `EventPublisher` port. Its daemon
-  implementation must route ephemeral types to the same sink (it has no production
-  implementation yet).
+- *Done.* `EventStore::append` refuses `EphemeralStream` types, like telemetry-only ones, with
+  the typed `Constraint` error of `ports::not_appendable` (contract suite: memory and SQLite;
+  plain appends and unit-of-work batches). Migration story: none is needed; existing rows are
+  never rewritten and stay readable and replayable (tested in `craft-storage`).
+- *Done.* The daemon's `EventPublisher` (`StoreEventPublisher`) hands `tool.execution.output`
+  to the same `StoreGateway` the worker uses (fenced with the caller's token, cached as in point
+  4; `stream_seq` is the tool's `chunk_index`; offsets per stdout/stderr), and the process
+  recorder offers `process.output` to the hub. Both are covered by `e2e_live_output`.
 - Tool-call-argument deltas (`field: "arguments"`) are representable on the wire but no producer
   emits them yet.

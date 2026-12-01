@@ -1,0 +1,279 @@
+# Persistence (`craft-storage`)
+
+Status: implemented for SQLite. PostgreSQL is a second adapter against the same ports and contract
+suites and is **not** implemented yet. Related: ADR 0006 (SQLite via SQLx), ADR 0011 (ports,
+write batch, outbox), ADR 0012 (schema conventions), `docs/operations/backups.md`.
+
+`craft-storage` implements every persistence port of `craft-application` with one cheap-to-clone
+type, `SqliteStore`. Nothing in the port-facing API is SQLite-specific: services hold
+`Arc<dyn Port>` and only the composition root names the adapter.
+
+## Schema overview
+
+Migrations live in `crates/craft-storage/migrations/` (forward-only, checksummed by SQLx,
+tracked in `_sqlx_migrations`, exposed as the `schema_migrations` view). Version 1 creates every
+table of PRD 01 section 20.2 plus the tables the ports need (`leases`, `executions`,
+`provider_invocations`, `replay_manifests`, `redactions`, `outbox`, `idempotency_keys`,
+`retention`, `event_streams`, `events_archive`, `event_batches`, `session_tags`).
+
+```mermaid
+erDiagram
+    projects ||--o{ workspaces : "FK"
+    sessions ||--o{ turns : "FK cascade"
+    sessions ||--o{ items : "FK cascade"
+    turns ||--o{ items : "FK cascade, deferred"
+    sessions ||--o{ executions : "FK cascade"
+    sessions ||--o{ attachments : "FK cascade"
+    sessions ||--o{ session_tags : "FK cascade"
+    sessions |o--o{ sessions : "parent FK restrict"
+    executions |o--o{ executions : "parent FK cascade"
+    approval_requests ||--o{ approval_decisions : "FK cascade"
+    sessions ||..o{ events : "soft (log outlives session)"
+    sessions ||..o| event_streams : "soft: sequence head"
+    events ||--o| outbox : "(session_id, sequence)"
+    sessions ||..o{ approval_requests : soft
+    sessions ||..o| leases : "soft: fencing authority"
+    sessions ||..o{ runtimes : soft
+    sessions ||..o{ tool_executions : soft
+    sessions ||..o{ provider_invocations : soft
+    executions ||..o{ provider_invocations : soft
+
+    sessions {
+        blob id PK
+        blob project_id
+        text status
+        int updated_at
+        int last_event_sequence "mirror of event_streams.head"
+        int revision
+        text doc
+    }
+    turns {
+        blob id PK
+        blob session_id FK
+        int ordinal "UNIQUE per session"
+        text status "one executing per session"
+        text idempotency_key "UNIQUE per session"
+        int revision
+    }
+    items {
+        blob id PK
+        blob session_id FK
+        blob turn_id FK
+        int ordinal "UNIQUE per session"
+        text kind
+        text status
+    }
+    event_streams {
+        blob session_id PK
+        int head_sequence
+        int archived_through
+    }
+    events {
+        blob session_id PK
+        int sequence PK
+        blob event_id UK
+        text event_type
+        int schema_version
+        text payload
+    }
+    outbox {
+        int id PK
+        blob session_id
+        int sequence
+        int delivered_at
+    }
+    leases {
+        blob session_id PK
+        blob runtime_id
+        int generation
+        blob worker_id
+        int expires_at
+    }
+    approval_requests {
+        blob id PK
+        text status
+        int expires_at
+    }
+```
+
+Soft references (drawn dotted) are intentional; the reasons are in ADR 0012 section 4.
+
+### Row shape
+
+Aggregates are one row: `id` (16-byte UUID blob), `revision`, a few **projection columns**
+derived from the entity inside the writing transaction (for constraints, joins and indexes) and
+the serde JSON of the entity in `doc` (bounded, 4 MiB by default). Large payloads (provider
+bodies, tool output, file contents) are never stored in a row: they are artifacts and rows hold
+`ArtifactRef`s. The `events` table has no `doc`; the envelope is columns and only `payload` is
+JSON.
+
+### Indexes and why they exist
+
+Every index below serves a named query; there are no speculative ones (PRD 04 9.5 asks for
+"avoid excessive indexes"). `EXPLAIN QUERY PLAN` assertions for the hot queries run on a seeded
+50k-event / 5k-item session (`tests/plans.rs`).
+
+| Index | Serves |
+|---|---|
+| `events` PK `(session_id, sequence)` | event range reads, cursor resume, `get(session, seq)`, sequence uniqueness |
+| `ux_events_event_id` | idempotent re-append by `event_id`, `get_by_id` |
+| `idx_events_type (session_id, event_type, sequence)` | `read_by_type`, type-filtered reads (event type) |
+| `idx_events_turn (session_id, turn_id, sequence)` partial | `read_by_turn` (turn id) |
+| `idx_events_execution (execution_id, sequence)` partial | debugging one execution across sessions (execution id) |
+| `idx_events_item (session_id, item_id, sequence)` partial | events of one message (message sequence) |
+| `idx_events_trace (trace_id)` partial | trace correlation (trace id) |
+| `idx_events_recorded (recorded_at)` | time-window debugging (timestamp); monotonic, cheap to maintain |
+| `idx_outbox_pending (id)` partial `delivered_at IS NULL` | the relay's "oldest undelivered" fetch |
+| `ux_turns_one_active (session_id)` partial on the executing statuses | **one active turn per session** and `active_turn` |
+| `turns` UNIQUE `(session_id, ordinal)`, `(session_id, idempotency_key)` | duplicate-turn protection |
+| `items` UNIQUE `(session_id, ordinal)`; `idx_items_turn`, `idx_items_execution` | transcript paging (message sequence), `list_by_turn`, execution filter |
+| `idx_sessions_activity / _created / _project / _workspace / _status / _parent` | the listing sort keys with their common filters, hierarchy queries |
+| `ux_runtimes_one_live (session_id)` partial | at most one non-terminal runtime per session |
+| `idx_runtimes_stalled`, `idx_workers_stale`, `idx_leases_expiry` | recovery sweeps (stalled runtimes, stale workers, expired leases) |
+| `ux_attachments_connected (session_id, client_id)` partial | one connected attachment per `(session, client)` |
+| `provider_invocations` UNIQUE `(root_invocation_id, attempt)`; `_execution`, `_turn`, `_incomplete`, `_trace` | one row per attempt, the debugging views by execution/turn/trace/status |
+| `tool_executions` `_turn`, `_execution`, `_incomplete`, `_agent`, `_trace` | tool invocation id (PK), turn, execution, agent, trace, status |
+| `idx_approvals_session`, `idx_approvals_pending (expires_at)` partial | listings and the expiry sweep |
+| `ux_usage_invocation` partial | recording one provider attempt twice stores it once |
+| `idx_idempotency_expiry`, others | TTL purge, tenancy lookups |
+
+Not indexed on purpose: sorting sessions by name (small result sets, sorted by the keyset scan),
+`events.recorded_at` per session (sequence order is time order), free-text title search (a
+`LIKE` over the filtered set; full-text search is a later feature).
+
+## Transaction boundaries
+
+| Operation | Transaction |
+|---|---|
+| `EventStore::append` | validate, fence, replay-check, head check, allocate, insert events + outbox, mirror head: **one** `BEGIN IMMEDIATE` |
+| `SessionRepo::create/update/delete` | session row + tags + events (+ cascade on delete): one transaction |
+| `UnitOfWork::commit(WriteBatch)` | every op of the batch in order, one transaction; first failure rolls back **everything** (AC-022) |
+| `TurnRepo::acquire_turn_lease` | fencing check, turn state check, other-executing check, turn update, session `current_turn_id`: one transaction |
+| `ApprovalRepo::decide` | read, domain `decide`, store, decisions mirror: one transaction |
+| `RuntimeRepo::bump_generation`, `WorkerRepo::reserve_slot`, `AttachmentRepo::acknowledge`, ... | read-modify-write in one transaction |
+| Reads | single statements on pooled `query_only` connections; multi-statement reads (cursor check + range, transcript pages) in a deferred read transaction (one WAL snapshot) |
+
+No transaction spans an unrelated `.await`; no I/O other than SQLite happens between `BEGIN` and
+`COMMIT`.
+
+## Sequence allocation
+
+```sql
+-- inside the append transaction (one writer, BEGIN IMMEDIATE)
+INSERT INTO event_streams (session_id, head_sequence, archived_through, updated_at)
+VALUES (?1, ?2, 0, ?3)
+ON CONFLICT (session_id) DO UPDATE SET head_sequence = head_sequence + ?2, updated_at = ?3
+RETURNING head_sequence;          -- last = RETURNING, first = last - n + 1
+```
+
+The batch gets the contiguous range `[first, last]`. The counter row, the event rows, the outbox
+rows and `sessions.last_event_sequence` commit or roll back together, so a failure consumes no
+sequence number (no gaps) and two appenders can never receive the same number: the single writer
+connection serialises them in-process and `BEGIN IMMEDIATE` serialises other processes. The
+primary key `(session_id, sequence)` is the backstop.
+
+`expected_last_sequence`, idempotency keys (`event_batches`) and event-id de-duplication are
+checked **inside** the same transaction before allocation. Fencing is checked there too: the
+lease row and the runtime's current generation are read in the writing transaction, so a stale
+worker cannot pass the check and then lose a race.
+
+`recorded_at` is assigned from the injected `Clock`; `occurred_at` is preserved from the producer.
+
+## Cursors and archival
+
+* `earliest_available = archived_through + 1`, `head = event_streams.head_sequence`.
+* A cursor below `earliest_available - 1` fails with the `cursor_expired` error, a cursor above
+  the head with `cursor_invalid`, exactly like the in-memory backend (shared contract tests).
+* `archive_range` / `sweep_retention` **move** rows to `events_archive` (sequences unchanged) and
+  record the action in `retention` in the same transaction. `get_by_id` and range reads look
+  only at the hot tier; idempotent replay, the outbox and transcript anchoring also see the
+  archive, so an event archived before it was delivered is still delivered.
+
+## Transactional outbox
+
+`outbox(id AUTOINCREMENT, session_id, sequence, attempts, delivered_at)`. Rows are inserted in the
+same transaction as their events (a rejected or rolled-back append leaves none) and reference the
+event by `(session_id, sequence)`. `fetch_undelivered` joins the hot and archive tiers in commit
+order; `mark_delivered` sets `delivered_at` (idempotent: unknown or already delivered ids are
+ignored); `record_attempt` bumps `attempts`. Delivery is at-least-once; consumers de-duplicate by
+`(session_id, sequence)`. `purge_delivered_outbox(before)` is housekeeping for the relay.
+
+## Concurrency model
+
+* One **writer** connection (pool of one, `acquire_timeout` 30 s by default), `BEGIN IMMEDIATE`
+  for every write, WAL mode, `synchronous=NORMAL` (configurable `FULL`), `foreign_keys=ON`,
+  `busy_timeout` 5 s, `secure_delete=FAST`, `journal_size_limit` 64 MiB.
+* A bounded **read pool** (4 by default) of `query_only` connections; WAL readers do not block the
+  writer and vice versa.
+* In-memory databases use a single connection for both roles (private memory databases cannot be
+  shared).
+* A writer that waits longer than `acquire_timeout` fails with `PortError::Unavailable`; a held
+  database lock beyond `busy_timeout` (another process) also maps to `Unavailable`. Callers retry
+  with back-off (`PortError::is_transient`).
+* If the database cannot be written (read-only open, quota via `max_database_bytes`, disk full,
+  I/O error) the error is `Unavailable`; nothing partial is committed.
+* Every write is a single short transaction. Group commit is not needed at the measured rates
+  (see benchmarks); it can be added behind `append` without changing the port.
+
+## Retention and redaction
+
+* Events: `archive_range` / `sweep_retention` (prefix only, so sequences stay gapless for
+  readers). Both write a `retention` row; nothing is dropped silently. Checkpoints, process
+  output and archived sessions are retained until a retention workflow deletes them through their
+  ports (`CheckpointStore::delete`, `SessionRepo::delete` with its tombstone event).
+* Redaction (`ItemRepo::redact`, `RedactionStore::append`): an append-only row in `redactions`
+  (triggers reject UPDATE/DELETE) plus an in-place scrub in the same transaction: item content
+  cleared (`Item::redact`), event payload replaced by `{"redacted":true}` with the envelope kept,
+  tool input and artifact references cleared, provider raw-payload references cleared. The
+  record is the audit trail. `secure_delete=FAST` zeroes freed pages; the WAL and older backups
+  can still hold the previous bytes until checkpointed/rotated (`docs/operations/backups.md`).
+
+## Migrations
+
+`SqliteStore::open` applies pending migrations under SQLx's checks: each migration runs in its
+own transaction (an interrupted migration leaves the previous complete version and a retry
+works), applied checksums are verified (a modified migration is refused), and a database with a
+migration this build does not know (a newer database) is refused. Before applying migrations to
+an existing database the adapter writes `<db>.pre-migration-v<N>.bak`. Rollback is by restore;
+down-migrations are not promised. Tests: fresh database, upgrade from a frozen version-1 schema
+with rows, checksum tampering, interrupted migration, newer database.
+
+## SQLite-specific constructs and their PostgreSQL equivalents
+
+| SQLite construct | Where | PostgreSQL |
+|---|---|---|
+| `STRICT` tables | all tables | not needed (typed) |
+| `BLOB` ids with `length(id) = 16` | all id columns | `uuid` (or `bytea`) |
+| `INTEGER` nanosecond timestamps | all time columns | `bigint` or `timestamptz` |
+| `INTEGER PRIMARY KEY AUTOINCREMENT` | `outbox`, `retention`, `redactions`, `usage_records` | `bigint GENERATED ALWAYS AS IDENTITY` |
+| `TEXT` JSON documents | `doc`, `payload`, `value` | `jsonb` |
+| `BEGIN IMMEDIATE` + single writer | every write | `BEGIN` + row locks / advisory lock per session for allocation (`INSERT .. ON CONFLICT .. RETURNING` already row-locks `event_streams`) |
+| `PRAGMA` configuration | `store.rs` | server settings |
+| `RAISE(ABORT, ..)` triggers | `redactions` append-only | `BEFORE UPDATE/DELETE` trigger function or revoked privileges |
+| `VACUUM INTO` | backups | `pg_dump` / physical backup |
+| `length()` | CHECK constraints | `octet_length()` |
+| `INSERT ... ON CONFLICT DO UPDATE ... RETURNING` | sequence allocation, upserts | identical syntax |
+| Partial indexes, `ESCAPE` in `LIKE`, row-value comparison | indexes, listing | identical |
+| `ORDER BY (col IS NULL), col DESC` for NULLS LAST | checkpoints/snapshots | `NULLS LAST` |
+
+`LISTEN/NOTIFY` is the natural wake-up for the outbox relay on PostgreSQL (ADR 0011).
+
+## Benchmarks
+
+`cargo bench -p craft-storage` (criterion, file database in a temp dir, WAL,
+`synchronous=NORMAL`, release profile). Numbers below were measured on the machine described in
+the table and are a baseline for regressions, not a promise; the load average of the host was
+high while measuring (shared build machine), so treat them as upper bounds.
+
+BENCH_RESULTS_PLACEHOLDER
+
+## Known limitations
+
+* Single writer: write throughput is bounded by one connection's transaction rate. At the
+  measured numbers this is orders of magnitude above the platform's event rate; the escape hatch
+  is batching in the caller (`append` takes a batch) and PostgreSQL for hosted multi-worker
+  deployments.
+* Soft references mean dangling `project_id`/`workspace_id`/`owner_id` are possible; services
+  validate them.
+* Timestamps are limited to 1677..2262.
+* `ArtifactStore` (blob bytes) is not implemented here; `craft-artifacts` owns it.

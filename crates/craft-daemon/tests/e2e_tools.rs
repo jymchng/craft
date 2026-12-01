@@ -161,12 +161,22 @@ async fn an_allowed_tool_runs_and_an_asked_tool_waits_for_a_second_client() {
     );
     assert!(pending_approvals(&client, &s.session_id).await.is_empty());
 
-    // Approving again is refused; nothing runs twice.
+    // A repeated approval by the same user changes nothing (`applied: false`);
+    // the opposite decision on a resolved approval is refused. Nothing runs twice.
     let again = approver
         .permissions()
         .approve(params(json!({ "approval_id": approval_id })))
+        .await
+        .expect("a repeated identical decision is idempotent");
+    assert!(!again.applied, "a resolved approval must stay resolved");
+    let opposite = approver
+        .permissions()
+        .reject(params(json!({ "approval_id": approval_id })))
         .await;
-    assert!(again.is_err(), "a resolved approval must stay resolved");
+    assert!(
+        opposite.is_err(),
+        "an approved approval cannot be rejected afterwards"
+    );
     wait_for_status(&client, &s.session_id, "completed").await;
     assert_eq!(marker_lines(repo.path()), 1);
 

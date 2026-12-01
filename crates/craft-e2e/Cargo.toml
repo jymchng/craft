@@ -1,0 +1,29 @@
+[package]
+name = "craft-e2e"
+description = "End-to-end tests of the real `craft` and `craft-daemon` executables: the CLI and the TUI (in a pseudo-terminal) against a real daemon process."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+# This crate is a test harness. It builds and runs the `craft` and
+# `craft-daemon` executables as separate processes and talks to them only
+# through their command lines, their terminals and the public protocol. It
+# links no daemon or client crate of its own: the binaries under test are the
+# ones users run. Nothing depends on this crate.
+[dependencies]
+craft-config = { workspace = true }
+craft-provider-testing = { path = "../craft-provider-testing" }
+serde_json = { workspace = true }
+tempfile = { workspace = true }
+tokio = { workspace = true }
+
+[target.'cfg(unix)'.dependencies]
+nix = { workspace = true, features = ["term", "signal", "process"] }
+portable-pty = { workspace = true }
+vt100 = { workspace = true }

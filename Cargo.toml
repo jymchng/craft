@@ -77,6 +77,9 @@ pulldown-cmark = { version = "0.13", default-features = false }
 syntect = { version = "5.3", default-features = false, features = ["parsing", "default-syntaxes", "regex-fancy"] }
 unicode-segmentation = "1.12"
 unicode-width = "0.2"
+# --- end-to-end terminal tests (ADR 0013; dev-only, `craft-e2e`) ---
+portable-pty = "0.9"
+vt100 = "0.18"
 
 [workspace.lints.rust]
 unsafe_code = "forbid"

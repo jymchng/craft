@@ -1,0 +1,121 @@
+# Wave Plan — Implementing `prds/01-initial-full-prd.md`
+
+Status: living document. Updated at the end of every wave.
+Owner: main agent (integration, architecture, final verification).
+
+## 0. Working method
+
+- **Waves** group work that can proceed in parallel once its shared interfaces exist. A wave ends only when every branch is reviewed, merged into `master`, and the workspace passes the quality gates.
+- **Subagents** each get one workstream with explicit file ownership, deliverables, acceptance criteria and required tests (CLAUDE.md §5.3). They report: inspected / changed / decisions / tests / limitations / remaining.
+- **Git worktrees**: each subagent works in its own worktree and branch (`feat/<area>`, `docs/<area>`, ...). The main agent reviews the diff, merges into `master` (no force-push, no branch/worktree deletion without authorization), and resolves conflicts centrally.
+- **Commits**: conventional commits, focused, committed regularly on every branch and on `master` after each merge.
+- **Shared contracts first**: domain types, wire protocol and ports are defined before dependants start. No two agents define the same type.
+- **Quality gates after each merge**:
+  `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets --all-features -- -D warnings`, `cargo test --workspace --all-features`, `cargo check --workspace --all-targets --all-features`.
+- **Honesty rule**: a PRD item is marked done only when implemented *and* verified by a test or a demonstrated run. Gaps are listed in the wave report and in `docs/roadmap.md`, not hidden.
+
+## 1. Crate map (target)
+
+| Layer | Crate | Notes |
+|---|---|---|
+| Domain | `craft-domain` | Pure: ids, entities, state machines, event model, authz matrix |
+| Wire | `craft-protocol` | Standalone (no `craft-*` deps): JSON-RPC, DTOs, methods, events, errors, versioning |
+| Application | `craft-application` | Ports (repository/event-store/executor-facing traits) + services (session, turn, event, approval, attachment, orchestration) |
+| Infra | `craft-storage` | SQLx SQLite (Postgres-ready schema), migrations, event store, outbox |
+| Infra | `craft-config`, `craft-observability` | Layered config + validation; tracing, redaction, metrics, retry/circuit breaker |
+| Infra | `craft-provider` | `Provider` trait, OpenAI-compatible, Anthropic, mock, router |
+| Infra | `craft-execution` | `Executor` trait; local, container (Docker CLI), SSH adapter; process manager |
+| Infra | `craft-git` | Git CLI wrapper, worktrees, workspace manager |
+| App-level | `craft-permissions` | Policy engine + permission broker |
+| App-level | `craft-tools` | Tool registry + built-in tools |
+| Runtime | `craft-runtime` | Agent loop, context engine, supervisor, worker host, scheduler, orchestrator |
+| Transport | `craft-server` | Axum HTTP/WS/JSON-RPC/unix socket, auth, daemon lifecycle |
+| Clients | `craft-client` | Rust SDK on `craft-protocol` only |
+| Clients | `craft-tui`, `craft-cli` (bin `craft`), `craft-worker` (bin) | Clients depend on `craft-client` + `craft-protocol` only |
+| Extensions | `craft-mcp`, `craft-skills`, `craft-workflows` | Phase 9 |
+
+Forbidden edges: domain → anything infra; runtime → tui/server; tui/cli → runtime/storage/domain; protocol → any `craft-*`.
+
+## 2. Waves
+
+### Wave 0 — Scaffolding (done)
+Workspace root, lints, toolchain, rustfmt/clippy config, CHANGELOG, roadmap, initial commit. Repo-local git identity set.
+
+### Wave 1 — Contracts (in progress)
+Parallel worktrees:
+| Workstream | Output | PRD |
+|---|---|---|
+| Domain engineer | `craft-domain` + domain-model / session-lifecycle / event-model docs | §5, §6, §7.2–7.6, §8, §14, §16, §27.2 |
+| Protocol engineer | `craft-protocol` + `docs/api/*` | §8.2–8.6, §9, §10, §19.3, §24.1 |
+| Foundations engineer | `craft-config`, `craft-observability`, config/monitoring/security(secrets) docs | §12.5, §21.4, §22, §23, §24.2–24.3 |
+| Architecture researcher | `docs/research/*`, `docs/adr/*`, architecture docs (verified vs unverified claims) | §2, §28 Phase 0, §32.3 |
+
+Exit: all four merged; workspace builds; domain/protocol/config/observability tests pass; ADRs + diagrams present.
+Then (main agent, small): `craft-application` **ports** (traits only) once the domain API is merged — this unblocks Wave 2.
+
+### Wave 2 — Ports, persistence, leaf infrastructure
+Parallel (disjoint crates):
+| Workstream | Crate | Key deliverables | PRD |
+|---|---|---|---|
+| Persistence | `craft-storage` | Migrations (all §20.2 tables), SQLite repos, transactional event append + per-session sequence allocation, turn lease acquisition, optimistic concurrency, idempotency keys, outbox, snapshots, checkpoints, retention; migration tests from earlier schema versions; crash/rollback tests (AC-022) | §8.1, §20, §6.6 |
+| Providers | `craft-provider` | `Provider` trait + capabilities, streaming, mock, OpenAI-compatible (also local endpoints), Anthropic, router with fallback, retry + circuit breaker use, usage tracking, credential resolution (env/file refs) | §12 |
+| Execution | `craft-execution` | `Executor` trait (capability-based), local executor (cwd, env filtering, timeouts, output limits, cancellation, process-tree kill), process manager (start/stop/restart/signal/logs), container executor (Docker CLI), SSH adapter (honestly scoped) | §7.6, §15 |
+| Git/workspace | `craft-git` | Repo detection, status/diff, branch, worktree create/remove, commit inspect/create, workspace manager, snapshot/restore; isolation tests (AC-020) | §15.3–15.4 |
+| Permissions | `craft-permissions` | Policy engine (scopes, time-limited, command match), broker, approval lifecycle rules (multi-approver, expiry never → approved), audit records | §16 |
+
+Exit: each crate tested in isolation; storage integration tests pass on file and in-memory SQLite; no cross-crate cycles.
+
+### Wave 3 — Application services and server (Phase 2)
+| Workstream | Deliverables |
+|---|---|
+| Application services | Session/turn/attachment/approval/event services over ports; domain↔DTO mapping; authz enforcement on every operation; idempotent commands; fork/clone/archive semantics; session tree queries |
+| Server | `craft-server`: Axum HTTP + WebSocket + JSON-RPC, Unix socket, API-token + local-owner auth, client registry/presence, event subscription (replay → high-watermark → live, ack, gap detection), cancellation, version negotiation |
+| Client SDK | `craft-client`: connection, auth, typed requests/events, auto-reconnect, replay, cancel |
+| QA | Independent protocol integration tests (not the TUI): multi-client, reconnect, duplicate commands, out-of-order acks, replay after gap (AC-003/004/005/019/023) |
+
+Exit (PRD Phase 2): a standalone program can create/inspect sessions, subscribe, replay after reconnection; no TUI dependency.
+
+### Wave 4 — Agent runtime, supervision, orchestration (Phases 3, 4, 6, 5-integration)
+| Workstream | Deliverables |
+|---|---|
+| Agent loop | Loop, context engine (token counting, truncation, compaction preserving durable history), streaming events, cancellation, usage/budgets |
+| Tools | Registry + lifecycle (validate → permission → record → execute → persist → publish); fs, shell, git, search, http built-ins; all via executor + broker (§34.5, §34.7) |
+| Supervisor/worker | Worker registration, heartbeats, execution leases + fencing generations, scheduler, runtime recovery rules (never re-run side-effecting commands), checkpoints at §7.5 boundaries, graceful shutdown with deadline; `craft-worker` binary |
+| Orchestration | Agent registry, child sessions, delegation, budgets, depth limits, result aggregation, child event subscription |
+| Fault injection | Worker crash, lease expiry, daemon restart with pending approval, duplicate tool execution prevention (AC-007/008/009/010/012/013) |
+
+Exit (PRD Phases 3, 4, 5, 6): scripted-provider end-to-end turn; approval pause/resume from a second client; parent spawns children; daemon restart recovery test.
+
+### Wave 5 — Clients (Phases 8, §18)
+| Workstream | Deliverables |
+|---|---|
+| CLI | `craft` commands per §18 (daemon start/stop/restart/status/logs/install/uninstall, project/workspace/session/agent/process/permission/provider/model/config/doctor/diagnostics/init), all over the public protocol |
+| TUI | Ratatui dashboard, session view with streaming, approvals, child-session tree, process/diff/runtime views, multiline input, slash commands, terminal-safe init/restore, reconnect |
+| Daemon mgmt | PID/lock files, stale detection, socket ownership validation, foreground/background modes |
+
+Exit: real client **process** killed and reattached in an integration test (Phase 4 exit criterion, AC-017); TUI has no runtime dependency.
+
+### Wave 6 — Extensibility and hardening (Phases 9, 10)
+| Workstream | Deliverables |
+|---|---|
+| Extensions | `craft-mcp` (client, same permission lifecycle), `craft-skills` (deterministic loading), `craft-workflows` (sequential/parallel/conditional, approval gates, persisted), custom tool registration, failure isolation |
+| Hardening | Security review (§12 of CLAUDE.md checklist), proptest suites, Criterion benchmarks (§25.7), fault-injection suite (§25.5), migration tests, diagnostics (AC-021/024) |
+| Release | CI workflow, `Makefile`/scripts (Nox decision per ADR 0009), packaging, installation docs, full docs set (§32), Mermaid diagrams reconciled with implementation, CHANGELOG |
+| Final acceptance | Automated "session that survives everything" scenario (§36) in integration tests |
+
+Exit: AC-001…AC-024 each mapped to a passing test (matrix kept in `docs/development/acceptance-matrix.md`).
+
+## 3. Integration protocol per wave
+
+1. Launch agents with disjoint crate ownership and a written delegation contract.
+2. On completion: inspect diff, check public API against the contract, check dependency direction (`cargo metadata`), run gates in the agent worktree.
+3. Merge into `master` one branch at a time; resolve `Cargo.toml` / `Cargo.lock` conflicts centrally; rerun workspace gates after each merge.
+4. Fix integration mismatches (naming, error types, duplicated abstractions) before the next wave starts.
+5. Update this file, `docs/roadmap.md` and `CHANGELOG.md`; commit.
+
+## 4. Known scope risks
+
+- The PRD describes a multi-quarter product. Each wave reports what is verified vs. still missing; nothing is claimed production-ready while acceptance criteria remain unmet.
+- Windows named pipes, real container/remote executors and OS keyring integration need platforms/tools that may be unavailable in this environment; these are implemented behind traits with documented limits and tests where possible.
+- Real provider calls need credentials; providers are verified against mock HTTP servers and a scripted mock provider.
+- Research claims about Codex/OpenCode are labelled Verified/Unverified in `docs/research/`.

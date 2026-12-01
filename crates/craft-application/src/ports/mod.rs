@@ -12,7 +12,7 @@
 //! | History | [`EventStore`], [`OutboxStore`], [`UnitOfWork`] |
 //! | Recovery and debugging | [`CheckpointStore`], [`SnapshotStore`], [`ReplayStore`], [`RedactionStore`] |
 //! | Cross-cutting | [`UsageRepo`], [`ConfigStore`], [`IdempotencyStore`], [`ArtifactStore`], [`TelemetrySink`], [`IdGenerator`], `Clock` |
-//! | Runtime-facing | [`ApprovalSink`], [`WorkerGateway`], [`EventPublisher`], [`ProviderUsageSink`] |
+//! | Runtime-facing | [`ApprovalSink`], [`WorkerGateway`], [`EventPublisher`], [`ProviderUsageSink`], [`ToolHost`] |
 //!
 //! All async traits use `async_trait` and are **dyn-compatible**: services hold
 //! `Arc<dyn Port>`. Every fallible method returns [`PortResult`].
@@ -32,6 +32,7 @@ mod runtime;
 mod session;
 mod telemetry;
 mod tenancy;
+mod tool_host;
 mod transcript;
 mod turn;
 mod uow;
@@ -68,6 +69,10 @@ pub use telemetry::{
     BoundedTelemetrySink, NoopTelemetrySink, TelemetryKind, TelemetryRecord, TelemetrySink,
 };
 pub use tenancy::{OrganizationRepo, ProjectRepo, UserRepo, WorkspaceRepo};
+pub use tool_host::{
+    ToolCallRequest, ToolContent, ToolDisposition, ToolHost, ToolHostError, ToolInvocationContext,
+    ToolOutcome, ToolOutcomeStatus, ToolPrincipal, ToolScope, ToolSpec, ToolWorkspace,
+};
 pub use transcript::{
     ItemRepo, TranscriptAnchor, TranscriptFilter, TranscriptPage, TranscriptStore,
 };

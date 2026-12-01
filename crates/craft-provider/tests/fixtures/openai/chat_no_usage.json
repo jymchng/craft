@@ -1,0 +1,15 @@
+{
+  "id": "cmpl-local-1",
+  "object": "chat.completion",
+  "model": "llama3:8b",
+  "choices": [
+    {
+      "index": 0,
+      "message": {
+        "role": "assistant",
+        "content": "A reply from a local server that reports no usage."
+      },
+      "finish_reason": "stop"
+    }
+  ]
+}

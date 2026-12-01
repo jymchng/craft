@@ -1,0 +1,23 @@
+{
+  "id": "chatcmpl-9reason001",
+  "object": "chat.completion",
+  "model": "o3-mini",
+  "choices": [
+    {
+      "index": 0,
+      "message": {
+        "role": "assistant",
+        "content": "42"
+      },
+      "finish_reason": "length"
+    }
+  ],
+  "usage": {
+    "prompt_tokens": 20,
+    "completion_tokens": 300,
+    "total_tokens": 320,
+    "completion_tokens_details": {
+      "reasoning_tokens": 256
+    }
+  }
+}

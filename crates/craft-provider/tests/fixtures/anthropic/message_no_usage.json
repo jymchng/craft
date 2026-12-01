@@ -1,0 +1,13 @@
+{
+  "id": "msg_01nousage",
+  "type": "message",
+  "role": "assistant",
+  "model": "claude-x",
+  "content": [
+    {
+      "type": "text",
+      "text": "proxy without usage"
+    }
+  ],
+  "stop_reason": "end_turn"
+}

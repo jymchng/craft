@@ -66,9 +66,9 @@ impl std::fmt::Debug for PoolParts<'_> {
 fn default_worker_binary() -> Result<PathBuf, DaemonError> {
     let exe = std::env::current_exe()
         .map_err(|e| DaemonError::compose("the worker pool", format!("own executable: {e}")))?;
-    let dir = exe
-        .parent()
-        .ok_or_else(|| DaemonError::compose("the worker pool", "own executable has no directory"))?;
+    let dir = exe.parent().ok_or_else(|| {
+        DaemonError::compose("the worker pool", "own executable has no directory")
+    })?;
     Ok(dir.join(WORKER_BINARY_NAME))
 }
 
@@ -113,8 +113,8 @@ pub fn pool(parts: PoolParts<'_>) -> Result<WorkerPool, DaemonError> {
     let cancel_grace = HostConfig::default()
         .cancel_grace
         .min(parts.supervisor_config.worker_shutdown_timeout);
-    let lease_ttl_ms = u64::try_from(parts.supervisor_config.lease_ttl.num_milliseconds())
-        .unwrap_or(u64::MAX);
+    let lease_ttl_ms =
+        u64::try_from(parts.supervisor_config.lease_ttl.num_milliseconds()).unwrap_or(u64::MAX);
     let settings = WorkerSettings {
         config: serde_json::to_value(parts.config)
             .map_err(|e| DaemonError::compose("the worker configuration", e))?,

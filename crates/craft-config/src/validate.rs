@@ -367,11 +367,8 @@ impl CraftConfig {
             && !binary.is_absolute()
         {
             out.push(
-                Diagnostic::error(
-                    "execution.workers.binary",
-                    "must be an absolute path",
-                )
-                .with_hint("workers are spawned without a shell or PATH lookup"),
+                Diagnostic::error("execution.workers.binary", "must be an absolute path")
+                    .with_hint("workers are spawned without a shell or PATH lookup"),
             );
         }
     }
@@ -762,7 +759,9 @@ mod tests {
         let parsed: CraftConfig = toml::from_str(toml).unwrap();
         assert_eq!(parsed.execution.workers.mode, crate::WorkerMode::Process);
         assert_eq!(parsed.execution.workers.count, 3);
-        assert!(toml::from_str::<CraftConfig>("[execution.workers]\nmode = \"threads\"\n").is_err());
+        assert!(
+            toml::from_str::<CraftConfig>("[execution.workers]\nmode = \"threads\"\n").is_err()
+        );
     }
 
     #[test]

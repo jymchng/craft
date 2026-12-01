@@ -254,7 +254,10 @@ impl WorkerPool {
 /// lock) and restrict it to the owner.
 fn bind_private(path: &Path) -> Result<UnixListener, DaemonError> {
     let io = |what: &str, e: std::io::Error| {
-        DaemonError::compose("the worker socket", format!("{what} {}: {e}", path.display()))
+        DaemonError::compose(
+            "the worker socket",
+            format!("{what} {}: {e}", path.display()),
+        )
     };
     match std::fs::remove_file(path) {
         Ok(()) => {}
@@ -372,8 +375,14 @@ async fn slot_loop(inner: Arc<PoolInner>, index: u32) {
     let mut backoff = base;
     while !inner.stop.is_cancelled() {
         let started = Instant::now();
-        run_one(&inner, index).await;
+        let requested = run_one(&inner, index).await;
         if inner.stop.is_cancelled() {
+            break;
+        }
+        if requested {
+            // The supervisor stopped this worker (daemon shutdown under way):
+            // an expected exit, not a crash. Wait for the pool to stop.
+            inner.stop.cancelled().await;
             break;
         }
         if started.elapsed() >= STABLE_RUN {
@@ -394,13 +403,14 @@ async fn slot_loop(inner: Arc<PoolInner>, index: u32) {
 }
 
 /// Spawn one worker process for slot `index`, supervise it until it exits
-/// (or the pool stops), then revoke its slot.
-async fn run_one(inner: &Arc<PoolInner>, index: u32) {
+/// (or the pool stops), then revoke its slot. Returns whether the exit was
+/// requested by the control plane (shutdown) rather than a crash.
+async fn run_one(inner: &Arc<PoolInner>, index: u32) -> bool {
     let secret = match new_secret() {
         Ok(s) => s,
         Err(e) => {
             tracing::error!(component = "worker_pool", error = %e, "cannot create a worker secret");
-            return;
+            return false;
         }
     };
     let n = inner
@@ -421,17 +431,20 @@ async fn run_one(inner: &Arc<PoolInner>, index: u32) {
         Arc::clone(&inner.params.registry),
         inner.params.endpoint.clone(),
     );
-    lock(&inner.slots).insert(slot.clone(), Slot {
-        binding: Arc::clone(&binding),
-        pid: None,
-    });
+    lock(&inner.slots).insert(
+        slot.clone(),
+        Slot {
+            binding: Arc::clone(&binding),
+            pid: None,
+        },
+    );
     let mut child = match spec.spawn(&slot, &secret).await {
         Ok(c) => c,
         Err(e) => {
             tracing::error!(component = "worker_pool", slot = %slot, error = %e, "cannot start a worker process");
             lock(&inner.slots).remove(&slot);
             binding.revoke().await;
-            return;
+            return false;
         }
     };
     if let Some(s) = lock(&inner.slots).get_mut(&slot) {
@@ -480,9 +493,10 @@ async fn run_one(inner: &Arc<PoolInner>, index: u32) {
             }
         }
     };
+    let requested = binding.endpoint().is_some_and(|e| e.is_stopping());
     {
         let mut report = lock(&inner.report);
-        if inner.stop.is_cancelled() {
+        if inner.stop.is_cancelled() || requested {
             if exited_by_itself {
                 report.exited += 1;
             } else {
@@ -492,4 +506,5 @@ async fn run_one(inner: &Arc<PoolInner>, index: u32) {
     }
     lock(&inner.slots).remove(&slot);
     binding.revoke().await;
+    requested
 }

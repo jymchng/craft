@@ -38,8 +38,7 @@ where
             .into_string()
             .map_err(|_| "arguments must be valid UTF-8".to_owned())?;
         let value = |it: &mut dyn Iterator<Item = std::ffi::OsString>| {
-            it.next()
-                .ok_or_else(|| format!("{arg} needs a value"))
+            it.next().ok_or_else(|| format!("{arg} needs a value"))
         };
         match arg.as_str() {
             "--socket" if socket.is_none() => socket = Some(PathBuf::from(value(&mut it)?)),

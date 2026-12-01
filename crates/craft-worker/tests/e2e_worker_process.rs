@@ -81,7 +81,7 @@ fn worker_pids(root: &Path) -> Vec<u32> {
             .map(|a| String::from_utf8_lossy(a).into_owned())
             .collect();
         let is_worker = args.first().is_some_and(|a| a.ends_with("craft-worker"));
-        if is_worker && args.iter().any(|a| *a == socket) && !is_zombie(pid) {
+        if is_worker && args.contains(&socket) && !is_zombie(pid) {
             pids.push(pid);
         }
     }
@@ -92,7 +92,10 @@ fn worker_pids(root: &Path) -> Vec<u32> {
 fn is_zombie(pid: u32) -> bool {
     std::fs::read_to_string(format!("/proc/{pid}/stat"))
         .ok()
-        .and_then(|s| s.rsplit_once(')').map(|(_, rest)| rest.trim_start().starts_with('Z')))
+        .and_then(|s| {
+            s.rsplit_once(')')
+                .map(|(_, rest)| rest.trim_start().starts_with('Z'))
+        })
         .unwrap_or(true)
 }
 
@@ -156,7 +159,10 @@ struct ContGuard(u32);
 
 impl Drop for ContGuard {
     fn drop(&mut self) {
-        let _ = Command::new("kill").arg("-CONT").arg(self.0.to_string()).status();
+        let _ = Command::new("kill")
+            .arg("-CONT")
+            .arg(self.0.to_string())
+            .status();
     }
 }
 
@@ -186,10 +192,22 @@ async fn a_turn_runs_in_a_worker_process() {
     let config = process_config(root.path(), &provider.openai_base_url(), vec![], 1);
     let daemon = start(root.path(), config).await;
     let pids = wait_workers(root.path(), 1).await;
-    // The secret never travels in argv or the environment.
+    // Minimal environment: only allow-listed names (the secret travels on
+    // stdin, never in argv or the environment).
     let environ = std::fs::read(format!("/proc/{}/environ", pids[0])).unwrap_or_default();
-    let environ = String::from_utf8_lossy(&environ);
-    assert!(!environ.contains("secret"), "{environ}");
+    const ALLOWED: &[&str] = &[
+        "PATH", "HOME", "USER", "LOGNAME", "LANG", "LC_ALL", "LC_CTYPE", "TZ", "TMPDIR",
+    ];
+    for var in environ.split(|b| *b == 0).filter(|v| !v.is_empty()) {
+        let var = String::from_utf8_lossy(var);
+        let name = var.split('=').next().unwrap_or_default();
+        assert!(
+            ALLOWED.contains(&name),
+            "unexpected variable {name} in the worker environment"
+        );
+    }
+    let cmdline = std::fs::read_to_string(format!("/proc/{}/cmdline", pids[0])).unwrap();
+    assert!(cmdline.contains("--slot"), "{cmdline}");
 
     let client = connect(daemon.socket_path()).await;
     let s = scenario(&client, repo.path(), "in-a-worker").await;
@@ -358,9 +376,9 @@ async fn kill_dash_nine_during_a_provider_call_completes_on_the_replacement_work
     wait_for_status(&client, &s.session_id, "completed").await;
     let entries = transcript(&client, &s.session_id).await;
     assert!(
-        entries
-            .iter()
-            .any(|e| e.to_string().contains("Finished by the replacement worker.")),
+        entries.iter().any(|e| e
+            .to_string()
+            .contains("Finished by the replacement worker.")),
         "{entries:?}"
     );
     assert_eq!(support::chat_requests(&provider).len(), 2);
@@ -506,7 +524,10 @@ async fn daemon_shutdown_stops_every_worker_process_within_the_deadline() {
     assert!(!socket.exists(), "the worker socket was not removed");
     // The interrupted turn was parked for recovery, not completed.
     let supervisor = report.supervisor.as_ref().unwrap();
-    assert!(supervisor.runtimes_marked_for_recovery >= 1, "{supervisor:?}");
+    assert!(
+        supervisor.runtimes_marked_for_recovery >= 1,
+        "{supervisor:?}"
+    );
     provider.shutdown().await;
 }
 

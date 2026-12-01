@@ -114,7 +114,8 @@ pub async fn read_secret() -> Result<Secret, String> {
             Err(e) => return Err(format!("cannot read the registration secret: {e}")),
         }
     }
-    let secret = String::from_utf8(buf).map_err(|_| "registration secret is not text".to_owned())?;
+    let secret =
+        String::from_utf8(buf).map_err(|_| "registration secret is not text".to_owned())?;
     if secret.is_empty() {
         return Err("no registration secret on stdin".to_owned());
     }

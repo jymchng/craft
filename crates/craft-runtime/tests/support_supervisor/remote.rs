@@ -166,7 +166,11 @@ impl WorkerGateway for TestGateway {
             .put_process(token, process, expected_status)
             .await
     }
-    async fn save_checkpoint(&self, token: &FencingToken, checkpoint: Checkpoint) -> PortResult<()> {
+    async fn save_checkpoint(
+        &self,
+        token: &FencingToken,
+        checkpoint: Checkpoint,
+    ) -> PortResult<()> {
         self.route(token).save_checkpoint(token, checkpoint).await
     }
     async fn request_approval(
@@ -253,7 +257,9 @@ impl RemoteWorker {
     }
     /// Worker-side directory.
     pub fn directory(&self) -> Arc<dyn WorkerDirectory> {
-        Arc::new(RemoteDirectory::new(self.peer.clone() as Arc<dyn ControlLink>))
+        Arc::new(RemoteDirectory::new(
+            self.peer.clone() as Arc<dyn ControlLink>
+        ))
     }
 }
 

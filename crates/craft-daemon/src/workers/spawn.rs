@@ -87,7 +87,11 @@ impl SpawnSpec {
             .arg("--slot")
             .arg(slot)
             .env_clear()
-            .envs(self.environment.iter().map(|(k, v)| (k.as_str(), v.as_str())))
+            .envs(
+                self.environment
+                    .iter()
+                    .map(|(k, v)| (k.as_str(), v.as_str())),
+            )
             .current_dir("/")
             .stdin(Stdio::piped())
             .stdout(Stdio::null())
@@ -129,8 +133,7 @@ mod tests {
         // not referenced by the configuration.
         for (k, _) in &env {
             assert!(
-                BASE_ENVIRONMENT.contains(&k.as_str())
-                    || k == "CRAFT_TEST_PASSTHROUGH_NEVER_SET",
+                BASE_ENVIRONMENT.contains(&k.as_str()) || k == "CRAFT_TEST_PASSTHROUGH_NEVER_SET",
                 "{k} leaked into the worker environment"
             );
         }

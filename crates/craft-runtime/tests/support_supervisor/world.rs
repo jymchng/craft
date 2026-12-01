@@ -199,8 +199,12 @@ impl World {
             cfg.lease_ttl = opts.supervisor.lease_ttl;
             if opts.remote {
                 // The host is a worker process in all but address space.
-                let services =
-                    remote::services(&ports, &self.store, self.clock.clone(), host_gateway.clone());
+                let services = remote::services(
+                    &ports,
+                    &self.store,
+                    self.clock.clone(),
+                    host_gateway.clone(),
+                );
                 let rw = remote::connect(&format!("slot-{i}"), services, sup.clone()).await;
                 let forwarder = ReportForwarder::start(rw.peer.clone(), 64);
                 let host = Arc::new(

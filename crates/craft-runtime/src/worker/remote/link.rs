@@ -108,7 +108,10 @@ impl SwitchableLink {
             if let Some(p) = self.peer() {
                 return Some(p);
             }
-            if tokio::time::timeout_at(deadline, rx.changed()).await.is_err() {
+            if tokio::time::timeout_at(deadline, rx.changed())
+                .await
+                .is_err()
+            {
                 return None;
             }
         }

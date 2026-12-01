@@ -108,7 +108,10 @@ impl fmt::Debug for RemoteWorkerEndpoint {
         f.debug_struct("RemoteWorkerEndpoint")
             .field("worker_id", &self.inner.worker_id)
             .field("running", &st.running.len())
-            .field("connected", &st.peer.as_ref().is_some_and(|p| !p.is_closed()))
+            .field(
+                "connected",
+                &st.peer.as_ref().is_some_and(|p| !p.is_closed()),
+            )
             .field("dead", &st.dead)
             .finish_non_exhaustive()
     }
@@ -165,6 +168,13 @@ impl RemoteWorkerEndpoint {
         lock(&self.inner.state).dead
     }
 
+    /// Whether the control plane asked this worker to shut down (its exit
+    /// is then expected, not a crash).
+    #[must_use]
+    pub fn is_stopping(&self) -> bool {
+        lock(&self.inner.state).stopping
+    }
+
     /// Forward a report from the worker to the supervisor and stop tracking
     /// the turn. Waits for room in the supervisor's bounded channel.
     pub async fn forward_report(&self, report: TurnReport) {
@@ -218,7 +228,12 @@ impl Inner {
                 st.running.remove(&session);
             }
         }
-        if self.reports.send(HostEvent::TurnEnded(report)).await.is_err() {
+        if self
+            .reports
+            .send(HostEvent::TurnEnded(report))
+            .await
+            .is_err()
+        {
             tracing::debug!(component = "remote_worker", "no supervisor is listening");
         }
     }
@@ -249,7 +264,12 @@ impl Inner {
                 turn_id: t.turn_id,
                 settlement: Settlement::PersistFailed(WORKER_LOST_MESSAGE.to_owned()),
             };
-            if self.reports.send(HostEvent::TurnEnded(report)).await.is_err() {
+            if self
+                .reports
+                .send(HostEvent::TurnEnded(report))
+                .await
+                .is_err()
+            {
                 break;
             }
         }

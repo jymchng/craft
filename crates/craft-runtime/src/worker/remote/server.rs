@@ -29,8 +29,7 @@ use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD as B64;
 use bytes::Bytes;
 use craft_application::ports::{
-    ArtifactStore, ContentHash, PortError, PortResult, ProviderUsageSink, WorkerGateway,
-    WriteBatch,
+    ArtifactStore, ContentHash, PortError, PortResult, ProviderUsageSink, WorkerGateway, WriteBatch,
 };
 use craft_application::services::Ports;
 use craft_domain::clock::Clock;
@@ -295,7 +294,7 @@ impl WorkerBinding {
     }
 
     async fn register(&self, spec: super::wire::WireWorkerSpec) -> Result<Value, WireError> {
-        let (bound, peer) = {
+        let bound = {
             let st = lock(&self.state);
             if st.revoked {
                 return Err(WireError::new(
@@ -303,7 +302,7 @@ impl WorkerBinding {
                     "this worker slot was revoked",
                 ));
             }
-            (st.worker, st.peer.clone())
+            st.worker
         };
         if spec.existing_id != bound {
             return Err(WireError::fenced(
@@ -330,10 +329,13 @@ impl WorkerBinding {
                     self.endpoint_config.clone(),
                 )
             });
-            if let Some(p) = &peer {
+            let ep = ep.clone();
+            // Same critical section as `attach`: whichever runs second sees
+            // both the endpoint and the channel.
+            if let Some(p) = &st.peer {
                 ep.attach(Arc::clone(p));
             }
-            ep.clone()
+            ep
         };
         tracing::info!(
             component = "worker_channel",
@@ -414,7 +416,11 @@ impl Inbound for ConnectionHandler {
                     .binding
                     .services
                     .gateway
-                    .publish_events(&token, events, craft_application::ports::AppendOptions::default())
+                    .publish_events(
+                        &token,
+                        events,
+                        craft_application::ports::AppendOptions::default(),
+                    )
                     .await
                 {
                     tracing::debug!(component = "worker_channel", error = %e, "stream frames refused");
@@ -524,11 +530,7 @@ impl ConnectionHandler {
             }
             WorkerRequest::RequestApproval { token, request } => {
                 b.check_token(&token)?;
-                port(
-                    s.gateway
-                        .request_approval(&token, (*request).into())
-                        .await,
-                )
+                port(s.gateway.request_approval(&token, (*request).into()).await)
             }
             WorkerRequest::GetApproval { token, approval_id } => {
                 b.check_token(&token)?;
@@ -645,10 +647,7 @@ impl ConnectionHandler {
                         .await
                         .map_err(WireError::from)?;
                 }
-                s.approvals
-                    .create(*record)
-                    .await
-                    .map_err(WireError::from)?;
+                s.approvals.create(*record).await.map_err(WireError::from)?;
                 Ok(Value::Null)
             }
             WorkerRequest::ApprovalGet { id } => {
@@ -720,7 +719,9 @@ impl ConnectionHandler {
         let b = &self.binding;
         let s = &b.services;
         let Some(token) = options.fencing else {
-            return Err(WireError::fenced("a worker commit must carry a fencing token"));
+            return Err(WireError::fenced(
+                "a worker commit must carry a fencing token",
+            ));
         };
         b.check_token(&token)?;
         if token.session_id != session_id
@@ -798,7 +799,12 @@ where
     handshake::answer(&mut writer, Ok(welcome))
         .await
         .map_err(HandshakeError::Frame)?;
-    let peer = Arc::new(RpcPeer::start(reader, writer, binding.handler(), peer_config));
+    let peer = Arc::new(RpcPeer::start(
+        reader,
+        writer,
+        binding.handler(),
+        peer_config,
+    ));
     binding.attach(Arc::clone(&peer));
     Ok((binding, peer))
 }

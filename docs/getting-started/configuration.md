@@ -175,6 +175,19 @@ No provider or model is built in.
 | `command_timeout_seconds` | integer | `3600` | Default command timeout (>= 1). |
 | `env_passthrough` | array of strings | `[]` | Environment variables passed to executed commands. Everything else is withheld. |
 
+### `[execution.workers]`
+
+Where turns run. See [Worker processes](../deployment/workers.md).
+
+| Key | Type | Default | Description |
+|-----|------|---------|-------------|
+| `mode` | `"in-process"` \| `"process"` | `"in-process"` | One worker inside the daemon, or supervised `craft-worker` processes. |
+| `count` | integer | `2` | Worker processes kept running (1..=64; `process` mode). |
+| `capacity` | integer | `4` | Concurrent turns per worker process (1..=256; `process` mode). |
+| `restart_backoff_ms` | integer | `1000` | Pause before a crashed worker is restarted; doubles per crash up to 30 s (10..=300000). |
+| `reconnect_window_seconds` | integer | `10` | How long a worker that lost the daemon keeps trying to reconnect (1..=3600). |
+| `binary` | absolute path | unset | The `craft-worker` executable. Unset: next to the daemon executable. |
+
 ### `[events]`
 
 | Key | Type | Default | Description |

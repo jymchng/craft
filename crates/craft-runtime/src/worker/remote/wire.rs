@@ -23,17 +23,16 @@ use craft_application::ports::{
 };
 use craft_domain::entities::{
     ApprovalRequest, ApprovalRule, CapturePolicy, Checkpoint, ErrorInfo, FencingToken, Item,
-    NewApprovalRequest, PartialStreamPolicy, PermissionCategory, ProcessRecord,
-    ProviderInvocation, ResourceUsage, RiskLevel, SessionConfig, TokenUsage, ToolExecution,
-    UsageRecord,
+    NewApprovalRequest, PartialStreamPolicy, PermissionCategory, ProcessRecord, ProviderInvocation,
+    ResourceUsage, RiskLevel, SessionConfig, TokenUsage, ToolExecution, UsageRecord,
 };
-use craft_domain::names::AgentId;
 use craft_domain::events::{Event, NewEvent};
 use craft_domain::idempotency::IdempotencyKey;
 use craft_domain::ids::{
     ApprovalId, ExecutionId, ExecutorId, ProjectId, ProviderInvocationId, RuntimeId, SessionId,
     ToolExecutionId, TurnId, UserId, WorkerId, WorkspaceId,
 };
+use craft_domain::names::AgentId;
 use craft_domain::sequence::Sequence;
 use craft_domain::state::{ProcessStatus, ProviderInvocationStatus, ToolExecutionStatus};
 use craft_permissions::{ApprovalRecord, PolicyRule, RequestScope};

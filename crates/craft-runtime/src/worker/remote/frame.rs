@@ -197,7 +197,10 @@ mod tests {
         let (mut a, mut b) = tokio::io::duplex(64);
         a.write_all(&[0, 0]).await.unwrap();
         drop(a);
-        assert!(matches!(read_body(&mut b, 64).await, Err(FrameError::Io(_))));
+        assert!(matches!(
+            read_body(&mut b, 64).await,
+            Err(FrameError::Io(_))
+        ));
         let (mut a, mut b) = tokio::io::duplex(64);
         a.write_all(&3u32.to_be_bytes()).await.unwrap();
         a.write_all(b"{{{").await.unwrap();

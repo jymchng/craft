@@ -260,7 +260,10 @@ impl ReportForwarder {
         match task {
             Some(t) => {
                 let abort = t.abort_handle();
-                if tokio::time::timeout(Duration::from_secs(1), t).await.is_ok() {
+                if tokio::time::timeout(Duration::from_secs(1), t)
+                    .await
+                    .is_ok()
+                {
                     true
                 } else {
                     abort.abort();

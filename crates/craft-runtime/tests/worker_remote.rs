@@ -159,9 +159,7 @@ async fn a_lost_worker_process_is_recovered_and_its_zombie_token_is_fenced() {
             }
         })
     });
-    let stack = world
-        .stack(remote_opts(runner.clone()).workers(2, 2))
-        .await;
+    let stack = world.stack(remote_opts(runner.clone()).workers(2, 2)).await;
     let session = stack.create_session(&world).await;
     let turn = stack.start_turn(&world, session, "long task").await;
     runner.wait_started(1).await;
@@ -200,7 +198,11 @@ async fn a_lost_worker_process_is_recovered_and_its_zombie_token_is_fenced() {
         .unwrap_err();
     assert!(is_fenced(&e), "{e}");
     // And its channel is closed: nothing reaches the control plane.
-    let e = dead.gateway().heartbeat(&first.token, None, None).await.unwrap_err();
+    let e = dead
+        .gateway()
+        .heartbeat(&first.token, None, None)
+        .await
+        .unwrap_err();
     assert!(matches!(e, PortError::Unavailable(_)), "{e}");
 
     gate.open();

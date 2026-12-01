@@ -26,10 +26,9 @@ use base64::engine::general_purpose::STANDARD as B64;
 use bytes::Bytes;
 use chrono::{DateTime, Utc};
 use craft_application::ports::{
-    AppendOptions, ArtifactStore, BlobInfo, ByteStream,
-    CommitReceipt, ContentHash, Page, PageRequest, PortError, PortResult, ProviderUsageSink,
-    PutOutcome, ResumeContext, ToolExecutionRepo, TurnOutcome, UnitOfWork, WorkerGateway,
-    WorkspaceRepo, WriteBatch, WriteOp,
+    AppendOptions, ArtifactStore, BlobInfo, ByteStream, CommitReceipt, ContentHash, Page,
+    PageRequest, PortError, PortResult, ProviderUsageSink, PutOutcome, ResumeContext,
+    ToolExecutionRepo, TurnOutcome, UnitOfWork, WorkerGateway, WorkspaceRepo, WriteBatch, WriteOp,
 };
 use craft_domain::entities::{
     ApprovalRequest, Checkpoint, ExecutionLease, FencingToken, Item, NewApprovalRequest,
@@ -63,7 +62,10 @@ use crate::worker::{WorkerDirectory, WorkerSpec};
 /// larger; base64 grows the payload by a third).
 pub const MAX_REMOTE_ARTIFACT_BYTES: usize = 8 * 1024 * 1024;
 
-async fn call<T: DeserializeOwned>(link: &dyn ControlLink, request: WorkerRequest) -> PortResult<T> {
+async fn call<T: DeserializeOwned>(
+    link: &dyn ControlLink,
+    request: WorkerRequest,
+) -> PortResult<T> {
     let value = link.call(request).await.map_err(WireError::into_port)?;
     from_value(value).map_err(WireError::into_port)
 }
@@ -151,7 +153,10 @@ impl WorkerGateway for RemoteGateway {
                 token: *token,
                 events,
             }) {
-                tracing::debug!(component = "remote_gateway", "dropped ephemeral stream frames");
+                tracing::debug!(
+                    component = "remote_gateway",
+                    "dropped ephemeral stream frames"
+                );
             }
             return Ok(Vec::new());
         }
@@ -291,11 +296,7 @@ impl WorkerGateway for RemoteGateway {
     }
 
     async fn release(&self, token: &FencingToken) -> PortResult<()> {
-        call_unit(
-            self.link.as_ref(),
-            WorkerRequest::Release { token: *token },
-        )
-        .await
+        call_unit(self.link.as_ref(), WorkerRequest::Release { token: *token }).await
     }
 }
 

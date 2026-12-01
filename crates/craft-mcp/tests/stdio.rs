@@ -454,3 +454,26 @@ async fn resources_prompts_and_list_changed() {
     assert_eq!(client.list_prompts().await.unwrap_err(), McpError::NotSupported("prompts"));
     client.close(Duration::from_secs(1)).await;
 }
+
+#[tokio::test]
+async fn random_bytes_on_stdout_never_panic_the_client() {
+    for _ in 0..4 {
+        let spec = TransportSpec::Stdio(StdioSpec {
+            program: "/bin/sh".into(),
+            args: vec![
+                "-c".into(),
+                "head -c 200000 /dev/urandom; sleep 5".into(),
+            ],
+            cwd: None,
+            env: StdioSpec::environment(parent_env(), &[], Vec::new()),
+        });
+        let logs = logs();
+        let err = McpClient::connect(&spec, options(&logs, limits()), Duration::from_secs(10))
+            .await
+            .unwrap_err();
+        assert!(
+            matches!(&err, McpError::Closed(r) if r.contains("protocol violation")),
+            "{err}"
+        );
+    }
+}

@@ -193,6 +193,9 @@ pub struct FakeScript {
     pub log_message: Option<String>,
     /// Exit the process this long after the handshake (simulated crash).
     pub exit_after_ms: Option<u64>,
+    /// Append this process's pid to this file on every `tools/list` (lets
+    /// end-to-end tests see that discovery happened and find the process).
+    pub list_marker: Option<String>,
 }
 
 impl FakeScript {
@@ -340,7 +343,17 @@ impl FakeServer {
         match method {
             "initialize" => self.initialize(id, params),
             "ping" => Some(reply(id, json!({}))),
-            "tools/list" => Some(self.list_tools(id, params)),
+            "tools/list" => {
+                if let Some(path) = &self.script.list_marker {
+                    use std::io::Write as _;
+                    let _ = std::fs::OpenOptions::new()
+                        .create(true)
+                        .append(true)
+                        .open(path)
+                        .and_then(|mut f| writeln!(f, "{}", std::process::id()));
+                }
+                Some(self.list_tools(id, params))
+            }
             "tools/call" => self.call(id, params, out, cancel).await,
             "resources/list" if self.script.resources => Some(reply(
                 id,

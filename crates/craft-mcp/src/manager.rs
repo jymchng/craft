@@ -225,14 +225,43 @@ impl ServerSlot {
     }
 }
 
+/// What supervisor tasks share. Kept apart from [`Inner`] so the tasks do
+/// not keep the manager (which owns them) alive: dropping the last
+/// [`McpManager`] drops the `JoinSet`, which aborts every task.
+#[derive(Debug)]
+struct Ctx {
+    deps: McpDeps,
+    /// Grace for closing connections, lowered during shutdown.
+    close_grace_ms: AtomicU64,
+}
+
+impl Ctx {
+    fn close_grace(&self) -> Duration {
+        Duration::from_millis(self.close_grace_ms.load(Ordering::Relaxed))
+    }
+}
+
 struct Inner {
     slots: BTreeMap<String, Arc<ServerSlot>>,
-    deps: McpDeps,
+    ctx: Arc<Ctx>,
     root: CancellationToken,
     tasks: Mutex<JoinSet<()>>,
     shutting_down: AtomicBool,
-    /// Grace for closing connections, lowered during shutdown.
-    close_grace_ms: AtomicU64,
+}
+
+impl Drop for Inner {
+    fn drop(&mut self) {
+        self.root.cancel();
+        // The JoinSet aborts the supervisors; their connections are dropped,
+        // which kills stdio process groups. Tools are removed from the
+        // registry here because the registry may outlive the manager.
+        for slot in self.slots.values() {
+            if let Some(c) = slot.take_client() {
+                c.kill();
+            }
+            slot.unregister_all(&self.ctx.deps.registry);
+        }
+    }
 }
 
 impl fmt::Debug for Inner {
@@ -303,11 +332,13 @@ impl McpManager {
         Ok(Self {
             inner: Arc::new(Inner {
                 slots,
-                deps,
+                ctx: Arc::new(Ctx {
+                    deps,
+                    close_grace_ms: AtomicU64::new(grace),
+                }),
                 root: CancellationToken::new(),
                 tasks: Mutex::new(JoinSet::new()),
                 shutting_down: AtomicBool::new(false),
-                close_grace_ms: AtomicU64::new(grace),
             }),
         })
     }
@@ -363,12 +394,12 @@ impl McpManager {
         drop(run);
         lock(&slot.info).restarts = 0;
         slot.set_state(McpServerState::Connecting);
-        let inner = Arc::clone(&self.inner);
+        let ctx = Arc::clone(&self.inner.ctx);
         let mut tasks = lock(&self.inner.tasks);
         while tasks.try_join_next().is_some() {}
         tasks.spawn(async move {
             let _finished = finished.drop_guard();
-            supervise(inner, slot, token).await;
+            supervise(ctx, slot, token).await;
         });
         Ok(())
     }
@@ -393,7 +424,7 @@ impl McpManager {
                 if let Some(c) = slot.take_client() {
                     c.kill();
                 }
-                slot.unregister_all(&self.inner.deps.registry);
+                slot.unregister_all(&self.inner.ctx.deps.registry);
             }
         }
         if slot.spec.config.enabled {
@@ -413,7 +444,7 @@ impl McpManager {
     }
 
     fn close_grace(&self) -> Duration {
-        Duration::from_millis(self.inner.close_grace_ms.load(Ordering::Relaxed))
+        self.inner.ctx.close_grace()
     }
 
     /// State of one server.
@@ -582,8 +613,8 @@ impl McpManager {
     pub async fn shutdown(&self, deadline: Duration) -> McpShutdownReport {
         let inner = &self.inner;
         inner.shutting_down.store(true, Ordering::SeqCst);
-        let grace = (deadline / 3).min(inner.deps.limits.close_grace);
-        inner.close_grace_ms.store(
+        let grace = (deadline / 3).min(inner.ctx.deps.limits.close_grace);
+        inner.ctx.close_grace_ms.store(
             u64::try_from(grace.as_millis()).unwrap_or(u64::MAX),
             Ordering::Relaxed,
         );
@@ -603,7 +634,7 @@ impl McpManager {
             if let Some(c) = slot.take_client() {
                 c.kill();
             }
-            slot.unregister_all(&inner.deps.registry);
+            slot.unregister_all(&inner.ctx.deps.registry);
             if slot.spec.config.enabled {
                 slot.set_state(McpServerState::Disconnected);
             }
@@ -614,7 +645,7 @@ impl McpManager {
 
 // ---- supervisor ---------------------------------------------------------------
 
-async fn supervise(inner: Arc<Inner>, slot: Arc<ServerSlot>, token: CancellationToken) {
+async fn supervise(inner: Arc<Ctx>, slot: Arc<ServerSlot>, token: CancellationToken) {
     let name = slot.spec.name().to_owned();
     let mut failures = 0u32;
     loop {
@@ -636,9 +667,7 @@ async fn supervise(inner: Arc<Inner>, slot: Arc<ServerSlot>, token: Cancellation
                 let reason = serve(&inner, &slot, &client, &token).await;
                 slot.unregister_all(&inner.deps.registry);
                 slot.set_client(None);
-                let grace =
-                    Duration::from_millis(inner.close_grace_ms.load(Ordering::Relaxed));
-                client.close(grace).await;
+                client.close(inner.close_grace()).await;
                 if ready_at.elapsed() >= STABLE_AFTER {
                     failures = 0;
                 }
@@ -675,8 +704,7 @@ async fn supervise(inner: Arc<Inner>, slot: Arc<ServerSlot>, token: Cancellation
     }
     slot.unregister_all(&inner.deps.registry);
     if let Some(c) = slot.take_client() {
-        let grace = Duration::from_millis(inner.close_grace_ms.load(Ordering::Relaxed));
-        c.close(grace).await;
+        c.close(inner.close_grace()).await;
     }
     if slot.spec.config.enabled {
         slot.set_state(McpServerState::Disconnected);
@@ -685,7 +713,7 @@ async fn supervise(inner: Arc<Inner>, slot: Arc<ServerSlot>, token: Cancellation
 
 /// Resolve credentials, connect, handshake and list the tools.
 async fn connect(
-    inner: &Inner,
+    inner: &Ctx,
     slot: &Arc<ServerSlot>,
 ) -> Result<(McpClient, Vec<McpToolInfo>), McpError> {
     let spec = &slot.spec;
@@ -742,7 +770,7 @@ async fn connect(
 
 /// Serve a ready connection until it closes or the run is cancelled.
 async fn serve(
-    inner: &Inner,
+    inner: &Ctx,
     slot: &Arc<ServerSlot>,
     client: &Arc<McpClient>,
     token: &CancellationToken,
@@ -785,7 +813,7 @@ async fn serve(
 }
 
 /// Reconcile the registry with the server's current tool list.
-fn sync_tools(inner: &Inner, slot: &Arc<ServerSlot>, tools: &[McpToolInfo]) {
+fn sync_tools(inner: &Ctx, slot: &Arc<ServerSlot>, tools: &[McpToolInfo]) {
     let registry = &inner.deps.registry;
     let server = slot.spec.name();
     let mut skipped = Vec::new();

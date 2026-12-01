@@ -1,0 +1,610 @@
+//! Typed configuration model (PRD section 23).
+//!
+//! Every struct uses `#[serde(default)]` so a layer only needs to specify the
+//! keys it wants to override. Secrets never appear here: credentials are
+//! expressed as [`CredentialRef`] values that point at an environment
+//! variable, an OS keyring entry, or a file.
+
+use std::collections::BTreeMap;
+use std::path::PathBuf;
+use std::time::Duration;
+
+use serde::{Deserialize, Serialize};
+
+/// The configuration schema version understood by this build.
+pub const CURRENT_CONFIG_VERSION: u32 = 1;
+
+/// Root configuration object.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct CraftConfig {
+    /// Schema version of the configuration (see [`crate::migrate`]).
+    pub config_version: u32,
+    /// Daemon / server settings.
+    pub server: ServerConfig,
+    /// Persistence settings.
+    pub database: DatabaseConfig,
+    /// Session defaults.
+    pub session: SessionConfig,
+    /// Agent defaults.
+    pub agent: AgentConfig,
+    /// Execution backend defaults.
+    pub execution: ExecutionConfig,
+    /// Event store settings.
+    pub events: EventsConfig,
+    /// Permission defaults.
+    pub permissions: PermissionsConfig,
+    /// Logging, tracing and metrics settings.
+    pub observability: ObservabilityConfig,
+    /// Configured model providers (`[[providers]]`).
+    pub providers: Vec<ProviderConfig>,
+    /// MCP client settings.
+    pub mcp: McpConfig,
+    /// Default retry policy.
+    pub retry: RetryConfig,
+    /// Default circuit-breaker settings.
+    pub circuit_breaker: CircuitBreakerConfig,
+    /// Shutdown deadlines.
+    pub shutdown: ShutdownConfig,
+}
+
+impl Default for CraftConfig {
+    fn default() -> Self {
+        Self {
+            config_version: CURRENT_CONFIG_VERSION,
+            server: ServerConfig::default(),
+            database: DatabaseConfig::default(),
+            session: SessionConfig::default(),
+            agent: AgentConfig::default(),
+            execution: ExecutionConfig::default(),
+            events: EventsConfig::default(),
+            permissions: PermissionsConfig::default(),
+            observability: ObservabilityConfig::default(),
+            providers: Vec::new(),
+            mcp: McpConfig::default(),
+            retry: RetryConfig::default(),
+            circuit_breaker: CircuitBreakerConfig::default(),
+            shutdown: ShutdownConfig::default(),
+        }
+    }
+}
+
+/// A reference to a credential. The secret value itself is never stored in
+/// configuration.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CredentialRef {
+    /// Read from the named environment variable: `{ env = "NAME" }`.
+    Env(String),
+    /// Read from the OS credential store: `{ keyring = "service/account" }`.
+    Keyring(String),
+    /// Read from a file: `{ file = "/path/to/secret" }`.
+    File(PathBuf),
+}
+
+/// Server authentication mode.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum AuthMode {
+    /// No authentication. Only acceptable on loopback / unix sockets.
+    #[default]
+    None,
+    /// Static bearer token (see `server.auth.token`).
+    Token,
+}
+
+/// Server authentication settings.
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct AuthConfig {
+    /// Authentication mode.
+    pub mode: AuthMode,
+    /// Reference to the bearer token (required for `mode = "token"`).
+    pub token: Option<CredentialRef>,
+}
+
+/// Background-execution supervision settings (`[server.background]`).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct BackgroundConfig {
+    /// Whether sessions may keep running with no client attached.
+    pub enabled: bool,
+    /// Worker heartbeat period.
+    pub heartbeat_interval_seconds: u64,
+    /// Time a worker is given to stop gracefully.
+    pub worker_shutdown_timeout_seconds: u64,
+    /// Runtime lease time-to-live; must exceed the heartbeat interval.
+    pub lease_ttl_seconds: u64,
+    /// Consecutive missed heartbeats before a worker is declared unhealthy.
+    pub missed_heartbeat_threshold: u32,
+}
+
+impl Default for BackgroundConfig {
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            heartbeat_interval_seconds: 10,
+            worker_shutdown_timeout_seconds: 30,
+            lease_ttl_seconds: 45,
+            missed_heartbeat_threshold: 3,
+        }
+    }
+}
+
+impl BackgroundConfig {
+    /// Heartbeat period as a [`Duration`].
+    pub fn heartbeat_interval(&self) -> Duration {
+        Duration::from_secs(self.heartbeat_interval_seconds)
+    }
+    /// Worker shutdown timeout as a [`Duration`].
+    pub fn worker_shutdown_timeout(&self) -> Duration {
+        Duration::from_secs(self.worker_shutdown_timeout_seconds)
+    }
+    /// Lease TTL as a [`Duration`].
+    pub fn lease_ttl(&self) -> Duration {
+        Duration::from_secs(self.lease_ttl_seconds)
+    }
+}
+
+/// Server settings (`[server]`).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ServerConfig {
+    /// Bind address for the TCP listener. Loopback by default.
+    pub host: String,
+    /// TCP port.
+    pub port: u16,
+    /// Optional unix-domain-socket path. When unset the daemon uses
+    /// `CraftPaths::socket_path()`.
+    pub unix_socket: Option<PathBuf>,
+    /// Explicit opt-in required to bind a non-loopback address.
+    pub allow_remote: bool,
+    /// Authentication.
+    pub auth: AuthConfig,
+    /// Background execution supervision.
+    pub background: BackgroundConfig,
+}
+
+impl Default for ServerConfig {
+    fn default() -> Self {
+        Self {
+            host: "127.0.0.1".to_owned(),
+            port: 8787,
+            unix_socket: None,
+            allow_remote: false,
+            auth: AuthConfig::default(),
+            background: BackgroundConfig::default(),
+        }
+    }
+}
+
+/// Database backend.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum DatabaseBackend {
+    /// Embedded SQLite (local / single-user).
+    #[default]
+    Sqlite,
+    /// PostgreSQL (multi-user / server).
+    Postgres,
+}
+
+/// Persistence settings (`[database]`).
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct DatabaseConfig {
+    /// Backend.
+    pub backend: DatabaseBackend,
+    /// SQLite file path. Defaults to `<data dir>/craft.db` when unset.
+    pub path: Option<PathBuf>,
+    /// PostgreSQL connection URL **without** a password.
+    pub url: Option<String>,
+    /// Reference to the PostgreSQL password.
+    pub password: Option<CredentialRef>,
+}
+
+/// Default session execution mode.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ExecutionMode {
+    /// Runs while a client is attached.
+    #[default]
+    Foreground,
+    /// Keeps running with no client attached.
+    Background,
+}
+
+/// Session defaults (`[session]`).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct SessionConfig {
+    /// Default execution mode for new sessions.
+    pub default_execution_mode: ExecutionMode,
+    /// Whether several clients may attach to one session.
+    pub allow_multiple_attachments: bool,
+    /// Maximum simultaneously running turns per session.
+    pub max_concurrent_turns_per_session: u32,
+}
+
+impl Default for SessionConfig {
+    fn default() -> Self {
+        Self {
+            default_execution_mode: ExecutionMode::Foreground,
+            allow_multiple_attachments: true,
+            max_concurrent_turns_per_session: 1,
+        }
+    }
+}
+
+/// Agent defaults (`[agent]`). No provider or model name is hardcoded.
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct AgentConfig {
+    /// Name of a configured provider (`providers[].name`).
+    pub default_provider: Option<String>,
+    /// Model identifier understood by the default provider.
+    pub default_model: Option<String>,
+}
+
+/// Executor kind.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ExecutorKind {
+    /// Local process execution.
+    #[default]
+    Local,
+    /// Container execution.
+    Container,
+    /// Remote execution.
+    Remote,
+}
+
+/// Execution defaults (`[execution]`).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ExecutionConfig {
+    /// Default executor.
+    pub default_executor: ExecutorKind,
+    /// Default timeout for shell commands.
+    pub command_timeout_seconds: u64,
+    /// Names of environment variables passed through to executed commands.
+    /// Everything else is withheld to avoid credential leakage.
+    pub env_passthrough: Vec<String>,
+}
+
+impl Default for ExecutionConfig {
+    fn default() -> Self {
+        Self {
+            default_executor: ExecutorKind::Local,
+            command_timeout_seconds: 3600,
+            env_passthrough: Vec::new(),
+        }
+    }
+}
+
+/// Event store settings (`[events]`).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct EventsConfig {
+    /// Days of event history to retain. `0` retains events forever.
+    pub retention_days: u32,
+    /// Number of events between session snapshots.
+    pub snapshot_interval: u32,
+}
+
+impl Default for EventsConfig {
+    fn default() -> Self {
+        Self {
+            retention_days: 90,
+            snapshot_interval: 100,
+        }
+    }
+}
+
+/// Default permission policy.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PermissionPolicy {
+    /// Ask the user.
+    #[default]
+    Ask,
+    /// Allow without asking.
+    Allow,
+    /// Deny.
+    Deny,
+}
+
+/// Permission settings (`[permissions]`).
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct PermissionsConfig {
+    /// Policy applied when no rule matches.
+    pub default_policy: PermissionPolicy,
+}
+
+/// Log output format.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum LogFormat {
+    /// Human-readable multi-line output.
+    Pretty,
+    /// Human-readable single-line output.
+    #[default]
+    Compact,
+    /// One JSON object per line.
+    Json,
+}
+
+/// Log file rotation.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum LogRotation {
+    /// Rotate every day.
+    #[default]
+    Daily,
+    /// Rotate every hour.
+    Hourly,
+    /// Never rotate.
+    Never,
+}
+
+/// Redaction settings (`[observability.redaction]`).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct RedactionConfig {
+    /// Master switch. Disabling redaction is strongly discouraged.
+    pub enabled: bool,
+    /// Additional regular expressions; every match is replaced.
+    pub extra_patterns: Vec<String>,
+}
+
+impl Default for RedactionConfig {
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            extra_patterns: Vec::new(),
+        }
+    }
+}
+
+/// Observability settings (`[observability]`).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ObservabilityConfig {
+    /// `tracing-subscriber` env-filter directives, e.g. `info,craft_runtime=debug`.
+    pub log_level: String,
+    /// Log format.
+    pub log_format: LogFormat,
+    /// Also write logs to a rotating file.
+    pub log_to_file: bool,
+    /// Directory for log files. Defaults to `CraftPaths::log_dir()`.
+    pub log_dir: Option<PathBuf>,
+    /// Log file rotation.
+    pub log_rotation: LogRotation,
+    /// Reserved switch for distributed-trace export (no exporter yet).
+    pub tracing_enabled: bool,
+    /// Whether the in-process metrics registry is exposed.
+    pub metrics_enabled: bool,
+    /// Redaction settings.
+    pub redaction: RedactionConfig,
+}
+
+impl Default for ObservabilityConfig {
+    fn default() -> Self {
+        Self {
+            log_level: "info".to_owned(),
+            log_format: LogFormat::Compact,
+            log_to_file: false,
+            log_dir: None,
+            log_rotation: LogRotation::Daily,
+            tracing_enabled: true,
+            metrics_enabled: true,
+            redaction: RedactionConfig::default(),
+        }
+    }
+}
+
+/// A configured model provider (`[[providers]]`).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ProviderConfig {
+    /// Unique provider name referenced by `agent.default_provider`.
+    pub name: String,
+    /// Provider kind / protocol family (free-form, interpreted by `craft-provider`).
+    pub kind: String,
+    /// API base URL override.
+    pub base_url: Option<String>,
+    /// Reference to the API key.
+    pub api_key: Option<CredentialRef>,
+    /// Default model for this provider.
+    pub default_model: Option<String>,
+    /// Request timeout.
+    pub request_timeout_seconds: u64,
+    /// Whether the provider may be used.
+    pub enabled: bool,
+}
+
+impl Default for ProviderConfig {
+    fn default() -> Self {
+        Self {
+            name: String::new(),
+            kind: String::new(),
+            base_url: None,
+            api_key: None,
+            default_model: None,
+            request_timeout_seconds: 120,
+            enabled: true,
+        }
+    }
+}
+
+/// MCP server transport.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum McpTransport {
+    /// Spawned child process speaking over stdio.
+    #[default]
+    Stdio,
+    /// Remote HTTP endpoint.
+    Http,
+}
+
+/// A configured MCP server (`[[mcp.servers]]`).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct McpServerConfig {
+    /// Unique server name.
+    pub name: String,
+    /// Transport.
+    pub transport: McpTransport,
+    /// Command to spawn (stdio).
+    pub command: Option<String>,
+    /// Command arguments (stdio).
+    pub args: Vec<String>,
+    /// Endpoint URL (http).
+    pub url: Option<String>,
+    /// Non-secret environment variables for the server process.
+    pub env: BTreeMap<String, String>,
+    /// Secret environment variables, by reference.
+    pub env_refs: BTreeMap<String, CredentialRef>,
+    /// Whether the server is started.
+    pub enabled: bool,
+    /// Startup timeout.
+    pub startup_timeout_seconds: u64,
+}
+
+impl Default for McpServerConfig {
+    fn default() -> Self {
+        Self {
+            name: String::new(),
+            transport: McpTransport::Stdio,
+            command: None,
+            args: Vec::new(),
+            url: None,
+            env: BTreeMap::new(),
+            env_refs: BTreeMap::new(),
+            enabled: true,
+            startup_timeout_seconds: 30,
+        }
+    }
+}
+
+/// MCP client settings (`[mcp]`).
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct McpConfig {
+    /// Configured servers.
+    pub servers: Vec<McpServerConfig>,
+}
+
+/// Jitter strategy applied to retry backoff.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum JitterMode {
+    /// Deterministic delays.
+    None,
+    /// Uniform in `[0, backoff]`.
+    #[default]
+    Full,
+    /// Uniform in `[backoff/2, backoff]`.
+    Equal,
+}
+
+/// Default retry policy (`[retry]`).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct RetryConfig {
+    /// Total attempts including the first one.
+    pub max_attempts: u32,
+    /// Backoff before the second attempt.
+    pub initial_backoff_ms: u64,
+    /// Upper bound on any single backoff.
+    pub max_backoff_ms: u64,
+    /// Exponential multiplier.
+    pub multiplier: f64,
+    /// Jitter strategy.
+    pub jitter: JitterMode,
+    /// Maximum retry tokens in the shared retry budget. `0` disables the budget.
+    pub budget_max_tokens: u32,
+    /// Retry tokens earned per successful call.
+    pub budget_token_ratio: f64,
+}
+
+impl Default for RetryConfig {
+    fn default() -> Self {
+        Self {
+            max_attempts: 3,
+            initial_backoff_ms: 500,
+            max_backoff_ms: 30_000,
+            multiplier: 2.0,
+            jitter: JitterMode::Full,
+            budget_max_tokens: 10,
+            budget_token_ratio: 0.1,
+        }
+    }
+}
+
+/// Default circuit-breaker settings (`[circuit_breaker]`).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct CircuitBreakerConfig {
+    /// Consecutive failures that open the circuit.
+    pub failure_threshold: u32,
+    /// Consecutive half-open successes that close the circuit.
+    pub success_threshold: u32,
+    /// Time the circuit stays open before probing.
+    pub open_duration_seconds: u64,
+    /// Maximum concurrent probe calls while half-open.
+    pub half_open_max_calls: u32,
+}
+
+impl Default for CircuitBreakerConfig {
+    fn default() -> Self {
+        Self {
+            failure_threshold: 5,
+            success_threshold: 2,
+            open_duration_seconds: 30,
+            half_open_max_calls: 1,
+        }
+    }
+}
+
+/// What to do with still-running execution processes at shutdown.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ProcessShutdownPolicy {
+    /// Terminate processes.
+    #[default]
+    Terminate,
+    /// Detach and leave them running, where the backend supports it.
+    Detach,
+}
+
+/// Shutdown deadlines (`[shutdown]`).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ShutdownConfig {
+    /// Hard upper bound for the whole daemon shutdown.
+    pub deadline_seconds: u64,
+    /// Time allowed for client connections and subscriptions to drain.
+    pub connection_drain_seconds: u64,
+    /// Policy for processes still running when the deadline is reached.
+    pub process_policy: ProcessShutdownPolicy,
+}
+
+impl Default for ShutdownConfig {
+    fn default() -> Self {
+        Self {
+            deadline_seconds: 60,
+            connection_drain_seconds: 10,
+            process_policy: ProcessShutdownPolicy::Terminate,
+        }
+    }
+}
+
+impl CraftConfig {
+    /// Serialises the configuration to TOML. Unset optional values are omitted.
+    pub fn to_toml_string(&self) -> Result<String, toml::ser::Error> {
+        toml::to_string_pretty(self)
+    }
+}

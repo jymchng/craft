@@ -1,0 +1,347 @@
+# Configuration
+
+craft is configured with TOML files, environment variables and command-line
+overrides, merged in a fixed order. The implementation lives in the
+`craft-config` crate (`ConfigLoader`, `CraftConfig`, `CraftPaths`).
+
+Configuration never contains secret values. Credentials are referenced
+(environment variable, OS keyring entry, or file) and resolved at the point of
+use. See [Credential references](#credential-references).
+
+## Precedence
+
+Layers are merged from lowest to highest precedence; a later layer wins.
+
+| # | Layer | Source |
+|---|-------|--------|
+| 1 | Built-in defaults | Compiled into the binary |
+| 2 | System | `/etc/craft/config.toml` (macOS: `/Library/Application Support/craft/config.toml`, Windows: `%PROGRAMDATA%\craft\config.toml`) |
+| 3 | User | `$XDG_CONFIG_HOME/craft/config.toml`, else `~/.config/craft/config.toml` (see [Directories](#directories) for macOS and Windows) |
+| 4 | Project | `<project root>/.craft/config.toml` |
+| 5 | Workspace | `<workspace root>/.craft/workspace.toml` |
+| 6 | Session | Overrides supplied when a session is created |
+| 7 | Environment | `CRAFT_<SECTION>__<KEY>` variables |
+| 8 | CLI | `--set section.key=value` |
+
+Merge semantics:
+
+* **Tables are merged key by key** (deep merge). A layer only needs to set what
+  it wants to change.
+* **Everything else is replaced**, including arrays. A user file with
+  `execution.env_passthrough = ["A"]` fully replaces the system file's list; it
+  does not append.
+* A layer that replaces a table with a scalar (or the reverse) replaces it
+  wholesale.
+
+The loader takes an explicit list of sources, so embedding applications and
+tests choose exactly which files are read; nothing touches the real home
+directory unless the caller adds it (`ConfigLoader::standard` does).
+
+### Trust model for project and workspace layers
+
+Project and workspace files live inside repositories, which may be untrusted.
+Unless the caller explicitly opts in (`ConfigLoader::trust_repository_layers`),
+these layers may set **only** the sections `agent` and `session` (and
+`config_version`). Any other section is dropped with a warning diagnostic. This
+prevents a cloned repository from enabling an MCP server (which runs a command),
+changing the permission policy, redirecting a provider's `base_url`, or opening a
+network listener.
+
+## Environment variables
+
+Variables are named `CRAFT_` followed by the key path, with `__` (double
+underscore) separating nesting levels. Names are lower-cased.
+
+```text
+CRAFT_SERVER__PORT=9000                                  -> server.port
+CRAFT_SERVER__BACKGROUND__LEASE_TTL_SECONDS=60           -> server.background.lease_ttl_seconds
+CRAFT_EXECUTION__ENV_PASSTHROUGH='["PATH","LANG"]'       -> execution.env_passthrough
+```
+
+* Values are parsed as TOML (`true`, `42`, `"text"`, `["a","b"]`); anything that
+  does not parse is treated as a plain string. To force a string that looks like
+  another type, quote it: `CRAFT_AGENT__DEFAULT_MODEL='"123"'`.
+* Only names containing `__` are configuration keys. Variables such as
+  `CRAFT_CONFIG_DIR`, `CRAFT_DATA_DIR`, `CRAFT_STATE_DIR`, `CRAFT_RUNTIME_DIR`
+  (directory overrides) and `CRAFT_LOG` (log filter) are not configuration keys
+  and never produce "unknown key" errors.
+* Arrays of tables (`[[providers]]`, `[[mcp.servers]]`) cannot be addressed by
+  individual environment variables; set them in a file.
+
+## Command-line overrides
+
+`--set section.key=value`, repeatable. The value syntax is the same as for
+environment variables. Override provenance does not echo values that look like
+secrets.
+
+## Directories
+
+`CraftPaths` resolves all directories without uid lookups. Explicit overrides
+(`CRAFT_*_DIR` variables or `PathOverrides`) beat every platform default.
+
+| Purpose | Linux / other Unix | macOS | Windows |
+|---------|--------------------|-------|---------|
+| Config | `$XDG_CONFIG_HOME/craft` or `~/.config/craft` | `~/Library/Preferences/craft` | `%APPDATA%\craft` |
+| Data (database, artifacts) | `$XDG_DATA_HOME/craft` or `~/.local/share/craft` | `~/Library/Application Support/craft` | `%LOCALAPPDATA%\craft\data` |
+| State and logs | `$XDG_STATE_HOME/craft` or `~/.local/state/craft` (logs in `logs/`) | `~/Library/Logs/craft` | `%LOCALAPPDATA%\craft\state` |
+| Runtime (socket, pid, lock) | `$XDG_RUNTIME_DIR/craft`, else `<state>/run` | `$TMPDIR/craft`, else `<state>/run` | `%LOCALAPPDATA%\craft\run` |
+
+On macOS an explicitly set `XDG_*` variable wins over the Library default.
+Relative `XDG_*` values are ignored, as the XDG specification requires.
+
+Derived files: `craft.db` (data dir), `craft.sock`, `craftd.pid`, `craftd.lock`
+(runtime dir). The runtime directory is created owner-only (`0700` on unix);
+`CraftPaths::ensure_runtime_dir` rejects symlinks and directories that are
+accessible to group or others. Verifying that the directory is owned by the
+current user is the responsibility of the daemon, which holds the lock file.
+
+## Credential references
+
+Wherever a credential is needed, configuration holds a reference:
+
+```toml
+api_key = { env = "ANTHROPIC_API_KEY" }          # environment variable
+api_key = { keyring = "craft/anthropic" }         # OS credential store (service/account)
+api_key = { file = "/run/secrets/anthropic" }     # file whose contents are the secret
+```
+
+`craft config validate` rejects literal secrets in configuration (provider key
+prefixes, tokens, private-key blocks, URLs with embedded passwords, and
+secret-named keys such as `api_key = "..."`).
+
+## Reference
+
+All durations are integers in the unit named by the key. All keys are optional;
+defaults are shown.
+
+### Top level
+
+| Key | Type | Default | Description |
+|-----|------|---------|-------------|
+| `config_version` | integer | `1` | Schema version. Older files are migrated; newer files are rejected. |
+
+### `[server]`
+
+| Key | Type | Default | Description |
+|-----|------|---------|-------------|
+| `host` | string | `"127.0.0.1"` | TCP bind address. Must be loopback unless `allow_remote` is set. |
+| `port` | integer | `8787` | TCP port (`0` = ephemeral). |
+| `unix_socket` | path | *(runtime dir)/craft.sock* | Unix domain socket path. Keep under ~100 bytes. |
+| `allow_remote` | bool | `false` | Explicit opt-in for non-loopback binds. Requires authentication. |
+| `auth.mode` | `"none"` \| `"token"` | `"none"` | Authentication mode. Must be `"token"` when `allow_remote = true`. |
+| `auth.token` | credential ref | unset | Reference to the bearer token. Required for token mode on a remote bind. |
+
+### `[server.background]`
+
+| Key | Type | Default | Description |
+|-----|------|---------|-------------|
+| `enabled` | bool | `true` | Sessions may keep running with no client attached. |
+| `heartbeat_interval_seconds` | integer | `10` | Worker heartbeat period (>= 1). |
+| `worker_shutdown_timeout_seconds` | integer | `30` | Time a worker gets to stop gracefully. Must be <= `shutdown.deadline_seconds`. |
+| `lease_ttl_seconds` | integer | `45` | Runtime lease TTL. Must be **greater than** `heartbeat_interval_seconds`; should be >= interval x `missed_heartbeat_threshold`. |
+| `missed_heartbeat_threshold` | integer | `3` | Consecutive missed heartbeats before a worker is unhealthy (>= 1). |
+
+### `[database]`
+
+| Key | Type | Default | Description |
+|-----|------|---------|-------------|
+| `backend` | `"sqlite"` \| `"postgres"` | `"sqlite"` | Storage backend. |
+| `path` | path | *(data dir)/craft.db* | SQLite file (`~` is expanded). |
+| `url` | string | unset | PostgreSQL URL **without a password**. Required for `postgres`. |
+| `password` | credential ref | unset | PostgreSQL password reference. |
+
+### `[session]`
+
+| Key | Type | Default | Description |
+|-----|------|---------|-------------|
+| `default_execution_mode` | `"foreground"` \| `"background"` | `"foreground"` | Mode for new sessions. `background` requires `server.background.enabled`. |
+| `allow_multiple_attachments` | bool | `true` | Several clients may attach to one session. |
+| `max_concurrent_turns_per_session` | integer | `1` | Concurrent turns per session (>= 1). |
+
+### `[agent]`
+
+No provider or model is built in.
+
+| Key | Type | Default | Description |
+|-----|------|---------|-------------|
+| `default_provider` | string | unset | Name of a `[[providers]]` entry. |
+| `default_model` | string | unset | Model identifier understood by that provider. |
+
+### `[execution]`
+
+| Key | Type | Default | Description |
+|-----|------|---------|-------------|
+| `default_executor` | `"local"` \| `"container"` \| `"remote"` | `"local"` | Executor for new commands. |
+| `command_timeout_seconds` | integer | `3600` | Default command timeout (>= 1). |
+| `env_passthrough` | array of strings | `[]` | Environment variables passed to executed commands. Everything else is withheld. |
+
+### `[events]`
+
+| Key | Type | Default | Description |
+|-----|------|---------|-------------|
+| `retention_days` | integer | `90` | Days of event history kept; `0` keeps events forever. |
+| `snapshot_interval` | integer | `100` | Events between session snapshots (>= 1). |
+
+### `[permissions]`
+
+| Key | Type | Default | Description |
+|-----|------|---------|-------------|
+| `default_policy` | `"ask"` \| `"allow"` \| `"deny"` | `"ask"` | Policy when no rule matches. `allow` produces a warning. |
+
+### `[observability]`
+
+| Key | Type | Default | Description |
+|-----|------|---------|-------------|
+| `log_level` | string | `"info"` | `tracing` env-filter directives, e.g. `info,craft_runtime=debug`. Overridden by `CRAFT_LOG` / `RUST_LOG`. |
+| `log_format` | `"pretty"` \| `"compact"` \| `"json"` | `"compact"` | Log format. |
+| `log_to_file` | bool | `false` | Also write a rotating log file. |
+| `log_dir` | path | *(state dir)/logs* | Directory for log files. |
+| `log_rotation` | `"daily"` \| `"hourly"` \| `"never"` | `"daily"` | File rotation. |
+| `tracing_enabled` | bool | `true` | Reserved for distributed-trace export; currently no effect. |
+| `metrics_enabled` | bool | `true` | Expose the in-process metrics registry. |
+| `redaction.enabled` | bool | `true` | Scrub secrets from logs. Disabling produces a warning. |
+| `redaction.extra_patterns` | array of regex | `[]` | Additional patterns; every match is replaced. Must not match the empty string. |
+
+### `[[providers]]`
+
+| Key | Type | Default | Description |
+|-----|------|---------|-------------|
+| `name` | string | *(required)* | Unique name. |
+| `kind` | string | *(required)* | Provider kind, interpreted by `craft-provider`. |
+| `base_url` | string | unset | API base URL (`https://`; plain `http://` to a non-loopback host warns). |
+| `api_key` | credential ref | unset | API key reference. |
+| `default_model` | string | unset | Default model for this provider. |
+| `request_timeout_seconds` | integer | `120` | Request timeout (>= 1). |
+| `enabled` | bool | `true` | Whether the provider may be used. |
+
+### `[[mcp.servers]]`
+
+| Key | Type | Default | Description |
+|-----|------|---------|-------------|
+| `name` | string | *(required)* | Unique name. |
+| `transport` | `"stdio"` \| `"http"` | `"stdio"` | Transport. |
+| `command` | string | unset | Command to spawn (`stdio`; required). |
+| `args` | array of strings | `[]` | Command arguments. |
+| `url` | string | unset | Endpoint (`http`; required). |
+| `env` | table of strings | `{}` | Non-secret environment. Secret-named keys with literal values are rejected. |
+| `env_refs` | table of credential refs | `{}` | Secret environment variables, by reference. |
+| `enabled` | bool | `true` | Whether the server is started. |
+| `startup_timeout_seconds` | integer | `30` | Startup timeout (>= 1). |
+
+### `[retry]` (defaults for `RetryPolicy::from_config`)
+
+| Key | Type | Default | Description |
+|-----|------|---------|-------------|
+| `max_attempts` | integer | `3` | Total attempts including the first (>= 1; `1` disables retries). |
+| `initial_backoff_ms` | integer | `500` | Backoff before the second attempt. Must be <= `max_backoff_ms`. |
+| `max_backoff_ms` | integer | `30000` | Cap on any single backoff. |
+| `multiplier` | float | `2.0` | Exponential multiplier (>= 1.0). |
+| `jitter` | `"none"` \| `"full"` \| `"equal"` | `"full"` | Full: uniform in `[0, b]`; equal: `[b/2, b]`. |
+| `budget_max_tokens` | integer | `10` | Retry budget size; `0` disables the budget. |
+| `budget_token_ratio` | float | `0.1` | Retry tokens earned per success (0.0 to 1.0). |
+
+### `[circuit_breaker]`
+
+| Key | Type | Default | Description |
+|-----|------|---------|-------------|
+| `failure_threshold` | integer | `5` | Consecutive failures that open the circuit. |
+| `success_threshold` | integer | `2` | Consecutive half-open successes that close it. |
+| `open_duration_seconds` | integer | `30` | Time open before probing. |
+| `half_open_max_calls` | integer | `1` | Concurrent probe calls while half-open. |
+
+### `[shutdown]`
+
+| Key | Type | Default | Description |
+|-----|------|---------|-------------|
+| `deadline_seconds` | integer | `60` | Hard bound on daemon shutdown (>= 1). |
+| `connection_drain_seconds` | integer | `10` | Time for connections and subscriptions to drain. Must be <= the deadline. |
+| `process_policy` | `"terminate"` \| `"detach"` | `"terminate"` | What happens to processes still running at the deadline. |
+
+## Example
+
+```toml
+config_version = 1
+
+[server]
+host = "127.0.0.1"
+port = 8787
+
+[server.background]
+enabled = true
+heartbeat_interval_seconds = 10
+lease_ttl_seconds = 45
+
+[database]
+backend = "sqlite"
+
+[agent]
+default_provider = "primary"
+default_model = "configured-model"
+
+[[providers]]
+name = "primary"
+kind = "anthropic"
+api_key = { env = "ANTHROPIC_API_KEY" }
+
+[[mcp.servers]]
+name = "docs"
+transport = "stdio"
+command = "docs-mcp"
+args = ["--readonly"]
+env_refs = { DOCS_TOKEN = { keyring = "craft/docs" } }
+
+[permissions]
+default_policy = "ask"
+
+[observability]
+log_level = "info,craft_runtime=debug"
+log_format = "json"
+log_to_file = true
+
+[events]
+retention_days = 90
+snapshot_interval = 100
+```
+
+## Validation
+
+`craft config validate` (and `ConfigLoader::load_outcome`) report every finding
+as a structured diagnostic: `severity` (`error`, `warning`, `info`), a dotted
+`path` (arrays are `providers[1].name`), a `message`, and an optional `hint`.
+Loading fails if any diagnostic is an error.
+
+| Check | Severity |
+|-------|----------|
+| Unknown key (with a did-you-mean suggestion and the layer that set it) | error |
+| Value of the wrong type or an invalid enum value | error |
+| Literal secret in configuration | error |
+| Non-loopback bind without `allow_remote`; `allow_remote` without token auth | error |
+| `lease_ttl_seconds <= heartbeat_interval_seconds`; worker timeout above the shutdown deadline | error |
+| Missing required fields (`database.url` for postgres, `command` for stdio MCP, ...) | error |
+| Lease shorter than interval x missed-heartbeat threshold | warning |
+| `permissions.default_policy = "allow"`, redaction disabled, plain-http provider URL | warning |
+| Repository layer tried to set a section it is not trusted with | warning |
+| Deprecated key (accepted, with the replacement in the hint) | warning |
+| Layer migrated from an older version | info |
+
+Unknown keys are errors so that a typo never silently falls back to a default.
+
+## Versioning and migration
+
+`config_version` identifies the schema (currently `1`). Each layer is migrated
+independently before merging, so an old user file keeps working after an upgrade.
+A layer without `config_version` is assumed current; a newer version than the
+binary supports is an error.
+
+Migrations are registered in `MigrationRegistry` as single-version steps
+(`Migration::apply` over the raw TOML table). `RenameKey` is a ready-made step;
+the test suite shows a v1 to v2 rename (`server.background.heartbeat_secs` to
+`heartbeat_interval_seconds`). `MigrationRegistry::migrate_str` rewrites TOML
+text; comments are not preserved, so keep a backup when rewriting files.
+
+## Provenance
+
+`ResolvedConfig::provenance_report()` lists, for every leaf key, which layer and
+source set it (`server.port  cli layer (--set server.port=9999)`);
+`Provenance::entry(key).shadowed` lists the lower-precedence layers that also
+set it.

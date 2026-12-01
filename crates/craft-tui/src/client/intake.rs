@@ -1,17 +1,18 @@
 //! Intake of the session stream: the one place where an SDK stream item
 //! becomes a TUI [`StreamEvent`].
 //!
-//! Everything the transcript shows while a turn runs enters here. Today the
-//! SDK delivers text deltas as durable `item.delta` events inside
-//! `SessionEvent::Event`; the projection applies them
-//! (`SessionView::apply_event`). The SDK is gaining an unsequenced live
-//! channel (`SessionEvent::Stream(StreamUpdate)`); when it lands, wiring it is
-//! one more arm in [`stream_event`] that builds a [`LiveDelta`] with
-//! [`live_delta`]. The rest of the TUI is ready for it:
-//! `StreamEvent::Delta` is reduced by `SessionView::apply_live_delta`, which
-//! never advances the durable sequence and stays idempotent by offset.
+//! Everything the transcript shows while a turn runs enters here. Durable
+//! events arrive as `SessionEvent::Event`; the projection applies them
+//! (`SessionView::apply_event`). Live text arrives on the unsequenced channel
+//! as `SessionEvent::Stream(StreamUpdate)` (`stream.notify`, ADR 0015): an
+//! `item.delta` update becomes a [`LiveDelta`], which
+//! `SessionView::apply_live_delta` reduces without advancing the durable
+//! sequence and idempotently by offset. Other stream kinds (tool and process
+//! output, agent progress) carry no state the transcript projects yet and are
+//! dropped here; the durable completion events supersede them.
 
 use craft_client::SessionEvent;
+use craft_protocol::events::streaming::ItemDeltaPayload;
 use craft_protocol::ids::ItemId;
 
 use crate::events::{LiveDelta, StreamEvent};
@@ -28,6 +29,12 @@ pub fn stream_event(event: SessionEvent) -> Option<StreamEvent> {
         }
         SessionEvent::Reconnected { resumed_after } => StreamEvent::Reconnected { resumed_after },
         SessionEvent::Resynced { snapshot, .. } => StreamEvent::Resynced(snapshot),
+        SessionEvent::Stream(update) if update.kind == "item.delta" => {
+            // A malformed payload is skipped: live text is best effort and the
+            // durable `item.completed` carries the final content.
+            let delta: ItemDeltaPayload = serde_json::from_value(update.payload).ok()?;
+            live_delta(delta.item_id, &delta.field, delta.offset, &delta.delta)
+        }
         _ => return None,
     })
 }

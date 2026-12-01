@@ -117,6 +117,6 @@ pub use tool::{
     ToolExecution, ToolExecutionMode,
 };
 pub use transcript::{MessageLifecycle, TranscriptEntryKind};
-pub use turn::Turn;
+pub use turn::{MAX_ACTIVATED_SKILLS, MAX_SKILL_ARGUMENTS_BYTES, SkillActivation, Turn};
 pub use usage::{UsageRecord, UsageTotals};
 pub use worker::{HeartbeatThresholds, Worker, WorkerCapacity, WorkerHealth};

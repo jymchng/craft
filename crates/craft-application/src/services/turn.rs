@@ -32,7 +32,9 @@
 use std::sync::Arc;
 
 use craft_domain::authz::Operation;
-use craft_domain::entities::{FencingToken, Item, ItemPayload, Turn, UserMessage};
+use craft_domain::entities::{
+    FencingToken, Item, ItemPayload, SkillActivation, Turn, UserMessage,
+};
 use craft_domain::events::EventPayload;
 use craft_domain::events::payloads::{
     ErrorPayload, ItemCreatedPayload, ReasonPayload, TurnCompletedPayload, TurnCreatedPayload,
@@ -72,6 +74,9 @@ pub struct StartTurn {
     pub idempotency_key: Option<IdempotencyKey>,
     /// Allow queueing behind an active turn (subject to configuration).
     pub queue_if_busy: bool,
+    /// Skills the user explicitly activates for this turn (recorded on the
+    /// turn; the runner adds their instructions to the context).
+    pub skills: Vec<SkillActivation>,
 }
 
 /// Whether `start` created the turn or replayed an earlier identical command.
@@ -145,6 +150,8 @@ impl TurnService {
                     .authorize_session(principal, &session_id, Operation::SubmitInput)
                     .await?;
                 validate_input(&req.text)?;
+                SkillActivation::validate_list(&req.skills)
+                    .map_err(|e| ServiceError::validation("skills", e.to_string()))?;
                 let stored_key = match &req.idempotency_key {
                     Some(k) => Some(scoped_key(principal, k)?),
                     None => None,
@@ -222,11 +229,16 @@ impl TurnService {
             principal.user_id.to_string(),
             format!("turn.start:{}", req.session_id),
         );
-        let fingerprint = fingerprint(&[
-            req.session_id.to_string().as_bytes(),
-            req.text.as_bytes(),
-            &[u8::from(req.queue_if_busy)],
-        ]);
+        let session = req.session_id.to_string();
+        let queue = [u8::from(req.queue_if_busy)];
+        let mut parts: Vec<&[u8]> = vec![session.as_bytes(), req.text.as_bytes(), &queue];
+        // Only turns that activate skills hash them, so fingerprints of
+        // earlier requests are unchanged.
+        for s in &req.skills {
+            parts.push(s.name.as_str().as_bytes());
+            parts.push(s.arguments.as_deref().unwrap_or("").as_bytes());
+        }
+        let fingerprint = fingerprint(&parts);
         for attempt in 0..256u32 {
             match self
                 .ctx
@@ -339,6 +351,7 @@ impl TurnService {
             .map_or(Ordinal::FIRST, |t| t.value.ordinal.next());
         let now = ctx.now();
         let mut turn = Turn::new(req.session_id, ordinal, None, stored_key, now);
+        turn.activated_skills = req.skills.clone();
         let item_ordinal = ctx.ports.items.next_ordinal(&req.session_id).await?;
         let mut item = Item::new(
             req.session_id,

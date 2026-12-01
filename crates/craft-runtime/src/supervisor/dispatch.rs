@@ -435,6 +435,7 @@ impl SupInner {
                 executor_id,
             },
             resume,
+            activated_skills: turn.activated_skills.clone(),
         };
         tracing::info!(
             component = "supervisor",

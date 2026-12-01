@@ -30,6 +30,7 @@ fn start(
         text: text.to_owned(),
         idempotency_key: key.map(|k| IdempotencyKey::new(k).unwrap()),
         queue_if_busy: queue,
+        skills: Vec::new(),
     }
 }
 

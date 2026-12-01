@@ -123,6 +123,7 @@ async fn capacity_and_queue_limits_apply_backpressure() {
                     text: format!("t{i}"),
                     idempotency_key: None,
                     queue_if_busy: true,
+                    skills: Vec::new(),
                 },
             )
             .await

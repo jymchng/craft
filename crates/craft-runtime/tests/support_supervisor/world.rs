@@ -250,6 +250,7 @@ impl Stack {
                     text: text.to_owned(),
                     idempotency_key: None,
                     queue_if_busy: true,
+                    skills: Vec::new(),
                 },
             )
             .await

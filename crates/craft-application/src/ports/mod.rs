@@ -14,6 +14,7 @@
 //! | Cross-cutting | [`UsageRepo`], [`ConfigStore`], [`IdempotencyStore`], [`ArtifactStore`], [`TelemetrySink`], [`IdGenerator`], `Clock` |
 //! | Runtime-facing | [`ApprovalSink`], [`WorkerGateway`], [`EventPublisher`], [`ProviderUsageSink`], [`ToolHost`] |
 //! | Live-only delivery | [`EphemeralSink`] (ephemeral stream updates; never persisted) |
+//! | Extensions | [`SkillCatalog`] (installed Agent Skills) |
 //!
 //! All async traits use `async_trait` and are **dyn-compatible**: services hold
 //! `Arc<dyn Port>`. Every fallible method returns [`PortResult`].
@@ -32,6 +33,7 @@ mod page;
 mod recovery;
 mod runtime;
 mod session;
+mod skills;
 mod telemetry;
 mod tenancy;
 mod tool_host;
@@ -68,6 +70,10 @@ pub use recovery::{CheckpointStore, RedactionStore, ReplayStore, SnapshotStore};
 pub use runtime::{LeaseRepo, RuntimeRepo, WorkerRepo};
 pub use session::{
     ArchivedFilter, ParentFilter, SessionFilter, SessionQuery, SessionRepo, SessionSortKey,
+};
+pub use skills::{
+    ShadowedSkill, SkillCatalog, SkillListing, SkillProblem, SkillProvenance, SkillReload,
+    SkillSummary,
 };
 #[cfg(feature = "observability")]
 pub use telemetry::RedactingTelemetrySink;

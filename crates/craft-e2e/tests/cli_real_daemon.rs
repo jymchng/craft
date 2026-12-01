@@ -273,7 +273,15 @@ fn the_cli_manages_a_real_daemon_and_drives_a_session_end_to_end() {
         "{inspect:#}"
     );
     assert_eq!(data["current_turn"]["id"], turn_id.as_str(), "{inspect:#}");
-    assert!(data["runtime"].is_object(), "no runtime: {inspect:#}");
+    // A turn waiting for an approval is parked: its runtime is released
+    // (and the session's runtime pointer cleared) once the supervisor has
+    // settled it, so the runtime is either still shown or absent, never
+    // unavailable. The turn names the runtime it ran on.
+    assert!(
+        data["runtime"].is_object() || data["runtime"].is_null(),
+        "{inspect:#}"
+    );
+    assert!(data["current_turn"]["runtime_id"].is_string(), "{inspect:#}");
     assert!(data["agents"].is_array(), "{inspect:#}");
     assert_eq!(data["pending_approvals"][0]["id"], approval_id.as_str());
     assert!(

@@ -1,0 +1,14 @@
+
+✻ Churned for 28s · done 6:33 PM
+
+❯ /exit
+  ⎿  Goodbye!
+
+● 2 background shell command tasks didn't finish before the previous session ended. Task ids: brns28wq4, bgq6gpljd.
+
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+❯ 
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  [sb] gpt-6-luna | ctx 3% | sandbox-cc
+  ⏸ manual mode on · ← N agents
+

@@ -29,7 +29,8 @@ Evidence labels used throughout: **Observed** (seen hands-on in a terminal),
 | [tui/codex-tui-features.md](tui/codex-tui-features.md) | Codex CLI TUI feature inventory (465 rows) | source + partial hands-on | complete (live model output not observed) |
 | [tui/deepseek-harness-tui-features.md](tui/deepseek-harness-tui-features.md) | "DeepSeek harness": Codewhale (primary, ~50% confidence), official harness + dsh-TUI | desk study (source + docs) | complete; identification needs owner confirmation |
 | [tui/opencode-tui-features.md](tui/opencode-tui-features.md) | OpenCode v2.4.3 TUI inventory (~1,500 rows, 251 keybinding ids, 50 slash commands), multi-client attach, staged undo/redo, steer vs queue, Craft gap mapping | source + docs + isolated hands-on (37 captures in `tui/captures/opencode/`) | complete |
-| tui/claude-code-tui-features.md, ../tui/claude-code-hands-on-journal.md, ../tui/claude-code-parity.md | Claude Code full inventory, blog survey, hands-on trials (incl. Monitor, plugins), **parity matrix** | survey + hands-on | in progress |
+| [tui/claude-code-tui-features.md](tui/claude-code-tui-features.md), [../tui/claude-code-hands-on-journal.md](../tui/claude-code-hands-on-journal.md), [../tui/claude-code-parity.md](../tui/claude-code-parity.md) | Claude Code full inventory, 110-source survey ([tui/handoff/survey-sources.md](tui/handoff/survey-sources.md)), 51 hands-on trials (incl. Monitor, local plugins), **parity matrix** (278 rows, P0–P3, work packages WP1–WP10) | survey + hands-on | complete |
+| tui/claude-code-subagents.md | Claude Code subagent spawning and display, incl. the owner's live `craft` session viewed read-only from the Agent Hub | docs + hands-on | in progress |
 
 Supporting material:
 

@@ -33,6 +33,10 @@ url = { workspace = true }
 axum = { workspace = true }
 hyper = { workspace = true, features = ["http1", "server"] }
 hyper-util = { workspace = true, features = ["tokio"] }
+# --- recording ---
+base64 = { workspace = true }
+chrono = { workspace = true }
+sha2 = { workspace = true }
 
 [dev-dependencies]
 proptest = { workspace = true }

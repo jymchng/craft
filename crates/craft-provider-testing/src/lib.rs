@@ -17,5 +17,6 @@
 pub mod common;
 pub mod fixtures;
 pub mod provider;
+pub mod recording;
 pub mod server;
 pub mod transport;

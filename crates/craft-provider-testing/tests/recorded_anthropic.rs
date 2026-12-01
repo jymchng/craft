@@ -951,28 +951,31 @@ async fn recordings_replay_through_the_provider_router() {
             .unwrap();
         let replayed = within(f.golden.replay(Arc::new(router))).await;
         // The router does not retry client errors and changes nothing in a reported
-        // response, except that it tags a *non-streaming* response with the route it
-        // took. (FINDING: a streamed response gets no such tag; see the docs.)
+        // response, except that it tags it with the route it took, buffered or
+        // streamed alike (a stream carries the tag as one `ProviderMetadata` event
+        // just before `Finish`).
         for (i, (got, want)) in replayed.steps.iter().zip(&f.golden.steps).enumerate() {
             let mut got_outcome = got.outcome.clone();
+            let mut want_events = want.events.clone();
             if let GoldenOutcome::Response { response } = &mut got_outcome {
-                let (provider, attempt) = match got.call {
-                    CallKind::Complete => (Some(Value::from("anthropic")), Some(Value::from(1))),
-                    CallKind::Stream => (None, None),
-                };
                 assert_eq!(
                     response.provider_metadata.remove("routed_provider"),
-                    provider,
+                    Some(Value::from("anthropic")),
                     "{name} step {i}"
                 );
                 assert_eq!(
                     response.provider_metadata.remove("routed_attempt"),
-                    attempt,
+                    Some(Value::from(1)),
                     "{name} step {i}"
                 );
+                if got.call == CallKind::Stream {
+                    assert_eq!(want_events.last().map(String::as_str), Some("finish"));
+                    let at = want_events.len() - 1;
+                    want_events.insert(at, "provider_metadata".to_owned());
+                }
             }
             assert_eq!(got_outcome, want.outcome, "{name} step {i}");
-            assert_eq!(got.events, want.events, "{name} step {i}");
+            assert_eq!(got.events, want_events, "{name} step {i}");
         }
         let attempts = observer.0.lock().unwrap().clone();
         assert_eq!(

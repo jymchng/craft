@@ -75,7 +75,7 @@ use craft_domain::state::{
 
 use super::envelope::EventFactory;
 use super::ephemeral::{
-    EphemeralRouteStats, EphemeralRouter, EphemeralRouting, ItemView, is_ephemeral,
+    Dropped, EphemeralRouteStats, EphemeralRouter, EphemeralRouting, ItemView, is_ephemeral,
 };
 use super::fenced::{fenced, is_fenced};
 
@@ -195,8 +195,10 @@ impl GatewayCore {
         // First update of an entity (or an expired verdict): refresh the
         // ordering hint, and seed item streams this gateway has no state for
         // from their stored snapshot.
-        let head = self.ports.events.last_sequence(&token.session_id).await?;
-        self.router.note_head(token.session_id, head);
+        // (Best effort: the hint is not worth failing a stream update for.)
+        if let Ok(head) = self.ports.events.last_sequence(&token.session_id).await {
+            self.router.note_head(token.session_id, head);
+        }
         for e in events {
             if self.router.knows(e) {
                 continue;
@@ -214,21 +216,26 @@ impl GatewayCore {
 
     /// Offer the ephemeral events of a batch to the sink, in order.
     fn route_ephemeral(&self, events: Vec<NewEvent>) {
-        let now = self.events.now();
         for e in events {
             if let Err(dropped) = self.router.route(e) {
-                self.telemetry.record(
-                    TelemetryRecord::new(
-                        "worker_gateway.ephemeral_dropped",
-                        TelemetryKind::Counter,
-                        1.0,
-                        now,
-                    )
-                    .label("component", "worker_gateway")
-                    .label("reason", dropped.reason()),
-                );
+                self.record_dropped(dropped, 1);
             }
         }
+    }
+
+    fn record_dropped(&self, dropped: Dropped, count: usize) {
+        #[allow(clippy::cast_precision_loss)]
+        let value = count as f64;
+        self.telemetry.record(
+            TelemetryRecord::new(
+                "worker_gateway.ephemeral_dropped",
+                TelemetryKind::Counter,
+                value,
+                self.events.now(),
+            )
+            .label("component", "worker_gateway")
+            .label("reason", dropped.reason()),
+        );
     }
 
     /// Validate `token` against the durable lease and runtime.
@@ -681,11 +688,27 @@ impl WorkerGateway for GatewayCore {
         if durable.is_empty() {
             // Stream updates only: nothing is appended, no sequence number is
             // consumed, and the fence check may use the cached verdict.
-            if !ephemeral.is_empty() {
-                self.authorize_stream(token, &ephemeral).await?;
-                self.route_ephemeral(ephemeral);
-            } else {
+            if ephemeral.is_empty() {
                 self.authorize(token).await?;
+                return Ok(Vec::new());
+            }
+            match self.authorize_stream(token, &ephemeral).await {
+                Ok(()) => self.route_ephemeral(ephemeral),
+                // A stale writer must learn it is fenced, here as anywhere.
+                Err(e) if is_fenced(&e) => return Err(e),
+                // The fence could not be checked (store outage). Live output
+                // is best effort and must not fail the turn: drop it. The
+                // next durable call reports the outage with its own error.
+                Err(e) => {
+                    tracing::debug!(
+                        component = "worker_gateway",
+                        error = %e,
+                        dropped = ephemeral.len(),
+                        "fence check unavailable; dropping stream updates"
+                    );
+                    self.router.count_unverified(ephemeral.len());
+                    self.record_dropped(Dropped::Unverified, ephemeral.len());
+                }
             }
             return Ok(Vec::new());
         }

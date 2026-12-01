@@ -4,15 +4,18 @@
 
 mod support_supervisor;
 
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
-use chrono::Duration;
+use chrono::{DateTime, Duration, Utc};
 use craft_application::ports::{
-    AppendOptions, EphemeralEvent, EphemeralReceipt, EphemeralRejected, EphemeralSink, StreamKey,
-    WorkerGateway,
+    AppendOptions, EphemeralEvent, EphemeralReceipt, EphemeralRejected, EphemeralSink, LeaseRepo,
+    PortError, PortResult, StreamKey, WorkerGateway,
 };
 use craft_domain::clock::Clock;
-use craft_domain::entities::{AssistantMessage, FencingToken, Item, ItemPayload, StreamingText};
+use craft_domain::entities::{
+    AssistantMessage, ExecutionLease, FencingToken, Item, ItemPayload, StreamingText,
+};
 use craft_domain::events::payloads::{
     AgentProgressPayload, ItemDeltaPayload, OutputStream, ToolExecutionOutputPayload,
 };
@@ -460,5 +463,115 @@ async fn snapshots_keep_offsets_exact_and_completion_ends_the_stream() {
     publish(r.delta(item.id, 4, "!")).await;
     assert!(r.sink.take().is_empty());
     assert_eq!(r.gw.ephemeral_stats().unplaced, 1);
+    r.stack.shutdown_all().await;
+}
+
+/// A `LeaseRepo` whose fence check can be made to fail transiently.
+struct FlakyLeases {
+    inner: Arc<dyn LeaseRepo>,
+    down: AtomicBool,
+}
+
+#[async_trait::async_trait]
+impl LeaseRepo for FlakyLeases {
+    async fn issue(&self, lease: ExecutionLease, now: DateTime<Utc>) -> PortResult<()> {
+        self.inner.issue(lease, now).await
+    }
+
+    async fn get(&self, session: &SessionId) -> PortResult<Option<ExecutionLease>> {
+        self.inner.get(session).await
+    }
+
+    async fn validate(
+        &self,
+        token: &FencingToken,
+        now: DateTime<Utc>,
+    ) -> PortResult<ExecutionLease> {
+        if self.down.load(Ordering::SeqCst) {
+            return Err(PortError::Unavailable("db down".into()));
+        }
+        self.inner.validate(token, now).await
+    }
+
+    async fn renew(
+        &self,
+        token: &FencingToken,
+        now: DateTime<Utc>,
+        ttl: Duration,
+    ) -> PortResult<ExecutionLease> {
+        self.inner.renew(token, now, ttl).await
+    }
+
+    async fn release(&self, token: &FencingToken, now: DateTime<Utc>) -> PortResult<()> {
+        self.inner.release(token, now).await
+    }
+
+    async fn list_expired(&self, now: DateTime<Utc>) -> PortResult<Vec<ExecutionLease>> {
+        self.inner.list_expired(now).await
+    }
+}
+
+#[tokio::test]
+async fn a_store_outage_drops_live_output_without_failing_the_producer() {
+    let r = rig().await;
+    let mut ports = r.world.ports();
+    let leases = Arc::new(FlakyLeases {
+        inner: ports.leases.clone(),
+        down: AtomicBool::new(false),
+    });
+    ports.leases = leases.clone();
+    let gw = StoreGateway::new(ports, factory(&r.world.clock), GatewayConfig::default())
+        .with_ephemeral_routing(EphemeralRouting {
+            fence_ttl: Duration::zero(),
+            ..EphemeralRouting::default()
+        })
+        .with_ephemeral_sink(r.sink.clone());
+    let item = ItemId::new();
+    gw.publish_events(
+        &r.token,
+        vec![r.delta(item, 1, "a")],
+        AppendOptions::default(),
+    )
+    .await
+    .unwrap();
+    assert_eq!(r.sink.take().len(), 1);
+
+    // The fence cannot be checked: the update is dropped (it must not be
+    // delivered unverified) and the producer is not failed for live output.
+    leases.down.store(true, Ordering::SeqCst);
+    let stored = gw
+        .publish_events(
+            &r.token,
+            vec![r.delta(item, 2, "b")],
+            AppendOptions::default(),
+        )
+        .await
+        .expect("a stream update never fails the turn on a transient outage");
+    assert!(stored.is_empty());
+    assert!(r.sink.take().is_empty());
+    assert_eq!(gw.ephemeral_stats().unverified, 1);
+    // A durable write during the outage still fails, as a transient error.
+    let err = gw
+        .publish_events(
+            &r.token,
+            vec![plain_event(&r.world.clock, r.session)],
+            AppendOptions::default(),
+        )
+        .await
+        .unwrap_err();
+    assert!(err.is_transient(), "{err}");
+    assert!(!is_fenced(&err));
+
+    // After the outage delta 3 follows a hole: not delivered until a snapshot.
+    leases.down.store(false, Ordering::SeqCst);
+    gw.publish_events(
+        &r.token,
+        vec![r.delta(item, 3, "c")],
+        AppendOptions::default(),
+    )
+    .await
+    .unwrap();
+    assert!(r.sink.take().is_empty());
+    assert_eq!(gw.ephemeral_stats().unplaced, 1);
     r.stack.shutdown_all().await;
 }

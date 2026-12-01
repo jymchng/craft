@@ -28,6 +28,7 @@
 //! | An item delta whose position cannot be established (state evicted or a delta lost before it). Delivery resumes, flagged `gap`, after the next snapshot `put_item` | `unplaced` |
 //! | A delta or chunk older than what was already routed | `stale` |
 //! | The sink refused it (producer bug) | `rejected` |
+//! | The fence could not be checked for an ephemeral-only batch (store outage): live output never fails a turn | `unverified` |
 //!
 //! Output chunks and progress messages are placed leniently: a hole only sets
 //! `gap` on the next update (their offsets are then lower bounds), because
@@ -96,6 +97,9 @@ pub struct EphemeralRouteStats {
     pub stale: u64,
     /// Updates the sink refused.
     pub rejected: u64,
+    /// Updates dropped because the fence could not be checked (transient
+    /// store failure).
+    pub unverified: u64,
 }
 
 #[derive(Default)]
@@ -105,6 +109,7 @@ struct Counters {
     unplaced: AtomicU64,
     stale: AtomicU64,
     rejected: AtomicU64,
+    unverified: AtomicU64,
 }
 
 /// Why an update was not handed to the sink.
@@ -114,6 +119,7 @@ pub(super) enum Dropped {
     Unplaced,
     Stale,
     Rejected,
+    Unverified,
 }
 
 impl Dropped {
@@ -123,6 +129,7 @@ impl Dropped {
             Self::Unplaced => "unplaced",
             Self::Stale => "stale",
             Self::Rejected => "rejected",
+            Self::Unverified => "unverified",
         }
     }
 }
@@ -261,7 +268,15 @@ impl EphemeralRouter {
             unplaced: c.unplaced.load(Ordering::Relaxed),
             stale: c.stale.load(Ordering::Relaxed),
             rejected: c.rejected.load(Ordering::Relaxed),
+            unverified: c.unverified.load(Ordering::Relaxed),
         }
+    }
+
+    /// `count` updates were dropped without a fence verdict.
+    pub(super) fn count_unverified(&self, count: usize) {
+        self.counters
+            .unverified
+            .fetch_add(count as u64, Ordering::Relaxed);
     }
 
     fn lock(&self) -> MutexGuard<'_, State> {
@@ -274,6 +289,7 @@ impl EphemeralRouter {
             Dropped::Unplaced => &self.counters.unplaced,
             Dropped::Stale => &self.counters.stale,
             Dropped::Rejected => &self.counters.rejected,
+            Dropped::Unverified => &self.counters.unverified,
         };
         counter.fetch_add(1, Ordering::Relaxed);
     }

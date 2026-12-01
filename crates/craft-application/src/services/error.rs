@@ -311,7 +311,7 @@ impl ServiceError {
         self.race
     }
 
-    pub(crate) const fn as_race(mut self) -> Self {
+    pub(crate) const fn marked_race(mut self) -> Self {
         self.race = true;
         self
     }
@@ -343,7 +343,7 @@ impl From<PortError> for ServiceError {
             PortError::Unsupported(m) => Self::unsupported(m.clone()),
             PortError::Corrupt(m) | PortError::Other(m) => Self::internal(m),
         };
-        if race { out.as_race() } else { out }
+        if race { out.marked_race() } else { out }
     }
 }
 

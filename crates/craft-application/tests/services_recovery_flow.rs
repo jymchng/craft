@@ -83,7 +83,7 @@ async fn expired_lease_marks_runtime_and_session_recovering_once() {
     );
     assert_eq!(
         events_of(&fx.h, &fx.session, EventType::SessionStatusChanged).len(),
-        2
+        1
     );
 
     // Idempotent: a second pass changes nothing and writes nothing.

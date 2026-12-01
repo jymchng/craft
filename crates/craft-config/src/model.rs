@@ -270,6 +270,8 @@ pub struct ExecutionConfig {
     /// Names of environment variables passed through to executed commands.
     /// Everything else is withheld to avoid credential leakage.
     pub env_passthrough: Vec<String>,
+    /// Where turns execute (`[execution.workers]`).
+    pub workers: WorkersConfig,
 }
 
 impl Default for ExecutionConfig {
@@ -278,6 +280,54 @@ impl Default for ExecutionConfig {
             default_executor: ExecutorKind::Local,
             command_timeout_seconds: 3600,
             env_passthrough: Vec::new(),
+            workers: WorkersConfig::default(),
+        }
+    }
+}
+
+/// How workers are run.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub enum WorkerMode {
+    /// One worker inside the daemon process (the default).
+    #[default]
+    #[serde(rename = "in-process")]
+    InProcess,
+    /// `count` supervised `craft-worker` processes, connected to the daemon
+    /// over a private unix socket (ADR 0018).
+    #[serde(rename = "process")]
+    Process,
+}
+
+/// Worker settings (`[execution.workers]`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct WorkersConfig {
+    /// In-process (default) or separate worker processes.
+    pub mode: WorkerMode,
+    /// Worker processes to keep running (`mode = "process"`).
+    pub count: u32,
+    /// Concurrent turns per worker process (`mode = "process"`).
+    pub capacity: u32,
+    /// Pause before a crashed worker process is restarted, in milliseconds.
+    /// Doubles for each consecutive crash, up to 30 seconds.
+    pub restart_backoff_ms: u64,
+    /// How long a worker that lost its channel keeps trying to reconnect
+    /// before it stops its turns and exits, in seconds.
+    pub reconnect_window_seconds: u64,
+    /// Path of the `craft-worker` executable. Unset: next to the daemon
+    /// executable.
+    pub binary: Option<PathBuf>,
+}
+
+impl Default for WorkersConfig {
+    fn default() -> Self {
+        Self {
+            mode: WorkerMode::InProcess,
+            count: 2,
+            capacity: 4,
+            restart_backoff_ms: 1000,
+            reconnect_window_seconds: 10,
+            binary: None,
         }
     }
 }

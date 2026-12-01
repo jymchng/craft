@@ -61,10 +61,19 @@ const AGENT: &[(&str, Node)] = &[
     ("default_provider", Node::Leaf),
     ("default_model", Node::Leaf),
 ];
+const WORKERS: &[(&str, Node)] = &[
+    ("mode", Node::Leaf),
+    ("count", Node::Leaf),
+    ("capacity", Node::Leaf),
+    ("restart_backoff_ms", Node::Leaf),
+    ("reconnect_window_seconds", Node::Leaf),
+    ("binary", Node::Leaf),
+];
 const EXECUTION: &[(&str, Node)] = &[
     ("default_executor", Node::Leaf),
     ("command_timeout_seconds", Node::Leaf),
     ("env_passthrough", Node::Leaf),
+    ("workers", Node::Table(WORKERS)),
 ];
 const EVENTS: &[(&str, Node)] = &[
     ("retention_days", Node::Leaf),
@@ -548,6 +557,7 @@ mod tests {
         cfg.agent.default_provider = Some("p".into());
         cfg.agent.default_model = Some("m".into());
         cfg.observability.log_dir = Some("/l".into());
+        cfg.execution.workers.binary = Some("/w".into());
         cfg.providers.push(ProviderConfig {
             base_url: Some("u".into()),
             api_key: Some(CredentialRef::Env("K".into())),

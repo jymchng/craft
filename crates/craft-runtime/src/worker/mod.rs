@@ -20,6 +20,7 @@ mod ephemeral;
 mod fenced;
 mod gateway;
 mod host;
+pub mod remote;
 
 pub use directory::{StoreWorkerDirectory, WorkerDirectory, WorkerSpec};
 pub use endpoint::{

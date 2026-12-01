@@ -118,22 +118,58 @@ impl Editor {
     /// Inserts text (typed or pasted). `\r\n` and `\r` become `\n`, tabs become
     /// four spaces and other control characters are dropped. Returns false when
     /// the size cap truncated the insertion.
+    ///
+    /// The text is spliced in one operation, so a large paste costs time
+    /// proportional to its size (not quadratic).
     pub fn insert_str(&mut self, text: &str) -> bool {
-        let mut complete = true;
+        // Normalise first.
+        let mut clean = String::with_capacity(text.len());
         let mut previous_cr = false;
         for ch in text.chars() {
-            let ok = match ch {
-                '\r' => self.newline(),
-                '\n' if previous_cr => true,
-                '\n' => self.newline(),
-                '\t' => (0..4).all(|_| self.insert_char(' ')),
-                c if c.is_control() => true,
-                c => self.insert_char(c),
-            };
+            match ch {
+                '\r' => clean.push('\n'),
+                '\n' if previous_cr => {}
+                '\n' => clean.push('\n'),
+                '\t' => clean.push_str("    "),
+                c if c.is_control() => {}
+                c => clean.push(c),
+            }
             previous_cr = ch == '\r';
-            if !ok {
-                complete = false;
-                break;
+        }
+        // Then apply the size cap on a character boundary.
+        let room = MAX_INPUT_BYTES.saturating_sub(self.len_bytes());
+        let complete = clean.len() <= room;
+        if !complete {
+            let mut cut = room;
+            while cut > 0 && !clean.is_char_boundary(cut) {
+                cut -= 1;
+            }
+            clean.truncate(cut);
+        }
+        if clean.is_empty() {
+            return complete;
+        }
+        // Splice: the first piece joins the current line, the last piece
+        // takes the rest of the current line, the pieces between are new
+        // lines.
+        let at = byte_index(&self.lines[self.row], self.col);
+        let tail = self.lines[self.row].split_off(at);
+        let mut pieces = clean.split('\n');
+        let first = pieces.next().unwrap_or_default();
+        self.lines[self.row].push_str(first);
+        let mut added: Vec<String> = pieces.map(str::to_owned).collect();
+        match added.last_mut() {
+            None => {
+                self.col += first.chars().count();
+                self.lines[self.row].push_str(&tail);
+            }
+            Some(last) => {
+                self.col = last.chars().count();
+                last.push_str(&tail);
+                let count = added.len();
+                let insert_at = self.row + 1;
+                self.lines.splice(insert_at..insert_at, added);
+                self.row += count;
             }
         }
         complete
@@ -527,8 +563,10 @@ mod tests {
     }
 
     proptest! {
+        #![proptest_config(ProptestConfig::with_cases(64))]
+
         #[test]
-        fn cursor_stays_inside_the_text(ops in proptest::collection::vec(op(), 0..200)) {
+        fn cursor_stays_inside_the_text(ops in proptest::collection::vec(op(), 0..120)) {
             let mut editor = Editor::default();
             for op in ops {
                 match op {

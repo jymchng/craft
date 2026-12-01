@@ -203,11 +203,14 @@ fn render_toasts(
     body: Rect,
 ) {
     let toasts = &state.ui.notifications.toasts;
-    if toasts.is_empty() || body.width < 12 || body.height < 3 {
+    if toasts.is_empty() || body.width < 12 || body.height < 4 {
         return;
     }
     let max_width = usize::from(body.width.saturating_sub(2)).min(70);
-    for (row, toast) in toasts.iter().enumerate().take(usize::from(body.height) - 2) {
+    // The first body row is left free: that is where the conversation shows
+    // its connection banner, which a toast must not hide.
+    let rows = usize::from(body.height) - 3;
+    for (row, toast) in toasts.iter().enumerate().take(rows) {
         let style = match toast.level {
             NoticeLevel::Info => theme.dim,
             NoticeLevel::Success => theme.ok,
@@ -224,7 +227,7 @@ fn render_toasts(
             .min(body.width);
         let area = Rect {
             x: body.x + body.width - width,
-            y: body.y + u16::try_from(row).unwrap_or(0),
+            y: body.y + 1 + u16::try_from(row).unwrap_or(0),
             width,
             height: 1,
         };

@@ -462,8 +462,9 @@ Two TUIs attached to one session converge because both hold the same
 projection of the same ordered stream (`tests/flows.rs`,
 `two_tuis_converge_and_share_approvals`): an approval decided in one closes
 the dialog in the other. Execution state and attachment are shown as separate
-facts (`running | background / attached`). Presence events are received but
-not presented yet.
+facts (`running | background / attached`). Presence (`presence.notify`) is not
+consumed yet: the `AppEvent::Presence` event exists so that the interactive
+phase can feed it from `Client::presence()` without a new event category.
 
 ## Testing
 

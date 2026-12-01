@@ -81,34 +81,56 @@ impl Registries {
     pub fn register_screen(&mut self, screen: Arc<dyn Screen>) -> Result<(), RouteError> {
         let route = screen.route();
         let id = route.id.clone();
-        let command_id = format!("nav.{id}");
-        let shortcut = route.shortcut;
-        let listed = route.listed;
-        let title = route.title.clone();
-        let description = route.description.clone();
         self.navigation.register(route)?;
         self.screens.insert(id.clone(), screen);
-        if listed
-            && self
-                .commands
-                .get(&CommandId::from(command_id.as_str()))
-                .is_none()
-        {
-            let command = CommandDefinition::simple(
+        self.ensure_navigation_command(&id);
+        Ok(())
+    }
+
+    /// Makes a registered route reachable: creates its `nav.<route>` command
+    /// (unless one exists or the route is unlisted) and binds the route's
+    /// default shortcut. Bindings of extension routes are registered as
+    /// extension bindings, so they can never take a key that is in use.
+    fn ensure_navigation_command(&mut self, id: &RouteId) {
+        let Some(route) = self.navigation.get(id) else {
+            return;
+        };
+        let command_id = format!("nav.{id}");
+        let shortcut = route.shortcut.and_then(KeyChord::parse);
+        let owner = route.extension.clone();
+        let exists = self
+            .commands
+            .get(&CommandId::from(command_id.as_str()))
+            .is_some();
+        if route.listed && !exists {
+            let mut command = CommandDefinition::simple(
                 &command_id,
-                &format!("Go to {title}"),
+                &format!("Go to {}", route.title),
                 CommandCategory::Navigation,
                 vec![TuiAction::navigate(id.as_str())],
             )
-            .describe(&description);
+            .describe(&route.description);
+            command.extension.clone_from(&owner);
             if let Err(error) = self.commands.register(command) {
                 self.problems.push(error.to_string());
             }
         }
-        if let Some(chord) = shortcut.and_then(KeyChord::parse) {
-            self.keys.bind_default(KeyScope::Global, chord, &command_id);
+        if let Some(chord) = shortcut {
+            let binding = Keybinding {
+                scope: KeyScope::Global,
+                chord,
+                command: CommandId::from(command_id.as_str()),
+                source: owner
+                    .clone()
+                    .map_or(BindingSource::Default, BindingSource::Extension),
+            };
+            if let Err(conflict) = self.keys.register(binding)
+                && let Some(owner) = owner
+            {
+                self.problems
+                    .push(format!("extension `{owner}`: {conflict}"));
+            }
         }
-        Ok(())
     }
 
     /// Registers an extension with its grant. Never fails: refused
@@ -131,6 +153,16 @@ impl Registries {
             },
         );
         self.problems.extend(problems);
+        let routes: Vec<RouteId> = self
+            .navigation
+            .routes()
+            .iter()
+            .filter(|route| route.extension.as_deref() == Some(id.as_str()))
+            .map(|route| route.id.clone())
+            .collect();
+        for route in routes {
+            self.ensure_navigation_command(&route);
+        }
         self.extensions
             .push(RegisteredExtension { extension, grant });
     }

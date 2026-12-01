@@ -151,7 +151,7 @@ fn fuzzy_scoring_prefers_prefixes_and_contiguous_matches() {
     assert_eq!(fuzzy_score("", "anything"), Some(0));
     assert_eq!(fuzzy_score("xyz", "sessions"), None);
     let prefix = fuzzy_score("ses", "sessions").unwrap();
-    let scattered = fuzzy_score("ses", "show status").unwrap();
+    let scattered = fuzzy_score("ses", "syntax errors").unwrap();
     assert!(prefix > scattered, "{prefix} > {scattered}");
     assert!(
         fuzzy_score("NEW", "New session").is_some(),

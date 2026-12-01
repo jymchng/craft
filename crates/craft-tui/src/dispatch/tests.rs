@@ -1026,10 +1026,16 @@ fn background_refresh_failures_do_not_spam() {
             h.fail(id, TuiFailure::application("database is locked"));
         }
     }
+    let shown = h
+        .notices()
+        .iter()
+        .filter(|n| n.starts_with("sessions failed"))
+        .count();
+    assert_eq!(shown, 3, "a failing first load is reported every time");
     assert_eq!(
         h.state.ui.notifications.toasts.len(),
-        3,
-        "the first load failure is shown each time"
+        1,
+        "older toasts expired"
     );
     let mut h = Harness::new();
     h.event(TuiEvent::Timer(now()));
@@ -1470,8 +1476,9 @@ mod extension {
         assert!(h.notices().iter().any(|n| n == "count #1 on conversation"));
         assert!(!h.state.should_quit, "system actions are never admitted");
         assert!(
-            h.last_notice()
-                .contains("not allowed to perform System actions")
+            h.notices()
+                .iter()
+                .any(|n| n.contains("not allowed to perform System actions"))
         );
         h.command("/count");
         assert_eq!(
@@ -1581,7 +1588,7 @@ fn renders_at_every_required_size_without_overlap() {
             );
             // The composer is never pushed off screen.
             assert!(
-                screen.contains("\n> "),
+                lines.iter().any(|line| line.starts_with('>')),
                 "{name} {width}x{height}: composer\n{screen}"
             );
             if *name == "approval" {

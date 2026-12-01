@@ -112,6 +112,7 @@ impl Screen for SessionsScreen {
                 }
                 _ => {
                     if let Some(c) = chord.text_char()
+                        && !c.is_control()
                         && browser.search.chars().count() < 80
                     {
                         browser.search.push(c);

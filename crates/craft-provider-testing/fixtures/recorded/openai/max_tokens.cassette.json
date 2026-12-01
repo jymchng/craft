@@ -1,0 +1,115 @@
+{
+  "exchanges": [
+    {
+      "meta": {
+        "body_bytes": 702,
+        "dropped_response_headers": [
+          "content-length",
+          "content-security-policy",
+          "date",
+          "llm_provider-content-type",
+          "llm_provider-date",
+          "llm_provider-request-id",
+          "llm_provider-transfer-encoding",
+          "vary",
+          "x-content-type-options",
+          "x-frame-options",
+          "x-litellm-attempted-fallbacks",
+          "x-litellm-attempted-retries",
+          "x-litellm-call-id",
+          "x-litellm-callback-duration-ms",
+          "x-litellm-key-spend",
+          "x-litellm-model-api-base",
+          "x-litellm-model-group",
+          "x-litellm-model-id",
+          "x-litellm-model-name",
+          "x-litellm-overhead-duration-ms",
+          "x-litellm-response-duration-ms",
+          "x-litellm-version"
+        ],
+        "head_ms": 3013,
+        "total_ms": 3013
+      },
+      "request": {
+        "body": {
+          "json": {
+            "max_completion_tokens": 5,
+            "messages": [
+              {
+                "content": "Count from 1 to 40, separated by spaces.",
+                "role": "user"
+              }
+            ],
+            "model": "gpt-6-luna"
+          },
+          "kind": "json"
+        },
+        "headers": {
+          "accept": "application/json",
+          "authorization": "[REDACTED]"
+        },
+        "method": "POST",
+        "path": "/v1/chat/completions"
+      },
+      "response": {
+        "body": {
+          "json": {
+            "choices": [
+              {
+                "finish_reason": "stop",
+                "index": 0,
+                "message": {
+                  "content": "1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31 32 33 34 35 36 37 38 39 40",
+                  "provider_specific_fields": {
+                    "citations": null,
+                    "thinking_blocks": null
+                  },
+                  "role": "assistant"
+                }
+              }
+            ],
+            "created": 1796151848,
+            "id": "chatcmpl-8d401a9c-631d-4026-9c87-d700ab26dba6",
+            "model": "gpt-6-luna",
+            "object": "chat.completion",
+            "usage": {
+              "cache_creation_input_tokens": 0,
+              "cache_read_input_tokens": 0,
+              "completion_tokens": 83,
+              "completion_tokens_details": {
+                "reasoning_tokens": 0,
+                "text_tokens": 83
+              },
+              "prompt_tokens": 18,
+              "prompt_tokens_details": {
+                "cache_creation_tokens": 0,
+                "cache_write_tokens": 0,
+                "cached_tokens": 0,
+                "text_tokens": 18
+              },
+              "total_tokens": 101
+            }
+          },
+          "kind": "json"
+        },
+        "headers": {
+          "content-type": "application/json",
+          "request-id": "req_recorded_0000"
+        },
+        "kind": "http",
+        "status": 200
+      }
+    }
+  ],
+  "format_version": 1,
+  "meta": {
+    "craft_git_rev": "bfdc99b",
+    "endpoint_kind": "local-proxy",
+    "model": "gpt-6-luna",
+    "notes": "DEVIATION: max_completion_tokens=5 was ignored (83 output tokens, finish_reason \"stop\"); the length mapping is not exercised by this recording. Endpoint: LiteLLM proxy in front of an Anthropic-format upstream; the OpenAI wire format is LiteLLM's translation.",
+    "origin": "live",
+    "provider": "openai",
+    "recorded_at": "2026-12-01T19:04:08Z",
+    "scenario": "max_tokens"
+  }
+}

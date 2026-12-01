@@ -1,0 +1,457 @@
+{
+  "exchanges": [
+    {
+      "meta": {
+        "body_bytes": 761,
+        "dropped_response_headers": [
+          "content-length",
+          "content-security-policy",
+          "date",
+          "llm_provider-content-type",
+          "llm_provider-date",
+          "llm_provider-request-id",
+          "llm_provider-transfer-encoding",
+          "vary",
+          "x-content-type-options",
+          "x-frame-options",
+          "x-litellm-attempted-fallbacks",
+          "x-litellm-attempted-retries",
+          "x-litellm-call-id",
+          "x-litellm-callback-duration-ms",
+          "x-litellm-key-spend",
+          "x-litellm-model-api-base",
+          "x-litellm-model-group",
+          "x-litellm-model-id",
+          "x-litellm-model-name",
+          "x-litellm-overhead-duration-ms",
+          "x-litellm-response-duration-ms",
+          "x-litellm-version"
+        ],
+        "head_ms": 1399,
+        "total_ms": 1400
+      },
+      "request": {
+        "body": {
+          "json": {
+            "max_completion_tokens": 192,
+            "messages": [
+              {
+                "content": "Compare the weather in Oslo and in Lima. Call get_weather once per city, both calls in the same turn.",
+                "role": "user"
+              }
+            ],
+            "model": "gpt-6-luna",
+            "tools": [
+              {
+                "function": {
+                  "description": "Returns the current weather for a city.",
+                  "name": "get_weather",
+                  "parameters": {
+                    "properties": {
+                      "city": {
+                        "description": "City name",
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "city"
+                    ],
+                    "type": "object"
+                  }
+                },
+                "type": "function"
+              }
+            ]
+          },
+          "kind": "json"
+        },
+        "headers": {
+          "accept": "application/json",
+          "authorization": "[REDACTED]"
+        },
+        "method": "POST",
+        "path": "/v1/chat/completions"
+      },
+      "response": {
+        "body": {
+          "json": {
+            "choices": [
+              {
+                "finish_reason": "tool_calls",
+                "index": 0,
+                "message": {
+                  "content": null,
+                  "provider_specific_fields": {
+                    "citations": null,
+                    "thinking_blocks": null
+                  },
+                  "role": "assistant",
+                  "tool_calls": [
+                    {
+                      "function": {
+                        "arguments": "{\"city\": \"Oslo\"}",
+                        "name": "get_weather"
+                      },
+                      "id": "call_4c241bd23e2b43a58e99cd71e821dd1b",
+                      "index": 0,
+                      "type": "function"
+                    }
+                  ]
+                }
+              }
+            ],
+            "created": 1796151834,
+            "id": "chatcmpl-0ff39792-2a23-4c9c-8f06-643c6d0afc45",
+            "model": "gpt-6-luna",
+            "object": "chat.completion",
+            "usage": {
+              "cache_creation_input_tokens": 0,
+              "cache_read_input_tokens": 0,
+              "completion_tokens": 19,
+              "completion_tokens_details": {
+                "reasoning_tokens": 0,
+                "text_tokens": 19
+              },
+              "prompt_tokens": 153,
+              "prompt_tokens_details": {
+                "cache_creation_tokens": 0,
+                "cache_write_tokens": 0,
+                "cached_tokens": 0,
+                "text_tokens": 153
+              },
+              "total_tokens": 172
+            }
+          },
+          "kind": "json"
+        },
+        "headers": {
+          "content-type": "application/json",
+          "request-id": "req_recorded_0000"
+        },
+        "kind": "http",
+        "status": 200
+      }
+    },
+    {
+      "meta": {
+        "body_bytes": 761,
+        "dropped_response_headers": [
+          "content-length",
+          "content-security-policy",
+          "date",
+          "llm_provider-content-type",
+          "llm_provider-date",
+          "llm_provider-request-id",
+          "llm_provider-transfer-encoding",
+          "vary",
+          "x-content-type-options",
+          "x-frame-options",
+          "x-litellm-attempted-fallbacks",
+          "x-litellm-attempted-retries",
+          "x-litellm-call-id",
+          "x-litellm-callback-duration-ms",
+          "x-litellm-key-spend",
+          "x-litellm-model-api-base",
+          "x-litellm-model-group",
+          "x-litellm-model-id",
+          "x-litellm-model-name",
+          "x-litellm-overhead-duration-ms",
+          "x-litellm-response-duration-ms",
+          "x-litellm-version"
+        ],
+        "head_ms": 1409,
+        "total_ms": 1409
+      },
+      "request": {
+        "body": {
+          "json": {
+            "max_completion_tokens": 192,
+            "messages": [
+              {
+                "content": "Compare the weather in Oslo and in Lima. Call get_weather once per city, both calls in the same turn.",
+                "role": "user"
+              },
+              {
+                "content": null,
+                "role": "assistant",
+                "tool_calls": [
+                  {
+                    "function": {
+                      "arguments": "{\"city\":\"Oslo\"}",
+                      "name": "get_weather"
+                    },
+                    "id": "call_4c241bd23e2b43a58e99cd71e821dd1b",
+                    "type": "function"
+                  }
+                ]
+              },
+              {
+                "content": "Oslo: 18 C, sunny",
+                "role": "tool",
+                "tool_call_id": "call_4c241bd23e2b43a58e99cd71e821dd1b"
+              }
+            ],
+            "model": "gpt-6-luna",
+            "tools": [
+              {
+                "function": {
+                  "description": "Returns the current weather for a city.",
+                  "name": "get_weather",
+                  "parameters": {
+                    "properties": {
+                      "city": {
+                        "description": "City name",
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "city"
+                    ],
+                    "type": "object"
+                  }
+                },
+                "type": "function"
+              }
+            ]
+          },
+          "kind": "json"
+        },
+        "headers": {
+          "accept": "application/json",
+          "authorization": "[REDACTED]"
+        },
+        "method": "POST",
+        "path": "/v1/chat/completions"
+      },
+      "response": {
+        "body": {
+          "json": {
+            "choices": [
+              {
+                "finish_reason": "tool_calls",
+                "index": 0,
+                "message": {
+                  "content": null,
+                  "provider_specific_fields": {
+                    "citations": null,
+                    "thinking_blocks": null
+                  },
+                  "role": "assistant",
+                  "tool_calls": [
+                    {
+                      "function": {
+                        "arguments": "{\"city\": \"Lima\"}",
+                        "name": "get_weather"
+                      },
+                      "id": "call_e8e832a357064e149189c7ddec8e4f07",
+                      "index": 0,
+                      "type": "function"
+                    }
+                  ]
+                }
+              }
+            ],
+            "created": 1796151835,
+            "id": "chatcmpl-27e8e325-0b20-4df7-a22d-0a3fef46821a",
+            "model": "gpt-6-luna",
+            "object": "chat.completion",
+            "usage": {
+              "cache_creation_input_tokens": 0,
+              "cache_read_input_tokens": 0,
+              "completion_tokens": 19,
+              "completion_tokens_details": {
+                "reasoning_tokens": 0,
+                "text_tokens": 19
+              },
+              "prompt_tokens": 191,
+              "prompt_tokens_details": {
+                "cache_creation_tokens": 0,
+                "cache_write_tokens": 0,
+                "cached_tokens": 0,
+                "text_tokens": 191
+              },
+              "total_tokens": 210
+            }
+          },
+          "kind": "json"
+        },
+        "headers": {
+          "content-type": "application/json",
+          "request-id": "req_recorded_0001"
+        },
+        "kind": "http",
+        "status": 200
+      }
+    },
+    {
+      "meta": {
+        "body_bytes": 633,
+        "dropped_response_headers": [
+          "content-length",
+          "content-security-policy",
+          "date",
+          "llm_provider-content-type",
+          "llm_provider-date",
+          "llm_provider-request-id",
+          "llm_provider-transfer-encoding",
+          "vary",
+          "x-content-type-options",
+          "x-frame-options",
+          "x-litellm-attempted-fallbacks",
+          "x-litellm-attempted-retries",
+          "x-litellm-call-id",
+          "x-litellm-callback-duration-ms",
+          "x-litellm-key-spend",
+          "x-litellm-model-api-base",
+          "x-litellm-model-group",
+          "x-litellm-model-id",
+          "x-litellm-model-name",
+          "x-litellm-overhead-duration-ms",
+          "x-litellm-response-duration-ms",
+          "x-litellm-version"
+        ],
+        "head_ms": 2016,
+        "total_ms": 2016
+      },
+      "request": {
+        "body": {
+          "json": {
+            "max_completion_tokens": 192,
+            "messages": [
+              {
+                "content": "Compare the weather in Oslo and in Lima. Call get_weather once per city, both calls in the same turn.",
+                "role": "user"
+              },
+              {
+                "content": null,
+                "role": "assistant",
+                "tool_calls": [
+                  {
+                    "function": {
+                      "arguments": "{\"city\":\"Oslo\"}",
+                      "name": "get_weather"
+                    },
+                    "id": "call_4c241bd23e2b43a58e99cd71e821dd1b",
+                    "type": "function"
+                  }
+                ]
+              },
+              {
+                "content": "Oslo: 18 C, sunny",
+                "role": "tool",
+                "tool_call_id": "call_4c241bd23e2b43a58e99cd71e821dd1b"
+              },
+              {
+                "content": null,
+                "role": "assistant",
+                "tool_calls": [
+                  {
+                    "function": {
+                      "arguments": "{\"city\":\"Lima\"}",
+                      "name": "get_weather"
+                    },
+                    "id": "call_e8e832a357064e149189c7ddec8e4f07",
+                    "type": "function"
+                  }
+                ]
+              },
+              {
+                "content": "Lima: 18 C, sunny",
+                "role": "tool",
+                "tool_call_id": "call_e8e832a357064e149189c7ddec8e4f07"
+              }
+            ],
+            "model": "gpt-6-luna",
+            "tools": [
+              {
+                "function": {
+                  "description": "Returns the current weather for a city.",
+                  "name": "get_weather",
+                  "parameters": {
+                    "properties": {
+                      "city": {
+                        "description": "City name",
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "city"
+                    ],
+                    "type": "object"
+                  }
+                },
+                "type": "function"
+              }
+            ]
+          },
+          "kind": "json"
+        },
+        "headers": {
+          "accept": "application/json",
+          "authorization": "[REDACTED]"
+        },
+        "method": "POST",
+        "path": "/v1/chat/completions"
+      },
+      "response": {
+        "body": {
+          "json": {
+            "choices": [
+              {
+                "finish_reason": "stop",
+                "index": 0,
+                "message": {
+                  "content": "Oslo and Lima are both 18°C and sunny.",
+                  "provider_specific_fields": {
+                    "citations": null,
+                    "thinking_blocks": null
+                  },
+                  "role": "assistant"
+                }
+              }
+            ],
+            "created": 1796151837,
+            "id": "chatcmpl-cfcdd725-b848-4b29-a65f-c0d3bdc8ab85",
+            "model": "gpt-6-luna",
+            "object": "chat.completion",
+            "usage": {
+              "cache_creation_input_tokens": 0,
+              "cache_read_input_tokens": 0,
+              "completion_tokens": 16,
+              "completion_tokens_details": {
+                "reasoning_tokens": 0,
+                "text_tokens": 16
+              },
+              "prompt_tokens": 229,
+              "prompt_tokens_details": {
+                "cache_creation_tokens": 0,
+                "cache_write_tokens": 0,
+                "cached_tokens": 0,
+                "text_tokens": 229
+              },
+              "total_tokens": 245
+            }
+          },
+          "kind": "json"
+        },
+        "headers": {
+          "content-type": "application/json",
+          "request-id": "req_recorded_0002"
+        },
+        "kind": "http",
+        "status": 200
+      }
+    }
+  ],
+  "format_version": 1,
+  "meta": {
+    "craft_git_rev": "bfdc99b",
+    "endpoint_kind": "local-proxy",
+    "model": "gpt-6-luna",
+    "notes": "Two cities requested with tool_choice=auto; the model issued 1 call(s) in its first turn and needed 2 follow-up request(s). Endpoint: LiteLLM proxy in front of an Anthropic-format upstream; the OpenAI wire format is LiteLLM's translation.",
+    "origin": "live",
+    "provider": "openai",
+    "recorded_at": "2026-12-01T19:03:57Z",
+    "scenario": "multi_tool_calls"
+  }
+}

@@ -681,10 +681,10 @@ async fn h2_error_wrong_path() {
 /// the endpoint answers it.
 #[tokio::test]
 #[ignore = "live: needs CRAFT_LIVE_OPENAI_BASE_URL"]
-async fn h3_invalid_request() {
+async fn h3_lenient_validation() {
     let Some(live) = live() else { return };
     let _serial = SERIAL.lock().await;
-    let s = Session::open(&live, "invalid_request");
+    let s = Session::open(&live, "lenient_validation");
     let mut request = s.request("Reply with one short greeting.", 32);
     request.params.temperature = Some(9.0);
     let result = s.calls.complete(request, &CallContext::new()).await;
@@ -695,7 +695,7 @@ async fn h3_invalid_request() {
         }
         Err(e) => {
             println!(
-                "LIVE invalid_request: kind={} status={:?}",
+                "LIVE lenient_validation: kind={} status={:?}",
                 e.kind().label(),
                 e.status()
             );
@@ -708,8 +708,38 @@ async fn h3_invalid_request() {
             )
         }
     };
-    println!("LIVE invalid_request: {notes}");
+    println!("LIVE lenient_validation: {notes}");
     s.finish(&notes).await;
+}
+
+/// A request the upstream rejects: a tool result that answers no tool call.
+#[tokio::test]
+#[ignore = "live: needs CRAFT_LIVE_OPENAI_BASE_URL"]
+async fn h4_error_malformed_request() {
+    let Some(live) = live() else { return };
+    let _serial = SERIAL.lock().await;
+    let s = Session::open(&live, "error_malformed_request");
+    let mut request = s.request("hi", 16);
+    request.messages.push(Message::tool_results(vec![
+        ContentBlock::tool_result("call_craft_live_test_orphan", "18 C"),
+    ]));
+    let e = s
+        .calls
+        .complete(request, &CallContext::new())
+        .await
+        .unwrap_err();
+    println!(
+        "LIVE error_malformed_request: kind={} status={:?} retryable={} request_id={}",
+        e.kind().label(),
+        e.status(),
+        e.is_retryable(),
+        e.request_id().is_some()
+    );
+    assert!(matches!(e.kind(), ProviderErrorKind::InvalidRequest), "{e}");
+    assert_eq!(e.status(), Some(400));
+    assert!(!e.is_retryable());
+    s.finish("A tool result that answers no tool call: the upstream's 400, as LiteLLM wraps it.")
+        .await;
 }
 
 // ----- (i) client-side cancellation mid-stream (not recorded) -----------------------

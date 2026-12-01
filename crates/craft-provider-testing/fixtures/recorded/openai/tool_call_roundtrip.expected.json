@@ -1,0 +1,181 @@
+{
+  "format_version": 1,
+  "scenario": "tool_call_roundtrip",
+  "steps": [
+    {
+      "call": "complete",
+      "outcome": {
+        "response": {
+          "content": [
+            {
+              "arguments": {
+                "city": "Oslo"
+              },
+              "id": "call_382f11c69676430a9415aaab2ec35701",
+              "name": "get_weather",
+              "type": "tool_call"
+            }
+          ],
+          "finish_reason": "tool_calls",
+          "id": "chatcmpl-36962cda-e27b-4ae7-be1b-05fc7394eff9",
+          "model": "gpt-6-luna",
+          "provider_metadata": {
+            "created": 1796151821,
+            "object": "chat.completion"
+          },
+          "raw_finish_reason": "tool_calls",
+          "request_id": "<request-id>",
+          "usage": {
+            "cache_read_tokens": 0,
+            "cache_write_tokens": 0,
+            "input_tokens": 139,
+            "output_tokens": 19,
+            "reasoning_tokens": 0,
+            "source": "reported",
+            "total_tokens": 158
+          }
+        },
+        "result": "response"
+      },
+      "request": {
+        "messages": [
+          {
+            "content": [
+              {
+                "text": "What is the weather in Oslo right now?",
+                "type": "text"
+              }
+            ],
+            "role": "user"
+          }
+        ],
+        "model": "gpt-6-luna",
+        "params": {
+          "max_tokens": 128
+        },
+        "response_format": {
+          "type": "text"
+        },
+        "tool_choice": {
+          "name": "get_weather",
+          "type": "tool"
+        },
+        "tools": [
+          {
+            "description": "Returns the current weather for a city.",
+            "name": "get_weather",
+            "parameters": {
+              "properties": {
+                "city": {
+                  "description": "City name",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "city"
+              ],
+              "type": "object"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "call": "complete",
+      "outcome": {
+        "response": {
+          "content": [
+            {
+              "text": "It’s 18°C and sunny in Oslo right now.",
+              "type": "text"
+            }
+          ],
+          "finish_reason": "stop",
+          "id": "chatcmpl-9fdf2851-b3d9-4da9-8fec-6f08a6e33be7",
+          "model": "gpt-6-luna",
+          "provider_metadata": {
+            "created": 1796151822,
+            "object": "chat.completion"
+          },
+          "raw_finish_reason": "stop",
+          "request_id": "<request-id>",
+          "usage": {
+            "cache_read_tokens": 0,
+            "cache_write_tokens": 0,
+            "input_tokens": 177,
+            "output_tokens": 16,
+            "reasoning_tokens": 0,
+            "source": "reported",
+            "total_tokens": 193
+          }
+        },
+        "result": "response"
+      },
+      "request": {
+        "messages": [
+          {
+            "content": [
+              {
+                "text": "What is the weather in Oslo right now?",
+                "type": "text"
+              }
+            ],
+            "role": "user"
+          },
+          {
+            "content": [
+              {
+                "arguments": {
+                  "city": "Oslo"
+                },
+                "id": "call_382f11c69676430a9415aaab2ec35701",
+                "name": "get_weather",
+                "type": "tool_call"
+              }
+            ],
+            "role": "assistant"
+          },
+          {
+            "content": [
+              {
+                "content": "Oslo: 18 C, sunny",
+                "id": "call_382f11c69676430a9415aaab2ec35701",
+                "is_error": false,
+                "type": "tool_result"
+              }
+            ],
+            "role": "tool"
+          }
+        ],
+        "model": "gpt-6-luna",
+        "params": {
+          "max_tokens": 128
+        },
+        "response_format": {
+          "type": "text"
+        },
+        "tool_choice": {
+          "type": "auto"
+        },
+        "tools": [
+          {
+            "description": "Returns the current weather for a city.",
+            "name": "get_weather",
+            "parameters": {
+              "properties": {
+                "city": {
+                  "description": "City name",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "city"
+              ],
+              "type": "object"
+            }
+          }
+        ]
+      }
+    }
+  ]
+}

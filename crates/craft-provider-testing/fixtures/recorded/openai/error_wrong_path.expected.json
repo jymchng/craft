@@ -1,0 +1,38 @@
+{
+  "format_version": 1,
+  "scenario": "error_wrong_path",
+  "steps": [
+    {
+      "call": "complete",
+      "outcome": {
+        "kind": "configuration",
+        "result": "error",
+        "retryable": false,
+        "status": 404
+      },
+      "request": {
+        "messages": [
+          {
+            "content": [
+              {
+                "text": "hi",
+                "type": "text"
+              }
+            ],
+            "role": "user"
+          }
+        ],
+        "model": "gpt-6-luna",
+        "params": {
+          "max_tokens": 16
+        },
+        "response_format": {
+          "type": "text"
+        },
+        "tool_choice": {
+          "type": "auto"
+        }
+      }
+    }
+  ]
+}

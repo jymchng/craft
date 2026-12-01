@@ -1,0 +1,45 @@
+ ! Single-word reply request     +
+
+     Created notes.txt containing hi.                                                               Single-word reply request
+
+     Build · gpt-6-luna · 8.6s · 53.8 tok/s                                                         Context
+                                                                                                    6,079 tokens
+  ┃                                                                                                 3% used
+  ┃  use the write tool to create second.txt containing the word two
+  ┃
+
+     + 1 edit
+
+     Created second.txt containing two.
+
+     Build · gpt-6-luna · 1m 4s · 74.2 tok/s
+
+  ┃
+  ┃  $ ls
+  ┃
+  ┃  README.md
+  ┃  notes.txt
+  ┃  second.txt
+  ┃  src
+  ┃
+
+  ┃
+  ┃  read src/app.py with the read tool, then run echo hi with the shell tool
+  ┃
+
+     + 1 read
+  ┃
+  ┃  ⠙ echo hi
+  ┃
+
+     Press ctrl+b to move running work to the background
+
+  ┃
+  ┃  △ Permission required
+  ┃
+  ┃  $ echo hi
+  ┃
+  ┃
+  ┃   Allow once   Always allow   Reject           ctrl+f fullscreen  ⇆ select  enter confirm
+  ┃                                                                                                 /tmp/craft-oc-sandbox:main
+

@@ -1,0 +1,45 @@
+   Single-word reply request     +
+     .git/hooks/applypatch-msg.sample
+     .git/hooks/commit-msg.sample
+     .git/hooks/fsmonitor-watchman.sample
+     .git/hooks/post-update.sample
+     .git/hooks/pre-applypatch.sample
+     .git/hooks/pre-commit.sample
+     .git/hooks/pre-merge-commit.sample
+     .git/hooks/pre-push.sample
+     .git/hooks/pre-rebase.sample
+     .git/hooks/pre-receive.sample
+     .git/hooks/prepare-commit-msg.sample
+     .git/hooks/push-to-checkout.sample
+     .git/hooks/sendemail-validate.sample
+     .git/hooks/update.sample
+     .git/index
+     .git/info/exclude
+     .git/logs/HEAD
+     .git/logs/refs/heads/main
+     .git/objects/1a/490ae40174322820d3ea980dc3f4fa1b128fae
+     .git/objects/25/d5c1abd1e9206a4416e47c311ea6822ebebc4b
+     .git/objects/64/d1b07a502250ca599892c7efe8cf4d5f129926
+     .git/objects/97/8da4e6fd16b5d2525e64dde2425c5ded2ba9d3
+     .git/objects/d1/9ecabd70e66941aff9aebdd1e4ed02111b1dbd
+     .git/refs/heads/main
+     README.md
+     notes.txt
+     second.txt
+     src/app.py
+     third.txt
+
+     General · gpt-6-luna · 2m 49s · 54.5 tok/s
+
+  ┃
+  ┃  Subagents  Shell  Terminals                                                                                                     esc
+  ┃
+  ┃  General: Count current directory files
+  ┃
+  ┃
+  ┃
+  ┃
+  ┃
+  ┃  show active ctrl+a  tabs ←/→
+  ┃
+

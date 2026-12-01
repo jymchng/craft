@@ -1865,36 +1865,274 @@ Runtime switch: `config.animations ?? true`. Toggle command `app.toggle.animatio
 - **Multi-client awareness**: no presence or conflict UI found in the files read; behaviour when another client drives the same session is inferred only from the shared event stream, not from an explicit code path.
 - **Session list preview / pagination**: none found; fixed `limit: 50`.
 
-### 2.8 Areas of the requested inventory that are still open
+### 2.8 Hands-on observations (interactive TUI, isolated)
 
-| Area | State | What is missing |
+**Observed** in `tmux -L craft-tuires-opencode`, 140x45, `opencode v2.4.3`, one private `--standalone` server, model
+`gpt-6-luna` through the local Anthropic-compatible gateway. The machine load average was about 40, so every
+screen took 3 to 8 seconds to settle; timings below are not representative of OpenCode itself. Captures are plain
+text (`docs/research/tui/captures/opencode/NN-*.txt`; ANSI colour was not recorded, so colour claims stay
+source-derived). Only tiny synthetic prompts were sent, in a throw-away git repository.
+
+| # | Observation | Capture |
 |---|---|---|
-| Launch and first run | Partial (§2.1) | On-screen first run, onboarding, service discovery and health check, behaviour of a running turn when the TUI exits |
-| Layout | Source done (§2.6 topic 1, §2.7 group F) | Screen captures at several sizes |
-| Input composer | Source done (§2.5) | Editing keys implemented inside OpenTUI's textarea; observation |
-| Slash commands | Built-ins complete (§2.3) | Server-defined commands (`/goal` and any other built-in server command), custom command files, MCP prompts |
-| Keybindings and leader | Complete from source (§2.4) | `@opentui/keymap` internals; whether a which-key panel exists at runtime |
-| Conversation rendering, streaming | Source done (§2.6 topics 2–3) | Observation of streaming cadence; OpenTUI markdown internals |
-| Tool rendering | Source done (§2.6 topics 4–5) | LSP diagnostics beyond the three-error summary; formatter surfacing (no evidence either way) |
-| Permissions | Prompt UI done (§2.6 topic 7); default rules observed (§2.1) | Server-side rule evaluation, saved approvals, per-agent rules, `policies` (`packages/core/src/permission*`), docs |
-| Agents and modes | Partial (agent cycling keys §2.4; agent picker §2.7 group D) | Built-in agent list with properties (`debug agents` output was captured only for `build`), how `plan` is restricted, custom agents, subagent depth limit |
-| Sessions | Source done for list, tabs, fork, undo/redo, rename, export, compact, timeline (§2.3, §2.6 topics 10–11, §2.7 group F) | Share: removed in 2.x TUI (confirm on the server side and in docs); snapshot/restore mechanics behind revert |
-| Context and cost | Source done (§2.6 topic 17) | — |
-| Model/provider picker | Source done (§2.7 groups C, E) | Observation |
-| File changes, LSP, MCP, formatter in the TUI | Diff viewer and MCP done (§2.6 topics 12–13, §2.7 group M); **no LSP or modified-files section exists in the sidebar source** | LSP status surfacing elsewhere; formatter events |
-| Themes and UI config | Source done (§2.2, §2.7 groups G, H) | Docs cross-check |
-| Notifications | Source done (§2.7 group J) | Which escape sequence OpenTUI emits |
-| Mouse, scrolling, copy | Source done (§2.6 topics 15–16) | Observation under tmux |
-| Command palette | Source done (§2.7 groups A, B) | — |
-| Editor integration | Source done (§2.5 topics 9–10) | `acp` mode, IDE extensions (docs) |
-| Headless / server / attach parity | CLI surface observed (§2.1) | `packages/cli/src/run/*`, `packages/tui/src/mini/*`, multi-client behaviour on the server side |
-| Plugins, custom commands, skills | TUI plugin API done (§2.7 group L); skills picker (§2.5 topic 13) | Server plugin and skill discovery, custom command files (docs + `packages/core`) |
-| Diagnostics | `/status`, `/debug`, devtools done (§2.7 groups L, M) | Log file format (one log line format was seen: `timestamp=… level=… run=… message=…` under `<data>/log/opencode.log`) |
-| Update flow | Source done (§2.7 group N) | — |
-| Animations | Source done with timings (§2.7 group I) | — |
-| Accessibility | Source done (§2.5 topic 16, §2.6 topic 19, §2.7 group P): no screen-reader or reduced-motion mode beyond `animations: false` | — |
-| Official docs cross-check | **TODO** | All of it |
-| Weaknesses / complaints | **TODO** | All of it |
+| 1 | **Home screen**: block-letter logo, a left-barred composer card with a rotating example placeholder (`Ask anything… "Fix broken tests"`, other runs showed `"Fix a TODO in the codebase"` and `"What is the tech stack of this project?"`), a line `Build · gpt-6-luna Local Gateway` (agent, model, provider) inside the card, a footer with `<cwd>:<branch>` on the left and `shift+tab agents  ctrl+p commands` on the right, the version (`2.4.3`) in the corner. | `01-home-140x45` |
+| 2 | **Session screen at 140 columns**: a tab strip on the first row (`Single-word reply request  +`), transcript on the left, a right **sidebar** with the session title and a `Context` block (`5,591 tokens`, `3% used`), a left-barred composer card at the bottom, a footer with `5.6K (3%)  ctrl+p commands` and the `<cwd>:<branch>`. User messages carry a left bar; assistant text is unframed; each finished turn ends with a dim footer `Build · gpt-6-luna · 7.3s · 43.9 tok/s` (agent, model, duration, tokens per second). | `02-first-turn-140x45` |
+| 3 | **Busy state**: the footer left shows a bar-style progress meter and `esc interrupt` (`■■⬝⬝⬝⬝⬝⬝ esc interrupt`); the composer stays editable. | `11-permission-always-stage` |
+| 4 | **Slash popup**: typing `/` opens a ten-row scrolling list above the composer, each row `/name  description`; filtering is fuzzy on name, aliases and description (typing `s` ranks `/skills /stats /status /sessions /settings` first, then others that merely contain the letter). 50 names were seen (below). | `03-slash-popup` |
+| 5 | **Command palette** (`ctrl+p`): dialog `Search commands`, grouped (`Suggested`, `Prompt`, `Session`, …), each row with its binding written in leader notation (`ctrl+x l`); entries without a binding are shown bare (`Open settings`, `Fork session`, `Manage workspaces`); toggles show state (`Verbosity: Low`, `Hide sidebar`). | `05-command-palette` |
+| 6 | **Agent switch**: `shift+tab` flips `Build` to `Plan` in the composer card; the transcript gets a persistent row `Switched agent from Build to Plan` and a second row `◈ Instructions updated: core/agent`. In Plan, asked to write a file, the model answered it cannot create files and told the user to switch agents. Switching back wrote the file with no prompt (this run's config had no `ask` rule at that moment). | `06-agent-shift-tab`, `07-plan-write-attempt`, `08-permission-edit` |
+| 7 | **Tool rows collapse by default**: finished tool work shows as `+ 1 edit`, `+ 1 command, 1 read`, `+ 1 tool` (activity summaries, verbosity `Low`). | `08`, `14`, `19` |
+| 8 | **Permission prompt** replaces the composer: `△ Permission required`, `→ Edit second.txt`, a diff preview (`1 + two`), buttons `Allow once   Always allow   Reject`, hints `ctrl+f fullscreen  ⇆ select  enter confirm`. A running tool row above it reads `⠹ Patching second.txt`. For a shell request the body is `$ echo hi`. Moving the selection to `Always allow` changes the body to `This will always allow edit for this project.` (a preview of the saved scope; one `enter` confirms; no separate confirm stage, as the source says). The scope text for `edit` is the whole action for the project, not a path pattern. | `10-permission-prompt`, `11-permission-always-stage`, `14-shell-permission` |
+| 9 | **Reject** (`Right Right Enter`) ended the turn immediately; the turn footer read `… · 52.4s · 60.6 tok/s · interrupted`. No feedback field appeared, which matches the source: the feedback stage exists only for requests that come from a child session (§2.6 topic 7). | `15-permission-reject-feedback` |
+| 10 | **Background hint**: after a few seconds of a running shell tool the transcript shows `Press ctrl+b to move running work to the background`. | `14-shell-permission` |
+| 11 | **Shell mode**: `!` on an empty composer switches the card label to `Shell`, footer hint `esc exit shell mode`; `Enter` ran `ls` immediately (no permission prompt for a user command) and printed `$ ls` plus the output as a transcript block. | `12-shell-mode-input`, `13-shell-mode-run` |
+| 12 | **Undo**: `/undo` removed the last turn, deleted `third.txt` from disk, put the prompt text back in the composer and showed a banner `1 message reverted`, `D third.txt -1`, `ctrl+x r or /redo to restore`. `/redo` restored the file. | `16-undo-staged`, `17-redo` |
+| 13 | **Subagent**: the model called the `subagent` tool; the parent row collapsed to `+ 1 tool`; the footer showed `↓ 1 subagent`; the child's shell request (`find . -type f …`) appeared **in the parent session's** permission prompt; when the child finished the parent got a row `↳ General finished · Count current directory files` and the parent model reported the result. | `18-subagent-running`, `19-subagent-done` |
+| 14 | **Subagent picker**: `down` on an empty composer opens a card with tabs `Subagents  Shell  Terminals` (`tabs ←/→`), `show inactive ctrl+a`; `Enter` on a child opens its transcript read-only (the composer is replaced by the picker; the child's tool output, including full shell listings, is expanded); `escape` returned to the parent. | `20`–`24` |
+| 15 | **Timeline** (`/timeline`): `Search timeline` list of user messages, newest first, each with a wall-clock time (`7:03 PM`). **Fork** (`/fork`): `Search`, a `Full session` row, then the same message list (fork before a message). | `26-timeline`, `26-fork` |
+| 16 | **Status** (`/status`) showed only `No MCP servers` here. **Help** (`/help`) is one line: `Press ctrl+p to see all available actions and commands in any context.` | `26-status`, `27-help` |
+| 17 | **Session list** (`/sessions`): `Search sessions in <project>`, grouped by day, `all projects ctrl+a`, `delete ctrl+d`, `rename ctrl+r`; a session waiting for an answer is marked `!`, the same marker appears on its tab. | `27-sessions` |
+| 18 | **Themes and models pickers**: `Search themes` (alphabetical, current one marked), `Search models` grouped by provider (`Local Gateway` > `gpt-6-luna`) with `connect integration ctrl+a` and `favorite ctrl+f`. | `27-themes`, `27-models` |
+| 19 | **Export dialog**: `Format ‹ markdown ›`, `Location project`, `Options` `Thinking include`, `Tools include`; `copy c`, `save to file enter`. | `28-export` |
+| 20 | **Compact** (`/compact`) replaced the earlier turns with a structured summary rendered in the transcript (headings `Work State`, `Completed`, `Active`, `Blocked`, `Next Move`, `Relevant Files`, `Important Context`). | `29-compact` |
+| 21 | **Diff viewer** (`/diff`): docked panel to the right, header `All · vs main`, counter `0/3`, one section per file (`notes.txt  +1 -0`, then the hunk). It first showed `Resolving diff…`, then the files. | `33-diff-viewer` |
+| 22 | **Multi-client attach**: one `opencode serve` plus two TUIs started with `--server <url>`. Both TUIs showed the same tab strip, including the other client's new session with the `!` attention marker. A permission request raised in client 1 was visible in client 2 (after opening the session from `/sessions`); answering it in client 2 released the turn and client 1's prompt disappeared and the result appeared in both. No presence indicator, no "answered by" label. | `30-multiclient-c2-sees-pending-permission`, `31-multiclient-c1-after-c2-answers` |
+| 23 | **Embedded web UI**: `GET /` on the `serve` port returned the web application HTML **without credentials**; `GET /api/info` returned `UnauthorizedError` without Basic auth and a JSON document with it. | (curl, not captured) |
+| 24 | **Headless**: `opencode run --server <url> --format json 'reply with the word ok'` exited 0 and wrote NDJSON events `step_start`, `text`, `step_finish` with `sessionID` and `part`. | `32-run-json.ndjson` |
+| 25 | **Shared database**: a standalone server and a separately started `serve` that use the same data directory showed the same sessions (the second server listed the first one's session). Two server processes can therefore share one database. | `27-sessions` vs c1 tab strip |
+
+Slash names seen in the popup (alphabetical; 50): `/agents /auth /automation /btw /cd /clear /compact /connect
+/continue /copy /debug /diff /editor /effort /exit /export /fork /goal /help /highlights /init /login /mcps /models
+/new /open /pair /plugins /project /projects /q /quit /reload /rename /resume /review /sessions /settings /skills
+/stats /status /terminal /themes /thinking /timeline /undo /update /usage /variants /web /worktrees`. Not listed in
+this configuration: `/redo` (only while a revert is staged), `/find` (needs `experimental.session-find`), `/speed`
+(model without speeds), `/restart` (no managed service), `/share` and `/unshare` (removed). **`/init`, `/review`,
+`/goal` and `/automation` come from the server** (built-in server commands, §2.10), not from the TUI.
+
+Hands-on correction of the source-only sections above: §2.3 said `/init` and `/review` were absent; they are present
+as server commands.
+
+Provider activation: with `providers.<id>` using `package: "@opencode/ai/providers/anthropic-compatible"`,
+`settings.baseURL` (including `/v1`) and `settings.apiKey` set to a dummy value, the **TUI** showed the model
+(`Build · gpt-6-luna Local Gateway`) and completed turns. The raw `opencode api --standalone GET /api/provider`,
+`/api/model`, `/api/command`, `/api/plugin` calls still returned empty `data` arrays in the same environment. The
+difference was not explained (the earlier empty `opencode models` result is therefore not evidence that the
+provider was missing). Treat the CLI list commands as unreliable for diagnosis in a `--standalone` one-shot.
+
+### 2.9 Headless, `run`, `mini`, `serve`, attach and multi-client
+
+All rows **Source (delegated)** from the helper note on `packages/cli` and `packages/tui/src/mini` unless marked
+Observed or Documented. Paths are relative to the repository root.
+
+#### 2.9.1 Entry points and how a client finds a server
+
+| Feature | What it does | Evidence |
+|---|---|---|
+| Subcommand set | `upgrade/update`, `uninstall`, `acp`, `api`, `debug`, `auth/login`, `mcp`, `plugin`, `models`, `stats`, `mini`, `run`, `session`, `service`, `reload`, `machine`, `pair`, `serve`, plus the default TUI. **No `attach`, no `web`**; `--server <url>`, `serve` and `pair` replace them (V1 had `attach [url]`, `web`) | `packages/cli/src/index.ts:51-112`; Documented `/docs/cli/commands/` |
+| Service discovery contract | A registration file `{id, version, url, pid, password}` written atomically (mode `0600`) at `<state>/service.json`; "that file is the complete discovery contract" | `packages/client/src/effect/service.ts:14-20,142-148`; `packages/cli/src/services/service-registration.ts:22-46` |
+| Health and version check | `GET /api/info` with a 2 s timeout; reply PID and version must equal the registered ones; `404` means incompatible protocol; the server answers `503` + `retry-after: 1` while starting or stopping | `packages/client/src/service-probe.ts:53-94`; `packages/server/src/process.ts:223-258` |
+| Auto start | If no healthy service: spawn `<self> serve --service` contenders, poll every 25 ms, give up after 120 s; stderr shows `Starting background server...` | `packages/client/src/effect/service.ts:49-127`; `packages/cli/src/commands/handlers/default.ts:53-60` |
+| Version mismatch | The TUI and `mini` replace a service of another version (stop with terminal handoff, spawn a new one); other commands reuse any version | `handlers/default.ts:52`; `services/server-connection.ts:55-56,89-99` |
+| Unresponsive service | 3 consecutive probe timeouts: terminate and recruit a new one | `packages/client/src/effect/service.ts:75-88` |
+| Single owner | The service re-reads its registration every 5 s and shuts down if it was replaced | `services/service-registration.ts:47-73` |
+| Fixed port | `49374` (`0xc0de`) for release channels, `0xc0df` for local builds, hash-derived for other channels; Windows remapped. A second registration home on the same machine collides: after 15 s `Managed service port … is already in use by PID …` | `services/service-config.ts:55-69`; `server-process.ts:171-193`; Observed (predecessor capture 03) |
+| `--standalone` | Child `serve --stdio --port 0`, random 32-byte password in its environment, lifetime tied to the client's stdin (EOF ends it); `SIGTERM`, force kill after 3 s; no restart recovery hook | `services/standalone.ts:17-33` |
+| `--server <url>` | Connects any client command to a URL; password from `OPENCODE_PASSWORD` (legacy `OPENCODE_SERVER_PASSWORD`); version mismatch only warns `Continuing anyway.`; session environment is not sent because the server "may be on another machine"; cannot be combined with `--standalone` | `services/server-connection.ts:32-50,101-116`; `cli/src/env.ts:10-22` |
+| Plain `serve` | Port starts at `4096` and increments on conflict; prints `server listening on <url>` and `server password <pw>` (Observed); runs until killed | `packages/server/src/process.ts:175-182`; `server-process.ts:214-220`; Observed |
+| Service settings | `opencode service get/set/unset` for `disabled remote hostname port password cors env`; `disabled: true` makes every command start a private server; changing most settings stops the service | `services/service-config.ts:40,261-373`; Documented `/docs/cli/commands/` |
+| Auth | HTTP Basic, user `opencode`; one-time pairing tokens are accepted wherever the password is; UI assets are served before auth (Observed) | `packages/server/src/auth.ts:16-61`; `services/web-ui.ts:19-29` |
+| Pairing | `opencode pair` (or `/pair`, alias `/web`): one-time link `/auth/connect/<code>` plus a QR code for non-loopback URLs; code valid 5 min, resulting browser session 30 days; `--remote` goes through a public tunnel after consent | `handlers/pair.ts:28-55`; `packages/server/src/pairing.ts:7`; Documented `/docs/cli/web/` |
+| Machines | `machine add/list/remove` register remote machines by one-time join string (the TUI can target them) | `commands.ts:567-592` |
+| Rust client | `packages/cli-rs` is a not-yet-shipped Rust port of the CLI/TUI that talks to the same TypeScript server and shares sessions, the service and `cli.json` | `packages/cli-rs/README.md:1-36` |
+
+#### 2.9.2 Multi-client semantics (what two attached clients actually share)
+
+| Aspect | Behaviour | Evidence |
+|---|---|---|
+| Live feed | Every client subscribes to `GET /api/event` (SSE), a server-wide feed across all projects; first frame `server.connected`; heartbeat every 15 s; per-subscriber queue of 4096 events, overflow **fails the stream**. The contract text says: "Volatile by contract: a slow consumer overflows and fails the stream, and events during disconnection are missed." | `packages/protocol/src/groups/event.ts:69-79`; `packages/server/src/event-feed.ts:8,66-70,101` |
+| Durable replay | A separate, still `experimental` endpoint `GET /api/experimental/session/:id/log?after=<seq>&follow=true` replays durable session events and emits a `log.synced` marker at the watermark; the subscription is taken before the historical read so nothing is lost in between; ephemeral deltas are never in the log; an `after` beyond the head simply yields the marker (no special invalid/expired cursor handling found) | `packages/protocol/src/groups/session.ts:729-750`; `packages/core/src/bus.ts:852-895`; `packages/schema/src/session-event.ts:172,420,459,503,536,610,721-729` |
+| What TUIs use | The TUI and `mini` re-read **projected messages** on connect or reconnect and then follow the volatile feed; neither uses the durable log endpoint | `packages/tui/src/mini/stream-v2.transport.ts:906-914,984-1034,1509-1575` |
+| Pending permission | Held in a server-memory map; `permission.asked` goes to every subscriber; the **first reply wins**, the second finds nothing and gets `PermissionNotFoundError`; other clients drop the prompt on `permission.replied` (Observed: client 1's prompt vanished after client 2 answered) | `packages/core/src/permission.ts:160,257-274,334-343,376-377`; `mini/stream-v2.transport.ts:1376-1380` |
+| Prompt idempotency | The client-made message `id` is idempotent: same id returns the original inbox item; reuse with other content is `409` | `packages/protocol/src/groups/session.ts:383-388` |
+| Presence, locks, client identity | None found: no `presence`, `clientID` or lock concept in server, protocol, schema, core session or permission code | grep over `packages/{core,server,protocol,schema}/src` |
+| "Viewed" marker | `POST /api/session/:id/view` records that an idle transition was seen; `session.viewed` is a **durable** event; drives the unread/attention markers | `packages/protocol/src/groups/session.ts:900-912`; `packages/schema/src/session-event.ts:122` |
+| Tab state | Tab strip and pinned sessions are client state files under the state directory, lock-protected and watched, so two local TUIs share them (Observed: both showed the same tabs and `!` marker). A saved tab set is also shared between a local and a remote server (issue #47998) | §2.7 group F; Observed; Reported |
+| Execution is server-owned | A TUI exiting only detaches; the turn keeps running. Interrupt reasons are `user shutdown superseded inactivity` | `mini/runtime.queue.ts:71-80`; `packages/schema/src/session-event.ts:261` |
+| Restart | Execution claims are durable. At boot the managed service resumes unreleased claims with a synthetic message ("The server restarted while you were working. Continue from where you left off without repeating completed work."), up to 10 attempts per turn; "unregistered servers sharing the database never sweep" | `packages/core/src/session/execution/restart.ts:31-37,50,53-78` |
+| Idle unload | A project's services unload after `experimental.location_idle_timeout` (default 60 min) unless sessions or jobs run | `packages/schema/src/config/experimental.ts:63-68` |
+| Shutdown | 10 s teardown deadline after `SIGTERM`/`SIGINT`, then pending finalizers are printed, 1.5 s log flush, exit 1; a second signal exits at once; `SIGHUP` becomes `SIGTERM` on a TTY | `packages/cli/src/shutdown-deadline.ts:5-42` |
+
+#### 2.9.3 `opencode run` (headless one-shot)
+
+| Feature | Detail | Evidence |
+|---|---|---|
+| Input | Message words, or piped stdin (read fully when no words; with words, stdin is waited for 1 s and appended); empty is an error | `packages/cli/src/run/run.ts:52,63-73,146-150` |
+| Files | `--file` repeatable, 10 MiB each; text inlined in a `<file name="…">` block, images and PDFs sent as `data:` attachments | `run.ts:51,161-193` |
+| Session target | `--continue` (newest non-archived top-level session of the current directory), `--session <id>` (create when missing), `--fork`, `--worktree[=name]`, `--title` | `packages/cli/src/session-target.ts:98-189`; `run.ts:60-62,118-121` |
+| Delivery | Prompt sent with `delivery: "steer"` and a client-made id; completion waits on `experimental.session.wait`, then on background jobs the prompt started | `run/noninteractive.ts:71,183-254` |
+| Permissions | Without `--auto`: prints `! permission requested: <action> (<resources>); auto-rejecting` and rejects with a fixed feedback message. With `--auto`: `once`. Only requests of its own session tree are answered ("other sessions on a shared server must be left alone") | `noninteractive.ts:57-58,84-120` |
+| Questions | Question forms are cancelled with feedback so the model continues; any other form cancels and fails the run | `noninteractive.ts:54-55,122-140` |
+| Output | Default: assistant text to stdout when not a TTY (else a dim block on stderr), tool lines on stderr; `--format json`: NDJSON `{type, timestamp, sessionID, …}` with `step_start step_finish text reasoning tool_use retry background_wait error` (Observed: `step_start`, `text`, `step_finish`) | `noninteractive.ts:368-504`; Observed |
+| Exit | `1` unless the first idle marker after the prompt is `succeeded`; `130`/`143` on signals; a signal cancels the queued item, interrupts the session and its children and removes its shell jobs; never auto-starts a service | `noninteractive.ts:259-331`; `handlers/run.ts:9-16` |
+
+#### 2.9.4 `opencode mini` (second interactive UI)
+
+Own scrollback-based interface: transcript is immutable terminal scrollback, a 4-row mutable footer holds prompt,
+status, permission and form UI; no alternate screen, mouse off, 30 fps target. Evidence `packages/tui/src/mini/*`.
+
+| Feature | Detail | Evidence |
+|---|---|---|
+| Requirements | TTY stdout; piped stdin becomes initial input and keys come from `/dev/tty` | `packages/cli/src/mini.ts:38,185-194`; `mini-host.ts:92-113` |
+| Footer views | exactly one of prompt, permission, form (permission wins); prompt routes: composer, queued menu, subagent menu, command, agent, model, variant, settings | `mini/types.ts:300-314` |
+| Slash list | built-ins `/editor /settings /new /compact /exit /quit /q` (also `:q`), then server commands | `mini/footer.prompt.tsx:508-545` |
+| Palette | Session (editor, status, subagents, compact, new), Agent (switch agent, switch model, pending prompts, variants), System (clear screen, settings, exit) | `mini/footer.command.tsx:417-524` |
+| Permission | stage one `once / always / reject`; `always` needs a confirm stage; `reject` opens a text stage whose text is sent as feedback; diff or patch preview | `mini/permission.shared.ts:6-7,36-46,117-199` |
+| Subagent view | one tab per child session with status `running completed cancelled error`, per-child interrupt (`composer.subagent.interrupt`) | `mini/types.ts:316-333`; `mini/stream-v2.subagent.ts:1-15` |
+| Pending prompts | `steer`, `queue`, `cancel` through the server inbox | `mini/types.ts:100`; `footer.command.tsx:979,989` |
+| Tool lines | per-tool one-line summaries and bodies (full table in the source note; shared with `run`): `$ cmd`, `→ Read path`, `← Edit path`, `% Patch N files`, `✱ Glob/Grep`, `◈ websearch`, `# Todos`, `# Batch`, `? question`, `⚙ <mcp tool>` | `mini/tool.ts:914-1103` |
+| Settings | thinking, tools, shell output, turn summary, footer details, splash, monochrome, spinner; `cli.json` key `mini`; verbosity presets quiet / default / everything | `mini/footer.command.tsx:707-787`; `mini/verbosity.ts:3-38` |
+| Monochrome ASCII mode | disables the Kitty keyboard protocol, rewrites every non-ASCII cell (`→` to `->`, borders to `+ - |`), no startup animation | `mini/mono.ts:17-60,212-277` |
+| Replay | on resume renders the last 200 messages (`--replay-limit`, `--no-replay`); on resize re-writes the splash and replays | `mini/stream-v2.transport.ts:906-914`; `runtime.lifecycle.ts:368-390` |
+| Exit | detach only; double press of interrupt or exit within 5 s; exit banner prints `Continue opencode mini -s <session_id>` | `mini/runtime.queue.ts:71-80`; `footer.ts:24-26,960-1034`; `splash.ts:183-184` |
+| Reconnect | status `reconnecting`, ask the service for a (possibly new) endpoint, wait 250 ms, resubscribe, re-hydrate | `stream-v2.transport.ts:1509-1575` |
+
+### 2.10 Server-side behaviour behind the TUI
+
+**Source (delegated)** unless marked; paths relative to the repository root.
+
+#### 2.10.1 Permissions
+
+| Feature | Detail | Evidence |
+|---|---|---|
+| Rule model | `{action, resource, effect: allow\|deny\|ask}`, ordered list, wildcards on both fields, **last match wins**, no match means `ask`; several resources combine as `deny > ask > allow` | `packages/schema/src/permission.ts:56-66`; `packages/core/src/permission/policy.ts:78-117` |
+| Layers | agent rules then session rules (last match wins); a `deny` there is final; saved approvals can only settle an `ask`; managed `policies` (organisation) override and name their source in the message | `packages/core/src/permission.ts:191-215`; `packages/core/src/managed-policy.ts:10-39` |
+| Built-in default | allow everything except `read` on `*.env` / `*.env.*` (ask) and `skill` `*@sha256:*` (ask) (Observed in `debug agents`) | `packages/schema/src/agent.ts:47-63` |
+| Request payload | `{id, sessionID, action, resources[], save[]?, metadata?, source{messageID,id}?, message?}` | `packages/schema/src/permission.ts:10-39` |
+| Replies | `once`, `always`, `reject` + optional `message`. `reject` without message is a *declined* error that **stops the turn** (Observed: turn marked `interrupted`); `reject` with message becomes tool-failure text and the model continues; either way all other pending requests of that session and assistant message are rejected too | `packages/core/src/permission.ts:300-306,345-366` |
+| Always | inserts `request.save` patterns into a per-project table, then auto-approves other pending requests that now evaluate to allow; web fetch saves the origin and `origin/*` | `packages/core/src/permission.ts:369-392,98-109`; `packages/core/src/permission/saved.ts:69-84` |
+| Saved approvals API | `GET /api/permission/saved`, `PATCH`/`DELETE /api/permission/saved/:id` (a policy-listing surface the TUI does not expose; issue #50600 asks for a reset) | `packages/protocol/src/groups/permission.ts:44-80` |
+| No timeout, closing rejects | requests wait on a deferred without a timeout; closing a project rejects all pending | `packages/core/src/permission.ts:164-177,257-316` |
+| Unattended | an `ask` not explicitly allowed becomes deny: "needs approval, and nobody is present to give it" | `packages/core/src/permission.ts:61-67,225-241` |
+| `--auto` | no server mode: the TUI maps it to client-side `autoaccept` (answers every ask with `once`; denies still apply); `run --auto` does the same | `packages/tui/src/context/permission.tsx:13-15`; `packages/cli/src/run/noninteractive.ts:104-109` |
+| Plugin hook | a `permission/evaluate` hook may change the effect | `packages/core/src/permission.ts:216-224` |
+
+#### 2.10.2 Agents, modes, subagents
+
+| Feature | Detail | Evidence |
+|---|---|---|
+| Built-in agents | `build` (primary, default), `plan` (primary), `general` (subagent), `explore` (subagent), hidden `compaction`, `title`, `summary` | `packages/core/src/plugin/agent.ts:56-116` |
+| `plan` | `edit * deny`, `edit ~/.opencode/plan/* allow`, `question allow`, extra `instructions {selected, unselected}`; blocked edit/write/patch errors are rewritten to "Cannot use <tool> to modify files outside the Plan directory". It is a **permission preset plus instruction injection**, not a separate engine (Observed: the model refused; the transcript showed `Instructions updated: core/agent`) | `packages/core/src/plugin/plan.ts:13-47`; Observed |
+| `explore` | `* deny`, then allow `shell grep glob webfetch websearch read external_directory`; `general` denies `question` and `subagent` | `plugin/agent.ts:63-94` |
+| Selection is durable | `session.agent.selected` and `session.model.selected` are session events; the TUI renders them as a transcript row (`Switched agent from Build to Plan`, Observed) | `packages/schema/src/session-event.ts:61,72`; Observed |
+| Custom agents | markdown `{agent,agents}/**/*.md` in config dirs or `agents` config; `mode primary\|subagent\|all`, `model`, `system`, `permissions[]`, `steps`, `hidden`, `color` (`#RRGGBB`), `disabled`; `default_agent` | `packages/core/src/config/plugin/agent.ts:23-27`; `packages/schema/src/config/agent.ts:9-26`; Documented `/docs/agents/` |
+| Subagents | the `subagent` tool returns immediately with a child session id: **always background**; the parent receives a `<background-result>` message each time the child goes idle; follow-ups can target an existing child; child carries `parentID` and inherits project, permissions and cwd; depth limit `experimental.subagent_depth` (default 1: "Subagent depth limit reached (1)…") | `packages/core/src/tool/plugin/subagent.ts:19-96`; `packages/core/src/session/subagent-depth.ts:9-21`; `packages/core/src/session.ts:308-355` |
+| Jobs | background work units of kind `shell subagent image video codemode`, status `running completed error cancelled`; `GET /api/experimental/job`, `POST …/job/:id/cancel`; `session.background` moves blocking tools of a session to jobs | `packages/schema/src/job.ts:8-79`; `packages/core/src/session.ts:551-568` |
+
+#### 2.10.3 Commands, skills, MCP
+
+| Feature | Detail | Evidence |
+|---|---|---|
+| Server built-in commands | `init` (guided `AGENTS.md`), `review [commit\|branch\|pr]`; Observed also `goal` and `automation` | `packages/core/src/plugin/command.ts:29-54,107-111`; Observed |
+| Custom commands | markdown `{command,commands}/**/*.md` or `commands.<name>` config: `template description agent model subagent`; placeholders `$ARGUMENTS`, `$1…$N`; `` !`cmd` `` shell interpolation runs at expansion time **outside the permission flow** (docs warn); a command may set the agent and model and run as a subagent; a custom command may replace a built-in | `packages/core/src/config/plugin/command.ts:74-230`; Documented `/docs/commands/` |
+| MCP prompts | become commands `<server>:<prompt>` | `packages/core/src/plugin/command.ts:55-102` |
+| Skills | `SKILL.md` folders under `skills` in config roots or remote indexes; `/skills` inserts a chip; `skill` permission action; `session.skill.activated` event | `packages/core/src/config/plugin/skill.ts:92,99`; `packages/protocol/src/groups/skill.ts:10` |
+| Automations | stored prompts/shell/Code Mode actions fired by `at`, `every`, `cron` or MCP push; REST under `/api/experimental/automation`; `/automation` slash command | `packages/schema/src/automation.ts:26-129` |
+
+#### 2.10.4 Undo, revert, fork, move, compact, share
+
+| Feature | Detail | Evidence |
+|---|---|---|
+| Snapshot store | a **shadow git repository** at `<data>/snapshot/<project-id>/<hash(realpath worktree)>`, seeded from the project's repository, capturing content-addressed trees scoped to the session directory around every model step; untracked files over 2 MiB skipped; only for git projects (non-git: `/undo` rolls back the conversation only, restore fails "Snapshots are disabled"); no commits or index changes in the user's repository | `packages/core/src/snapshot.ts:86-160,223-224`; Documented `/docs/snapshots/` |
+| Revert stage | for each file touched by assistant messages after the chosen message, restore the snapshot taken at that message's start; record `{messageID, preRevertSnapshot, fileDiffs}`; publish `session.revert.staged`; `files:false` moves the boundary without touching files; rejected while the session runs (`BusyError`) | `packages/core/src/session/revert.ts:22-56,83-112`; `packages/core/src/session.ts:263-276` |
+| Redo = clear | restores files from the saved pre-revert snapshot and publishes `session.revert.cleared` | `revert.ts:58-73` |
+| Commit | sending a new prompt publishes `session.revert.committed {to}`; projection drops the history after the boundary | `revert.ts:75-81` |
+| API | `POST …/revert/stage`, `DELETE …/revert`, `POST …/revert/commit` | `packages/protocol/src/groups/session.ts:545-570` |
+| Cost | issue #55282: the `session.revert` cell is 78 % of a 687 MB database; #3176 (V1): `git add .` on a 45 GB repository | Reported |
+| Fork | `session.fork`: new session with `parentID`, boundary `before <messageID>` or `through` the last message; forking an empty session is an error; adopts the parent's newest instruction state | `packages/core/src/session.ts:359-412` |
+| Move | `POST …/move` moves a session to another project directory as an **inbox item** (so it applies at a delivery boundary) | `packages/protocol/src/groups/session.ts:368-379` |
+| Compaction | automatic by default: ceiling = window - buffer (default max(15 % of window, 16 000 tokens)), keep the newest 15 000 tokens; a **background summary** starts 60 000 tokens before the ceiling while at least 30 s of prompt-cache lifetime remains; manual: `POST …/compact`; events `session.compaction.started{reason auto\|manual}`, `.delta`, `.ended`, `.failed`; `compaction` is also an inbox item type | `packages/core/src/session/compaction.ts:131-303`; `packages/schema/src/session-event.ts:599-641` |
+| Share | **removed in 2.x**: no endpoint, event or handler; only the `share` / `enterprise` config keys, the keybind ids `session.share/unshare` (note "session sharing was removed") and a V1 schema field remain; `/docs/share/` is a 404; the TUI offers `/export` (Markdown or JSON, to clipboard or file) and `opencode session export/import` (JSON, `--sanitize`) instead | `packages/schema/src/config.ts:42-51`; `packages/tui/src/config/keybind.ts:126-128`; Documented |
+| Title | agent `title`; input is the first user message (<= 2 000 characters), result's first non-empty line, <= 100 characters; published as `session.renamed` only if the title did not change meanwhile | `packages/core/src/session/title.ts:21-175` |
+| Inbox | durable list of admitted work not yet in history: item types `user synthetic compaction move`, each with `delivery steer\|queue`; `GET/DELETE/PATCH …/inbox/:id` | `packages/schema/src/session-inbox.ts:11-60`; `packages/core/src/session/inbox.ts:53-62,527-544` |
+| Status model | ephemeral `session.status` (`idle`, `busy`, `retry{attempt,message,next}`); durable lifecycle is `session.execution.*` and `session.retry.scheduled` | `packages/schema/src/session-status-event.ts:9-53` |
+
+#### 2.10.5 LSP, formatter, MCP, other surfaces
+
+| Feature | Detail | Evidence |
+|---|---|---|
+| LSP | **No runtime in V2.** The `lsp` config key is accepted, an `lsp.updated` event type is defined, the write and edit tools carry "TODO: Add LSP notification and diagnostics after LSP runtime exists", and the docs say V2 "does not run language servers, LSP tools or diagnostics"; the sidebar has no LSP block. Issue #38528 tracks the gap | `packages/schema/src/config/lsp.ts`; `packages/core/src/tool/plugin/write.ts:31`; Documented `/docs/migrate-v1/`; Reported |
+| Formatter | runs after file writes and patch application when `formatter` is configured: first matching formatter that exits 0 wins, output ignored, **failure only logged, no client event**; 26 built-in formatters (`prettier biome ruff rustfmt gofmt …`); the TUI never shows that a file was reformatted | `packages/core/src/file-write.ts:82-89`; `packages/core/src/formatter.ts:57-98`; `formatter/builtins.ts:240-268` |
+| MCP | `mcp.status.changed`, `.tools.changed`, `.resources.changed` events; `/mcps` dialog toggles servers (`space`); `/status` lists them (Observed: `No MCP servers`) | `packages/schema/src/*`; §2.7 group M; Observed |
+| File watcher, VCS | `filesystem.changed`, `vcs.branch.updated`, `worktree.*` events feed the footer branch and the diff viewer | event manifest `packages/schema/src/event-manifest.ts:76-104` |
+| Event families on the public stream | session (about 50 types, see below), `permission.*`, `form.*`, `experimental.job.updated`, `shell.*`, `pty.*`, `mcp.*`, `agent/command/config/skill/model/provider/plugin.updated`, `installation.*`, `tui.command.execute`, `tui.prompt.append`, `tui.session.select`, `tui.toast.show` (a remote-control channel for the TUI), `location.shutdown`, `server.connected` | `packages/schema/src/event-manifest.ts:76-104`; `packages/protocol/src/groups/event.ts:15-44` |
+
+Session event types (durable aggregate = `sessionID`, schema version 1): `created deleted forked moved renamed
+archived unarchived viewed agent.selected model.selected metadata.updated permissions instructions.updated
+usage.recorded usage.updated* message.content.updated inbox.enqueued/delivered/cancelled/delivery.changed
+execution.started/succeeded/failed/interrupted step.started/first-token/streamed/ended/failed retry.scheduled
+text.started/delta*/ended reasoning.started/delta*/ended tool.input.started/delta*/ended tool.called/progress*/success/failed
+shell.started/ended skill.activated synthetic compaction.started/delta*/ended/failed revert.staged/cleared/committed`;
+`*` = ephemeral, not in the durable log (`packages/schema/src/session-event.ts`).
+
+### 2.11 Official documentation cross-check
+
+Source: a delegated pass over the V2 docs source in the clone (`services/site/src/docs/content/**/*.mdx`) plus
+`curl` of every URL on 2026-12-01 (live Markdown twins of 29 pages matched the v2.4.3 source). **Documented**
+unless marked. The V2 docs moved TUI pages under `/docs/cli/*`; old flat URLs redirect, some to V1 pages.
+
+| Topic | What the docs say | Where it matches or differs from the code and the observation |
+|---|---|---|
+| Entry URLs | `/docs/cli/tui/`, `/docs/cli/keybinds/`, `/docs/cli/config/` (settings, `cli.json`), `/docs/cli/theme/`, `/docs/cli/commands/`, `/docs/cli/web/`, `/docs/cli/acp/`, `/docs/cli/providers/`, `/docs/{agents,commands,permissions,snapshots,compaction,attachments,mcp-servers,skills,instructions,plugins,policies,migrate-v1,troubleshooting}/`. `/docs/share/` and `/docs/mini/` redirect to V1 and are **404**; `/docs/lsp/`, `/docs/ide/` exist only under `/v1/docs/` | Share absence matches source. Mini is documented only inside the CLI pages |
+| TUI page | Enter sends; newline `Shift+Enter`/`Ctrl+Enter`/`Alt+Enter`/`Ctrl+J`; Enter while busy **steers**, `Ctrl+X` `Enter` **queues**; `@` file search (line ranges `@src/auth.ts#20-45`); `!` shell mode; `Ctrl+O` recent sessions and projects; tabs on by default (`Ctrl+Tab`, `Ctrl+X W`, `Ctrl+Shift+T`); `/btw`; `F2` recent models; `Shift+Tab` agents (V1 used `Tab`) | Matches source rows in §2.4–2.5 and the Observed `shift+tab` |
+| Undo | `/undo` reverts the latest user message and the work after it and returns the prompt; `/redo` restores; sending a prompt accepts the revert; you can also pick an earlier message and choose **Revert** | Matches Observed 12. The message-level "Revert" action was not exercised |
+| Snapshots page | capture is **best effort** before and after each model step; scope is the session directory inside a git worktree; tracked and non-ignored untracked files up to 2 MiB; excludes ignored files, files outside the directory and git metadata; stored in a separate internal git object database; rollback rejected while running; `"snapshots": false` disables | Matches `snapshot.ts` |
+| Keybinds page | `cli.json` `keybinds`; value is string, comma list, array or `{key,event,preventDefault,fallthrough}`; `"none"`/`false` disables; unknown ids ignored (docs) vs **an error in source** (`config/keybind.ts:348-358`) — a doc/source disagreement; `leader` default `ctrl+x`; `leader.timeout` stated only as examples in V2 (V1: 2000 ms); 241 ids in the table, 251 in the live schema (extra: `session.share`, `session.unshare`, `composer.script.*`, five retired `diff.*`) | The doc notes the diff viewer file tree is **mouse-only**; retired `diff.*` ids are accepted and inert |
+| Settings page | one global `~/.config/opencode/cli.json`, hot reload, no project-local file; legacy `tui.json` and `kv.json` migrated once; `OPENCODE_CLI_CONFIG_CONTENT` overlay; every key in §2.2 appears (plus `session.permissions`, `tabs.*`, `terminal.copy`, `mini.*`) | Resolves open question "which file stores the TUI keys": `cli.json` (global only) |
+| Themes | default `opencode` (previous `opencode-classic`); 34 built-ins; `system` theme only when the terminal palette is readable; custom JSON themes in `~/.config/opencode/themes/` or `.opencode/themes/`, V2 format `base` tree plus `light`/`dark` with `hue` palettes, `$ref` tokens, categorical hues for agent colours; `theme.json` schema URL is 404 | Observed theme picker listed the same names (the visible part of the list) |
+| Commands | markdown or JSON; `$ARGUMENTS`/`$1`; `` !`cmd` `` outside permissions; `@path` in a stored template is not expanded; nearer project overrides global, may replace a built-in; hot reload | Matches `config/plugin/command.ts` |
+| Agents | `build`, `plan` (edits denied outside `~/.opencode/plan`), `general`, `explore`; subagents run in child sessions, always background; `steps`, `hidden`, `color`, `request` ("kept but not yet sent") | Matches source and Observed 6, 13 |
+| Permissions | rules last match wins, no match asks; `Allow always` saves a **durable, project-scoped** pattern; `Reject` rejects every other pending request in that session and may carry feedback; V1 `always` was session-only and `doom_loop`/`external_directory` asked by default | Matches. The durability is a behaviour change from V1 (issue #50600) |
+| Compaction | automatic by default (`auto`, `background`, `keep.tokens` 15 000, `buffer` `15%` min 16 k); manual keybind `session.compact` or API; `/compact` documented only on the ACP page; V1 `tail_turns`/`prune` ignored | `/compact` exists in the TUI (Observed 20) |
+| Attachments | text files, directories (non-recursive listing), PNG/JPEG/GIF/WebP, PDF; 20 MiB each; images auto-resized (max 2000 px, 5 MiB base64) | V2 docs mention drag and drop only for desktop and web |
+| CLI | V2 docs list no flag tables; there is **no `attach`/`web`** in V2 (V1: `attach [url] --dir -c -s --fork --password --username`, `web`, `--mdns`) | Matches `index.ts`. Docs and `--help` agree on `--server` |
+| Web, pairing | the same server serves the web UI; `opencode pair` logs a browser in for 30 days; SSH port-forward recipe; Docker image `ghcr.io/anomalyco/opencode:<version>` | Observed 23 |
+| Troubleshooting | log `<data>/log/opencode.log` with `run=` and `role=` fields; `opencode debug heap-dump`; `SIGPROF` writes a 10 s CPU profile, `SIGUSR1` a heap snapshot (not Windows); service files `service.json` in state and config | |
+| Enterprise | policies in system config or MDM (`integration.use`, `integration.connect`, `provider.use`); no share settings in V2 | Matches `managed-policy.ts` |
+| Migration | V2 accepts `lsp` config **but does not run language servers**; `autoupdate`→`update`, `small_model`→`agents.title.model`, `snapshot`→`snapshots`, `agent`/`mode`→`agents`, `permission`→`permissions` | Matches |
+| IDE | V1-only: VS Code/Cursor extension (`Cmd+Esc` opens a split terminal, `Cmd+Option+K` inserts `@File#L37-42`) | The 2.4.3 TUI instead reads IDE lock files (§2.5 topic 10) |
+
+### 2.12 Coverage map by requested area
+
+Row counts are the number of feature rows in the tables of the named sections (counted after the final edit with a
+script; the keybinding and slash figures count command ids, not rows). "Observed" means exercised in §2.8.
+
+| Area | Where | Features inventoried | Hands-on observed |
+|---|---|---|---|
+| Launch, CLI, modes | §2.1, §2.9.1 | 31 + 15 | Yes: `--standalone`, `--server`, `serve`, `run`, version, service clash |
+| Layout and sidebar | §2.6 topic 1, 12; §2.8 rows 1–3 | 24 | Yes (tab strip, sidebar at 140 columns, footer) |
+| Composer, `!`, `@`, attachments | §2.5 | 17 topics | `!` and slash popup observed; `@` and attachments source only |
+| Slash commands | §2.3, §2.8 | 36 TUI + 4 server (50 names with aliases) | Yes (popup list) |
+| Keybindings, leader, customisation | §2.4, §2.2 | 251 ids; 38 config keys | Palette labels observed; leader hint `ctrl+x l` observed |
+| Rendering, diffs, reasoning | §2.6 topics 2, 5, 13 | 22 | Collapsed activity rows, diff viewer, compaction summary |
+| Streaming, scroll | §2.6 topic 3 | 10 | Spinner and `esc interrupt` bar only |
+| Tool renderers | §2.6 topic 4; §2.9.4 | 24 | `edit`, `read`, `shell`, `subagent` rows |
+| Permissions | §2.6 topic 7; §2.10.1; §2.8 rows 8–9 | 28 | Yes |
+| Agents, modes, subagents | §2.7 group D; §2.10.2; §2.8 rows 6, 13, 14 | 24 | Yes |
+| Sessions: child nav, fork, revert, rename, export, compact, timeline, share | §2.6 topics 6, 10, 11; §2.7 group F; §2.10.4 | 40 | Yes except rename and share |
+| Context and cost | §2.6 topic 17 | 8 | Sidebar tokens and percent; cost line not shown for the dummy model |
+| Model and provider pickers | §2.7 groups C, E | 22 | Yes (picker) |
+| File changes, LSP, MCP, formatter | §2.6 topic 13; §2.10.5 | 14 | Diff viewer; `No MCP servers` |
+| Themes, UI config | §2.2, §2.7 groups G, H | 38 keys + 34 themes | Picker |
+| Notifications | §2.7 group J | 9 | Not exercised |
+| Mouse, scroll, selection | §2.6 topics 15, 16 | 14 | Not exercised (tmux send-keys only) |
+| Command palette | §2.7 groups A, B | 10 | Yes |
+| Editor integration | §2.5 topics 9, 10 | 8 | Not exercised |
+| Headless, run, serve, attach, web, multi-client | §2.9 | 52 | Yes |
+| Plugins, custom commands | §2.7 group L; §2.10.3 | 18 | `/plugins`, `/skills` names only |
+| Diagnostics | §2.7 groups L, M | 10 | `/status`, `/help` |
+| Update | §2.7 group N | 6 | Not exercised (auto-update disabled) |
+| Animations | §2.7 group I | 14 | Spinner frames seen |
+| Accessibility | §2.5 topic 16, §2.6 topic 19, §2.7 group P | 9 | Not exercised |
 
 ---
 

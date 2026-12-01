@@ -1,0 +1,27 @@
+   Single-word reply request     +
+
+  ┃                                                                                                 Single-word reply request
+  ┃  reply with the single word ok
+  ┃                                                                                                 Context
+                                                                                                    5,591 tokens
+     ok                                                                                             3% used
+
+     Build · gpt-6-luna · 7.3s · 43.9 tok/s
+
+  ┃ /agents       Switch agent                                                                 ┃
+  ┃ /auth         Connect an integration                                                       ┃
+  ┃ /automation   create an automation, or list, pause, resume and delete this project's autom ┃
+  ┃ /btw          One-shot answer from the session's context without adding to the conversatio ┃
+  ┃ /cd           Change working directory                                                     ┃
+  ┃ /clear        Clear session                                                                ┃
+  ┃ /compact      Compact session                                                              ┃
+  ┃ /connect      Connect an integration                                                       ┃
+  ┃ /continue     Switch session                                                               ┃
+  ┃ /copy         Copy last assistant message                                                  ┃
+  ┃
+  ┃  /
+  ┃
+  ┃  Build · gpt-6-luna Local Gateway
+  ╹▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀
+  /tmp/craft-oc-sandbox:main                                          5.6K (3%)  ctrl+p commands    /tmp/craft-oc-sandbox:main
+

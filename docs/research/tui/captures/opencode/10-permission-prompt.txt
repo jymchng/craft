@@ -1,0 +1,45 @@
+ ! Single-word reply request     +
+  ┃
+                                                                                                    Single-word reply request
+     I can’t create files while in Plan mode. Switch agents to make that change.
+                                                                                                    Context
+     Plan · gpt-6-luna · 4.3s · 71.4 tok/s                                                          5,887 tokens
+                                                                                                    3% used
+     Switched agent from Plan to Build
+
+     ◈ Instructions updated: core/agent
+
+  ┃
+  ┃  use the write tool to create notes.txt containing the word hi
+  ┃
+
+     + 1 edit
+
+     Created notes.txt containing hi.
+
+     Build · gpt-6-luna · 8.6s · 53.8 tok/s
+
+  ┃
+  ┃  use the write tool to create second.txt containing the word two
+  ┃
+
+  ┃
+  ┃  ⠹ Patching second.txt
+  ┃
+
+  ┃
+  ┃  △ Permission required
+  ┃    → Edit second.txt
+  ┃
+  ┃                                               1 + two
+  ┃
+  ┃
+  ┃
+  ┃
+  ┃
+  ┃
+  ┃
+  ┃
+  ┃   Allow once   Always allow   Reject           ctrl+f fullscreen  ⇆ select  enter confirm
+  ┃                                                                                                 /tmp/craft-oc-sandbox:main
+

@@ -82,19 +82,17 @@ impl Default for GatewayConfig {
     }
 }
 
-/// [`WorkerGateway`] over `Arc<dyn Port>` repositories. Works unchanged on the
-/// in-memory store and (later) SQLite.
 #[derive(Clone)]
-pub struct StoreGateway {
+struct GatewayCore {
     ports: Ports,
     events: EventFactory,
     telemetry: Arc<dyn TelemetrySink>,
     config: GatewayConfig,
 }
 
-impl fmt::Debug for StoreGateway {
+impl fmt::Debug for GatewayCore {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct("StoreGateway")
+        f.debug_struct("GatewayCore")
             .field("config", &self.config)
             .finish_non_exhaustive()
     }
@@ -105,7 +103,7 @@ struct Authorized {
     runtime: Runtime,
 }
 
-impl StoreGateway {
+impl GatewayCore {
     /// New gateway.
     #[must_use]
     pub fn new(ports: Ports, events: EventFactory, config: GatewayConfig) -> Self {
@@ -471,7 +469,7 @@ impl StoreGateway {
 }
 
 #[async_trait]
-impl WorkerGateway for StoreGateway {
+impl WorkerGateway for GatewayCore {
     async fn heartbeat(
         &self,
         token: &FencingToken,
@@ -637,7 +635,27 @@ impl WorkerGateway for StoreGateway {
         self.authorize(token).await?;
         Self::same_session(token, &invocation.session_id, "provider invocation")?;
         let result = match expected_status {
-            None => self.ports.provider_invocations.create(invocation).await,
+            None => {
+                // A redelivered create (lost reply) is a no-op when the stored
+                // record is the same attempt and is not behind the one sent.
+                let id = invocation.id;
+                match self
+                    .ports
+                    .provider_invocations
+                    .create(invocation.clone())
+                    .await
+                {
+                    Err(PortError::AlreadyExists { .. }) => {
+                        match self.ports.provider_invocations.get(&id).await {
+                            Ok(stored) if stored == invocation || stored.status.is_terminal() => {
+                                Ok(())
+                            }
+                            _ => Err(PortError::already_exists("provider_invocation", id)),
+                        }
+                    }
+                    other => other,
+                }
+            }
             Some(expected) => {
                 self.ports
                     .provider_invocations
@@ -824,5 +842,185 @@ fn status_rank(status: ItemStatus) -> u8 {
         | ItemStatus::Cancelled
         | ItemStatus::Interrupted => 2,
         ItemStatus::Redacted => 3,
+    }
+}
+
+/// Turn every non-fence conflict into a non-`Conflict` error.
+///
+/// Contract with the agent loop: a `PortError::Conflict` from **any** gateway
+/// method means "fenced" (stop and go quiet). Ordinary races (stale
+/// revision/status, failed state transition, head mismatch) therefore never
+/// surface as `Conflict`; they become `Constraint` (re-read and decide again).
+/// `AlreadyExists` (e.g. an item ordinal collision) is passed through.
+fn demote(e: PortError) -> PortError {
+    match e {
+        PortError::Conflict { entity, .. } if entity == super::fenced::FENCED_ENTITY => e,
+        PortError::Conflict {
+            entity,
+            expected,
+            actual,
+        } => PortError::Constraint(format!(
+            "{entity} state conflict: expected {expected}, found {actual}"
+        )),
+        other => other,
+    }
+}
+
+/// [`WorkerGateway`] over `Arc<dyn Port>` repositories. Works unchanged on the
+/// in-memory store and (later) SQLite.
+///
+/// Error contract: `PortError::Conflict` means **fenced** and nothing else (see
+/// [`is_fenced`](super::is_fenced)); transient store failures are
+/// `Unavailable`; an ordinal collision is `AlreadyExists`.
+#[derive(Clone)]
+pub struct StoreGateway {
+    core: GatewayCore,
+}
+
+impl fmt::Debug for StoreGateway {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("StoreGateway")
+            .field("config", &self.core.config)
+            .finish_non_exhaustive()
+    }
+}
+
+impl StoreGateway {
+    /// New gateway.
+    #[must_use]
+    pub fn new(ports: Ports, events: EventFactory, config: GatewayConfig) -> Self {
+        Self {
+            core: GatewayCore::new(ports, events, config),
+        }
+    }
+
+    /// Record heartbeat telemetry to `sink`.
+    #[must_use]
+    pub fn with_telemetry(mut self, sink: Arc<dyn TelemetrySink>) -> Self {
+        self.core = self.core.with_telemetry(sink);
+        self
+    }
+
+    /// The configuration in force.
+    #[must_use]
+    pub fn config(&self) -> GatewayConfig {
+        self.core.config()
+    }
+}
+
+#[async_trait]
+impl WorkerGateway for StoreGateway {
+    async fn heartbeat(
+        &self,
+        token: &FencingToken,
+        usage: Option<ResourceUsage>,
+        current_operation: Option<String>,
+    ) -> PortResult<ExecutionLease> {
+        self.core
+            .heartbeat(token, usage, current_operation)
+            .await
+            .map_err(demote)
+    }
+
+    async fn load_resume_context(&self, token: &FencingToken) -> PortResult<ResumeContext> {
+        self.core.load_resume_context(token).await.map_err(demote)
+    }
+
+    async fn publish_events(
+        &self,
+        token: &FencingToken,
+        events: Vec<NewEvent>,
+        options: AppendOptions,
+    ) -> PortResult<Vec<Event>> {
+        self.core
+            .publish_events(token, events, options)
+            .await
+            .map_err(demote)
+    }
+
+    async fn put_item(&self, token: &FencingToken, item: Item) -> PortResult<()> {
+        self.core.put_item(token, item).await.map_err(demote)
+    }
+
+    async fn put_provider_invocation(
+        &self,
+        token: &FencingToken,
+        invocation: ProviderInvocation,
+        expected_status: Option<ProviderInvocationStatus>,
+    ) -> PortResult<()> {
+        self.core
+            .put_provider_invocation(token, invocation, expected_status)
+            .await
+            .map_err(demote)
+    }
+
+    async fn put_tool_execution(
+        &self,
+        token: &FencingToken,
+        tool: ToolExecution,
+        expected_status: Option<ToolExecutionStatus>,
+    ) -> PortResult<()> {
+        self.core
+            .put_tool_execution(token, tool, expected_status)
+            .await
+            .map_err(demote)
+    }
+
+    async fn put_process(
+        &self,
+        token: &FencingToken,
+        process: ProcessRecord,
+        expected_status: Option<ProcessStatus>,
+    ) -> PortResult<()> {
+        self.core
+            .put_process(token, process, expected_status)
+            .await
+            .map_err(demote)
+    }
+
+    async fn save_checkpoint(
+        &self,
+        token: &FencingToken,
+        checkpoint: Checkpoint,
+    ) -> PortResult<()> {
+        self.core
+            .save_checkpoint(token, checkpoint)
+            .await
+            .map_err(demote)
+    }
+
+    async fn request_approval(
+        &self,
+        token: &FencingToken,
+        request: NewApprovalRequest,
+    ) -> PortResult<ApprovalRequest> {
+        self.core
+            .request_approval(token, request)
+            .await
+            .map_err(demote)
+    }
+
+    async fn get_approval(
+        &self,
+        token: &FencingToken,
+        id: &ApprovalId,
+    ) -> PortResult<ApprovalRequest> {
+        self.core.get_approval(token, id).await.map_err(demote)
+    }
+
+    async fn finish_turn(
+        &self,
+        token: &FencingToken,
+        turn: &TurnId,
+        outcome: TurnOutcome,
+    ) -> PortResult<()> {
+        self.core
+            .finish_turn(token, turn, outcome)
+            .await
+            .map_err(demote)
+    }
+
+    async fn release(&self, token: &FencingToken) -> PortResult<()> {
+        self.core.release(token).await.map_err(demote)
     }
 }

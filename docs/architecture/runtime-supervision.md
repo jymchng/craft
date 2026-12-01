@@ -104,6 +104,15 @@ store is kept out by the durable gates (tested).
 3. the record or event being written names the token's session (a token authorizes exactly one
    session).
 
+**Error contract with the agent loop.** `PortError::Conflict` from *any* gateway method means
+fenced and nothing else: the runner stops and goes quiet. Ordinary races (stale status or
+revision, a refused state transition, a head mismatch) are returned as `Constraint` (re-read and
+decide again); a `put_item` ordinal collision is `AlreadyExists`; transient failures are
+`Unavailable`. `StoreGateway` enforces this at its boundary (`demote`). Also guaranteed:
+`put_provider_invocation(None)` accepts a record already in `Sent` (a redelivered create is a
+no-op), and `publish_events` accepts unknown event types (e.g. `context.compacted`) and ephemeral
+`item.delta`; only telemetry-only types are refused (as `Constraint`).
+
 A refusal is the typed fenced error (`PortError::Conflict` with entity `fencing_token`;
 `worker::is_fenced`). Transient store failures are **not** fenced errors, so a worker never
 abandons a turn because the database hiccuped.
@@ -294,6 +303,7 @@ Found while building the supervisor against the application ports (not changed h
 |---|---|
 | Turn runs with no client (AC-002/006), event set, gapless sequences | `tests/supervisor_basic.rs` |
 | Gateway fencing, boundaries, cross-session, monotonic records, outage is not fenced | `tests/worker_gateway.rs` |
+| Error and acceptance contract with the agent loop (Conflict = fenced, AlreadyExists, Sent create, unknown/ephemeral events) | `tests/worker_contract.rs` |
 | One active turn under 32 concurrent enqueues, two supervisors, backpressure, interrupt/cancel, forced termination, panic isolation, lease lost, steering, 100 sessions over 4 workers | `tests/supervisor_control.rs` |
 | Worker death, fencing, resume, side-effect safety, retries, intervention (AC-007, AC-013) | `tests/supervisor_recovery.rs` |
 | Daemon crash and restart, durable approvals (AC-008, AC-009, AC-010) | `tests/supervisor_restart.rs` |

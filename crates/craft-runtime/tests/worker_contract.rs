@@ -4,7 +4,8 @@
 //!    nothing else; an ordinal collision on `put_item` is `AlreadyExists`;
 //! 2. `put_provider_invocation(expected_status = None)` accepts a record that is
 //!    already `Sent`;
-//! 3. `publish_events` accepts unknown event types and ephemeral `item.delta`.
+//! 3. `publish_events` accepts unknown event types (persisted unchanged) and
+//!    ephemeral `item.delta` (accepted, never persisted: ADR 0015).
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
 mod support_supervisor;
@@ -251,10 +252,18 @@ async fn unknown_and_ephemeral_events_are_accepted() {
         .publish_events(&token, vec![unknown, delta], AppendOptions::default())
         .await
         .unwrap();
-    assert_eq!(stored.len(), 2);
+    // Both are accepted. The unknown type is durable (unknown types are
+    // carried through the store by design); the ephemeral delta is routed to
+    // the live path and never reaches the store.
+    assert_eq!(stored.len(), 1);
+    assert_eq!(
+        stored[0].envelope.event_type.to_string(),
+        "context.compacted"
+    );
     let types = stack.event_types(session).await;
     assert!(types.iter().any(|t| t == "context.compacted"), "{types:?}");
-    assert!(types.iter().any(|t| t == "item.delta"));
+    assert!(!types.iter().any(|t| t == "item.delta"), "{types:?}");
+    assert_eq!(stack.gateway.ephemeral_stats().no_sink, 1);
     // Telemetry-only types are still refused (and are not "fenced").
     let hb = f
         .event(

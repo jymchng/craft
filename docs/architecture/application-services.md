@@ -299,7 +299,7 @@ stateDiagram-v2
 | Frame | Meaning |
 |---|---|
 | `Event(Event)` | Durable, sequenced. Consumers de-duplicate by `(session, sequence)`. |
-| `Ephemeral(EphemeralEvent)` | Live-only stream frame (`item.delta`, `tool.execution.output`, `process.output`, `agent.progress`); `anchor` is the producer's head. Never replayed. |
+| `Ephemeral(EphemeralEvent)` | Live-only stream update (`item.delta`, `tool.execution.output`, `process.output`, `agent.progress`). `stream_seq` is the producer's per-entity counter (from 1), `offset` the byte offset of the fragment in the entity's accumulated content, `anchor` the durable head the producer had observed, `gap` is set when this subscriber lost earlier updates of the entity. Never persisted, never sequenced, never replayed. |
 | `ResyncRequired { from_sequence, reason }` | The consumer must resubscribe `after from_sequence` (or fetch a snapshot). `reason` is `SlowConsumer` or `HistoryUnavailable`. Always followed by `Closed`. |
 | `Closed { reason }` | End of stream (`Resync`, `SessionDeleted`, `SessionClosed`, `Unsubscribed`); `next()` returns `None` afterwards. |
 
@@ -311,7 +311,7 @@ stateDiagram-v2
 | Resource | Bound | Policy when full |
 |---|---|---|
 | Per-subscriber durable queue | `limits.subscription.buffer` events | Subscription **terminated**: `ResyncRequired { from_sequence = last processed }` then `Closed`. The queue is cleared (memory freed). Never silent, never unbounded. |
-| Per-subscriber ephemeral queue | `limits.subscription.ephemeral_buffer` frames | **Coalesce**: drop the oldest frame of the *same stream* (same item / tool execution / process / delegation), else the oldest overall. Ephemeral frames are never required for correctness. |
+| Per-subscriber ephemeral queue | `limits.subscription.ephemeral_buffer` frames, separate from the durable queue | **Drop oldest of the entity**: the oldest queued update of the *same entity* (item / tool execution / process / delegation) makes room, else the oldest overall. The next update delivered for an entity that lost one carries `gap = true` (the consumer refetches the durable snapshot). Ephemeral frames are never required for correctness, never fill or terminate the durable queue, and `next()` always serves durable frames first. Counted in `SubscriptionHub::ephemeral_stats()`. |
 | Replay | `replay_page` events per store read, lazily | Read on demand; no history held in memory. |
 | Subscriptions per session | `max_per_session` | `subscribe` fails with `rate_limited` (retryable). |
 | Producer (`publish`) | none | Never blocks: a `std::sync::Mutex` per subscriber guards a bounded `VecDeque`; the lock is never held across `.await`. A slow consumer cannot slow the relay, other subscribers or committers. |
@@ -332,6 +332,29 @@ the store (or `cursor_expired` tells it to fetch a snapshot).
   the `sequence` on each event identifies its position. `delivered_through()` (the resume cursor) also
   advances past skipped events.
 * Ephemeral frames additionally require `include_ephemeral`.
+
+### 5a. The ephemeral path (`EphemeralSink`, ADR 0015)
+
+Stream updates never enter the event store. Producers offer them to the
+`craft_application::ports::EphemeralSink` port:
+
+```rust
+pub trait EphemeralSink: Send + Sync {
+    fn offer(&self, update: EphemeralEvent) -> Result<EphemeralReceipt, EphemeralRejected>;
+}
+```
+
+`SubscriptionHub` is the production implementation (`publish_ephemeral` is the
+same operation with a `ServiceError`); `DroppingEphemeralSink` counts and drops
+(headless workers, tests). The contract: `offer` is synchronous and bounded, never
+persists, never consumes a sequence number, and only rejects producer bugs
+(`NotEphemeral` for durable or telemetry-only types, `SessionMismatch`,
+`Unsequenced` for `stream_seq == 0`). "Nobody is watching" is not an error
+(`EphemeralReceipt { offered_to: 0 }`).
+
+The producer side is the worker gateway (`StoreGateway::with_ephemeral_sink`),
+which computes `stream_seq`, `offset` and `anchor`
+(`docs/architecture/runtime-supervision.md`).
 * `runtime.heartbeat` (telemetry-only) is never delivered: the store rejects it and the hub ignores it.
 
 ### 6. Cursor semantics
@@ -376,8 +399,9 @@ stateDiagram-v2
   then `abort_all()`s the `JoinSet`; `ShutdownReport { graceful, aborted }`. Dropping the handle aborts
   the task. `OutboxRelay::manual` creates a relay without a task, driven by `run_once()` / `drain()`
   (deterministic tests).
-* Events of ephemeral-stream types persisted as coalesced batches are in the outbox and are delivered
-  like any durable event (they have sequences).
+* Events of ephemeral-stream types found in the outbox (event logs written before ADR 0015, when
+  coalesced delta batches were persisted) are delivered like any durable event: they have sequences.
+  New stream updates never reach the outbox; they take the `EphemeralSink` path.
 * The sink is the `RelaySink` trait; `SubscriptionHub` implements it. A second sink (external
   webhook, cross-node notifier) is a second implementation, not a change to the relay.
 
@@ -401,7 +425,8 @@ re-read the session and head `H2`; accept only when `H1 == H2 == session.last_ev
 | Reconnect with last processed sequence | `reconnect_resumes_after_last_processed_sequence` |
 | `cursor_invalid`, `cursor_expired` (archived), floor boundary | `cursor_ahead_of_head_is_invalid`, `archived_history_is_expired_...` |
 | Filters (type / category / turn), capability gating of replay and live | `filters_by_type_category_and_turn`, `capabilities_gate_rendering_not_history` |
-| Ephemeral live-only, gated, bounded, coalesced; telemetry-only and durable types rejected | `ephemeral_*`, `telemetry_and_durable_types_...` |
+| Ephemeral live-only, gated, bounded, drop-oldest with `gap`; telemetry-only and durable types rejected | `ephemeral_*`, `telemetry_and_durable_types_...` |
+| `EphemeralSink`: only live subscribers of the session, nothing in the store or the sequence space, stalled subscriber bounded and durable frames first, eviction marks the entity that lost | `services_events_stream.rs` |
 | Slow consumer: `ResyncRequired{from_sequence}`, bounded queue, producer unblocked, fast peer unaffected, recovery by resubscribe | `slow_consumer_*` |
 | Live gap repaired from the store | `gap_in_the_live_stream_...`, `gap_before_the_first_live_event_...` |
 | Drop/close unregisters; `max_per_session` | `unsubscribe_unregisters_and_limit_is_enforced` |

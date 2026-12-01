@@ -20,6 +20,11 @@ Cross-cutting notes:
   exist.
 * `session.subscribe` / `session.unsubscribe` need a bidirectional transport
   (WebSocket, unix socket); over HTTP use `GET /sse/sessions/{id}/events`.
+* `stream.notify` (ephemeral stream updates) is implemented for subscriptions of
+  connections that negotiated `streaming`, over WebSocket, the unix socket and
+  SSE (`event: stream`). The server delivers whatever the application's
+  subscription hub is offered; a daemon must wire the worker gateway to the hub
+  (`StoreGateway::with_ephemeral_sink`) for agent output to reach it.
 * Windows named pipes are not implemented (see
   [server architecture](../architecture/server.md)).
 

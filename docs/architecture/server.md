@@ -45,7 +45,7 @@ flowchart LR
 | `connection::supervisor` | One task tree per persistent connection: read loop, writer, keepalive, teardown |
 | `connection::ctx` | `ConnectionCtx`: identity, negotiated capabilities, in-flight table, rate limiter, server-request table, subscriptions, owned tasks |
 | `connection::outbound` | Bounded outbound queue (messages and bytes) |
-| `connection::subscriptions` | `EventService` frames to `event.notify` batches |
+| `connection::subscriptions` | `EventService` frames to `event.notify` batches and (for `streaming` connections) `stream.notify` |
 | `connection::registry` | Presence registry and the live connection table |
 | `dispatch` | `Dispatcher::handle`: the request lifecycle below |
 | `dispatch::handlers::*` | One module per namespace: params to service call to DTO |
@@ -123,7 +123,7 @@ under a fresh `error_id`, returned in `details.error_id`; it is never sent.
 |---|---|---|
 | HTTP | `POST /rpc` | One request or notification per body; `Content-Type: application/json` required (415 otherwise); status mirrors the error kind (401, 403, 404, 429, 503...) but the body is always the JSON-RPC response. Capabilities for gated methods via the optional `X-Craft-Capabilities` header |
 | WebSocket | `GET /ws` | One text frame per message; binary frames close with 1008 |
-| SSE | `GET /sse/sessions/{id}/events` | `Last-Event-ID` (or `?after=`) = sequence to resume after. First event `subscribed`, then `event.notify` batches with `id: <through_sequence>`; `system.notice` as `notice` |
+| SSE | `GET /sse/sessions/{id}/events` | `Last-Event-ID` (or `?after=`) = sequence to resume after. First event `subscribed`, then `event.notify` batches with `id: <through_sequence>`; `system.notice` as `notice`; with the `streaming` capability, `stream.notify` as `stream` (no `id:`) |
 | Unix socket | configured path | Newline-delimited JSON, max line = frame limit |
 | Named pipe | n/a | **Not implemented**: configuring `named_pipe` fails at startup with `Unsupported` (see `transport/pipe.rs`: needs a security descriptor and identity check that cannot be tested on Linux CI) |
 | `GET /health` | | Public, no dispatch, 503 while draining |
@@ -182,8 +182,21 @@ the subscribe response to be queued (response gate), so it can never overtake
 it. A hub-side overflow (`ResyncRequired`) is reported with a `system.notice`
 (`kind = "resync_required"`, `after_sequence`) and the bridge ends: the client
 re-subscribes from its cursor, or from `event.snapshot` on `cursor_expired`.
-Ephemeral live-only frames have no representation in the sequenced protocol and
-are dropped (counted); no sequence number is ephemeral.
+**Ephemeral stream updates** (token deltas, tool and process output, agent
+progress) have no place in the sequenced `event.notify`. A connection that
+negotiated `streaming` subscribes with ephemeral frames included; the bridge maps
+each hub frame to a `StreamUpdate` (`mapping::stream`) and writes them as
+`stream.notify`, interleaved with the durable batches in hub order and never
+before the live switch marker. They are **droppable**
+(`ConnectionCtx::send_droppable`): they may use at most half of the outbound
+queue, and when that half is full the notification is dropped, counted
+(`craft_server_stream_updates_total{outcome}`) and the next update of each
+affected entity is sent with `gap: true`. While that half is full the bridge
+drops updates before mapping or serializing them, so a slow client costs no CPU
+for output it will not receive. A slow consumer of stream updates is never
+disconnected; only durable traffic can close a connection as slow. Over
+SSE they are `event: stream` without an `id:`. No sequence number is ever
+ephemeral and stream updates never move a cursor (ADR 0015).
 
 **Server-initiated requests.** `ConnectionCtx::request_client` sends
 `permission.request` / `input.request` / `client.ping` with capability gating, a

@@ -86,6 +86,42 @@ Deprecation note for implementers of clients: `item.*` events and `Item` remain 
 conversation view; `message.*` and `transcript.*` are the canonical, durable
 transcript. Neither is deprecated.
 
+## Additive revision: ephemeral stream delivery (`stream.notify`)
+
+Added **within protocol version 1** (ADR 0015): `PROTOCOL_VERSION` is unchanged.
+
+| Addition | Compatibility notes |
+|---|---|
+| Notification `stream.notify` (`StreamNotifyParams`, `StreamUpdate`, `AgentProgressStreamPayload`) | A new server-to-client notification, sent only to connections that negotiated `streaming` and subscribed to the session. A client that predates it ignores it, as every receiver must ignore unknown notifications. |
+| `StreamUpdate.kind` | Open-ended string. Receivers ignore kinds they do not know; new kinds are additive. |
+| SSE event name `stream` | A new named event without an `id:` line. `EventSource` clients that only listen for unnamed messages never see it; `Last-Event-ID` semantics are unchanged. |
+| `ServerNotification::Stream`, `ServerNotification::required_capability` | Rust note: `ServerNotification` gained a variant, so an exhaustive `match` needs a new arm (or a wildcard). |
+
+**Behaviour change for `streaming` clients, and why it is not breaking.**
+Servers before this revision sequenced coalesced `item.delta` (and
+`tool.execution.output`, `process.output`, `agent.progress`) batches as durable
+events inside `event.notify`. They are now delivered **only** live, in
+`stream.notify`, and are no longer written to the event log:
+
+* no documented guarantee is withdrawn: the contract has always been that
+  partial content is redundant ("`item.completed` alone suffices", see
+  [events.md](events.md#streaming-partial-versus-final-content)) and that
+  clients skip event types and notifications they do not handle;
+* sequence numbers stay gap-free and `event.notify` coverage stays contiguous:
+  the deltas simply no longer occupy sequence numbers;
+* a client written against the earlier revision keeps working: it no longer
+  sees incremental text (it does not understand `stream.notify`) and renders
+  each item when `item.completed` arrives. To get live text back it handles
+  `stream.notify`;
+* event logs written before this revision still contain sequenced `item.delta`
+  events. They are replayed unchanged through `event.notify` to `streaming`
+  clients, so clients must keep treating `item.delta` as a valid event type.
+  Mixed histories are consistent because both forms carry the same
+  offset-based `ItemDeltaPayload`.
+
+A golden fixture (`rpc_notification_stream_notify.json`) and forward-compatibility
+tests (`crates/craft-protocol/tests/stream.rs`) cover the new message.
+
 ## Obligations on receivers (what makes additions safe)
 
 Every implementation, client or server, MUST:
@@ -93,7 +129,8 @@ Every implementation, client or server, MUST:
 1. **Ignore unknown fields** in objects. The Rust types never use
    `deny_unknown_fields`.
 2. **Tolerate unknown event types**: skip them, keep the cursor moving
-   (`EventEnvelope::is_known_type`).
+   (`EventEnvelope::is_known_type`). Likewise ignore unknown notification
+   methods and unknown `StreamUpdate.kind` values.
 3. **Tolerate unknown enum values.** Status-like enums deserialize unknown strings
    to an `Unknown` variant; `ItemKind` keeps the original string in
    `ItemKind::Other`. Render generically; never crash or drop the record.

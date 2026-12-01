@@ -34,7 +34,7 @@ UTF-8 JSON. Batch arrays are not supported (`-32600`).
 | WebSocket | one text frame per message | yes | Primary interactive transport (web, TUI remote). |
 | Unix socket / Windows named pipe | newline-delimited JSON (`\n`, no raw newlines inside a message) | yes | Local clients; protected by filesystem permissions; `local_owner` authentication. |
 | HTTP | `POST` body = one request or notification; response body = one response | no | Request/response operations; mobile and scripts. |
-| Server-Sent Events | `data:` = one `event.notify` batch; `id:` = `through_sequence` (usable as `Last-Event-ID`) | one-way | Streaming without WebSocket. |
+| Server-Sent Events | `data:` = one `event.notify` batch; `id:` = `through_sequence` (usable as `Last-Event-ID`). With the `streaming` capability, `stream.notify` params arrive as `event: stream` **without** an `id:` line, so `Last-Event-ID` is always a durable sequence. | one-way | Streaming without WebSocket. |
 
 The protocol never requires WebSocket for an operation: everything except
 server-initiated requests works over plain HTTP. Mobile clients need not hold a
@@ -65,7 +65,15 @@ ignored. See `craft_protocol::jsonrpc` (`Message::parse` returns a ready-to-send
 {"jsonrpc":"2.0","id":7,"error":{"code":-32008,"message":"...","data":{"kind":"cursor_expired","retryable":false,"details":{"...":"..."}}}}
 
 {"jsonrpc":"2.0","method":"event.notify","params":{"session_id":"ses_01J...","phase":"live","after_sequence":104,"through_sequence":105,"events":[]}}
+
+{"jsonrpc":"2.0","method":"stream.notify","params":{"session_id":"ses_01J...","updates":[{"kind":"item.delta","item_id":"itm_01J...","stream_seq":2,"base_sequence":105,"occurred_at":"2026-12-01T10:00:00.250Z","payload":{"item_id":"itm_01J...","field":"text","offset":3,"delta":"lo"}}]}}
 ```
+
+Two notifications push session activity: `event.notify` carries **durable**,
+sequenced, replayable events; `stream.notify` carries **ephemeral** stream
+updates (token deltas, tool and process output, agent progress) that are
+live-only, best effort and outside the sequence space
+([events.md](events.md#ephemeral-stream-updates)).
 
 ## Identifiers
 
@@ -177,7 +185,7 @@ unknown ones are preserved and ignored.
 | `permission.approve` | Can approve or reject permission requests. |
 | `message.input` | Can send user messages. |
 | `notifications` | Can surface notifications. |
-| `streaming` | Renders incremental output (`item.delta`, `tool.execution.output`, `process.output`). |
+| `streaming` | Renders incremental output: receives `stream.notify` (`item.delta`, `tool.execution.output`, `process.output`, `agent.progress`) for subscribed sessions. Without it a client sees only durable events and loses nothing. |
 | `rich_diff` | Renders structured diffs (`file_change`). |
 | `images` | Renders images (`image_input`). |
 | `terminal` | Renders terminal output (`command_execution`). |

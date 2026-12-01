@@ -69,11 +69,53 @@ Details:
 
 | Class | Sequenced | Persisted | Replayable | Examples |
 |---|---|---|---|---|
-| Durable event | yes | yes | yes | `session.*`, `turn.*`, `item.*`, `tool.execution.*`, `permission.*`, `runtime.*` (state changes), `agent.*`, `process.started/exited` |
+| Durable event | yes | yes | yes | `session.*`, `turn.*`, `item.created/updated/completed/...`, `tool.execution.started/completed/...`, `permission.*`, `runtime.*` (state changes), `agent.spawned/completed/...`, `process.started/exited` |
+| Ephemeral stream update | no (`stream_seq` per entity only) | no | no | `item.delta`, `tool.execution.output`, `process.output`, `agent.progress` (ADR 0015) |
 | Ephemeral notification | no | no | no | Presence changes (client active/idle), typing indicators, per-connection warnings |
-| Pointer event | yes | yes | yes | `process.output` carrying an offset range into chunked process logs |
+| Pointer event (planned) | yes | yes | yes | A durable event carrying an offset range into chunked process logs |
 
 A client must be able to reconstruct session state from durable events plus a snapshot alone.
+
+### 3.1 Two paths (implemented)
+
+```mermaid
+flowchart TB
+    AL["Agent loop / tools (worker)"] -->|"publish_events(token, batch)"| GW["StoreGateway (fence check)"]
+    GW -->|"durable types"| ES["EventStore.append: sequence allocated, outbox row"]
+    ES --> OB["Outbox"]
+    OB -->|"OutboxRelay, at-least-once"| HUBD["SubscriptionHub.publish"]
+    GW -->|"ephemeral types: stream_seq, byte offset, anchor"| SINK["EphemeralSink.offer (never persisted)"]
+    SINK --> HUBE["SubscriptionHub: per-subscriber ephemeral queue (bounded, drop oldest of the entity, gap)"]
+    HUBD --> SUBQ["Per-subscriber durable queue (bounded, overflow = resync)"]
+    SUBQ --> BR["Subscription bridge (one per subscription)"]
+    HUBE --> BR
+    BR -->|"event.notify (must deliver; full queue closes the slow connection)"| CONN["Connection outbound queue"]
+    BR -->|"stream.notify (droppable; at most half the queue; gap on drop)"| CONN
+    AL -->|"put_item: periodic snapshot, final content"| ITEM["Item row (durable)"]
+    ITEM -.->|"item.get after a gap"| CONN
+```
+
+| | Durable path | Ephemeral path |
+|---|---|---|
+| Entry | `WorkerGateway::publish_events` (durable types), every service write | `WorkerGateway::publish_events` (ephemeral types) |
+| Storage | event store + outbox, same atomic step | none |
+| Ordering | gap-free session `sequence` | `stream_seq` per entity; `base_sequence` (the durable head seen by the producer) as a hint |
+| Fan-out | outbox relay, at-least-once, de-duplicated by sequence | direct `EphemeralSink::offer`, at-most-once |
+| Fencing | lease re-validated inside the append | full check on the first update of an entity and at most every `fence_ttl`, cached in between; any durable call refreshes or invalidates it |
+| Slow subscriber | terminated with `ResyncRequired`, resumes from the store | oldest updates of the entity dropped, next one carries `gap` |
+| Slow connection | closed (`slow_consumer`), resumes with its cursor | `stream.notify` dropped, connection kept |
+| Recovery of a client | replay from `after_sequence`, or snapshot | refetch the durable item snapshot; never replay |
+| Capability | none (per-type gating for some types) | `streaming` |
+
+Why two paths: one row and one sequence number per token batch makes the log grow with
+output volume and makes every reconnect replay megabytes of text that `item.completed`
+already contains (PRD 04 2.2, 15.1). Why not a pure in-memory broadcast for everything:
+PRD 34.3, durable history is authoritative. The split keeps both properties: nothing a
+client needs for correctness is ephemeral, and nothing ephemeral costs a durable write.
+
+A crash loses the updates in flight and nothing else: the item row holds the last
+snapshot (how old it may be is the session's `PartialStreamPolicy`), and the worker's
+recovery finalises or interrupts the item durably.
 
 ## 4. Subscription and the replay-to-live handoff
 
@@ -149,7 +191,8 @@ stateDiagram-v2
 | Resource | Bound | Policy when full |
 |---|---|---|
 | Per-session broadcast buffer | fixed capacity (e.g. 1024 wake-ups) | Lagging receivers get a `Lagged` signal and switch to `CatchUp` |
-| Per-connection outbound queue | bounded messages and bytes | Stop pushing live events; keep cursor; resume from store when drained. Ephemeral notifications are dropped |
+| Per-connection outbound queue | bounded messages and bytes | Durable frames: the connection is closed as a slow consumer and resumes from its cursor. Ephemeral stream updates may use at most half of the queue and are dropped beyond that (the connection stays open; the next update of the entity carries `gap`) |
+| Per-subscriber ephemeral queue | fixed capacity (default 64 updates), separate from the durable queue | Drop the oldest update of the same entity (else the oldest overall); the next update of an entity that lost one carries `gap` |
 | Request ingress (per connection / global) | bounded | Reject with `overloaded` (retryable) and a retry hint |
 | Group-commit writer queue | bounded | Callers await (backpressure to producers); worker streams slow down; no unbounded task spawning |
 | Replay page size | fixed (e.g. 500) | Server-side paging; no whole-history in memory |
@@ -187,11 +230,14 @@ consistent. A snapshot is valid for resuming a subscription at `snapshot.last_se
 
 ## 8. Retention, compaction and volume control
 
-- **Delta coalescing.** Token-level `item.delta` events are batched by the writer (window by
-  time and bytes) before persistence. Clients see small chunks; the log never holds one row per
-  token. `item.completed` always carries the final content, so deltas are redundant for
-  reconstruction once the item completes.
-- **Compaction.** Retention may delete the delta rows of completed items. The server returns one
+- **Deltas are not stored.** Token-level output is coalesced by the producer (window by time
+  and bytes) into `item.delta` stream updates that take the ephemeral path of section 3.1: the
+  log never holds a row per token **or per batch**. The durable record of streamed content is
+  the item row's periodic snapshot and `item.completed`, which always carries the final
+  content (ADR 0015 supersedes the "coalesce, persist, compact later" plan of ADR 0003
+  point 9 for these types).
+- **Compaction.** Logs written before ADR 0015 contain coalesced delta rows; retention may
+  delete those of completed items. The server returns one
   `event.compacted {from_sequence, to_sequence}` record in their place, so client sequence
   checks stay gap-free. Compaction is never silent: it writes a marker and respects the
   configured retention policy (PRD 20.4).
@@ -207,7 +253,7 @@ consistent. A snapshot is valid for resuming a subscription at `snapshot.last_se
 | PRD item | Treatment here |
 |---|---|
 | `runtime.heartbeat` as an event | Stored on the runtime row; event only sampled or on threshold trips |
-| `item.delta`, `tool.execution.output`, `process.output` as individually sequenced events | Coalesced; `process.output` is a pointer event |
+| `item.delta`, `tool.execution.output`, `process.output`, `agent.progress` as individually sequenced events | Not sequenced at all: ephemeral stream updates (section 3.1, ADR 0015) |
 | `session.attached` / `session.detached` | Durable (low volume) for audit; presence activity itself is ephemeral |
 | Event ordering "per session" | Same; gapless sequence plus `log_epoch` added |
 
@@ -234,3 +280,5 @@ from the store; the notifier only wakes subscribers (ADR 0003, ADR 0008 section 
 | Sequence gaplessness under concurrent appends from many sessions | Property | AC-005 |
 | Crash between commit and publish loses nothing | Fault injection | AC-008, AC-022 |
 | Compaction marker keeps client gap detection quiet | Integration | AC-004 |
+| Ephemeral updates never reach the store or the sequence space; stalled subscriber bounded; durable frames never delayed | Integration and concurrency (`services_events_stream.rs`, `worker_gateway_stream.rs`) | AC-004, AC-005 |
+| `stream.notify` only with `streaming`, session isolation, slow consumer keeps its connection, SDK reconstructs text end to end | Integration over real sockets (`craft-server/tests/stream.rs`, `stream_e2e.rs`) | AC-003, AC-004 |

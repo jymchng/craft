@@ -28,6 +28,18 @@
 //! * **No durable event per heartbeat.** `runtime.heartbeat` is telemetry-only:
 //!   a heartbeat renews the lease, updates the runtime and worker rows and
 //!   emits a telemetry record.
+//! * **No durable event per stream chunk.** Events of ephemeral-stream types
+//!   (`item.delta`, `tool.execution.output`, `process.output`,
+//!   `agent.progress`) handed to
+//!   [`publish_events`](WorkerGateway::publish_events) are **never appended**
+//!   and never consume a sequence number. They are offered to the
+//!   [`EphemeralSink`] wired with
+//!   [`StoreGateway::with_ephemeral_sink`] (the subscription hub in a
+//!   daemon); without one they are counted and dropped. The durable events of
+//!   the same batch are appended as before and are the only ones returned.
+//!   Fencing still applies: see the "Fencing" section of the private
+//!   `ephemeral` module docs (summarised on [`EphemeralRouting`]) for the
+//!   cached check and its bound.
 //!
 //! The gateway has no authority beyond these methods; the worker host and the
 //! agent loop only ever see `dyn WorkerGateway`.
@@ -38,9 +50,9 @@ use std::sync::Arc;
 use async_trait::async_trait;
 use chrono::Duration;
 use craft_application::ports::{
-    AppendOptions, EventFilter, MAX_PAGE_LIMIT, NoopTelemetrySink, PageRequest, PortError,
-    PortResult, Precondition, ResumeContext, TelemetryKind, TelemetryRecord, TelemetrySink,
-    TurnOutcome, WorkerGateway, WriteBatch,
+    AppendOptions, EphemeralSink, EventFilter, MAX_PAGE_LIMIT, NoopTelemetrySink, PageRequest,
+    PortError, PortResult, Precondition, ResumeContext, StreamKey, TelemetryKind, TelemetryRecord,
+    TelemetrySink, TurnOutcome, WorkerGateway, WriteBatch,
 };
 use craft_application::services::Ports;
 use craft_domain::entities::{
@@ -62,7 +74,10 @@ use craft_domain::state::{
 };
 
 use super::envelope::EventFactory;
-use super::fenced::fenced;
+use super::ephemeral::{
+    Dropped, EphemeralRouteStats, EphemeralRouter, EphemeralRouting, ItemView, is_ephemeral,
+};
+use super::fenced::{fenced, is_fenced};
 
 /// Tunables of the [`StoreGateway`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -88,6 +103,8 @@ struct GatewayCore {
     events: EventFactory,
     telemetry: Arc<dyn TelemetrySink>,
     config: GatewayConfig,
+    /// Ephemeral path: shared by every clone of the gateway.
+    router: Arc<EphemeralRouter>,
 }
 
 impl fmt::Debug for GatewayCore {
@@ -112,6 +129,7 @@ impl GatewayCore {
             events,
             telemetry: Arc::new(NoopTelemetrySink),
             config,
+            router: Arc::new(EphemeralRouter::new(None, EphemeralRouting::default())),
         }
     }
 
@@ -119,6 +137,20 @@ impl GatewayCore {
     #[must_use]
     pub fn with_telemetry(mut self, sink: Arc<dyn TelemetrySink>) -> Self {
         self.telemetry = sink;
+        self
+    }
+
+    /// Offer ephemeral stream events to `sink` (tracked state starts empty).
+    #[must_use]
+    pub fn with_ephemeral_sink(mut self, sink: Arc<dyn EphemeralSink>) -> Self {
+        self.router = Arc::new(EphemeralRouter::new(Some(sink), self.router.config()));
+        self
+    }
+
+    /// Tune the ephemeral path (tracked state starts empty).
+    #[must_use]
+    pub fn with_ephemeral_routing(mut self, routing: EphemeralRouting) -> Self {
+        self.router = Arc::new(EphemeralRouter::new(self.router.sink(), routing));
         self
     }
 
@@ -130,8 +162,84 @@ impl GatewayCore {
 
     // ---- fencing ---------------------------------------------------------
 
-    /// Validate `token` against the durable lease and runtime.
+    /// Validate `token` against the durable lease and runtime, and remember
+    /// the verdict for the ephemeral path.
     async fn authorize(&self, token: &FencingToken) -> PortResult<Authorized> {
+        let result = self.authorize_uncached(token).await;
+        match &result {
+            Ok(_) => self.router.note_authorized(token, self.events.now()),
+            Err(e) if is_fenced(e) => self.router.note_fenced(token),
+            // A transient store failure says nothing about the fence.
+            Err(_) => {}
+        }
+        result
+    }
+
+    /// The fence check for a batch that contains only ephemeral stream
+    /// events: the cached verdict when it is fresh and every entity is
+    /// already known, the full check otherwise.
+    async fn authorize_stream(&self, token: &FencingToken, events: &[NewEvent]) -> PortResult<()> {
+        if self.router.sink().is_none() {
+            // Nothing will be delivered: the cached verdict is enough, and
+            // without one the full check keeps a stale worker's error typed.
+            if self.router.fence_is_fresh(token, self.events.now()) {
+                return Ok(());
+            }
+            return self.authorize(token).await.map(|_| ());
+        }
+        let fresh = self.router.fence_is_fresh(token, self.events.now());
+        if fresh && events.iter().all(|e| self.router.knows(e)) {
+            return Ok(());
+        }
+        self.authorize(token).await?;
+        // First update of an entity (or an expired verdict): refresh the
+        // ordering hint, and seed item streams this gateway has no state for
+        // from their stored snapshot.
+        // (Best effort: the hint is not worth failing a stream update for.)
+        if let Ok(head) = self.ports.events.last_sequence(&token.session_id).await {
+            self.router.note_head(token.session_id, head);
+        }
+        for e in events {
+            if self.router.knows(e) {
+                continue;
+            }
+            if let EventPayload::ItemDelta(p) = &e.payload
+                && p.delta_index > 1
+                && let Ok(stored) = self.ports.items.get(&p.item_id).await
+                && stored.value.session_id == token.session_id
+            {
+                self.router.note_item(&stored.value);
+            }
+        }
+        Ok(())
+    }
+
+    /// Offer the ephemeral events of a batch to the sink, in order.
+    fn route_ephemeral(&self, events: Vec<NewEvent>) {
+        for e in events {
+            if let Err(dropped) = self.router.route(e) {
+                self.record_dropped(dropped, 1);
+            }
+        }
+    }
+
+    fn record_dropped(&self, dropped: Dropped, count: usize) {
+        #[allow(clippy::cast_precision_loss)]
+        let value = count as f64;
+        self.telemetry.record(
+            TelemetryRecord::new(
+                "worker_gateway.ephemeral_dropped",
+                TelemetryKind::Counter,
+                value,
+                self.events.now(),
+            )
+            .label("component", "worker_gateway")
+            .label("reason", dropped.reason()),
+        );
+    }
+
+    /// Validate `token` against the durable lease and runtime.
+    async fn authorize_uncached(&self, token: &FencingToken) -> PortResult<Authorized> {
         let now = self.events.now();
         match self.ports.leases.validate(token, now).await {
             Ok(_) => {}
@@ -552,8 +660,10 @@ impl WorkerGateway for GatewayCore {
         events: Vec<NewEvent>,
         options: AppendOptions,
     ) -> PortResult<Vec<Event>> {
-        self.authorize(token).await?;
-        let mut stamped = Vec::with_capacity(events.len());
+        // Attribution is checked for the whole batch before anything is
+        // delivered or written.
+        let mut durable = Vec::with_capacity(events.len());
+        let mut ephemeral = Vec::new();
         for mut e in events {
             Self::same_session(token, &e.session_id, "event")?;
             match e.runtime_id {
@@ -569,17 +679,58 @@ impl WorkerGateway for GatewayCore {
                     e.runtime_generation = Some(token.generation);
                 }
             }
-            stamped.push(e);
+            if is_ephemeral(&e) {
+                ephemeral.push(e);
+            } else {
+                durable.push(e);
+            }
+        }
+        if durable.is_empty() {
+            // Stream updates only: nothing is appended, no sequence number is
+            // consumed, and the fence check may use the cached verdict.
+            if ephemeral.is_empty() {
+                self.authorize(token).await?;
+                return Ok(Vec::new());
+            }
+            match self.authorize_stream(token, &ephemeral).await {
+                Ok(()) => self.route_ephemeral(ephemeral),
+                // A stale writer must learn it is fenced, here as anywhere.
+                Err(e) if is_fenced(&e) => return Err(e),
+                // The fence could not be checked (store outage). Live output
+                // is best effort and must not fail the turn: drop it. The
+                // next durable call reports the outage with its own error.
+                Err(e) => {
+                    tracing::debug!(
+                        component = "worker_gateway",
+                        error = %e,
+                        dropped = ephemeral.len(),
+                        "fence check unavailable; dropping stream updates"
+                    );
+                    self.router.count_unverified(ephemeral.len());
+                    self.record_dropped(Dropped::Unverified, ephemeral.len());
+                }
+            }
+            return Ok(Vec::new());
+        }
+        self.authorize(token).await?;
+        if !ephemeral.is_empty() {
+            // Producers emit a delta before the durable events that follow
+            // it; keep that order for live watchers.
+            self.route_ephemeral(ephemeral);
         }
         let mut options = options;
         options.fencing = Some(*token);
         match self
             .ports
             .events
-            .append(&token.session_id, stamped, options)
+            .append(&token.session_id, durable, options)
             .await
         {
-            Ok(v) => Ok(v),
+            Ok(v) => {
+                self.router
+                    .note_head(token.session_id, v.last().map(|e| e.sequence));
+                Ok(v)
+            }
             Err(e) => Err(self.reclassify(token, e).await),
         }
     }
@@ -587,6 +738,9 @@ impl WorkerGateway for GatewayCore {
     async fn put_item(&self, token: &FencingToken, item: Item) -> PortResult<()> {
         self.authorize(token).await?;
         Self::same_session(token, &item.session_id, "item")?;
+        // What the producer's stream looks like after this write (seeds and
+        // resynchronises delta offsets; forgets a settled item).
+        let stream_view = ItemView::of(&item);
         let stored = match self.ports.items.get(&item.id).await {
             Ok(s) => Some(s),
             Err(PortError::NotFound { .. }) => None,
@@ -621,7 +775,10 @@ impl WorkerGateway for GatewayCore {
             }
         };
         match result {
-            Ok(()) => Ok(()),
+            Ok(()) => {
+                self.router.note_item_view(stream_view);
+                Ok(())
+            }
             Err(e) => Err(self.reclassify(token, e).await),
         }
     }
@@ -678,6 +835,7 @@ impl WorkerGateway for GatewayCore {
         self.authorize(token).await?;
         Self::same_session(token, &tool.session_id, "tool execution")?;
         let id = tool.id;
+        let ended = tool.status.is_terminal();
         let result = match expected_status {
             None => match self.ports.tool_executions.create(tool).await {
                 Err(PortError::AlreadyExists { .. }) => {
@@ -703,7 +861,13 @@ impl WorkerGateway for GatewayCore {
             }
         };
         match result {
-            Ok(()) => Ok(()),
+            Ok(()) => {
+                if ended {
+                    self.router
+                        .forget(token.session_id, StreamKey::ToolExecution(id));
+                }
+                Ok(())
+            }
             Err(e) => Err(self.reclassify(token, e).await),
         }
     }
@@ -722,12 +886,18 @@ impl WorkerGateway for GatewayCore {
                 process.runtime_id, token.runtime_id
             )));
         }
+        let ended = process.status.is_terminal().then_some(process.id);
         let result = match expected_status {
             None => self.ports.processes.create(process).await,
             Some(expected) => self.ports.processes.update(process, expected).await,
         };
         match result {
-            Ok(()) => Ok(()),
+            Ok(()) => {
+                if let Some(id) = ended {
+                    self.router.forget(token.session_id, StreamKey::Process(id));
+                }
+                Ok(())
+            }
             Err(e) => Err(self.reclassify(token, e).await),
         }
     }
@@ -811,14 +981,25 @@ impl WorkerGateway for GatewayCore {
         turn: &TurnId,
         outcome: TurnOutcome,
     ) -> PortResult<()> {
-        self.retry(token, || self.finish_turn_once(token, turn, &outcome))
-            .await
+        let result = self
+            .retry(token, || self.finish_turn_once(token, turn, &outcome))
+            .await;
+        if result.is_ok() {
+            // The turn is over: so is every stream it produced.
+            self.router.forget_streams_of(token.session_id);
+        }
+        result
     }
 
     async fn release(&self, token: &FencingToken) -> PortResult<()> {
         let now = self.events.now();
+        // Whatever the outcome, this token vouches for nothing any more.
+        self.router.note_fenced(token);
         match self.ports.leases.release(token, now).await {
-            Ok(()) => Ok(()),
+            Ok(()) => {
+                self.router.forget_session(token.session_id);
+                Ok(())
+            }
             Err(PortError::Conflict {
                 expected, actual, ..
             }) => Err(fenced(format!("{expected}; {actual}"))),
@@ -901,10 +1082,39 @@ impl StoreGateway {
         self
     }
 
+    /// Deliver ephemeral stream events (`item.delta`, `tool.execution.output`,
+    /// `process.output`, `agent.progress`) to `sink` instead of dropping them.
+    ///
+    /// A daemon passes its subscription hub here, which implements
+    /// [`EphemeralSink`]. Without a sink the gateway still keeps those events
+    /// out of the event store; it counts them in
+    /// [`ephemeral_stats`](Self::ephemeral_stats) (`no_sink`).
+    ///
+    /// Call it while building the gateway: stream state tracked so far is
+    /// discarded.
+    #[must_use]
+    pub fn with_ephemeral_sink(mut self, sink: Arc<dyn EphemeralSink>) -> Self {
+        self.core = self.core.with_ephemeral_sink(sink);
+        self
+    }
+
+    /// Tune the ephemeral path (fence cache lifetime, tracked streams).
+    #[must_use]
+    pub fn with_ephemeral_routing(mut self, routing: EphemeralRouting) -> Self {
+        self.core = self.core.with_ephemeral_routing(routing);
+        self
+    }
+
     /// The configuration in force.
     #[must_use]
     pub fn config(&self) -> GatewayConfig {
         self.core.config()
+    }
+
+    /// Counters of the ephemeral path (routed and dropped stream events).
+    #[must_use]
+    pub fn ephemeral_stats(&self) -> EphemeralRouteStats {
+        self.core.router.stats()
     }
 }
 

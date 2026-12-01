@@ -51,8 +51,8 @@ pub use external::{
 };
 pub use facade::Services;
 pub use hub::{
-    CloseReason, EphemeralEvent, ResyncReason, SubscribeRequest, Subscription, SubscriptionFilter,
-    SubscriptionFrame, SubscriptionHub,
+    CloseReason, EphemeralEvent, EphemeralStats, ResyncReason, SubscribeRequest, Subscription,
+    SubscriptionFilter, SubscriptionFrame, SubscriptionHub,
 };
 pub use orchestration::{
     ChildInspection, ChildStop, ChildView, CollectedResult, OrchestrationService, SpawnChild,

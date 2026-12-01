@@ -37,7 +37,9 @@
 //! # Streaming (PRD §11.3)
 //!
 //! See [`streaming`]: `item.delta` carries *partial* content,
-//! `item.completed` carries the *final* authoritative item.
+//! `item.completed` carries the *final* authoritative item. Partial content
+//! is **ephemeral**: it travels in `stream.notify` ([`StreamNotifyParams`]),
+//! outside the sequence space, and is never replayed.
 //!
 //! ```
 //! use craft_protocol::events::{EventEnvelope, event_types};
@@ -59,6 +61,7 @@ pub mod event_types;
 mod gap;
 mod payloads;
 mod server;
+mod stream;
 pub mod streaming;
 mod subscribe;
 
@@ -70,6 +73,10 @@ pub use debug_payloads::*;
 pub use gap::{BatchOutcome, Gap, GapDetector, Observation};
 pub use payloads::*;
 pub use server::*;
+pub use stream::{
+    AgentProgressStreamPayload, METHOD_STREAM_NOTIFY, StreamNotifyParams, StreamObservation,
+    StreamSequencer, StreamUpdate, stream_kinds,
+};
 pub use subscribe::*;
 
 use crate::ids::{

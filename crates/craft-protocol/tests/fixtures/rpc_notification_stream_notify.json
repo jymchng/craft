@@ -1,0 +1,82 @@
+{
+  "jsonrpc": "2.0",
+  "method": "stream.notify",
+  "params": {
+    "subscription_id": "sub_01JSUB",
+    "session_id": "ses_01JSESSION",
+    "updates": [
+      {
+        "kind": "item.delta",
+        "turn_id": "trn_01JTURN",
+        "item_id": "itm_01JASSIST",
+        "stream_seq": 1,
+        "base_sequence": 104,
+        "occurred_at": "2026-12-01T10:00:00.120Z",
+        "payload": {
+          "item_id": "itm_01JASSIST",
+          "field": "text",
+          "offset": 0,
+          "delta": "Hel"
+        }
+      },
+      {
+        "kind": "item.delta",
+        "turn_id": "trn_01JTURN",
+        "item_id": "itm_01JASSIST",
+        "stream_seq": 4,
+        "base_sequence": 106,
+        "gap": true,
+        "occurred_at": "2026-12-01T10:00:00.480Z",
+        "payload": {
+          "item_id": "itm_01JASSIST",
+          "field": "text",
+          "offset": 8,
+          "delta": "rld"
+        }
+      },
+      {
+        "kind": "tool.execution.output",
+        "turn_id": "trn_01JTURN",
+        "tool_execution_id": "tex_01JTOOL",
+        "stream_seq": 1,
+        "base_sequence": 106,
+        "occurred_at": "2026-12-01T10:00:01Z",
+        "payload": {
+          "tool_execution_id": "tex_01JTOOL",
+          "chunk": {
+            "offset": 0,
+            "stream": "stdout",
+            "text": "running 12 tests\n"
+          }
+        }
+      },
+      {
+        "kind": "process.output",
+        "process_id": "prc_01JPROC",
+        "stream_seq": 3,
+        "base_sequence": 106,
+        "occurred_at": "2026-12-01T10:00:01.200Z",
+        "payload": {
+          "process_id": "prc_01JPROC",
+          "chunk": {
+            "offset": 512,
+            "stream": "stderr",
+            "text": "warning: unused variable\n"
+          }
+        }
+      },
+      {
+        "kind": "agent.progress",
+        "delegation_id": "dlg_01JDELEG",
+        "stream_seq": 2,
+        "base_sequence": 106,
+        "occurred_at": "2026-12-01T10:00:02Z",
+        "payload": {
+          "delegation_id": "dlg_01JDELEG",
+          "message": "searching the repository",
+          "percent": 40
+        }
+      }
+    ]
+  }
+}

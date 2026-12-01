@@ -314,6 +314,27 @@ impl ConnectionCtx {
         self.send_raw(text)
     }
 
+    /// Whether a best-effort notification would currently be accepted. A
+    /// cheap check that lets the subscription bridge drop stream updates of a
+    /// slow connection *before* mapping and serializing them.
+    #[must_use]
+    pub fn droppable_has_room(&self) -> bool {
+        self.0.outbound.droppable_has_room()
+    }
+
+    /// Queues a best-effort notification (`stream.notify`). When the
+    /// connection is slow the notification is refused and **the connection
+    /// stays open**: only must-deliver frames may close a slow consumer.
+    ///
+    /// # Errors
+    ///
+    /// [`SendError::Overloaded`] when the droppable share of the outbound
+    /// queue is full, [`SendError::Closed`] when the connection is gone.
+    pub fn send_droppable(&self, notification: &Notification) -> Result<(), SendError> {
+        let text = serde_json::to_string(notification).map_err(|_| SendError::Closed)?;
+        self.0.outbound.try_send_droppable(text)
+    }
+
     // ---- admission control -------------------------------------------------
 
     /// Takes a rate-limit token.

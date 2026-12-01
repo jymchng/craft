@@ -41,13 +41,23 @@
 //!
 //! # Ephemeral frames
 //!
-//! Stream deltas (`item.delta`, `tool.execution.output`, `process.output`,
-//! `agent.progress`) are delivered live only through
-//! [`SubscriptionHub::publish_ephemeral`], into a separate small queue. When it
-//! is full the oldest frame of the *same stream* is dropped (coalesced), or the
-//! oldest overall. They are never persisted by the hub and never required to
-//! reconstruct state: the finalizing durable event carries the full content.
+//! Stream updates (`item.delta`, `tool.execution.output`, `process.output`,
+//! `agent.progress`) are delivered live only, through
+//! [`SubscriptionHub::publish_ephemeral`] (the hub is the production
+//! [`EphemeralSink`]). They are never persisted, never
+//! consume a sequence number and are never required to reconstruct state: the
+//! item's durable snapshot and the finalizing durable event carry the content.
 //! Telemetry-only event types are never delivered.
+//!
+//! Each subscriber has a separate, small queue for them
+//! ([`SubscriptionLimits::ephemeral_buffer`](super::SubscriptionLimits)), so
+//! ephemeral traffic can never fill, delay or terminate the durable queue.
+//! **Drop policy:** when the ephemeral queue is full the oldest queued update
+//! of the *same entity* is dropped (or the oldest overall when the entity has
+//! none queued), and the next update delivered for the entity that lost one
+//! carries `gap = true`, telling the consumer to refetch the durable snapshot.
+//! Publishing never blocks and a stalled subscriber costs at most
+//! `ephemeral_buffer` frames of memory.
 //!
 //! # Capabilities
 //!
@@ -65,8 +75,7 @@ use async_trait::async_trait;
 use craft_domain::authz::Operation;
 use craft_domain::entities::{CapabilitySet, ClientCapability};
 use craft_domain::events::{
-    Event, EventCategory, EventDurability, EventKind, EventPayload, EventType, NewEvent,
-    resolve_cursor,
+    Event, EventCategory, EventDurability, EventKind, EventType, NewEvent, resolve_cursor,
 };
 use craft_domain::ids::{SessionId, TurnId};
 use craft_domain::sequence::Sequence;
@@ -77,20 +86,23 @@ use super::context::ServiceContext;
 use super::error::{ErrorKind, ServiceError, ServiceResult};
 use super::principal::Principal;
 use super::relay::{RelaySink, RelaySinkError};
-use crate::ports::EventFilter;
+use crate::ports::{EphemeralReceipt, EphemeralRejected, EphemeralSink, EventFilter, StreamKey};
+
+pub use crate::ports::EphemeralEvent;
 
 // ---- public value types -----------------------------------------------------
 
-/// A live-only, unsequenced stream frame (a delta or output chunk).
-#[derive(Debug, Clone, PartialEq)]
-pub struct EphemeralEvent {
-    /// Session the frame belongs to.
-    pub session_id: SessionId,
-    /// Durable position the frame was emitted after (the producer's view of
-    /// the head), when known.
-    pub anchor: Option<Sequence>,
-    /// The frame. Its type must have [`EventDurability::EphemeralStream`].
-    pub event: NewEvent,
+/// Counters of the hub's ephemeral path (process lifetime, monotonic).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct EphemeralStats {
+    /// Updates accepted by [`SubscriptionHub::publish_ephemeral`].
+    pub published: u64,
+    /// Updates queued for a subscriber (one per subscriber and update).
+    pub queued: u64,
+    /// Queued updates dropped because a subscriber's ephemeral queue was full.
+    pub dropped: u64,
+    /// Updates published while nobody was subscribed to their session.
+    pub unobserved: u64,
 }
 
 /// Which events a subscription wants.
@@ -298,6 +310,9 @@ enum LiveItem {
 struct SubState {
     live: VecDeque<LiveItem>,
     ephemeral: VecDeque<EphemeralEvent>,
+    /// Entities that lost a queued update: the next update delivered for one
+    /// of them carries `gap`. Bounded by `GAP_MARKERS_PER_SLOT * eph_cap`.
+    eph_gaps: VecDeque<StreamKey>,
     /// Highest sequence the publisher side has seen for this subscriber
     /// (matching the filter or not).
     high_seen: Option<Sequence>,
@@ -355,6 +370,7 @@ impl SubShared {
         st.terminated = true;
         st.live.clear();
         st.ephemeral.clear();
+        st.eph_gaps.clear();
     }
 
     /// Producer side: offer a durable event.
@@ -395,29 +411,49 @@ impl SubShared {
         self.notify.notify_one();
     }
 
-    fn push_ephemeral(&self, frame: &EphemeralEvent) {
+    /// Producer side: offer a live-only update. Returns whether it was queued
+    /// and whether an older queued update had to make room for it.
+    fn push_ephemeral(&self, frame: &EphemeralEvent, key: StreamKey) -> EphemeralPush {
         if !self.include_ephemeral
             || !self.can_render(frame.event.known_type())
             || !self.filter.matches_new(&frame.event)
         {
-            return;
+            return EphemeralPush::NotWanted;
         }
         let mut st = lock(&self.state);
         if st.terminated || st.closing.is_some() {
-            return;
+            return EphemeralPush::NotWanted;
         }
-        if st.ephemeral.len() >= self.eph_cap.max(1) {
-            let key = coalesce_key(&frame.event);
+        let cap = self.eph_cap.max(1);
+        let mut dropped = false;
+        if st.ephemeral.len() >= cap {
+            // Oldest update of the same entity, else the oldest overall: what
+            // stays queued for an entity is always newer than what it lost.
             let victim = st
                 .ephemeral
                 .iter()
-                .position(|f| coalesce_key(&f.event) == key)
+                .position(|f| f.key() == Some(key))
                 .unwrap_or(0);
-            st.ephemeral.remove(victim);
+            if let Some(lost) = st.ephemeral.remove(victim).and_then(|f| f.key()) {
+                if !st.eph_gaps.contains(&lost) {
+                    st.eph_gaps.push_back(lost);
+                }
+                // Bounded bookkeeping: forgetting a marker is safe because
+                // `stream_seq` still exposes the hole to the consumer.
+                while st.eph_gaps.len() > cap.saturating_mul(GAP_MARKERS_PER_SLOT) {
+                    st.eph_gaps.pop_front();
+                }
+            }
+            dropped = true;
         }
         st.ephemeral.push_back(frame.clone());
         drop(st);
         self.notify.notify_one();
+        if dropped {
+            EphemeralPush::QueuedAfterDrop
+        } else {
+            EphemeralPush::Queued
+        }
     }
 
     /// Consumer side: the high-watermark `h` is known; anything published
@@ -444,16 +480,21 @@ struct Gap {
     through: Sequence,
 }
 
-/// Key under which ephemeral frames of one logical stream coalesce.
-fn coalesce_key(e: &NewEvent) -> (EventKind, String) {
-    let id = match &e.payload {
-        EventPayload::ItemDelta(p) => p.item_id.to_string(),
-        EventPayload::ToolExecutionOutput(p) => p.tool_execution_id.to_string(),
-        EventPayload::ProcessOutput(p) => p.process_id.to_string(),
-        EventPayload::AgentProgress(p) => p.delegation_id.to_string(),
-        _ => String::new(),
-    };
-    (e.event_type.clone(), id)
+/// Gap markers remembered per ephemeral queue slot.
+const GAP_MARKERS_PER_SLOT: usize = 4;
+
+enum EphemeralPush {
+    NotWanted,
+    Queued,
+    QueuedAfterDrop,
+}
+
+#[derive(Default)]
+struct EphemeralCounters {
+    published: AtomicU64,
+    queued: AtomicU64,
+    dropped: AtomicU64,
+    unobserved: AtomicU64,
 }
 
 struct HubInner {
@@ -461,6 +502,7 @@ struct HubInner {
     sessions: Mutex<HashMap<SessionId, Vec<Arc<SubShared>>>>,
     next_id: AtomicU64,
     hook: Mutex<Option<Arc<dyn InterleaveHook>>>,
+    ephemeral: EphemeralCounters,
 }
 
 impl HubInner {
@@ -512,6 +554,7 @@ impl SubscriptionHub {
                 sessions: Mutex::new(HashMap::new()),
                 next_id: AtomicU64::new(1),
                 hook: Mutex::new(None),
+                ephemeral: EphemeralCounters::default(),
             }),
         })
     }
@@ -552,31 +595,63 @@ impl SubscriptionHub {
         }
     }
 
-    /// Producer side: offer a live-only stream frame.
+    /// Producer side: offer a live-only stream update to the current
+    /// subscribers of its session. Never blocks, never persists, never
+    /// consumes a sequence number (see the module docs for the drop policy).
     ///
     /// Fails with `validation` for any event type that is not
     /// [`EventDurability::EphemeralStream`] (durable events must go through the
-    /// store; telemetry-only events are never delivered).
+    /// store; telemetry-only events are never delivered), for a session
+    /// mismatch and for `stream_seq == 0`.
     pub fn publish_ephemeral(&self, frame: EphemeralEvent) -> ServiceResult<()> {
-        if frame.event.session_id != frame.session_id {
-            return Err(ServiceError::validation(
-                "session_id",
-                "frame session does not match its event",
-            ));
-        }
-        match frame.event.known_type().map(EventType::durability) {
-            Some(EventDurability::EphemeralStream) => {}
-            _ => {
-                return Err(ServiceError::validation(
-                    "event_type",
-                    "only ephemeral stream event types may be published live-only",
-                ));
+        self.offer_ephemeral(&frame).map(|_| ()).map_err(|e| {
+            let field = match e {
+                EphemeralRejected::SessionMismatch => "session_id",
+                EphemeralRejected::Unsequenced => "stream_seq",
+                EphemeralRejected::NotEphemeral { .. } => "event_type",
+            };
+            ServiceError::validation(field, e.to_string())
+        })
+    }
+
+    fn offer_ephemeral(
+        &self,
+        frame: &EphemeralEvent,
+    ) -> Result<EphemeralReceipt, EphemeralRejected> {
+        let key = frame.validate()?;
+        let counters = &self.inner.ephemeral;
+        counters.published.fetch_add(1, Ordering::Relaxed);
+        let mut offered_to = 0;
+        for sub in self.inner.subscribers(&frame.session_id) {
+            match sub.push_ephemeral(frame, key) {
+                EphemeralPush::NotWanted => {}
+                EphemeralPush::Queued => offered_to += 1,
+                EphemeralPush::QueuedAfterDrop => {
+                    offered_to += 1;
+                    counters.dropped.fetch_add(1, Ordering::Relaxed);
+                }
             }
         }
-        for sub in self.inner.subscribers(&frame.session_id) {
-            sub.push_ephemeral(&frame);
+        if offered_to == 0 {
+            counters.unobserved.fetch_add(1, Ordering::Relaxed);
+        } else {
+            counters
+                .queued
+                .fetch_add(offered_to as u64, Ordering::Relaxed);
         }
-        Ok(())
+        Ok(EphemeralReceipt { offered_to })
+    }
+
+    /// Counters of the ephemeral path.
+    #[must_use]
+    pub fn ephemeral_stats(&self) -> EphemeralStats {
+        let c = &self.inner.ephemeral;
+        EphemeralStats {
+            published: c.published.load(Ordering::Relaxed),
+            queued: c.queued.load(Ordering::Relaxed),
+            dropped: c.dropped.load(Ordering::Relaxed),
+            unobserved: c.unobserved.load(Ordering::Relaxed),
+        }
     }
 
     /// Close every subscription of `session` after it drains its queue.
@@ -831,7 +906,15 @@ impl Subscription {
                 let mut st = lock(&self.shared.state);
                 if let Some(i) = st.live.pop_front() {
                     Next::Live(i)
-                } else if let Some(e) = st.ephemeral.pop_front() {
+                } else if let Some(mut e) = st.ephemeral.pop_front() {
+                    // First update delivered for an entity after it lost
+                    // queued ones: tell the consumer.
+                    if let Some(key) = e.key()
+                        && let Some(at) = st.eph_gaps.iter().position(|k| *k == key)
+                    {
+                        st.eph_gaps.remove(at);
+                        e.gap = true;
+                    }
                     Next::Ephemeral(Box::new(e))
                 } else if let Some(r) = st.closing.clone() {
                     Next::Close(r)
@@ -907,6 +990,14 @@ impl Subscription {
                 self.resync(ResyncReason::HistoryUnavailable);
             }
         }
+    }
+}
+
+// ---- ephemeral sink ------------------------------------------------------------
+
+impl EphemeralSink for SubscriptionHub {
+    fn offer(&self, update: EphemeralEvent) -> Result<EphemeralReceipt, EphemeralRejected> {
+        self.offer_ephemeral(&update)
     }
 }
 

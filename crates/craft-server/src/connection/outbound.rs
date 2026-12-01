@@ -7,6 +7,13 @@
 //! is closed (`CloseReason::SlowConsumer`), so memory per connection stays
 //! bounded no matter how slow or malicious the peer is. The client recovers
 //! from durable history after reconnecting.
+//!
+//! **Droppable frames** ([`Outbound::try_send_droppable`]) are the exception
+//! to "full means close": best-effort traffic (`stream.notify`) may only use
+//! the first half of the queue, by messages and by bytes. When that half is
+//! taken the frame is refused and the connection stays open, so live-only
+//! updates can never crowd out, delay or cost the client its durable
+//! `event.notify` batches and responses.
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -136,6 +143,52 @@ impl Outbound {
         }
     }
 
+    /// Whether a best-effort frame of typical size would be accepted right
+    /// now. Lets producers of droppable traffic skip serialization entirely
+    /// while the peer is slow; [`try_send_droppable`](Self::try_send_droppable)
+    /// still decides.
+    #[must_use]
+    pub fn droppable_has_room(&self) -> bool {
+        !self.tx.is_closed()
+            && self.tx.capacity() > self.tx.max_capacity().div_ceil(2)
+            && self.queued_bytes() < self.max_bytes / 2
+    }
+
+    /// Queues a best-effort frame, but only while at least half of the queue
+    /// (messages and bytes) stays free for frames that must not be lost. A
+    /// refusal never marks the connection for closing.
+    ///
+    /// # Errors
+    ///
+    /// [`SendError::Overloaded`] when the droppable share of the queue is
+    /// used up, [`SendError::Closed`] when the writer is gone.
+    pub fn try_send_droppable(&self, text: String) -> Result<(), SendError> {
+        if self.tx.is_closed() {
+            return Err(SendError::Closed);
+        }
+        let reserved_messages = self.tx.max_capacity().div_ceil(2);
+        if self.tx.capacity() <= reserved_messages {
+            return Err(SendError::Overloaded);
+        }
+        let len = text.len();
+        let before = self.queued_bytes.fetch_add(len, Ordering::AcqRel);
+        if before.saturating_add(len) > self.max_bytes / 2 {
+            self.queued_bytes.fetch_sub(len, Ordering::AcqRel);
+            return Err(SendError::Overloaded);
+        }
+        match self.tx.try_send(Frame { text }) {
+            Ok(()) => Ok(()),
+            Err(mpsc::error::TrySendError::Full(_)) => {
+                self.queued_bytes.fetch_sub(len, Ordering::AcqRel);
+                Err(SendError::Overloaded)
+            }
+            Err(mpsc::error::TrySendError::Closed(_)) => {
+                self.queued_bytes.fetch_sub(len, Ordering::AcqRel);
+                Err(SendError::Closed)
+            }
+        }
+    }
+
     /// Bytes currently queued.
     #[must_use]
     pub fn queued_bytes(&self) -> usize {
@@ -194,10 +247,46 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn droppable_frames_use_at_most_half_the_queue() {
+        let (tx, mut rx) = channel(4, 1000);
+        assert!(tx.try_send_droppable("s1".into()).is_ok());
+        assert!(tx.try_send_droppable("s2".into()).is_ok());
+        assert!(!tx.droppable_has_room());
+        // Half the slots are taken: droppable frames are refused...
+        assert_eq!(
+            tx.try_send_droppable("s3".into()),
+            Err(SendError::Overloaded)
+        );
+        // ...while must-deliver frames still have their half.
+        assert!(tx.try_send("d1".into()).is_ok());
+        assert!(tx.try_send("d2".into()).is_ok());
+        assert_eq!(tx.queued_bytes(), 8);
+        assert_eq!(rx.recv().await.unwrap().text, "s1");
+        assert_eq!(rx.recv().await.unwrap().text, "s2");
+        assert_eq!(rx.recv().await.unwrap().text, "d1");
+        // Room again once the writer drained.
+        assert!(tx.droppable_has_room());
+        assert!(tx.try_send_droppable("s3".into()).is_ok());
+    }
+
+    #[tokio::test]
+    async fn droppable_frames_use_at_most_half_the_bytes() {
+        let (tx, _rx) = channel(100, 20);
+        assert!(tx.try_send_droppable("12345678".into()).is_ok());
+        assert_eq!(
+            tx.try_send_droppable("123".into()),
+            Err(SendError::Overloaded)
+        );
+        assert_eq!(tx.queued_bytes(), 8, "a refused frame is not accounted");
+        assert!(tx.try_send("1234567890".into()).is_ok());
+    }
+
+    #[tokio::test]
     async fn closed_when_writer_dropped() {
         let (tx, rx) = channel(2, 100);
         drop(rx);
         assert_eq!(tx.try_send("a".into()), Err(SendError::Closed));
+        assert_eq!(tx.try_send_droppable("a".into()), Err(SendError::Closed));
         assert_eq!(tx.queued_bytes(), 0);
     }
 }

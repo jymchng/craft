@@ -259,7 +259,7 @@ and each maps onto exactly one wire event (or is explicitly non-durable):
 | Class | Meaning | Types |
 |---|---|---|
 | `durable` | sequenced, persisted in the same transaction as the state change, replayable, never dropped | every type not listed below |
-| `ephemeral_stream` | delivered live per chunk; persisted **only as coalesced batches** under the capture/partial-stream policy; compactable once the finalizing durable event exists; state must be reconstructible from that event alone | `item.delta`, `tool.execution.output`, `process.output`, `agent.progress` |
+| `ephemeral_stream` | delivered live per chunk; **never appended by the worker gateway** (ADR 0015: it routes them to the `EphemeralSink`, outside the sequence space). The store still accepts the class so that logs written earlier (coalesced batches) stay readable and compactable; state must be reconstructible from the item snapshot and the finalizing durable event alone | `item.delta`, `tool.execution.output`, `process.output`, `agent.progress` |
 | `telemetry_only` | best-effort operational telemetry; **never written to the event log** (the `EventStore` rejects it) | `runtime.heartbeat` |
 
 A runtime component must never treat "broadcast to clients" as "persisted": the
@@ -363,12 +363,17 @@ A streaming assistant message must not create a database row per token:
 
 1. **One row per item**, updated in place.
 2. **Deltas** (`item.delta`) are numbered `1, 2, 3, ...` per item. The runtime
-   *coalesces* tokens into batches (time/size based), so the log grows with
-   batches. `StreamingText::apply_delta` is idempotent for redelivered indexes
-   and rejects gaps (`ConflictError::DeltaGap`).
-3. **Snapshots**: periodically the runtime emits `item.updated` with the full
-   payload so far (text + `last_delta_index`). Recovery and reconnecting
-   clients restore the latest snapshot and apply only later deltas.
+   *coalesces* tokens into batches (time/size based). They are **ephemeral**:
+   delivered live (`stream.notify`), never appended to the event log, never
+   holding a sequence number (ADR 0015). `StreamingText::apply_delta` is
+   idempotent for redelivered indexes and rejects gaps
+   (`ConflictError::DeltaGap`).
+3. **Snapshots**: periodically (the session's `PartialStreamPolicy`) the
+   runtime persists the item row with the payload so far (text +
+   `last_delta_index`) and announces it with a durable `message.updated`
+   (`item.updated` carries a full snapshot when a producer emits it). Recovery
+   and reconnecting clients restore the latest snapshot (`item.get`) and apply
+   only later deltas.
 4. **Finalization**: `item.completed` carries the final payload
    (`ContentState::Finalized`, immutable). After finalization, deltas older
    than the snapshot are eligible for retention compaction

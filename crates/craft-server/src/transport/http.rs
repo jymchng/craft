@@ -4,7 +4,7 @@
 //! |---|---|
 //! | `POST /rpc` | One JSON-RPC request or notification per body; stateless. |
 //! | `GET /ws` | WebSocket, one JSON-RPC message per text frame; bidirectional. |
-//! | `GET /sse/sessions/{id}/events` | Server-sent `event.notify` batches; `Last-Event-ID` (or `?after=`) is the sequence to resume after. |
+//! | `GET /sse/sessions/{id}/events` | Server-sent `event.notify` batches; `Last-Event-ID` (or `?after=`) is the sequence to resume after. With the `streaming` capability (`?capabilities=streaming` or `X-Craft-Capabilities`), live-only `stream.notify` updates arrive as `event: stream` without an `id:`. |
 //! | `GET /health` | Liveness probe, public, no dispatch. |
 //! | `GET /metrics` | Prometheus text; requires an administrator. |
 //!
@@ -578,6 +578,13 @@ fn sse_stream(
                     if let Some(id) = id {
                         ev = ev.id(id);
                     }
+                    return Some((Ok(ev), st));
+                }
+                // Live-only stream updates: a distinct event name and **no**
+                // `id:` line, so `Last-Event-ID` always stays a durable
+                // sequence number.
+                Some("stream.notify") => {
+                    let ev = Event::default().event("stream").data(params.to_string());
                     return Some((Ok(ev), st));
                 }
                 Some("system.notice") => {

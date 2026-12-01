@@ -20,6 +20,30 @@
 //!   polled*, so a crashed consumer re-receives unprocessed events;
 //! * **bounded buffering**: see the slow-consumer policy below.
 //!
+//! # Live stream updates
+//!
+//! When the connection negotiated the `streaming` capability the server also
+//! sends `stream.notify`: token deltas, tool and process output, agent
+//! progress. They surface as [`SessionEvent::Stream`], interleaved with the
+//! durable events in arrival order. They are **live-only and best effort**:
+//!
+//! * they are not part of the sequence space: they never advance
+//!   [`SessionSubscription::last_sequence`], are never acknowledged and are
+//!   never replayed, neither after a reconnect nor to a late subscriber;
+//! * duplicates are dropped by `stream_seq`
+//!   ([`StreamSequencer`](craft_protocol::events::StreamSequencer));
+//! * whenever updates of an entity were lost (dropped by the server for a
+//!   slow connection, dropped here because the consumer did not poll, lost
+//!   across a reconnect, or simply produced before the subscription started)
+//!   the next update of that entity is delivered with `gap == true`. Treat it
+//!   as "refetch the durable snapshot" (`item.get`), or wait for the
+//!   finalizing durable event, which always carries the full content.
+//!   [`ItemTextTracker`](crate::ItemTextTracker) implements exactly that.
+//! * they never apply backpressure: when the buffers of this subscription are
+//!   full a stream update is dropped
+//!   ([`SessionSubscription::stream_updates_dropped`]) instead of delaying
+//!   durable events or other traffic.
+//!
 //! # Slow-consumer policy
 //!
 //! Two bounded buffers sit between the socket and the consumer: a queue of
@@ -43,7 +67,8 @@ use craft_protocol::dto::SessionSnapshot;
 use craft_protocol::error::ErrorKind;
 use craft_protocol::events::{
     AckParams, BatchOutcome, BatchPreferences, EventBatch, EventEnvelope, EventFilter, GapDetector,
-    ReplayParams, SubscribeParams, SubscriptionPhase,
+    ReplayParams, StreamNotifyParams, StreamObservation, StreamSequencer, StreamUpdate,
+    SubscribeParams, SubscriptionPhase,
 };
 use craft_protocol::ids::{SessionId, SubscriptionId};
 use craft_protocol::jsonrpc::{Notification, RequestMeta};
@@ -195,6 +220,12 @@ pub enum ResyncReason {
 pub enum SessionEvent {
     /// A durable event, delivered once and in sequence order.
     Event(EventEnvelope),
+    /// A live-only stream update (token delta, tool or process output, agent
+    /// progress). Best effort, never replayed, outside the sequence space;
+    /// only delivered when the connection negotiated `streaming`. `gap ==
+    /// true` means earlier updates of the same entity were lost: refetch the
+    /// durable snapshot. See the [module documentation](self).
+    Stream(StreamUpdate),
     /// Replay finished and live delivery began (the `phase: live` marker).
     Live {
         /// Highest sequence covered when the switch happened.
@@ -246,6 +277,16 @@ pub(crate) struct RouteShared {
     sub_id: Mutex<Option<SubscriptionId>>,
     overflowed: AtomicBool,
     slow_timeout: Duration,
+    /// Stream updates dropped on this side because a buffer was full.
+    stream_dropped: AtomicU64,
+}
+
+/// What the connection reader hands to a subscription.
+enum RouteMsg {
+    /// A durable batch: never dropped (the reader waits for space).
+    Batch(EventBatch),
+    /// Live-only updates: dropped when there is no space.
+    Stream(StreamNotifyParams),
 }
 
 impl RouteShared {
@@ -266,7 +307,7 @@ impl RouteShared {
 
 struct RouteEntry {
     session_id: SessionId,
-    tx: mpsc::Sender<EventBatch>,
+    tx: mpsc::Sender<RouteMsg>,
     shared: Arc<RouteShared>,
 }
 
@@ -283,13 +324,14 @@ impl Routes {
         session_id: SessionId,
         capacity: usize,
         slow_timeout: Duration,
-    ) -> (u64, mpsc::Receiver<EventBatch>, Arc<RouteShared>) {
+    ) -> (u64, mpsc::Receiver<RouteMsg>, Arc<RouteShared>) {
         let id = self.next.fetch_add(1, Ordering::Relaxed);
         let (tx, rx) = mpsc::channel(capacity.max(1));
         let shared = Arc::new(RouteShared {
             sub_id: Mutex::new(None),
             overflowed: AtomicBool::new(false),
             slow_timeout,
+            stream_dropped: AtomicU64::new(0),
         });
         lock(&self.map).insert(
             id,
@@ -314,7 +356,7 @@ impl Routes {
     /// buffer space up to each subscription's slow-consumer timeout, then
     /// closes that subscription (see the module docs).
     pub(crate) async fn dispatch(&self, batch: EventBatch) {
-        let targets: Vec<(u64, mpsc::Sender<EventBatch>, Arc<RouteShared>)> = lock(&self.map)
+        let targets: Vec<(u64, mpsc::Sender<RouteMsg>, Arc<RouteShared>)> = lock(&self.map)
             .iter()
             .filter(|(_, route)| route.session_id == batch.session_id)
             .filter(
@@ -328,7 +370,8 @@ impl Routes {
             .map(|(id, route)| (*id, route.tx.clone(), route.shared.clone()))
             .collect();
         for (id, tx, shared) in targets {
-            match tokio::time::timeout(shared.slow_timeout, tx.send(batch.clone())).await {
+            let msg = RouteMsg::Batch(batch.clone());
+            match tokio::time::timeout(shared.slow_timeout, tx.send(msg)).await {
                 Ok(Ok(())) => {}
                 Ok(Err(_closed)) => self.remove(id),
                 Err(_elapsed) => {
@@ -340,6 +383,31 @@ impl Routes {
                     shared.overflowed.store(true, Ordering::SeqCst);
                     self.remove(id);
                 }
+            }
+        }
+    }
+}
+
+impl Routes {
+    /// Offers live-only stream updates to the matching subscriptions without
+    /// ever waiting: a subscription whose buffer is full loses them. The
+    /// subscription notices through `stream_seq` and reports `gap`.
+    pub(crate) fn dispatch_stream(&self, params: &StreamNotifyParams) {
+        let map = lock(&self.map);
+        for route in map.values() {
+            if route.session_id != params.session_id {
+                continue;
+            }
+            if let (Some(theirs), Some(ours)) = (&params.subscription_id, route.shared.sub_id())
+                && *theirs != ours
+            {
+                continue;
+            }
+            if route.tx.try_send(RouteMsg::Stream(params.clone())).is_err() {
+                route
+                    .shared
+                    .stream_dropped
+                    .fetch_add(params.updates.len() as u64, Ordering::Relaxed);
             }
         }
     }
@@ -395,6 +463,7 @@ pub struct SessionSubscription {
     ack_signal: Arc<Notify>,
     ack_every: Option<u64>,
     last_signalled: u64,
+    route: Arc<RouteShared>,
 }
 
 impl std::fmt::Debug for SessionSubscription {
@@ -424,6 +493,14 @@ impl SessionSubscription {
     #[must_use]
     pub fn last_sequence(&self) -> u64 {
         self.delivered.load(Ordering::SeqCst)
+    }
+
+    /// Live stream updates this subscription dropped locally because its
+    /// buffers were full (the consumer was not polling fast enough). Each
+    /// affected entity's next update is delivered with `gap == true`.
+    #[must_use]
+    pub fn stream_updates_dropped(&self) -> u64 {
+        self.route.stream_dropped.load(Ordering::Relaxed)
     }
 
     /// Acknowledges `sequence` explicitly (`event.ack`); for [`AckMode::Manual`].
@@ -519,10 +596,12 @@ struct SubTask {
     session_id: SessionId,
     opts: SubscribeOptions,
     route_id: u64,
-    rx: mpsc::Receiver<EventBatch>,
+    rx: mpsc::Receiver<RouteMsg>,
     shared: Arc<RouteShared>,
     out: mpsc::Sender<SessionEvent>,
     gaps: GapDetector,
+    /// Duplicate and loss detection of live stream updates.
+    streams: StreamSequencer,
     cursor_known: bool,
     live_marked: bool,
     acked: u64,
@@ -592,6 +671,12 @@ impl SubTask {
                         ));
                     };
                     self.shared.set_sub_id(result.subscription_id.clone());
+                    // A new server-side subscription: whatever was in flight
+                    // on the old one is gone. Forgetting the per-entity
+                    // positions makes the first update of every entity still
+                    // streaming surface with `gap`, so consumers rebuild from
+                    // durable state.
+                    self.streams.reset();
                     if !self.cursor_known {
                         self.gaps.reset(result.after_sequence);
                         self.cursor_known = true;
@@ -648,6 +733,32 @@ impl SubTask {
         }
         tracing::info!(session_id = %self.session_id, sequence, ?reason, "subscription resynced from snapshot");
         Ok(())
+    }
+
+    /// Hands live stream updates to the consumer without ever waiting.
+    /// `false` when the consumer is gone.
+    fn deliver_stream(&mut self, params: StreamNotifyParams) -> bool {
+        for mut update in params.updates {
+            match self.streams.observe(&update) {
+                StreamObservation::Duplicate => continue,
+                StreamObservation::Loss { .. } => update.gap = true,
+                StreamObservation::Fresh | StreamObservation::Untracked => {}
+            }
+            let key = update.entity_key();
+            match self.out.try_send(SessionEvent::Stream(update)) {
+                Ok(()) => {}
+                Err(mpsc::error::TrySendError::Full(_)) => {
+                    // The consumer is not polling: drop, and forget the
+                    // entity so its next update reports the loss.
+                    self.shared.stream_dropped.fetch_add(1, Ordering::Relaxed);
+                    if let Some(key) = key {
+                        self.streams.forget(&key);
+                    }
+                }
+                Err(mpsc::error::TrySendError::Closed(_)) => return false,
+            }
+        }
+        true
     }
 
     /// Delivers the fresh events of an accepted batch.
@@ -881,8 +992,8 @@ impl SubTask {
                 biased;
                 () = self.cancel.cancelled() => return Exit::Cancelled,
                 () = self.core.root.cancelled() => return Exit::ClientClosed,
-                batch = self.rx.recv() => {
-                    let Some(batch) = batch else {
+                msg = self.rx.recv() => {
+                    let Some(msg) = msg else {
                         return if self.shared.overflowed.load(Ordering::SeqCst) {
                             Exit::Failed(SubscriptionError::SlowConsumer {
                                 waited: self.shared.slow_timeout,
@@ -890,6 +1001,21 @@ impl SubTask {
                         } else {
                             Exit::Failed(SubscriptionError::ConnectionClosed("event route closed".into()))
                         };
+                    };
+                    let batch = match msg {
+                        RouteMsg::Batch(batch) => batch,
+                        RouteMsg::Stream(params) => {
+                            if let (Some(theirs), Some(current)) = (&params.subscription_id, self.shared.sub_id())
+                                && *theirs != current
+                            {
+                                tracing::debug!("dropping stream updates of a previous subscription");
+                                continue;
+                            }
+                            if !self.deliver_stream(params) {
+                                return Exit::Cancelled;
+                            }
+                            continue;
+                        }
                     };
                     if let (Some(batch_id), Some(current)) = (&batch.subscription_id, self.shared.sub_id())
                         && *batch_id != current
@@ -1001,6 +1127,9 @@ impl Client {
     /// [`SessionEvent::Live`], then live events. It survives reconnects and
     /// repairs gaps; see the [module documentation](crate::subscription).
     ///
+    /// When the client connected with the `streaming` capability the stream
+    /// also yields best-effort [`SessionEvent::Stream`] updates once live.
+    ///
     /// Several subscriptions (also to the same session) can share one client.
     ///
     /// # Errors
@@ -1038,13 +1167,14 @@ impl Client {
             core: core.clone(),
             session_id: session_id.clone(),
             gaps: GapDetector::new(options.after_sequence.unwrap_or(0)),
+            streams: StreamSequencer::default(),
             cursor_known: options.after_sequence.is_some(),
             live_marked: false,
             acked: options.after_sequence.unwrap_or(0),
             opts: options,
             route_id,
             rx,
-            shared,
+            shared: shared.clone(),
             out: out_tx,
             delivered: delivered.clone(),
             cancel: cancel.clone(),
@@ -1080,6 +1210,7 @@ impl Client {
             ack_signal,
             ack_every,
             last_signalled: delivered_start,
+            route: shared,
         })
     }
 }

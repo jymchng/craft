@@ -84,6 +84,14 @@ pub const SLOW_CONSUMERS_TOTAL: MetricDef = MetricDef {
     labels: &["kind"],
     buckets: &[],
 };
+/// Ephemeral stream updates, by what happened to them at the bridge.
+pub const STREAM_UPDATES_TOTAL: MetricDef = MetricDef {
+    name: "craft_server_stream_updates_total",
+    help: "Ephemeral stream updates handled by subscription bridges, by outcome (sent, dropped_slow_consumer, dropped_filtered, dropped_unrepresentable)",
+    kind: MetricKind::Counter,
+    labels: &["outcome"],
+    buckets: &[],
+};
 /// Rejected frames, by reason.
 pub const REJECTED_FRAMES_TOTAL: MetricDef = MetricDef {
     name: "craft_server_rejected_frames_total",
@@ -103,6 +111,7 @@ const ALL: &[&MetricDef] = &[
     &SUBSCRIPTION_BACKLOG_EVENTS,
     &EVENT_BATCHES_TOTAL,
     &SLOW_CONSUMERS_TOTAL,
+    &STREAM_UPDATES_TOTAL,
     &REJECTED_FRAMES_TOTAL,
 ];
 
@@ -207,6 +216,18 @@ impl ServerMetrics {
     pub fn slow_consumer(&self, kind: &str) {
         if let Ok(c) = self.registry.counter(&SLOW_CONSUMERS_TOTAL, &[kind]) {
             c.inc();
+        }
+    }
+
+    /// `count` stream updates met `outcome` (`sent`, `dropped_slow_consumer`,
+    /// `dropped_filtered`, `dropped_unrepresentable`).
+    pub fn stream_updates(&self, outcome: &str, count: usize) {
+        if count == 0 {
+            return;
+        }
+        if let Ok(c) = self.registry.counter(&STREAM_UPDATES_TOTAL, &[outcome]) {
+            #[allow(clippy::cast_precision_loss)]
+            c.inc_by(count as f64);
         }
     }
 

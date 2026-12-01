@@ -203,6 +203,10 @@ while let Some(item) = sub.next().await {
         SessionEvent::Reconnecting { attempt, .. } => show_offline(attempt),
         SessionEvent::Reconnected { resumed_after } => show_online(),
         SessionEvent::Resynced { snapshot, .. } => rebuild_state(*snapshot),
+        // Live-only token deltas / tool output (needs the `streaming` capability).
+        SessionEvent::Stream(update) => render_live(update),
+        // `SessionEvent` is `#[non_exhaustive]`: keep a wildcard arm.
+        _ => {}
     }
 }
 ```
@@ -249,8 +253,76 @@ error instead.
 
 Events are delivered as `EventEnvelope`s with the payload as JSON; decode with
 the typed payloads of `craft_protocol::events` and skip unknown event types.
-`ItemTextTracker` (a thin layer over the protocol's `TextAccumulator`)
-assembles `item.delta` streams per the "partial versus final" rules.
+
+### Live stream updates
+
+Token deltas, tool and process output and agent progress are **ephemeral**
+([events.md](events.md#ephemeral-stream-updates)): the server sends them in
+`stream.notify`, outside the durable sequence space. Declare the `streaming`
+capability when connecting to receive them:
+
+```rust
+let caps = CapabilitySet::try_from_names(["streaming"])?;
+let client = Client::connect(ConnectOptions::new(endpoint).with_capabilities(caps)).await?;
+```
+
+They surface as `SessionEvent::Stream(StreamUpdate)`, interleaved with durable
+events in arrival order. `SessionEvent` is `#[non_exhaustive]`, so adding the
+variant is source compatible for code that has a wildcard arm (code that
+matched it exhaustively inside this crate's own tests did not exist outside).
+
+| Property | Behaviour |
+|---|---|
+| Sequence space | None. `last_sequence()` and `event.ack` never move for a stream update; `SubscribeOptions::after_sequence` is unaffected. |
+| Replay | Never: not after a reconnect, not for a late subscriber. Only updates produced while the subscription is live arrive. |
+| Duplicates | Dropped by `stream_seq` (`craft_protocol::events::StreamSequencer`). |
+| Loss | The next update of the affected entity has `gap == true`. Set by the server when it dropped updates for a slow connection, and by the SDK when it saw a `stream_seq` jump, when the consumer's buffer was full, after a reconnect/resubscription, or when the first update seen for an entity is not its first (late join). |
+| Backpressure | None. When the subscription's buffers are full a stream update is dropped (`SessionSubscription::stream_updates_dropped()`); durable events are never dropped for it and never wait behind it. |
+| Unknown `kind` | Passed through untouched (`StreamUpdate::is_known_kind()`). |
+
+`ItemTextTracker` turns this into text. It combines three sources, in order of
+authority: `item.completed` (final, replaces everything), a **durable snapshot**
+of an in-progress item (`item.updated`, or the result of `item.get`), and live
+`item.delta` updates:
+
+```rust
+let mut tracker = ItemTextTracker::default();
+while let Some(event) = sub.next().await {
+    let event = event?;
+    for id in tracker.apply_session_event(&event) {
+        // The refetch hook: the text has a hole (lost deltas, late join).
+        if tracker.state(&id) == Some(TextState::NeedsRefetch) {
+            let fetched = client.items().get(ItemGetParams { item_id: id.clone() }).await?;
+            tracker.apply_item(&fetched.item);
+        }
+        render(&id, tracker.text(&id), tracker.state(&id));
+    }
+}
+```
+
+Rules it implements (all by byte `offset`, so they are idempotent):
+
+* a delta that starts at or before the end of the known text contributes only
+  its new suffix: duplicates and deltas **older than a snapshot** are ignored;
+* a delta beyond the end of the known text opens a hole: the item becomes
+  `TextState::NeedsRefetch` and the delta is parked (bounded: 64 fragments or
+  1 MiB per item) instead of being discarded;
+* a snapshot **never shortens** text it agrees with (the durable snapshot is
+  usually behind the live text); when it is longer or disagrees it replaces the
+  text and parked deltas that now fit are spliced on;
+* a snapshot may be older than the parked deltas, so one refetch does not always
+  close the hole. `apply` returns the id again when a durable `message.updated`
+  / `item.updated` announces a newer snapshot (`message.*` events need the
+  `transcript.read` capability); `item.completed` settles the item in any case;
+* `SessionEvent::Resynced` marks every unfinished item `NeedsRefetch`
+  (`invalidate_streaming`), because a finalizing event may have been skipped.
+  After a plain reconnect nothing is reset: the offset rule finds any hole by
+  itself, and `gap` announces it;
+* deltas of a completed, failed or cancelled item are ignored.
+
+`tracker.needs_refetch()` lists the items with an open hole at any time.
+`apply` also understands sequenced `item.delta` events, which exist in event
+logs written before `stream.notify`.
 
 ### Reconnection
 
@@ -378,6 +450,10 @@ Kotlin client needs (the golden fixtures in
    on `after > last` call `event.replay`; on `-32008` / `-32007` call
    `event.snapshot`, rebase and resubscribe; acknowledge with `event.ack`
    (notification) after processing; unknown event types are skipped.
+   If you declared `streaming`, also handle `stream.notify`: per entity, drop
+   `stream_seq <= last`, apply `item.delta` payloads by `offset`, and on
+   `gap: true` or a `stream_seq` jump refetch the entity (`item.get`). Never
+   derive a cursor from it and never wait for a replay of it.
 8. **Reconnect**: backoff with jitter, `client.hello` with `resume_client_id`,
    re-authenticate (the `session` credential is cheap), resubscribe with
    `after_sequence = last processed`, and tell the user the stream was
@@ -394,5 +470,8 @@ Kotlin client needs (the golden fixtures in
   `event.list` / `event.replay` to poll.
 * Requests cancelled while queued behind a full control queue lose their
   `$/cancelRequest` (the slot is still freed locally).
-* The SDK is verified against a fake server only; integration tests against the
-  real daemon belong to the server crate.
+* The SDK is verified against a fake server; the streaming path is also covered
+  end to end against the real server in `crates/craft-server/tests/stream_e2e.rs`.
+* `ItemTextTracker` tracks text only. Tool-call-argument deltas
+  (`field != "text"`), tool/process output and agent progress are delivered as
+  `SessionEvent::Stream` for the application to render.

@@ -2,20 +2,27 @@
 //!
 //! * `item.created` / `item.started` announce an item with `status =
 //!   "in_progress"`.
-//! * `item.delta` events carry **partial** content ([`ItemDeltaPayload`]):
-//!   a text fragment together with the byte `offset` at which it applies, so
-//!   applying a delta is idempotent ([`TextAccumulator`]). Servers coalesce
-//!   fragments into delta *batches* before assigning a sequence number, so
-//!   every delta is a durable, replayable event and no sequence number is
-//!   ever ephemeral.
+//! * **Partial** content is ephemeral. It is delivered live in
+//!   `stream.notify` ([`StreamUpdate`](super::StreamUpdate) of kind
+//!   `item.delta`) with an [`ItemDeltaPayload`]: a text fragment together with
+//!   the byte `offset` at which it applies, so applying a delta is idempotent
+//!   ([`TextAccumulator`]). Deltas are never written to the event log and
+//!   never consume a sequence number; a client that missed some (slow
+//!   consumer, reconnect, late join, no `streaming` capability) recovers from
+//!   the item's durable snapshot (`item.get`), never from replay.
+//! * `item.updated`, when a producer emits it, carries a durable **snapshot**
+//!   of the content so far; deltas whose range precedes the snapshot are
+//!   stale and ignored by the offset rule.
 //! * `item.completed` carries the **final, authoritative** [`Item`](crate::dto::Item).
-//!   Clients MUST replace any accumulated partial content with it. A client
-//!   that never saw the deltas (replay, late join, lacks the `streaming`
-//!   capability) loses nothing: `item.completed` alone is sufficient.
+//!   Clients MUST replace any accumulated partial content with it:
+//!   `item.completed` alone is sufficient.
 //! * `item.failed` / `item.cancelled` end the stream without final content;
 //!   partial content may be kept for display but must be marked incomplete.
 //! * `tool.execution.output` and `process.output` follow the same pattern with
 //!   [`LogChunk`](crate::dto::LogChunk)s keyed by byte offset.
+//! * Event logs written by servers that predate `stream.notify` contain
+//!   sequenced `item.delta` events; they replay through `event.notify` and
+//!   carry the same [`ItemDeltaPayload`].
 //!
 //! ```
 //! use craft_protocol::events::streaming::{ApplyOutcome, TextAccumulator};

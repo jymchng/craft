@@ -77,7 +77,8 @@ end loop
 
 * **Streaming is the default**; models without streaming use `complete`.
 * **One row per item.** The assistant message is created once; text is coalesced into
-  `item.delta` batches by size (`flush.max_chars`) and age (`flush.max_interval`), never per
+  ephemeral `item.delta` batches (delivered live through the gateway's `EphemeralSink`, never
+  appended to the event log: ADR 0015) by size (`flush.max_chars`) and age (`flush.max_interval`), never per
   token; the session's `PartialStreamPolicy` decides when a snapshot (`put_item` +
   `message.updated`) is persisted; completion persists the authoritative final text. A response
   with tool calls persists the finalized assistant message, **then** one `ToolCall` item per

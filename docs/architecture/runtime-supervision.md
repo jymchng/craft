@@ -110,8 +110,33 @@ revision, a refused state transition, a head mismatch) are returned as `Constrai
 decide again); a `put_item` ordinal collision is `AlreadyExists`; transient failures are
 `Unavailable`. `StoreGateway` enforces this at its boundary (`demote`). Also guaranteed:
 `put_provider_invocation(None)` accepts a record already in `Sent` (a redelivered create is a
-no-op), and `publish_events` accepts unknown event types (e.g. `context.compacted`) and ephemeral
-`item.delta`; only telemetry-only types are refused (as `Constraint`).
+no-op), and `publish_events` accepts unknown event types (e.g. `context.compacted`, persisted
+unchanged) and ephemeral stream types (`item.delta`, `tool.execution.output`, `process.output`,
+`agent.progress`); only telemetry-only types are refused (as `Constraint`).
+
+**Ephemeral stream events are never appended** (ADR 0015). `publish_events` splits a batch: durable
+events go to the event store as before and are the only ones returned; ephemeral ones are offered,
+in order, to the `EphemeralSink` wired with `StoreGateway::with_ephemeral_sink` (the subscription hub
+in a daemon). Without a sink they are counted (`StoreGateway::ephemeral_stats().no_sink`, telemetry
+counter `worker_gateway.ephemeral_dropped{reason}`) and dropped. The gateway adds what the domain
+payloads lack: the per-entity `stream_seq` (the producer's `delta_index` / `chunk_index`; a counter
+for `agent.progress`), the **byte offset** of the fragment (a running length per entity, seeded and
+resynchronised by every `put_item` of an in-progress item) and the highest durable sequence it has
+seen for the session as the ordering hint. An item delta whose offset cannot be established (a
+delta lost before it, state evicted) is not delivered until the next snapshot resynchronises the
+stream; the first delta after that carries `gap`.
+
+*Fencing of the ephemeral path.* The full fence check costs two store reads; doing it per token
+batch would put the store back on the streaming hot path. The gateway therefore caches, per
+session, the last token that passed the full check and when. An ephemeral-only batch is accepted
+on the cached verdict when it is for the **same token**, younger than
+`EphemeralRouting::fence_ttl` (default 1 s on the injected clock) and every entity in it is
+already known; otherwise (first update of an entity, another token, expired verdict) the full
+check runs. Every durable gateway call (each `put_item` snapshot, every durable event) refreshes
+the verdict, and a fenced answer to any call invalidates it at once. Trade-off, stated plainly: a
+superseded worker can deliver ephemeral updates for at most `fence_ttl` after it lost its lease,
+and never a durable write. Those updates are harmless to state (clients rebuild from durable
+snapshots) and the stale worker's next durable call stops it. `fence_ttl = 0` checks every batch.
 
 A refusal is the typed fenced error (`PortError::Conflict` with entity `fencing_token`;
 `worker::is_fenced`). Transient store failures are **not** fenced errors, so a worker never
@@ -304,6 +329,7 @@ Found while building the supervisor against the application ports (not changed h
 | Turn runs with no client (AC-002/006), event set, gapless sequences | `tests/supervisor_basic.rs` |
 | Gateway fencing, boundaries, cross-session, monotonic records, outage is not fenced | `tests/worker_gateway.rs` |
 | Error and acceptance contract with the agent loop (Conflict = fenced, AlreadyExists, Sent create, unknown/ephemeral events) | `tests/worker_contract.rs` |
+| Ephemeral routing: sink vs store, offsets across snapshots, stale token, cached fence and its bounds, no sink, session isolation | `tests/worker_gateway_stream.rs`, `worker::ephemeral` unit tests |
 | One active turn under 32 concurrent enqueues, two supervisors, backpressure, interrupt/cancel, forced termination, panic isolation, lease lost, steering, 100 sessions over 4 workers | `tests/supervisor_control.rs` |
 | Worker death, fencing, resume, side-effect safety, retries, intervention (AC-007, AC-013) | `tests/supervisor_recovery.rs` |
 | Daemon crash and restart, durable approvals (AC-008, AC-009, AC-010) | `tests/supervisor_restart.rs` |

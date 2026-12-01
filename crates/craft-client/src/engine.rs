@@ -614,6 +614,9 @@ impl Core {
     ) {
         match ServerNotification::parse(&notification.method, notification.params) {
             Ok(Some(ServerNotification::Event(batch))) => self.routes.dispatch(batch).await,
+            // Live-only updates never wait: a subscription that cannot take
+            // them right now loses them (and is told so through `gap`).
+            Ok(Some(ServerNotification::Stream(updates))) => self.routes.dispatch_stream(&updates),
             Ok(Some(ServerNotification::Presence(presence))) => {
                 // Presence is informational; with no listener it is dropped.
                 let _ = self.presence.send(presence);

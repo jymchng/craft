@@ -7,7 +7,20 @@ acknowledged sequence. The event bus is never the source of truth (PRD 34.3).
 
 Rust types: `craft_protocol::events` (`EventEnvelope`, `event_types`,
 `EventBatch`, `SubscribeParams`, `SubscribeResult`, `GapDetector`,
-`ServerRequest`, ...).
+`ServerRequest`, `StreamUpdate`, `StreamNotifyParams`, `StreamSequencer`, ...).
+
+Two kinds of server-to-client traffic exist and must not be confused:
+
+| | Durable events (`event.notify`) | Ephemeral stream updates (`stream.notify`) |
+|---|---|---|
+| Stored in the event log | yes | **never** |
+| Session `sequence` number | yes, gap-free | **none** |
+| Replayed after reconnect / to a late joiner | yes | no |
+| May be dropped | never (slow consumers are disconnected and resume) | yes, best effort |
+| Needed to reconstruct state | yes | no: the durable snapshot and the finalizing event suffice |
+| Examples | `item.created`, `item.completed`, `turn.*`, `permission.*` | token deltas, tool and process output, agent progress |
+
+See [Ephemeral stream updates](#ephemeral-stream-updates).
 
 ## Envelope (PRD 8.2)
 
@@ -70,6 +83,9 @@ Rust types: `craft_protocol::events` (`EventEnvelope`, `event_types`,
   silently. A subscription that cannot keep up is terminated (a WebSocket is
   closed with a policy close code); the client reconnects and resumes from its
   last acknowledged sequence, or from a snapshot when the cursor has expired.
+  Ephemeral stream updates are the deliberate exception: they are dropped under
+  pressure and never cause a disconnect
+  ([drop policy](#drop-policy-and-the-gap-flag)).
 
 ### Subscription handshake (PRD 8.4)
 
@@ -172,29 +188,169 @@ Opaque cursors of `*.list` methods follow the same two error codes
 sequenceDiagram
     participant S as Server
     participant C as Client
-    S--)C: item.created   (status: in_progress)
-    S--)C: item.delta     (offset 0, "Hel")
-    S--)C: item.delta     (offset 3, "lo")
-    S--)C: item.completed (status: completed, payload.text = "Hello")
+    S--)C: event.notify  item.created   (status: in_progress)
+    S--)C: stream.notify item.delta     (stream_seq 1, offset 0, "Hel")
+    S--)C: stream.notify item.delta     (stream_seq 2, offset 3, "lo")
+    S--)C: event.notify  item.completed (status: completed, text = "Hello")
 ```
 
-* `item.delta` events carry **partial** content: `{item_id, field, offset, delta}`
-  where `offset` is the byte offset in the accumulated field. Applying a delta is
-  idempotent (`TextAccumulator`): duplicates are ignored, overlaps contribute only
-  their new suffix, an offset beyond the accumulated length is a gap.
-* `item.completed` carries the **final** item. Clients replace accumulated partial
-  content with it. A client that lacks the `streaming` capability, joins late or
-  replays loses nothing: `item.completed` alone suffices.
+* **Partial** content is ephemeral. An `item.delta` stream update carries
+  `{item_id, field, offset, delta}` where `offset` is the byte offset in the
+  accumulated field. Applying a delta is idempotent (`TextAccumulator`):
+  duplicates are ignored, overlaps contribute only their new suffix, an offset
+  beyond the accumulated length is a gap.
+* **Durable** truth of streamed content is the item itself: its row is
+  snapshotted periodically while it streams (policy: the session's partial-stream
+  policy; a `message.updated` event announces each snapshot, and a producer may
+  emit `item.updated` carrying it) and `item.completed` carries the **final**
+  item. Clients replace accumulated partial content with it. A client that lacks
+  the `streaming` capability, joins late, reconnects or replays loses nothing:
+  `item.completed` alone suffices, and `item.get` returns the latest snapshot in
+  between.
 * `item.failed` / `item.cancelled` end the stream without final content; keep any
   partial text marked incomplete.
-* Servers coalesce fragments into delta **batches** before assigning sequence
-  numbers, so every delta is durable and replayable and no sequence number is
-  ephemeral (bounded storage: see the streaming persistence strategy in the
-  persistence docs).
+* Deltas are **never** written to the event log and never consume a sequence
+  number (PRD 04 2.2, 15.1: not every token is a durable event). Event logs
+  written by servers that predate `stream.notify` do contain sequenced
+  `item.delta` events; they replay through `event.notify` with the same payload,
+  so clients keep handling `item.delta` as an event type as well.
 * `tool.execution.output` and `process.output` follow the same pattern with
   `LogChunk`s keyed by byte offset.
 * Private model reasoning is never an event; only `reasoning_summary` items with
   safe summaries are exposed.
+
+## Ephemeral stream updates
+
+`stream.notify` is a server-to-client **notification** carrying live-only
+updates of streaming entities. It exists because those updates must not be
+durable events (one row and one sequence number per token batch would bloat the
+log and make every reconnect replay megabytes of redundant text) yet interactive
+clients need them to show text as it is produced.
+
+```json
+{"jsonrpc":"2.0","method":"stream.notify","params":{
+  "subscription_id":"sub_01JSUB","session_id":"ses_01JSESSION",
+  "updates":[
+    {"kind":"item.delta","turn_id":"trn_01JTURN","item_id":"itm_01JASSIST",
+     "stream_seq":2,"base_sequence":104,"occurred_at":"2026-12-01T10:00:00.250Z",
+     "payload":{"item_id":"itm_01JASSIST","field":"text","offset":3,"delta":"lo"}}]}}
+```
+
+Rust: `StreamNotifyParams { subscription_id?, session_id, updates: [StreamUpdate] }`.
+
+| `StreamUpdate` field | Notes |
+|---|---|
+| `kind` | What is streamed; see the table below. Open-ended: **receivers ignore kinds they do not know**. |
+| `turn_id` | *Optional.* The turn the update belongs to. |
+| `item_id` / `tool_execution_id` / `process_id` / `delegation_id` | The streaming **entity**; exactly one is set for the kinds of this revision. |
+| `stream_seq` | Per-entity counter assigned by the producer: `1, 2, 3, ...` with no holes. Receivers drop duplicates (`<=` the last seen) and detect loss (a jump). |
+| `base_sequence` | The durable session head the producer had observed when it emitted the update (`0` when unknown). An **ordering hint** relative to `event.notify`: the update was produced after that event. It is a lower bound, never a position; it is not a cursor and gap detection ignores it. |
+| `gap` | *Optional, default `false`.* The sender dropped earlier updates of this entity for this receiver: refetch the durable snapshot. |
+| `occurred_at` | Producer clock; diagnostic only. |
+| `payload` | Kind-specific, below. |
+
+| Kind | Payload type | Entity | Meaning |
+|---|---|---|---|
+| `item.delta` | `ItemDeltaPayload` | `item_id` | Text (or tool-call-argument) fragment at a byte `offset`. |
+| `tool.execution.output` | `ToolOutputPayload` | `tool_execution_id` | Output chunk (`LogChunk`: `offset`, `stream`, `text`). |
+| `process.output` | `ProcessOutputPayload` | `process_id` | Output chunk of a managed process. |
+| `agent.progress` | `AgentProgressStreamPayload` | `delegation_id` | Progress message of a delegated agent (`message`, `percent?`). |
+
+### Who receives them
+
+* Only connections that negotiated the **`streaming`** capability, and only for
+  sessions they hold a subscription to (`session.subscribe`, or the SSE endpoint
+  with `streaming` in `X-Craft-Capabilities` / `?capabilities=`). The
+  subscription's `filter.exclude_types` applies to `kind` as well.
+* Only while the subscription is **live**: nothing is sent before the
+  replay-to-live switch marker, and nothing that was produced before the
+  subscription existed is ever sent.
+* Authorization is the subscription's: a client that may not subscribe to a
+  session receives none of its stream updates. Updates never cross sessions.
+
+### Ordering
+
+* Per entity, updates arrive in `stream_seq` order.
+* `stream.notify` and `event.notify` are written to a connection in the order
+  the server observed them, but the two paths are independent: a delta may
+  arrive **before** the `item.created` of its item (the live path is shorter than
+  the durable one) or **after** its `item.completed`. Clients therefore key
+  state by entity id, create it on first sight, and ignore deltas of a finished
+  item. `base_sequence` tells how far durable history had advanced at the
+  producer.
+* Stream updates never move the subscription cursor: consecutive `event.notify`
+  batches stay contiguous (`next.after_sequence == previous.through_sequence`)
+  whatever is interleaved between them, and `event.ack` never refers to them.
+
+### Drop policy and the `gap` flag
+
+Every hop is bounded and none of them blocks the producer or the durable path:
+
+| Hop | Bound | When full |
+|---|---|---|
+| Hub, per subscriber | a small queue separate from the durable queue (default 64 updates) | The oldest queued update **of the same entity** is dropped (or the oldest overall when the entity has none queued). |
+| Server connection | stream updates may use at most half of the outbound queue (messages and bytes) | The `stream.notify` is dropped. The connection is **not** closed: only durable traffic can make a consumer "slow". |
+| Client SDK | the subscription's buffers | The update is dropped; durable events are unaffected. |
+
+Whoever drops sets **`gap: true` on the next update it delivers for that
+entity**. `stream_seq` is the backstop: a receiver that sees a jump (or whose
+first update of an entity is not `stream_seq == 1`, as for a late joiner) knows
+it missed updates even if no hop flagged them. Dropping is counted
+(`craft_server_stream_updates_total{outcome}`).
+
+### Recovery
+
+A client never recovers stream updates by replay: there is nothing to replay.
+After a `gap`, a `stream_seq` jump, a reconnect or a late join:
+
+1. keep what was accumulated, but mark the entity as needing a refetch;
+2. fetch the durable snapshot (`item.get`; `process.logs` for process output);
+3. apply it: it never shortens text it agrees with, and replaces text that is
+   shorter or different;
+4. keep applying later deltas: `offset` makes that idempotent, so deltas older
+   than the snapshot are ignored and overlapping ones contribute only their new
+   suffix. A snapshot may be older than the first delta received afterwards; the
+   next snapshot (announced by `message.updated` / `item.updated`) closes that
+   hole, and `item.completed` settles the item in any case.
+
+`ItemTextTracker` in the Rust SDK implements these rules
+([sdk.md](sdk.md#live-stream-updates)); `StreamSequencer` and `TextAccumulator`
+in `craft_protocol::events` are the reference building blocks for other
+languages.
+
+```mermaid
+sequenceDiagram
+    autonumber
+    participant W as Worker (agent loop)
+    participant G as Gateway (fenced)
+    participant L as Event log + item row (durable)
+    participant H as Subscription hub
+    participant S as Server bridge
+    participant C as Client (streaming)
+
+    W->>G: put_item(in_progress) + item.created
+    G->>L: append item.created (sequence 105)
+    L--)H: outbox relay
+    H--)S: durable event 105
+    S--)C: event.notify {after: 104, through: 105, [item.created]}
+    loop coalesced token batches
+        W->>G: item.delta (delta_index n)
+        Note over G: never appended, no sequence number
+        G--)H: ephemeral update {stream_seq n, offset, base_sequence 105}
+        H--)S: bounded per-subscriber queue (drop oldest of the entity when full)
+        S--)C: stream.notify {item.delta, stream_seq n, offset}
+    end
+    W->>G: put_item(snapshot) + message.updated
+    G->>L: update item row, append message.updated (sequence 106)
+    S--)C: event.notify {after: 105, through: 106}
+    Note over S,C: the client is slow: stream.notify dropped, connection kept
+    S--)C: stream.notify {item.delta, stream_seq n+k, gap: true}
+    C->>S: item.get {item_id}
+    S-->>C: item (durable snapshot); later deltas splice on by offset
+    W->>G: put_item(completed) + item.completed
+    G->>L: append item.completed (sequence 107)
+    S--)C: event.notify {after: 106, through: 107, [item.completed]} (final text)
+```
 
 ## Capability filtering (PRD 10.6, 19.3)
 
@@ -203,7 +359,7 @@ and `excluded_event_types` implement the rules:
 
 | Event types | Required client capability |
 |---|---|
-| `item.delta`, `tool.execution.output`, `process.output` | `streaming` |
+| `item.delta`, `tool.execution.output`, `process.output` (sequenced copies in logs written before `stream.notify`), and every `stream.notify` update whatever its kind | `streaming` |
 | `runtime.heartbeat` | `runtime.inspect` |
 | `message.created`, `message.updated`, `message.finalized`, `message.redacted` | `transcript.read` |
 | `provider.request.prepared`, `provider.request.sent`, `provider.first_token`, `provider.retry.scheduled`, `permission.evaluated`, `worker.*`, `checkpoint.*`, `replay.*` | `debug.inspect` |
@@ -275,11 +431,11 @@ embedded resources). Payload schemas are versioned per event type through
 |---|---|---|
 | `item.created` | `ItemEventPayload` | Item announced. |
 | `item.started` | `ItemEventPayload` | Item production started (`in_progress`). |
-| `item.updated` | `ItemEventPayload` | Non-streaming content changed. |
+| `item.updated` | `ItemEventPayload` | Content changed, including a durable snapshot of streamed content. |
 | `item.completed` | `ItemEventPayload` | **Final**, authoritative content. |
 | `item.failed` | `ItemEventPayload` | Item failed. |
 | `item.cancelled` | `ItemEventPayload` | Item cancelled. |
-| `item.delta` | `ItemDeltaPayload` | **Partial** content fragment (needs `streaming`). |
+| `item.delta` | `ItemDeltaPayload` | **Partial** content fragment (needs `streaming`). Live: a `stream.notify` update, never sequenced. |
 
 ### `runtime.*`
 
@@ -299,7 +455,7 @@ embedded resources). Payload schemas are versioned per event type through
 | Event type | Payload type | Meaning |
 |---|---|---|
 | `tool.execution.started` | `ToolExecutionPayload` | Tool execution started. |
-| `tool.execution.output` | `ToolOutputPayload` | Incremental output (needs `streaming`). |
+| `tool.execution.output` | `ToolOutputPayload` | Incremental output (needs `streaming`). Live: a `stream.notify` update, never sequenced. |
 | `tool.execution.completed` | `ToolExecutionPayload` | Completed. |
 | `tool.execution.failed` | `ToolExecutionPayload` | Failed. |
 | `tool.execution.cancelled` | `ToolExecutionPayload` | Cancelled (interrupt, shutdown or replay cancellation); never reported as completed. |
@@ -321,7 +477,7 @@ embedded resources). Payload schemas are versioned per event type through
 | `agent.spawned` | `AgentEventPayload` | Child session spawned. |
 | `agent.delegated` | `AgentEventPayload` | Task delegated. |
 | `agent.started` | `AgentEventPayload` | Agent started. |
-| `agent.progress` | `AgentEventPayload` | Progress message. |
+| `agent.progress` | `AgentEventPayload` | Progress message. Live: a `stream.notify` update (`AgentProgressStreamPayload`), never sequenced. |
 | `agent.completed` | `AgentEventPayload` | Completed. |
 | `agent.failed` | `AgentEventPayload` | Failed. |
 
@@ -330,7 +486,7 @@ embedded resources). Payload schemas are versioned per event type through
 | Event type | Payload type | Meaning |
 |---|---|---|
 | `process.started` | `ProcessEventPayload` | Managed process started. |
-| `process.output` | `ProcessOutputPayload` | Incremental output (needs `streaming`). |
+| `process.output` | `ProcessOutputPayload` | Incremental output (needs `streaming`). Live: a `stream.notify` update, never sequenced. |
 | `process.exited` | `ProcessEventPayload` | Exited. |
 | `process.terminated` | `ProcessEventPayload` | Terminated by request. |
 | `process.failed` | `ProcessEventPayload` | Failed. |
@@ -424,9 +580,10 @@ The PRD's PascalCase names map to the dotted wire names: `ExecutionCreated` is
 `replay.diverged`, and so on. Tool permission and approval steps reuse
 `permission.requested/approved/rejected/expired` plus `permission.evaluated`.
 `ProviderStreamChunkReceived` and `WorkerHeartbeatReceived` are deliberately **not**
-in the catalog: stream chunks are coalesced into `item.delta` / `message.updated`
-batches and runtime liveness is `runtime.heartbeat`; neither creates a durable
-record per token or per heartbeat.
+in the catalog: stream chunks are coalesced into ephemeral `item.delta` stream
+updates plus periodic durable snapshots (`message.updated`), and runtime liveness
+is `runtime.heartbeat`; neither creates a durable record per token or per
+heartbeat.
 
 `craft_protocol::events::event_types` exposes every name as a constant, `ALL`, and
 helpers (`is_known`, `category`, `is_partial_content`, `is_terminal`).

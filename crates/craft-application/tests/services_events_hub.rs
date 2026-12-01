@@ -358,13 +358,11 @@ async fn ephemeral_frames_are_live_only_and_capability_gated() {
     drain(&mut with);
     drain(&mut without_cap);
     drain(&mut not_requested);
-    for i in 0..3 {
+    for i in 1..=3 {
         r.hub
-            .publish_ephemeral(EphemeralEvent {
-                session_id: r.sid,
-                anchor: Some(seq(1)),
-                event: delta(&r.h, r.sid, item, i),
-            })
+            .publish_ephemeral(
+                EphemeralEvent::new(delta(&r.h, r.sid, item, i), i).with_anchor(Some(seq(1))),
+            )
             .unwrap();
     }
     let frames = drain(&mut with);
@@ -404,30 +402,32 @@ async fn ephemeral_queue_is_bounded_and_coalesces_same_stream() {
     drain(&mut sub);
     let send = |item, i| {
         r.hub
-            .publish_ephemeral(EphemeralEvent {
-                session_id: r.sid,
-                anchor: None,
-                event: delta(&r.h, r.sid, item, i),
-            })
+            .publish_ephemeral(EphemeralEvent::new(delta(&r.h, r.sid, item, i), i))
             .unwrap();
     };
-    send(a, 0);
-    send(b, 0);
     send(a, 1);
-    send(a, 2); // full: drops the oldest delta of stream `a` (a#0)
-    send(a, 3);
+    send(b, 1);
+    send(a, 2);
+    send(a, 3); // full: drops the oldest delta of stream `a` (a#1)
+    send(a, 4); // full again: drops a#2
     assert!(sub.buffered_len().1 <= 3);
-    let idx: Vec<(bool, u64)> = drain(&mut sub)
+    let idx: Vec<(bool, u64, bool)> = drain(&mut sub)
         .into_iter()
         .filter_map(|f| match f {
             SubscriptionFrame::Ephemeral(e) => match e.event.payload {
-                EventPayload::ItemDelta(p) => Some((p.item_id == a, p.delta_index)),
+                EventPayload::ItemDelta(p) => Some((p.item_id == a, e.stream_seq, e.gap)),
                 _ => None,
             },
             _ => None,
         })
         .collect();
-    assert_eq!(idx, vec![(false, 0), (true, 2), (true, 3)]);
+    // `b` lost nothing; the first surviving update of `a` announces the hole,
+    // the one after it does not repeat the announcement.
+    assert_eq!(
+        idx,
+        vec![(false, 1, false), (true, 3, true), (true, 4, false)]
+    );
+    assert_eq!(r.hub.ephemeral_stats().dropped, 2);
 }
 
 #[tokio::test]
@@ -436,22 +436,24 @@ async fn telemetry_and_durable_types_cannot_be_published_ephemerally() {
     let hb = heartbeat(&r.h, r.sid);
     let err = r
         .hub
-        .publish_ephemeral(EphemeralEvent {
-            session_id: r.sid,
-            anchor: None,
-            event: hb.clone(),
-        })
+        .publish_ephemeral(EphemeralEvent::new(hb.clone(), 1))
         .unwrap_err();
     assert_eq!(err.kind(), ErrorKind::Validation);
     let err = r
         .hub
-        .publish_ephemeral(EphemeralEvent {
-            session_id: r.sid,
-            anchor: None,
-            event: turn_queued(&r.h, r.sid),
-        })
+        .publish_ephemeral(EphemeralEvent::new(turn_queued(&r.h, r.sid), 1))
         .unwrap_err();
     assert_eq!(err.kind(), ErrorKind::Validation);
+    // Producers number updates from 1.
+    let err = r
+        .hub
+        .publish_ephemeral(EphemeralEvent::new(
+            delta(&r.h, r.sid, ItemId::new(), 1),
+            0,
+        ))
+        .unwrap_err();
+    assert_eq!(err.kind(), ErrorKind::Validation);
+    assert_eq!(r.hub.ephemeral_stats().published, 0);
 
     // Even a sequenced heartbeat (never possible from the store) is not delivered.
     let mut sub = r

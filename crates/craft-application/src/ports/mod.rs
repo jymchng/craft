@@ -13,6 +13,7 @@
 //! | Recovery and debugging | [`CheckpointStore`], [`SnapshotStore`], [`ReplayStore`], [`RedactionStore`] |
 //! | Cross-cutting | [`UsageRepo`], [`ConfigStore`], [`IdempotencyStore`], [`ArtifactStore`], [`TelemetrySink`], [`IdGenerator`], `Clock` |
 //! | Runtime-facing | [`ApprovalSink`], [`WorkerGateway`], [`EventPublisher`], [`ProviderUsageSink`], [`ToolHost`] |
+//! | Live-only delivery | [`EphemeralSink`] (ephemeral stream updates; never persisted) |
 //!
 //! All async traits use `async_trait` and are **dyn-compatible**: services hold
 //! `Arc<dyn Port>`. Every fallible method returns [`PortResult`].
@@ -20,6 +21,7 @@
 mod approval;
 mod artifact;
 mod attachment;
+mod ephemeral;
 mod error;
 mod event_store;
 mod execution;
@@ -40,6 +42,10 @@ mod uow;
 pub use approval::{ApprovalRepo, DelegationRepo, PolicyRepo};
 pub use artifact::{ArtifactStore, BlobInfo, ByteStream, ContentHash, PutOutcome};
 pub use attachment::{AttachmentRepo, ClientRepo};
+pub use ephemeral::{
+    DroppingEphemeralSink, EphemeralEvent, EphemeralReceipt, EphemeralRejected, EphemeralSink,
+    StreamKey,
+};
 pub use error::{PortError, PortErrorKind, PortResult};
 pub use event_store::{
     AppendOptions, ArchiveReceipt, EVENT_CURSOR_ENTITY, EventFilter, EventStore, ExpectedSequence,

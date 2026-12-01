@@ -327,7 +327,11 @@ mod tests {
             ),
         ];
         for (stderr, expected) in cases {
-            assert_eq!(classify_failure("op", Some(1), stderr), expected, "{stderr:?}");
+            assert_eq!(
+                classify_failure("op", Some(1), stderr),
+                expected,
+                "{stderr:?}"
+            );
         }
     }
 

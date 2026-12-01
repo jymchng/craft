@@ -604,7 +604,11 @@ pub fn new_session(spec: &NewSession, separators: &Separators) -> Result<Vec<Str
         args.extend(["-y".to_owned(), dimension(height, "height")?]);
     }
     args.extend(["-c".to_owned(), start_directory_argument(&spec.start_dir)?]);
-    args.extend(["-P".to_owned(), "-F".to_owned(), separators.created_format()]);
+    args.extend([
+        "-P".to_owned(),
+        "-F".to_owned(),
+        separators.created_format(),
+    ]);
     push_command(&mut args, &spec.command)?;
     Ok(args)
 }
@@ -626,7 +630,11 @@ pub fn new_window(spec: &NewWindow, separators: &Separators) -> Result<Vec<Strin
         args.extend(["-n".to_owned(), name.clone()]);
     }
     args.extend(["-c".to_owned(), start_directory_argument(&spec.start_dir)?]);
-    args.extend(["-P".to_owned(), "-F".to_owned(), separators.created_format()]);
+    args.extend([
+        "-P".to_owned(),
+        "-F".to_owned(),
+        separators.created_format(),
+    ]);
     push_command(&mut args, &spec.command)?;
     Ok(args)
 }
@@ -672,7 +680,11 @@ pub fn split_window(
         }
     }
     args.extend(["-c".to_owned(), start_directory_argument(&spec.start_dir)?]);
-    args.extend(["-P".to_owned(), "-F".to_owned(), separators.created_format()]);
+    args.extend([
+        "-P".to_owned(),
+        "-F".to_owned(),
+        separators.created_format(),
+    ]);
     push_command(&mut args, &spec.command)?;
     Ok(args)
 }
@@ -711,7 +723,11 @@ pub fn rename_window(window: WindowId, name: &str) -> Result<Vec<String>, TmuxEr
 /// `select-window -t <window>`.
 #[must_use]
 pub fn select_window(window: WindowId) -> Vec<String> {
-    vec!["select-window".to_owned(), "-t".to_owned(), window.to_string()]
+    vec![
+        "select-window".to_owned(),
+        "-t".to_owned(),
+        window.to_string(),
+    ]
 }
 
 /// `select-pane -t <pane>`.
@@ -788,7 +804,12 @@ pub fn send_literal(pane: PaneId, text: &str) -> Result<Vec<String>, TmuxError> 
         ));
     }
     let mut args = strings(["send-keys", "-t"]);
-    args.extend([pane.to_string(), "-l".to_owned(), "--".to_owned(), text.to_owned()]);
+    args.extend([
+        pane.to_string(),
+        "-l".to_owned(),
+        "--".to_owned(),
+        text.to_owned(),
+    ]);
     Ok(args)
 }
 
@@ -798,7 +819,10 @@ pub fn send_literal(pane: PaneId, text: &str) -> Result<Vec<String>, TmuxError> 
 /// [`TmuxError::InvalidArgument`] for no keys or an unsupported key.
 pub fn send_named_keys(pane: PaneId, keys: &[Key]) -> Result<Vec<String>, TmuxError> {
     if keys.is_empty() || keys.len() > 64 {
-        return Err(TmuxError::invalid("keys", "between 1 and 64 keys are needed"));
+        return Err(TmuxError::invalid(
+            "keys",
+            "between 1 and 64 keys are needed",
+        ));
     }
     let mut args = strings(["send-keys", "-t"]);
     args.extend([pane.to_string(), "--".to_owned()]);
@@ -846,13 +870,21 @@ pub(super) fn kill_pane(pane: PaneId) -> Vec<String> {
 /// `kill-window -t <window>`. Only the ownership layer may run this.
 #[must_use]
 pub(super) fn kill_window(window: WindowId) -> Vec<String> {
-    vec!["kill-window".to_owned(), "-t".to_owned(), window.to_string()]
+    vec![
+        "kill-window".to_owned(),
+        "-t".to_owned(),
+        window.to_string(),
+    ]
 }
 
 /// `kill-session -t <session>`. Only the ownership layer may run this.
 #[must_use]
 pub(super) fn kill_session(session: SessionId) -> Vec<String> {
-    vec!["kill-session".to_owned(), "-t".to_owned(), session.to_string()]
+    vec![
+        "kill-session".to_owned(),
+        "-t".to_owned(),
+        session.to_string(),
+    ]
 }
 
 fn option_value(value: &str) -> Result<(), TmuxError> {
@@ -921,19 +953,31 @@ pub fn list_clients(session: SessionId) -> Vec<String> {
 /// `detach-client -s <session>`: detaches every client of the session.
 #[must_use]
 pub fn detach_clients(session: SessionId) -> Vec<String> {
-    vec!["detach-client".to_owned(), "-s".to_owned(), session.to_string()]
+    vec![
+        "detach-client".to_owned(),
+        "-s".to_owned(),
+        session.to_string(),
+    ]
 }
 
 /// `attach-session -t <session>`.
 #[must_use]
 pub fn attach_session(session: SessionId) -> Vec<String> {
-    vec!["attach-session".to_owned(), "-t".to_owned(), session.to_string()]
+    vec![
+        "attach-session".to_owned(),
+        "-t".to_owned(),
+        session.to_string(),
+    ]
 }
 
 /// `switch-client -t <session>`.
 #[must_use]
 pub fn switch_client(session: SessionId) -> Vec<String> {
-    vec!["switch-client".to_owned(), "-t".to_owned(), session.to_string()]
+    vec![
+        "switch-client".to_owned(),
+        "-t".to_owned(),
+        session.to_string(),
+    ]
 }
 
 #[cfg(test)]
@@ -994,7 +1038,10 @@ mod tests {
             ["list-panes", "-t", "@2"]
         );
         let [a, b, c] = snapshot(&s);
-        assert_eq!((a[0].as_str(), b[0].as_str(), c[0].as_str()), ("list-sessions", "list-windows", "list-panes"));
+        assert_eq!(
+            (a[0].as_str(), b[0].as_str(), c[0].as_str()),
+            ("list-sessions", "list-windows", "list-panes")
+        );
     }
 
     #[test]
@@ -1009,8 +1056,21 @@ mod tests {
         assert_eq!(
             new_session(&spec, &sep()).unwrap(),
             [
-                "new-session", "-d", "-s", "craft-0123", "-n", "shell", "-x", "200", "-y", "50",
-                "-c", "/work/my project", "-P", "-F", CREATED
+                "new-session",
+                "-d",
+                "-s",
+                "craft-0123",
+                "-n",
+                "shell",
+                "-x",
+                "200",
+                "-y",
+                "50",
+                "-c",
+                "/work/my project",
+                "-P",
+                "-F",
+                CREATED
             ]
         );
         let with_program = NewSession {
@@ -1022,8 +1082,19 @@ mod tests {
         assert_eq!(
             new_session(&with_program, &sep()).unwrap(),
             [
-                "new-session", "-d", "-s", "craft-0123", "-c", "/work/my project", "-P", "-F",
-                CREATED, "--", "tail", "-f", "/var/log/x;"
+                "new-session",
+                "-d",
+                "-s",
+                "craft-0123",
+                "-c",
+                "/work/my project",
+                "-P",
+                "-F",
+                CREATED,
+                "--",
+                "tail",
+                "-f",
+                "/var/log/x;"
             ]
         );
         for size in [(0, 10), (10, 0), (MAX_DIMENSION + 1, 10)] {
@@ -1081,15 +1152,31 @@ mod tests {
         assert_eq!(
             new_window(&window, &sep()).unwrap(),
             [
-                "new-window", "-d", "-t", "$2:", "-n", "logs", "-c", "/srv/##1 app", "-P", "-F",
-                CREATED, "--", "journalctl", "-f"
+                "new-window",
+                "-d",
+                "-t",
+                "$2:",
+                "-n",
+                "logs",
+                "-c",
+                "/srv/##1 app",
+                "-P",
+                "-F",
+                CREATED,
+                "--",
+                "journalctl",
+                "-f"
             ]
         );
         let focused = NewWindow {
             focus: FocusPolicy::Switch,
             ..window.clone()
         };
-        assert!(!new_window(&focused, &sep()).unwrap().contains(&"-d".to_owned()));
+        assert!(
+            !new_window(&focused, &sep())
+                .unwrap()
+                .contains(&"-d".to_owned())
+        );
 
         let split = SplitPane {
             target: PaneId::new(5),
@@ -1101,7 +1188,20 @@ mod tests {
         };
         assert_eq!(
             split_window(&split, caps(), &sep()).unwrap(),
-            ["split-window", "-d", "-h", "-t", "%5", "-l", "30%", "-c", "/tmp", "-P", "-F", CREATED]
+            [
+                "split-window",
+                "-d",
+                "-h",
+                "-t",
+                "%5",
+                "-l",
+                "30%",
+                "-c",
+                "/tmp",
+                "-P",
+                "-F",
+                CREATED
+            ]
         );
         let old = TmuxCapabilities {
             split_size_percent: false,
@@ -1149,7 +1249,12 @@ mod tests {
         let single = PaneCommand::program(["my prog; rm -rf $HOME"]);
         assert_eq!(
             single.arguments().unwrap(),
-            ["/bin/sh", "-c", "exec \"$0\" \"$@\"", "my prog; rm -rf $HOME"]
+            [
+                "/bin/sh",
+                "-c",
+                "exec \"$0\" \"$@\"",
+                "my prog; rm -rf $HOME"
+            ]
         );
         // Only the explicit user shell line is a single argument.
         let line = PaneCommand::ShellLine("npm test | tee log".into());
@@ -1191,19 +1296,41 @@ mod tests {
     #[test]
     fn respawn_requires_a_program() {
         assert_eq!(
-            respawn_pane(PaneId::new(3), Path::new("/w"), &PaneCommand::program(["make", "test"]))
-                .unwrap(),
-            ["respawn-pane", "-k", "-t", "%3", "-c", "/w", "--", "make", "test"]
+            respawn_pane(
+                PaneId::new(3),
+                Path::new("/w"),
+                &PaneCommand::program(["make", "test"])
+            )
+            .unwrap(),
+            [
+                "respawn-pane",
+                "-k",
+                "-t",
+                "%3",
+                "-c",
+                "/w",
+                "--",
+                "make",
+                "test"
+            ]
         );
         assert!(respawn_pane(PaneId::new(3), Path::new("/w"), &PaneCommand::DefaultShell).is_err());
         assert!(
-            respawn_pane(PaneId::new(3), Path::new("w"), &PaneCommand::program(["a", "b"])).is_err()
+            respawn_pane(
+                PaneId::new(3),
+                Path::new("w"),
+                &PaneCommand::program(["a", "b"])
+            )
+            .is_err()
         );
     }
 
     #[test]
     fn selection_resize_and_layout_argv() {
-        assert_eq!(select_window(WindowId::new(4)), ["select-window", "-t", "@4"]);
+        assert_eq!(
+            select_window(WindowId::new(4)),
+            ["select-window", "-t", "@4"]
+        );
         assert_eq!(select_pane(PaneId::new(9)), ["select-pane", "-t", "%9"]);
         assert_eq!(
             select_layout(WindowId::new(4), LayoutPreset::MainVertical),
@@ -1267,7 +1394,15 @@ mod tests {
     #[test]
     fn literal_text_and_named_keys_are_separate() {
         // Literal: key names are just letters, flags are just text.
-        for text in ["Enter", "C-c", "-l", "--", "#{pid}", "rm -rf /;", "ünï 日本"] {
+        for text in [
+            "Enter",
+            "C-c",
+            "-l",
+            "--",
+            "#{pid}",
+            "rm -rf /;",
+            "ünï 日本",
+        ] {
             assert_eq!(
                 send_literal(PaneId::new(2), text).unwrap(),
                 ["send-keys", "-t", "%2", "-l", "--", text]
@@ -1279,8 +1414,11 @@ mod tests {
         assert!(send_literal(PaneId::new(2), &"x".repeat(MAX_SEND_BYTES + 1)).is_err());
 
         assert_eq!(
-            send_named_keys(PaneId::new(2), &[Key::Ctrl('c'), Key::Enter, Key::Function(5)])
-                .unwrap(),
+            send_named_keys(
+                PaneId::new(2),
+                &[Key::Ctrl('c'), Key::Enter, Key::Function(5)]
+            )
+            .unwrap(),
             ["send-keys", "-t", "%2", "--", "C-c", "Enter", "F5"]
         );
         assert!(send_named_keys(PaneId::new(2), &[]).is_err());
@@ -1309,8 +1447,20 @@ mod tests {
             assert!(name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-'));
         }
         for bad in [
-            "", "NotAKey", "C-", "C-cc", "C-;", "M- ", "F0", "F13", "F123", "Enter;", "-l",
-            "kill-server", "#{pid}", "C-c Enter",
+            "",
+            "NotAKey",
+            "C-",
+            "C-cc",
+            "C-;",
+            "M- ",
+            "F0",
+            "F13",
+            "F123",
+            "Enter;",
+            "-l",
+            "kill-server",
+            "#{pid}",
+            "C-c Enter",
         ] {
             assert!(bad.parse::<Key>().is_err(), "{bad:?}");
         }
@@ -1349,7 +1499,10 @@ mod tests {
     fn destructive_argv_addresses_identifiers_only() {
         assert_eq!(kill_pane(PaneId::new(1)), ["kill-pane", "-t", "%1"]);
         assert_eq!(kill_window(WindowId::new(2)), ["kill-window", "-t", "@2"]);
-        assert_eq!(kill_session(SessionId::new(3)), ["kill-session", "-t", "$3"]);
+        assert_eq!(
+            kill_session(SessionId::new(3)),
+            ["kill-session", "-t", "$3"]
+        );
     }
 
     #[test]
@@ -1362,7 +1515,15 @@ mod tests {
         );
         assert_eq!(
             set_option(OptionScope::Window(WindowId::new(4)), &name, "-v;").unwrap(),
-            ["set-option", "-w", "-t", "@4", "--", "@craft-pane-id", "-v;"]
+            [
+                "set-option",
+                "-w",
+                "-t",
+                "@4",
+                "--",
+                "@craft-pane-id",
+                "-v;"
+            ]
         );
         let history = OptionName::new("history-limit").unwrap();
         assert_eq!(
@@ -1379,10 +1540,21 @@ mod tests {
         );
         assert_eq!(
             show_option(OptionScope::Pane(PaneId::new(1)), &name, true),
-            ["show-options", "-A", "-v", "-p", "-t", "%1", "--", "@craft-pane-id"]
+            [
+                "show-options",
+                "-A",
+                "-v",
+                "-p",
+                "-t",
+                "%1",
+                "--",
+                "@craft-pane-id"
+            ]
         );
         assert!(set_option(OptionScope::Session(SessionId::new(0)), &history, "a\nb").is_err());
-        for bad in ["", "@", "-g", "a b", "status;", "A", "@x y", "#{pid}", "@-x"] {
+        for bad in [
+            "", "@", "-g", "a b", "status;", "A", "@x y", "#{pid}", "@-x",
+        ] {
             assert!(OptionName::new(bad).is_err(), "{bad:?}");
         }
         // No builder can produce a global flag.
@@ -1392,7 +1564,10 @@ mod tests {
             show_option(OptionScope::Pane(PaneId::new(0)), &history, true),
         ];
         for args in all {
-            assert!(!args.iter().any(|arg| arg == "-g" || arg == "-s"), "{args:?}");
+            assert!(
+                !args.iter().any(|arg| arg == "-g" || arg == "-s"),
+                "{args:?}"
+            );
         }
     }
 

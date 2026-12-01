@@ -332,13 +332,17 @@ impl Registry {
     /// The record for one server instance.
     #[must_use]
     pub fn server(&self, server: &ServerIdentity) -> Option<&ServerRecord> {
-        self.data.servers.iter().find(|record| record.server == *server)
+        self.data
+            .servers
+            .iter()
+            .find(|record| record.server == *server)
     }
 
     /// Whether `object` is recorded for exactly this server instance.
     #[must_use]
     pub fn contains(&self, server: &ServerIdentity, object: ObjectId) -> bool {
-        self.server(server).is_some_and(|record| record.contains(object))
+        self.server(server)
+            .is_some_and(|record| record.contains(object))
     }
 
     /// The recorded session of `workspace` in this server instance.
@@ -783,7 +787,11 @@ mod tests {
                 panic!("{text:?} should have been recovered");
             };
             assert!(registry.servers().is_empty());
-            assert_eq!(std::fs::read_to_string(&backup).unwrap(), text, "nothing is lost");
+            assert_eq!(
+                std::fs::read_to_string(&backup).unwrap(),
+                text,
+                "nothing is lost"
+            );
             assert!(!path.exists());
         }
     }

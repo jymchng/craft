@@ -41,9 +41,7 @@ use super::command::{
 use super::error::TmuxError;
 use super::exec::TmuxExec;
 use super::format::{Created, PaneInfo, SessionInfo, WindowInfo};
-use super::ids::{
-    ObjectId, PaneId, SessionId, WindowId, WorkspaceId, validate_window_name,
-};
+use super::ids::{ObjectId, PaneId, SessionId, WindowId, WorkspaceId, validate_window_name};
 use super::ownership::{
     Authority, CleanupReport, CleanupScope, Confirmation, Ownership, Reconciliation, Survey,
     TmuxGuard,
@@ -438,7 +436,11 @@ impl<E: TmuxExec> ManagedWorkspace<E> {
         if first.active {
             return Some(first.id);
         }
-        Some(owned.find(|pane| pane.active).map_or(first.id, |pane| pane.id))
+        Some(
+            owned
+                .find(|pane| pane.active)
+                .map_or(first.id, |pane| pane.id),
+        )
     }
 
     /// Runs a program as the process of a new managed pane and returns where
@@ -508,7 +510,11 @@ impl<E: TmuxExec> ManagedWorkspace<E> {
     /// # Errors
     /// [`TmuxError::Refused`] when the pane is not in the managed session,
     /// plus the errors of [`super::client::TmuxClient::capture_pane`].
-    pub async fn capture(&self, pane: PaneId, capture: &Capture) -> Result<CapturedPane, TmuxError> {
+    pub async fn capture(
+        &self,
+        pane: PaneId,
+        capture: &Capture,
+    ) -> Result<CapturedPane, TmuxError> {
         let survey = self.guard.survey().await?;
         let session = survey.session_of(&self.config.id);
         let inside = survey
@@ -743,7 +749,10 @@ mod tests {
             .await
             .unwrap();
         let split = fake.commands_named("split-window").pop().unwrap();
-        assert!(split.windows(2).any(|pair| pair == ["-l", "30%"]), "{split:?}");
+        assert!(
+            split.windows(2).any(|pair| pair == ["-l", "30%"]),
+            "{split:?}"
+        );
         assert!(split.contains(&"-h".to_owned()) && split.contains(&"-d".to_owned()));
         let view = workspace.summary().await.unwrap().unwrap();
         let logs = view
@@ -778,9 +787,8 @@ mod tests {
         workspace.open_window(&WindowKind::Logs).await.unwrap();
 
         // The wrong confirmation changes nothing.
-        let wrong = Confirmation::by_user(ConfirmScope::Workspace(
-            WorkspaceId::new("/other").unwrap(),
-        ));
+        let wrong =
+            Confirmation::by_user(ConfirmScope::Workspace(WorkspaceId::new("/other").unwrap()));
         assert!(matches!(
             workspace.teardown(&wrong).await,
             Err(TmuxError::Refused { .. })
@@ -788,7 +796,11 @@ mod tests {
         assert_eq!(fake.pane_ids().len(), 2);
 
         let preview = workspace.teardown_preview().await.unwrap();
-        assert_eq!(preview.closed.len(), 5, "two panes, two windows, the session");
+        assert_eq!(
+            preview.closed.len(),
+            5,
+            "two panes, two windows, the session"
+        );
         assert!(preview.left.is_empty());
         assert_eq!(fake.pane_ids().len(), 2, "a preview changes nothing");
 
@@ -798,7 +810,15 @@ mod tests {
         assert!(!fake.is_running());
         assert_eq!(fake.commands_named("kill-session").len(), 1);
         assert!(fake.commands_named("kill-server").is_empty());
-        assert!(workspace.guard().registry().lock().await.servers().is_empty());
+        assert!(
+            workspace
+                .guard()
+                .registry()
+                .lock()
+                .await
+                .servers()
+                .is_empty()
+        );
         // Tearing down again is a no-op.
         assert_eq!(
             workspace.teardown(&confirmation()).await.unwrap(),
@@ -853,7 +873,10 @@ mod tests {
         let second = workspace.ensure().await.unwrap();
         assert!(second.created);
         assert_eq!(second.reconciliation.stale_servers.len(), 1);
-        assert_eq!(second.session, first.session, "identifiers restart from zero");
+        assert_eq!(
+            second.session, first.session,
+            "identifiers restart from zero"
+        );
         let view = workspace.summary().await.unwrap().unwrap();
         assert_eq!(view.windows.len(), 1, "the old logs window is not assumed");
         let registry = workspace.guard().registry().lock().await;

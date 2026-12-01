@@ -22,8 +22,8 @@ use craft_tui::tmux::{
     NewWindow, NotOwned, ObjectId, OperatingMode, Ownership, PaneCommand, PaneId, PaneScope,
     PlanAction, Resize, RunIn, RunPlacement, RunSpec, SendText, SplitDirection, SplitPane,
     SplitPreset, SplitSize, TmuxClient, TmuxCommand, TmuxEnvironment, TmuxError, TmuxEvent,
-    TmuxGuard, TmuxReply, TmuxService, TmuxServiceConfig, WindowKind, WorkspaceConfig,
-    WorkspaceId, detect, parse_command,
+    TmuxGuard, TmuxReply, TmuxService, TmuxServiceConfig, WindowKind, WorkspaceConfig, WorkspaceId,
+    detect, parse_command,
 };
 use support_tmux::{ScopedExec, TestServer, eventually};
 use tokio_util::sync::CancellationToken;
@@ -54,7 +54,10 @@ async fn guard(server: &TestServer) -> TmuxGuard<ScopedExec> {
 }
 
 fn workspace(server: &TestServer, guard: TmuxGuard<ScopedExec>) -> ManagedWorkspace<ScopedExec> {
-    ManagedWorkspace::new(guard, WorkspaceConfig::new(workspace_id(), server.work_dir()))
+    ManagedWorkspace::new(
+        guard,
+        WorkspaceConfig::new(workspace_id(), server.work_dir()),
+    )
 }
 
 fn confirm_workspace() -> Confirmation {
@@ -82,7 +85,7 @@ async fn exit_status(client: &TmuxClient<ScopedExec>, pane: PaneId) -> (Option<i
 }
 
 #[tokio::test]
-async fn detection_reports_the_installed_tmux() {
+async fn tmux_detection_reports_the_installed_tmux() {
     let Some(server) = TestServer::prepare("detection_reports_the_installed_tmux") else {
         return;
     };
@@ -112,7 +115,10 @@ async fn detection_reports_the_installed_tmux() {
     // Inside a pane, the environment tmux provides parses to the pane's own
     // identifiers and the server's process id.
     let env_file = server.dir.path().join("env.txt");
-    let script = format!("printf '%s\\n%s\\n' \"$TMUX\" \"$TMUX_PANE\" > '{}'; exec tail -f /dev/null", env_file.display());
+    let script = format!(
+        "printf '%s\\n%s\\n' \"$TMUX\" \"$TMUX_PANE\" > '{}'; exec tail -f /dev/null",
+        env_file.display()
+    );
     let created = client
         .new_session(&NewSession {
             command: PaneCommand::program(["sh", "-c", script.as_str()]),
@@ -150,7 +156,7 @@ async fn detection_reports_the_installed_tmux() {
 }
 
 #[tokio::test]
-async fn sessions_windows_and_panes_are_created_listed_and_changed() {
+async fn tmux_sessions_windows_and_panes_are_created_listed_and_changed() {
     let Some(server) = TestServer::prepare("sessions_windows_and_panes") else {
         return;
     };
@@ -223,8 +229,17 @@ async fn sessions_windows_and_panes_are_created_listed_and_changed() {
     assert_eq!(listed.name, "logs 日本 'q' a:b.c;");
     assert_eq!(listed.panes, 3);
     assert!(!listed.active, "creating a window did not take focus");
-    assert!(windows.iter().find(|w| w.id == first.window).unwrap().active);
-    let panes = client.list_panes(PaneScope::Window(logs.window)).await.unwrap();
+    assert!(
+        windows
+            .iter()
+            .find(|w| w.id == first.window)
+            .unwrap()
+            .active
+    );
+    let panes = client
+        .list_panes(PaneScope::Window(logs.window))
+        .await
+        .unwrap();
     assert_eq!(panes.len(), 3);
     let original = panes.iter().find(|p| p.id == logs.pane).unwrap();
     assert!(original.active, "splitting did not move the active pane");
@@ -234,7 +249,15 @@ async fn sessions_windows_and_panes_are_created_listed_and_changed() {
     })
     .await;
     assert_eq!(PathBuf::from(path), odd_dir.canonicalize().unwrap());
-    assert!(!server.work_dir().join("nope").exists() && !odd_dir.join("nope").exists());
+    // Had the directory been expanded as a format, `#(touch nope)` would have
+    // run in the server's working directory (this process's).
+    for dir in [
+        server.work_dir(),
+        odd_dir.clone(),
+        std::env::current_dir().unwrap(),
+    ] {
+        assert!(!dir.join("nope").exists(), "{}", dir.display());
+    }
     let below_state = panes.iter().find(|p| p.id == below.pane).unwrap();
     assert_eq!(below_state.height, 10);
     assert_eq!(client.list_sessions().await.unwrap()[0].windows, 2);
@@ -289,7 +312,11 @@ async fn sessions_windows_and_panes_are_created_listed_and_changed() {
         Err(TmuxError::InvalidArgument { .. })
     ));
     guard
-        .select_layout(logs.window, LayoutPreset::EvenHorizontal, Authority::Owned(&window_proof))
+        .select_layout(
+            logs.window,
+            LayoutPreset::EvenHorizontal,
+            Authority::Owned(&window_proof),
+        )
         .await
         .unwrap();
     let widths: Vec<u32> = client
@@ -299,37 +326,67 @@ async fn sessions_windows_and_panes_are_created_listed_and_changed() {
         .iter()
         .map(|p| p.width)
         .collect();
-    assert!(widths.iter().max().unwrap() - widths.iter().min().unwrap() <= 2, "{widths:?}");
+    assert!(
+        widths.iter().max().unwrap() - widths.iter().min().unwrap() <= 2,
+        "{widths:?}"
+    );
 
     // Selection is explicit, and it is the only thing that moved focus.
-    guard.select_window(logs.window, ExplicitRequest::by_user()).await.unwrap();
-    guard.select_pane(right.pane, ExplicitRequest::by_user()).await.unwrap();
+    guard
+        .select_window(logs.window, ExplicitRequest::by_user())
+        .await
+        .unwrap();
+    guard
+        .select_pane(right.pane, ExplicitRequest::by_user())
+        .await
+        .unwrap();
     let location = client.locate(right.pane).await.unwrap();
     assert!(location.window.active && location.pane.active);
 
     assert_eq!(
-        guard.detach_clients(first.session, Authority::Owned(&guard.prove(first.session).await.unwrap())).await.unwrap(),
+        guard
+            .detach_clients(
+                first.session,
+                Authority::Owned(&guard.prove(first.session).await.unwrap())
+            )
+            .await
+            .unwrap(),
         0,
         "nothing is attached to a detached session"
     );
     let attach = client
-        .attach_command(first.session, &TmuxEnvironment::from_env(&MapEnv::default()))
+        .attach_command(
+            first.session,
+            &TmuxEnvironment::from_env(&MapEnv::default()),
+        )
         .unwrap();
     assert_eq!(attach.mode, AttachMode::Attach);
     assert_eq!(
         attach.args,
-        ["-u", "-f", "/dev/null", "-L", server.socket.as_str(), "attach-session", "-t", &first.session.to_string()]
+        [
+            "-u",
+            "-f",
+            "/dev/null",
+            "-L",
+            server.socket.as_str(),
+            "attach-session",
+            "-t",
+            &first.session.to_string()
+        ]
     );
     server.finish();
 }
 
 #[tokio::test]
-async fn programs_run_as_the_pane_process_and_report_their_exit_status() {
+async fn tmux_programs_run_as_the_pane_process_and_report_their_exit_status() {
     let Some(server) = TestServer::prepare("programs_run_as_the_pane_process") else {
         return;
     };
     let client = server.client();
-    let first = client.new_session(&session_spec(&server, "run")).await.unwrap();
+    let first = client
+        .new_session(&session_spec(&server, "run"))
+        .await
+        .unwrap();
     let run = |command: PaneCommand, placement: RunPlacement| RunSpec {
         placement,
         start_dir: server.work_dir(),
@@ -344,7 +401,10 @@ async fn programs_run_as_the_pane_process_and_report_their_exit_status() {
     // A program that exits immediately: the status is still there, because
     // remain-on-exit is set before it starts.
     let quick = client
-        .run_in_pane(&run(PaneCommand::program(["sh", "-c", "echo out; exit 7"]), new_window()))
+        .run_in_pane(&run(
+            PaneCommand::program(["sh", "-c", "echo out; exit 7"]),
+            new_window(),
+        ))
         .await
         .unwrap();
     assert_eq!(exit_status(&client, quick.pane).await, (Some(7), None));
@@ -367,7 +427,10 @@ async fn programs_run_as_the_pane_process_and_report_their_exit_status() {
 
     // Killed by a signal.
     let signalled = client
-        .run_in_pane(&run(PaneCommand::program(["sh", "-c", "kill -TERM $$"]), new_window()))
+        .run_in_pane(&run(
+            PaneCommand::program(["sh", "-c", "kill -TERM $$"]),
+            new_window(),
+        ))
         .await
         .unwrap();
     let (status, signal) = exit_status(&client, signalled.pane).await;
@@ -386,7 +449,10 @@ async fn programs_run_as_the_pane_process_and_report_their_exit_status() {
         .unwrap();
     assert_eq!(exit_status(&client, printed.pane).await.0, Some(0));
     let text = capture_all(&client, printed.pane).await;
-    assert!(text.contains(&format!("[{hostile}][end;][kill-server]")), "{text}");
+    assert!(
+        text.contains(&format!("[{hostile}][end;][kill-server]")),
+        "{text}"
+    );
     assert!(!canary.exists());
 
     // A single-element program is not handed to a shell either: its name is
@@ -410,13 +476,16 @@ async fn programs_run_as_the_pane_process_and_report_their_exit_status() {
     assert_eq!(exit_status(&client, shell_line.pane).await.0, Some(3));
     assert!(capture_all(&client, shell_line.pane).await.contains("42"));
 
-    assert!(server.is_running(), "no argument was parsed as a tmux command");
+    assert!(
+        server.is_running(),
+        "no argument was parsed as a tmux command"
+    );
     assert_eq!(client.list_sessions().await.unwrap().len(), 1);
     server.finish();
 }
 
 #[tokio::test]
-async fn text_and_keys_are_sent_and_output_is_captured() {
+async fn tmux_text_and_keys_are_sent_and_output_is_captured() {
     let Some(server) = TestServer::prepare("text_and_keys_are_sent") else {
         return;
     };
@@ -464,7 +533,9 @@ async fn text_and_keys_are_sent_and_output_is_captured() {
         submit: false,
     };
     assert!(matches!(
-        guard.send_text(created.pane, &multi, Authority::Owned(&proof)).await,
+        guard
+            .send_text(created.pane, &multi, Authority::Owned(&proof))
+            .await,
         Err(TmuxError::InvalidArgument { .. })
     ));
     guard
@@ -512,11 +583,11 @@ async fn text_and_keys_are_sent_and_output_is_captured() {
     assert!(coloured.text.contains("first"));
 
     // Named keys: Ctrl+D ends `cat`; the pane (and the session) closes.
+    let pid = server.server_pid();
     guard
         .send_keys(created.pane, &[Key::Ctrl('d')], Authority::Owned(&proof))
         .await
         .unwrap();
-    let pid = server.server_pid();
     eventually("cat to exit", || async {
         (!server.is_running()).then_some(())
     })
@@ -529,7 +600,7 @@ async fn text_and_keys_are_sent_and_output_is_captured() {
 }
 
 #[tokio::test]
-async fn managed_workspace_lifecycle() {
+async fn tmux_managed_workspace_lifecycle() {
     let Some(server) = TestServer::prepare("managed_workspace_lifecycle") else {
         return;
     };
@@ -542,7 +613,11 @@ async fn managed_workspace_lifecycle() {
     assert!(!workspace.ensure().await.unwrap().created, "idempotent");
     let logs = workspace.open_window(&WindowKind::Logs).await.unwrap();
     assert_eq!(
-        workspace.open_window(&WindowKind::Logs).await.unwrap().window,
+        workspace
+            .open_window(&WindowKind::Logs)
+            .await
+            .unwrap()
+            .window,
         logs.window
     );
     let task = workspace
@@ -602,7 +677,10 @@ async fn managed_workspace_lifecycle() {
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
-        let mode = std::fs::metadata(server.registry_path()).unwrap().permissions().mode();
+        let mode = std::fs::metadata(server.registry_path())
+            .unwrap()
+            .permissions()
+            .mode();
         assert_eq!(mode & 0o777, 0o600);
     }
     {
@@ -610,7 +688,14 @@ async fn managed_workspace_lifecycle() {
         assert_eq!(registry.servers().len(), 1);
         let record = &registry.servers()[0];
         assert_eq!(record.selector, selector_key(&server.selector()));
-        assert_eq!((record.sessions.len(), record.windows.len(), record.panes.len()), (1, 3, 4));
+        assert_eq!(
+            (
+                record.sessions.len(),
+                record.windows.len(),
+                record.panes.len()
+            ),
+            (1, 3, 4)
+        );
     }
 
     // Teardown needs the right confirmation, then closes everything; the
@@ -625,14 +710,22 @@ async fn managed_workspace_lifecycle() {
     let report = workspace.teardown(&confirm_workspace()).await.unwrap();
     assert_eq!(report.closed.len(), 8, "{report:?}");
     assert!(report.left.is_empty());
-    assert!(workspace.guard().registry().lock().await.servers().is_empty());
+    assert!(
+        workspace
+            .guard()
+            .registry()
+            .lock()
+            .await
+            .servers()
+            .is_empty()
+    );
     assert!(!server.exec.ran("kill-server"));
     assert_eq!(workspace.find().await.unwrap(), None);
     server.finish_expecting_exit(pid);
 }
 
 #[tokio::test]
-async fn a_user_pane_inside_the_managed_session_is_never_closed() {
+async fn tmux_a_user_pane_inside_the_managed_session_is_never_closed() {
     let Some(server) = TestServer::prepare("a_user_pane_inside_the_managed_session") else {
         return;
     };
@@ -644,16 +737,39 @@ async fn a_user_pane_inside_the_managed_session_is_never_closed() {
 
     // The user splits Craft's shell window and opens a window of their own.
     let user_pane = pane_id(&server.user_ok(&[
-        "split-window", "-d", "-t", &shell.pane.to_string(), "-P", "-F", "#{pane_id}", "--", "tail", "-f", "/dev/null",
+        "split-window",
+        "-d",
+        "-t",
+        &shell.pane.to_string(),
+        "-P",
+        "-F",
+        "#{pane_id}",
+        "--",
+        "tail",
+        "-f",
+        "/dev/null",
     ]));
     let user_window_pane = pane_id(&server.user_ok(&[
-        "new-window", "-d", "-t", &format!("{}:", handle.session), "-P", "-F", "#{pane_id}", "--", "tail", "-f", "/dev/null",
+        "new-window",
+        "-d",
+        "-t",
+        &format!("{}:", handle.session),
+        "-P",
+        "-F",
+        "#{pane_id}",
+        "--",
+        "tail",
+        "-f",
+        "/dev/null",
     ]));
 
     // The user's pane inherits Craft's session and window tags, exactly as
     // the research probe found, and is still not Craft's.
     let inherited = server.user_ok(&[
-        "display-message", "-p", "-t", &user_pane.to_string(),
+        "display-message",
+        "-p",
+        "-t",
+        &user_pane.to_string(),
         "#{@craft-session-id}|#{@craft-window-id}|#{@craft-owner}|#{@craft-pane-id}",
     ]);
     let owner = guard.registry().lock().await.owner().as_str().to_owned();
@@ -662,22 +778,37 @@ async fn a_user_pane_inside_the_managed_session_is_never_closed() {
         format!("{}|{}|{owner}|", handle.session, shell.window)
     );
     let survey = guard.survey().await.unwrap();
-    assert_eq!(survey.ownership(user_pane), Ownership::NotCraft(NotOwned::NotRegistered));
+    assert_eq!(
+        survey.ownership(user_pane),
+        Ownership::NotCraft(NotOwned::NotRegistered)
+    );
     assert!(!survey.is_craft(user_window_pane));
     assert!(survey.is_craft(shell.pane) && survey.is_craft(shell.window));
 
     // Kill attempts on the user's pane, and on anything containing it.
-    assert!(matches!(guard.prove(user_pane).await, Err(TmuxError::Refused { .. })));
+    assert!(matches!(
+        guard.prove(user_pane).await,
+        Err(TmuxError::Refused { .. })
+    ));
     let window_proof = guard.prove(shell.window).await.unwrap();
     let refusal = guard
-        .kill_window(window_proof, &Confirmation::by_user(ConfirmScope::Object(shell.window.into())))
+        .kill_window(
+            window_proof,
+            &Confirmation::by_user(ConfirmScope::Object(shell.window.into())),
+        )
         .await
         .unwrap_err();
-    assert!(matches!(&refusal, TmuxError::Refused { reason } if reason.contains(&user_pane.to_string())), "{refusal:?}");
+    assert!(
+        matches!(&refusal, TmuxError::Refused { reason } if reason.contains(&user_pane.to_string())),
+        "{refusal:?}"
+    );
     let session_proof = guard.prove(handle.session).await.unwrap();
     assert!(matches!(
         guard
-            .kill_session(session_proof, &Confirmation::by_user(ConfirmScope::Object(handle.session.into())))
+            .kill_session(
+                session_proof,
+                &Confirmation::by_user(ConfirmScope::Object(handle.session.into()))
+            )
             .await,
         Err(TmuxError::Refused { .. })
     ));
@@ -685,10 +816,23 @@ async fn a_user_pane_inside_the_managed_session_is_never_closed() {
     let service = service(&server, true);
     let close = parse_command(&format!("close {user_pane}")).unwrap();
     assert!(matches!(
-        service.execute(close, Some(Confirmation::by_user(ConfirmScope::EverythingOwned))).await,
+        service
+            .execute(
+                close,
+                Some(Confirmation::by_user(ConfirmScope::EverythingOwned))
+            )
+            .await,
         Err(TmuxError::Refused { .. })
     ));
-    assert_eq!(server.client().list_panes(PaneScope::All).await.unwrap().len(), 4);
+    assert_eq!(
+        server
+            .client()
+            .list_panes(PaneScope::All)
+            .await
+            .unwrap()
+            .len(),
+        4
+    );
     for needle in ["kill-pane", "kill-window", "kill-session", "kill-server"] {
         assert!(!server.exec.ran(needle), "{needle} must not have been run");
     }
@@ -709,22 +853,63 @@ async fn a_user_pane_inside_the_managed_session_is_never_closed() {
         .iter()
         .map(|pane| pane.id)
         .collect();
-    assert_eq!(remaining, [user_pane, user_window_pane], "exactly the user's panes remain");
-    assert!(server.is_running(), "the session with the user's work is alive");
+    assert_eq!(
+        remaining,
+        [user_pane, user_window_pane],
+        "exactly the user's panes remain"
+    );
+    assert!(
+        server.is_running(),
+        "the session with the user's work is alive"
+    );
     assert!(!server.exec.ran("kill-session") && !server.exec.ran("kill-server"));
     server.finish();
 }
 
 #[tokio::test]
-async fn a_foreign_session_on_the_same_server_is_never_touched() {
+async fn tmux_a_foreign_session_on_the_same_server_is_never_touched() {
     let Some(server) = TestServer::prepare("a_foreign_session_on_the_same_server") else {
         return;
     };
     // The user's session exists first; Craft's managed session joins it.
-    server.user_ok(&["new-session", "-d", "-s", "mine", "-x", "80", "-y", "24", "--", "tail", "-f", "/dev/null"]);
-    server.user_ok(&["new-window", "-d", "-t", "=mine:", "--", "tail", "-f", "/dev/null"]);
-    let before = server.user_ok(&["list-panes", "-a", "-F", "#{session_name} #{window_id} #{pane_id} #{pane_pid}"]);
-    let active_before = server.user_ok(&["display-message", "-p", "-t", "=mine:", "#{window_id} #{pane_id}"]);
+    server.user_ok(&[
+        "new-session",
+        "-d",
+        "-s",
+        "mine",
+        "-x",
+        "80",
+        "-y",
+        "24",
+        "--",
+        "tail",
+        "-f",
+        "/dev/null",
+    ]);
+    server.user_ok(&[
+        "new-window",
+        "-d",
+        "-t",
+        "=mine:",
+        "--",
+        "tail",
+        "-f",
+        "/dev/null",
+    ]);
+    let before = server.user_ok(&[
+        "list-panes",
+        "-a",
+        "-F",
+        "#{session_name} #{window_id} #{pane_id} #{pane_pid}",
+    ]);
+    let active_before = server.user_ok(&[
+        "display-message",
+        "-p",
+        "-t",
+        "=mine:",
+        "#{window_id} #{pane_id}",
+    ]);
+    let options_before = server.user_ok(&["show-options", "-t", "=mine:"]);
 
     let workspace = workspace(&server, guard(&server).await);
     let guard = workspace.guard().clone();
@@ -732,31 +917,62 @@ async fn a_foreign_session_on_the_same_server_is_never_touched() {
     workspace.open_window(&WindowKind::Logs).await.unwrap();
 
     let survey = guard.survey().await.unwrap();
-    let foreign = survey.snapshot.sessions.iter().find(|s| s.name == "mine").unwrap();
+    let foreign = survey
+        .snapshot
+        .sessions
+        .iter()
+        .find(|s| s.name == "mine")
+        .unwrap();
     assert!(!survey.is_craft(foreign.id));
-    assert!(matches!(guard.prove(foreign.id).await, Err(TmuxError::Refused { .. })));
+    assert!(matches!(
+        guard.prove(foreign.id).await,
+        Err(TmuxError::Refused { .. })
+    ));
     // Managed configuration is refused there too.
     assert!(matches!(
-        ManagedConfig::new(guard.clone()).apply(foreign.id, ConfigOptIn::by_user()).await,
+        ManagedConfig::new(guard.clone())
+            .apply(foreign.id, ConfigOptIn::by_user())
+            .await,
         Err(TmuxError::Refused { .. })
     ));
 
     // A whole-server cleanup closes Craft's session and nothing else.
     let everything = Confirmation::by_user(ConfirmScope::EverythingOwned);
-    let report = guard.cleanup(CleanupScope::Server, &everything).await.unwrap();
+    let report = guard
+        .cleanup(CleanupScope::Server, &everything)
+        .await
+        .unwrap();
     assert_eq!(report.closed.len(), 5, "{report:?}");
     assert!(report.left.is_empty(), "{report:?}");
-    let after = server.user_ok(&["list-panes", "-a", "-F", "#{session_name} #{window_id} #{pane_id} #{pane_pid}"]);
-    assert_eq!(after, before, "the user's session is byte-for-byte as it was");
-    let active_after = server.user_ok(&["display-message", "-p", "-t", "=mine:", "#{window_id} #{pane_id}"]);
+    let after = server.user_ok(&[
+        "list-panes",
+        "-a",
+        "-F",
+        "#{session_name} #{window_id} #{pane_id} #{pane_pid}",
+    ]);
+    assert_eq!(
+        after, before,
+        "the user's session is byte-for-byte as it was"
+    );
+    let active_after = server.user_ok(&[
+        "display-message",
+        "-p",
+        "-t",
+        "=mine:",
+        "#{window_id} #{pane_id}",
+    ]);
     assert_eq!(active_after, active_before, "the user's focus never moved");
-    assert_eq!(server.user_ok(&["show-options", "-t", "=mine:"]), "", "no option was set on it");
+    assert_eq!(
+        server.user_ok(&["show-options", "-t", "=mine:"]),
+        options_before,
+        "no option was set on it"
+    );
     assert!(!server.exec.ran("kill-server"));
     server.finish();
 }
 
 #[tokio::test]
-async fn a_server_restart_invalidates_stale_registry_entries() {
+async fn tmux_a_server_restart_invalidates_stale_registry_entries() {
     let Some(server) = TestServer::prepare("a_server_restart_invalidates") else {
         return;
     };
@@ -773,8 +989,9 @@ async fn a_server_restart_invalidates_stale_registry_entries() {
     let old_pid = server.server_pid();
     server.user_ok(&["kill-server"]);
     eventually("the old server to exit", || async {
-        (!server.is_running() && old_pid.is_some_and(|pid| !std::path::Path::new(&format!("/proc/{pid}")).exists()))
-            .then_some(())
+        (!server.is_running()
+            && old_pid.is_some_and(|pid| !std::path::Path::new(&format!("/proc/{pid}")).exists()))
+        .then_some(())
     })
     .await;
     // Server start times have one-second resolution; make sure the identity
@@ -782,17 +999,53 @@ async fn a_server_restart_invalidates_stale_registry_entries() {
     tokio::time::sleep(Duration::from_millis(1100)).await;
     let name = workspace.config().session_name.clone();
     let ids = server.user_ok(&[
-        "new-session", "-d", "-s", &name, "-P", "-F", "#{session_id} #{window_id} #{pane_id}", "--", "tail", "-f", "/dev/null",
+        "new-session",
+        "-d",
+        "-s",
+        &name,
+        "-P",
+        "-F",
+        "#{session_id} #{window_id} #{pane_id}",
+        "--",
+        "tail",
+        "-f",
+        "/dev/null",
     ]);
     assert_eq!(
         ids,
         format!("{} {} {}", first.session, shell.window, shell.pane),
         "the new server reuses the old identifiers"
     );
-    server.user_ok(&["set-option", "-t", &first.session.to_string(), "@craft-session-id", &first.session.to_string()]);
-    server.user_ok(&["set-option", "-t", &first.session.to_string(), "@craft-owner", &owner]);
-    server.user_ok(&["set-option", "-w", "-t", &shell.window.to_string(), "@craft-window-id", &shell.window.to_string()]);
-    server.user_ok(&["set-option", "-p", "-t", &shell.pane.to_string(), "@craft-pane-id", &shell.pane.to_string()]);
+    server.user_ok(&[
+        "set-option",
+        "-t",
+        &first.session.to_string(),
+        "@craft-session-id",
+        &first.session.to_string(),
+    ]);
+    server.user_ok(&[
+        "set-option",
+        "-t",
+        &first.session.to_string(),
+        "@craft-owner",
+        &owner,
+    ]);
+    server.user_ok(&[
+        "set-option",
+        "-w",
+        "-t",
+        &shell.window.to_string(),
+        "@craft-window-id",
+        &shell.window.to_string(),
+    ]);
+    server.user_ok(&[
+        "set-option",
+        "-p",
+        "-t",
+        &shell.pane.to_string(),
+        "@craft-pane-id",
+        &shell.pane.to_string(),
+    ]);
 
     let new_identity = guard.client().server_identity().await.unwrap();
     assert_ne!(new_identity, old_identity);
@@ -800,28 +1053,52 @@ async fn a_server_restart_invalidates_stale_registry_entries() {
 
     // Same ids, same tags, same socket: still not Craft's.
     let survey = guard.survey().await.unwrap();
-    for object in [ObjectId::from(first.session), shell.window.into(), shell.pane.into()] {
-        assert_eq!(survey.ownership(object), Ownership::NotCraft(NotOwned::NotRegistered), "{object}");
+    for object in [
+        ObjectId::from(first.session),
+        shell.window.into(),
+        shell.pane.into(),
+    ] {
+        assert_eq!(
+            survey.ownership(object),
+            Ownership::NotCraft(NotOwned::NotRegistered),
+            "{object}"
+        );
     }
     let refusal = guard
-        .kill_pane(proof, &Confirmation::by_user(ConfirmScope::Object(shell.pane.into())))
+        .kill_pane(
+            proof,
+            &Confirmation::by_user(ConfirmScope::Object(shell.pane.into())),
+        )
         .await
         .unwrap_err();
-    assert!(matches!(&refusal, TmuxError::Refused { reason } if reason.contains("restarted")), "{refusal:?}");
-    assert_eq!(workspace.teardown(&confirm_workspace()).await.unwrap().closed, Vec::new());
+    assert!(
+        matches!(&refusal, TmuxError::Refused { reason } if reason.contains("restarted")),
+        "{refusal:?}"
+    );
+    assert_eq!(
+        workspace
+            .teardown(&confirm_workspace())
+            .await
+            .unwrap()
+            .closed,
+        Vec::new()
+    );
     // The stale records are gone and the foreign session was not adopted.
     assert!(guard.registry().lock().await.servers().is_empty());
     assert!(matches!(
         workspace.ensure().await,
         Err(TmuxError::Refused { reason }) if reason.contains("not adopted")
     ));
-    assert_eq!(server.user_ok(&["list-panes", "-a", "-F", "#{pane_id}"]), shell.pane.to_string());
+    assert_eq!(
+        server.user_ok(&["list-panes", "-a", "-F", "#{pane_id}"]),
+        shell.pane.to_string()
+    );
     assert!(!server.exec.ran("kill-pane") && !server.exec.ran("kill-session"));
     server.finish();
 }
 
 #[tokio::test]
-async fn managed_configuration_is_scoped_planned_and_reverted() {
+async fn tmux_managed_configuration_is_scoped_planned_and_reverted() {
     let Some(server) = TestServer::prepare("managed_configuration") else {
         return;
     };
@@ -849,12 +1126,23 @@ async fn managed_configuration_is_scoped_planned_and_reverted() {
     assert_eq!(plan.items[2].action, PlanAction::KeepExisting);
     assert_eq!(local("history-limit"), "", "planning changed nothing");
 
-    let report = config.apply(handle.session, ConfigOptIn::by_user()).await.unwrap();
+    let report = config
+        .apply(handle.session, ConfigOptIn::by_user())
+        .await
+        .unwrap();
     assert_eq!(report.changed, ["history-limit", "renumber-windows"]);
     assert_eq!(local("history-limit"), "50000");
     assert_eq!(local("renumber-windows"), "on");
-    assert_eq!(local("status-left"), "mine", "an existing value is never overwritten");
-    assert_eq!(globals(), globals_before, "no global or server option changed");
+    assert_eq!(
+        local("status-left"),
+        "mine",
+        "an existing value is never overwritten"
+    );
+    assert_eq!(
+        globals(),
+        globals_before,
+        "no global or server option changed"
+    );
 
     let again = config.plan(handle.session).await.unwrap();
     assert!(!again.changes_anything());
@@ -893,7 +1181,7 @@ async fn run(service: &TmuxService<ScopedExec>, line: &str) -> TmuxReply {
 }
 
 #[tokio::test]
-async fn the_facade_drives_a_real_managed_workspace() {
+async fn tmux_the_facade_drives_a_real_managed_workspace() {
     let Some(server) = TestServer::prepare("the_facade_drives_a_real_managed_workspace") else {
         return;
     };
@@ -904,7 +1192,12 @@ async fn the_facade_drives_a_real_managed_workspace() {
     assert_eq!(status.managed.unwrap().state, ManagedState::NotRunning);
     assert!(!server.is_running());
 
-    let TmuxReply::Opened { session, pane: shell, .. } = run(&service, "new").await else {
+    let TmuxReply::Opened {
+        session,
+        pane: shell,
+        ..
+    } = run(&service, "new").await
+    else {
         panic!("expected Opened");
     };
     assert_eq!(service.refresh().await.unwrap(), Vec::new(), "baseline");
@@ -912,8 +1205,11 @@ async fn the_facade_drives_a_real_managed_workspace() {
     else {
         panic!("expected Opened");
     };
-    let TmuxReply::Opened { pane: task, .. } =
-        run(&service, "run --name build sh -c 'echo \"built ok\"; exit 2'").await
+    let TmuxReply::Opened { pane: task, .. } = run(
+        &service,
+        "run --name build sh -c 'echo \"built ok\"; exit 2'",
+    )
+    .await
     else {
         panic!("expected Opened");
     };
@@ -943,11 +1239,20 @@ async fn the_facade_drives_a_real_managed_workspace() {
         panic!("expected Tree");
     };
     assert_eq!(tree.len(), 1);
-    assert!(tree[0].windows.iter().flat_map(|w| &w.panes).all(|p| p.ownership.is_craft()));
+    assert!(
+        tree[0]
+            .windows
+            .iter()
+            .flat_map(|w| &w.panes)
+            .all(|p| p.ownership.is_craft())
+    );
     let TmuxReply::Attach(attach) = run(&service, "attach").await else {
         panic!("expected Attach");
     };
-    assert_eq!(attach.args.last().map(String::as_str), Some(&*session.to_string()));
+    assert_eq!(
+        attach.args.last().map(String::as_str),
+        Some(&*session.to_string())
+    );
     assert!(attach.args.contains(&server.socket));
     let TmuxReply::ConfigPlan(plan) = run(&service, "config").await else {
         panic!("expected ConfigPlan");
@@ -960,9 +1265,28 @@ async fn the_facade_drives_a_real_managed_workspace() {
     else {
         panic!("expected NeedsConfirmation");
     };
-    assert_eq!(server.client().list_panes(PaneScope::All).await.unwrap().len(), 3);
-    service.execute(close, Some(request.confirm())).await.unwrap();
-    assert_eq!(server.client().list_panes(PaneScope::All).await.unwrap().len(), 2);
+    assert_eq!(
+        server
+            .client()
+            .list_panes(PaneScope::All)
+            .await
+            .unwrap()
+            .len(),
+        3
+    );
+    service
+        .execute(close, Some(request.confirm()))
+        .await
+        .unwrap();
+    assert_eq!(
+        server
+            .client()
+            .list_panes(PaneScope::All)
+            .await
+            .unwrap()
+            .len(),
+        2
+    );
     let _ = shell;
 
     // Close the workspace: confirm first; then the server exits by itself.
@@ -974,21 +1298,27 @@ async fn the_facade_drives_a_real_managed_workspace() {
     assert!(request.will_leave.is_empty());
     assert!(server.is_running(), "asking changed nothing");
     let pid = server.server_pid();
-    let TmuxReply::Closed(report) = service.execute(close, Some(request.confirm())).await.unwrap()
+    let TmuxReply::Closed(report) = service
+        .execute(close, Some(request.confirm()))
+        .await
+        .unwrap()
     else {
         panic!("expected Closed");
     };
     assert_eq!(report.closed.len(), request.will_close.len());
     assert!(!server.exec.ran("kill-server"));
     let events = service.refresh().await.unwrap();
-    assert!(events.contains(&TmuxEvent::ManagedSessionLost), "{events:?}");
+    assert!(
+        events.contains(&TmuxEvent::ManagedSessionLost),
+        "{events:?}"
+    );
     let summary = service.shutdown(Duration::from_secs(5)).await;
     assert_eq!(summary.aborted, 0);
     server.finish_expecting_exit(pid);
 }
 
 #[tokio::test]
-async fn quitting_the_tui_leaves_the_managed_session_running() {
+async fn tmux_quitting_the_tui_leaves_the_managed_session_running() {
     let Some(server) = TestServer::prepare("quitting_the_tui") else {
         return;
     };
@@ -1003,8 +1333,11 @@ async fn quitting_the_tui_leaves_the_managed_session_running() {
     // A new TUI instance finds the same session and still owns it.
     let second = service(&server, true);
     let status = second.status().await;
-    let Some(ManagedState::Running { session: found, foreign, .. }) =
-        status.managed.map(|managed| managed.state)
+    let Some(ManagedState::Running {
+        session: found,
+        foreign,
+        ..
+    }) = status.managed.map(|managed| managed.state)
     else {
         panic!("the managed session should be running");
     };
@@ -1014,7 +1347,9 @@ async fn quitting_the_tui_leaves_the_managed_session_running() {
     };
     assert_eq!(again, pane, "the existing logs window is reused");
     assert!(matches!(
-        second.execute(TmuxCommand::New(WindowKind::Custom("#bad".into())), None).await,
+        second
+            .execute(TmuxCommand::New(WindowKind::Custom("#bad".into())), None)
+            .await,
         Err(TmuxError::InvalidArgument { .. })
     ));
     server.finish();
@@ -1022,13 +1357,19 @@ async fn quitting_the_tui_leaves_the_managed_session_running() {
 
 /// `Created` identifiers come from tmux, not from assumptions.
 #[tokio::test]
-async fn identifiers_are_whatever_tmux_assigned() {
+async fn tmux_identifiers_are_whatever_tmux_assigned() {
     let Some(server) = TestServer::prepare("identifiers_are_whatever_tmux_assigned") else {
         return;
     };
     let client = server.client();
-    let a: Created = client.new_session(&session_spec(&server, "a")).await.unwrap();
-    let b: Created = client.new_session(&session_spec(&server, "b")).await.unwrap();
+    let a: Created = client
+        .new_session(&session_spec(&server, "a"))
+        .await
+        .unwrap();
+    let b: Created = client
+        .new_session(&session_spec(&server, "b"))
+        .await
+        .unwrap();
     assert_ne!(a.session, b.session);
     assert_ne!(a.window, b.window);
     assert_ne!(a.pane, b.pane);

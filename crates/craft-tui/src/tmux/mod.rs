@@ -72,9 +72,9 @@ pub use format::{
 };
 pub use ids::{ObjectId, PaneId, SessionId, WindowId, WorkspaceId};
 pub use ownership::{
-    Authority, CleanupReport, CleanupScope, ConfirmScope, Confirmation, ExplicitRequest,
-    LeftAlone, NotOwned, OperatingMode, Ownership, OwnershipProof, Reconciliation, SharedRegistry,
-    Survey, TmuxGuard,
+    Authority, CleanupReport, CleanupScope, ConfirmScope, Confirmation, ExplicitRequest, LeftAlone,
+    NotOwned, OperatingMode, Ownership, OwnershipProof, Reconciliation, SharedRegistry, Survey,
+    TmuxGuard,
 };
 pub use registry::{LoadOutcome, OwnerToken, Registry};
 pub use service::{

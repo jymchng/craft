@@ -130,15 +130,15 @@ choose directories.
 
 | Rule | Enforcement | Tests |
 |---|---|---|
-| 1. Never terminate a user-owned session automatically | No proof can be minted for it. `kill_session` also refuses a Craft session that contains anything foreign. `kill_pane` and `kill_window` refuse when the result would empty a session Craft does not own (tmux ends a session with its last pane) | `in_a_user_session_craft_closes_only_what_it_created`, `craft_never_ends_a_user_session_by_closing_its_last_pane`, real: `a_foreign_session_on_the_same_server_is_never_touched` |
-| 2. Never terminate user-created panes automatically | `kill_pane` needs a proof for that pane. `kill_window` and `kill_session` refuse when they would take a foreign pane with them | `user_created_panes_and_windows_are_never_closed`, real: `a_user_pane_inside_the_managed_session_is_never_closed` |
-| 3. Never silently overwrite the user's tmux configuration | No command builder can produce `-g` or a server option; managed options are opt-in, session-scoped, and set only where the session has no value of its own (§5) | `option_argv_is_scoped_and_never_global`, `apply_sets_only_unset_options_and_revert_restores`, real: `managed_configuration_is_scoped_planned_and_reverted` (global options compared before and after) |
-| 4. Never silently change the active window or pane | Creation uses `-d` unless the caller passes `FocusPolicy::Switch`; `select_window`/`select_pane` take an `ExplicitRequest` | `creation_never_steals_focus_unless_asked`, `changes_to_existing_objects_need_authority`, real: foreign-session test compares the active window before and after |
+| 1. Never terminate a user-owned session automatically | No proof can be minted for it. `kill_session` also refuses a Craft session that contains anything foreign. `kill_pane` and `kill_window` refuse when the result would empty a session Craft does not own (tmux ends a session with its last pane) | `in_a_user_session_craft_closes_only_what_it_created`, `craft_never_ends_a_user_session_by_closing_its_last_pane`, real: `tmux_a_foreign_session_on_the_same_server_is_never_touched` |
+| 2. Never terminate user-created panes automatically | `kill_pane` needs a proof for that pane. `kill_window` and `kill_session` refuse when they would take a foreign pane with them | `user_created_panes_and_windows_are_never_closed`, real: `tmux_a_user_pane_inside_the_managed_session_is_never_closed` |
+| 3. Never silently overwrite the user's tmux configuration | No command builder can produce `-g` or a server option; managed options are opt-in, session-scoped, and set only where the session has no value of its own (§5) | `option_argv_is_scoped_and_never_global`, `apply_sets_only_unset_options_and_revert_restores`, real: `tmux_managed_configuration_is_scoped_planned_and_reverted` (global options compared before and after) |
+| 4. Never silently change the active window or pane | Creation uses `-d` unless the caller passes `FocusPolicy::Switch`; `select_window`/`select_pane` take an `ExplicitRequest` | `creation_never_steals_focus_unless_asked`, `changes_to_existing_objects_need_authority`, real: `tmux_a_foreign_session_on_the_same_server_is_never_touched` compares the active window before and after |
 | 5. Do not delete resources whose ownership cannot be established | Every doubt is "not owned": corrupt registry, missing tag, mismatched tag, other owner token, restarted server. There is no override, not even with a confirmation | `ownership_truth_table`, `a_corrupt_registry_means_nothing_is_owned`, `a_server_scope_option_cannot_grant_ownership`, `an_object_that_could_not_be_recorded_is_left_alone` |
 | 6. Explicit confirmation for destructive operations | Every destructive method takes a `Confirmation` naming what was confirmed; a confirmation for another object or workspace is refused. Through the facade a destructive command first returns `NeedsConfirmation` and changes nothing | `destructive_operations_need_a_matching_confirmation_and_the_right_proof`, `closing_needs_ownership_first_and_confirmation_second` |
-| 7. Track Craft-managed resource identifiers | Tags and registry records are written when the object is created, all tags in one tmux invocation | `created_objects_are_tagged_with_their_own_identifiers_and_registered`, real: `managed_workspace_lifecycle` |
-| 8. Clean up only what Craft can prove it owns | `TmuxGuard::cleanup` and `ManagedWorkspace::teardown` close proven objects and return a `CleanupReport` listing what was left and why. `kill-server` is never run | `cleanup_closes_exactly_the_owned_resources_and_reports_the_rest`, `teardown_leaves_the_users_objects_and_says_why`, real lifecycle and user-pane tests |
-| 9. Recover when a managed session disappears | `reconcile` drops records of earlier server instances and of objects that vanished or no longer verify; `ensure` then creates a fresh session; `refresh` reports `ManagedSessionLost`. A session with the expected name that is not provably Craft's is never adopted | `reconcile_recovers_from_vanished_objects_and_servers`, `a_vanished_session_is_recovered_by_the_next_ensure`, `a_foreign_session_with_the_expected_name_is_not_adopted`, real: `a_server_restart_invalidates_stale_registry_entries` |
+| 7. Track Craft-managed resource identifiers | Tags and registry records are written when the object is created, all tags in one tmux invocation | `created_objects_are_tagged_with_their_own_identifiers_and_registered`, real: `tmux_managed_workspace_lifecycle` |
+| 8. Clean up only what Craft can prove it owns | `TmuxGuard::cleanup` and `ManagedWorkspace::teardown` close proven objects and return a `CleanupReport` listing what was left and why. `kill-server` is never run | `cleanup_closes_exactly_the_owned_resources_and_reports_the_rest`, `teardown_leaves_the_users_objects_and_says_why`, real: `tmux_managed_workspace_lifecycle`, `tmux_a_user_pane_inside_the_managed_session_is_never_closed` |
+| 9. Recover when a managed session disappears | `reconcile` drops records of earlier server instances and of objects that vanished or no longer verify; `ensure` then creates a fresh session; `refresh` reports `ManagedSessionLost`. A session with the expected name that is not provably Craft's is never adopted | `reconcile_recovers_from_vanished_objects_and_servers`, `a_vanished_session_is_recovered_by_the_next_ensure`, `a_foreign_session_with_the_expected_name_is_not_adopted`, real: `tmux_a_server_restart_invalidates_stale_registry_entries` |
 
 ### 4.4 Changing existing objects
 
@@ -150,6 +150,10 @@ Renaming, resizing, applying a layout, typing into a pane and detaching clients 
   they just typed (`/tmux send %7 …`).
 
 Closing has no `UserRequest` route. A user who wants to close their own pane uses tmux.
+
+`TmuxGuard::set_user_option` sets `@name` options under the same rule. It refuses every real
+tmux option and every `@craft-…` name: the ownership marks are written when an object is created
+and by nothing else, so they cannot be forged through the API.
 
 If an object is created but cannot be tagged or recorded (the server died in between, the disk
 is full), Craft cannot prove ownership later, so it does not close it now either. The operation
@@ -444,4 +448,5 @@ managed server is used when managed mode is on.
 | `tests/tmux_fake_exec.rs` | No (scripted `tests/support_tmux/fake_tmux.sh`) | The real process boundary: missing binary, old version, non-zero exits, garbage, hang killed on timeout and on cancellation, bounded output, signal death, arguments and environment arriving verbatim |
 | `tests/tmux_real.rs` | Yes; skipped with a printed reason otherwise | Each test starts its own server on `-L craft-test-<random>` in a temporary `TMUX_TMPDIR` with `-f /dev/null`, can only address that socket, and asserts at the end that the server is gone |
 
-Run them with `cargo test -p craft-tui --all-features tmux`.
+Run them with `cargo test -p craft-tui --all-features tmux`. The integration test functions are
+prefixed `tmux_` so that this filter selects them.

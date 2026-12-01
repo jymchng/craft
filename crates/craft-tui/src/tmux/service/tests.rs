@@ -146,7 +146,10 @@ fn commands_parse_into_typed_values() {
         }
     );
     assert_eq!(parse_command("config").unwrap(), TmuxCommand::ConfigPlan);
-    assert_eq!(parse_command("config revert").unwrap(), TmuxCommand::ConfigRevert);
+    assert_eq!(
+        parse_command("config revert").unwrap(),
+        TmuxCommand::ConfigRevert
+    );
 }
 
 #[test]
@@ -209,15 +212,32 @@ async fn missing_tmux_degrades_to_standalone_without_failing() {
     assert_eq!(status.version, None);
     assert_eq!(status.managed, None);
     assert_eq!(status.notes.len(), 1);
-    assert!(status.notes[0].contains("works without it"), "{:?}", status.notes);
+    assert!(
+        status.notes[0].contains("works without it"),
+        "{:?}",
+        status.notes
+    );
     assert_eq!(service.mode().await, OperatingMode::Standalone);
 
     // Status is still a successful command; everything else is a typed,
     // non-fatal error.
-    assert!(matches!(run(&service, "status").await, Ok(TmuxReply::Status(_))));
-    for line in ["sessions", "new", "attach", "split", "close workspace", "config"] {
+    assert!(matches!(
+        run(&service, "status").await,
+        Ok(TmuxReply::Status(_))
+    ));
+    for line in [
+        "sessions",
+        "new",
+        "attach",
+        "split",
+        "close workspace",
+        "config",
+    ] {
         assert!(
-            matches!(run(&service, line).await, Err(TmuxError::NotInstalled { .. })),
+            matches!(
+                run(&service, line).await,
+                Err(TmuxError::NotInstalled { .. })
+            ),
             "{line}"
         );
     }
@@ -254,13 +274,22 @@ async fn an_unsupported_version_is_refused_gracefully() {
     // Garbage from `tmux -V` is "unusable", not a crash.
     fake.set_version("Segmentation fault\n");
     let detection = service.redetect().await;
-    assert!(matches!(detection.availability, Availability::Unusable { .. }));
-    assert!(matches!(run(&service, "new").await, Err(TmuxError::Refused { .. })));
+    assert!(matches!(
+        detection.availability,
+        Availability::Unusable { .. }
+    ));
+    assert!(matches!(
+        run(&service, "new").await,
+        Err(TmuxError::Refused { .. })
+    ));
 
     // The user upgrades tmux; refresh notices.
     fake.set_version("tmux 3.4\n");
     let events = service.refresh().await.unwrap();
-    assert_eq!(events, [TmuxEvent::AvailabilityChanged(Availability::Available)]);
+    assert_eq!(
+        events,
+        [TmuxEvent::AvailabilityChanged(Availability::Available)]
+    );
 }
 
 #[tokio::test]
@@ -272,7 +301,13 @@ async fn managed_mode_is_opt_in() {
     assert!(status.availability.is_available());
     assert_eq!(status.mode, OperatingMode::Standalone);
     assert_eq!(status.managed, None);
-    for line in ["new", "attach", "run make all", "close workspace", "config apply"] {
+    for line in [
+        "new",
+        "attach",
+        "run make all",
+        "close workspace",
+        "config apply",
+    ] {
         let result = run(&service, line).await;
         assert!(
             matches!(&result, Err(TmuxError::Refused { reason }) if reason.contains("not enabled")),
@@ -316,7 +351,10 @@ async fn managed_workspace_through_the_facade() {
         "{:?}",
         attach.args
     );
-    assert_eq!(attach.args.last().map(String::as_str), Some(&*session.to_string()));
+    assert_eq!(
+        attach.args.last().map(String::as_str),
+        Some(&*session.to_string())
+    );
 
     let TmuxReply::Opened { pane: split, .. } = run(&service, "split v").await.unwrap() else {
         panic!("expected Opened");
@@ -342,7 +380,9 @@ async fn managed_workspace_through_the_facade() {
             .all(|p| p.ownership == Ownership::Craft)
     );
 
-    run(&service, &format!("send {pane} --enter echo hi;")).await.unwrap();
+    run(&service, &format!("send {pane} --enter echo hi;"))
+        .await
+        .unwrap();
     assert_eq!(fake.typed(pane), "echo hi;<Enter>");
     fake.set_screen(split, "hello\n");
     let TmuxReply::Captured(captured) = run(&service, &format!("capture {split}")).await.unwrap()
@@ -373,8 +413,16 @@ async fn managed_workspace_through_the_facade() {
         status: Some(2),
         signal: None
     }));
-    assert!(events.iter().any(|e| matches!(e, TmuxEvent::WindowOpened { .. })));
-    assert!(events.iter().any(|e| matches!(e, TmuxEvent::PaneOpened { pane, .. } if *pane == user_pane)));
+    assert!(
+        events
+            .iter()
+            .any(|e| matches!(e, TmuxEvent::WindowOpened { .. }))
+    );
+    assert!(
+        events
+            .iter()
+            .any(|e| matches!(e, TmuxEvent::PaneOpened { pane, .. } if *pane == user_pane))
+    );
     assert_eq!(service.refresh().await.unwrap(), Vec::new());
 }
 
@@ -386,8 +434,11 @@ async fn closing_needs_ownership_first_and_confirmation_second() {
     let TmuxReply::Opened { session, pane, .. } = run(&service, "new").await.unwrap() else {
         panic!("expected Opened");
     };
-    let TmuxReply::Opened { pane: logs, window: logs_window, .. } =
-        run(&service, "new logs").await.unwrap()
+    let TmuxReply::Opened {
+        pane: logs,
+        window: logs_window,
+        ..
+    } = run(&service, "new logs").await.unwrap()
     else {
         panic!("expected Opened");
     };
@@ -444,7 +495,11 @@ async fn closing_needs_ownership_first_and_confirmation_second() {
     assert_eq!(request.scope, ConfirmScope::Workspace(workspace_id()));
     assert_eq!(request.will_close, [ObjectId::from(pane)]);
     assert_eq!(request.will_leave.len(), 1);
-    assert!(request.summary.contains("will be left"), "{}", request.summary);
+    assert!(
+        request.summary.contains("will be left"),
+        "{}",
+        request.summary
+    );
     let TmuxReply::Closed(report) = service
         .execute(close_all, Some(request.confirm()))
         .await
@@ -454,7 +509,11 @@ async fn closing_needs_ownership_first_and_confirmation_second() {
     };
     assert_eq!(report.closed, [ObjectId::from(pane)]);
     assert_eq!(fake.pane_ids(), [user_pane]);
-    assert_eq!(fake.session_ids(), [session], "the session with the user's pane survives");
+    assert_eq!(
+        fake.session_ids(),
+        [session],
+        "the session with the user's pane survives"
+    );
     assert!(fake.commands_named("kill-session").is_empty());
     assert!(fake.commands_named("kill-server").is_empty());
 }
@@ -465,7 +524,10 @@ async fn inside_a_user_session_craft_inspects_and_acts_only_on_request() {
     let dir = tempfile::tempdir().unwrap();
     let (user_session, user_window, user_pane) = fake.user_session("work");
     let env = MapEnv::new([
-        ("TMUX", format!("/tmp/tmux-1/default,4001,{}", user_session.number())),
+        (
+            "TMUX",
+            format!("/tmp/tmux-1/default,4001,{}", user_session.number()),
+        ),
         ("TMUX_PANE", user_pane.to_string()),
     ]);
     let service = TmuxService::new(fake.clone(), config(&dir, false), env);
@@ -483,25 +545,48 @@ async fn inside_a_user_session_craft_inspects_and_acts_only_on_request() {
         TmuxEnvironment::InsideTmux { window_id: Some(w), .. } if w == user_window
     ));
     // Inspection changed nothing and created no registry.
-    assert!(fake.commands().iter().all(|c| c[0].starts_with("list-") || c[0] == "-V"));
+    assert!(
+        fake.commands()
+            .iter()
+            .all(|c| c[0].starts_with("list-") || c[0] == "-V")
+    );
     assert!(!dir.path().join("registry.json").exists());
 
     let TmuxReply::Tree(tree) = run(&service, "sessions").await.unwrap() else {
         panic!("expected Tree");
     };
     assert_eq!(tree.len(), 1);
-    assert!(!tree[0].ownership.is_craft(), "the user's session is not Craft's");
-    assert!(tree[0].windows[0].panes.iter().all(|p| !p.ownership.is_craft()));
+    assert!(
+        !tree[0].ownership.is_craft(),
+        "the user's session is not Craft's"
+    );
+    assert!(
+        tree[0].windows[0]
+            .panes
+            .iter()
+            .all(|p| !p.ownership.is_craft())
+    );
 
     // The user's objects cannot be closed.
-    for target in [user_pane.to_string(), user_window.to_string(), user_session.to_string()] {
+    for target in [
+        user_pane.to_string(),
+        user_window.to_string(),
+        user_session.to_string(),
+    ] {
         let result = run(&service, &format!("close {target}")).await;
-        assert!(matches!(result, Err(TmuxError::Refused { .. })), "{target}: {result:?}");
+        assert!(
+            matches!(result, Err(TmuxError::Refused { .. })),
+            "{target}: {result:?}"
+        );
     }
 
     // On request Craft splits its own pane; the new pane is Craft's and can
     // be closed again; focus is not taken.
-    let TmuxReply::Opened { pane: craft_pane, window, .. } = run(&service, "split").await.unwrap()
+    let TmuxReply::Opened {
+        pane: craft_pane,
+        window,
+        ..
+    } = run(&service, "split").await.unwrap()
     else {
         panic!("expected Opened");
     };
@@ -512,7 +597,10 @@ async fn inside_a_user_session_craft_inspects_and_acts_only_on_request() {
     else {
         panic!("expected NeedsConfirmation");
     };
-    service.execute(close, Some(request.confirm())).await.unwrap();
+    service
+        .execute(close, Some(request.confirm()))
+        .await
+        .unwrap();
     assert_eq!(fake.pane_ids(), [user_pane]);
     assert_eq!(fake.session_ids(), [user_session]);
     assert!(fake.commands_named("kill-session").is_empty());
@@ -530,10 +618,20 @@ async fn a_vanished_managed_session_is_reported_and_recreated() {
     fake.kill_server();
     let status = service.status().await;
     assert_eq!(status.managed.unwrap().state, ManagedState::NotRunning);
-    assert!(status.notes.is_empty(), "a vanished session is not an error");
+    assert!(
+        status.notes.is_empty(),
+        "a vanished session is not an error"
+    );
     let events = service.refresh().await.unwrap();
-    assert!(events.contains(&TmuxEvent::ManagedSessionLost), "{events:?}");
-    assert!(events.iter().any(|e| matches!(e, TmuxEvent::RecordsDropped(_))));
+    assert!(
+        events.contains(&TmuxEvent::ManagedSessionLost),
+        "{events:?}"
+    );
+    assert!(
+        events
+            .iter()
+            .any(|e| matches!(e, TmuxEvent::RecordsDropped(_)))
+    );
     assert!(matches!(
         run(&service, "attach").await,
         Err(TmuxError::Refused { .. })
@@ -545,7 +643,11 @@ async fn a_vanished_managed_session_is_reported_and_recreated() {
 
     run(&service, "new").await.unwrap();
     let events = service.refresh().await.unwrap();
-    assert!(events.iter().any(|e| matches!(e, TmuxEvent::ManagedSessionAppeared(_))));
+    assert!(
+        events
+            .iter()
+            .any(|e| matches!(e, TmuxEvent::ManagedSessionAppeared(_)))
+    );
 }
 
 #[tokio::test(start_paused = true)]
@@ -564,17 +666,34 @@ async fn background_work_is_bounded_and_shutdown_has_a_deadline() {
     let (sender, mut outcomes) = mpsc::channel(8);
     for id in 0..3 {
         service
-            .spawn(id, TmuxCommand::Sessions(ServerScope::Managed), None, sender.clone())
+            .spawn(
+                id,
+                TmuxCommand::Sessions(ServerScope::Managed),
+                None,
+                sender.clone(),
+            )
             .unwrap();
     }
     let refused = service.spawn(3, TmuxCommand::Status, None, sender.clone());
-    assert!(matches!(refused, Err(TmuxError::Refused { .. })), "{refused:?}");
+    assert!(
+        matches!(refused, Err(TmuxError::Refused { .. })),
+        "{refused:?}"
+    );
     assert_eq!(service.pending(), 3);
     tokio::time::sleep(Duration::from_millis(50)).await;
-    assert!(outcomes.try_recv().is_err(), "all three are still waiting on tmux");
+    assert!(
+        outcomes.try_recv().is_err(),
+        "all three are still waiting on tmux"
+    );
 
     let summary = service.shutdown(Duration::from_secs(1)).await;
-    assert_eq!(summary, ShutdownSummary { finished: 3, aborted: 0 });
+    assert_eq!(
+        summary,
+        ShutdownSummary {
+            finished: 3,
+            aborted: 0
+        }
+    );
     assert_eq!(service.pending(), 0);
     // After shutdown nothing new is accepted.
     assert!(matches!(

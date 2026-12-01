@@ -454,9 +454,7 @@ where
         }
         // Past the limit the pipe is still drained so that the child cannot
         // block on a full pipe; the bytes are discarded.
-        captured
-            .bytes
-            .extend_from_slice(&buffer[..read.min(room)]);
+        captured.bytes.extend_from_slice(&buffer[..read.min(room)]);
     }
 }
 
@@ -487,10 +485,7 @@ impl TmuxExec for ProcessTmuxExec {
                     binary: invocation.binary.display().to_string(),
                 }
             } else {
-                TmuxError::io(
-                    format!("starting {}", invocation.binary.display()),
-                    &error,
-                )
+                TmuxError::io(format!("starting {}", invocation.binary.display()), &error)
             }
         })?;
 
@@ -596,7 +591,14 @@ mod tests {
         );
         assert_eq!(
             path.argv().unwrap(),
-            ["-u", "-S", "/run/user/1/craft sock", "kill-pane", "-t", "%1"]
+            [
+                "-u",
+                "-S",
+                "/run/user/1/craft sock",
+                "kill-pane",
+                "-t",
+                "%1"
+            ]
         );
     }
 
@@ -640,7 +642,8 @@ mod tests {
         );
         let argv = inv.argv().unwrap();
         assert!(
-            argv.iter().all(|arg| !arg.ends_with(';') || arg.ends_with("\\;")),
+            argv.iter()
+                .all(|arg| !arg.ends_with(';') || arg.ends_with("\\;")),
             "{argv:?}"
         );
     }
@@ -667,7 +670,10 @@ mod tests {
         );
         assert!(!managed.contains_key("SOME_SERVICE_TOKEN"));
         assert!(!managed.contains_key("SSH_AUTH_SOCK"));
-        assert!(!managed.contains_key("TMUX"), "managed socket must not see $TMUX");
+        assert!(
+            !managed.contains_key("TMUX"),
+            "managed socket must not see $TMUX"
+        );
         assert!(!managed.contains_key("TMUX_PANE"));
 
         let user = exec.environment(&SocketSelector::Default);

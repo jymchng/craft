@@ -31,7 +31,8 @@ fn exec(vars: &[(&str, &str)]) -> ProcessTmuxExec {
 }
 
 fn client(exec: ProcessTmuxExec) -> TmuxClient<ProcessTmuxExec> {
-    let mut config = ClientConfig::new(fake_tmux(), SocketSelector::Named("craft-test-fake".into()));
+    let mut config =
+        ClientConfig::new(fake_tmux(), SocketSelector::Named("craft-test-fake".into()));
     config.timeout = Duration::from_secs(20);
     TmuxClient::new(Arc::new(exec), config)
 }
@@ -74,10 +75,13 @@ fn process_is_gone(pid_file: &Path) -> bool {
 }
 
 #[tokio::test]
-async fn a_missing_binary_is_reported_not_fatal() {
+async fn tmux_a_missing_binary_is_reported_not_fatal() {
     let missing = PathBuf::from("/nonexistent/craft-test/bin/tmux");
     let detection = detect_with(&ProcessTmuxExec::new(), &missing).await;
-    assert!(matches!(detection.availability, Availability::Missing { .. }));
+    assert!(matches!(
+        detection.availability,
+        Availability::Missing { .. }
+    ));
     assert_eq!(detection.version, None);
     assert!(!detection.environment.is_inside());
 
@@ -100,15 +104,23 @@ async fn a_missing_binary_is_reported_not_fatal() {
     assert_eq!(status.mode, OperatingMode::Standalone);
     assert!(status.notes[0].contains("works without it"));
     assert!(matches!(
-        service.execute(TmuxCommand::New(WindowKind::Shell), None).await,
+        service
+            .execute(TmuxCommand::New(WindowKind::Shell), None)
+            .await,
         Err(TmuxError::NotInstalled { .. })
     ));
 }
 
 #[tokio::test]
-async fn versions_are_read_from_the_executable() {
+async fn tmux_versions_are_read_from_the_executable() {
     // (output of -V, expected availability)
-    let supported = ["tmux 3.0", "tmux 3.3a", "tmux 3.6", "tmux next-3.5", "tmux master"];
+    let supported = [
+        "tmux 3.0",
+        "tmux 3.3a",
+        "tmux 3.6",
+        "tmux next-3.5",
+        "tmux master",
+    ];
     for version in supported {
         let exec = exec(&[("FAKE_TMUX_VERSION", version)]);
         let detection = detect_with(&exec, &fake_tmux()).await;
@@ -145,7 +157,9 @@ async fn versions_are_read_from_the_executable() {
     );
     assert_eq!(service.status().await.mode, OperatingMode::Standalone);
     assert_eq!(
-        service.execute(TmuxCommand::New(WindowKind::Shell), None).await,
+        service
+            .execute(TmuxCommand::New(WindowKind::Shell), None)
+            .await,
         Err(TmuxError::UnsupportedVersion {
             found: "2.6".into(),
             required: "3.0".into()
@@ -166,7 +180,7 @@ async fn versions_are_read_from_the_executable() {
 }
 
 #[tokio::test]
-async fn non_zero_exits_become_typed_errors() {
+async fn tmux_non_zero_exits_become_typed_errors() {
     type Check = fn(&TmuxError) -> bool;
     let cases: [(&str, &str, Check); 7] = [
         ("no server running on /tmp/tmux-1/craft-x", "1", |e| {
@@ -177,20 +191,30 @@ async fn non_zero_exits_become_typed_errors() {
             "1",
             |e| matches!(e, TmuxError::NoServer { .. }),
         ),
-        ("can't find session: $0", "1", |e| {
-            matches!(e, TmuxError::SessionNotFound { target } if target == "$0")
-        }),
+        (
+            "can't find session: $0",
+            "1",
+            |e| matches!(e, TmuxError::SessionNotFound { target } if target == "$0"),
+        ),
         ("can't find window: @4", "1", |e| {
             matches!(e, TmuxError::WindowNotFound { .. })
         }),
         ("can't find pane: %9", "1", |e| {
             matches!(e, TmuxError::PaneNotFound { .. })
         }),
-        ("something entirely new", "2", |e| {
-            matches!(e, TmuxError::CommandFailed { status: Some(2), stderr, .. } if stderr == "something entirely new")
-        }),
+        (
+            "something entirely new",
+            "2",
+            |e| matches!(e, TmuxError::CommandFailed { status: Some(2), stderr, .. } if stderr == "something entirely new"),
+        ),
         ("", "3", |e| {
-            matches!(e, TmuxError::CommandFailed { status: Some(3), .. })
+            matches!(
+                e,
+                TmuxError::CommandFailed {
+                    status: Some(3),
+                    ..
+                }
+            )
         }),
     ];
     let dir = tempfile::tempdir().unwrap();
@@ -220,7 +244,7 @@ async fn non_zero_exits_become_typed_errors() {
 }
 
 #[tokio::test]
-async fn a_process_that_exits_zero_with_garbage_is_still_a_failure() {
+async fn tmux_a_process_that_exits_zero_with_garbage_is_still_a_failure() {
     let dir = tempfile::tempdir().unwrap();
     for garbage in [
         "",
@@ -230,7 +254,10 @@ async fn a_process_that_exits_zero_with_garbage_is_still_a_failure() {
         "C~F~$0~F~@1~F~%2~R~\n",
         "\u{1b}[2J\u{7}binary junk",
     ] {
-        let client = client(exec(&[("FAKE_TMUX_MODE", "print"), ("FAKE_TMUX_STDOUT", garbage)]));
+        let client = client(exec(&[
+            ("FAKE_TMUX_MODE", "print"),
+            ("FAKE_TMUX_STDOUT", garbage),
+        ]));
         let created = client.new_window(&window(dir.path())).await;
         assert!(
             matches!(created, Err(TmuxError::Parse { .. })),
@@ -242,12 +269,15 @@ async fn a_process_that_exits_zero_with_garbage_is_still_a_failure() {
                 "{garbage:?}"
             );
         }
-        assert!(matches!(client.snapshot().await, Err(TmuxError::Parse { .. })));
+        assert!(matches!(
+            client.snapshot().await,
+            Err(TmuxError::Parse { .. })
+        ));
     }
 }
 
 #[tokio::test]
-async fn a_hanging_tmux_is_killed_on_timeout() {
+async fn tmux_a_hanging_tmux_is_killed_on_timeout() {
     let dir = tempfile::tempdir().unwrap();
     let pid_file = dir.path().join("pid");
     let exec = exec(&[
@@ -270,11 +300,14 @@ async fn a_hanging_tmux_is_killed_on_timeout() {
         }
     );
     assert!(started.elapsed() < Duration::from_secs(30));
-    assert!(process_is_gone(&pid_file), "the child must not outlive the timeout");
+    assert!(
+        process_is_gone(&pid_file),
+        "the child must not outlive the timeout"
+    );
 }
 
 #[tokio::test]
-async fn a_hanging_tmux_is_killed_on_cancellation() {
+async fn tmux_a_hanging_tmux_is_killed_on_cancellation() {
     let dir = tempfile::tempdir().unwrap();
     let pid_file = dir.path().join("pid");
     let exec = exec(&[
@@ -302,11 +335,14 @@ async fn a_hanging_tmux_is_killed_on_cancellation() {
             operation: "list-sessions".into()
         })
     );
-    assert!(process_is_gone(&pid_file), "the child must not outlive cancellation");
+    assert!(
+        process_is_gone(&pid_file),
+        "the child must not outlive cancellation"
+    );
 }
 
 #[tokio::test]
-async fn shutting_down_the_service_kills_running_tmux_processes() {
+async fn tmux_shutting_down_the_service_kills_running_tmux_processes() {
     let dir = tempfile::tempdir().unwrap();
     let pid_file = dir.path().join("pid");
     let mut config = TmuxServiceConfig::new(dir.path().join("registry.json")).with_managed(
@@ -335,11 +371,14 @@ async fn shutting_down_the_service_kills_running_tmux_processes() {
     let summary = service.shutdown(Duration::from_secs(10)).await;
     assert_eq!(summary.aborted, 0, "cancellation ended the task in time");
     assert!(process_is_gone(&pid_file));
-    assert!(outcomes.try_recv().is_err(), "a cancelled task reports nothing");
+    assert!(
+        outcomes.try_recv().is_err(),
+        "a cancelled task reports nothing"
+    );
 }
 
 #[tokio::test]
-async fn output_is_bounded() {
+async fn tmux_output_is_bounded() {
     let client = client(exec(&[("FAKE_TMUX_MODE", "flood")]));
     let capture = Capture {
         max_bytes: 1000,
@@ -365,7 +404,7 @@ async fn output_is_bounded() {
 }
 
 #[tokio::test]
-async fn a_signal_death_is_a_failure() {
+async fn tmux_a_signal_death_is_a_failure() {
     let client = client(exec(&[("FAKE_TMUX_MODE", "signal")]));
     let error = client.list_sessions().await.unwrap_err();
     assert!(
@@ -375,7 +414,7 @@ async fn a_signal_death_is_a_failure() {
 }
 
 #[tokio::test]
-async fn standard_input_is_forwarded_when_given() {
+async fn tmux_standard_input_is_forwarded_when_given() {
     let mut invocation = TmuxInvocation::new(
         fake_tmux(),
         SocketSelector::Named("craft-test-fake".into()),
@@ -393,7 +432,7 @@ async fn standard_input_is_forwarded_when_given() {
 /// Arguments reach the executable exactly as built: no shell is involved, a
 /// trailing `;` is neutralised, and hostile text creates nothing.
 #[tokio::test]
-async fn arguments_cross_the_process_boundary_verbatim() {
+async fn tmux_arguments_cross_the_process_boundary_verbatim() {
     let dir = tempfile::tempdir().unwrap();
     let args_file = dir.path().join("args");
     let canary = dir.path().join("pwned");
@@ -463,7 +502,7 @@ async fn arguments_cross_the_process_boundary_verbatim() {
 }
 
 #[tokio::test]
-async fn the_child_environment_is_minimal() {
+async fn tmux_the_child_environment_is_minimal() {
     let dir = tempfile::tempdir().unwrap();
     let env_file = dir.path().join("env");
     let exec = ProcessTmuxExec::new()
@@ -493,7 +532,11 @@ async fn the_child_environment_is_minimal() {
     let user = TmuxClient::new(Arc::new(exec), config);
     user.list_sessions().await.unwrap();
     let default = std::fs::read_to_string(&env_file).unwrap();
-    assert!(default.lines().any(|line| line == "TMUX=/tmp/tmux-1000/default,1,0"));
+    assert!(
+        default
+            .lines()
+            .any(|line| line == "TMUX=/tmp/tmux-1000/default,1,0")
+    );
     assert!(default.lines().any(|line| line == "TMUX_PANE=%0"));
     assert!(!default.contains("do-not-forward"));
 }

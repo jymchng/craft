@@ -5,8 +5,12 @@
 //! with [`super::format`]. It is mechanism only:
 //!
 //! * **Public**: inspection (lists, snapshots, capture, option reads) and
-//!   creation (sessions, windows, panes, programs). Creating never harms an
-//!   existing object, and never moves focus unless asked ([`FocusPolicy`]).
+//!   creation (sessions, windows, panes, programs). Creating never closes or
+//!   renames anything and never moves focus unless asked ([`FocusPolicy`]),
+//!   but objects created here are **not** marked as Craft's, and a split
+//!   shrinks the pane it splits. Callers that act on the user's server go
+//!   through [`super::ownership::TmuxGuard`], which records what it creates
+//!   and asks for authority over the object it touches.
 //! * **Restricted to this module tree**: everything that changes or destroys
 //!   an existing object (rename, resize, select, send keys, set options,
 //!   detach, respawn, kill). Those are reachable only through
@@ -381,8 +385,14 @@ impl<E: TmuxExec> TmuxClient<E> {
             target: pane.to_string(),
         };
         let pane_info = snapshot.pane(pane).ok_or_else(not_found)?.clone();
-        let window = snapshot.window(pane_info.window).ok_or_else(not_found)?.clone();
-        let session = snapshot.session(pane_info.session).ok_or_else(not_found)?.clone();
+        let window = snapshot
+            .window(pane_info.window)
+            .ok_or_else(not_found)?
+            .clone();
+        let session = snapshot
+            .session(pane_info.session)
+            .ok_or_else(not_found)?
+            .clone();
         Ok(Location {
             session,
             window,
@@ -752,7 +762,11 @@ impl<E: TmuxExec> TmuxClient<E> {
     /// Detaches every client of `session`; returns how many there were.
     pub(super) async fn detach_clients(&self, session: SessionId) -> Result<usize, TmuxError> {
         let listed = self.run(command::list_clients(session)).await?;
-        let clients = listed.stdout.lines().filter(|l| !l.trim().is_empty()).count();
+        let clients = listed
+            .stdout
+            .lines()
+            .filter(|l| !l.trim().is_empty())
+            .count();
         if clients == 0 {
             // `detach-client -s` fails with "no current client" when nothing
             // is attached; there is nothing to do.
@@ -897,7 +911,11 @@ mod tests {
         client.new_window(&focused).await.unwrap();
         assert!(!fake.last_command().contains(&"-d".to_owned()));
         // new-session is always detached.
-        assert!(fake.commands().iter().any(|c| c[..2] == ["new-session", "-d"]));
+        assert!(
+            fake.commands()
+                .iter()
+                .any(|c| c.len() >= 2 && c[..2] == ["new-session", "-d"])
+        );
     }
 
     #[tokio::test]
@@ -946,7 +964,10 @@ mod tests {
                 "on"
             ]
         );
-        assert_eq!(tail[2][..4], ["respawn-pane", "-k", "-t", &created.pane.to_string()]);
+        assert_eq!(
+            tail[2][..4],
+            ["respawn-pane", "-k", "-t", &created.pane.to_string()]
+        );
         assert!(tail[2].ends_with(&["--".into(), "make".into(), "test;".into()]));
 
         fake.exit_pane(created.pane, 7);
@@ -995,8 +1016,17 @@ mod tests {
             ..split.clone()
         };
         let created = client.run_in_pane(&window).await.unwrap();
-        assert!(fake.commands().iter().any(|c| c[..4]
-            == ["set-option", "-w", "-t", &created.window.to_string()]));
+        let window_scoped = [
+            "set-option".to_owned(),
+            "-w".to_owned(),
+            "-t".to_owned(),
+            created.window.to_string(),
+        ];
+        assert!(
+            fake.commands()
+                .iter()
+                .any(|c| c.starts_with(&window_scoped))
+        );
 
         // The default shell is not a program.
         let shell = RunSpec {
@@ -1076,7 +1106,10 @@ mod tests {
         client.send_text(first.pane, &send).await.unwrap();
         let commands = fake.commands();
         let tail = &commands[commands.len() - 2..];
-        assert_eq!(tail[0], ["send-keys", "-t", &pane, "-l", "--", "echo Enter C-c;"]);
+        assert_eq!(
+            tail[0],
+            ["send-keys", "-t", &pane, "-l", "--", "echo Enter C-c;"]
+        );
         assert_eq!(tail[1], ["send-keys", "-t", &pane, "--", "Enter"]);
         assert_eq!(fake.typed(first.pane), "echo Enter C-c;<Enter>");
 
@@ -1131,7 +1164,12 @@ mod tests {
             "TMUX",
             "/tmp/tmux-1/default,5,0",
         )]));
-        assert!(managed.attach_command(SessionId::new(2), &inside).unwrap().nested);
+        assert!(
+            managed
+                .attach_command(SessionId::new(2), &inside)
+                .unwrap()
+                .nested
+        );
 
         let user = TmuxClient::new(
             fake.exec(),
@@ -1151,7 +1189,10 @@ mod tests {
         let first = session(&client, "main").await;
         let scope = OptionScope::Session(first.session);
         let status = OptionName::new("status-left").unwrap();
-        assert_eq!(client.show_option(scope, &status, false).await.unwrap(), None);
+        assert_eq!(
+            client.show_option(scope, &status, false).await.unwrap(),
+            None
+        );
         assert_eq!(
             client.show_option(scope, &status, true).await.unwrap(),
             Some("[#{session_name}] ".to_owned())
@@ -1162,7 +1203,10 @@ mod tests {
             Some(String::new())
         );
         client.unset_option(scope, &status).await.unwrap();
-        assert_eq!(client.show_option(scope, &status, false).await.unwrap(), None);
+        assert_eq!(
+            client.show_option(scope, &status, false).await.unwrap(),
+            None
+        );
         let user = OptionName::new("@craft-nothing").unwrap();
         assert_eq!(client.show_option(scope, &user, false).await.unwrap(), None);
     }
@@ -1217,7 +1261,10 @@ mod tests {
             Err(TmuxError::Parse { .. })
         ));
         fake.reply_next("-V", "tmux: unknown option -- V\n");
-        assert!(matches!(client.version().await, Err(TmuxError::Parse { .. })));
+        assert!(matches!(
+            client.version().await,
+            Err(TmuxError::Parse { .. })
+        ));
         assert_eq!(client.version().await.unwrap().to_string(), "3.6");
     }
 }

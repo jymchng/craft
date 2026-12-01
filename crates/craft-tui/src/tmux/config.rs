@@ -344,7 +344,11 @@ mod tests {
             .await
             .unwrap();
         let created = guard
-            .create_session(&spec(), Some(&WorkspaceId::new("ws").unwrap()), Some("shell"))
+            .create_session(
+                &spec(),
+                Some(&WorkspaceId::new("ws").unwrap()),
+                Some("shell"),
+            )
             .await
             .unwrap();
         (ManagedConfig::new(guard), created.session)
@@ -386,7 +390,11 @@ mod tests {
         assert_eq!(history.action, PlanAction::Set);
         assert!(!history.set_by_craft);
         assert_eq!(fake.commands_named("set-option").len(), before);
-        assert!(fake.session_options(session).keys().all(|k| k.starts_with('@')));
+        assert!(
+            fake.session_options(session)
+                .keys()
+                .all(|k| k.starts_with('@'))
+        );
     }
 
     #[tokio::test]
@@ -408,8 +416,14 @@ mod tests {
 
         // Every write was scoped to the managed session.
         for command in fake.commands_named("set-option") {
-            assert!(!command.iter().any(|arg| arg == "-g" || arg == "-s"), "{command:?}");
-            assert!(command.windows(2).any(|pair| pair[0] == "-t"), "{command:?}");
+            assert!(
+                !command.iter().any(|arg| arg == "-g" || arg == "-s"),
+                "{command:?}"
+            );
+            assert!(
+                command.windows(2).any(|pair| pair[0] == "-t"),
+                "{command:?}"
+            );
         }
 
         // Applying again is a no-op, and the plan says Craft set the values.
@@ -430,11 +444,17 @@ mod tests {
         assert_eq!(reverted.kept[0].0, "renumber-windows");
         let options = fake.session_options(session);
         assert!(!options.contains_key("history-limit"), "back to inherited");
-        assert_eq!(options["renumber-windows"], "off", "the user's change stays");
+        assert_eq!(
+            options["renumber-windows"], "off",
+            "the user's change stays"
+        );
         assert_eq!(options["status-left"], "mine ");
 
         // Nothing is tracked any more.
-        assert_eq!(config.revert(session).await.unwrap(), ConfigReport::default());
+        assert_eq!(
+            config.revert(session).await.unwrap(),
+            ConfigReport::default()
+        );
     }
 
     #[tokio::test]
@@ -451,7 +471,11 @@ mod tests {
         let config = ManagedConfig::new(guard);
         let reverted = config.revert(session).await.unwrap();
         assert_eq!(reverted.changed.len(), 3);
-        assert!(fake.session_options(session).keys().all(|k| k.starts_with('@')));
+        assert!(
+            fake.session_options(session)
+                .keys()
+                .all(|k| k.starts_with('@'))
+        );
     }
 
     #[tokio::test]
@@ -490,10 +514,16 @@ mod tests {
         // A session Craft did not create, even on the managed socket.
         for result in [
             config.plan(user_session).await.map(drop),
-            config.apply(user_session, ConfigOptIn::by_user()).await.map(drop),
+            config
+                .apply(user_session, ConfigOptIn::by_user())
+                .await
+                .map(drop),
             config.revert(user_session).await.map(drop),
         ] {
-            assert!(matches!(result, Err(TmuxError::Refused { .. })), "{result:?}");
+            assert!(
+                matches!(result, Err(TmuxError::Refused { .. })),
+                "{result:?}"
+            );
         }
         assert!(fake.session_options(user_session).is_empty());
 

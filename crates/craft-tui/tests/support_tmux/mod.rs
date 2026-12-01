@@ -25,8 +25,8 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use craft_tui::tmux::{
-    ClientConfig, ProcessTmuxExec, SocketSelector, TmuxClient, TmuxError, TmuxExec,
-    TmuxInvocation, TmuxOutput,
+    ClientConfig, ProcessTmuxExec, SocketSelector, TmuxClient, TmuxError, TmuxExec, TmuxInvocation,
+    TmuxOutput,
 };
 
 /// The scripted fake tmux.
@@ -55,6 +55,10 @@ pub fn real_tmux() -> Option<PathBuf> {
         .map(|dir| dir.join("tmux"))
         .find(|candidate| candidate.is_file())
 }
+
+/// How long a test waits for tmux to reach a state. Generous, because the
+/// tests also have to pass on a heavily loaded machine.
+pub const PATIENCE: Duration = Duration::from_secs(45);
 
 static COUNTER: AtomicU32 = AtomicU32::new(0);
 
@@ -88,14 +92,17 @@ impl ScopedExec {
 
     /// Whether any executed command contains `needle` as an argument.
     pub fn ran(&self, needle: &str) -> bool {
-        self.log().iter().any(|argv| argv.iter().any(|arg| arg == needle))
+        self.log()
+            .iter()
+            .any(|argv| argv.iter().any(|arg| arg == needle))
     }
 }
 
 impl TmuxExec for ScopedExec {
     async fn run(&self, invocation: TmuxInvocation) -> Result<TmuxOutput, TmuxError> {
         let version_only = invocation.args == ["-V"];
-        let scoped = matches!(&invocation.socket, SocketSelector::Named(name) if *name == self.socket);
+        let scoped =
+            matches!(&invocation.socket, SocketSelector::Named(name) if *name == self.socket);
         assert!(
             scoped || version_only,
             "a test addressed a tmux server other than its own: {:?} {:?}",
@@ -137,7 +144,14 @@ impl TestServer {
             .tempdir()
             .unwrap();
         let socket = format!("craft-test-{}", unique_suffix());
-        let inner = ProcessTmuxExec::new().set_env("TMUX_TMPDIR", dir.path().to_str().unwrap());
+        // Hermetic: the socket directory and the home directory are the
+        // temporary directory, and panes start a plain `sh`, so no shell
+        // start-up file of the developer runs.
+        let scratch = dir.path().to_str().unwrap();
+        let inner = ProcessTmuxExec::new()
+            .set_env("TMUX_TMPDIR", scratch)
+            .set_env("HOME", scratch)
+            .set_env("SHELL", "/bin/sh");
         let exec = ScopedExec {
             inner,
             socket: socket.clone(),
@@ -161,7 +175,7 @@ impl TestServer {
     pub fn client(&self) -> TmuxClient<ScopedExec> {
         let mut config = ClientConfig::new(self.binary.clone(), self.selector());
         config.config_file = Some(PathBuf::from("/dev/null"));
-        config.timeout = Duration::from_secs(20);
+        config.timeout = Duration::from_secs(30);
         TmuxClient::new(Arc::new(self.exec.clone()), config)
     }
 
@@ -219,7 +233,7 @@ impl TestServer {
     }
 
     fn wait_until_gone(&self, pid: Option<u32>) -> bool {
-        let deadline = Instant::now() + Duration::from_secs(10);
+        let deadline = Instant::now() + PATIENCE;
         loop {
             let process_gone = pid.is_none_or(|pid| !Path::new(&format!("/proc/{pid}")).exists());
             if !self.is_running() && process_gone {
@@ -267,13 +281,13 @@ impl Drop for TestServer {
     }
 }
 
-/// Polls `check` until it returns `Some`, for at most ten seconds.
+/// Polls `check` until it returns `Some`, for at most [`PATIENCE`].
 pub async fn eventually<T, F, Fut>(what: &str, mut check: F) -> T
 where
     F: FnMut() -> Fut,
     Fut: std::future::Future<Output = Option<T>>,
 {
-    let deadline = Instant::now() + Duration::from_secs(10);
+    let deadline = Instant::now() + PATIENCE;
     loop {
         if let Some(value) = check().await {
             return value;

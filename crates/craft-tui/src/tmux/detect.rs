@@ -88,7 +88,10 @@ impl TmuxVersion {
     /// [`TmuxError::Parse`] when the text is not a tmux version line.
     pub fn parse(output: &str) -> Result<Self, TmuxError> {
         let bad = || TmuxError::parse("tmux -V", format!("`{}`", brief(output.trim())));
-        let mut lines = output.lines().map(str::trim).filter(|line| !line.is_empty());
+        let mut lines = output
+            .lines()
+            .map(str::trim)
+            .filter(|line| !line.is_empty());
         let (Some(line), None) = (lines.next(), lines.next()) else {
             return Err(bad());
         };
@@ -340,9 +343,9 @@ impl Availability {
                 found: found.clone(),
                 required: required.clone(),
             }),
-            Self::Unusable { reason } => Some(TmuxError::refused(format!(
-                "tmux cannot be used: {reason}"
-            ))),
+            Self::Unusable { reason } => {
+                Some(TmuxError::refused(format!("tmux cannot be used: {reason}")))
+            }
         }
     }
 }
@@ -364,7 +367,11 @@ pub struct Detection {
 
 impl Detection {
     /// The detection result for "tmux cannot be used".
-    fn unavailable(binary: PathBuf, availability: Availability, version: Option<TmuxVersion>) -> Self {
+    fn unavailable(
+        binary: PathBuf,
+        availability: Availability,
+        version: Option<TmuxVersion>,
+    ) -> Self {
         Self {
             binary,
             availability,
@@ -435,8 +442,11 @@ pub async fn detect<E: TmuxExec>(
         );
     };
 
-    let mut invocation =
-        TmuxInvocation::new(resolved.clone(), SocketSelector::Default, vec!["-V".to_owned()]);
+    let mut invocation = TmuxInvocation::new(
+        resolved.clone(),
+        SocketSelector::Default,
+        vec!["-V".to_owned()],
+    );
     invocation.timeout = timeout;
     invocation.cancel = cancel.clone();
     let output = match exec.run(invocation).await {
@@ -534,7 +544,10 @@ mod tests {
     fn version_comparison_and_capabilities() {
         let v = |text: &str| TmuxVersion::parse(text).unwrap();
         assert!(v("tmux 3.6").at_least(3, 0));
-        assert!(v("tmux 3.10").at_least(3, 9), "minor is numeric, not lexical");
+        assert!(
+            v("tmux 3.10").at_least(3, 9),
+            "minor is numeric, not lexical"
+        );
         assert!(!v("tmux 2.9a").at_least(3, 0));
         assert!(v("tmux 4").at_least(3, 6));
         assert!(v("tmux master").at_least(99, 0));
@@ -607,7 +620,8 @@ mod tests {
         }
         // A hostile TMUX_PANE is ignored rather than trusted.
         let hostile = MapEnv::new([("TMUX", "/tmp/s,1,0"), ("TMUX_PANE", "%1; kill-server")]);
-        let TmuxEnvironment::InsideTmux { pane_id, .. } = TmuxEnvironment::from_env(&hostile) else {
+        let TmuxEnvironment::InsideTmux { pane_id, .. } = TmuxEnvironment::from_env(&hostile)
+        else {
             panic!("expected inside");
         };
         assert_eq!(pane_id, None);

@@ -285,7 +285,12 @@ impl State {
             "session_attached" => return session.attached.to_string(),
             "session_created" => return (self.start_time + 1).to_string(),
             "session_windows" => {
-                return self.windows.iter().filter(|w| w.session == s).count().to_string();
+                return self
+                    .windows
+                    .iter()
+                    .filter(|w| w.session == s)
+                    .count()
+                    .to_string();
             }
             _ => {}
         }
@@ -297,7 +302,12 @@ impl State {
             "window_layout" => return window.layout.clone(),
             "window_active" => return flag(session.active_window == window.id),
             "window_panes" => {
-                return self.panes.iter().filter(|p| p.window == window.id).count().to_string();
+                return self
+                    .panes
+                    .iter()
+                    .filter(|p| p.window == window.id)
+                    .count()
+                    .to_string();
             }
             _ => {}
         }
@@ -332,7 +342,11 @@ impl State {
                 .and_then(|(_, signal)| signal)
                 .map(|s| s.to_string())
                 .unwrap_or_default(),
-            "pane_current_command" => pane.command.first().cloned().unwrap_or_else(|| "bash".into()),
+            "pane_current_command" => pane
+                .command
+                .first()
+                .cloned()
+                .unwrap_or_else(|| "bash".into()),
             "pane_current_path" => pane.path.clone(),
             other => panic!("fake tmux: unknown format variable `{other}`"),
         }
@@ -349,7 +363,11 @@ impl State {
         self.windows
             .iter()
             .filter(|w| session.is_none_or(|s| w.session == s))
-            .map(|w| expand(format, &|name| self.variable(name, w.session, Some(w.id), None)) + "\n")
+            .map(|w| {
+                expand(format, &|name| {
+                    self.variable(name, w.session, Some(w.id), None)
+                }) + "\n"
+            })
             .collect()
     }
 
@@ -386,7 +404,11 @@ impl State {
             layout: "b25f,120x40,0,0,0".to_owned(),
         });
         let pane = self.add_pane(id, parsed);
-        self.windows.iter_mut().find(|w| w.id == id).unwrap().active_pane = pane;
+        self.windows
+            .iter_mut()
+            .find(|w| w.id == id)
+            .unwrap()
+            .active_pane = pane;
         (id, pane)
     }
 
@@ -434,7 +456,12 @@ impl State {
         let session = self.window(window).session;
         self.windows.retain(|w| w.id != window);
         self.panes.retain(|p| p.window != window);
-        if let Some(first) = self.windows.iter().find(|w| w.session == session).map(|w| w.id) {
+        if let Some(first) = self
+            .windows
+            .iter()
+            .find(|w| w.session == session)
+            .map(|w| w.id)
+        {
             let s = self.sessions.iter_mut().find(|s| s.id == session).unwrap();
             if s.active_window == window {
                 s.active_window = first;
@@ -468,10 +495,20 @@ impl State {
             Ok(&mut self.pane_mut(id).options)
         } else if parsed.has('w') {
             let id = self.find_window(target)?;
-            Ok(&mut self.windows.iter_mut().find(|w| w.id == id).unwrap().options)
+            Ok(&mut self
+                .windows
+                .iter_mut()
+                .find(|w| w.id == id)
+                .unwrap()
+                .options)
         } else {
             let id = self.find_session(target)?;
-            Ok(&mut self.sessions.iter_mut().find(|s| s.id == id).unwrap().options)
+            Ok(&mut self
+                .sessions
+                .iter_mut()
+                .find(|s| s.id == id)
+                .unwrap()
+                .options)
         }
     }
 
@@ -515,7 +552,11 @@ impl State {
                 active_window: 0,
             });
             let (window, pane) = self.add_window(id, parsed.value('n'), &parsed);
-            self.sessions.iter_mut().find(|s| s.id == id).unwrap().active_window = window;
+            self.sessions
+                .iter_mut()
+                .find(|s| s.id == id)
+                .unwrap()
+                .active_window = window;
             return Ok(self.created(&parsed, id, window, pane));
         }
         if !self.running {
@@ -562,8 +603,11 @@ impl State {
                 let (window, pane) = self.add_window(session, parsed.value('n'), &parsed);
                 if !parsed.has('d') {
                     self.focus_changes += 1;
-                    self.sessions.iter_mut().find(|s| s.id == session).unwrap().active_window =
-                        window;
+                    self.sessions
+                        .iter_mut()
+                        .find(|s| s.id == session)
+                        .unwrap()
+                        .active_window = window;
                 }
                 Ok(self.created(&parsed, session, window, pane))
             }
@@ -575,7 +619,11 @@ impl State {
                 let pane = self.add_pane(window, &parsed);
                 if !parsed.has('d') {
                     self.focus_changes += 1;
-                    self.windows.iter_mut().find(|w| w.id == window).unwrap().active_pane = pane;
+                    self.windows
+                        .iter_mut()
+                        .find(|w| w.id == window)
+                        .unwrap()
+                        .active_pane = pane;
                 }
                 Ok(self.created(&parsed, session, window, pane))
             }
@@ -592,8 +640,11 @@ impl State {
                 let parsed = parse(command, "", "t");
                 let window = self.find_window(parsed.value('t'))?;
                 assert_eq!(parsed.rest.len(), 1, "rename-window takes one name");
-                self.windows.iter_mut().find(|w| w.id == window).unwrap().name =
-                    parsed.rest[0].clone();
+                self.windows
+                    .iter_mut()
+                    .find(|w| w.id == window)
+                    .unwrap()
+                    .name = parsed.rest[0].clone();
                 Ok(String::new())
             }
             "select-window" => {
@@ -601,7 +652,11 @@ impl State {
                 let window = self.find_window(parsed.value('t'))?;
                 let session = self.window(window).session;
                 self.focus_changes += 1;
-                self.sessions.iter_mut().find(|s| s.id == session).unwrap().active_window = window;
+                self.sessions
+                    .iter_mut()
+                    .find(|s| s.id == session)
+                    .unwrap()
+                    .active_window = window;
                 Ok(String::new())
             }
             "select-pane" => {
@@ -609,14 +664,21 @@ impl State {
                 let pane = self.find_pane(parsed.value('t'))?;
                 let window = self.pane(pane).window;
                 self.focus_changes += 1;
-                self.windows.iter_mut().find(|w| w.id == window).unwrap().active_pane = pane;
+                self.windows
+                    .iter_mut()
+                    .find(|w| w.id == window)
+                    .unwrap()
+                    .active_pane = pane;
                 Ok(String::new())
             }
             "select-layout" => {
                 let parsed = parse(command, "", "t");
                 let window = self.find_window(parsed.value('t'))?;
-                self.windows.iter_mut().find(|w| w.id == window).unwrap().layout =
-                    parsed.rest[0].clone();
+                self.windows
+                    .iter_mut()
+                    .find(|w| w.id == window)
+                    .unwrap()
+                    .layout = parsed.rest[0].clone();
                 Ok(String::new())
             }
             "resize-pane" => {
@@ -796,7 +858,10 @@ impl FakeTmux {
 
     /// Commands whose name is `name`.
     pub fn commands_named(&self, name: &str) -> Vec<Vec<String>> {
-        self.commands().into_iter().filter(|c| c[0] == name).collect()
+        self.commands()
+            .into_iter()
+            .filter(|c| c[0] == name)
+            .collect()
     }
 
     /// How often the active window or pane was changed.
@@ -892,7 +957,12 @@ impl FakeTmux {
             rest: Vec::new(),
         };
         let (window, pane) = state.add_window(id, Some("user"), &parsed);
-        state.sessions.iter_mut().find(|s| s.id == id).unwrap().active_window = window;
+        state
+            .sessions
+            .iter_mut()
+            .find(|s| s.id == id)
+            .unwrap()
+            .active_window = window;
         (SessionId::new(id), WindowId::new(window), PaneId::new(pane))
     }
 
@@ -902,7 +972,9 @@ impl FakeTmux {
             flags: HashMap::new(),
             rest: Vec::new(),
         };
-        let (window, pane) = self.lock().add_window(session.number(), Some("user"), &parsed);
+        let (window, pane) = self
+            .lock()
+            .add_window(session.number(), Some("user"), &parsed);
         (WindowId::new(window), PaneId::new(pane))
     }
 
@@ -968,12 +1040,20 @@ impl FakeTmux {
 
     /// Identifiers of all panes.
     pub fn pane_ids(&self) -> Vec<PaneId> {
-        self.lock().panes.iter().map(|p| PaneId::new(p.id)).collect()
+        self.lock()
+            .panes
+            .iter()
+            .map(|p| PaneId::new(p.id))
+            .collect()
     }
 
     /// Identifiers of all sessions.
     pub fn session_ids(&self) -> Vec<SessionId> {
-        self.lock().sessions.iter().map(|s| SessionId::new(s.id)).collect()
+        self.lock()
+            .sessions
+            .iter()
+            .map(|s| SessionId::new(s.id))
+            .collect()
     }
 
     /// Name of a window.

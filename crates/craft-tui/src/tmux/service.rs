@@ -34,9 +34,7 @@ use tokio::sync::{Mutex, Semaphore, mpsc};
 use tokio::task::JoinSet;
 use tokio_util::sync::CancellationToken;
 
-use super::client::{
-    AttachCommand, CapturedPane, ClientConfig, LineBreaks, SendText, TmuxClient,
-};
+use super::client::{AttachCommand, CapturedPane, ClientConfig, LineBreaks, SendText, TmuxClient};
 use super::command::{
     Capture, CaptureRange, FocusPolicy, Key, PaneCommand, SplitDirection, SplitPane,
 };
@@ -647,8 +645,7 @@ impl<E: TmuxExec> TmuxService<E> {
                         window_name: location.window.name,
                         pane: location.pane.id,
                     });
-                    if let TmuxEnvironment::InsideTmux { window_id, .. } = &mut status.environment
-                    {
+                    if let TmuxEnvironment::InsideTmux { window_id, .. } = &mut status.environment {
                         *window_id = Some(location.window.id);
                     }
                 }
@@ -761,23 +758,26 @@ impl<E: TmuxExec> TmuxService<E> {
                     }
                 }
                 for (pane, window, dead) in &now.panes {
-                    match previous.panes.iter().find(|(id, _, _)| id == pane) {
-                        None => events.push(TmuxEvent::PaneOpened {
+                    let seen = previous.panes.iter().find(|(id, _, _)| id == pane);
+                    if seen.is_none() {
+                        events.push(TmuxEvent::PaneOpened {
                             pane: *pane,
                             window: *window,
-                        }),
-                        Some((_, _, was_dead)) if *dead && !was_dead => {
-                            let (status, signal) = exits
-                                .iter()
-                                .find(|(id, _, _)| id == pane)
-                                .map_or((None, None), |(_, status, signal)| (*status, *signal));
-                            events.push(TmuxEvent::PaneExited {
-                                pane: *pane,
-                                status,
-                                signal,
-                            });
-                        }
-                        Some(_) => {}
+                        });
+                    }
+                    // A program that finished before this refresh first saw
+                    // its pane is reported as opened and exited.
+                    let was_dead = seen.is_some_and(|(_, _, was_dead)| *was_dead);
+                    if *dead && !was_dead {
+                        let (status, signal) = exits
+                            .iter()
+                            .find(|(id, _, _)| id == pane)
+                            .map_or((None, None), |(_, status, signal)| (*status, *signal));
+                        events.push(TmuxEvent::PaneExited {
+                            pane: *pane,
+                            status,
+                            signal,
+                        });
                     }
                 }
                 for (pane, _, _) in &previous.panes {
@@ -1403,11 +1403,7 @@ pub fn parse_command(args: &str) -> Result<TmuxCommand, String> {
     let no_more = |rest: &[(String, usize)]| -> Result<(), String> {
         match rest.first() {
             None => Ok(()),
-            Some((extra, _)) => Err(format!(
-                "unexpected `{}`; {}",
-                brief(extra),
-                usage(name)
-            )),
+            Some((extra, _)) => Err(format!("unexpected `{}`; {}", brief(extra), usage(name))),
         }
     };
     let program = |rest: &[(String, usize)]| -> PaneCommand {
@@ -1456,7 +1452,10 @@ pub fn parse_command(args: &str) -> Result<TmuxCommand, String> {
                     "--" => {
                         command = program(&rest[index + 1..]);
                         if command.is_default_shell() {
-                            return Err(format!("a program is expected after `--`; {}", usage(name)));
+                            return Err(format!(
+                                "a program is expected after `--`; {}",
+                                usage(name)
+                            ));
                         }
                         break;
                     }
@@ -1570,11 +1569,9 @@ pub fn parse_command(args: &str) -> Result<TmuxCommand, String> {
             }),
             [(target, _)] => Ok(TmuxCommand::Close {
                 scope,
-                target: CloseTarget::Object(
-                    target
-                        .parse()
-                        .map_err(|_| format!("`{}` is not %pane, @window or $session", brief(target)))?,
-                ),
+                target: CloseTarget::Object(target.parse().map_err(|_| {
+                    format!("`{}` is not %pane, @window or $session", brief(target))
+                })?),
             }),
             _ => Err(usage(name)),
         },

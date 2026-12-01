@@ -348,7 +348,10 @@ fn records<'a>(
         let (Some(marker), None) = (chars.next(), chars.next()) else {
             return Err(TmuxError::parse(
                 context,
-                format!("record does not start with a kind marker: `{}`", brief(record)),
+                format!(
+                    "record does not start with a kind marker: `{}`",
+                    brief(record)
+                ),
             ));
         };
         out.push((marker, parts.collect()));
@@ -607,7 +610,10 @@ pub fn parse_snapshot(stdout: &str, separators: &Separators) -> Result<ServerSna
     };
     for window in &snapshot.windows {
         if snapshot.session(window.session).is_none() {
-            return Err(TmuxError::parse(C, "a window refers to an unlisted session"));
+            return Err(TmuxError::parse(
+                C,
+                "a window refers to an unlisted session",
+            ));
         }
     }
     for pane in &snapshot.panes {
@@ -639,9 +645,29 @@ mod tests {
     }
 
     const SESSION: [&str; 11] = [
-        "$0", "1", "2", "1796132968", "4242", "1796132000", "$0", "tok", "abcd", "/tmp/s", "main",
+        "$0",
+        "1",
+        "2",
+        "1796132968",
+        "4242",
+        "1796132000",
+        "$0",
+        "tok",
+        "abcd",
+        "/tmp/s",
+        "main",
     ];
-    const WINDOW: [&str; 9] = ["@1", "$0", "0", "1", "2", "@1", "tok", "c1d1,80x24,0,0,1", "shell"];
+    const WINDOW: [&str; 9] = [
+        "@1",
+        "$0",
+        "0",
+        "1",
+        "2",
+        "@1",
+        "tok",
+        "c1d1,80x24,0,0,1",
+        "shell",
+    ];
     const PANE: [&str; 15] = [
         "%2", "@1", "$0", "0", "1", "80", "24", "999", "0", "", "", "%2", "tok", "bash", "/tmp",
     ];
@@ -649,8 +675,14 @@ mod tests {
     #[test]
     fn formats_are_built_from_constants_and_the_nonce_only() {
         let s = sep();
-        assert_eq!(s.created_format(), "C~Ftest~#{session_id}~Ftest~#{window_id}~Ftest~#{pane_id}~Rtest~");
-        assert!(s.session_format().starts_with("S~Ftest~#{session_id}~Ftest~"));
+        assert_eq!(
+            s.created_format(),
+            "C~Ftest~#{session_id}~Ftest~#{window_id}~Ftest~#{pane_id}~Rtest~"
+        );
+        assert!(
+            s.session_format()
+                .starts_with("S~Ftest~#{session_id}~Ftest~")
+        );
         assert!(s.session_format().ends_with("#{session_name}~Rtest~"));
         assert!(s.pane_format().contains("#{@craft-pane-id}"));
         assert!(s.window_format().contains("#{@craft-window-id}"));
@@ -749,7 +781,10 @@ mod tests {
             row('P', &PANE[..14]),
             row('P', &[&PANE[..], &["extra"][..]].concat()),
             row('X', &PANE),
-            row('P', &PANE).trim_end_matches('\n').trim_end_matches(s.record()).to_owned(),
+            row('P', &PANE)
+                .trim_end_matches('\n')
+                .trim_end_matches(s.record())
+                .to_owned(),
             format!("PP{}", row('P', &PANE)),
             {
                 let mut bad = PANE;
@@ -774,7 +809,10 @@ mod tests {
         ];
         for text in cases {
             let error = parse_panes(&text, &s).unwrap_err();
-            assert!(matches!(error, TmuxError::Parse { .. }), "{text:?} gave {error:?}");
+            assert!(
+                matches!(error, TmuxError::Parse { .. }),
+                "{text:?} gave {error:?}"
+            );
         }
         assert!(parse_sessions(&row('W', &WINDOW), &s).is_err());
         assert!(parse_windows(&row('S', &SESSION), &s).is_err());

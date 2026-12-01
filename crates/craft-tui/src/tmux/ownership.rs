@@ -53,8 +53,8 @@ use tokio::sync::Mutex;
 
 use super::client::{RunSpec, SendText, TmuxClient};
 use super::command::{
-    Key, LayoutPreset, NewSession, NewWindow, OptionName, OptionScope, PaneCommand,
-    Resize, SplitPane,
+    Key, LayoutPreset, NewSession, NewWindow, OptionName, OptionScope, PaneCommand, Resize,
+    SplitPane,
 };
 use super::detect::TmuxEnvironment;
 use super::error::TmuxError;
@@ -601,9 +601,7 @@ impl<E: TmuxExec> TmuxGuard<E> {
                     .map(|record| record.server.clone())
                     .collect();
                 if !stale.is_empty() {
-                    registry
-                        .update(|edit| edit.drop_servers(&stale))
-                        .await?;
+                    registry.update(|edit| edit.drop_servers(&stale)).await?;
                 }
                 report.stale_servers = stale;
             }
@@ -809,7 +807,8 @@ impl<E: TmuxExec> TmuxGuard<E> {
         kind: Option<&str>,
         authority: Authority<'_>,
     ) -> Result<Created, TmuxError> {
-        self.check_authority(&authority, spec.session.into()).await?;
+        self.check_authority(&authority, spec.session.into())
+            .await?;
         self.prepare_to_create().await?;
         let created = self.client.new_window(spec).await?;
         self.adopt(created, None, Some(kind)).await
@@ -957,6 +956,70 @@ impl<E: TmuxExec> TmuxGuard<E> {
         self.client.detach_clients(session).await
     }
 
+    fn option_target(scope: OptionScope) -> ObjectId {
+        match scope {
+            OptionScope::Session(id) => id.into(),
+            OptionScope::Window(id) => id.into(),
+            OptionScope::Pane(id) => id.into(),
+        }
+    }
+
+    fn check_user_option(name: &OptionName) -> Result<(), TmuxError> {
+        if !name.is_user_option() {
+            return Err(TmuxError::refused(format!(
+                "`{}` is a tmux option, not a user option; Craft only sets the documented managed \
+                 options",
+                name.as_str()
+            )));
+        }
+        if name.as_str().starts_with("@craft-") {
+            // The ownership marks are written when an object is created and
+            // by nothing else.
+            return Err(TmuxError::refused(format!(
+                "`{}` is reserved for Craft's ownership marks",
+                name.as_str()
+            )));
+        }
+        Ok(())
+    }
+
+    /// Sets a user option (`@name`) on a session, window or pane.
+    ///
+    /// Only user options can be set this way, and never the `@craft-…`
+    /// ownership marks.
+    ///
+    /// # Errors
+    /// [`TmuxError::Refused`], [`TmuxError::InvalidArgument`] and execution
+    /// errors.
+    pub async fn set_user_option(
+        &self,
+        scope: OptionScope,
+        name: &OptionName,
+        value: &str,
+        authority: Authority<'_>,
+    ) -> Result<(), TmuxError> {
+        Self::check_user_option(name)?;
+        self.check_authority(&authority, Self::option_target(scope))
+            .await?;
+        self.client.set_option(scope, name, value).await
+    }
+
+    /// Removes a user option (`@name`) from a session, window or pane.
+    ///
+    /// # Errors
+    /// As [`TmuxGuard::set_user_option`].
+    pub async fn unset_user_option(
+        &self,
+        scope: OptionScope,
+        name: &OptionName,
+        authority: Authority<'_>,
+    ) -> Result<(), TmuxError> {
+        Self::check_user_option(name)?;
+        self.check_authority(&authority, Self::option_target(scope))
+            .await?;
+        self.client.unset_option(scope, name).await
+    }
+
     /// Makes a window current. Always an explicit user request: this is the
     /// one operation whose whole purpose is to move focus.
     ///
@@ -1028,9 +1091,11 @@ impl<E: TmuxExec> TmuxGuard<E> {
         // What would disappear with it?
         let doomed: Vec<PaneId> = match object {
             ObjectId::Pane(pane) => vec![pane],
-            ObjectId::Window(window) => {
-                survey.snapshot.panes_of(window).map(|pane| pane.id).collect()
-            }
+            ObjectId::Window(window) => survey
+                .snapshot
+                .panes_of(window)
+                .map(|pane| pane.id)
+                .collect(),
             ObjectId::Session(session) => survey
                 .snapshot
                 .windows_of(session)
@@ -1201,9 +1266,10 @@ impl<E: TmuxExec> TmuxGuard<E> {
         };
         let scope_confirmed = match (confirmation.scope(), scope) {
             (ConfirmScope::EverythingOwned, _) => true,
-            (ConfirmScope::Object(ObjectId::Session(confirmed)), CleanupScope::Session(session)) => {
-                *confirmed == session
-            }
+            (
+                ConfirmScope::Object(ObjectId::Session(confirmed)),
+                CleanupScope::Session(session),
+            ) => *confirmed == session,
             (ConfirmScope::Workspace(workspace), CleanupScope::Session(session)) => {
                 survey.workspace_of(session) == Some(workspace)
             }
@@ -1247,14 +1313,19 @@ impl<E: TmuxExec> TmuxGuard<E> {
             }
 
             for window in survey.snapshot.windows_of(session) {
-                let panes: Vec<PaneId> =
-                    survey.snapshot.panes_of(window.id).map(|pane| pane.id).collect();
+                let panes: Vec<PaneId> = survey
+                    .snapshot
+                    .panes_of(window.id)
+                    .map(|pane| pane.id)
+                    .collect();
                 let foreign_panes = survey.foreign_panes(window.id);
                 if survey.is_craft(window.id) && foreign_panes.is_empty() {
                     match self.close(window.id.into(), &everything).await {
                         Ok(()) => {
                             report.closed.push(window.id.into());
-                            report.closed.extend(panes.iter().map(|p| ObjectId::Pane(*p)));
+                            report
+                                .closed
+                                .extend(panes.iter().map(|p| ObjectId::Pane(*p)));
                         }
                         Err(error) => report.left.push(LeftAlone {
                             object: window.id.into(),

@@ -6,7 +6,7 @@ use tempfile::TempDir;
 
 use super::*;
 use crate::tmux::client::{LineBreaks, RunPlacement};
-use crate::tmux::command::{SplitDirection, SplitSize};
+use crate::tmux::command::{FocusPolicy, SplitDirection, SplitSize};
 use crate::tmux::fixtures::{FakeTmux, client_for, user_client_for};
 use crate::tmux::registry::LoadOutcome;
 
@@ -58,7 +58,11 @@ fn workspace() -> WorkspaceId {
 async fn managed(fake: &FakeTmux, dir: &TempDir) -> (TmuxGuard<FakeTmux>, Created) {
     let guard = guard(fake, dir).await;
     let created = guard
-        .create_session(&session_spec("craft-main"), Some(&workspace()), Some("shell"))
+        .create_session(
+            &session_spec("craft-main"),
+            Some(&workspace()),
+            Some("shell"),
+        )
         .await
         .unwrap();
     (guard, created)
@@ -67,7 +71,10 @@ async fn managed(fake: &FakeTmux, dir: &TempDir) -> (TmuxGuard<FakeTmux>, Create
 fn refused(result: Result<(), TmuxError>, needle: &str) {
     match result {
         Err(TmuxError::Refused { reason }) => {
-            assert!(reason.contains(needle), "`{reason}` should mention `{needle}`");
+            assert!(
+                reason.contains(needle),
+                "`{reason}` should mention `{needle}`"
+            );
         }
         other => panic!("expected a refusal mentioning `{needle}`, got {other:?}"),
     }
@@ -117,7 +124,10 @@ async fn ownership_truth_table() {
     let server = guard.client().server_identity().await.unwrap();
 
     // Baseline: all four agree.
-    assert_eq!(guard.ownership(created.pane).await.unwrap(), Ownership::Craft);
+    assert_eq!(
+        guard.ownership(created.pane).await.unwrap(),
+        Ownership::Craft
+    );
 
     // The user opens a pane inside Craft's window. It inherits the session
     // and window tags and the owner token, but has no pane tag of its own.
@@ -187,7 +197,9 @@ async fn ownership_truth_table() {
         Ownership::NotCraft(NotOwned::NotRegistered)
     );
 
-    // Tag removed from a pane that really was Craft's: no longer owned.
+    // Tag removed from a pane that really was Craft's: no longer owned. (The
+    // window-level tag forced above now names some other pane.)
+    fake.force_window_option(created.window, TAG_PANE, "%77");
     fake.remove_pane_option(created.pane, TAG_PANE);
     assert!(matches!(
         guard.ownership(created.pane).await.unwrap(),
@@ -240,7 +252,10 @@ async fn a_restarted_server_with_reused_identifiers_is_not_trusted() {
     // perfect copy of the tags does not help.
     fake.kill_server();
     let (session, window, pane) = fake.user_session("mine");
-    assert_eq!((session, window, pane), (created.session, created.window, created.pane));
+    assert_eq!(
+        (session, window, pane),
+        (created.session, created.window, created.pane)
+    );
     fake.force_session_option(session, TAG_SESSION, &session.to_string());
     fake.force_session_option(session, TAG_OWNER, owner.as_str());
     fake.force_window_option(window, TAG_WINDOW, &window.to_string());
@@ -255,10 +270,7 @@ async fn a_restarted_server_with_reused_identifiers_is_not_trusted() {
         );
     }
     // The proof from before the restart is refused, not trusted.
-    refused(
-        guard.kill_pane(proof, &confirm(pane)).await,
-        "restarted",
-    );
+    refused(guard.kill_pane(proof, &confirm(pane)).await, "restarted");
     assert_eq!(fake.pane_ids(), [pane], "the user's pane is still there");
     assert!(fake.commands_named("kill-pane").is_empty());
 
@@ -278,21 +290,32 @@ async fn user_created_panes_and_windows_are_never_closed() {
     let (user_window, user_window_pane) = fake.user_window(created.session);
 
     // No proof can be obtained for the user's objects.
-    for object in [ObjectId::from(user_pane), user_window.into(), user_window_pane.into()] {
+    for object in [
+        ObjectId::from(user_pane),
+        user_window.into(),
+        user_window_pane.into(),
+    ] {
         let error = guard.prove(object).await.unwrap_err();
-        assert!(matches!(error, TmuxError::Refused { .. }), "{object}: {error:?}");
+        assert!(
+            matches!(error, TmuxError::Refused { .. }),
+            "{object}: {error:?}"
+        );
     }
 
     // Craft's window cannot be closed while it holds the user's pane.
     let window_proof = guard.prove(created.window).await.unwrap();
     refused(
-        guard.kill_window(window_proof, &confirm(created.window)).await,
+        guard
+            .kill_window(window_proof, &confirm(created.window))
+            .await,
         &user_pane.to_string(),
     );
     // Craft's session cannot be ended while it holds the user's objects.
     let session_proof = guard.prove(created.session).await.unwrap();
     refused(
-        guard.kill_session(session_proof, &confirm(created.session)).await,
+        guard
+            .kill_session(session_proof, &confirm(created.session))
+            .await,
         "did not create",
     );
     assert!(fake.commands_named("kill-window").is_empty());
@@ -301,15 +324,15 @@ async fn user_created_panes_and_windows_are_never_closed() {
 
     // Craft's own pane in that window can be closed; the user's stays.
     let pane_proof = guard.prove(created.pane).await.unwrap();
-    guard.kill_pane(pane_proof, &confirm(created.pane)).await.unwrap();
+    guard
+        .kill_pane(pane_proof, &confirm(created.pane))
+        .await
+        .unwrap();
     assert_eq!(fake.pane_ids(), [user_pane, user_window_pane]);
-    assert!(
-        !guard
-            .registry()
-            .lock()
-            .await
-            .contains(&guard.client().server_identity().await.unwrap(), created.pane.into())
-    );
+    assert!(!guard.registry().lock().await.contains(
+        &guard.client().server_identity().await.unwrap(),
+        created.pane.into()
+    ));
 }
 
 #[tokio::test]
@@ -340,11 +363,20 @@ async fn destructive_operations_need_a_matching_confirmation_and_the_right_proof
     refused(guard.kill_pane(proof, &other).await, "not confirmed");
     // A proof for the wrong kind of object is refused by each method.
     let proof = guard.prove(second.window).await.unwrap();
-    refused(guard.kill_pane(proof, &confirm(second.window)).await, "not for a pane");
+    refused(
+        guard.kill_pane(proof, &confirm(second.window)).await,
+        "not for a pane",
+    );
     let proof = guard.prove(second.pane).await.unwrap();
-    refused(guard.kill_window(proof, &confirm(second.pane)).await, "not for a window");
+    refused(
+        guard.kill_window(proof, &confirm(second.pane)).await,
+        "not for a window",
+    );
     let proof = guard.prove(second.pane).await.unwrap();
-    refused(guard.kill_session(proof, &confirm(second.pane)).await, "not for a session");
+    refused(
+        guard.kill_session(proof, &confirm(second.pane)).await,
+        "not for a session",
+    );
     assert_eq!(fake.pane_ids().len(), 2, "nothing was closed");
 
     // The workspace confirmation covers objects of that workspace.
@@ -355,8 +387,14 @@ async fn destructive_operations_need_a_matching_confirmation_and_the_right_proof
 
     // Ending the fully owned session works and empties the registry.
     let proof = guard.prove(created.session).await.unwrap();
-    guard.kill_session(proof, &confirm(created.session)).await.unwrap();
-    assert!(!fake.is_running(), "a tmux server exits with its last session");
+    guard
+        .kill_session(proof, &confirm(created.session))
+        .await
+        .unwrap();
+    assert!(
+        !fake.is_running(),
+        "a tmux server exits with its last session"
+    );
     assert!(guard.registry().lock().await.servers().is_empty());
     assert!(fake.commands_named("kill-server").is_empty());
 }
@@ -393,15 +431,25 @@ async fn in_a_user_session_craft_closes_only_what_it_created() {
         )
         .await
         .unwrap();
-    assert_eq!(fake.focus_changes(), 0, "the user's current window is untouched");
+    assert_eq!(
+        fake.focus_changes(),
+        0,
+        "the user's current window is untouched"
+    );
     let survey = guard.survey().await.unwrap();
     assert!(survey.is_craft(created.window) && survey.is_craft(created.pane));
-    assert!(!survey.is_craft(user_session), "the session stays the user's");
+    assert!(
+        !survey.is_craft(user_session),
+        "the session stays the user's"
+    );
     assert!(!survey.is_craft(user_window) && !survey.is_craft(user_pane));
 
     // The session itself can never be ended by Craft.
     let everything = Confirmation::by_user(ConfirmScope::EverythingOwned);
-    let report = guard.cleanup(CleanupScope::Server, &everything).await.unwrap();
+    let report = guard
+        .cleanup(CleanupScope::Server, &everything)
+        .await
+        .unwrap();
     assert_eq!(
         report.closed,
         [ObjectId::from(created.window), created.pane.into()]
@@ -438,7 +486,10 @@ async fn craft_never_ends_a_user_session_by_closing_its_last_pane() {
         "would end session",
     );
     let everything = Confirmation::by_user(ConfirmScope::EverythingOwned);
-    let report = guard.cleanup(CleanupScope::Server, &everything).await.unwrap();
+    let report = guard
+        .cleanup(CleanupScope::Server, &everything)
+        .await
+        .unwrap();
     assert!(report.closed.is_empty());
     assert_eq!(report.left.len(), 1);
     assert_eq!(report.left[0].object, ObjectId::from(created.pane));
@@ -470,11 +521,15 @@ async fn cleanup_closes_exactly_the_owned_resources_and_reports_the_rest() {
         WorkspaceId::new("/elsewhere").unwrap(),
     ));
     assert!(matches!(
-        guard.cleanup(CleanupScope::Session(created.session), &wrong).await,
+        guard
+            .cleanup(CleanupScope::Session(created.session), &wrong)
+            .await,
         Err(TmuxError::Refused { .. })
     ));
     assert!(matches!(
-        guard.cleanup(CleanupScope::Server, &confirm(created.session)).await,
+        guard
+            .cleanup(CleanupScope::Server, &confirm(created.session))
+            .await,
         Err(TmuxError::Refused { .. })
     ));
 
@@ -497,6 +552,7 @@ async fn cleanup_closes_exactly_the_owned_resources_and_reports_the_rest() {
         [
             ObjectId::from(user_pane),
             created.window.into(),
+            user_window_pane.into(),
             user_window.into(),
             created.session.into()
         ],
@@ -527,7 +583,10 @@ async fn a_foreign_session_on_the_same_server_is_never_touched() {
     let (guard, created) = managed(&fake, &dir).await;
     let (foreign_session, foreign_window, foreign_pane) = fake.user_session("unrelated");
     let everything = Confirmation::by_user(ConfirmScope::EverythingOwned);
-    let report = guard.cleanup(CleanupScope::Server, &everything).await.unwrap();
+    let report = guard
+        .cleanup(CleanupScope::Server, &everything)
+        .await
+        .unwrap();
     assert_eq!(
         report.closed,
         [
@@ -630,6 +689,79 @@ async fn changes_to_existing_objects_need_authority() {
         .await
         .unwrap();
     assert_eq!(fake.focus_changes(), 1);
+}
+
+#[tokio::test]
+async fn user_options_can_be_set_but_ownership_marks_cannot_be_forged() {
+    let fake = FakeTmux::new();
+    let dir = tempfile::tempdir().unwrap();
+    let (guard, created) = managed(&fake, &dir).await;
+    let user_pane = fake.user_split(created.pane);
+    let proof = guard.prove(created.pane).await.unwrap();
+    let note = OptionName::new("@note").unwrap();
+    let scope = OptionScope::Pane(created.pane);
+
+    guard
+        .set_user_option(scope, &note, "build output", Authority::Owned(&proof))
+        .await
+        .unwrap();
+    assert_eq!(
+        guard
+            .client()
+            .show_option(scope, &note, false)
+            .await
+            .unwrap(),
+        Some("build output".to_owned())
+    );
+    guard
+        .unset_user_option(scope, &note, Authority::Owned(&proof))
+        .await
+        .unwrap();
+    assert_eq!(
+        guard
+            .client()
+            .show_option(scope, &note, false)
+            .await
+            .unwrap(),
+        None
+    );
+
+    // Not on somebody else's pane with a proof for ours.
+    refused(
+        guard
+            .set_user_option(
+                OptionScope::Pane(user_pane),
+                &note,
+                "x",
+                Authority::Owned(&proof),
+            )
+            .await,
+        "not for",
+    );
+    // Never a real tmux option, and never an ownership mark, even on the
+    // user's explicit request.
+    for name in [
+        "status-left",
+        TAG_PANE,
+        TAG_OWNER,
+        TAG_SESSION,
+        "@craft-anything",
+    ] {
+        let name = OptionName::new(name).unwrap();
+        let result = guard
+            .set_user_option(
+                OptionScope::Pane(user_pane),
+                &name,
+                &user_pane.to_string(),
+                Authority::UserRequest(ExplicitRequest::by_user()),
+            )
+            .await;
+        assert!(
+            matches!(result, Err(TmuxError::Refused { .. })),
+            "{name:?}: {result:?}"
+        );
+    }
+    assert!(!guard.survey().await.unwrap().is_craft(user_pane));
 }
 
 #[tokio::test]
@@ -741,7 +873,7 @@ async fn reconcile_recovers_from_vanished_objects_and_servers() {
         )
         .await
         .unwrap();
-    assert_eq!(guard.reconcile().await.unwrap().lost_anything(), false);
+    assert!(!guard.reconcile().await.unwrap().lost_anything());
 
     // The user closes Craft's logs window and removes the tag of a pane.
     fake.exit_pane(logs.pane, 0);
@@ -762,7 +894,7 @@ async fn reconcile_recovers_from_vanished_objects_and_servers() {
         assert!(registry.contains(&server, created.session.into()));
     }
     // A second pass has nothing left to report.
-    assert_eq!(guard.reconcile().await.unwrap().lost_anything(), false);
+    assert!(!guard.reconcile().await.unwrap().lost_anything());
 
     // The whole server disappears: recovered, reported, no error.
     fake.kill_server();
@@ -795,7 +927,10 @@ async fn a_corrupt_registry_means_nothing_is_owned() {
         Ownership::NotCraft(NotOwned::NotRegistered)
     );
     let everything = Confirmation::by_user(ConfirmScope::EverythingOwned);
-    let report = guard.cleanup(CleanupScope::Server, &everything).await.unwrap();
+    let report = guard
+        .cleanup(CleanupScope::Server, &everything)
+        .await
+        .unwrap();
     assert!(report.closed.is_empty());
     assert_eq!(fake.pane_ids(), [created.pane]);
 }

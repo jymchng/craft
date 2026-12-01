@@ -329,8 +329,24 @@ mod tests {
         assert_eq!("@17".parse::<WindowId>().unwrap().to_string(), "@17");
         assert_eq!("%4".parse::<PaneId>().unwrap().number(), 4);
         for bad in [
-            "", "$", "0", "$-1", "$1 ", " $1", "$1;", "$1:0", "@1.0", "%1\n", "%+1", "$0x1",
-            "$9999999999", "%１", "=name", "{last}", "$1 -t $2", "%%",
+            "",
+            "$",
+            "0",
+            "$-1",
+            "$1 ",
+            " $1",
+            "$1;",
+            "$1:0",
+            "@1.0",
+            "%1\n",
+            "%+1",
+            "$0x1",
+            "$9999999999",
+            "%１",
+            "=name",
+            "{last}",
+            "$1 -t $2",
+            "%%",
         ] {
             assert!(bad.parse::<SessionId>().is_err(), "{bad:?}");
             assert!(bad.parse::<WindowId>().is_err(), "{bad:?}");
@@ -346,8 +362,8 @@ mod tests {
 
     #[test]
     fn identifiers_serialize_as_tmux_text() {
-        let json = serde_json::to_string(&(SessionId::new(1), WindowId::new(2), PaneId::new(3)))
-            .unwrap();
+        let json =
+            serde_json::to_string(&(SessionId::new(1), WindowId::new(2), PaneId::new(3))).unwrap();
         assert_eq!(json, r#"["$1","@2","%3"]"#);
         let back: (SessionId, WindowId, PaneId) = serde_json::from_str(&json).unwrap();
         assert_eq!(back.2, PaneId::new(3));
@@ -374,7 +390,15 @@ mod tests {
 
     #[test]
     fn names_that_tmux_would_expand_or_rewrite_are_rejected() {
-        for ok in ["shell", "logs 2", "-dash", "ünï 日本", "a;b", "semi;", "quote'\""] {
+        for ok in [
+            "shell",
+            "logs 2",
+            "-dash",
+            "ünï 日本",
+            "a;b",
+            "semi;",
+            "quote'\"",
+        ] {
             assert!(validate_window_name(ok).is_ok(), "{ok:?}");
         }
         for bad in [

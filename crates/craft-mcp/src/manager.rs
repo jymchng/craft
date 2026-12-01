@@ -218,7 +218,9 @@ impl ServerSlot {
     }
 
     fn unregister_all(&self, registry: &ToolRegistry) {
-        let names: Vec<String> = std::mem::take(&mut *lock(&self.tools)).into_keys().collect();
+        let names: Vec<String> = std::mem::take(&mut *lock(&self.tools))
+            .into_keys()
+            .collect();
         for name in names {
             registry.unregister(&name);
         }

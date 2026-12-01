@@ -197,14 +197,16 @@ impl Shared {
             .and_then(|p| p.get("level"))
             .and_then(Value::as_str)
             .unwrap_or("info");
-        let data = params.and_then(|p| p.get("data")).map_or_else(String::new, |d| match d {
-            Value::String(s) => s.clone(),
-            other => {
-                let mut s = other.to_string();
-                crate::sanitize::truncate_bytes(&mut s, self.limits.log_line_bytes);
-                s
-            }
-        });
+        let data = params
+            .and_then(|p| p.get("data"))
+            .map_or_else(String::new, |d| match d {
+                Value::String(s) => s.clone(),
+                other => {
+                    let mut s = other.to_string();
+                    crate::sanitize::truncate_bytes(&mut s, self.limits.log_line_bytes);
+                    s
+                }
+            });
         self.logs
             .push("log", &format!("{}: {data}", one_line(level, 16)));
     }
@@ -232,11 +234,12 @@ async fn dispatch(
                     .and_then(|id| lock(&shared.pending).remove(&id));
                 match entry {
                     Some(p) => {
-                        let _ = p
-                            .tx
-                            .send(outcome.map_err(|e| McpError::rpc(e.code, &e.message)));
+                        let _ =
+                            p.tx.send(outcome.map_err(|e| McpError::rpc(e.code, &e.message)));
                     }
-                    None => tracing::debug!(server = %shared.server, "MCP response for an unknown request id ignored"),
+                    None => {
+                        tracing::debug!(server = %shared.server, "MCP response for an unknown request id ignored")
+                    }
                 }
             }
             Inbound::Message(Incoming::Notification { method, params }) => match method.as_str() {
@@ -389,9 +392,7 @@ impl McpClient {
             )));
         }
         self.shared.notify(methods::INITIALIZED, None).await;
-        self.shared
-            .transport
-            .on_initialized(&init.protocol_version);
+        self.shared.transport.on_initialized(&init.protocol_version);
         Ok(init)
     }
 
@@ -492,7 +493,11 @@ impl McpClient {
             let items = match page.get(key) {
                 Some(Value::Array(items)) => items,
                 None => return Ok(out),
-                Some(_) => return Err(McpError::InvalidResponse(format!("{method}: `{key}` is not a list"))),
+                Some(_) => {
+                    return Err(McpError::InvalidResponse(format!(
+                        "{method}: `{key}` is not a list"
+                    )));
+                }
             };
             for item in items {
                 if out.len() >= max_items {

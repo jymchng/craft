@@ -421,7 +421,10 @@ mod tests {
             McpContent::parse(&json!({"type": "video"})),
             McpContent::Unknown(_)
         ));
-        assert!(matches!(McpContent::parse(&json!(3)), McpContent::Unknown(_)));
+        assert!(matches!(
+            McpContent::parse(&json!(3)),
+            McpContent::Unknown(_)
+        ));
     }
 
     #[test]

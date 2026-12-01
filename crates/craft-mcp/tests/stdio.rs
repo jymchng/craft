@@ -11,9 +11,11 @@ use std::collections::BTreeMap;
 use std::time::{Duration, Instant};
 
 use common::*;
-use craft_mcp::testing::{Behavior, FakeScript, FakeTool, InitBehavior};
-use craft_mcp::{CallOptions, McpClient, McpError, McpLimits, NamedValue, ServerNotice, StdioSpec, TransportSpec};
 use craft_mcp::testing::SCRIPT_ENV;
+use craft_mcp::testing::{Behavior, FakeScript, FakeTool, InitBehavior};
+use craft_mcp::{
+    CallOptions, McpClient, McpError, McpLimits, NamedValue, ServerNotice, StdioSpec, TransportSpec,
+};
 use serde_json::json;
 use tokio_util::sync::CancellationToken;
 
@@ -48,7 +50,10 @@ async fn handshake_and_paginated_discovery() {
     client.ping().await.unwrap();
     let pid = client.pid().unwrap();
     client.close(Duration::from_secs(2)).await;
-    assert!(wait_gone(pid, Duration::from_secs(5)).await, "child still alive");
+    assert!(
+        wait_gone(pid, Duration::from_secs(5)).await,
+        "child still alive"
+    );
 }
 
 #[tokio::test]
@@ -67,7 +72,9 @@ async fn version_negotiation() {
         protocol_version: Some("1999-01-01".into()),
         ..FakeScript::default()
     };
-    let err = try_connect(&script, Duration::from_secs(10)).await.unwrap_err();
+    let err = try_connect(&script, Duration::from_secs(10))
+        .await
+        .unwrap_err();
     assert_eq!(err, McpError::UnsupportedVersion("1999-01-01".into()));
 
     // A refused handshake surfaces the server's (sanitized) message.
@@ -75,8 +82,13 @@ async fn version_negotiation() {
         init: InitBehavior::Error,
         ..FakeScript::default()
     };
-    let err = try_connect(&script, Duration::from_secs(10)).await.unwrap_err();
-    assert!(matches!(&err, McpError::Rpc { message, .. } if message.contains("2026-07-28")), "{err}");
+    let err = try_connect(&script, Duration::from_secs(10))
+        .await
+        .unwrap_err();
+    assert!(
+        matches!(&err, McpError::Rpc { message, .. } if message.contains("2026-07-28")),
+        "{err}"
+    );
 
     // A server that never answers times out within the startup bound.
     let script = FakeScript {
@@ -84,7 +96,9 @@ async fn version_negotiation() {
         ..FakeScript::default()
     };
     let started = Instant::now();
-    let err = try_connect(&script, Duration::from_millis(500)).await.unwrap_err();
+    let err = try_connect(&script, Duration::from_millis(500))
+        .await
+        .unwrap_err();
     assert!(matches!(err, McpError::Timeout(_)), "{err}");
     assert!(started.elapsed() < Duration::from_secs(5));
 
@@ -93,7 +107,9 @@ async fn version_negotiation() {
         init: InitBehavior::Crash,
         ..FakeScript::default()
     };
-    let err = try_connect(&script, Duration::from_secs(10)).await.unwrap_err();
+    let err = try_connect(&script, Duration::from_secs(10))
+        .await
+        .unwrap_err();
     assert!(matches!(err, McpError::Closed(_)), "{err}");
 
     // A program that does not exist.
@@ -118,18 +134,37 @@ async fn calls_round_trip_structured_errors_and_rpc_errors() {
     let script = FakeScript::with_tools(vec![
         FakeTool::new("echo", Behavior::Echo),
         FakeTool::new("add", Behavior::Add),
-        FakeTool::new("fails", Behavior::IsError { message: "nope".into() }),
-        FakeTool::new("rpc", Behavior::RpcError { code: -32000, message: "bad\u{1b}[2J thing".into() }),
+        FakeTool::new(
+            "fails",
+            Behavior::IsError {
+                message: "nope".into(),
+            },
+        ),
+        FakeTool::new(
+            "rpc",
+            Behavior::RpcError {
+                code: -32000,
+                message: "bad\u{1b}[2J thing".into(),
+            },
+        ),
     ]);
     let (client, _) = connect(&script).await;
     let r = client
-        .call_tool("echo", json!({"text": "hi"}), call_opts(Duration::from_secs(5)))
+        .call_tool(
+            "echo",
+            json!({"text": "hi"}),
+            call_opts(Duration::from_secs(5)),
+        )
         .await
         .unwrap();
     assert_eq!(r.content[0]["text"], "hi");
     assert!(!r.is_error);
     let r = client
-        .call_tool("add", json!({"a": 2, "b": 3}), call_opts(Duration::from_secs(5)))
+        .call_tool(
+            "add",
+            json!({"a": 2, "b": 3}),
+            call_opts(Duration::from_secs(5)),
+        )
         .await
         .unwrap();
     assert_eq!(r.structured_content, Some(json!({"sum": 5.0})));
@@ -151,7 +186,11 @@ async fn calls_round_trip_structured_errors_and_rpc_errors() {
     }
     // Concurrent calls are matched to their own responses.
     let calls = (0..8).map(|i| {
-        client.call_tool("echo", json!({"text": format!("n{i}")}), call_opts(Duration::from_secs(5)))
+        client.call_tool(
+            "echo",
+            json!({"text": format!("n{i}")}),
+            call_opts(Duration::from_secs(5)),
+        )
     });
     let results = futures::future::join_all(calls).await;
     for (i, r) in results.into_iter().enumerate() {
@@ -199,7 +238,11 @@ async fn timeout_and_cancellation_notify_the_server() {
     // The server received both cancellations (it logs them to stderr).
     assert!(
         eventually(Duration::from_secs(5), || {
-            logs.snapshot().iter().filter(|l| l.contains("cancelled request")).count() == 2
+            logs.snapshot()
+                .iter()
+                .filter(|l| l.contains("cancelled request"))
+                .count()
+                == 2
         })
         .await,
         "{:?}",
@@ -207,7 +250,11 @@ async fn timeout_and_cancellation_notify_the_server() {
     );
     // The connection is still usable.
     let r = client
-        .call_tool("echo", json!({"text": "still here"}), call_opts(Duration::from_secs(5)))
+        .call_tool(
+            "echo",
+            json!({"text": "still here"}),
+            call_opts(Duration::from_secs(5)),
+        )
         .await
         .unwrap();
     assert_eq!(r.content[0]["text"], "still here");
@@ -227,7 +274,11 @@ async fn a_server_ignoring_cancellation_does_not_block_the_client() {
         .unwrap_err();
     assert!(matches!(err, McpError::Timeout(_)));
     let r = client
-        .call_tool("echo", json!({"text": "ok"}), call_opts(Duration::from_secs(5)))
+        .call_tool(
+            "echo",
+            json!({"text": "ok"}),
+            call_opts(Duration::from_secs(5)),
+        )
         .await
         .unwrap();
     assert_eq!(r.content[0]["text"], "ok");
@@ -236,7 +287,8 @@ async fn a_server_ignoring_cancellation_does_not_block_the_client() {
 
 #[tokio::test]
 async fn progress_is_surfaced() {
-    let script = FakeScript::with_tools(vec![FakeTool::new("work", Behavior::Progress { steps: 3 })]);
+    let script =
+        FakeScript::with_tools(vec![FakeTool::new("work", Behavior::Progress { steps: 3 })]);
     let (client, _) = connect(&script).await;
     let (tx, mut rx) = tokio::sync::mpsc::channel(16);
     let r = client
@@ -276,7 +328,10 @@ async fn a_crash_mid_call_fails_the_call_and_closes_the_connection() {
     assert!(started.elapsed() < Duration::from_secs(5));
     assert!(client.is_closed());
     let reason = client.closed().await;
-    assert!(reason.contains("exited") || reason.contains("stdout"), "{reason}");
+    assert!(
+        reason.contains("exited") || reason.contains("stdout"),
+        "{reason}"
+    );
     let err = client.ping().await.unwrap_err();
     assert!(matches!(err, McpError::Closed(_)));
 }
@@ -291,23 +346,35 @@ async fn garbage_on_stdout_is_skipped_and_logged() {
         .unwrap();
     assert_eq!(r.content[0]["text"], "after garbage");
     let lines = logs.snapshot();
-    assert!(lines.iter().any(|l| l.contains("ignored non-protocol output")), "{lines:?}");
+    assert!(
+        lines
+            .iter()
+            .any(|l| l.contains("ignored non-protocol output")),
+        "{lines:?}"
+    );
     assert!(lines.iter().all(|l| !l.contains('\u{1b}')), "{lines:?}");
     client.close(Duration::from_secs(1)).await;
 }
 
 #[tokio::test]
 async fn oversized_and_deeply_nested_messages_close_the_connection() {
-    for behavior in [Behavior::Huge { bytes: 200_000 }, Behavior::Deep { depth: 500 }] {
+    for behavior in [
+        Behavior::Huge { bytes: 200_000 },
+        Behavior::Deep { depth: 500 },
+    ] {
         let script = FakeScript::with_tools(vec![FakeTool::new("bad", behavior.clone())]);
         let logs = logs();
         let limits = McpLimits {
             max_message_bytes: 64 * 1024,
             ..limits()
         };
-        let client = McpClient::connect(&stdio_spec(&script), options(&logs, limits), Duration::from_secs(10))
-            .await
-            .unwrap();
+        let client = McpClient::connect(
+            &stdio_spec(&script),
+            options(&logs, limits),
+            Duration::from_secs(10),
+        )
+        .await
+        .unwrap();
         let pid = client.pid().unwrap();
         let err = client
             .call_tool("bad", json!({}), call_opts(Duration::from_secs(10)))
@@ -325,9 +392,19 @@ async fn oversized_and_deeply_nested_messages_close_the_connection() {
 #[tokio::test]
 async fn the_environment_is_an_allow_list() {
     let script = FakeScript::with_tools(vec![
-        FakeTool::new("secret", Behavior::Env { var: "CRAFT_TEST_PARENT_SECRET".into() }),
+        FakeTool::new(
+            "secret",
+            Behavior::Env {
+                var: "CRAFT_TEST_PARENT_SECRET".into(),
+            },
+        ),
         FakeTool::new("path", Behavior::Env { var: "PATH".into() }),
-        FakeTool::new("given", Behavior::Env { var: "GIVEN".into() }),
+        FakeTool::new(
+            "given",
+            Behavior::Env {
+                var: "GIVEN".into(),
+            },
+        ),
     ]);
     // The daemon's environment contains a secret that is not allow-listed.
     let mut parent = parent_env();
@@ -350,11 +427,31 @@ async fn the_environment_is_an_allow_list() {
     let client = McpClient::connect(&spec, options(&logs, limits()), Duration::from_secs(10))
         .await
         .unwrap();
-    let text = |r: craft_mcp::protocol::CallToolResult| r.content[0]["text"].as_str().unwrap().to_owned();
+    let text =
+        |r: craft_mcp::protocol::CallToolResult| r.content[0]["text"].as_str().unwrap().to_owned();
     let o = call_opts(Duration::from_secs(5));
-    assert_eq!(text(client.call_tool("secret", json!({}), o.clone()).await.unwrap()), "<unset>");
-    assert_ne!(text(client.call_tool("path", json!({}), o.clone()).await.unwrap()), "<unset>");
-    assert_eq!(text(client.call_tool("given", json!({}), o).await.unwrap()), "configured");
+    assert_eq!(
+        text(
+            client
+                .call_tool("secret", json!({}), o.clone())
+                .await
+                .unwrap()
+        ),
+        "<unset>"
+    );
+    assert_ne!(
+        text(
+            client
+                .call_tool("path", json!({}), o.clone())
+                .await
+                .unwrap()
+        ),
+        "<unset>"
+    );
+    assert_eq!(
+        text(client.call_tool("given", json!({}), o).await.unwrap()),
+        "configured"
+    );
     client.close(Duration::from_secs(1)).await;
 }
 
@@ -371,19 +468,36 @@ async fn stderr_is_captured_bounded_and_redacted() {
         ..FakeScript::default()
     };
     let ring = std::sync::Arc::new(craft_mcp::LogRing::new(50, 256, redactor));
-    let client = McpClient::connect(&stdio_spec(&script), options(&ring, limits()), Duration::from_secs(10))
-        .await
-        .unwrap();
+    let client = McpClient::connect(
+        &stdio_spec(&script),
+        options(&ring, limits()),
+        Duration::from_secs(10),
+    )
+    .await
+    .unwrap();
     assert!(
         eventually(Duration::from_secs(5), || ring.snapshot().len() >= 3).await,
         "{:?}",
         ring.snapshot()
     );
     let lines = ring.snapshot();
-    assert!(lines.iter().all(|l| !l.contains("mcp-server-api-key")), "{lines:?}");
-    assert!(lines.iter().any(|l| l.starts_with("[stderr] starting with key")), "{lines:?}");
+    assert!(
+        lines.iter().all(|l| !l.contains("mcp-server-api-key")),
+        "{lines:?}"
+    );
+    assert!(
+        lines
+            .iter()
+            .any(|l| l.starts_with("[stderr] starting with key")),
+        "{lines:?}"
+    );
     assert!(lines.iter().all(|l| l.len() < 300), "{lines:?}");
-    assert!(lines.iter().any(|l| l.contains("[log] info: hello from the server")), "{lines:?}");
+    assert!(
+        lines
+            .iter()
+            .any(|l| l.contains("[log] info: hello from the server")),
+        "{lines:?}"
+    );
     client.close(Duration::from_secs(1)).await;
 }
 
@@ -399,8 +513,15 @@ async fn close_kills_a_hung_child_that_ignores_stdin_and_sigterm() {
     assert!(alive(pid));
     let started = Instant::now();
     client.close(Duration::from_millis(200)).await;
-    assert!(started.elapsed() < Duration::from_secs(4), "{:?}", started.elapsed());
-    assert!(wait_gone(pid, Duration::from_secs(3)).await, "child {pid} survived close");
+    assert!(
+        started.elapsed() < Duration::from_secs(4),
+        "{:?}",
+        started.elapsed()
+    );
+    assert!(
+        wait_gone(pid, Duration::from_secs(3)).await,
+        "child {pid} survived close"
+    );
 }
 
 #[tokio::test]
@@ -413,7 +534,10 @@ async fn dropping_the_client_kills_the_child() {
     let (client, _) = connect(&script).await;
     let pid = client.pid().unwrap();
     drop(client);
-    assert!(wait_gone(pid, Duration::from_secs(5)).await, "child {pid} survived drop");
+    assert!(
+        wait_gone(pid, Duration::from_secs(5)).await,
+        "child {pid} survived drop"
+    );
 }
 
 #[tokio::test]
@@ -422,7 +546,12 @@ async fn resources_prompts_and_list_changed() {
         resources: true,
         prompts: true,
         list_changed: true,
-        ..FakeScript::with_tools(vec![FakeTool::new("grow", Behavior::AddTool { name: "new_tool".into() })])
+        ..FakeScript::with_tools(vec![FakeTool::new(
+            "grow",
+            Behavior::AddTool {
+                name: "new_tool".into(),
+            },
+        )])
     };
     let (client, _) = connect(&script).await;
     let resources = client.list_resources().await.unwrap();
@@ -432,7 +561,10 @@ async fn resources_prompts_and_list_changed() {
     let prompts = client.list_prompts().await.unwrap();
     assert_eq!(prompts[0].name, "greet");
     let rendered = client
-        .get_prompt("greet", &BTreeMap::from([("who".to_owned(), "craft".to_owned())]))
+        .get_prompt(
+            "greet",
+            &BTreeMap::from([("who".to_owned(), "craft".to_owned())]),
+        )
         .await
         .unwrap();
     assert_eq!(rendered.messages[0].content["text"], "Hello, craft");
@@ -442,16 +574,30 @@ async fn resources_prompts_and_list_changed() {
         .call_tool("grow", json!({}), call_opts(Duration::from_secs(5)))
         .await
         .unwrap();
-    let notice = tokio::time::timeout(Duration::from_secs(5), notices.recv()).await.unwrap();
+    let notice = tokio::time::timeout(Duration::from_secs(5), notices.recv())
+        .await
+        .unwrap();
     assert_eq!(notice, Some(ServerNotice::ToolsChanged));
-    let names: Vec<_> = client.list_tools().await.unwrap().into_iter().map(|t| t.name).collect();
+    let names: Vec<_> = client
+        .list_tools()
+        .await
+        .unwrap()
+        .into_iter()
+        .map(|t| t.name)
+        .collect();
     assert!(names.contains(&"new_tool".to_owned()), "{names:?}");
     client.close(Duration::from_secs(1)).await;
 
     // Without the capability, resources/prompts are refused locally.
     let (client, _) = connect(&FakeScript::default()).await;
-    assert_eq!(client.list_resources().await.unwrap_err(), McpError::NotSupported("resources"));
-    assert_eq!(client.list_prompts().await.unwrap_err(), McpError::NotSupported("prompts"));
+    assert_eq!(
+        client.list_resources().await.unwrap_err(),
+        McpError::NotSupported("resources")
+    );
+    assert_eq!(
+        client.list_prompts().await.unwrap_err(),
+        McpError::NotSupported("prompts")
+    );
     client.close(Duration::from_secs(1)).await;
 }
 
@@ -460,10 +606,7 @@ async fn random_bytes_on_stdout_never_panic_the_client() {
     for _ in 0..4 {
         let spec = TransportSpec::Stdio(StdioSpec {
             program: "/bin/sh".into(),
-            args: vec![
-                "-c".into(),
-                "head -c 200000 /dev/urandom; sleep 5".into(),
-            ],
+            args: vec!["-c".into(), "head -c 200000 /dev/urandom; sleep 5".into()],
             cwd: None,
             env: StdioSpec::environment(parent_env(), &[], Vec::new()),
         });

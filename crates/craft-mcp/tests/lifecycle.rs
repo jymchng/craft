@@ -30,7 +30,9 @@ use craft_domain::entities::{
     TargetFilter,
 };
 use craft_domain::events::{Event, NewEvent};
-use craft_domain::ids::{CorrelationId, ProjectId, RuntimeId, SessionId, TurnId, UserId, WorkspaceId};
+use craft_domain::ids::{
+    CorrelationId, ProjectId, RuntimeId, SessionId, TurnId, UserId, WorkspaceId,
+};
 use craft_domain::names::{AgentId, ToolId};
 use craft_execution::{ExecutionPolicy, ExecutorRegistry, LocalExecutor};
 use craft_mcp::testing::{Behavior, FakeScript, FakeTool};
@@ -60,13 +62,19 @@ impl EventPublisher for StorePublisher {
     async fn notify_committed(&self, _events: &[Event]) {}
 }
 
-fn rule(effect: PolicyEffect, category: Option<PermissionCategory>, tool: Option<&str>) -> PolicyRule {
+fn rule(
+    effect: PolicyEffect,
+    category: Option<PermissionCategory>,
+    tool: Option<&str>,
+) -> PolicyRule {
     PolicyRule {
         policy: PermissionPolicy {
             id: craft_domain::ids::PolicyId::new(),
             scope: PolicyScope::Global,
             category: category.map_or(CategoryFilter::Any, CategoryFilter::Only),
-            target: tool.map_or(TargetFilter::Any, |t| TargetFilter::Tool(ToolId::new(t).unwrap())),
+            target: tool.map_or(TargetFilter::Any, |t| {
+                TargetFilter::Tool(ToolId::new(t).unwrap())
+            }),
             effect,
             expires_at: None,
             reason: None,
@@ -172,7 +180,13 @@ impl Harness {
             agent_id: AgentId::new("coder").unwrap(),
             workspace: ToolWorkspace {
                 id: self.workspace_id,
-                root: self.dir.path().canonicalize().unwrap().to_string_lossy().into_owned(),
+                root: self
+                    .dir
+                    .path()
+                    .canonicalize()
+                    .unwrap()
+                    .to_string_lossy()
+                    .into_owned(),
                 executor_id: None,
             },
             principal: ToolPrincipal::default(),
@@ -221,11 +235,21 @@ fn script(workspace: &std::path::Path) -> FakeScript {
             },
         ),
         FakeTool::new("echo", Behavior::Echo),
-        FakeTool::new("fails", Behavior::IsError { message: "the server said no".into() }),
+        FakeTool::new(
+            "fails",
+            Behavior::IsError {
+                message: "the server said no".into(),
+            },
+        ),
         FakeTool::new("slow", Behavior::Sleep { ms: 30_000 }),
         FakeTool::new("work", Behavior::Progress { steps: 3 }),
         FakeTool::new("picture", Behavior::Image { bytes: 30_000 }),
-        FakeTool::new("grow", Behavior::AddTool { name: "grown".into() }),
+        FakeTool::new(
+            "grow",
+            Behavior::AddTool {
+                name: "grown".into(),
+            },
+        ),
     ])
 }
 
@@ -282,10 +306,16 @@ async fn an_mcp_call_needs_approval_by_default_and_runs_once_after_it() {
         "permission.evaluated",
         "tool.execution.completed",
     ] {
-        assert!(kinds.iter().any(|k| k == expected), "missing {expected} in {kinds:?}");
+        assert!(
+            kinds.iter().any(|k| k == expected),
+            "missing {expected} in {kinds:?}"
+        );
     }
     assert_eq!(
-        kinds.iter().filter(|k| *k == "tool.execution.completed").count(),
+        kinds
+            .iter()
+            .filter(|k| *k == "tool.execution.completed")
+            .count(),
         1,
         "{kinds:?}"
     );
@@ -295,7 +325,12 @@ async fn an_mcp_call_needs_approval_by_default_and_runs_once_after_it() {
 #[tokio::test]
 async fn a_denying_policy_stops_the_call_without_executing_it() {
     // AC-018: denied by a rule naming the tool.
-    let h = harness(vec![rule(PolicyEffect::Deny, None, Some("mcp__fake__mark"))]).await;
+    let h = harness(vec![rule(
+        PolicyEffect::Deny,
+        None,
+        Some("mcp__fake__mark"),
+    )])
+    .await;
     let d = h.begin("mcp__fake__mark", json!({})).await;
     let ToolDisposition::Rejected(outcome) = d else {
         panic!("expected Rejected, got {d:?}")
@@ -303,13 +338,24 @@ async fn a_denying_policy_stops_the_call_without_executing_it() {
     assert_eq!(outcome.status, ToolOutcomeStatus::Denied);
     assert_eq!(h.marker_lines(), 0, "a denied call executed");
     let kinds = h.kinds();
-    assert!(kinds.iter().any(|k| k == "tool.execution.failed"), "{kinds:?}");
-    assert!(!kinds.iter().any(|k| k == "tool.execution.completed"), "{kinds:?}");
+    assert!(
+        kinds.iter().any(|k| k == "tool.execution.failed"),
+        "{kinds:?}"
+    );
+    assert!(
+        !kinds.iter().any(|k| k == "tool.execution.completed"),
+        "{kinds:?}"
+    );
     assert_eq!(outcome.error_code.as_deref(), Some("permission.denied"));
     h.manager.shutdown(Duration::from_secs(5)).await;
 
     // A category-wide deny for the stdio category covers every MCP tool too.
-    let h = harness(vec![rule(PolicyEffect::Deny, Some(PermissionCategory::ShellExecution), None)]).await;
+    let h = harness(vec![rule(
+        PolicyEffect::Deny,
+        Some(PermissionCategory::ShellExecution),
+        None,
+    )])
+    .await;
     assert!(matches!(
         h.begin("mcp__fake__mark", json!({})).await,
         ToolDisposition::Rejected(_)
@@ -320,11 +366,14 @@ async fn a_denying_policy_stops_the_call_without_executing_it() {
 
 #[tokio::test]
 async fn results_errors_timeouts_cancellation_and_validation() {
-    let h = harness(vec![rule(PolicyEffect::Allow, None, Some("mcp__fake__echo")), rule(
-        PolicyEffect::Allow,
-        Some(PermissionCategory::ShellExecution),
-        None,
-    )])
+    let h = harness(vec![
+        rule(PolicyEffect::Allow, None, Some("mcp__fake__echo")),
+        rule(
+            PolicyEffect::Allow,
+            Some(PermissionCategory::ShellExecution),
+            None,
+        ),
+    ])
     .await;
 
     let o = completed(h.begin("mcp__fake__echo", json!({"text": "hello"})).await);
@@ -363,7 +412,10 @@ async fn results_errors_timeouts_cancellation_and_validation() {
     });
     let d = h
         .runtime
-        .begin(ToolCallRequest::new("call_2", "mcp__fake__slow", json!({})), ctx)
+        .begin(
+            ToolCallRequest::new("call_2", "mcp__fake__slow", json!({})),
+            ctx,
+        )
         .await
         .unwrap();
     let o = completed(d);
@@ -382,7 +434,11 @@ async fn results_errors_timeouts_cancellation_and_validation() {
     // list_changed: the new tool appears in the registry.
     completed(h.begin("mcp__fake__grow", json!({})).await);
     assert!(
-        eventually(Duration::from_secs(5), || h.registry.get("mcp__fake__grown").is_some()).await,
+        eventually(Duration::from_secs(5), || h
+            .registry
+            .get("mcp__fake__grown")
+            .is_some())
+        .await,
         "{:?}",
         h.registry.names()
     );
@@ -391,7 +447,12 @@ async fn results_errors_timeouts_cancellation_and_validation() {
 
 #[tokio::test]
 async fn a_server_that_is_down_fails_the_call_cleanly() {
-    let h = harness(vec![rule(PolicyEffect::Allow, Some(PermissionCategory::ShellExecution), None)]).await;
+    let h = harness(vec![rule(
+        PolicyEffect::Allow,
+        Some(PermissionCategory::ShellExecution),
+        None,
+    )])
+    .await;
     // Keep a handle to the tool, then stop the server: calls already resolved
     // keep the tool but get a clean "unavailable" failure.
     let tool = h.registry.get("mcp__fake__echo").unwrap();

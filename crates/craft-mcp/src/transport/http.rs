@@ -554,8 +554,9 @@ impl Transport for HttpTransport {
                 // tasks after the caller gave up.
                 let bound = timeout.saturating_add(REQUEST_SLACK);
                 self.spawn(async move {
-                    let _ = tokio::time::timeout(bound, shared.run_request(id, method, message.body))
-                        .await;
+                    let _ =
+                        tokio::time::timeout(bound, shared.run_request(id, method, message.body))
+                            .await;
                 });
             }
             // Sent inline (the caller bounds the wait), so a notification such
@@ -582,9 +583,8 @@ impl Transport for HttpTransport {
             let _ = tokio::time::timeout(grace, delete).await;
         }
         self.shared.stop.cancel();
-        let mut tasks = std::mem::take(
-            &mut *self.tasks.lock().unwrap_or_else(PoisonError::into_inner),
-        );
+        let mut tasks =
+            std::mem::take(&mut *self.tasks.lock().unwrap_or_else(PoisonError::into_inner));
         tasks.abort_all();
         while tasks.join_next().await.is_some() {}
     }

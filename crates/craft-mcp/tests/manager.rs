@@ -56,7 +56,10 @@ async fn start_registers_tools_and_stop_unregisters_them_and_kills_the_child() {
     assert_eq!(registry.names(), ["mcp__fake__add", "mcp__fake__echo"]);
     let tool = registry.get("mcp__fake__echo").unwrap();
     assert_eq!(tool.meta().category, ToolCategory::Mcp);
-    assert_eq!(tool.meta().permissions, [PermissionCategory::ShellExecution]);
+    assert_eq!(
+        tool.meta().permissions,
+        [PermissionCategory::ShellExecution]
+    );
     let status = &m.status()[0];
     assert_eq!(status.tools, ["mcp__fake__add", "mcp__fake__echo"]);
     assert_eq!(status.protocol_version.as_deref(), Some("2025-11-25"));
@@ -85,7 +88,10 @@ async fn unknown_and_disabled_servers() {
     let (m, registry) = manager(vec![disabled]);
     m.start_eager();
     assert_eq!(m.state("off").unwrap(), McpServerState::Disabled);
-    assert_eq!(m.start("off").unwrap_err(), McpError::Disabled("off".into()));
+    assert_eq!(
+        m.start("off").unwrap_err(),
+        McpError::Disabled("off".into())
+    );
     assert!(matches!(m.start("nope"), Err(McpError::UnknownServer(_))));
     assert!(registry.is_empty());
 }
@@ -113,7 +119,13 @@ async fn a_crashed_server_is_reconnected_and_its_tools_come_back() {
         m.status()
     );
     assert_eq!(registry.names(), ["mcp__flaky__echo"]);
-    assert!(m.status()[0].last_error.as_deref().unwrap_or_default().contains("exited"));
+    assert!(
+        m.status()[0]
+            .last_error
+            .as_deref()
+            .unwrap_or_default()
+            .contains("exited")
+    );
     m.shutdown(Duration::from_secs(5)).await;
 }
 
@@ -142,7 +154,10 @@ async fn an_unreachable_server_fails_with_a_diagnostic_and_isolates_others() {
     assert_eq!(registry.names(), ["mcp__good__echo"]);
     assert_eq!(m.state("hung").unwrap(), McpServerState::Connecting);
 
-    let state = m.wait_settled("missing", Duration::from_secs(20)).await.unwrap();
+    let state = m
+        .wait_settled("missing", Duration::from_secs(20))
+        .await
+        .unwrap();
     let McpServerState::Failed { reason } = state else {
         panic!("{state:?}")
     };
@@ -159,7 +174,11 @@ async fn an_unreachable_server_fails_with_a_diagnostic_and_isolates_others() {
     // ignores stdin closing and SIGTERM.
     let started = Instant::now();
     let report = m.shutdown(Duration::from_secs(3)).await;
-    assert!(started.elapsed() < Duration::from_secs(6), "{:?}", started.elapsed());
+    assert!(
+        started.elapsed() < Duration::from_secs(6),
+        "{:?}",
+        started.elapsed()
+    );
     assert_eq!(report.servers, 3);
     assert!(registry.is_empty());
 }
@@ -178,9 +197,16 @@ async fn shutdown_deadline_kills_hung_children() {
     let pids: Vec<u32> = m.status().iter().map(|s| s.pid.unwrap()).collect();
     let started = Instant::now();
     m.shutdown(Duration::from_secs(1)).await;
-    assert!(started.elapsed() < Duration::from_secs(4), "{:?}", started.elapsed());
+    assert!(
+        started.elapsed() < Duration::from_secs(4),
+        "{:?}",
+        started.elapsed()
+    );
     for pid in pids {
-        assert!(wait_gone(pid, Duration::from_secs(3)).await, "child {pid} leaked");
+        assert!(
+            wait_gone(pid, Duration::from_secs(3)).await,
+            "child {pid} leaked"
+        );
     }
     assert!(matches!(m.start("a"), Err(McpError::ShuttingDown)));
 }
@@ -194,7 +220,10 @@ impl Tool for Native {
         &self.0
     }
     fn permission(&self, _: &Value, _: &PermissionEnv<'_>) -> Result<ToolPermission, ToolError> {
-        Ok(ToolPermission::new(PermissionCategory::FilesystemRead, Target::None))
+        Ok(ToolPermission::new(
+            PermissionCategory::FilesystemRead,
+            Target::None,
+        ))
     }
     async fn execute(&self, _: Value, _: &ToolExecContext) -> Result<ToolOutput, ToolError> {
         Ok(ToolOutput::text("native"))
@@ -210,28 +239,48 @@ async fn names_are_sanitised_and_collisions_never_shadow_other_tools() {
     ]);
     let (m, registry) = manager(vec![fake_config("fake", &script)]);
     // A tool that already owns the name the server's `echo` would get.
-    let squatter = ToolMeta::new("mcp__fake__echo", ToolCategory::Custom, "native", json!({"type": "object"}))
-        .unwrap()
-        .permissions([PermissionCategory::FilesystemRead]);
+    let squatter = ToolMeta::new(
+        "mcp__fake__echo",
+        ToolCategory::Custom,
+        "native",
+        json!({"type": "object"}),
+    )
+    .unwrap()
+    .permissions([PermissionCategory::FilesystemRead]);
     registry.register(Arc::new(Native(squatter))).unwrap();
     m.start("fake").unwrap();
     ready(&m, "fake").await;
     let names = registry.names();
     assert_eq!(names.len(), 4, "{names:?}");
     // The native tool is untouched.
-    assert_eq!(registry.get("mcp__fake__echo").unwrap().meta().category, ToolCategory::Custom);
+    assert_eq!(
+        registry.get("mcp__fake__echo").unwrap().meta().category,
+        ToolCategory::Custom
+    );
     // The exact name keeps the plain slot; the others are hashed and stable.
-    assert!(names.contains(&"mcp__fake__do_thing".to_owned()), "{names:?}");
+    assert!(
+        names.contains(&"mcp__fake__do_thing".to_owned()),
+        "{names:?}"
+    );
     let hashed: Vec<_> = names
         .iter()
-        .filter(|n| n.starts_with("mcp__fake__") && n.len() == "mcp__fake__".len() + "do_thing".len() + 9)
+        .filter(|n| {
+            n.starts_with("mcp__fake__") && n.len() == "mcp__fake__".len() + "do_thing".len() + 9
+        })
         .collect();
     assert_eq!(hashed.len(), 1, "{names:?}");
-    assert!(names.iter().any(|n| n.starts_with("mcp__fake__echo_")), "{names:?}");
+    assert!(
+        names.iter().any(|n| n.starts_with("mcp__fake__echo_")),
+        "{names:?}"
+    );
     let before = names.clone();
     m.restart("fake").await.unwrap();
     ready(&m, "fake").await;
-    assert_eq!(registry.names(), before, "names are stable across reconnects");
+    assert_eq!(
+        registry.names(),
+        before,
+        "names are stable across reconnects"
+    );
     m.shutdown(Duration::from_secs(5)).await;
     // Only the MCP tools were removed.
     assert_eq!(registry.names(), ["mcp__fake__echo"]);
@@ -258,21 +307,36 @@ async fn untrusted_descriptions_and_schemas() {
     let meta = tool.meta();
     assert!(!meta.description.contains('\u{1b}'));
     assert!(!meta.description.contains('\u{202E}'));
-    assert!(meta.description.chars().count() < 2300, "{}", meta.description.len());
-    assert!(meta.description.contains("MCP tool `described` from server `fake`"));
+    assert!(
+        meta.description.chars().count() < 2300,
+        "{}",
+        meta.description.len()
+    );
+    assert!(
+        meta.description
+            .contains("MCP tool `described` from server `fake`")
+    );
     // The description cannot change permissions; an untrusted server's
     // read-only hint is ignored.
     assert_eq!(meta.permissions, [PermissionCategory::ShellExecution]);
-    assert_eq!(meta.side_effect, craft_domain::entities::SideEffectClass::Unknown);
+    assert_eq!(
+        meta.side_effect,
+        craft_domain::entities::SideEffectClass::Unknown
+    );
     // Unusable schemas are skipped with a finding.
     assert!(registry.get("mcp__fake__bad_schema").is_none());
     assert!(registry.get("mcp__fake__remote_ref").is_none());
     let findings = m.diagnostics();
     assert!(
-        findings.iter().any(|f| f.code == "mcp.tool_skipped" && f.message.contains("bad_schema")),
+        findings
+            .iter()
+            .any(|f| f.code == "mcp.tool_skipped" && f.message.contains("bad_schema")),
         "{findings:?}"
     );
-    assert!(findings.iter().any(|f| f.message.contains("remote_ref")), "{findings:?}");
+    assert!(
+        findings.iter().any(|f| f.message.contains("remote_ref")),
+        "{findings:?}"
+    );
     m.shutdown(Duration::from_secs(5)).await;
 }
 
@@ -292,7 +356,10 @@ async fn allow_deny_lists_and_read_only_overrides() {
     ready(&m, "fake").await;
     assert_eq!(registry.names(), ["mcp__fake__get_a"]);
     let meta = registry.get("mcp__fake__get_a").unwrap().meta().clone();
-    assert_eq!(meta.side_effect, craft_domain::entities::SideEffectClass::Recordable);
+    assert_eq!(
+        meta.side_effect,
+        craft_domain::entities::SideEffectClass::Recordable
+    );
     m.shutdown(Duration::from_secs(5)).await;
 }
 
@@ -324,13 +391,17 @@ async fn lazy_servers_connect_on_first_use() {
 #[tokio::test]
 async fn credentials_that_cannot_be_resolved_fail_the_server_without_leaking() {
     let mut config = fake_config("creds", &FakeScript::default());
-    config
-        .env_refs
-        .insert("TOKEN".into(), craft_config::CredentialRef::Env("CRAFT_MCP_UNSET_VAR".into()));
+    config.env_refs.insert(
+        "TOKEN".into(),
+        craft_config::CredentialRef::Env("CRAFT_MCP_UNSET_VAR".into()),
+    );
     config.max_restarts = 0;
     let (m, registry) = manager(vec![config]);
     m.start("creds").unwrap();
-    let state = m.wait_settled("creds", Duration::from_secs(10)).await.unwrap();
+    let state = m
+        .wait_settled("creds", Duration::from_secs(10))
+        .await
+        .unwrap();
     let McpServerState::Failed { reason } = state else {
         panic!("{state:?}")
     };

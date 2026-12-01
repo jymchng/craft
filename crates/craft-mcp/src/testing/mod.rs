@@ -283,7 +283,10 @@ impl FakeServer {
     /// Handle one incoming message, writing everything to `out`. Requests may
     /// take long (sleep, hang); run each in its own task.
     pub async fn handle(&self, msg: Value, out: mpsc::Sender<Out>) {
-        let method = msg.get("method").and_then(Value::as_str).unwrap_or_default();
+        let method = msg
+            .get("method")
+            .and_then(Value::as_str)
+            .unwrap_or_default();
         let id = msg.get("id").cloned();
         let params = msg.get("params").cloned().unwrap_or(Value::Null);
         let Some(id) = id else {
@@ -305,7 +308,10 @@ impl FakeServer {
     async fn notification(&self, method: &str, params: &Value, out: &mpsc::Sender<Out>) {
         match method {
             "notifications/cancelled" => {
-                let key = params.get("requestId").map(Value::to_string).unwrap_or_default();
+                let key = params
+                    .get("requestId")
+                    .map(Value::to_string)
+                    .unwrap_or_default();
                 if let Some(t) = lock(&self.inflight).get(&key) {
                     t.cancel();
                 }
@@ -385,7 +391,11 @@ impl FakeServer {
         match self.script.init {
             InitBehavior::Hang => None,
             InitBehavior::Crash => Some(Out::Exit(3)),
-            InitBehavior::Error => Some(error(id, -32602, "unsupported protocol version; supported: 2026-07-28")),
+            InitBehavior::Error => Some(error(
+                id,
+                -32602,
+                "unsupported protocol version; supported: 2026-07-28",
+            )),
             InitBehavior::Ok => {
                 let version = self.script.protocol_version.clone().unwrap_or_else(|| {
                     params
@@ -394,7 +404,8 @@ impl FakeServer {
                         .unwrap_or("2025-11-25")
                         .to_owned()
                 });
-                let mut caps = json!({"tools": {"listChanged": self.script.list_changed}, "logging": {}});
+                let mut caps =
+                    json!({"tools": {"listChanged": self.script.list_changed}, "logging": {}});
                 if self.script.resources {
                     caps["resources"] = json!({});
                 }
@@ -446,7 +457,9 @@ impl FakeServer {
 
     async fn list_changed(out: &mpsc::Sender<Out>) {
         let _ = out
-            .send(Out::Json(json!({"jsonrpc": "2.0", "method": "notifications/tools/list_changed"})))
+            .send(Out::Json(
+                json!({"jsonrpc": "2.0", "method": "notifications/tools/list_changed"}),
+            ))
             .await;
     }
 
@@ -457,7 +470,10 @@ impl FakeServer {
         out: &mpsc::Sender<Out>,
         cancel: &CancellationToken,
     ) -> Option<Out> {
-        let name = params.get("name").and_then(Value::as_str).unwrap_or_default();
+        let name = params
+            .get("name")
+            .and_then(Value::as_str)
+            .unwrap_or_default();
         let args = params.get("arguments").cloned().unwrap_or(Value::Null);
         let tool = lock(&self.tools).iter().find(|t| t.name == name).cloned();
         let Some(tool) = tool else {
@@ -552,7 +568,10 @@ impl FakeServer {
                     .and_then(|mut f| f.write_all(b"called\n"));
                 Some(match ok {
                     Ok(()) => reply(id, text("appended")),
-                    Err(e) => reply(id, json!({"content": [{"type": "text", "text": e.to_string()}], "isError": true})),
+                    Err(e) => reply(
+                        id,
+                        json!({"content": [{"type": "text", "text": e.to_string()}], "isError": true}),
+                    ),
                 })
             }
             Behavior::Stderr { text: t } => {

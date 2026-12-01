@@ -32,9 +32,7 @@ fn main() {
             .enable_all()
             .build()
             .unwrap();
-        let code = rt
-            .block_on(craft_mcp::testing::run_from_env())
-            .unwrap_or(0);
+        let code = rt.block_on(craft_mcp::testing::run_from_env()).unwrap_or(0);
         std::process::exit(code);
     }
     // `cargo test -- --list` and similar: nothing to enumerate by name.
@@ -91,7 +89,12 @@ async fn an_mcp_tool_call_is_approved_and_its_result_reaches_the_transcript() {
     let mut server = McpServerConfig {
         name: "notes".into(),
         transport: McpTransport::Stdio,
-        command: Some(std::env::current_exe().unwrap().to_string_lossy().into_owned()),
+        command: Some(
+            std::env::current_exe()
+                .unwrap()
+                .to_string_lossy()
+                .into_owned(),
+        ),
         startup_timeout_seconds: 20,
         ..McpServerConfig::default()
     };
@@ -120,7 +123,10 @@ async fn an_mcp_tool_call_is_approved_and_its_result_reaches_the_transcript() {
     let events = events_until(&mut sub, "permission.requested").await;
     assert_ordered(&events);
     wait_for_status(&client, &s.session_id, "waiting_for_approval").await;
-    assert!(lines(&marker).is_empty(), "the MCP tool ran before approval");
+    assert!(
+        lines(&marker).is_empty(),
+        "the MCP tool ran before approval"
+    );
     let pending = client
         .permissions()
         .list(params(
@@ -135,7 +141,10 @@ async fn an_mcp_tool_call_is_approved_and_its_result_reaches_the_transcript() {
         json!("Call MCP tool `remember` on server `notes` (mcp__notes__remember)"),
         "{approval}"
     );
-    assert_eq!(approval["requested_permissions"], json!(["shell_execution"]));
+    assert_eq!(
+        approval["requested_permissions"],
+        json!(["shell_execution"])
+    );
 
     // A second client approves.
     let approver = connect(daemon.socket_path()).await;
@@ -155,7 +164,11 @@ async fn an_mcp_tool_call_is_approved_and_its_result_reaches_the_transcript() {
     ] {
         assert!(seen.contains(&expected), "missing `{expected}` in {seen:?}");
     }
-    assert_eq!(lines(&marker), ["called"], "the MCP tool must run exactly once");
+    assert_eq!(
+        lines(&marker),
+        ["called"],
+        "the MCP tool must run exactly once"
+    );
 
     // The model was offered the tool and got its result.
     let chats = support::chat_requests(&provider);

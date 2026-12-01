@@ -21,7 +21,7 @@ use axum::response::sse::{Event, Sse};
 use axum::response::{IntoResponse, Response};
 use axum::routing::post;
 use common::*;
-use craft_mcp::testing::{Behavior, FakeScript, FakeTool, FakeServer, Out};
+use craft_mcp::testing::{Behavior, FakeScript, FakeServer, FakeTool, Out};
 use craft_mcp::{CallOptions, HttpSpec, McpClient, McpError, NamedValue, TransportSpec};
 use craft_observability::Secret;
 use futures::stream::{self, Stream};
@@ -51,10 +51,16 @@ type Shared = Arc<Fake>;
 fn record(seen: &Seen, headers: &HeaderMap) {
     seen.hits.fetch_add(1, Ordering::SeqCst);
     if let Some(a) = headers.get(header::AUTHORIZATION) {
-        seen.auth.lock().unwrap().push(a.to_str().unwrap_or_default().to_owned());
+        seen.auth
+            .lock()
+            .unwrap()
+            .push(a.to_str().unwrap_or_default().to_owned());
     }
     if let Some(v) = headers.get("mcp-protocol-version") {
-        seen.versions.lock().unwrap().push(v.to_str().unwrap_or_default().to_owned());
+        seen.versions
+            .lock()
+            .unwrap()
+            .push(v.to_str().unwrap_or_default().to_owned());
     }
 }
 
@@ -63,7 +69,10 @@ fn sse(events: impl Stream<Item = Result<Event, Infallible>> + Send + 'static) -
 }
 
 /// Forward the fake's output until the response to `id` (included).
-fn until_response(rx: mpsc::Receiver<Out>, id: Value) -> impl Stream<Item = Result<Event, Infallible>> {
+fn until_response(
+    rx: mpsc::Receiver<Out>,
+    id: Value,
+) -> impl Stream<Item = Result<Event, Infallible>> {
     stream::unfold((rx, false), move |(mut rx, done)| {
         let id = id.clone();
         async move {
@@ -86,7 +95,11 @@ async fn mcp_post(State(fake): State<Shared>, headers: HeaderMap, body: Bytes) -
     let Ok(msg) = serde_json::from_slice::<Value>(&body) else {
         return StatusCode::BAD_REQUEST.into_response();
     };
-    let method = msg.get("method").and_then(Value::as_str).unwrap_or_default().to_owned();
+    let method = msg
+        .get("method")
+        .and_then(Value::as_str)
+        .unwrap_or_default()
+        .to_owned();
     if method != "initialize" {
         if fake.expire.load(Ordering::SeqCst) {
             return StatusCode::NOT_FOUND.into_response();
@@ -101,7 +114,11 @@ async fn mcp_post(State(fake): State<Shared>, headers: HeaderMap, body: Bytes) -
         return StatusCode::ACCEPTED.into_response();
     };
     let (tx, mut rx) = mpsc::channel(64);
-    let tool = msg.pointer("/params/name").and_then(Value::as_str).unwrap_or_default().to_owned();
+    let tool = msg
+        .pointer("/params/name")
+        .and_then(Value::as_str)
+        .unwrap_or_default()
+        .to_owned();
     {
         let fake = Arc::clone(&fake);
         tokio::spawn(async move { fake.server.handle(msg, tx).await });
@@ -116,7 +133,10 @@ async fn mcp_post(State(fake): State<Shared>, headers: HeaderMap, body: Bytes) -
             }
         }
         *fake.parked.lock().unwrap() = response;
-        let events = stream::iter([Ok(Event::default().id("ev1").retry(Duration::from_millis(50)).comment("primed"))]);
+        let events = stream::iter([Ok(Event::default()
+            .id("ev1")
+            .retry(Duration::from_millis(50))
+            .comment("primed"))]);
         return sse(events);
     }
     if method == "tools/call" {
@@ -128,7 +148,8 @@ async fn mcp_post(State(fake): State<Shared>, headers: HeaderMap, body: Bytes) -
         {
             let mut resp = axum::Json(v).into_response();
             if method == "initialize" {
-                resp.headers_mut().insert("mcp-session-id", SESSION.parse().unwrap());
+                resp.headers_mut()
+                    .insert("mcp-session-id", SESSION.parse().unwrap());
             }
             return resp;
         }
@@ -140,7 +161,9 @@ async fn mcp_get(State(fake): State<Shared>, headers: HeaderMap) -> Response {
     record(&fake.seen, &headers);
     let resuming = headers.get("last-event-id").and_then(|v| v.to_str().ok()) == Some("ev1");
     match fake.parked.lock().unwrap().take() {
-        Some(v) if resuming => sse(stream::iter([Ok(Event::default().id("ev2").data(v.to_string()))])),
+        Some(v) if resuming => sse(stream::iter([Ok(Event::default()
+            .id("ev2")
+            .data(v.to_string()))])),
         _ => StatusCode::METHOD_NOT_ALLOWED.into_response(),
     }
 }
@@ -177,7 +200,10 @@ fn spec(url: &str) -> TransportSpec {
         url: url.parse().unwrap(),
         headers: vec![
             NamedValue::plain("X-Client", "craft-test"),
-            NamedValue::secret("Authorization", Secret::new("Bearer test-token-value".into())),
+            NamedValue::secret(
+                "Authorization",
+                Secret::new("Bearer test-token-value".into()),
+            ),
         ],
         connect_timeout: Duration::from_secs(5),
     })
@@ -185,7 +211,12 @@ fn spec(url: &str) -> TransportSpec {
 
 async fn connect_http(url: &str) -> Result<McpClient, McpError> {
     let logs = logs();
-    McpClient::connect(&spec(url), options(&logs, limits()), Duration::from_secs(10)).await
+    McpClient::connect(
+        &spec(url),
+        options(&logs, limits()),
+        Duration::from_secs(10),
+    )
+    .await
 }
 
 fn opts() -> CallOptions {
@@ -211,7 +242,10 @@ async fn handshake_discovery_and_calls_over_json_and_sse() {
     let tools = client.list_tools().await.unwrap();
     assert_eq!(tools.len(), 2);
 
-    let r = client.call_tool("echo", json!({"text": "over http"}), opts()).await.unwrap();
+    let r = client
+        .call_tool("echo", json!({"text": "over http"}), opts())
+        .await
+        .unwrap();
     assert_eq!(r.content[0]["text"], "over http");
 
     let (tx, mut rx) = mpsc::channel(8);
@@ -230,19 +264,44 @@ async fn handshake_discovery_and_calls_over_json_and_sse() {
     assert!(rx.try_recv().is_ok(), "progress over SSE");
 
     // Credentials and the negotiated version travel in headers.
-    assert!(fake.seen.auth.lock().unwrap().iter().all(|a| a == "Bearer test-token-value"));
+    assert!(
+        fake.seen
+            .auth
+            .lock()
+            .unwrap()
+            .iter()
+            .all(|a| a == "Bearer test-token-value")
+    );
     assert!(!fake.seen.versions.lock().unwrap().is_empty());
-    assert!(fake.seen.versions.lock().unwrap().iter().all(|v| v == "2025-11-25"));
+    assert!(
+        fake.seen
+            .versions
+            .lock()
+            .unwrap()
+            .iter()
+            .all(|v| v == "2025-11-25")
+    );
 
     client.close(Duration::from_secs(2)).await;
-    assert_eq!(fake.deletes.load(Ordering::SeqCst), 1, "session terminated with DELETE");
+    assert_eq!(
+        fake.deletes.load(Ordering::SeqCst),
+        1,
+        "session terminated with DELETE"
+    );
 }
 
 #[tokio::test]
 async fn an_interrupted_stream_is_resumed_with_last_event_id() {
-    let (_fake, base) = start(FakeScript::with_tools(vec![FakeTool::new("parked", Behavior::Echo)])).await;
+    let (_fake, base) = start(FakeScript::with_tools(vec![FakeTool::new(
+        "parked",
+        Behavior::Echo,
+    )]))
+    .await;
     let client = connect_http(&format!("{base}/mcp")).await.unwrap();
-    let r = client.call_tool("parked", json!({"text": "later"}), opts()).await.unwrap();
+    let r = client
+        .call_tool("parked", json!({"text": "later"}), opts())
+        .await
+        .unwrap();
     assert_eq!(r.content[0]["text"], "later");
     client.close(Duration::from_secs(1)).await;
 }
@@ -252,9 +311,14 @@ async fn an_expired_session_closes_the_connection() {
     let (fake, base) = start(FakeScript::default()).await;
     let client = connect_http(&format!("{base}/mcp")).await.unwrap();
     fake.expire.store(true, Ordering::SeqCst);
-    let err = client.call_tool("echo", json!({"text": "x"}), opts()).await.unwrap_err();
+    let err = client
+        .call_tool("echo", json!({"text": "x"}), opts())
+        .await
+        .unwrap_err();
     assert!(matches!(err, McpError::Closed(_)), "{err}");
-    let reason = tokio::time::timeout(Duration::from_secs(5), client.closed()).await.unwrap();
+    let reason = tokio::time::timeout(Duration::from_secs(5), client.closed())
+        .await
+        .unwrap();
     assert!(reason.contains("session"), "{reason}");
 }
 
@@ -264,32 +328,38 @@ async fn errors_are_reported_without_hanging() {
     let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
     let addr = listener.local_addr().unwrap();
     drop(listener);
-    let err = connect_http(&format!("http://{addr}/mcp")).await.unwrap_err();
+    let err = connect_http(&format!("http://{addr}/mcp"))
+        .await
+        .unwrap_err();
     assert!(matches!(err, McpError::Connect(_)), "{err}");
     // A 404 before any session is a plain failure.
     let (_fake, base) = start(FakeScript::default()).await;
-    let err = connect_http(&format!("{base}/elsewhere")).await.unwrap_err();
-    assert!(matches!(&err, McpError::Connect(m) if m.contains("404")), "{err}");
+    let err = connect_http(&format!("{base}/elsewhere"))
+        .await
+        .unwrap_err();
+    assert!(
+        matches!(&err, McpError::Connect(m) if m.contains("404")),
+        "{err}"
+    );
 }
 
 #[tokio::test]
 async fn redirects_to_another_origin_are_not_followed() {
     // The "other origin" records whether it ever received the credential.
     let other = Arc::new(Seen::default());
-    let other_router = Router::new()
-        .route(
-            "/mcp",
-            post({
+    let other_router = Router::new().route(
+        "/mcp",
+        post({
+            let other = Arc::clone(&other);
+            move |headers: HeaderMap| {
                 let other = Arc::clone(&other);
-                move |headers: HeaderMap| {
-                    let other = Arc::clone(&other);
-                    async move {
-                        record(&other, &headers);
-                        StatusCode::OK
-                    }
+                async move {
+                    record(&other, &headers);
+                    StatusCode::OK
                 }
-            }),
-        );
+            }
+        }),
+    );
     let other_base = serve(other_router).await;
     let target = format!("{other_base}/mcp");
     let redirecting = Router::new().route(
@@ -302,8 +372,15 @@ async fn redirects_to_another_origin_are_not_followed() {
     );
     let base = serve(redirecting).await;
     let err = connect_http(&format!("{base}/mcp")).await.unwrap_err();
-    assert!(matches!(&err, McpError::Connect(m) if m.contains("redirect")), "{err}");
-    assert_eq!(other.hits.load(Ordering::SeqCst), 0, "the redirect was followed");
+    assert!(
+        matches!(&err, McpError::Connect(m) if m.contains("redirect")),
+        "{err}"
+    );
+    assert_eq!(
+        other.hits.load(Ordering::SeqCst),
+        0,
+        "the redirect was followed"
+    );
     assert!(other.auth.lock().unwrap().is_empty());
     // The error text never contains the credential.
     assert!(!err.to_string().contains("test-token-value"));

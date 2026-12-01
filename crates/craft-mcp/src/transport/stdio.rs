@@ -288,9 +288,9 @@ impl StdioTransport {
         }
         #[cfg(unix)]
         cmd.process_group(0);
-        let mut child = cmd.spawn().map_err(|e| {
-            McpError::Connect(format!("could not start `{}`: {e}", spec.program))
-        })?;
+        let mut child = cmd
+            .spawn()
+            .map_err(|e| McpError::Connect(format!("could not start `{}`: {e}", spec.program)))?;
         let pid = child.id();
         let (Some(stdin), Some(stdout), Some(stderr)) =
             (child.stdin.take(), child.stdout.take(), child.stderr.take())
@@ -352,7 +352,9 @@ impl Transport for StdioTransport {
             Ok(Ok(())) => Ok(()),
             Ok(Err(e)) => {
                 *guard = None;
-                Err(McpError::Closed(format!("writing to the server failed: {e}")))
+                Err(McpError::Closed(format!(
+                    "writing to the server failed: {e}"
+                )))
             }
             Err(_) => Err(McpError::Closed(
                 "the server does not read its stdin".to_owned(),
@@ -384,9 +386,8 @@ impl Transport for StdioTransport {
             }
         }
         self.stop.cancel();
-        let mut tasks = std::mem::take(
-            &mut *self.tasks.lock().unwrap_or_else(PoisonError::into_inner),
-        );
+        let mut tasks =
+            std::mem::take(&mut *self.tasks.lock().unwrap_or_else(PoisonError::into_inner));
         tasks.abort_all();
         while tasks.join_next().await.is_some() {}
     }

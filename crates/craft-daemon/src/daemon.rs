@@ -528,7 +528,11 @@ impl Running {
             // not exit (no turn uses them any more).
             let budget = remaining(STORAGE_RESERVE);
             if self
-                .bounded("mcp servers", budget + FAST_STEP_GRACE, mcp.shutdown(budget))
+                .bounded(
+                    "mcp servers",
+                    budget + FAST_STEP_GRACE,
+                    mcp.shutdown(budget),
+                )
                 .await
                 .is_none()
             {

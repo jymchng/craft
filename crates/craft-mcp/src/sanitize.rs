@@ -110,7 +110,8 @@ mod tests {
 
     #[test]
     fn strips_escapes_and_invisible_characters() {
-        let hostile = "ok\u{1b}[31mred\u{1b}[0m\u{0}\u{7}\u{202E}gnp.exe\u{200B}\u{E0041}\r\nnext\rline";
+        let hostile =
+            "ok\u{1b}[31mred\u{1b}[0m\u{0}\u{7}\u{202E}gnp.exe\u{200B}\u{E0041}\r\nnext\rline";
         let clean = strip_controls(hostile);
         assert_eq!(clean, "ok[31mred[0mgnp.exe\nnext\nline");
         assert!(!clean.chars().any(|c| c.is_control() && c != '\n'));

@@ -60,7 +60,9 @@ fn globs(name: &str, field: &str, patterns: &[String]) -> Result<GlobSet, McpErr
     let mut b = GlobSetBuilder::new();
     for p in patterns {
         let g = Glob::new(p).map_err(|e| {
-            McpError::Config(format!("mcp server `{name}`: {field}: invalid pattern `{p}`: {e}"))
+            McpError::Config(format!(
+                "mcp server `{name}`: {field}: invalid pattern `{p}`: {e}"
+            ))
         })?;
         b.add(g);
     }
@@ -91,7 +93,11 @@ impl ServerSpec {
         }
         let url = match config.transport {
             McpTransport::Stdio => {
-                if config.command.as_deref().is_none_or(|c| c.trim().is_empty()) {
+                if config
+                    .command
+                    .as_deref()
+                    .is_none_or(|c| c.trim().is_empty())
+                {
                     return Err(McpError::Config(format!(
                         "mcp server `{name}`: the stdio transport requires a command"
                     )));
@@ -182,13 +188,14 @@ impl ServerSpec {
         redactor: &Redactor,
         reference: &CredentialRef,
     ) -> Result<Secret<String>, McpError> {
-        let secret = credentials
-            .resolve(reference)
-            .await
-            .map_err(|reason| McpError::Credential {
-                server: self.config.name.clone(),
-                reason: crate::sanitize::one_line(&reason, 256),
-            })?;
+        let secret =
+            credentials
+                .resolve(reference)
+                .await
+                .map_err(|reason| McpError::Credential {
+                    server: self.config.name.clone(),
+                    reason: crate::sanitize::one_line(&reason, 256),
+                })?;
         redactor.register_secret(secret.expose());
         Ok(secret)
     }
@@ -208,11 +215,8 @@ impl ServerSpec {
         let c = &self.config;
         match c.transport {
             McpTransport::Stdio => {
-                let mut explicit: Vec<NamedValue> = c
-                    .env
-                    .iter()
-                    .map(|(k, v)| NamedValue::plain(k, v))
-                    .collect();
+                let mut explicit: Vec<NamedValue> =
+                    c.env.iter().map(|(k, v)| NamedValue::plain(k, v)).collect();
                 for (k, r) in &c.env_refs {
                     let s = self.secret(credentials, redactor, r).await?;
                     explicit.push(NamedValue::secret(k, s));
@@ -372,9 +376,11 @@ mod tests {
             Some("s3cr3t-value-for-the-server")
         );
         // Registered with the redactor, hidden from Debug.
-        assert!(!redactor
-            .redact_str("x s3cr3t-value-for-the-server y")
-            .contains("s3cr3t"));
+        assert!(
+            !redactor
+                .redact_str("x s3cr3t-value-for-the-server y")
+                .contains("s3cr3t")
+        );
         assert!(!format!("{spec:?}").contains("s3cr3t"));
 
         // A missing credential fails without leaking anything.
@@ -401,7 +407,11 @@ mod tests {
         let TransportSpec::Http(h) = s.resolve(&creds, &redactor, Vec::new()).await.unwrap() else {
             panic!()
         };
-        let auth = h.headers.iter().find(|h| h.name == "Authorization").unwrap();
+        let auth = h
+            .headers
+            .iter()
+            .find(|h| h.name == "Authorization")
+            .unwrap();
         assert!(auth.secret);
         assert_eq!(auth.value.expose(), "Bearer bearer-secret-123456");
         assert!(!format!("{h:?}").contains("bearer-secret"));

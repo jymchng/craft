@@ -56,13 +56,19 @@ pub fn to_output(result: &CallToolResult, max_bytes: usize) -> ToolOutput {
                 (None, Some(blob)) => format!(
                     "[binary resource omitted: {} ({}), about {} bytes]",
                     one_line(&r.uri, 512),
-                    one_line(r.mime_type.as_deref().unwrap_or("application/octet-stream"), 64),
+                    one_line(
+                        r.mime_type.as_deref().unwrap_or("application/octet-stream"),
+                        64
+                    ),
                     base64_decoded_len(blob.len())
                 ),
                 (None, None) => format!("[empty resource {}]", one_line(&r.uri, 512)),
             },
             McpContent::Unknown(kind) => {
-                format!("[unsupported content of type `{}` omitted]", one_line(&kind, 64))
+                format!(
+                    "[unsupported content of type `{}` omitted]",
+                    one_line(&kind, 64)
+                )
             }
         });
     }
@@ -118,15 +124,23 @@ mod tests {
     #[test]
     fn text_structured_and_errors() {
         let out = to_output(
-            &result(json!({"content": [{"type": "text", "text": "a\u{1b}[31m"}, {"type": "text", "text": "b"}]})),
+            &result(
+                json!({"content": [{"type": "text", "text": "a\u{1b}[31m"}, {"type": "text", "text": "b"}]}),
+            ),
             1024,
         );
         assert_eq!(out.text, "a[31m\nb");
         assert!(!out.is_error);
-        let out = to_output(&result(json!({"content": [], "structuredContent": {"sum": 3}})), 1024);
+        let out = to_output(
+            &result(json!({"content": [], "structuredContent": {"sum": 3}})),
+            1024,
+        );
         assert_eq!(out.text, r#"{"sum":3}"#);
         assert_eq!(out.data, Some(json!({"sum": 3})));
-        let out = to_output(&result(json!({"content": [{"type": "text", "text": "boom"}], "isError": true})), 1024);
+        let out = to_output(
+            &result(json!({"content": [{"type": "text", "text": "boom"}], "isError": true})),
+            1024,
+        );
         assert!(out.is_error);
         assert_eq!(out.text, "boom");
         let out = to_output(&result(json!({"isError": true})), 1024);
@@ -148,16 +162,24 @@ mod tests {
             1 << 20,
         );
         assert!(!out.text.contains("QUFB"), "{}", out.text);
-        assert!(out.text.contains("image omitted: image/png, about 3000 bytes"));
+        assert!(
+            out.text
+                .contains("image omitted: image/png, about 3000 bytes")
+        );
         assert!(out.text.contains("binary resource omitted"));
-        assert!(out.text.contains("[resource link: r <file:///r> (text/plain)]"));
+        assert!(
+            out.text
+                .contains("[resource link: r <file:///r> (text/plain)]")
+        );
         assert!(out.text.contains("`hologram`"));
     }
 
     #[test]
     fn bounded() {
         let out = to_output(
-            &result(json!({"content": [{"type": "text", "text": "x".repeat(5000)}], "structuredContent": {"big": "y".repeat(5000)}})),
+            &result(
+                json!({"content": [{"type": "text", "text": "x".repeat(5000)}], "structuredContent": {"big": "y".repeat(5000)}}),
+            ),
             1000,
         );
         assert!(out.text.len() < 1100);

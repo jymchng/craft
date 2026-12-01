@@ -139,7 +139,9 @@ mod tests {
     fn parses_events_across_chunks() {
         let mut p = SseParser::new(1024);
         assert!(p.push(b"id: 1\ndata: {\"a\"").unwrap().is_empty());
-        let ev = p.push(b":1}\r\n\r\n: comment\nretry: 250\nid: 2\ndata\n\n").unwrap();
+        let ev = p
+            .push(b":1}\r\n\r\n: comment\nretry: 250\nid: 2\ndata\n\n")
+            .unwrap();
         assert_eq!(ev.len(), 1);
         assert_eq!(ev[0].data, "{\"a\":1}");
         assert_eq!(p.last_event_id(), Some("2"));

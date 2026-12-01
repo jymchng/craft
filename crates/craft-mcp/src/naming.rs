@@ -48,11 +48,7 @@ fn short_hash(server: &str, tool: &str) -> String {
     h.update([0u8]);
     h.update(tool.as_bytes());
     let digest = h.finalize();
-    digest
-        .iter()
-        .take(4)
-        .map(|b| format!("{b:02x}"))
-        .collect()
+    digest.iter().take(4).map(|b| format!("{b:02x}")).collect()
 }
 
 fn prefix(server: &str) -> String {

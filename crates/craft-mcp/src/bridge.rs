@@ -206,12 +206,14 @@ impl Tool for McpTool {
         _args: &Value,
         _env: &PermissionEnv<'_>,
     ) -> Result<ToolPermission, ToolError> {
-        Ok(ToolPermission::new(self.category, Target::None).describe(format!(
-            "Call MCP tool `{}` on server `{}` ({})",
-            one_line(&self.remote_name, 128),
-            self.server(),
-            self.meta.name
-        )))
+        Ok(
+            ToolPermission::new(self.category, Target::None).describe(format!(
+                "Call MCP tool `{}` on server `{}` ({})",
+                one_line(&self.remote_name, 128),
+                self.server(),
+                self.meta.name
+            )),
+        )
     }
 
     async fn execute(&self, args: Value, ctx: &ToolExecContext) -> Result<ToolOutput, ToolError> {
@@ -257,7 +259,13 @@ mod tests {
         );
         assert!(prepare_schema(&json!({"type": "string"}), 1024).is_err());
         assert!(prepare_schema(&json!([1]), 1024).is_err());
-        assert!(prepare_schema(&json!({"type": "object", "description": "x".repeat(2000)}), 1024).is_err());
+        assert!(
+            prepare_schema(
+                &json!({"type": "object", "description": "x".repeat(2000)}),
+                1024
+            )
+            .is_err()
+        );
         let mut deep = json!({"type": "object"});
         for _ in 0..40 {
             deep = json!({"type": "object", "properties": {"a": deep}});

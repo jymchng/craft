@@ -299,7 +299,10 @@ mod tests {
     fn classifies_requests_notifications_and_responses() {
         assert!(matches!(
             parse(r#"{"jsonrpc":"2.0","id":1,"method":"ping"}"#).unwrap(),
-            Incoming::Request { id: RequestId::Number(1), .. }
+            Incoming::Request {
+                id: RequestId::Number(1),
+                ..
+            }
         ));
         assert!(matches!(
             parse(r#"{"jsonrpc":"2.0","method":"notifications/x","params":{}}"#).unwrap(),
@@ -312,8 +315,9 @@ mod tests {
                 outcome: Ok(json!({"ok": true}))
             }
         );
-        let Incoming::Response { outcome: Err(e), .. } =
-            parse(r#"{"jsonrpc":"2.0","id":2,"error":{"code":-1,"message":"no"}}"#).unwrap()
+        let Incoming::Response {
+            outcome: Err(e), ..
+        } = parse(r#"{"jsonrpc":"2.0","id":2,"error":{"code":-1,"message":"no"}}"#).unwrap()
         else {
             panic!()
         };
@@ -342,7 +346,10 @@ mod tests {
 
     #[test]
     fn size_and_depth_are_violations() {
-        let big = format!(r#"{{"jsonrpc":"2.0","id":1,"result":"{}"}}"#, "x".repeat(2000));
+        let big = format!(
+            r#"{{"jsonrpc":"2.0","id":1,"result":"{}"}}"#,
+            "x".repeat(2000)
+        );
         assert!(parse(&big).unwrap_err().is_violation());
         let deep = format!(
             r#"{{"jsonrpc":"2.0","id":1,"result":{}1{}}}"#,
@@ -370,7 +377,11 @@ mod tests {
             json!({"jsonrpc": "2.0", "method": "notifications/initialized"})
         );
         assert_eq!(
-            error_response(&RequestId::String("s".into()), codes::METHOD_NOT_FOUND, "no"),
+            error_response(
+                &RequestId::String("s".into()),
+                codes::METHOD_NOT_FOUND,
+                "no"
+            ),
             json!({"jsonrpc": "2.0", "id": "s", "error": {"code": -32601, "message": "no"}})
         );
         assert_eq!(

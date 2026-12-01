@@ -79,7 +79,11 @@ mod tests {
         redactor.register_secret("hunter2-very-secret-value");
         let ring = LogRing::new(3, 32, redactor);
         ring.push("stderr", "token hunter2-very-secret-value leaked");
-        assert!(!ring.snapshot()[0].contains("hunter2"), "{:?}", ring.snapshot());
+        assert!(
+            !ring.snapshot()[0].contains("hunter2"),
+            "{:?}",
+            ring.snapshot()
+        );
         ring.push("stderr", "\u{1b}[2Jclear");
         assert!(!ring.snapshot()[1].contains('\u{1b}'));
         ring.push("stderr", &"x".repeat(100));

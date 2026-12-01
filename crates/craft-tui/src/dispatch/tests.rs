@@ -2137,6 +2137,38 @@ fn an_approval_resolved_by_id_closes_the_prompt_and_names_the_decider() {
     );
 }
 
+/// Live text can arrive before the durable `item.created` of its item: it
+/// is shown in a provisional item, survives a refresh, and the recorded
+/// item replaces it.
+#[test]
+fn text_streamed_before_its_item_exists_is_shown_and_then_replaced() {
+    let mut h = Harness::new();
+    h.open_default();
+    for (offset, delta) in [(0u64, "Early "), (6, "words")] {
+        h.stream(
+            &sid(SES),
+            crate::client::intake::live_delta("itm_7".parse().unwrap(), "text", offset, delta),
+        );
+    }
+    assert_eq!(h.state.view().unwrap().items[0].text(), Some("Early words"));
+    assert!(h.screen(80, 24).contains("Early words"));
+    // A refresh before the item is recorded keeps it.
+    h.emit("turn.started", json!({}));
+    let (id, _) = h
+        .take_request(|r| matches!(r, ClientRequest::RefreshSnapshot { .. }))
+        .unwrap();
+    h.respond(id, ResponseData::Snapshot(Box::new(snapshot(session(SES, "Fix the bug", "running"), 1))));
+    assert_eq!(h.state.view().unwrap().items[0].text(), Some("Early words"));
+    // The recorded item is authoritative.
+    h.emit(
+        "item.created",
+        json!({"item": item(SES, "itm_7", 3, "assistant_message", "completed", json!({"text": "Early words, final."}))}),
+    );
+    let view = h.state.view().unwrap();
+    assert_eq!(view.items.len(), 1);
+    assert_eq!(view.items[0].text(), Some("Early words, final."));
+}
+
 /// A session that starts waiting for an approval this client has not seen
 /// reloads the snapshot, which carries the pending request.
 #[test]

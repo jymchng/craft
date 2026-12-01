@@ -211,9 +211,9 @@ fn sigterm_restores_the_terminal_and_leaves_the_session_alone() {
 fn a_killed_tui_leaves_the_turn_running_and_a_new_tui_reattaches() {
     let long = format!(
         "{} END-OF-LONG-ANSWER",
-        "This answer keeps streaming while nobody watches. ".repeat(6)
+        "This answer keeps streaming while nobody watches. ".repeat(20)
     );
-    let (reply, options) = slow(&long, 4, Duration::from_millis(50));
+    let (reply, options) = slow(&long, 4, Duration::from_millis(80));
     let provider = ScriptedProvider::start(script().stream_reply_with(reply, options));
     let home = CraftHome::new();
     home.write_config(&home.provider_config(provider.base_url(), rules()));
@@ -269,9 +269,9 @@ fn a_killed_tui_leaves_the_turn_running_and_a_new_tui_reattaches() {
 fn a_killed_cli_follower_leaves_the_turn_running_and_a_new_one_replays_the_rest() {
     let long = format!(
         "{} CLI-END-MARKER",
-        "Streaming on for the command line client. ".repeat(6)
+        "Streaming on for the command line client. ".repeat(20)
     );
-    let (reply, options) = slow(&long, 4, Duration::from_millis(50));
+    let (reply, options) = slow(&long, 4, Duration::from_millis(80));
     let provider = ScriptedProvider::start(script().stream_reply_with(reply, options));
     let home = CraftHome::new();
     home.write_config(&home.provider_config(provider.base_url(), rules()));

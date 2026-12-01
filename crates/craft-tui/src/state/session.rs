@@ -464,6 +464,14 @@ impl SessionView {
                 *view = merged;
             }
         }
+        // Items still streaming that the server has not recorded yet stay.
+        let streaming: Vec<ItemView> = previous
+            .into_iter()
+            .filter(|old| !old.item.status.is_final())
+            .filter(|old| !self.items.iter().any(|v| v.item.id == old.item.id))
+            .collect();
+        self.items.extend(streaming);
+        self.trim_items();
     }
 
     /// Changes whenever anything in the view changes. Renderers compare it
@@ -490,8 +498,8 @@ impl SessionView {
     /// Applies a live text delta that is not part of the durable event log
     /// (the SDK's unsequenced stream updates). It never advances
     /// [`Self::last_sequence`]; the durable `item.completed` remains
-    /// authoritative. Returns false when the item is unknown or `field` is
-    /// not `text`.
+    /// authoritative. An unknown item becomes a provisional in-progress
+    /// assistant message. Returns false when `field` is not `text`.
     pub fn apply_live_delta(
         &mut self,
         item_id: &ItemId,
@@ -502,12 +510,45 @@ impl SessionView {
         if field != "text" {
             return false;
         }
+        if !self.items.iter().any(|i| &i.item.id == item_id) {
+            // Text can stream before the durable `item.created` of its item
+            // (the live path is shorter, `docs/api/events.md`; the daemon
+            // records the item when the model's reply is complete). Show it
+            // in a provisional assistant item; the durable item replaces it.
+            let Some(provisional) = self.provisional_item(item_id) else {
+                return false;
+            };
+            self.items.push(ItemView::new(provisional));
+            self.trim_items();
+        }
         let Some(view) = self.items.iter_mut().rev().find(|i| &i.item.id == item_id) else {
             return false;
         };
         view.apply_delta(offset, delta);
         self.touch();
         true
+    }
+
+    /// An empty in-progress assistant message with id `item_id`, placed
+    /// after everything known.
+    fn provisional_item(&self, item_id: &ItemId) -> Option<Item> {
+        let next = self
+            .items
+            .last()
+            .map_or(0, |i| i.item.sequence)
+            .max(self.last_sequence)
+            .saturating_add(1);
+        serde_json::from_value(serde_json::json!({
+            "id": item_id,
+            "session_id": self.session.id,
+            "turn_id": self.session.current_turn_id,
+            "kind": "assistant_message",
+            "status": "in_progress",
+            "sequence": next,
+            "created_at": self.session.last_activity_at.unwrap_or(self.session.updated_at),
+            "payload": {"type": "assistant_message", "text": ""},
+        }))
+        .ok()
     }
 
     fn load(&mut self, snapshot: SessionSnapshot) {

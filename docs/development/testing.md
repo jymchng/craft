@@ -65,9 +65,10 @@ directory of the scenarios is a git repository). The files are
 `#![cfg(unix)]`; on other platforms they compile to nothing.
 
 A failing terminal test prints the emulated screen at the moment it gave up,
-framed, together with what it was waiting for. Timeouts are generous (30 s per
-step) because the suite often runs on loaded machines; a test that is merely
-slow still passes.
+framed, together with what it was waiting for. Timeouts are generous (60 s per
+step, 120 s for the daemon to become healthy) because the suite often runs on
+loaded machines; a test that is merely slow still passes. Each test starts its
+own daemon, so the suite takes minutes, not seconds.
 
 ### Writing a terminal test
 

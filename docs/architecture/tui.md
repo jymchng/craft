@@ -249,6 +249,10 @@ turn is active.
   follows the real daemon today, whose `turn.*`, `item.*`, `runtime.*` and
   attachment payloads are its domain payloads rather than the typed views of
   `craft_protocol::events::payloads` (see "Protocol and SDK gaps found").
+* Live text may arrive before the durable `item.created` of its item (the
+  daemon records an assistant message when the model's reply is complete).
+  `SessionView::apply_live_delta` then shows it in a provisional in-progress
+  assistant item, which a refresh keeps and the recorded item replaces.
 * Reconnection and gap repair are the SDK's job. The TUI shows
   `Reconnecting`, counts `Reconnected`, and rebuilds the projection on
   `Resynced`; UI state (draft, scroll) survives.

@@ -23,7 +23,7 @@ use crate::bins::binaries;
 use crate::provider::{API_KEY, MODEL};
 
 /// Upper bound for a one-shot command.
-pub const COMMAND_TIMEOUT: Duration = Duration::from_secs(60);
+pub const COMMAND_TIMEOUT: Duration = Duration::from_secs(180);
 
 /// The outcome of one `craft` command.
 #[derive(Debug, Clone)]
@@ -412,6 +412,16 @@ impl Default for CraftHome {
 impl Drop for CraftHome {
     fn drop(&mut self) {
         self.kill_daemon();
+        // A failing test shows what the daemon logged: the directory is
+        // about to be deleted.
+        if std::thread::panicking() {
+            let log = self.root.path().join("state").join("logs").join("daemon.log");
+            if let Ok(text) = std::fs::read_to_string(&log) {
+                let lines: Vec<&str> = text.lines().collect();
+                let tail = lines[lines.len().saturating_sub(60)..].join("\n");
+                eprintln!("---- last lines of {} ----\n{tail}", log.display());
+            }
+        }
     }
 }
 

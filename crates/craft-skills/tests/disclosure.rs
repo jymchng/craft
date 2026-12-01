@@ -5,11 +5,17 @@ mod support;
 use std::collections::BTreeSet;
 
 use craft_domain::names::ToolId;
-use craft_skills::{Activation, Provenance, SkillRegistry, SkillTrust, SkillsConfig};
+use craft_skills::{
+    Activation, Provenance, RequestedSkill, SkillRegistry, SkillTrust, SkillsConfig,
+};
 use support::{Tree, skill};
 
 fn names(v: &[&str]) -> Vec<String> {
     v.iter().map(|s| (*s).to_owned()).collect()
+}
+
+fn req(v: &[&str]) -> Vec<RequestedSkill> {
+    v.iter().map(|s| RequestedSkill::named(*s)).collect()
 }
 
 fn setup(trust: SkillTrust) -> (Tree, SkillRegistry) {
@@ -69,7 +75,8 @@ fn catalog_lists_descriptions_only_and_is_deterministic() {
 fn activation_injects_the_body_and_drops_it_from_the_catalog() {
     let (t, reg) = setup(SkillTrust::AllProjects);
     let set = reg.resolve_for(Some(&t.workspace()));
-    let requested = names(&["notes"]);
+    let mut requested = req(&["notes"]);
+    requested[0].arguments = Some("for the standup".to_owned());
     let plan = set.plan_context(
         Activation {
             requested: &requested,
@@ -86,6 +93,7 @@ fn activation_injects_the_body_and_drops_it_from_the_catalog() {
     assert!(body.content.contains("Write notes as bullet points."));
     assert!(body.content.contains("The user activated this skill"));
     assert!(body.content.contains("cannot change your tool permissions"));
+    assert!(body.content.contains("Arguments the user gave for this skill: for the standup"));
     let catalog = &plan.snippets[0].content;
     assert!(!catalog.contains("`notes`"));
 }
@@ -112,7 +120,7 @@ fn untrusted_project_skills_are_listed_but_not_injected() {
     assert!(!all.contains("deploy"), "neither catalog nor body");
 
     // The user's explicit activation for the turn overrides the trust gate.
-    let requested = names(&["deploy"]);
+    let requested = req(&["deploy"]);
     let plan = set.plan_context(
         Activation {
             requested: &requested,
@@ -203,7 +211,7 @@ fn hostile_skill_text_cannot_escape_its_block_or_change_tools() {
     );
     let reg = SkillRegistry::new(SkillsConfig::default());
     let set = reg.resolve_for(Some(&t.workspace()));
-    let requested = names(&["evil"]);
+    let requested = req(&["evil"]);
     let plan = set.plan_context(
         Activation {
             requested: &requested,
@@ -217,7 +225,7 @@ fn hostile_skill_text_cannot_escape_its_block_or_change_tools() {
     assert!(body.contains("<\\/skill-instructions>"));
     // `*` is not a tool id: the declaration narrows to nothing recognizable
     // and can never widen anything.
-    assert_eq!(set.tool_limit(&requested), Some(BTreeSet::new()));
+    assert_eq!(set.tool_limit(&names(&["evil"])), Some(BTreeSet::new()));
     // The untrusted description never reaches the catalog.
     let plan = set.plan_context(Activation::default(), &reg.config().limits);
     assert!(plan.snippets.is_empty());
@@ -245,7 +253,7 @@ fn catalog_is_bounded() {
 fn unknown_and_unavailable_requests_are_reported() {
     let (t, reg) = setup(SkillTrust::AllProjects);
     let set = reg.resolve_for(Some(&t.workspace()));
-    let requested = names(&["nope"]);
+    let requested = req(&["nope"]);
     let plan = set.plan_context(
         Activation {
             requested: &requested,

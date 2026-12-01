@@ -55,7 +55,7 @@ the owning crate. All entries are **planned**.
 | Permission broker | both | `craft-permissions::broker` | Ask flow through an `ApprovalSink`; wait for decision; deny on expiry | via sink |
 | Executor and process manager | execution | `craft-execution` | Run commands, long-running processes, file ops, output capture, limits, termination | `processes` (via gateway) |
 | Workspace manager and git | execution | `craft-git` | Workspaces, branches, worktrees, status, diff, commits | `workspaces` (via gateway) |
-| Skill registry | execution | `craft-skills` (planned, wave 6) | Skill discovery and loading | none |
+| Skill registry | execution | `craft-skills` | Agent Skills discovery, parsing, lock-file integrity, progressive disclosure (ADR 0016) | `SkillsAdapter` in the daemon (runtime `SkillProvider`, application `SkillCatalog`) |
 | Workflow engine | execution | `craft-workflows` (planned, wave 6) | Persistable workflow definitions and stepping | workflow runs (via gateway) |
 | MCP client | execution | `craft-mcp` (planned, wave 6) | Expose external MCP tools through the `Tool` trait | none |
 | Session DB, event store, checkpoint store | persistence | `craft-storage` | SQLx implementations of application ports | all relational data |
@@ -93,7 +93,7 @@ flowchart BT
     git["craft-git"]
     permissions["craft-permissions"]
     tools["craft-tools"]
-    skills["craft-skills (wave 6)"]
+    skills["craft-skills"]
     workflows["craft-workflows (wave 6)"]
     mcp["craft-mcp (wave 6)"]
     runtime["craft-runtime"]

@@ -157,6 +157,9 @@ pub struct ServerShared {
     pub tasks: TaskTracker,
     /// Process control port.
     pub process: Arc<dyn ProcessControl>,
+    /// Installed Agent Skills (`skill.list`); `None` answers
+    /// `unsupported_capability`.
+    pub skills: Option<Arc<dyn craft_application::ports::SkillCatalog>>,
     /// Instance facts.
     pub info: ServerInfo,
     /// Drain coordination.

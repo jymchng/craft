@@ -12,6 +12,9 @@
 //!                                              process recorder / process control
 //! ```
 //!
+//! The skills registry ([`skills`]) has no dependencies; it feeds the
+//! runner's context engine and the server's `skill.list`.
+//!
 //! Nothing here listens, recovers or accepts work: that is
 //! [`Daemon::start`](crate::Daemon::start).
 
@@ -19,6 +22,7 @@ pub mod execution;
 pub mod providers;
 pub mod runtime;
 pub mod server;
+pub mod skills;
 pub mod storage;
 pub mod tools;
 
@@ -38,7 +42,7 @@ use craft_runtime::worker::WorkerHost;
 use craft_server::ProcessControl;
 use craft_storage::SqliteStore;
 
-use crate::adapters::{ManagedProcessControl, ProcessEventRecorder};
+use crate::adapters::{ManagedProcessControl, ProcessEventRecorder, SkillsAdapter};
 use crate::error::DaemonError;
 
 /// Wraps the turn runner the worker host drives. An embedding hook (tracing,
@@ -57,6 +61,9 @@ pub struct ComposeOptions {
     pub metrics: Option<MetricsRegistry>,
     /// See [`RunnerDecorator`].
     pub runner_decorator: Option<RunnerDecorator>,
+    /// Agent Skills locations, trust and limits. The default has no user
+    /// locations and trusts no workspace (see [`skills`]).
+    pub skills: craft_skills::SkillsConfig,
 }
 
 impl Default for ComposeOptions {
@@ -66,6 +73,7 @@ impl Default for ComposeOptions {
             redactor: None,
             metrics: None,
             runner_decorator: None,
+            skills: craft_skills::SkillsConfig::default(),
         }
     }
 }
@@ -75,6 +83,7 @@ impl std::fmt::Debug for ComposeOptions {
         f.debug_struct("ComposeOptions")
             .field("worker_capacity", &self.worker_capacity)
             .field("runner_decorator", &self.runner_decorator.is_some())
+            .field("skills", &self.skills)
             .finish_non_exhaustive()
     }
 }
@@ -103,6 +112,8 @@ pub struct Composition {
     pub metrics: MetricsRegistry,
     /// The redactor every component shares.
     pub redactor: Arc<Redactor>,
+    /// Installed Agent Skills (runner context and `skill.list`).
+    pub skills: SkillsAdapter,
 }
 
 impl std::fmt::Debug for Composition {
@@ -170,6 +181,7 @@ pub async fn build(
     let providers = providers::build(config, &redactor, Some(&metrics)).await?;
     let tools = tools::build(config, &ctx, &storage, &execution, &redactor, &metrics)?;
 
+    let skills = skills::build(&options.skills);
     let usage: Arc<dyn UsageRepo> = Arc::new(storage.store.clone());
     let worker = runtime::worker(runtime::WorkerParts {
         config,
@@ -187,6 +199,7 @@ pub async fn build(
         supervisor_config: &supervisor_config,
         capacity: options.worker_capacity,
         runner_decorator: options.runner_decorator,
+        skills: Arc::new(skills.clone()),
     })
     .await?;
 
@@ -209,5 +222,6 @@ pub async fn build(
         providers,
         metrics,
         redactor,
+        skills,
     })
 }

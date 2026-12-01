@@ -17,6 +17,7 @@
 //! | [`StoreEventPublisher`] | `craft_application::ports::EventPublisher` | `EventStore` |
 //! | [`ManagedProcessControl`] | `craft_server::ProcessControl` | `craft_execution::ProcessManager` |
 //! | [`ProcessEventRecorder`] | (owned task) | `ProcessRepo`, `EventStore` |
+//! | [`SkillsAdapter`] | `craft_runtime::context::SkillProvider`, `craft_application::ports::SkillCatalog` | `craft_skills::SkillRegistry` |
 
 mod admission;
 mod approval;
@@ -25,6 +26,7 @@ mod conversation;
 mod executors;
 mod process;
 mod publisher;
+mod skills;
 mod usage;
 mod workspace_ops;
 
@@ -37,5 +39,6 @@ pub use conversation::RepoConversationSource;
 pub use executors::WorkspaceExecutor;
 pub use process::{ManagedProcessControl, ProcessEventRecorder};
 pub use publisher::StoreEventPublisher;
+pub use skills::SkillsAdapter;
 pub use usage::{StoreUsageSink, UsageAccountingGateway};
 pub use workspace_ops::GitWorkspaceOps;

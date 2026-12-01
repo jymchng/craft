@@ -1,0 +1,56 @@
+{
+  "items": [
+    {
+      "name": "code-review",
+      "description": "Review a diff for correctness bugs. Use when the user asks for a code review.",
+      "scope": "project",
+      "trusted": false,
+      "available": true,
+      "integrity": "verified",
+      "allowed_tools": ["fs_read", "shell(git diff:*)"],
+      "path": "/home/dev/repo/.agents/skills/code-review",
+      "size_bytes": 214
+    },
+    {
+      "name": "notes",
+      "description": "Take meeting notes.",
+      "scope": "user",
+      "trusted": true,
+      "available": true,
+      "integrity": "no_lock_file",
+      "argument_hint": "[topic]",
+      "user_invocable_only": true,
+      "path": "/home/dev/.agents/skills/notes",
+      "size_bytes": 96
+    },
+    {
+      "name": "tampered",
+      "description": "Changed after installation.",
+      "scope": "project",
+      "trusted": false,
+      "available": false,
+      "problem": "the files do not match skills-lock.json (expected 0000000000000000000000000000000000000000000000000000000000000000, found 3cd27978287f07b7d74f09ed67cfa4d2e4f1d4b734cecf6c71c7a143a893877e)",
+      "integrity": "mismatch",
+      "path": "/home/dev/repo/.agents/skills/tampered",
+      "size_bytes": 120
+    }
+  ],
+  "shadowed": [
+    {
+      "name": "code-review",
+      "scope": "project",
+      "path": "/home/dev/repo/.claude/skills/code-review",
+      "shadowed_by": "/home/dev/repo/.agents/skills/code-review"
+    }
+  ],
+  "problems": [
+    {
+      "severity": "error",
+      "code": "missing_description",
+      "path": "/home/dev/repo/.agents/skills/broken-skill/SKILL.md",
+      "skill": "broken-skill",
+      "message": "the required field `description` is missing (hint: describe what the skill does and when to use it)"
+    }
+  ],
+  "workspace_trusted": false
+}

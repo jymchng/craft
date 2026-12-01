@@ -62,6 +62,7 @@ pub(crate) async fn handle(call: &Call<'_>, request: Request) -> HandlerResult<R
                         text: p.input.text,
                         idempotency_key,
                         queue_if_busy: p.queue_if_busy,
+                        skills: Vec::new(),
                     },
                 )
                 .await?;

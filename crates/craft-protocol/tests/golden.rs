@@ -65,6 +65,30 @@ fn golden_frame(name: &str) -> Message {
 }
 
 #[test]
+fn skill_fixtures_roundtrip() {
+    use craft_protocol::methods::{CatalogScopeParams, SkillListResult};
+    let params: CatalogScopeParams = golden("skill_list_params");
+    assert!(params.session_id.is_some() && params.workspace_id.is_none());
+    let result: SkillListResult = golden("skill_list_result");
+    assert_eq!(result.items.len(), 3);
+    assert!(!result.items[0].trusted);
+    assert!(result.items[1].user_invocable_only);
+    assert!(!result.items[2].available);
+    assert_eq!(result.shadowed.len(), 1);
+    assert_eq!(result.workspace_trusted, Some(false));
+    // The pre-skills shape (name, description, scope) still decodes, with
+    // the defaults of the added fields.
+    let old: SkillListResult = serde_json::from_value(serde_json::json!({
+        "items": [{"name": "x", "description": "d", "scope": "user"}]
+    }))
+    .unwrap();
+    assert!(old.items[0].trusted && old.items[0].available);
+    assert!(old.shadowed.is_empty() && old.workspace_trusted.is_none());
+    let empty: CatalogScopeParams = serde_json::from_value(serde_json::json!({})).unwrap();
+    assert_eq!(empty, CatalogScopeParams::default());
+}
+
+#[test]
 fn dto_fixtures_roundtrip() {
     let session: Session = golden("session");
     assert_eq!(session.last_event_sequence, 104);

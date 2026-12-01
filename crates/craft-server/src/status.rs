@@ -111,7 +111,10 @@ pub const fn method_status(method: Method) -> Status {
             Partial("needs a ProcessControl backend; answers unsupported_capability until attached")
         }
         // catalogs
-        ProviderList | ModelList | ToolList | SkillList | WorkflowList => NotYet(NO_CATALOG),
+        ProviderList | ModelList | ToolList | WorkflowList => NotYet(NO_CATALOG),
+        SkillList => Partial(
+            "needs a SkillCatalog (the daemon attaches one); reads skills from the daemon host's file system",
+        ),
         // artifacts
         ArtifactGet | ArtifactList | ArtifactRead => {
             NotYet("no artifact service in the application layer yet")

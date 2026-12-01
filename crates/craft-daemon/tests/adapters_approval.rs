@@ -46,6 +46,7 @@ async fn world() -> World {
                 text: "do something".into(),
                 idempotency_key: None,
                 queue_if_busy: false,
+                skills: Vec::new(),
             },
         )
         .await

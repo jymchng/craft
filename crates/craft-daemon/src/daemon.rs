@@ -137,6 +137,14 @@ impl DaemonBuilder {
         self
     }
 
+    /// Agent Skills locations, trust and limits (default: no user locations,
+    /// no trusted workspace; see [`compose::skills`]).
+    #[must_use]
+    pub fn skills(mut self, config: craft_skills::SkillsConfig) -> Self {
+        self.compose.skills = config;
+        self
+    }
+
     /// Wrap the turn runner (embedding hook; see [`RunnerDecorator`]).
     #[must_use]
     pub fn runner_decorator(mut self, decorator: RunnerDecorator) -> Self {
@@ -360,6 +368,7 @@ impl Daemon {
             .services(composition.services.clone())
             .config(server_config)
             .process_control(Arc::clone(&composition.process_control))
+            .skill_catalog(Arc::new(composition.skills.clone()))
             .metrics_registry(composition.metrics.clone())
             .build()
             .map_err(|e| DaemonError::Server(e.to_string()))?

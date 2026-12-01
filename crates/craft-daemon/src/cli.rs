@@ -62,6 +62,12 @@ pub struct Cli {
     /// Validate the configuration and exit.
     #[arg(long)]
     pub check: bool,
+    /// Trust the project skills (`.agents/skills/`) of every workspace, so
+    /// they appear in the model's skill catalog and agent profiles can use
+    /// them. Without it, project skills are only used when the user
+    /// activates one for a turn.
+    #[arg(long)]
+    pub trust_project_skills: bool,
 }
 
 impl Cli {
@@ -261,10 +267,19 @@ async fn serve(cli: &Cli, config: CraftConfig, paths: CraftPaths) -> Result<Exit
             .map_err(|e| DaemonError::Config(format!("observability.redaction: {e}")))?,
     );
     let _logging = init_logging(cli, &config, &paths, &redactor)?;
+    let trust = if cli.trust_project_skills {
+        craft_skills::SkillTrust::AllProjects
+    } else {
+        craft_skills::SkillTrust::UntrustedProjects
+    };
+    let skills = craft_skills::SkillsConfig::default()
+        .with_user_roots(craft_skills::user_roots_from_process_env())
+        .with_trust(trust);
     let mut builder = Daemon::builder(config, paths)
         .listen(cli.listen())
         .handle_signals(true)
-        .redactor(redactor);
+        .redactor(redactor)
+        .skills(skills);
     if let Some(socket) = &cli.socket {
         builder = builder.socket(socket.clone());
     }

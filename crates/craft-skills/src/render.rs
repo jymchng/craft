@@ -34,11 +34,31 @@ pub const CATALOG_SOURCE: &str = "skills/catalog";
 /// Closing tag that a skill body cannot contain verbatim.
 const BODY_TAG: &str = "skill-instructions";
 
+/// A skill the user activated for a turn.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RequestedSkill {
+    /// Skill name.
+    pub name: String,
+    /// Free-text arguments the user gave.
+    pub arguments: Option<String>,
+}
+
+impl RequestedSkill {
+    /// A request without arguments.
+    #[must_use]
+    pub fn named(name: impl Into<String>) -> Self {
+        Self {
+            name: name.into(),
+            arguments: None,
+        }
+    }
+}
+
 /// Which skills a turn activates.
 #[derive(Debug, Clone, Copy, Default)]
 pub struct Activation<'a> {
     /// Explicitly activated by the user for this turn.
-    pub requested: &'a [String],
+    pub requested: &'a [RequestedSkill],
     /// Listed in the agent profile.
     pub profile: &'a [String],
 }
@@ -106,7 +126,8 @@ impl SkillSet {
     pub fn plan_context(&self, activation: Activation<'_>, limits: &SkillLimits) -> ContextPlan {
         let mut plan = ContextPlan::default();
         let mut activated: BTreeSet<&str> = BTreeSet::new();
-        for name in activation.requested {
+        for req in activation.requested {
+            let name = &req.name;
             match self.entries.get(name) {
                 Some(e) if e.available() => {
                     activated.insert(e.name());
@@ -249,9 +270,10 @@ fn render_catalog(entries: &[&SkillEntry], limits: &SkillLimits) -> SkillSnippet
     }
 }
 
-fn render_activated(e: &SkillEntry, requested: &[String]) -> SkillSnippet {
+fn render_activated(e: &SkillEntry, requested: &[RequestedSkill]) -> SkillSnippet {
     let name = e.name();
-    let how = if requested.iter().any(|r| r == name) {
+    let request = requested.iter().find(|r| r.name == name);
+    let how = if request.is_some() {
         "The user activated this skill for the current turn."
     } else {
         "The agent profile enables this skill."
@@ -270,6 +292,15 @@ fn render_activated(e: &SkillEntry, requested: &[String]) -> SkillSnippet {
         e.skill.skill_md().display(),
         escape_body(e.skill.body.trim_end()),
     );
+    if let Some(args) = request.and_then(|r| r.arguments.as_deref())
+        && !args.trim().is_empty()
+    {
+        let _ = write!(
+            content,
+            "\nArguments the user gave for this skill: {}\n",
+            escape_body(args.trim())
+        );
+    }
     SkillSnippet {
         source: format!("skill:{name}"),
         title: format!("Skill `{name}`"),

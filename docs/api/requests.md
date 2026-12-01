@@ -254,7 +254,7 @@ request never undoes persisted effects; to stop agent work use `session.interrup
 
 | Method | Params | Result | Auth / access | Idempotency | Notes |
 |---|---|---|---|---|---|
-| `skill.list` | `CatalogScopeParams` | `SkillListResult` | authenticated | `read_only` |  |
+| `skill.list` | `CatalogScopeParams` | `SkillListResult` | authenticated | `read_only` | Installed Agent Skills (`docs/extensions/skills.md`). `session_id` or `workspace_id` adds that workspace's project skills; rescans on every call. Returns `items` (with `scope`, `trusted`, `available`, `integrity`, `argument_hint`, ...), `shadowed`, `problems`, `workspace_trusted`. |
 
 ### `workflow.*`
 

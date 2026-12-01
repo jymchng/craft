@@ -38,7 +38,7 @@ pub use load::Shadowed;
 pub use lock::{Integrity, LOCK_FILE_NAME, compute_skill_hash};
 pub use parse::{SkillManifest, parse_skill_md};
 pub use registry::{ReloadReport, SkillEntry, SkillRegistry, SkillSet};
-pub use render::{Activation, ContextPlan, SkillSnippet};
+pub use render::{Activation, ContextPlan, RequestedSkill, SkillSnippet};
 pub use skill::{Provenance, Skill, SkillLocation};
 
 /// The skill file name.

@@ -3,13 +3,16 @@
 > Crate: `craft-runtime::context`. Related: `docs/architecture/agent-runtime.md` §7; PRD 01 §11.5,
 > §13.3.
 
-The context engine has two extension points that add text to the system prompt. The **skills
-implementation is a later wave**; the runtime only fixes the contract.
+The context engine has two extension points that add text to the system prompt. Agent Skills
+(`SKILL.md`) are implemented by `craft-skills` and plugged in by the daemon
+(`SkillsAdapter`); see `docs/extensions/skills.md` and ADR 0016.
 
 ```rust
 #[async_trait]
 pub trait SkillProvider: Send + Sync + Debug {
     async fn skill_snippets(&self, ctx: &ContributionContext, skills: &[SkillId]) -> Vec<ContextSnippet>;
+    /// Only ever narrows the turn's tools; default `None`.
+    async fn tool_limit(&self, ctx: &ContributionContext, skills: &[SkillId]) -> Option<BTreeSet<ToolId>> { None }
 }
 
 #[async_trait]
@@ -39,4 +42,8 @@ pub trait ContextContributor: Send + Sync + Debug {
   fail a turn.
 * **No secrets.** Snippet text is sent to the model provider. Do not include credentials.
 * Skills are named by the agent profile (`AgentProfile.skills`) and passed to the provider as
-  `SkillId`s.
+  `SkillId`s. Skills the user activated for the turn (`turn.start` `skills`, stored on the turn
+  and copied into the `TurnAssignment`) arrive in `ContributionContext::requested_skills`.
+* **Narrowing only.** `tool_limit` is computed once when the turn starts. The runner intersects
+  it with the tools the profile and session allow, and ignores it when it names none of them; it
+  can never add a tool.

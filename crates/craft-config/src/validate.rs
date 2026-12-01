@@ -402,6 +402,39 @@ impl CraftConfig {
                 .with_hint("prefer \"ask\" and add explicit allow rules"),
             );
         }
+        for (i, rule) in self.permissions.rules.iter().enumerate() {
+            let base = format!("permissions.rules[{i}]");
+            let tool = rule.tool.as_deref().map(str::trim);
+            if rule.category.is_none() && tool.is_none() {
+                out.push(
+                    Diagnostic::error(
+                        base.clone(),
+                        "a rule needs `category` or `tool` (a rule without either would match everything)",
+                    )
+                    .with_hint("use permissions.default_policy for the catch-all"),
+                );
+            }
+            if let Some(category) = &rule.category
+                && !crate::model::PERMISSION_CATEGORIES.contains(&category.as_str())
+            {
+                out.push(
+                    Diagnostic::error(
+                        format!("{base}.category"),
+                        format!("unknown permission category `{category}`"),
+                    )
+                    .with_hint(format!(
+                        "one of: {}",
+                        crate::model::PERMISSION_CATEGORIES.join(", ")
+                    )),
+                );
+            }
+            if tool.is_some_and(str::is_empty) {
+                out.push(Diagnostic::error(
+                    format!("{base}.tool"),
+                    "tool name must not be empty",
+                ));
+            }
+        }
     }
 
     fn validate_observability(&self, out: &mut Vec<Diagnostic>) {
@@ -807,6 +840,76 @@ mod tests {
         ] {
             assert!(paths.iter().any(|x| x == p), "missing {p} in {paths:?}");
         }
+    }
+
+    #[test]
+    fn permission_rules_are_validated() {
+        use crate::model::PermissionRuleConfig;
+        let mut c = CraftConfig::default();
+        c.permissions.rules = vec![
+            PermissionRuleConfig {
+                tool: Some("fs_read".into()),
+                effect: PermissionPolicy::Allow,
+                ..PermissionRuleConfig::default()
+            },
+            PermissionRuleConfig {
+                category: Some("shell_execution".into()),
+                ..PermissionRuleConfig::default()
+            },
+        ];
+        assert!(
+            !c.validate()
+                .iter()
+                .any(|d| d.path.starts_with("permissions.rules")),
+            "valid rules must not produce diagnostics"
+        );
+
+        c.permissions.rules = vec![
+            PermissionRuleConfig::default(),
+            PermissionRuleConfig {
+                category: Some("teleportation".into()),
+                ..PermissionRuleConfig::default()
+            },
+            PermissionRuleConfig {
+                tool: Some("  ".into()),
+                ..PermissionRuleConfig::default()
+            },
+        ];
+        let paths: Vec<_> = c
+            .validate()
+            .into_iter()
+            .filter(|d| d.severity == Severity::Error)
+            .map(|d| d.path)
+            .collect();
+        assert!(
+            paths.contains(&"permissions.rules[0]".to_owned()),
+            "{paths:?}"
+        );
+        assert!(paths.contains(&"permissions.rules[1].category".to_owned()));
+        assert!(paths.contains(&"permissions.rules[2].tool".to_owned()));
+    }
+
+    #[test]
+    fn permission_rules_parse_from_toml() {
+        let c: CraftConfig = toml::from_str(
+            r#"
+            [permissions]
+            default_policy = "ask"
+
+            [[permissions.rules]]
+            tool = "fs_read"
+            effect = "allow"
+
+            [[permissions.rules]]
+            category = "shell_execution"
+            effect = "deny"
+            "#,
+        )
+        .unwrap();
+        assert_eq!(c.permissions.rules.len(), 2);
+        assert_eq!(c.permissions.rules[0].tool.as_deref(), Some("fs_read"));
+        assert_eq!(c.permissions.rules[0].effect, PermissionPolicy::Allow);
+        assert_eq!(c.permissions.rules[1].effect, PermissionPolicy::Deny);
     }
 
     #[test]

@@ -320,6 +320,51 @@ pub enum PermissionPolicy {
 pub struct PermissionsConfig {
     /// Policy applied when no rule matches.
     pub default_policy: PermissionPolicy,
+    /// Explicit rules (`[[permissions.rules]]`), installation-wide. The most
+    /// restrictive matching rule wins (deny over ask over allow).
+    pub rules: Vec<PermissionRuleConfig>,
+}
+
+/// Names accepted by [`PermissionRuleConfig::category`]: the permission
+/// categories of the domain model, in `snake_case`.
+pub const PERMISSION_CATEGORIES: &[&str] = &[
+    "filesystem_read",
+    "filesystem_write",
+    "shell_execution",
+    "network_access",
+    "git_mutation",
+    "package_installation",
+    "process_management",
+    "container_management",
+    "remote_execution",
+    "credential_access",
+    "agent_delegation",
+];
+
+/// One explicit permission rule (`[[permissions.rules]]`).
+///
+/// A rule matches a permission request when every filter it sets matches:
+/// `category` (one of [`PERMISSION_CATEGORIES`]) and/or `tool` (a registered
+/// tool name such as `fs_read`). At least one filter is required.
+///
+/// ```toml
+/// [[permissions.rules]]
+/// tool = "fs_read"
+/// effect = "allow"
+///
+/// [[permissions.rules]]
+/// category = "shell_execution"
+/// effect = "ask"
+/// ```
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct PermissionRuleConfig {
+    /// Permission category the rule applies to; `None` means any.
+    pub category: Option<String>,
+    /// Tool name the rule applies to; `None` means any tool.
+    pub tool: Option<String>,
+    /// What to do when the rule matches.
+    pub effect: PermissionPolicy,
 }
 
 /// Log output format.

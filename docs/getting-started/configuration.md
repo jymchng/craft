@@ -188,6 +188,29 @@ No provider or model is built in.
 |-----|------|---------|-------------|
 | `default_policy` | `"ask"` \| `"allow"` \| `"deny"` | `"ask"` | Policy when no rule matches. `allow` produces a warning. |
 
+#### `[[permissions.rules]]`
+
+Installation-wide rules, evaluated by the permission broker for every tool call. A rule matches
+when every filter it sets matches; at least one filter is required. When several rules match, the
+most restrictive wins (`deny`, then `ask`, then `allow`). These rules can only come from the
+system and user configuration layers; project and workspace layers cannot set `[permissions]`.
+
+| Key | Type | Default | Description |
+|-----|------|---------|-------------|
+| `tool` | string | unset (any tool) | Registered tool name, for example `fs_read` or `shell_run`. |
+| `category` | string | unset (any category) | One of `filesystem_read`, `filesystem_write`, `shell_execution`, `network_access`, `git_mutation`, `package_installation`, `process_management`, `container_management`, `remote_execution`, `credential_access`, `agent_delegation`. |
+| `effect` | `"ask"` \| `"allow"` \| `"deny"` | `"ask"` | What to do when the rule matches. |
+
+```toml
+[[permissions.rules]]
+tool = "fs_read"
+effect = "allow"
+
+[[permissions.rules]]
+category = "shell_execution"
+effect = "ask"
+```
+
 ### `[observability]`
 
 | Key | Type | Default | Description |

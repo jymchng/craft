@@ -70,7 +70,15 @@ const EVENTS: &[(&str, Node)] = &[
     ("retention_days", Node::Leaf),
     ("snapshot_interval", Node::Leaf),
 ];
-const PERMISSIONS: &[(&str, Node)] = &[("default_policy", Node::Leaf)];
+const PERMISSION_RULE: &[(&str, Node)] = &[
+    ("category", Node::Leaf),
+    ("tool", Node::Leaf),
+    ("effect", Node::Leaf),
+];
+const PERMISSIONS: &[(&str, Node)] = &[
+    ("default_policy", Node::Leaf),
+    ("rules", Node::TableArray(PERMISSION_RULE)),
+];
 const REDACTION: &[(&str, Node)] = &[("enabled", Node::Leaf), ("extra_patterns", Node::Leaf)];
 const OBSERVABILITY: &[(&str, Node)] = &[
     ("log_level", Node::Leaf),
@@ -549,6 +557,11 @@ mod tests {
         cfg.mcp.servers.push(McpServerConfig {
             command: Some("c".into()),
             url: Some("u".into()),
+            ..Default::default()
+        });
+        cfg.permissions.rules.push(PermissionRuleConfig {
+            category: Some("shell_execution".into()),
+            tool: Some("shell_run".into()),
             ..Default::default()
         });
 

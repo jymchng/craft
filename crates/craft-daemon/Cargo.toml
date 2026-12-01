@@ -1,0 +1,57 @@
+[package]
+name = "craft-daemon"
+description = "Composition root of the craft daemon: wires storage, services, providers, tools, the runtime supervisor and the server into one process, and owns the process lifecycle (lock, pid file, signals, ordered shutdown)."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[lib]
+name = "craft_daemon"
+
+[[bin]]
+name = "craft-daemon"
+path = "src/main.rs"
+
+# Dependency rule (ADR 0007, ADR 0014): this is the ONLY crate that may depend
+# on every other crate. Nothing depends on it. It never depends on a client
+# crate (`craft-client`, `craft-tui`) outside `[dev-dependencies]`.
+[dependencies]
+craft-domain = { workspace = true }
+craft-protocol = { workspace = true }
+craft-application = { workspace = true }
+craft-storage = { workspace = true }
+craft-config = { workspace = true }
+craft-observability = { workspace = true }
+craft-provider = { workspace = true }
+craft-execution = { workspace = true }
+craft-git = { workspace = true }
+craft-permissions = { workspace = true }
+craft-artifacts = { workspace = true }
+craft-tools = { workspace = true }
+craft-runtime = { workspace = true }
+craft-server = { workspace = true }
+async-trait = { workspace = true }
+bytes = { workspace = true }
+chrono = { workspace = true }
+clap = { workspace = true }
+futures = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+thiserror = { workspace = true }
+tokio = { workspace = true }
+tokio-util = { workspace = true, features = ["io"] }
+tracing = { workspace = true }
+
+[dev-dependencies]
+# `memory`: the in-memory backend and service fakes, for adapter tests only.
+craft-application = { workspace = true, features = ["memory"] }
+craft-client = { workspace = true }
+craft-provider-testing = { path = "../craft-provider-testing" }
+tempfile = { workspace = true }
+tokio = { workspace = true, features = ["test-util"] }

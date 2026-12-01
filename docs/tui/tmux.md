@@ -12,6 +12,23 @@ on in standalone mode.
 Background: `docs/tui/ux-research.md` §13 (observed tmux behaviour, verified commands) and
 `docs/adr/0013-tui-ux-dependencies-and-tmux.md` D9 and D10 (the decisions this module implements).
 
+Module map (`crates/craft-tui/src/tmux/`). The module depends on nothing else in the crate and on
+no craft crate.
+
+| Module | Responsibility |
+|---|---|
+| `exec` | `TmuxExec`, `TmuxInvocation`, `ProcessTmuxExec`: argument vectors only, timeout, cancellation, bounded output |
+| `detect` | Executable lookup, `tmux -V` parsing, capabilities by version, `$TMUX` / `$TMUX_PANE` |
+| `command` | Pure construction of every tmux argument vector |
+| `format` | `-F` format strings and the delimiter-safe parser |
+| `client` | `TmuxClient<E>`: inspect and create; changing existing objects is restricted to the module |
+| `registry` | The local record of what Craft created |
+| `ownership` | `TmuxGuard`, `OwnershipProof`, `Confirmation`, `Authority`: the only path to destructive commands |
+| `workspace` | `ManagedWorkspace`: one Craft workspace, one managed tmux session |
+| `config` | `ManagedConfig`: opt-in session options with plan and revert |
+| `slash` | `/tmux`: `TmuxCommand`, `command_specs()`, `parse_command()` (pure) |
+| `service` | `TmuxService`: the facade the TUI talks to |
+
 ## 1. Vocabulary
 
 Three things are called "session". They are different types in the code and are never converted

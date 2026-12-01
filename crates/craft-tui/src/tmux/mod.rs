@@ -23,7 +23,8 @@
 //! | [`ownership`] | Proof of ownership, confirmations, the only path to destructive commands |
 //! | [`workspace`] | One Craft workspace mapped to one managed tmux session |
 //! | [`config`] | Opt-in options for the managed session, with plan and revert |
-//! | [`service`] | The facade the TUI uses; `/tmux` command table and parser |
+//! | [`slash`] | The `/tmux` command: typed model, table and parser (pure) |
+//! | [`service`] | The facade the TUI uses |
 //!
 //! # Vocabulary
 //!
@@ -47,6 +48,7 @@ pub mod ids;
 pub mod ownership;
 pub mod registry;
 pub mod service;
+pub mod slash;
 pub mod workspace;
 
 #[cfg(test)]
@@ -78,9 +80,12 @@ pub use ownership::{
 };
 pub use registry::{LoadOutcome, OwnerToken, Registry};
 pub use service::{
-    CloseTarget, CommandSpec, ConfirmationRequest, CurrentLocation, ManagedState, ManagedSummary,
-    Requirement, SendInput, ServerScope, ShutdownSummary, TmuxCommand, TmuxEvent, TmuxOutcome,
-    TmuxReply, TmuxService, TmuxServiceConfig, TmuxStatus, command_specs, parse_command,
+    ConfirmationRequest, CurrentLocation, ManagedState, ManagedSummary, ShutdownSummary, TmuxEvent,
+    TmuxOutcome, TmuxReply, TmuxService, TmuxServiceConfig, TmuxStatus,
+};
+pub use slash::{
+    CloseTarget, CommandSpec, Requirement, SendInput, ServerScope, TmuxCommand, command_specs,
+    parse_command,
 };
 pub use workspace::{
     ManagedWorkspace, PaneView, RunIn, SessionView, SplitPreset, WindowKind, WindowView,

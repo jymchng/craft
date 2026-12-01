@@ -1,0 +1,21 @@
+{
+  "id": "msg_01basic",
+  "type": "message",
+  "role": "assistant",
+  "model": "claude-sonnet-4-5-20250929",
+  "content": [
+    {
+      "type": "text",
+      "text": "Hello! How can I help?"
+    }
+  ],
+  "stop_reason": "end_turn",
+  "stop_sequence": null,
+  "usage": {
+    "input_tokens": 12,
+    "output_tokens": 8,
+    "cache_creation_input_tokens": 3,
+    "cache_read_input_tokens": 5,
+    "service_tier": "standard"
+  }
+}

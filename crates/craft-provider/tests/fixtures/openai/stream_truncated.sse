@@ -1,0 +1,3 @@
+data: {"id":"chatcmpl-s4","object":"chat.completion.chunk","created":1735000010,"model":"gpt-4o","choices":[{"index":0,"delta":{"role":"assistant","content":"Cut o"},"finish_reason":null}]}
+
+data: {"id":"chatcmpl-s4","object":"chat.completion.chunk","model":"gpt-4o","choices":[{"index":0,"delta":{"content":"ff mid-sen

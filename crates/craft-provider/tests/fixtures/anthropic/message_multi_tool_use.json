@@ -1,0 +1,30 @@
+{
+  "id": "msg_01multi",
+  "type": "message",
+  "role": "assistant",
+  "model": "claude-sonnet-4-5-20250929",
+  "content": [
+    {
+      "type": "tool_use",
+      "id": "toolu_a",
+      "name": "get_weather",
+      "input": {
+        "city": "Singapore"
+      }
+    },
+    {
+      "type": "tool_use",
+      "id": "toolu_b",
+      "name": "get_time",
+      "input": {
+        "tz": "Asia/Singapore"
+      }
+    }
+  ],
+  "stop_reason": "tool_use",
+  "stop_sequence": null,
+  "usage": {
+    "input_tokens": 90,
+    "output_tokens": 50
+  }
+}

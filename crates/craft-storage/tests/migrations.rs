@@ -7,9 +7,13 @@ mod common;
 use std::borrow::Cow;
 use std::sync::Arc;
 
+use craft_application::contract::api_token::token_record;
 use craft_application::contract::{created_event, queued_event, root_session};
-use craft_application::ports::{AppendOptions, EventFilter, PortErrorKind};
+use craft_application::ports::{
+    ApiTokenRepo, ApiTokenSource, AppendOptions, EventFilter, PortErrorKind,
+};
 use craft_domain::clock::{Clock, ManualClock, test_epoch};
+use craft_domain::ids::UserId;
 use craft_storage::{SqliteStore, StorageConfig, StorageError, embedded_migrator};
 use sqlx::migrate::{Migration, MigrationType, Migrator};
 use sqlx::{AssertSqlSafe, Connection, SqlSafeStr, SqliteConnection};
@@ -133,6 +137,7 @@ async fn fresh_database_has_every_prd_table() {
         "outbox",
         "idempotency_keys",
         "retention",
+        "api_tokens",
     ] {
         assert!(tables.iter().any(|n| n == t), "missing table {t}");
     }
@@ -345,4 +350,122 @@ async fn an_interrupted_migration_leaves_the_database_restartable() {
     );
     assert_eq!(fixed.health().await.unwrap().schema_version, 2);
     let _ = PortErrorKind::NotFound;
+}
+
+/// The real version 2 (`0002_api_tokens`) applied to a version 1 database with data: rows are
+/// preserved, the new table works, a pre-migration backup exists, and the upgraded database
+/// reopens without migrating again.
+#[tokio::test]
+async fn upgrade_from_frozen_v1_to_api_tokens_keeps_data_and_adds_the_table() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("craft.db");
+    let clock = Arc::new(ManualClock::new(test_epoch()));
+
+    let v1 = open_with(&path, clock.clone(), migrator(&[(1, "initial", V1)]))
+        .await
+        .unwrap();
+    let s = common::new_session(&v1, &clock, "before tokens").await;
+    v1.close().await;
+
+    let upgraded = SqliteStore::open_with_clock(StorageConfig::file(&path), clock.clone())
+        .await
+        .unwrap();
+    assert_eq!(
+        upgraded.health().await.unwrap().schema_version,
+        craft_storage::latest_schema_version()
+    );
+    assert!(craft_storage::latest_schema_version() >= 2);
+    assert_eq!(
+        common::ports(&upgraded)
+            .sessions
+            .get(&s.id)
+            .await
+            .unwrap()
+            .value
+            .title,
+        "before tokens"
+    );
+    assert!(upgraded.list().await.unwrap().is_empty());
+    let record = token_record(
+        "tok_upgrade",
+        UserId::new(),
+        clock.now(),
+        ApiTokenSource::Api,
+    );
+    upgraded.create(record.clone()).await.unwrap();
+    upgraded.close().await;
+    assert!(
+        dir.path().join("craft.db.pre-migration-v1.bak").exists(),
+        "backup before migrating"
+    );
+
+    // Reopening the upgraded database applies nothing and keeps the record.
+    let again = SqliteStore::open_with_clock(StorageConfig::file(&path), clock.clone())
+        .await
+        .unwrap();
+    assert_eq!(again.get("tok_upgrade").await.unwrap(), record);
+    let report = again.integrity_check().await.unwrap();
+    assert!(report.ok, "{:?}", report.problems);
+    again.close().await;
+}
+
+/// API token records survive a restart unchanged, including revocation and last use, and the
+/// table refuses malformed credential material.
+#[tokio::test]
+async fn api_tokens_survive_a_restart() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("craft.db");
+    let clock = Arc::new(ManualClock::new(test_epoch()));
+    let store = SqliteStore::open_with_clock(StorageConfig::file(&path), clock.clone())
+        .await
+        .unwrap();
+    let now = clock.now();
+    let api = token_record("tok_api", UserId::new(), now, ApiTokenSource::Api);
+    let config = token_record(
+        "tok_cfg",
+        UserId::new(),
+        now,
+        ApiTokenSource::Config {
+            reference: "server.auth.token".to_owned(),
+        },
+    );
+    store.create(api.clone()).await.unwrap();
+    store.put(config.clone()).await.unwrap();
+    assert!(store.revoke("tok_api", now).await.unwrap());
+    store
+        .record_use("tok_cfg", now + chrono::Duration::seconds(5))
+        .await
+        .unwrap();
+    // A second configuration token may not claim the same reference.
+    let mut clash = config.clone();
+    clash.id = "tok_other".to_owned();
+    assert_eq!(
+        store.put(clash).await.unwrap_err().kind(),
+        PortErrorKind::AlreadyExists
+    );
+    let mut short = api.clone();
+    short.id = "tok_short".to_owned();
+    short.digest = vec![1; 8];
+    assert_eq!(
+        store.create(short).await.unwrap_err().kind(),
+        PortErrorKind::Constraint
+    );
+    store.close().await;
+
+    let reopened = SqliteStore::open_with_clock(StorageConfig::file(&path), clock.clone())
+        .await
+        .unwrap();
+    let listed = reopened.list().await.unwrap();
+    assert_eq!(listed.len(), 2);
+    let api_after = reopened.get("tok_api").await.unwrap();
+    assert_eq!(api_after.revoked_at, Some(now));
+    assert_eq!(api_after.salt, api.salt);
+    assert_eq!(api_after.digest, api.digest);
+    let config_after = reopened.get("tok_cfg").await.unwrap();
+    assert_eq!(
+        config_after.last_used_at,
+        Some(now + chrono::Duration::seconds(5))
+    );
+    assert_eq!(config_after.source, config.source);
+    reopened.close().await;
 }

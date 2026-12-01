@@ -85,4 +85,5 @@ contract_tests! {
     turn_suite => turn,
     approval_suite => approval,
     idempotency_suite => idempotency,
+    api_token_suite => api_token,
 }

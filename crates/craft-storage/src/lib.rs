@@ -13,6 +13,7 @@
 //! | History | `EventStore`, `OutboxStore`, `UnitOfWork` |
 //! | Recovery and debugging | `CheckpointStore`, `SnapshotStore`, `ReplayStore`, `RedactionStore` |
 //! | Cross-cutting | `UsageRepo`, `ConfigStore`, `IdempotencyStore` |
+//! | Credentials | `ApiTokenRepo` (salted digests only; schema version 2) |
 //!
 //! Not implemented here, on purpose: `ArtifactStore` is a content-addressed **blob** port whose
 //! implementation is `craft-artifacts` (bytes never go into relational rows, PRD 04 9.3); this
@@ -50,6 +51,7 @@
 
 #![warn(missing_docs)]
 
+mod api_tokens;
 mod approvals;
 mod codec;
 mod config;

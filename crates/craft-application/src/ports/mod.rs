@@ -11,6 +11,7 @@
 //! | Permissions | [`ApprovalRepo`], [`PolicyRepo`], [`DelegationRepo`] |
 //! | History | [`EventStore`], [`OutboxStore`], [`UnitOfWork`] |
 //! | Recovery and debugging | [`CheckpointStore`], [`SnapshotStore`], [`ReplayStore`], [`RedactionStore`] |
+//! | Credentials | [`ApiTokenRepo`] (API token digests; never tokens) |
 //! | Cross-cutting | [`UsageRepo`], [`ConfigStore`], [`IdempotencyStore`], [`ArtifactStore`], [`TelemetrySink`], [`IdGenerator`], `Clock` |
 //! | Runtime-facing | [`ApprovalSink`], [`WorkerGateway`], [`EventPublisher`], [`ProviderUsageSink`], [`ToolHost`] |
 //! | Live-only delivery | [`EphemeralSink`] (ephemeral stream updates; never persisted) |
@@ -18,6 +19,7 @@
 //! All async traits use `async_trait` and are **dyn-compatible**: services hold
 //! `Arc<dyn Port>`. Every fallible method returns [`PortResult`].
 
+mod api_token;
 mod approval;
 mod artifact;
 mod attachment;
@@ -39,6 +41,7 @@ mod transcript;
 mod turn;
 mod uow;
 
+pub use api_token::{ApiTokenRecord, ApiTokenRepo, ApiTokenSource};
 pub use approval::{ApprovalRepo, DelegationRepo, PolicyRepo};
 pub use artifact::{ArtifactStore, BlobInfo, ByteStream, ContentHash, PutOutcome};
 pub use attachment::{AttachmentRepo, ClientRepo};
@@ -50,6 +53,7 @@ pub use error::{PortError, PortErrorKind, PortResult};
 pub use event_store::{
     AppendOptions, ArchiveReceipt, EVENT_CURSOR_ENTITY, EventFilter, EventStore, ExpectedSequence,
     OutboxEntry, OutboxId, OutboxStore, cursor_expired, cursor_invalid, is_cursor_expired,
+    is_not_appendable, log_accepts, not_appendable,
 };
 pub use execution::{ExecutionRepo, ProcessRepo, ProviderInvocationRepo, ToolExecutionRepo};
 pub use gateway::{

@@ -16,6 +16,24 @@ table of PRD 01 section 20.2 plus the tables the ports need (`leases`, `executio
 `provider_invocations`, `replay_manifests`, `redactions`, `outbox`, `idempotency_keys`,
 `retention`, `event_streams`, `events_archive`, `event_batches`, `session_tags`).
 
+Version 2 (`0002_api_tokens.sql`, additive) adds `api_tokens`: the durable records of
+`ApiTokenRepo`. A row holds the public id (`tok_...`), the user, name, scopes (JSON array),
+source (`api` or `config` with the configuration path in `source_ref`, unique among `config`
+rows), a random per-row `salt` (16 to 64 bytes) and `digest` (`SHA-256(salt || secret)`, 32
+bytes, computed by `craft-server`), `created_at`, `expires_at`, `revoked_at`, `last_used_at`.
+**No row ever holds a token or a secret.** Indexes: `(user_id, created_at, id)` for listing, and
+the partial unique index on `source_ref`. Revocation keeps the row (audit); `record_use` only
+moves `last_used_at` forward.
+
+**Durability classes at the event log.** `EventStore::append` (and every `UnitOfWork` batch that
+appends) accepts `Durable` and unknown event types only: a batch containing a `TelemetryOnly`
+(`runtime.heartbeat`) or an `EphemeralStream` type (`item.delta`, `tool.execution.output`,
+`process.output`, `agent.progress`) is refused as a whole with the typed `Constraint` error built
+by `craft_application::ports::not_appendable` (`is_not_appendable`), and nothing is written.
+Ephemeral updates are delivered live only (ADR 0015). Databases written before that rule may
+hold sequenced `item.delta` rows (`ephemeral = 1`): they stay readable and replay unchanged, and
+`EventFilter::exclude_ephemeral` still skips them; no migration rewrites history.
+
 ```mermaid
 erDiagram
     projects ||--o{ workspaces : "FK"
@@ -324,8 +342,8 @@ sort B-trees.
 
 | File | What it proves |
 |---|---|
-| `tests/contract.rs` | the `craft-application` contract suites (event store, sessions, turns, approvals, idempotency; `run_all` and each suite) on a temp-file and an in-memory database |
+| `tests/contract.rs` | the `craft-application` contract suites (event store, including the rejection of ephemeral and telemetry-only types; sessions, turns, approvals, idempotency, API tokens; `run_all` and each suite) on a temp-file and an in-memory database |
 | `tests/parity.rs` | differential tests: tenancy, runtimes, workers, leases, clients, attachments, executions, provider invocations, tools, processes, policies, delegations, items, transcript anchors, usage, configuration, checkpoints, snapshots, replays give the same observable results on `MemoryStore` and `SqliteStore` |
-| `tests/migrations.rs` | fresh database has every table; upgrade from the frozen version-1 schema (`tests/fixtures/v0`) preserves rows and writes the pre-migration backup; checksum tampering; interrupted migration; newer-than-binary database; frozen baseline equals the embedded migration |
-| `tests/storage.rs` | restart persistence (graceful and not), rollback atomicity under injected failure (failing precondition, trigger-injected SQL error), 64-appender stress, 32-way turn-lease / approval / idempotency races, recovery-generation and worker-slot races, readers vs writer, read-only and quota ("disk full") behaviour, corruption detection, backup, opaque future events, archive + dedupe + outbox, redaction, streaming snapshots, error hygiene, id encoding, session delete cascade |
+| `tests/migrations.rs` | fresh database has every table; upgrade from the frozen version-1 schema (`tests/fixtures/v0`) preserves rows and writes the pre-migration backup, both with a synthetic version 2 and with the real `0002_api_tokens`; API token records survive a restart and malformed digests or a duplicate configuration reference are refused; checksum tampering; interrupted migration; newer-than-binary database; frozen baseline equals the embedded migration |
+| `tests/storage.rs` | historical ephemeral rows stay readable after appends of their type are refused; restart persistence (graceful and not), rollback atomicity under injected failure (failing precondition, trigger-injected SQL error), 64-appender stress, 32-way turn-lease / approval / idempotency races, recovery-generation and worker-slot races, readers vs writer, read-only and quota ("disk full") behaviour, corruption detection, backup, opaque future events, archive + dedupe + outbox, redaction, streaming snapshots, error hygiene, id encoding, session delete cascade |
 | `tests/plans.rs` | `EXPLAIN QUERY PLAN` of the hot queries on 50k events / 5k items |

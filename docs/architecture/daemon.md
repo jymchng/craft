@@ -1,0 +1,336 @@
+# The daemon (`craft-daemon`)
+
+> Crate: `crates/craft-daemon` (library `craft_daemon`, binary `craft-daemon`).
+> Related: ADR 0001 (headless first), ADR 0004 (execution supervision), ADR 0007 (crate
+> boundaries), ADR 0014 (approval flow), `server.md`, `runtime-supervision.md`,
+> `application-services.md`, `tool-execution.md`, `docs/operations/recovery.md`;
+> PRD 01 §3.2, §7.4, §7.7, §28, §29.
+
+`craft-daemon` is the **composition root**: the only crate that depends on every other crate,
+and the only one that names concrete implementations. It contains no session logic. It also owns
+the *process*: the instance lock, the pid file, signal handling and the ordered shutdown.
+
+Nothing depends on `craft-daemon`. A client (TUI, CLI, SDK, web) reaches it only through the
+public protocol served by `craft-server`; the runtime never learns which client started a turn.
+
+## 1. Composition
+
+```mermaid
+flowchart TB
+    subgraph clients["clients (protocol only)"]
+      CLI & TUI & SDK
+    end
+    CLI & TUI & SDK -- "unix socket / TCP" --> SRV
+
+    subgraph daemon["craft-daemon (composition root)"]
+      direction TB
+      SRV["craft-server<br/>Server"]
+      SVC["craft-application<br/>Services"]
+      SUP["craft-runtime<br/>RuntimeSupervisor"]
+      HOST["craft-runtime<br/>WorkerHost (in-process worker)"]
+      RUN["craft-runtime<br/>AgentRunner"]
+      GW["StoreGateway<br/>+ UsageAccountingGateway"]
+      TOOLS["craft-tools<br/>ToolRuntime"]
+      BROKER["craft-permissions<br/>PermissionBroker"]
+      ROUTER["craft-provider<br/>ProviderRouter"]
+      EXEC["WorkspaceExecutor<br/>(LocalExecutor per workspace)"]
+      PM["craft-execution<br/>ProcessManager"]
+      GIT["GitWorkspaceOps<br/>(craft-git)"]
+      SINK["DurableApprovalSink<br/>StoredPolicyStore"]
+      SRC["RepoConversationSource"]
+      REC["ProcessEventRecorder"]
+      RELAY["OutboxRelay"]
+      SWEEP["ApprovalSweeper"]
+    end
+
+    DB[("SQLite<br/>craft-storage")]
+    ART[("artifacts<br/>craft-artifacts")]
+    LLM(["provider API"])
+
+    SRV --> SVC
+    SRV -- "process.*" --> PM
+    SVC -- "TurnScheduler / RuntimeControl" --> SUP
+    SVC -- "WorkspaceOps" --> GIT
+    SUP -- "assign(TurnAssignment)" --> HOST
+    HOST --> RUN
+    HOST -- "fenced writes" --> GW
+    RUN -- "fenced writes" --> GW
+    RUN --> ROUTER --> LLM
+    RUN --> TOOLS
+    RUN --> SRC
+    TOOLS --> BROKER --> SINK
+    TOOLS --> EXEC
+    TOOLS --> PM
+    PM --> EXEC
+    GIT --> EXEC
+    PM --> REC
+    SVC & SUP & GW & SINK & SRC & REC & RELAY & SWEEP --> DB
+    TOOLS --> ART
+    RELAY -- "live fan-out" --> SVC
+```
+
+### Construction order
+
+Every arrow above points at something that already exists when its source is built. There is no
+late binding, no global and no `unsafe`.
+
+| Step | Module | Builds | Needs |
+|---|---|---|---|
+| 1 | `compose::storage` | `SqliteStore` (migrations, WAL), `Ports`, `FsArtifactStore` | configuration, paths |
+| 2 | `compose::execution` | `WorkspaceExecutor`, `ExecutorRegistry`, `ProcessManager`, `GitWorkspaceOps`, `WorkspaceAdmission` | ports |
+| 3 | `compose::runtime::supervisor` | `RuntimeSupervisor` | **ports only**, process manager |
+| 4 | `compose` | `ServiceContext`, `Services` | ports, supervisor (as `TurnScheduler` + `RuntimeControl`), workspace ops |
+| 5 | `compose::providers` | `ProviderRegistry`, `ProviderRouter` | configuration, redactor |
+| 6 | `compose::tools` | `PermissionBroker` over `DurableApprovalSink`, `ToolRegistry` with the built-ins, `ToolRuntime` | service context, executors, artifacts |
+| 7 | `compose::runtime::worker` | `AgentRunner`, `StoreGateway`, `WorkerHost`; registers the worker | providers, tools, supervisor |
+| 8 | `compose` | `ProcessEventRecorder`, `ManagedProcessControl` | service context, process manager |
+
+The apparent cycle "services need the supervisor, the supervisor needs the services" does not
+exist: the supervisor is built from the **ports** and, for its own use of services, builds a
+detached context with inert out-calls (`craft_runtime::supervisor::detached_context`). The durable
+approval sink needs `ApprovalService`, which is why the broker (step 6) comes after the services
+(step 4).
+
+### Adapters
+
+Each adapter joins two crates that must not depend on each other; that is the only reason it
+lives in the composition root.
+
+| Adapter (`craft_daemon::adapters`) | Implements | Over | Notes |
+|---|---|---|---|
+| `FsArtifactStore` | `craft_application::ports::ArtifactStore` | `craft_artifacts::LocalFsArtifactStore` | The port is `hash -> bytes`; the backend addresses objects by `ArtifactRef`. A hash index (`<data>/artifacts/index`) written after the object bridges the two |
+| `GitWorkspaceOps` | `services::WorkspaceOps` | `craft_git::WorkspaceManager` | Directories are used in place and never deleted; worktrees are created under `<data>/workspaces/worktrees`. No clone path exists in `WorkspaceSource` |
+| `WorkspaceExecutor` | `craft_execution::Executor` | one `LocalExecutor` per workspace root | Routes by root; a path under no recorded workspace is denied before any I/O |
+| `WorkspaceAdmission`, `AdmittingRunner` | `TurnRunner` decorator | workspace records | Admits the assignment's recorded workspace directory before a turn runs |
+| `RepoConversationSource` | `craft_runtime::context::ConversationSource` | repository ports, executor registry | Project instruction files are read through the executor's path guard |
+| `DurableApprovalSink` | `craft_permissions::ApprovalSink` | `ApprovalRepo`, `UnitOfWork`, `ApprovalService`, `ConfigStore` | ADR 0014 |
+| `StoredPolicyStore` | `craft_permissions::PolicyStore` | `[[permissions.rules]]` + `ConfigStore` | Configured rules are not persisted; grants are |
+| `LogAuditSink` | `craft_permissions::AuditSink` | structured logs | Never logs targets |
+| `StoreUsageSink` | `ports::ProviderUsageSink` | `UsageRepo` | Idempotent per provider attempt |
+| `UsageAccountingGateway` | `ports::WorkerGateway` decorator | `UsageRepo` | Fills a completed turn's usage from the recorded attempts (`TurnEnd::Completed` carries none) |
+| `StoreEventPublisher` | `ports::EventPublisher` | `EventStore` | Persist first; the relay fans out |
+| `ManagedProcessControl` | `craft_server::ProcessControl` | `ProcessManager` | Authorizes against the session; cwd confined to the workspace |
+| `ProcessEventRecorder` | owned task | `ProcessRepo`, `EventStore` | Persists process lifecycle; output stays in the manager's log buffer |
+
+### Providers
+
+`[[providers]]` entries are turned into adapters by `kind`: `openai` / `openai_compatible`,
+`local` / `ollama` (OpenAI-compatible, no auth unless a key is set) and `anthropic`. Credentials
+go through the resolver chain (environment, file, keyring) and are registered with the daemon's
+redactor. An entry that cannot be used (unknown kind, unresolvable credential) is skipped with a
+warning. **A daemon without a usable provider still starts**; turns then fail with a provider
+configuration error that names what is missing (tested).
+
+Retries live in one place: the agent loop, where each attempt is a durable `ProviderInvocation`
+record. The router runs with `RetryPolicy::none()` and adds routing, fallback and circuit
+breaking.
+
+### Permissions
+
+`[permissions] default_policy` is the broker's default; `[[permissions.rules]]` adds
+installation-wide rules by tool name and/or category:
+
+```toml
+[permissions]
+default_policy = "ask"
+
+[[permissions.rules]]
+tool = "fs_read"
+effect = "allow"
+
+[[permissions.rules]]
+category = "shell_execution"
+effect = "ask"
+```
+
+The most restrictive matching rule wins (deny, then ask, then allow). Rules can only come from
+the system and user configuration layers: project and workspace layers are untrusted and may not
+set `[permissions]`.
+
+## 2. Process lifecycle
+
+### Command line
+
+The daemon always runs in the foreground. Backgrounding, service installation and log tailing
+belong to the `craft` CLI, which starts this binary.
+
+| Flag | Meaning |
+|---|---|
+| `--config <path>` | Use this file instead of the system and user files. `CRAFT_*` environment variables still apply |
+| `--socket <path>` | Unix socket to listen on (default: `[server] unix_socket`, else `<runtime dir>/craft.sock`) |
+| `--listen <host:port>` | TCP address (default: `[server] host` / `port`). Port `0` picks a free port |
+| `--no-tcp` | No TCP listener at all |
+| `--log-level <level>` | Override `[observability] log_level` |
+| `--log-file <path>` | Write logs to exactly this file (appending, mode `0600`) instead of stderr |
+| `--check` | Load and validate the configuration, print diagnostics, exit `0` or `1`. Starts nothing and takes no lock |
+
+Directories come from `CraftPaths` (`CRAFT_CONFIG_DIR`, `CRAFT_DATA_DIR`, `CRAFT_STATE_DIR`,
+`CRAFT_RUNTIME_DIR`, then the XDG variables, then the home directory).
+
+### Exit codes
+
+| Code | Meaning |
+|---|---|
+| 0 | Clean exit: graceful shutdown completed, or `--check` found no errors |
+| 1 | Configuration invalid, or `--check` found errors |
+| 2 | Command-line usage error |
+| 3 | Another daemon already owns the runtime directory |
+| 4 | Startup failed (runtime directory, socket, storage, server, composition) |
+| 5 | Shutdown was forced by a second signal or exceeded its deadline. Durable state is consistent; the next start recovers |
+
+### Lifecycle files
+
+All three live in the runtime directory, which must be a real directory (not a symlink) with
+mode `0700`, owned by the user the daemon runs as. Ownership is checked against the owner of a
+file the daemon itself just created (the lock file), not against `$HOME` or an environment
+variable.
+
+| File | Written | Removed | Meaning |
+|---|---|---|---|
+| `craftd.lock` | at start, mode `0600` | never (the *lock* is released, the file stays) | Exclusive advisory lock (`File::try_lock`) held for the process lifetime. The kernel releases it when the process dies, however it dies. This is the only proof that a daemon is alive |
+| `craft.sock` | when the server binds, mode `0600` | at shutdown | The client endpoint |
+| `craftd.pid` | **after** the server is listening, atomically, mode `0600` | at shutdown | Informational: `{"pid", "started_at" (RFC 3339), "exe", "socket", "version"}`. Its presence means "serving on `socket`" |
+
+Stale files after a crash:
+
+* the lock is free, so the next daemon takes it;
+* a socket nobody listens on is removed (the new daemon holds the lock, so no other craft daemon
+  can be using it); a socket something answers on, or a non-socket file at that path, makes the
+  start fail instead of being deleted;
+* the pid file is overwritten.
+
+### Startup order
+
+```mermaid
+flowchart TD
+    A["runtime directory: create 0700 / validate"] --> B["instance lock (exclusive)"]
+    B -->|held by another daemon| X["exit 3"]
+    B --> C["runtime directory owned by this user?"]
+    C --> D["listeners valid? stale socket removed"]
+    D --> E["open SQLite (migrations), artifact store"]
+    E --> F["compose (section 1)"]
+    F --> G["startup recovery pass"]
+    G --> H["start outbox relay and approval sweeper"]
+    H --> I["bind unix socket (and TCP), serve"]
+    I --> J["write pid file"]
+    J --> K["install SIGTERM / SIGINT handlers"]
+```
+
+Steps A to F are `DaemonBuilder::build`; G to K are `Daemon::start`. The lock is taken before
+the database is opened: two daemons must never run migrations or recovery on the same data.
+
+The recovery pass is `RuntimeSupervisor::recover_on_startup`, which runs
+`RecoveryService::recover` (see `docs/operations/recovery.md`): runtimes of the previous
+incarnation are fenced, pending approvals stay pending, an interrupted side-effecting tool marks
+its session `interrupted` (needs intervention) and is never re-run, queued turns are re-offered.
+It runs before the server accepts a connection.
+
+### Shutdown order
+
+Triggered by `SIGTERM` / `SIGINT`, by `system.shutdown` over the protocol, or by an embedder
+(`DaemonHandle::request_shutdown`). All three run the same sequence, bounded by
+`[shutdown] deadline_seconds`:
+
+```mermaid
+flowchart LR
+    S1["server: stop accepting, refuse new requests,<br/>notify clients, drain in-flight,<br/>close connections, remove socket"] -->
+    S2["supervisor: stop assigning,<br/>cancel and park running turns,<br/>process manager per policy"] -->
+    S3["process recorder: drain"] -->
+    S4["outbox relay: drain; sweeper: stop"] -->
+    S5["executors: release"] -->
+    S6["SQLite: WAL checkpoint, close"] -->
+    S7["remove pid file (and socket)"] -->
+    S8["release the lock"]
+```
+
+* A turn interrupted by shutdown is **not** finalized: it stays `running`, its session becomes
+  `recovering`, and the next daemon resumes it (or stops for a human if a side effect is
+  unresolved). A session waiting for an approval stays `waiting_for_approval`.
+* **Second signal: fast path.** Every remaining step gets a short grace (500 ms) instead of its
+  share of the deadline; storage is still checkpointed and closed. The process then exits with
+  code 5. Whatever was cut short is recovered by the next start.
+* `system.shutdown` makes the server shut itself down first; the daemon observes
+  `ServerHandle::closed()` and continues with step 2. Both triggers therefore take one path.
+
+**Deviation from CLAUDE.md §8.2 ordering.** `craft-server` shuts down as one bounded step: it has
+no separate "drain" and "close" phases. Connections are therefore closed *before* turns are
+parked, not after. Clients are told (`system.notice`, `shutting_down`) and read the park events
+from durable history when they reconnect; nothing is lost. Parking turns while clients are still
+connected needs a two-phase `ServerHandle` (`drain()` then `close()`).
+
+### Task ownership
+
+| Task | Owner | Stops on |
+|---|---|---|
+| server accept loops, connections | `ServerHandle` | shutdown step 1 |
+| supervisor consumer and monitor | `RuntimeSupervisor` | step 2 |
+| worker actor, heartbeat, one task per turn | `WorkerHost` | step 2 (the supervisor signals its workers) |
+| managed process supervisors | `ProcessManager` | step 2, per `[shutdown] process_policy` |
+| process event recorder | `ProcessEventRecorder` | step 3 |
+| outbox relay | `RelayHandle` | step 4 |
+| approval sweeper | `SweeperHandle` | step 4 |
+| `system.shutdown` watcher, signal listener | `DaemonHandle` | step 7 |
+
+Every channel between them is bounded. A panic inside a turn task is caught by the worker host,
+fails that turn with `runtime.panic` (the panic message is logged, never persisted) and affects
+nothing else (tested: `e2e_isolation`).
+
+## 3. Security notes
+
+* **Local trust boundary.** The unix socket is `0600` inside a `0700` directory owned by the
+  daemon's user; peers are checked by uid and must still authenticate as the local owner. A TCP
+  listener on a non-loopback address is refused unless `allow_remote` and token authentication
+  are both configured.
+* **Secrets.** Provider keys are resolved at start, held in `Secret<String>`, registered with the
+  one `Redactor` shared by logs, provider adapters, tools and the broker, and never written to a
+  record, an event or the pid file. API tokens for TCP clients live in memory only (see
+  limitations).
+* **Workspace boundary.** The executor serves only directories of recorded workspaces. Directories
+  are admitted from the durable `Workspace` record, never from a path supplied by a client or the
+  model. Routing is by root, not by caller: confinement of a session to *its own* workspace is the
+  tool layer's lexical normalisation (`tool-execution.md` section 6).
+* **Untrusted repository content.** Project instruction files are read through the executor's
+  path guard and rendered as user-authored context that cannot grant permissions. Repository
+  configuration layers cannot set `[permissions]`, `[server]` or `[[providers]]`.
+* **Approvals.** A tool body never runs without a permit that only an approved, unexpired
+  approval (or an allow rule) produces; see ADR 0014.
+* **Stale daemons.** The lock, not the pid file, decides whether a daemon is alive, so a recycled
+  pid cannot be mistaken for a daemon and a stale pid file cannot block a start.
+
+## 4. What the end-to-end suite proves
+
+`crates/craft-daemon/tests/` drives the daemon only through the public protocol with the
+`craft-client` SDK. The LLM is `MockedProviderServer` (OpenAI wire format) configured as the
+provider's `base_url`, so the real adapter, the real reqwest transport and the real router are
+exercised. Every test has its own temporary root and socket.
+
+| Test file | Scenario | Acceptance criteria |
+|---|---|---|
+| `e2e_basic` | Scripted turn to completion, transcript, second turn; daemon without a provider | AC-001, AC-015; Phase 3 exit |
+| `e2e_tools` | Allowed tool; ask, approve from a second client, runs once; reject; policy deny | AC-010, AC-018; Phase 5 exit |
+| `e2e_multiclient` | Identical ordered streams; client leaves mid-turn; replay after reconnect; unattended turn; idempotent `turn.start`; fork; inspection without attachment | AC-002, AC-003, AC-004, AC-005, AC-006, AC-011, AC-019, AC-024 |
+| `e2e_restart` | Pending approval across a graceful restart; exclusive instance lock | AC-008, AC-009, AC-013; Phase 4 exit |
+| `e2e_crash` | Real process: `kill -9` during a side-effecting tool; `SIGTERM`; `system.shutdown`; second process refused; `--check` | AC-007, AC-008, AC-022 (logical state) |
+| `e2e_children` | `agent.spawn`, independent child turn, parent unaffected by a failing child | AC-012 (partial) |
+| `e2e_isolation` | A panicking turn fails alone | CLAUDE.md §8.3 |
+
+The full table, with honest status per criterion, is `docs/development/acceptance-matrix.md`.
+
+## 5. Known limitations
+
+* **Shutdown order**: connections close before turns are parked (see above).
+* **API tokens are not durable**: the server's `MemoryTokenStore` is used; tokens created with
+  `auth.token.create` are lost at restart, and `[server.auth] token` is not imported.
+* **One in-process worker.** The out-of-process `craft-worker` is not wired; the worker host
+  already uses only the transport-agnostic `WorkerGateway` / `WorkerEndpoint` interfaces.
+* **Executor isolation is per daemon, not per session** (see security notes).
+* **Managed processes** started with `process.start` need a current runtime for the session
+  (`ProcessRecord.runtime_id` is mandatory), so they can only be started while the session has
+  one; `process.logs` is not implemented by the server.
+* **Children**: `agent.spawn` creates the child but nothing starts its first turn or reports its
+  result to the parent over the protocol.
+* **Steering**: the agent runner does not consume the steer inbox; `turn.steer` input is durable
+  and seen by the next model request only if the loop re-reads the transcript.
+* **Grants**: `permission.approve` cannot attach an "allow for ..." grant yet (ADR 0014).
+* **Artifact metadata**: tool outcome artifacts are stored by hash; the `Artifact` metadata rows
+  are not created (no port for it yet), so `artifact.*` methods stay not-implemented.

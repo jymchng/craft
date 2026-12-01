@@ -1012,3 +1012,412 @@ Prioritize:
 Do not compromise the system's fundamental architecture for short-term implementation convenience.
 
 When uncertain, inspect the code, identify the trade-offs, and choose the simplest design that preserves the long-term architecture.
+
+## 22. Extensive Subagent Orchestration and Git Worktrees
+
+Subagents and Git worktrees are first-class development tools in this project.
+
+For substantial implementation tasks, use subagents extensively to parallelize investigation, design, implementation, testing, documentation, and review.
+
+The objective is to maximize useful parallelism while maintaining architectural consistency, isolated changes, and reliable integration.
+
+### 22.1 Default to Parallel Decomposition
+
+For every substantial task, first determine whether it can be divided into independent workstreams.
+
+Prefer parallel execution over having one agent sequentially implement every component when the work can be safely separated.
+
+Potential workstreams include:
+
+- Architecture and codebase investigation.
+- Domain model design.
+- Application-layer implementation.
+- Infrastructure and persistence.
+- Protocol and API implementation.
+- Runtime and worker implementation.
+- Provider integrations.
+- Tool and MCP integrations.
+- TUI implementation.
+- Unit and integration tests.
+- Security review.
+- Documentation.
+- Performance analysis.
+
+Use multiple subagents when doing so meaningfully reduces implementation time or improves coverage.
+
+Do not artificially parallelize trivial tasks.
+
+### 22.2 Main Agent Responsibilities
+
+The main agent is the technical lead and integration owner.
+
+It MUST:
+
+1. Understand the overall task.
+2. Inspect the existing architecture.
+3. Decompose the task into independent workstreams.
+4. Define shared interfaces and contracts before parallel implementation.
+5. Assign clear ownership to each subagent.
+6. Create isolated Git worktrees for parallel implementation.
+7. Monitor progress and resolve dependencies.
+8. Review all subagent changes.
+9. Integrate the completed work.
+10. Run cross-component tests.
+11. Resolve architectural inconsistencies.
+12. Ensure documentation is updated.
+13. Verify the final implementation against acceptance criteria.
+
+Delegating implementation does not delegate architectural responsibility.
+
+The main agent MUST NOT blindly trust subagent reports or merge their work without inspection.
+
+### 22.3 Mandatory Git Worktrees for Parallel Implementation
+
+When multiple agents are implementing changes concurrently, use separate Git worktrees.
+
+Each implementation subagent MUST work in its own worktree and on its own branch.
+
+Do not allow multiple implementation agents to modify the same working directory concurrently.
+
+Do not rely on agents merely agreeing to edit different files in the same checkout when worktree isolation is available.
+
+Recommended layout:
+
+\`\`\`text
+repository/
+repository-wt/
+    feature-domain/
+    feature-storage/
+    feature-protocol/
+    feature-runtime/
+    feature-tests/
+\`\`\`
+
+Use descriptive branch names:
+
+\`\`\`text
+feat/domain-model
+feat/session-storage
+feat/protocol-events
+feat/runtime-supervision
+test/session-recovery
+docs/architecture
+\`\`\`
+
+Example setup:
+
+\`\`\`bash
+git worktree add ../craft-wt/feature-domain -b feat/domain-model
+git worktree add ../craft-wt/feature-storage -b feat/session-storage
+git worktree add ../craft-wt/feature-protocol -b feat/protocol-events
+git worktree add ../craft-wt/feature-runtime -b feat/runtime-supervision
+\`\`\`
+
+Run each subagent with its assigned worktree as its working directory.
+
+Every implementation subagent must:
+
+- Inspect the assigned worktree before modifying it.
+- Stay within its assigned scope.
+- Commit its changes to its assigned branch.
+- Avoid modifying files owned by another workstream.
+- Avoid rebasing or force-pushing shared branches.
+- Report its commit hashes.
+- Report tests executed and their results.
+- Identify any changes required from other workstreams.
+
+### 22.4 Workstream Ownership
+
+Before launching parallel implementation, establish an explicit ownership matrix.
+
+For example:
+
+| Workstream | Ownership | Deliverable |
+|---|---|---|
+| Domain | Domain crate | Entities, value objects, invariants |
+| Storage | Storage crate | Repositories, migrations, persistence |
+| Protocol | Protocol crate | Requests, responses, events, schemas |
+| Runtime | Runtime crate | Lifecycle, supervision, scheduling |
+| Testing | Test modules | Integration and regression tests |
+| Documentation | docs/ | Architecture and usage documentation |
+
+Avoid overlapping file ownership.
+
+If two workstreams require changes to the same interface or file, the main agent must resolve the shared contract first.
+
+When unavoidable overlap exists, designate one owner and require other agents to provide recommendations or patches rather than independently editing the same files.
+
+### 22.5 Interface-First Parallel Development
+
+Parallel implementation must not result in incompatible components.
+
+Before delegating dependent workstreams, define the interfaces they will share.
+
+Examples include:
+
+- Domain entity definitions.
+- Repository traits.
+- Application service contracts.
+- Protocol request and response types.
+- Event schemas.
+- Execution backend interfaces.
+- Worker lifecycle contracts.
+- Error types.
+
+Where interfaces are not yet finalized, delegate investigation and design first.
+
+Do not let multiple agents independently invent competing representations of the same concept.
+
+The main agent is responsible for approving shared contracts.
+
+### 22.6 Dependency-Aware Scheduling
+
+Not all workstreams can begin simultaneously.
+
+Construct a dependency graph before implementation.
+
+For example:
+
+\`\`\`text
+Domain Model
+    |
+    +------> Storage
+    |
+    +------> Application Services
+                 |
+                 +------> Protocol
+                 |
+                 +------> Runtime
+                              |
+                              +------> TUI
+                              |
+                              +------> Integration Tests
+\`\`\`
+
+Use the following strategy:
+
+1. Run independent investigations in parallel.
+2. Finalize shared contracts.
+3. Implement independent components concurrently.
+4. Integrate foundational components.
+5. Start dependent implementation workstreams.
+6. Run cross-component integration tests.
+7. Perform independent review.
+
+Do not block independent investigation while waiting for unrelated implementation.
+
+### 22.7 Subagent Task Specifications
+
+Every delegated implementation task must include:
+
+- Task objective.
+- Relevant project context.
+- Assigned worktree path.
+- Assigned Git branch.
+- Files and crates owned.
+- Files and crates outside its scope.
+- Required interfaces.
+- Dependencies on other workstreams.
+- Explicit acceptance criteria.
+- Required tests.
+- Documentation requirements.
+- Expected commit strategy.
+
+Subagents must not expand their scope without informing the main agent.
+
+If a subagent discovers an architectural issue outside its scope, it should report the finding rather than independently changing unrelated components.
+
+### 22.8 Continuous Integration of Workstreams
+
+Do not wait until every subagent has completed before discovering integration problems.
+
+As workstreams complete:
+
+1. Inspect their changes.
+2. Review their commits.
+3. Check interface compatibility.
+4. Run targeted tests.
+5. Integrate independent completed work.
+6. Identify conflicts early.
+7. Notify dependent workstreams of interface changes.
+
+Prefer integrating small, coherent changes over accumulating large, unreviewed branches.
+
+The main agent should maintain a clear record of:
+
+- Active workstreams.
+- Assigned agents.
+- Worktree paths.
+- Branch names.
+- Dependencies.
+- Completion status.
+- Commit hashes.
+- Integration status.
+
+### 22.9 Git Integration Rules
+
+Before integrating a worktree branch:
+
+\`\`\`bash
+git status --short
+git log --oneline -5
+git diff <base-branch>...<feature-branch> --stat
+\`\`\`
+
+Inspect the actual diff, not just the commit message.
+
+After integration:
+
+- Verify the expected files changed.
+- Resolve conflicts deliberately.
+- Run relevant tests.
+- Run formatting and linting.
+- Confirm no unrelated changes were introduced.
+
+Use merge commits or cherry-picks according to the project's integration strategy.
+
+Never overwrite another workstream's changes to resolve a conflict without understanding the intended behavior.
+
+### 22.10 Shared Repository and Cargo Workspace Considerations
+
+Git worktrees have separate working directories but share the underlying Git object database.
+
+Be careful with shared Cargo build artifacts.
+
+When multiple agents compile concurrently, use a shared or explicitly configured Cargo target directory only if concurrent access is supported by the environment.
+
+Otherwise, assign separate target directories:
+
+\`\`\`bash
+CARGO_TARGET_DIR=/tmp/craft-target-domain cargo test
+\`\`\`
+
+Avoid concurrent modifications to:
+
+- Cargo.lock.
+- Workspace Cargo.toml.
+- Shared protocol schemas.
+- Database migration ordering.
+- Generated source files.
+- Shared configuration files.
+
+Assign a single owner for these files whenever practical.
+
+Dependency changes must be communicated to the main agent.
+
+The main agent is responsible for reconciling workspace-level dependency changes and validating the final Cargo.lock.
+
+### 22.11 Independent Review Subagents
+
+For substantial features, use independent review subagents after implementation.
+
+Review workstreams should examine:
+
+**Architecture Review**
+- Dependency direction.
+- Separation of concerns.
+- Domain boundaries.
+- Public interface design.
+- Duplication and unnecessary abstractions.
+
+**Correctness Review**
+- State transitions.
+- Error handling.
+- Concurrency.
+- Cancellation.
+- Recovery behavior.
+- Data consistency.
+
+**Security Review**
+- Permission enforcement.
+- Filesystem boundaries.
+- Command execution.
+- Credential handling.
+- Authentication and authorization.
+- Untrusted input handling.
+
+**Testing Review**
+- Missing acceptance criteria.
+- Missing edge cases.
+- Failure injection.
+- Concurrency scenarios.
+- Integration coverage.
+
+Review agents should report findings with file paths, relevant code references, severity, and recommended fixes.
+
+Review agents should not independently rewrite the implementation unless explicitly assigned.
+
+### 22.12 Worktree Cleanup
+
+Do not remove a worktree while its agent is still working.
+
+After successful integration:
+
+1. Confirm all required commits are integrated.
+2. Confirm no uncommitted changes remain.
+3. Confirm no valuable unmerged work remains.
+4. Notify the relevant agent that its worktree can be retired.
+5. Remove the worktree.
+6. Delete the feature branch only when safe and appropriate.
+
+Example:
+
+\`\`\`bash
+git worktree list
+git worktree remove ../craft-wt/feature-domain
+\`\`\`
+
+Never use forced worktree removal to bypass uncommitted changes without explicit authorization.
+
+Do not remove worktrees belonging to unrelated user work.
+
+### 22.13 Failure and Recovery
+
+If a subagent fails, becomes unavailable, or produces incomplete work:
+
+1. Inspect its worktree.
+2. Inspect its Git status.
+3. Inspect its commits and uncommitted changes.
+4. Preserve useful work.
+5. Identify the incomplete requirements.
+6. Reassign the remaining work to another agent or the main agent.
+
+Do not delete a failed agent's worktree before inspecting it.
+
+If an implementation branch becomes incompatible with the current architecture, stop dependent work and resolve the incompatibility before proceeding.
+
+### 22.14 Final Integration Gate
+
+A task involving multiple workstreams is not complete until the main agent has:
+
+- Integrated all required changes.
+- Reviewed all relevant commits.
+- Verified shared interfaces.
+- Checked dependency direction.
+- Checked for duplicate implementations.
+- Checked database migrations.
+- Checked protocol compatibility.
+- Run workspace formatting.
+- Run workspace linting.
+- Run workspace tests.
+- Reviewed security implications.
+- Updated documentation.
+- Verified every acceptance criterion.
+
+A subagent reporting completion does not constitute task completion.
+
+Only the main agent may declare the overall task complete.
+
+### 22.15 Operating Principle
+
+Use subagents aggressively for independent work.
+
+Use Git worktrees to isolate parallel implementation.
+
+Use explicit contracts to coordinate components.
+
+Use continuous integration to detect incompatibilities early.
+
+Use independent reviewers to challenge implementation quality.
+
+The goal is to achieve the development throughput of a coordinated engineering team without sacrificing the architectural integrity, correctness, and maintainability of craft.

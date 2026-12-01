@@ -598,9 +598,11 @@ fn recorded_errors_map_to_non_retryable_client_errors() {
         "stream and complete disagree on the same failure"
     );
     for ex in &f.cassette.exchanges {
-        // FINDING: this endpoint answers 400 `invalid_request_error` where Anthropic
-        // documents 404 `not_found_error`, so the adapter reports `invalid_request`,
-        // not `model_not_found`. See docs/development/live-testing.md.
+        // This endpoint answers 400 `invalid_request_error` where Anthropic documents
+        // 404 `not_found_error`, so the adapter reports `invalid_request`, not
+        // `model_not_found`: a lenient proxy's answer stays a client error and a router
+        // fallback configured for `model_not_found` does not fire against it. See
+        // docs/development/provider-compatibility.md.
         assert_eq!(ex.response.status(), Some(400));
         let RecordedBody::Json { json } = ex.response.body().unwrap() else {
             panic!("JSON error body expected")
@@ -640,9 +642,49 @@ fn recorded_errors_map_to_non_retryable_client_errors() {
         panic!("an error expected")
     };
     assert_eq!((*status, *retryable), (Some(404), false));
-    // FINDING: a wrong `base_url` path is reported as `model_not_found` because the
-    // body has an `error` object; a 404 without one is reported as `configuration`.
-    assert_eq!(kind, "model_not_found");
+    // A wrong `base_url` path is a configuration error whatever the 404 body holds:
+    // only Anthropic's `not_found_error` naming the model means a missing model.
+    assert_eq!(kind, "configuration");
+}
+
+/// The two recorded "not found" situations through the production adapter: kind,
+/// status, no echo of the provider's message, and the request id (this endpoint's
+/// unknown-route answer carries none).
+#[tokio::test]
+async fn recorded_not_found_answers_map_to_the_documented_kinds() {
+    for (name, kind, status, has_request_id) in [
+        ("error_unknown_model", "invalid_request", 400, true),
+        ("error_wrong_path", "configuration", 404, false),
+    ] {
+        let f = Fixture::load(name);
+        let transport = f.cassette.clone().into_mocked_transport().unwrap();
+        let provider = adapter(
+            f.cassette.placeholder_base_url(),
+            Arc::new(transport.clone()),
+        );
+        for step in &f.golden.steps {
+            let e = match step.call {
+                CallKind::Complete => provider
+                    .complete(step.request.clone(), &CallContext::new())
+                    .await
+                    .unwrap_err(),
+                CallKind::Stream => provider
+                    .stream(step.request.clone(), &CallContext::new())
+                    .await
+                    .unwrap_err(),
+            };
+            assert_eq!(e.kind().label(), kind, "{name}");
+            assert_eq!(e.status(), Some(status), "{name}");
+            assert!(!e.is_retryable(), "{name}");
+            assert_eq!(e.request_id().is_some(), has_request_id, "{name}");
+            if kind == "configuration" {
+                let shown = e.to_string();
+                assert!(shown.contains("base_url"), "{shown}");
+                assert!(!shown.contains("No route"), "the body was echoed: {shown}");
+            }
+        }
+        transport.assert_request_count(f.cassette.len());
+    }
 }
 
 #[test]

@@ -6,7 +6,9 @@ use craft_domain::entities::{ModelCapabilities, ReasoningEffort};
 use serde::Deserialize;
 use serde_json::{Map, Value, json};
 
-use crate::adapters::common::{error_for_status, float, looks_like_context_length, merge_extra};
+use crate::adapters::common::{
+    error_for_status, float, looks_like_context_length, mentions_model, merge_extra,
+};
 use crate::error::{ProviderError, ProviderResult};
 use crate::types::{
     ChatRequest, ChatResponse, ContentBlock, FinishReason, ImageSource, Message, Metadata,
@@ -467,9 +469,9 @@ pub(super) fn error_from_fields(
         _ if matches!(status, 400 | 413 | 422) && looks_like_context_length(&msg) => {
             ProviderError::context_length_exceeded(&msg)
         }
-        _ if status == 404 && msg.to_ascii_lowercase().contains("model") => {
-            ProviderError::model_not_found(&msg)
-        }
+        // Any other 404 is the endpoint, not the model: `error_for_status` reports
+        // it as a configuration error without echoing the body.
+        _ if status == 404 && mentions_model(&msg) => ProviderError::model_not_found(&msg),
         _ if status == 0 => match (code_s, ty_s) {
             ("rate_limit_exceeded", _) | (_, "rate_limit_error") => {
                 ProviderError::rate_limited(None, &msg)
@@ -491,12 +493,6 @@ pub(super) fn error_from_fields(
 pub(super) fn parse_error(status: u16, body: &[u8]) -> ProviderError {
     let parsed = serde_json::from_slice::<Value>(body).ok();
     let Some(v) = parsed.filter(|v| v.is_object()) else {
-        if status == 404 {
-            return ProviderError::configuration(
-                "endpoint not found (HTTP 404); check the configured base_url",
-            )
-            .with_status(404);
-        }
         return error_for_status(status, "", None);
     };
     let (message, code, ty) = error_fields(&v);

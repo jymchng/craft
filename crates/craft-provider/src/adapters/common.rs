@@ -125,7 +125,9 @@ pub(crate) fn error_for_status(
     let e = match status {
         401 => ProviderError::authentication(message),
         403 => ProviderError::authorization(message),
-        404 => ProviderError::model_not_found(message),
+        // A bare 404 names no model: the request went to a path the server does not
+        // serve. Adapters single out the bodies that do identify a model first.
+        404 => endpoint_not_found(),
         408 => ProviderError::timeout(message),
         429 => ProviderError::rate_limited(retry_after, message),
         400 | 405 | 409 | 413 | 415 | 422 => ProviderError::invalid_request(message),
@@ -136,6 +138,27 @@ pub(crate) fn error_for_status(
         _ => ProviderError::invalid_request(message),
     };
     e.with_status(status)
+}
+
+/// The error for a 404 that does not identify a model: almost always a wrong
+/// `base_url` (or path prefix). The body is never echoed: an unknown-route page can
+/// be large, HTML, or name internal hosts.
+pub(crate) fn endpoint_not_found() -> ProviderError {
+    ProviderError::configuration(
+        "endpoint not found (HTTP 404); check the configured base_url and its path prefix",
+    )
+    .with_status(404)
+}
+
+/// Whether a provider error message names a model as the problem
+/// ("model: claude-x", "The model `gpt-x` does not exist", "model \"llama\" not
+/// found"). Words inside URL paths do not count, so an unknown-route message such as
+/// "No route for GET /v1/models" is not mistaken for a missing model.
+pub(crate) fn mentions_model(message: &str) -> bool {
+    message
+        .split_whitespace()
+        .filter(|w| !w.contains('/'))
+        .any(|w| w.to_ascii_lowercase().contains("model"))
 }
 
 /// Whether `message` describes an exceeded context window, the one case providers
@@ -583,6 +606,19 @@ mod tests {
         assert!(parse_base_url("ftp://x").is_err());
         assert!(parse_base_url("not a url").is_err());
         assert!(parse_base_url("https://user:placeholder-password@host/v1").is_err());
+    }
+
+    #[test]
+    fn model_mentions_ignore_url_paths() {
+        assert!(mentions_model("model: claude-imaginary-9"));
+        assert!(mentions_model("The model `gpt-x` does not exist"));
+        assert!(mentions_model("Model \"llama9\" not found"));
+        assert!(!mentions_model("No route for GET /v1/models"));
+        assert!(!mentions_model("Not Found"));
+        assert!(!mentions_model(""));
+        let e = error_for_status(404, "anything", None);
+        assert!(matches!(e.kind(), crate::ProviderErrorKind::Configuration));
+        assert_eq!(e.status(), Some(404));
     }
 
     #[test]

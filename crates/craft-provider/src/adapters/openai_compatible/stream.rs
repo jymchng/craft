@@ -8,13 +8,13 @@
 //! exactly one `Finish` when `[DONE]` arrives (or when the body ends cleanly after a
 //! `finish_reason` was seen, which some servers do instead of sending `[DONE]`).
 
-use futures::StreamExt;
 use serde::Deserialize;
 use serde_json::Value;
 
 use super::wire::{WireUsage, map_finish, stream_error};
 use crate::error::{ProviderError, ProviderResult};
-use crate::sse::{SseEvent, sse_events};
+use crate::adapters::sse_body::SseBody;
+use crate::sse::SseEvent;
 use crate::stream::{EventStream, StreamEvent};
 use crate::transport::HttpResponse;
 use crate::types::{FinishReason, Metadata};
@@ -197,11 +197,15 @@ impl ChunkTranslator {
 }
 
 /// Drives the translator over an HTTP response body.
+///
+/// After `[DONE]` the `Finish` event is yielded first; the rest of the body is then
+/// read to its end within a bounded budget (see [`SseBody::drain`]) so the
+/// connection can be reused.
 pub(super) fn events(resp: HttpResponse, request_id: Option<String>) -> EventStream {
-    let mut sse = sse_events(resp.body);
+    let mut sse = SseBody::new(resp.body);
     Box::pin(async_stream::stream! {
         let mut tr = ChunkTranslator::new(request_id);
-        while let Some(item) = sse.next().await {
+        while let Some(item) = sse.next_event().await {
             let SseEvent { data, .. } = match item {
                 Ok(ev) => ev,
                 Err(e) => {
@@ -214,10 +218,17 @@ pub(super) fn events(resp: HttpResponse, request_id: Option<String>) -> EventStr
                 continue;
             }
             if data == "[DONE]" {
+                // See the Anthropic adapter: consume an end of body that is already
+                // there before handing out the last item.
+                sse.finish_buffered();
                 match tr.on_done() {
                     Ok(ev) => yield Ok(ev),
-                    Err(e) => yield Err(e),
+                    Err(e) => {
+                        yield Err(e);
+                        return;
+                    }
                 }
+                sse.drain().await;
                 return;
             }
             match tr.on_data(data) {

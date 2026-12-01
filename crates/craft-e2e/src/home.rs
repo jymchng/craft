@@ -415,7 +415,12 @@ impl Drop for CraftHome {
         // A failing test shows what the daemon logged: the directory is
         // about to be deleted.
         if std::thread::panicking() {
-            let log = self.root.path().join("state").join("logs").join("daemon.log");
+            let log = self
+                .root
+                .path()
+                .join("state")
+                .join("logs")
+                .join("daemon.log");
             if let Ok(text) = std::fs::read_to_string(&log) {
                 let lines: Vec<&str> = text.lines().collect();
                 let tail = lines[lines.len().saturating_sub(60)..].join("\n");

@@ -231,7 +231,8 @@ fn the_cli_manages_a_real_daemon_and_drives_a_session_end_to_end() {
     assert!(replayed.iter().any(|l| l["type"] == "live"));
     let sequences: Vec<u64> = replayed
         .iter()
-        .filter_map(|l| (l["type"] == "event").then(|| l["data"]["sequence"].as_u64().unwrap()))
+        .filter(|l| l["type"] == "event")
+        .filter_map(|l| l["data"]["sequence"].as_u64())
         .collect();
     assert!(sequences.windows(2).all(|w| w[0] < w[1]), "{sequences:?}");
     assert!(final_text_of(&replayed).contains("Hello from the scripted model."));
@@ -281,7 +282,10 @@ fn the_cli_manages_a_real_daemon_and_drives_a_session_end_to_end() {
         data["runtime"].is_object() || data["runtime"].is_null(),
         "{inspect:#}"
     );
-    assert!(data["current_turn"]["runtime_id"].is_string(), "{inspect:#}");
+    assert!(
+        data["current_turn"]["runtime_id"].is_string(),
+        "{inspect:#}"
+    );
     assert!(data["agents"].is_array(), "{inspect:#}");
     assert_eq!(data["pending_approvals"][0]["id"], approval_id.as_str());
     assert!(

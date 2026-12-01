@@ -2157,7 +2157,13 @@ fn text_streamed_before_its_item_exists_is_shown_and_then_replaced() {
     let (id, _) = h
         .take_request(|r| matches!(r, ClientRequest::RefreshSnapshot { .. }))
         .unwrap();
-    h.respond(id, ResponseData::Snapshot(Box::new(snapshot(session(SES, "Fix the bug", "running"), 1))));
+    h.respond(
+        id,
+        ResponseData::Snapshot(Box::new(snapshot(
+            session(SES, "Fix the bug", "running"),
+            1,
+        ))),
+    );
     assert_eq!(h.state.view().unwrap().items[0].text(), Some("Early words"));
     // The recorded item is authoritative.
     h.emit(

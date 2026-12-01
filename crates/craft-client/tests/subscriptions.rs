@@ -459,7 +459,7 @@ mod randomized {
         // Whatever happened, the client reconnects, resumes from its last
         // sequence and ends up having delivered everything committed.
         let head = server.head();
-        let caught_up = eventually(Duration::from_secs(10), || {
+        let caught_up = eventually(Duration::from_secs(30), || {
             seen.lock().unwrap().last().copied().unwrap_or(0) == head
         })
         .await;

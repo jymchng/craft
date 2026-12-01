@@ -862,7 +862,11 @@ impl SubTask {
 
     async fn pump(&mut self) -> Exit {
         let mut link_rx = self.core.watch();
-        link_rx.mark_unchanged();
+        // The connection may have been replaced between establishing the
+        // subscription and starting this loop (the actor is spawned
+        // asynchronously): evaluate the current state once up front instead of
+        // waiting for a change that already happened.
+        link_rx.mark_changed();
         let ack_period = match &self.opts.ack {
             AckMode::Auto(policy) => policy.max_delay.max(Duration::from_millis(10)),
             AckMode::Manual => Duration::from_secs(3600),

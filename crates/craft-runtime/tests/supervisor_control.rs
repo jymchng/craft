@@ -363,7 +363,12 @@ async fn losing_the_lease_cancels_the_running_turn_and_the_worker_goes_quiet() {
     stack.wait_turn(turn, TurnStatus::Completed).await;
     // Only the replacement finished the turn: the fenced worker wrote nothing.
     assert_eq!(gateway.calls(Method::FinishTurn), 1);
-    assert_eq!(gateway.calls(Method::Release), 1);
+    // `release` follows `finish_turn` on the worker; wait for it.
+    stack
+        .eventually("lease handed back", || async {
+            gateway.calls(Method::Release) == 1
+        })
+        .await;
     assert_eq!(stack.count_events(session, "turn.completed").await, 1);
     assert_eq!(stack.count_events(session, "turn.interrupted").await, 0);
     let log = runner.log();
@@ -494,5 +499,49 @@ async fn a_hundred_concurrent_sessions_across_four_workers_do_not_leak_state() {
             1
         );
     }
+    stack.shutdown_all().await;
+}
+
+#[tokio::test]
+async fn a_turn_never_overtakes_an_earlier_turn_whose_enqueue_is_late() {
+    let world = World::new().await;
+    let gate = Gate::closed();
+    let runner = ScriptedRunner::gated(gate.clone());
+    let stack = world
+        .stack(StackOptions::new(runner.clone()).workers(1, 1))
+        .await;
+
+    // Another session holds the only slot.
+    let other = stack.create_session(&world).await;
+    let other_turn = stack.start_turn(&world, other, "occupy").await;
+    runner.wait_started(1).await;
+
+    // Two turns of one session wait; the first one's hand-off is "late".
+    let session = stack.create_session(&world).await;
+    let first = stack.start_turn(&world, session, "first").await;
+    let second = stack.start_turn(&world, session, "second").await;
+    stack.sup.withdraw(&session, &first).await.unwrap();
+    assert_eq!(
+        stack.sup.queued(),
+        1,
+        "only the later turn is known to the scheduler"
+    );
+
+    gate.open();
+    stack.wait_turn(other_turn, TurnStatus::Completed).await;
+    stack.sup.dispatch().await;
+    assert_eq!(
+        runner.runs(),
+        1,
+        "the later turn must not overtake the earlier one"
+    );
+    assert_eq!(stack.turn_status(second).await, TurnStatus::Queued);
+
+    // The late hand-off arrives: the earlier turn runs first, then the later one.
+    stack.sup.enqueue(&session, &first).await.unwrap();
+    stack.wait_turn(first, TurnStatus::Completed).await;
+    stack.wait_turn(second, TurnStatus::Completed).await;
+    let ran: Vec<_> = runner.log().iter().map(|r| r.turn).collect();
+    assert_eq!(ran, vec![other_turn, first, second]);
     stack.shutdown_all().await;
 }

@@ -171,6 +171,13 @@ impl SupInner {
         if session.status == SessionStatus::Cancelled {
             return Ok(Launched::Dropped);
         }
+        // Order: concurrent `turn.start` calls hand their turns over in any
+        // order. A turn must never overtake an earlier queued turn whose
+        // `enqueue` has not arrived yet; that turn's own enqueue (or the next
+        // recovery pass) triggers the dispatch that runs it first.
+        if self.has_earlier_queued_turn(&q.session, &turn).await? {
+            return Ok(Launched::Blocked);
+        }
         if self.ports.turns.active_turn(&q.session).await?.is_some()
             || self
                 .ports
@@ -196,6 +203,24 @@ impl SupInner {
                     return Ok(Launched::Blocked);
                 }
                 Err(e)
+            }
+        }
+    }
+
+    async fn has_earlier_queued_turn(&self, session: &SessionId, turn: &Turn) -> PortResult<bool> {
+        let mut page = PageRequest::first(MAX_PAGE_LIMIT);
+        loop {
+            let p = self.ports.turns.list_by_session(session, &page).await?;
+            if p.items.iter().any(|t| {
+                t.value.id != turn.id
+                    && t.value.ordinal < turn.ordinal
+                    && t.value.status == TurnStatus::Queued
+            }) {
+                return Ok(true);
+            }
+            match p.next_cursor {
+                Some(c) => page = PageRequest::after(c, MAX_PAGE_LIMIT),
+                None => return Ok(false),
             }
         }
     }

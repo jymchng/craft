@@ -115,8 +115,10 @@ async fn only_fenced_refusals_are_conflicts() {
     assert_not_conflict(&e);
 
     // A stale expected head on an event append.
-    let mut opts = AppendOptions::default();
-    opts.expected_last_sequence = ExpectedSequence::Empty;
+    let opts = AppendOptions {
+        expected_last_sequence: ExpectedSequence::Empty,
+        ..AppendOptions::default()
+    };
     let e = gw
         .publish_events(&token, vec![plain_event(&world.clock, session)], opts)
         .await

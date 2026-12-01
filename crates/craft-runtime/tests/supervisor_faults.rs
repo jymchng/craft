@@ -96,7 +96,13 @@ async fn a_lost_finish_reply_does_not_duplicate_the_turn_end() {
     let session = stack.create_session(&world).await;
     let turn = stack.start_turn(&world, session, "work").await;
     stack.wait_turn(turn, TurnStatus::Completed).await;
-    assert_eq!(gw.calls(Method::FinishTurn), 2, "the worker retried");
+    // The write is durable after the first call; the retry follows it.
+    stack
+        .eventually("worker retried the finish", || async {
+            gw.calls(Method::FinishTurn) >= 2 && stack.hosts[0].running() == 0
+        })
+        .await;
+    assert_eq!(gw.calls(Method::FinishTurn), 2, "exactly one retry");
     assert_eq!(stack.count_events(session, "turn.completed").await, 1);
     stack.shutdown_all().await;
 }

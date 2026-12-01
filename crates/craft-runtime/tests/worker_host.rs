@@ -118,7 +118,8 @@ async fn stopping_is_idempotent_and_the_steer_inbox_is_bounded() {
     let world = World::new().await;
     let runner = ScriptedRunner::new(|ctx| {
         Box::pin(async move {
-            // Never reads its inbox; honours cancellation.
+            // Never reads its inbox (but keeps it open); honours cancellation.
+            let _inbox = ctx.inbox;
             ctx.cancel.cancelled().await;
             craft_runtime::seam::TurnEnd::Interrupted
         })

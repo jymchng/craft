@@ -20,7 +20,14 @@ use support_supervisor::{ScriptedRunner, StackOptions, World};
 fn the_runtime_never_depends_on_a_client() {
     // CLAUDE.md 6: the runtime must not depend on the client that controls it.
     let manifest = include_str!("../Cargo.toml");
-    let deps = manifest.split("[dev-dependencies]").next().unwrap();
+    let deps: String = manifest
+        .split("[dev-dependencies]")
+        .next()
+        .unwrap()
+        .lines()
+        .filter(|l| !l.trim_start().starts_with('#'))
+        .collect::<Vec<_>>()
+        .join("\n");
     for forbidden in ["craft-server", "craft-client", "craft-tui", "craft-cli"] {
         assert!(
             !deps.contains(forbidden),
@@ -201,7 +208,12 @@ async fn a_live_process_of_a_lost_runtime_needs_intervention_and_is_marked_lost(
     assert_eq!(second.turn_status(turn).await, TurnStatus::Interrupted);
     assert_eq!(runner2.runs(), 0, "a lost process is not re-run");
     let procs = second.ports.processes.list_active(&session).await.unwrap();
-    assert!(procs.is_empty(), "no process is considered alive any more");
+    assert_eq!(procs.len(), 1);
+    assert_eq!(
+        procs[0].status,
+        ProcessStatus::Lost,
+        "the process is marked lost"
+    );
     stack.shutdown_all().await;
     second.shutdown_all().await;
 }

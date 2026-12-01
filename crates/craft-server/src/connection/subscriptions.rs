@@ -40,6 +40,10 @@
 //! remembered per entity, so the next update of an entity that lost some is
 //! sent with `gap: true` and the client refetches the durable snapshot.
 //! Durable batches are never refused, delayed or reordered on their account.
+//! While the connection has no room for droppable traffic the bridge drops
+//! updates *before* mapping and serializing them
+//! ([`ConnectionCtx::droppable_has_room`]), so a slow client costs no CPU
+//! for output it will never receive.
 
 use std::sync::Arc;
 use std::time::Duration;
@@ -365,6 +369,15 @@ impl Bridge {
                     self.shared.metrics.stream_updates("dropped_filtered", 1);
                     return;
                 }
+                if !self.conn.droppable_has_room() {
+                    // The connection is slow: drop now, before any mapping or
+                    // serialization, and remember that the entity lost one.
+                    self.shared
+                        .metrics
+                        .stream_updates("dropped_slow_consumer", 1);
+                    self.note_stream_gap(stream_mapping::entity_key(&frame));
+                    return;
+                }
                 let Ok(mut update) = stream_mapping::stream_update(&frame) else {
                     self.shared
                         .metrics
@@ -456,16 +469,24 @@ impl Bridge {
                 self.shared
                     .metrics
                     .stream_updates("dropped_slow_consumer", count);
-                for key in keys.into_iter().flatten() {
-                    if !self.stream_gaps.contains(&key) {
-                        if self.stream_gaps.len() >= MAX_STREAM_GAP_MARKERS {
-                            self.stream_gaps.remove(0);
-                        }
-                        self.stream_gaps.push(key);
-                    }
+                for key in keys {
+                    self.note_stream_gap(key);
                 }
             }
         }
+    }
+
+    /// Remembers that an update of `key` was dropped at this hop: the next
+    /// update of that entity is sent with `gap: true`.
+    fn note_stream_gap(&mut self, key: Option<String>) {
+        let Some(key) = key else { return };
+        if self.stream_gaps.contains(&key) {
+            return;
+        }
+        if self.stream_gaps.len() >= MAX_STREAM_GAP_MARKERS {
+            self.stream_gaps.remove(0);
+        }
+        self.stream_gaps.push(key);
     }
 
     /// Writes `events` (ascending) plus whatever coverage `delivered_through`

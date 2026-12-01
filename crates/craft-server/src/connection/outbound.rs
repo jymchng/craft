@@ -143,6 +143,17 @@ impl Outbound {
         }
     }
 
+    /// Whether a best-effort frame of typical size would be accepted right
+    /// now. Lets producers of droppable traffic skip serialization entirely
+    /// while the peer is slow; [`try_send_droppable`](Self::try_send_droppable)
+    /// still decides.
+    #[must_use]
+    pub fn droppable_has_room(&self) -> bool {
+        !self.tx.is_closed()
+            && self.tx.capacity() > self.tx.max_capacity().div_ceil(2)
+            && self.queued_bytes() < self.max_bytes / 2
+    }
+
     /// Queues a best-effort frame, but only while at least half of the queue
     /// (messages and bytes) stays free for frames that must not be lost. A
     /// refusal never marks the connection for closing.
@@ -240,6 +251,7 @@ mod tests {
         let (tx, mut rx) = channel(4, 1000);
         assert!(tx.try_send_droppable("s1".into()).is_ok());
         assert!(tx.try_send_droppable("s2".into()).is_ok());
+        assert!(!tx.droppable_has_room());
         // Half the slots are taken: droppable frames are refused...
         assert_eq!(
             tx.try_send_droppable("s3".into()),
@@ -253,6 +265,7 @@ mod tests {
         assert_eq!(rx.recv().await.unwrap().text, "s2");
         assert_eq!(rx.recv().await.unwrap().text, "d1");
         // Room again once the writer drained.
+        assert!(tx.droppable_has_room());
         assert!(tx.try_send_droppable("s3".into()).is_ok());
     }
 

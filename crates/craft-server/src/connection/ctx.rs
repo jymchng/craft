@@ -314,6 +314,14 @@ impl ConnectionCtx {
         self.send_raw(text)
     }
 
+    /// Whether a best-effort notification would currently be accepted. A
+    /// cheap check that lets the subscription bridge drop stream updates of a
+    /// slow connection *before* mapping and serializing them.
+    #[must_use]
+    pub fn droppable_has_room(&self) -> bool {
+        self.0.outbound.droppable_has_room()
+    }
+
     /// Queues a best-effort notification (`stream.notify`). When the
     /// connection is slow the notification is refused and **the connection
     /// stays open**: only must-deliver frames may close a slow consumer.

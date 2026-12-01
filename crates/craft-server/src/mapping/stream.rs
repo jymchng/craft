@@ -49,6 +49,21 @@ const fn log_stream(stream: OutputStream) -> LogStream {
     }
 }
 
+/// The wire entity key of `frame` (what
+/// [`StreamUpdate::entity_key`] returns for its mapped form), without mapping
+/// the payload. `None` when the frame is not a stream payload.
+#[must_use]
+pub fn entity_key(frame: &EphemeralEvent) -> Option<String> {
+    let kind = &frame.event.event_type;
+    match &frame.event.payload {
+        EventPayload::ItemDelta(p) => Some(format!("{kind}|{}", p.item_id)),
+        EventPayload::ToolExecutionOutput(p) => Some(format!("{kind}|{}", p.tool_execution_id)),
+        EventPayload::ProcessOutput(p) => Some(format!("{kind}|{}", p.process_id)),
+        EventPayload::AgentProgress(p) => Some(format!("{kind}|{}", p.delegation_id)),
+        _ => None,
+    }
+}
+
 /// Maps a live-only stream update to its wire form.
 ///
 /// # Errors
@@ -165,6 +180,7 @@ mod tests {
         frame.gap = true;
         let u = stream_update(&frame).unwrap();
         assert_eq!(u.kind, stream_kinds::ITEM_DELTA);
+        assert_eq!(entity_key(&frame), u.entity_key(), "cheap key matches");
         assert_eq!(u.stream_seq, 3);
         assert_eq!(u.base_sequence, 104);
         assert!(u.gap);
@@ -198,6 +214,7 @@ mod tests {
         )
         .with_offset(40);
         let u = stream_update(&frame).unwrap();
+        assert_eq!(entity_key(&frame), u.entity_key());
         assert_eq!(u.kind, stream_kinds::TOOL_EXECUTION_OUTPUT);
         assert_eq!(u.base_sequence, 0, "unknown anchor");
         assert!(!u.gap);
@@ -218,6 +235,7 @@ mod tests {
         )
         .with_offset(0);
         let u = stream_update(&frame).unwrap();
+        assert_eq!(entity_key(&frame), u.entity_key());
         let p: ProcessOutputPayload = u.payload_as().unwrap();
         assert_eq!(p.chunk.stream, LogStream::Combined);
         assert_eq!(u.process_id.unwrap().as_str(), process.to_string());
@@ -232,6 +250,7 @@ mod tests {
             4,
         );
         let u = stream_update(&frame).unwrap();
+        assert_eq!(entity_key(&frame), u.entity_key());
         assert_eq!(u.kind, stream_kinds::AGENT_PROGRESS);
         let p: AgentProgressStreamPayload = u.payload_as().unwrap();
         assert_eq!((p.message.as_str(), p.percent), ("reading", Some(25)));
@@ -252,5 +271,6 @@ mod tests {
         assert!(stream_update(&frame).is_err());
         let frame = EphemeralEvent::new(event(EventPayload::TurnStarted(EmptyPayload {})), 1);
         assert!(stream_update(&frame).is_err());
+        assert_eq!(entity_key(&frame), None);
     }
 }

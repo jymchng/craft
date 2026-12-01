@@ -1,0 +1,10 @@
+
+  >_ OpenAI Codex (v0.172.0)
+     ~/.cache/craft-tui-research/sandbox-codex
+
+[logo art elided]
+
+› Ask Codex to do anything
+
+  GPT-6-Luna default · ~/.cache/craft-tui-research/sandbox-codex
+  ← for agents · ? for shortcuts                                                               ⚠ 1 warning · f2 to view

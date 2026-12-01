@@ -1,0 +1,27 @@
+
+  >_ OpenAI Codex (v0.172.0)
+     ~/.cache/craft-tui-research/sandbox-codex
+
+/status
+
+  >_ OpenAI Codex (v0.172.0)
+
+  Model:               GPT-6-Luna (reasoning medium, summaries auto)
+  Model provider:      localgw
+  Directory:           ~/.cache/craft-tui-research/sandbox-codex
+  Permissions:         Workspace (Ask for approval)
+  Agents.md:           <none>
+  Collaboration mode:  Default
+  Session:             <session-id>
+
+  Token usage:         0 total  (0 input + 0 output)
+  Limits:              data not available yet
+
+› say hello
+
+■ unexpected status 404 Not Found: No route for POST /v1/responses, url: http://127.0.0.1:18765/v1/responses
+
+› Ask Codex to do anything
+
+  GPT-6-Luna default fast · ~/.cache/craft-tui-research/sandbox-codex · say hello
+  ← for agents · ? for shortcuts

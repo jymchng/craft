@@ -1,0 +1,34 @@
+[x] Use theme colors      Apply colors from the active /theme
+[x] model-with-reasoning  Current model name with reasoning level
+[x] current-dir           Current working directory
+[x] thread-name           Current thread name (omitted when unnamed)
+[ ] model                 Current model name
+[ ] reasoning             Current reasoning level
+[ ] project-name          Project name (omitted when unavailable)
+[ ] hostname              Current machine hostname (omitted when unavailable)
+[ ] git-branch            Current Git branch (omitted when unavailable)
+[ ] pull-request-number  Open pull request number for the current branch (omitted when unavailable)
+[ ] branch-changes       Committed branch changes against the default branch (omitted when unavailable)
+[ ] run-state            Compact session run-state text (Ready, Working, Thinking)
+[ ] permissions          Active permission profile or sandbox mode
+[ ] approval-mode        Active command approval mode
+[ ] context-remaining    Percentage of context window remaining (omitted when unknown)
+[ ] context-used         Percentage of context window used (omitted when unknown)
+[ ] five-hour-limit      Remaining usage on the primary usage limit (omitted when unavailable)
+[ ] weekly-limit       Remaining usage on the secondary usage limit (omitted when unavailable)
+[ ] codex-version      Codex application version
+[ ] context-window-size  Total context window size in tokens (omitted when unknown)
+[ ] used-tokens          Total tokens used in session (omitted when zero)
+[ ] total-input-tokens   Total input tokens used in session
+[ ] total-output-tokens  Total output tokens used in session
+[ ] thread-credits       Estimated current-thread credits (Enterprise workspaces only; omitted when unavailable)
+[ ] estimated-thread-cost  Estimated current-thread cost in USD (Enterprise workspaces only; omitted when unavailable)
+[ ] thread-id              Current thread identifier (omitted until thread starts)
+[ ] fast-mode              Effective processing tier for the current model
+[ ] daybreak               Whether Daybreak is enabled for this thread
+[ ] raw-output             Whether raw scrollback mode is active
+[ ] thread-title           Current thread title, or thread identifier when unnamed
+[ ] workspace-headline     Workspace notification headline (Enterprise workspaces only; omitted when unavailable)
+[ ] task-progress          Latest task progress from update_plan (omitted until available)
+[ ] profile             Config profile selected with --profile (omitted when unset)
+[ ] provider            Model provider for the active thread

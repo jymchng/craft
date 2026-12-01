@@ -1,0 +1,3 @@
+To continue this session, run:
+  codex resume <session-id>
+Or run codex resume and select say hello.

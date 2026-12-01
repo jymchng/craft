@@ -1,0 +1,28 @@
+`Earlier in this session (78)` expanded with `Enter`: finished agents, `<type> · started 15h ago`.
+
+    ● Research: <task>                                      running · general-purpose subagent
+    ● Research: <task>                                      running · general-purpose subagent
+    ● Research: <task>                                      running · general-purpose subagent
+    ● Research: <task>                                      running · general-purpose subagent
+
+    Background agents
+    ● Research: <task>                                      running · Sonnet 5.5
+    ● Research: <task>                                      running · Sonnet 5.5
+    ● Research: <task>                                      running · Sonnet 5.5
+    ● Research: <task>                                      running · Opus 5.5
+    ● Impl: <task>                                          running · Opus 5.5
+    ● Impl: <task>                                          running · Opus 5.5
+    ● Impl: <task>                                          running · Opus 5.5
+    ● Impl: <task>                                          running · Opus 5.5
+    ● Impl: <task>                                          running · Opus 5.5
+    ● Impl: <task>                                          running · Opus 5.5
+    ● Research: <task>                                      running · Sonnet 5.5
+    ● Impl: <task>                                          running · Opus 5.5
+    ● Impl: <task>                                          running · Opus 5.5
+    ● Impl: <task>                                          running · Opus 5.5
+
+    Earlier in this session (78)
+  ❯   Wave<N>: <task>                                  general-purpose · started 15h ago
+    ↓ 77 more
+
+  ↑/↓ to navigate · Enter to view · Esc to close

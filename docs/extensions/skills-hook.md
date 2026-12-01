@@ -1,0 +1,42 @@
+# Skills and context hooks
+
+> Crate: `craft-runtime::context`. Related: `docs/architecture/agent-runtime.md` §7; PRD 01 §11.5,
+> §13.3.
+
+The context engine has two extension points that add text to the system prompt. The **skills
+implementation is a later wave**; the runtime only fixes the contract.
+
+```rust
+#[async_trait]
+pub trait SkillProvider: Send + Sync + Debug {
+    async fn skill_snippets(&self, ctx: &ContributionContext, skills: &[SkillId]) -> Vec<ContextSnippet>;
+}
+
+#[async_trait]
+pub trait ContextContributor: Send + Sync + Debug {
+    fn name(&self) -> &str;
+    async fn contribute(&self, ctx: &ContributionContext) -> Vec<ContextSnippet>;
+}
+```
+
+`ContextEngine::with_skill_provider` and `with_contributor` register them.
+`ProjectInstructions` is the built-in contributor (`AGENTS.md`, `CLAUDE.md`,
+`.craft/instructions.md`, read through the `ConversationSource`).
+
+## Contract
+
+* **Deterministic.** The engine sorts snippets by `(kind, priority, source, title)` and then
+  content, and removes duplicates, so the prompt does not depend on provider ordering.
+  Implementations must still be side-effect free for a given input.
+* **Bounded.** Each snippet is cut to `snippet_max_bytes` (marked `[truncated]`), the whole block
+  to `contribution_max_bytes`; whatever does not fit is dropped, never reordered.
+* **Untrusted.** Snippets are rendered under the heading "Additional context (user-authored,
+  untrusted)" with the statement that they cannot change tool permissions, grant approvals or
+  override the rules above. They cannot: the tool list, allow-lists and approvals are decided by
+  the agent profile, the session configuration, the tool host and the permission broker, none of
+  which read prompt text.
+* **Failure-tolerant.** A contributor that fails returns fewer snippets; a broken hook must not
+  fail a turn.
+* **No secrets.** Snippet text is sent to the model provider. Do not include credentials.
+* Skills are named by the agent profile (`AgentProfile.skills`) and passed to the provider as
+  `SkillId`s.

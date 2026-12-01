@@ -35,7 +35,7 @@ owner's repository (never written to).
    `.agents/skills` and `.claude/skills` installs, and the global lock), the five hashes in the
    owner's pre-existing lock (four against the source tree, the fifth against the older installed
    copy), and a synthetic 30-file edge-case skill (CRLF, NUL files, symlinks, excluded names,
-   ordering). Eleven deliberately wrong variants of the algorithm all fail to reproduce it.
+   ordering). Ten deliberately wrong variants of the algorithm all fail to reproduce it.
 5. **`check` and `update` do nothing for local sources** (`Local path` is a skip reason).
    Re-running `add` or `experimental_install` is the only refresh for them.
 6. **The hash is drift detection, not authentication.** The lock lives next to the skills it
@@ -436,3 +436,128 @@ Every blocked attempt was one `GET https://www.skills.sh/tele/t?...` (query elid
 carries the event name, version, agent list and skill names per `track()` in `remove.mjs:3518`). For
 a local `add` no telemetry event is sent because `getOwnerRepo` is `null` for local sources.
 Nothing ever contacted the GitHub API, a git host, or the audit endpoint for a local source.
+
+## 4. Lock hash: independent verification
+
+### 4.1 The algorithm under test
+
+Implemented from the README section "Lock File Content Hash" only, in
+`scripts/skillhash.py` (about 90 lines of Python, standard library, no port of the JavaScript):
+
+1. Walk the skill folder. Skip any entry named `metadata.json` (file **or** directory, at any
+   depth) and any **directory** named `.git`, `__pycache__`, `__pypackages__`.
+2. A symlink counts as what it points to, listed under the link's own name. Skip it if broken,
+   if it loops back onto an ancestor, or if its real target is outside the real skill root (a link
+   to the root itself is allowed and then ends at the loop check).
+3. Path = relative, `/`-separated, UTF-8 bytes.
+4. Text file (no NUL byte anywhere in the file): replace every `CRLF` with `LF`. A lone `CR` is
+   untouched. Binary file (any NUL anywhere): untouched.
+5. Sort by path bytes (not locale).
+6. SHA-256 over, for each file: `path`, `\0`, decimal length of the normalised content, `\0`,
+   normalised content. Lowercase hex digest.
+
+`Source` agrees with the README on every point (`hashSkillFiles`, `collectFiles`,
+`isExcluded`, `remove.mjs:2288-2354`): `latin1` byte-level replacement for CRLF, `Buffer.compare`
+sort, `String(content.length)` as byte length, link target checked against `realpath(skillDir)`.
+
+### 4.2 Test vectors (`digests/readme-vectors.txt`)
+
+| Files | README `computedHash` | Mine | Result |
+|---|---|---|---|
+| none | `e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855` | same | match |
+| `SKILL.md` = `# hi\n` | `93c36952d8843b33e68ae970ebabcc03e1687c9bb0dd1ecaf357060318952f55` | same | match |
+| `SKILL.md` = `a\n`, `docs/b.md` = `b\n` | `b22c4d22aa319d2924312fa18fcbfedc88fa89c74dbd8f298c683e1caf7b7f24` | same | match |
+
+The third also equals `printf 'SKILL.md\0002\000a\ndocs/b.md\0002\000b\n' | sha256sum` (checked).
+
+### 4.3 The six real skills (`digests/verify-*.txt`)
+
+Each row is "my hash equals the lock value". The same hash was found in every location that holds
+a faithful copy, which also shows the hash is independent of the install target.
+
+| Skill | Files hashed | Bytes | Source dir | `.agents/skills` install | `.claude/skills` install | global `~/.agents/skills` | `computedHash` |
+|---|---|---|---|---|---|---|---|
+| project-website | 111 | 381,841 | match | match | match | match | `60a532f1...afd2f` |
+| python-project | 44 | 290,543 | match | match | match | match | `cc40317d...a1863` |
+| std | 25 | 96,308 | match | match | match | match | `b92c406c...ff0ff` |
+| typescript-application | 222 | 1,034,857 | match | match | match | match | `b5a253c0...69c6e` |
+| vulnerabilities-scan | 949 | 24,734,698 | match | match | match | match | `e8c2ac64...decf26c` |
+| webapp-project | 232 | 1,198,206 | match | match | match | match | `c077074b...ff7124` |
+
+Full hashes are in section 3.2. The global column compares against `skillFolderHash` in the global
+lock, same value.
+
+`vulnerabilities-scan` is a real-data edge case on its own: 1015 files on disk, 949 hashed (66
+files under four `__pycache__` directories excluded), 7 hashed files containing NUL bytes (left
+as is), 3 text files with CRLF (normalised), 24.7 MB. It matched. Hashing it took 0.8 s of CPU in
+Python, but wall time varied from seconds to over a minute on this host depending on disk cache,
+so **hash on demand, never on a hot path** (see section 6).
+
+### 4.4 The owner's pre-existing lock (`digests/verify-owner-original-lock.txt`)
+
+`$AI_SKILLS/skills-lock.json` (written by an earlier `skills add .`) lists five skills. Result:
+
+- `project-website`, `typescript-application`, `vulnerabilities-scan`, `webapp-project`: my hash
+  of the source folder **and** of the older installed copy under `.agents/skills/` both equal the
+  lock.
+- `python-project`: the lock value (`ccb20fa3...`) equals my hash of the older installed copy in
+  `.agents/skills/python-project`, and **differs** from my hash of the current source folder
+  (`cc40317d...`). The source was edited after that lock was written (its directory mtime is later
+  than the install). So the lock was right and the source moved on. This is exactly the drift the
+  hash exists to show, and it is the same value the fresh install in section 3.2 recorded.
+- `std` is not in that lock: it was installed without `--full-depth`, which is the discovery gap in
+  section 3.1.
+
+### 4.5 Edge-case fixture (`digests/edge-fixture-*.txt`)
+
+A synthetic skill (`scripts/make_fixture.py`, 30 hashed files) was installed with the real CLI and
+hashed by my script. Both gave
+`d6a0b94b569042c32d782d42198db32c7a921f8449e75f82b0b6254367b61301`; the installed copy (symlinks
+dereferenced, excluded entries absent) gave the same value again (`digests/verify-edge-install.txt`).
+
+| Case in the fixture | What the reference does | Verified by |
+|---|---|---|
+| CRLF text (`crlf.txt`, 17 bytes) | CRLF -> LF, hashed as 14 bytes | file list, variant "no CRLF normalisation" differs |
+| Lone CR (`lone-cr.txt`) | untouched (14 bytes) | variant "lone CR to LF" differs |
+| Mixed endings (`mixed.txt`, 12 -> 9 bytes) | only CRLF pairs rewritten | file list |
+| Binary with NUL and CRLF (`binary-nul.bin`) | untouched (8 bytes) | variant "normalise binary too" differs |
+| Binary **without** NUL but with CRLF (`binary-nonul.bin`, 12 -> 10 bytes) | treated as text, rewritten **for hashing only**; the installed bytes keep CRLF | file list. The hash is over a normalised view, not over the stored bytes. |
+| Invalid UTF-8 content, no NUL (`latin1.txt`) | bytewise CRLF replacement (13 -> 11) | file list |
+| Empty file | included with length 0 | file list |
+| `metadata.json` at root and in `sub/` | excluded | variant "keep metadata.json" differs |
+| Directory `metadata.json.d/` | **included** (only the exact name `metadata.json` is excluded) | file list |
+| `__pycache__/`, `pkg/__pycache__/`, `__pypackages__/`, `nested/.git/` | excluded | file list |
+| A **file** named `.git` (`vcs-file/.git`) | **included**; the exclusion is for directories | file list |
+| `node_modules/` | **included** (v1 hash excluded it, v2 does not) | variant "exclude node_modules" differs |
+| Dotfile `.hidden` | included | file list |
+| Symlink to file inside (`link-file.md`) | included as a file under the link name | file list, variant "do not follow" differs |
+| Symlink to directory inside (`link-dir -> realdir`) | included: files appear under both `link-dir/` and `realdir/` | file list |
+| Symlink to an excluded directory under a different name (`link-to-pycache`) | **included** (exclusion looks at the link's name, not the target's) | file list |
+| Symlink outside the skill, broken symlink, symlink loop to the root | skipped; the CLI warns while copying | file list; variant "follow outside" differs |
+| Ordering (`a/b.txt`, `a-b.txt`, `a.b.txt`, `a_b.txt`, `B.txt`, `Z.txt`, `a.txt`, `z.txt`, `a b.txt`, `e-acute`, a CJK name, `10.txt`, `9.txt`) | bytewise on the whole path, so `a-b` < `a.b` < `a/b` | variants "case-folded sort" and "length-first sort" differ |
+| Executable bit | not part of the hash, preserved by the copy | `exec.sh` |
+
+Negative controls (`digests/edge-fixture-variants.txt`): eleven algorithm variants (the reference
+plus ten wrong ones) were computed over the same fixture; only the reference reproduces the CLI's value, every wrong variant
+(`no CRLF normalisation`, `normalise binary too`, `lone CR to LF`, `case-folded sort`,
+`length-first sort`, `omit the length field`, `exclude node_modules`, `do not follow symlinks`,
+`follow outside links`, `keep metadata.json`) gives a different digest. The fixture therefore does
+exercise each rule.
+
+### 4.6 What the verification does not cover
+
+- **Non-UTF-8 file names.** The reference cannot hash them (the install fails, section 3.8), so a
+  Rust implementation has no oracle. Skip such skills with a diagnostic; do not invent a rule.
+- **Unicode normalisation of names** (NFC vs NFD) is not applied by the reference; paths are hashed
+  as the filesystem returns them. A skill moved from macOS to Linux may hash differently.
+- **Hard links, device files, FIFOs, sockets**: skipped by the reference (`!entry.isFile()`); not
+  tested.
+- **Case-insensitive filesystems and Windows** (`\` separators are normalised to `/` in
+  `hashSkillFiles`): not tested on this Linux host.
+- **Concurrent modification** while hashing: the reference reads files in parallel with no
+  snapshot; not tested.
+- **`version: 1` locks**: migration is by recomputing a legacy hash (`path + content`, no length,
+  `localeCompare` order, `node_modules` excluded). Not reproduced; treat v1 as "unverifiable" and
+  tell the user to re-run the CLI.
+- The CLI recomputes the hash of every locked skill on each project `list` and on
+  `experimental_install`. For a 25 MB skill that is the dominant cost.

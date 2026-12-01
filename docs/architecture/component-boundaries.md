@@ -57,7 +57,7 @@ the owning crate. All entries are **planned**.
 | Workspace manager and git | execution | `craft-git` | Workspaces, branches, worktrees, status, diff, commits | `workspaces` (via gateway) |
 | Skill registry | execution | `craft-skills` (planned, wave 6) | Skill discovery and loading | none |
 | Workflow engine | execution | `craft-workflows` (planned, wave 6) | Persistable workflow definitions and stepping | workflow runs (via gateway) |
-| MCP client | execution | `craft-mcp` (planned, wave 6) | Expose external MCP tools through the `Tool` trait | none |
+| MCP client | execution | `craft-mcp` (implemented; see `docs/extensions/mcp.md`, ADR 0017) | MCP protocol client (stdio, Streamable HTTP), supervised server connections, MCP tools through the `Tool` trait | none (tool calls persist through `ToolRuntime`) |
 | Session DB, event store, checkpoint store | persistence | `craft-storage` | SQLx implementations of application ports | all relational data |
 | Artifact store | persistence | `craft-storage` initially | Blobs and large outputs by reference | `artifacts` |
 | Configuration | cross-cutting | `craft-config` | Layered config loading and validation | none |
@@ -95,7 +95,7 @@ flowchart BT
     tools["craft-tools"]
     skills["craft-skills (wave 6)"]
     workflows["craft-workflows (wave 6)"]
-    mcp["craft-mcp (wave 6)"]
+    mcp["craft-mcp"]
     runtime["craft-runtime"]
     server["craft-server"]
     worker["craft-worker (bin)"]
@@ -115,6 +115,8 @@ flowchart BT
     skills --> domain
     workflows --> domain
     mcp --> tools
+    mcp --> permissions
+    mcp --> config
     runtime --> application
     runtime --> provider
     runtime --> tools

@@ -18,6 +18,11 @@ name = "craft_daemon"
 name = "craft-daemon"
 path = "src/main.rs"
 
+# Re-executes itself as the fake MCP server, so it has its own main.
+[[test]]
+name = "e2e_mcp"
+harness = false
+
 # Dependency rule (ADR 0007, ADR 0014): this is the ONLY crate that may depend
 # on every other crate. Nothing depends on it. It never depends on a client
 # crate (`craft-client`, `craft-tui`) outside `[dev-dependencies]`.
@@ -34,6 +39,7 @@ craft-git = { workspace = true }
 craft-permissions = { workspace = true }
 craft-artifacts = { workspace = true }
 craft-tools = { workspace = true }
+craft-mcp = { workspace = true }
 craft-runtime = { workspace = true }
 craft-server = { workspace = true }
 async-trait = { workspace = true }
@@ -52,6 +58,7 @@ tracing = { workspace = true }
 # `memory`: the in-memory backend and service fakes, for adapter tests only.
 craft-application = { workspace = true, features = ["memory"] }
 craft-client = { workspace = true }
+craft-mcp = { workspace = true, features = ["testing"] }
 craft-provider-testing = { path = "../craft-provider-testing" }
 tempfile = { workspace = true }
 tokio = { workspace = true, features = ["test-util"] }

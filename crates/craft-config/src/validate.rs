@@ -26,6 +26,25 @@ fn valid_env_name(name: &str) -> bool {
         && chars.all(|c| c.is_ascii_alphanumeric() || c == '_')
 }
 
+/// Whether `name` can name an MCP server: it becomes part of tool names.
+fn valid_mcp_server_name(name: &str) -> bool {
+    !name.is_empty()
+        && name.len() <= 32
+        && !name.contains("__")
+        && name.starts_with(|c: char| c.is_ascii_alphanumeric())
+        && name
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
+}
+
+/// Whether `name` is a valid HTTP header field name (RFC 9110 token).
+fn valid_header_name(name: &str) -> bool {
+    !name.is_empty()
+        && name
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b"!#$%&'*+-.^_`|~".contains(&b))
+}
+
 fn check_credential(path: &str, cred: &CredentialRef, out: &mut Vec<Diagnostic>) {
     match cred {
         CredentialRef::Env(name) if !valid_env_name(name) => out.push(
@@ -520,6 +539,16 @@ impl CraftConfig {
                     format!("{base}.name"),
                     "server name must not be empty",
                 ));
+            } else if !valid_mcp_server_name(&s.name) {
+                out.push(
+                    Diagnostic::error(
+                        format!("{base}.name"),
+                        format!("invalid MCP server name `{}`", s.name),
+                    )
+                    .with_hint(
+                        "use 1-32 letters, digits, `-` or `_` (no `__`); it becomes part of tool names (`mcp__<server>__<tool>`)",
+                    ),
+                );
             } else if !seen.insert(s.name.as_str()) {
                 out.push(Diagnostic::error(
                     format!("{base}.name"),
@@ -560,11 +589,93 @@ impl CraftConfig {
             for (k, r) in &s.env_refs {
                 check_credential(&format!("{base}.env_refs.{k}"), r, out);
             }
-            if s.startup_timeout_seconds == 0 {
+            Self::validate_mcp_server_extras(&base, s, out);
+        }
+    }
+
+    fn validate_mcp_server_extras(base: &str, s: &McpServerConfig, out: &mut Vec<Diagnostic>) {
+        let stdio = s.transport == McpTransport::Stdio;
+        for k in s.env.keys().chain(s.env_refs.keys()) {
+            if !valid_env_name(k) {
                 out.push(Diagnostic::error(
-                    format!("{base}.startup_timeout_seconds"),
+                    format!("{base}.env.{k}"),
+                    format!("`{k}` is not a valid environment variable name"),
+                ));
+            }
+        }
+        for (i, k) in s.env_passthrough.iter().enumerate() {
+            if !valid_env_name(k) {
+                out.push(Diagnostic::error(
+                    format!("{base}.env_passthrough[{i}]"),
+                    format!("`{k}` is not a valid environment variable name"),
+                ));
+            }
+        }
+        for k in s.headers.keys().chain(s.header_refs.keys()) {
+            if !valid_header_name(k) {
+                out.push(Diagnostic::error(
+                    format!("{base}.headers.{k}"),
+                    format!("`{k}` is not a valid HTTP header name"),
+                ));
+            }
+        }
+        for (k, r) in &s.header_refs {
+            check_credential(&format!("{base}.header_refs.{k}"), r, out);
+        }
+        if let Some(r) = &s.bearer_token {
+            check_credential(&format!("{base}.bearer_token"), r, out);
+        }
+        let http_only =
+            !s.headers.is_empty() || !s.header_refs.is_empty() || s.bearer_token.is_some();
+        if stdio && http_only {
+            out.push(Diagnostic::warning(
+                format!("{base}.headers"),
+                "headers and bearer_token are ignored for the stdio transport",
+            ));
+        }
+        let stdio_only = s.cwd.is_some()
+            || !s.args.is_empty()
+            || !s.env.is_empty()
+            || !s.env_refs.is_empty()
+            || !s.env_passthrough.is_empty();
+        if !stdio && stdio_only {
+            out.push(Diagnostic::warning(
+                format!("{base}.args"),
+                "args, cwd and environment settings are ignored for the http transport",
+            ));
+        }
+        if let Some(cwd) = &s.cwd
+            && !cwd.is_absolute()
+        {
+            out.push(Diagnostic::error(
+                format!("{base}.cwd"),
+                "the working directory must be an absolute path",
+            ));
+        }
+        for (field, value) in [
+            ("startup_timeout_seconds", s.startup_timeout_seconds),
+            ("request_timeout_seconds", s.request_timeout_seconds),
+            ("tool_timeout_seconds", s.tool_timeout_seconds),
+        ] {
+            if value == 0 {
+                out.push(Diagnostic::error(
+                    format!("{base}.{field}"),
                     "must be at least 1",
                 ));
+            }
+        }
+        for (field, globs) in [
+            ("allow_tools", &s.allow_tools),
+            ("deny_tools", &s.deny_tools),
+            ("read_only_tools", &s.read_only_tools),
+        ] {
+            for (i, g) in globs.iter().enumerate() {
+                if g.trim().is_empty() || g.len() > 256 || g.chars().any(char::is_control) {
+                    out.push(Diagnostic::error(
+                        format!("{base}.{field}[{i}]"),
+                        "a tool pattern must be 1-256 printable characters",
+                    ));
+                }
             }
         }
     }
@@ -806,6 +917,61 @@ mod tests {
         assert!(errors(&c).iter().any(|d| d.path == "mcp.servers[0].url"));
         c.mcp.servers[0].url = Some("https://mcp.example/".into());
         assert!(errors(&c).is_empty());
+    }
+
+    #[test]
+    fn mcp_server_names_headers_env_and_limits() {
+        let mut c = CraftConfig::default();
+        c.mcp.servers.push(McpServerConfig {
+            name: "bad name".into(),
+            command: Some("srv".into()),
+            cwd: Some("relative/dir".into()),
+            env_passthrough: vec!["NOT VALID".into()],
+            tool_timeout_seconds: 0,
+            deny_tools: vec![String::new()],
+            ..Default::default()
+        });
+        c.mcp.servers[0].env.insert("1BAD".into(), "x".into());
+        let paths: Vec<String> = errors(&c).into_iter().map(|d| d.path).collect();
+        for expected in [
+            "mcp.servers[0].name",
+            "mcp.servers[0].cwd",
+            "mcp.servers[0].env_passthrough[0]",
+            "mcp.servers[0].tool_timeout_seconds",
+            "mcp.servers[0].deny_tools[0]",
+            "mcp.servers[0].env.1BAD",
+        ] {
+            assert!(
+                paths.iter().any(|p| p == expected),
+                "{expected} not in {paths:?}"
+            );
+        }
+        let mut c = CraftConfig::default();
+        c.mcp.servers.push(McpServerConfig {
+            name: "a__b".into(),
+            transport: McpTransport::Http,
+            url: Some("https://mcp.example/".into()),
+            bearer_token: Some(CredentialRef::Env("MCP_TOKEN".into())),
+            ..Default::default()
+        });
+        c.mcp.servers[0]
+            .headers
+            .insert("bad header".into(), "v".into());
+        let paths: Vec<String> = errors(&c).into_iter().map(|d| d.path).collect();
+        assert!(
+            paths.contains(&"mcp.servers[0].name".to_owned()),
+            "{paths:?}"
+        );
+        assert!(
+            paths.contains(&"mcp.servers[0].headers.bad header".to_owned()),
+            "{paths:?}"
+        );
+        c.mcp.servers[0].name = "github-2".into();
+        c.mcp.servers[0].headers.clear();
+        c.mcp.servers[0]
+            .headers
+            .insert("X-Client".into(), "craft".into());
+        assert!(errors(&c).is_empty(), "{:?}", errors(&c));
     }
 
     #[test]

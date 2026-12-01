@@ -28,6 +28,7 @@ craft-runtime = { path = "crates/craft-runtime" }
 craft-server = { path = "crates/craft-server" }
 craft-client = { path = "crates/craft-client" }
 craft-tui = { path = "crates/craft-tui" }
+craft-mcp = { path = "crates/craft-mcp" }
 
 # --- external ---
 anyhow = "1.0"

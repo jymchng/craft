@@ -1,0 +1,56 @@
+[package]
+name = "craft-mcp"
+description = "Model Context Protocol client for craft: stdio and Streamable HTTP transports, a supervised connection manager, and a bridge that exposes MCP tools through the permission-gated tool runtime."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[features]
+# The scriptable fake MCP server used by this crate's tests, the daemon's
+# end-to-end tests and the `craft-mcp-fake-server` binary. Never enabled in
+# production builds.
+testing = []
+
+[[bin]]
+name = "craft-mcp-fake-server"
+path = "src/bin/fake_server.rs"
+required-features = ["testing"]
+test = false
+doc = false
+
+[dependencies]
+async-trait = { workspace = true }
+bytes = { workspace = true }
+craft-config = { workspace = true }
+craft-domain = { workspace = true }
+craft-execution = { workspace = true }
+craft-observability = { workspace = true }
+craft-permissions = { workspace = true }
+craft-tools = { workspace = true }
+futures = { workspace = true }
+globset = { workspace = true }
+reqwest = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+sha2 = { workspace = true }
+thiserror = { workspace = true }
+tokio = { workspace = true }
+tokio-util = { workspace = true }
+tracing = { workspace = true }
+url = { workspace = true }
+
+[target.'cfg(unix)'.dependencies]
+nix = { workspace = true }
+
+[dev-dependencies]
+axum = { workspace = true }
+craft-application = { workspace = true, features = ["memory"] }
+proptest = { workspace = true }
+tempfile = { workspace = true }
+tokio = { workspace = true, features = ["test-util"] }

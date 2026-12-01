@@ -322,11 +322,11 @@ impl Needs {
 /// a store failure) is simply absent: the payload falls back to the event's
 /// own fields.
 macro_rules! load_each {
-    ($ids:expr, $into:expr, $get:expr) => {
-        for id in $ids {
-            match $get(id).await {
+    ($ids:expr, $into:expr, |$id:ident| $get:expr) => {
+        for $id in $ids {
+            match $get {
                 Ok(row) => {
-                    $into.insert(id, row);
+                    $into.insert($id, row);
                 }
                 Err(e) => {
                     tracing::debug!(
@@ -356,44 +356,58 @@ async fn load(ports: &Ports, events: &[&Event]) -> Loaded {
             .map_or(0, |l| u32::try_from(l.len()).unwrap_or(u32::MAX));
         out.session = super::session::session(&stored, attached).ok();
     }
-    load_each!(needs.turns, out.turns, |id| async move {
-        ports.turns.get(&id).await.map(|v| v.value)
-    });
-    load_each!(needs.items, out.items, |id| async move {
-        ports.items.get(&id).await.map(|v| v.value)
-    });
-    load_each!(needs.runtimes, out.runtimes, |id| async move {
-        ports.runtimes.get(&id).await
-    });
-    load_each!(needs.approvals, out.approvals, |id| async move {
-        ports.approvals.get(&id).await
-    });
-    load_each!(needs.delegations, out.delegations, |id| async move {
-        ports.delegations.get(&id).await
-    });
+    load_each!(needs.turns, out.turns, |id| ports
+        .turns
+        .get(&id)
+        .await
+        .map(|v| v.value));
+    load_each!(needs.items, out.items, |id| ports
+        .items
+        .get(&id)
+        .await
+        .map(|v| v.value));
+    load_each!(needs.runtimes, out.runtimes, |id| ports
+        .runtimes
+        .get(&id)
+        .await);
+    load_each!(needs.approvals, out.approvals, |id| ports
+        .approvals
+        .get(&id)
+        .await);
+    load_each!(needs.delegations, out.delegations, |id| ports
+        .delegations
+        .get(&id)
+        .await);
     for child in needs.children {
         if let Ok(Some(found)) = ports.delegations.find_by_child(&child).await {
             out.delegations_by_child.insert(child, found);
         }
     }
-    load_each!(needs.processes, out.processes, |id| async move {
-        ports.processes.get(&id).await
-    });
-    load_each!(needs.executions, out.executions, |id| async move {
-        ports.executions.get(&id).await.map(|v| v.value)
-    });
-    load_each!(needs.invocations, out.invocations, |id| async move {
-        ports.provider_invocations.get(&id).await
-    });
-    load_each!(needs.tools, out.tools, |id| async move {
-        ports.tool_executions.get(&id).await
-    });
-    load_each!(needs.checkpoints, out.checkpoints, |id| async move {
-        ports.checkpoints.get(&id).await
-    });
-    load_each!(needs.attachments, out.attachments, |id| async move {
-        ports.attachments.get(&id).await
-    });
+    load_each!(needs.processes, out.processes, |id| ports
+        .processes
+        .get(&id)
+        .await);
+    load_each!(needs.executions, out.executions, |id| ports
+        .executions
+        .get(&id)
+        .await
+        .map(|v| v.value));
+    load_each!(needs.invocations, out.invocations, |id| ports
+        .provider_invocations
+        .get(&id)
+        .await);
+    load_each!(needs.tools, out.tools, |id| ports
+        .tool_executions
+        .get(&id)
+        .await);
+    load_each!(needs.checkpoints, out.checkpoints, |id| ports
+        .checkpoints
+        .get(&id)
+        .await);
+    load_each!(needs.attachments, out.attachments, |id| ports
+        .attachments
+        .get(&id)
+        .await);
     if needs.legacy_stream {
         out.offsets = legacy::offsets(ports, events).await;
     }

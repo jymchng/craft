@@ -50,6 +50,7 @@ const ALL_CAPS: &[&str] = &[
     "runtime.inspect",
     "transcript.read",
     "debug.inspect",
+    "interactive_approval",
 ];
 
 /// Where a payload's content comes from.
@@ -220,11 +221,18 @@ fn assert_conformant(env: &Value) -> EventType {
 
 /// One stamped sample event per event type (ids of resources are random: the
 /// records do not exist, so the mapper rebuilds DTOs from the events).
+/// `session.deleted` comes last: a live subscription ends with it.
 fn samples(ts: &TestServer, session: SessionId) -> Vec<(EventType, NewEvent)> {
     let ctx = &ts.harness.ctx;
     let cmd = ctx.system_command("conformance");
     let (turn, runtime, execution) = (TurnId::new(), RuntimeId::new(), ExecutionId::new());
-    EventType::ALL
+    let mut order: Vec<EventType> = EventType::ALL
+        .iter()
+        .copied()
+        .filter(|t| *t != EventType::SessionDeleted)
+        .collect();
+    order.push(EventType::SessionDeleted);
+    order
         .iter()
         .map(|t| {
             let event = ctx
@@ -287,7 +295,8 @@ async fn replay_and_list_carry_the_documented_payload_for_every_event_type() {
     // event.replay
     let events = replay_all(&conn, session).await;
     let seen: Vec<EventType> = events.iter().map(assert_conformant).collect();
-    // `session.created` of the seeded session, then every sample in order.
+    // `session.created` of the seeded session, then every sample in order
+    // (the samples include a second `session.created`).
     assert_eq!(seen[0], EventType::SessionCreated);
     assert_eq!(
         &seen[1..],
@@ -484,12 +493,29 @@ async fn the_mapper_is_total_including_types_the_store_refuses() {
 #[tokio::test]
 async fn events_of_a_real_turn_carry_the_stored_resources() {
     let ts = TestServer::start(Options::default()).await;
-    let session = ts.harness.seed_session("real").await.id;
-    let conn = ts.unix_client(ALL_CAPS).await;
+    let mut caps = ALL_CAPS.to_vec();
+    caps.extend(["message.input", "session.subscribe"]);
+    let conn = ts.unix_client(&caps).await;
+    let created = conn
+        .call(
+            "session.create",
+            json!({
+                "project_id": ts.harness.project.id.to_string(),
+                "workspace_id": ts.harness.workspace.id.to_string(),
+                "title": "real",
+            }),
+        )
+        .await
+        .unwrap();
+    let session: SessionId = created["session"]["id"].as_str().unwrap().parse().unwrap();
     let started = conn
         .call(
             "turn.start",
-            json!({"session_id": session.to_string(), "input": {"text": "fix the flaky test"}}),
+            json!({
+                "session_id": session.to_string(),
+                "input": {"text": "fix the flaky test"},
+                "queue_if_busy": true,
+            }),
         )
         .await
         .unwrap();
@@ -551,7 +577,7 @@ async fn events_of_a_real_turn_carry_the_stored_resources() {
         serde_json::from_value(session_event["payload"].clone()).unwrap();
     assert_eq!(payload.session.id.as_str(), session.to_string());
     assert_eq!(payload.session.title, "real");
-    assert!(types.contains(&EventType::SessionStatusChanged) || types.len() >= 3);
+    assert!(types.contains(&EventType::TurnCreated));
     ts.shutdown().await;
 }
 

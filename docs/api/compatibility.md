@@ -160,6 +160,18 @@ Semantics worth knowing when upgrading a client: resource payloads carry the
 resource as stored **at delivery time** (current state in a replay), see
 [events.md](events.md#payloads-are-wire-types-and-they-carry-state).
 
+## Additive revision: delegation results and `agent.delegate`
+
+All additions are optional members; nothing was removed or renamed.
+
+| Change | Old clients | Old servers |
+|---|---|---|
+| `AgentDelegation.result` (`summary`, `structured`, `artifact_ids`, `error`) and `AgentDelegation.delivery` (`notify` / `wake_parent` / `await_in_turn`) | ignore the members | never send them (treat as `notify`, no result) |
+| `AgentResultPayload` (item) gains `status`, `structured`, `artifact_ids` | ignore them; `success` and `summary` keep their meaning | never send them |
+| `AgentDelegateParams.child_session_id` is now optional (absent = new child); new `agent_id`, `resume_parent` | requests that always send `child_session_id` keep their meaning | answered `agent.delegate` with not-implemented |
+| `agent.inspect` fills `recent_items` and `pending_approvals` | the members existed (were empty) | empty arrays |
+| `agent.spawn` accepts `new_worktree` / `branch` | the members existed (were rejected) | validation error |
+
 ## Obligations on receivers (what makes additions safe)
 
 Every implementation, client or server, MUST:

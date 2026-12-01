@@ -25,6 +25,7 @@ pub mod project;
 pub mod recovery;
 pub mod relay;
 pub mod session;
+pub mod settlement;
 pub mod snapshot;
 pub mod testing;
 pub mod transitions;
@@ -55,7 +56,8 @@ pub use hub::{
     SubscriptionFilter, SubscriptionFrame, SubscriptionHub,
 };
 pub use orchestration::{
-    ChildInspection, ChildStop, ChildView, CollectedResult, OrchestrationService, SpawnChild,
+    ChildInspection, ChildOutcome, ChildStop, ChildView, ChildWorktree, CollectedResult,
+    DelegateTask, InTurnResult, OrchestrationService, SpawnChild,
 };
 pub use principal::{Grant, Principal, SessionAccess};
 pub use project::{
@@ -64,6 +66,7 @@ pub use project::{
 pub use recovery::{REQUIRES_INTERVENTION_CODE, RecoveryReport, RecoveryService};
 pub use relay::{OutboxRelay, RelayHandle, RelaySink, ShutdownReport};
 pub use session::{CreateSession, ForkRequest, SessionPatch, SessionService};
+pub use settlement::{ReactingSink, SettlementReactor};
 pub use snapshot::SessionSnapshotView;
 pub use turn::{
     MAX_INPUT_BYTES, StartDisposition, StartTurn, StartedTurn, SteerOutcome, TurnService,

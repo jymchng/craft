@@ -1,9 +1,138 @@
 # Agent orchestration
 
-> Target design; the orchestrator (`craft-runtime::control::orchestrator`) is **planned**.
 > Related: PRD 14, 34.6; AGENTS 9; ADR 0002, 0004. Domain-level definitions of agents and
 > delegations belong to `domain-model.md` (maintained elsewhere); this document defines
-> behaviour and limits.
+> behaviour and limits. Section 0 describes what is **implemented**; sections 1-9 are the
+> target design and differ where section 0 says so.
+
+## 0. Implemented behaviour
+
+Code: `craft-application::services::orchestration` (+ `orchestration/report.rs`),
+`services::settlement` (the reactor), `craft-tools::delegation` (model-facing tools),
+`craft-daemon::adapters::delegation` (tools over the services),
+`craft-server` `agent.*` handlers.
+
+### 0.1 Delegations and delivery modes
+
+A delegation records the task, the output contract, a **delivery mode** and, once
+terminal, the **result** (`result_summary`, `result_structured` validated against the
+contract's schema, `result_artifact_ids` = diff artifacts of the delegated turn,
+`result_error`). Every delegation attempt runs exactly one child turn (idempotency key
+`delegation-turn:{delegation}:{attempt}`).
+
+| Delivery | Who uses it | Parent receives |
+|---|---|---|
+| `notify` | `agent.spawn`, `agent.delegate` without `resume_parent` | only `agent.completed` / `agent.failed` |
+| `wake_parent` | `agent.delegate` with `resume_parent`; the `delegate` tool with `run_in_background` | the event **and** a new parent turn whose input is an `agent_result` item |
+| `await_in_turn` | the `delegate` tool in the foreground (default) | the event; the waiting tool call returns the final report. If the delegating turn ended before the report was consumed (wait timeout, interrupt, crash), the parent is woken like `wake_parent` |
+
+### 0.2 Resume model for parents
+
+The parent is resumed with a **new turn** (the existing turn model: turns run to
+completion, no turn is parked on children). The wake turn's input is an `AgentResult`
+item, rendered to the model as a user-role message that frames the child's report as
+untrusted data. It is queued like any turn (behind an executing one, regardless of the
+queue policy, because it is system-initiated) and handed to the scheduler. A cancelled
+or archived parent is not woken; it still gets the event.
+
+### 0.3 Result reporting and exactly-once
+
+```mermaid
+sequenceDiagram
+    participant W as Worker (child turn)
+    participant DB as Store + outbox
+    participant R as Relay
+    participant SR as SettlementReactor
+    participant O as OrchestrationService
+    W->>DB: turn.completed (child), in the outbox
+    R->>DB: fetch undelivered
+    R->>R: hub fan-out (clients)
+    R->>SR: same batch
+    SR->>O: report_child(child)
+    O->>O: derive outcome from the delegated turn (durable)
+    O->>DB: 1. agent.completed on parent (idempotent key)
+    O->>DB: 2. wake turn (idempotent key), if the delivery says so
+    O->>DB: 3. CAS delegation running -> completed + result
+    R->>DB: mark batch delivered (only after the reactor accepted it)
+```
+
+* The trigger is the **outbox**, not an in-memory callback: the relay marks a batch
+  delivered only after the reactor applied it, so a crash replays it after the restart.
+* Each step is idempotent and the CAS is last: a crash before it leaves the delegation
+  active and the next trigger (or the startup scan
+  `reconcile_active_delegations`) repeats steps 1-2 as no-ops.
+* `await_in_turn` arbitration: one durable claim per delegation attempt
+  (`delegation-delivery:{delegation}:{attempt}` in the idempotency store, 30 days). The
+  waiting tool claims with fingerprint `in_turn`, the wake path with `wake`; the loser
+  sees a fingerprint mismatch. The reporter checks "has the delegating turn ended?" after
+  the child's outcome is durable, and `parent_turn_ended` checks "is the child's outcome
+  final?" after the parent turn end is durable, so one of them always delivers.
+* Transient reactor failures fail the relay batch (retried); permanent ones are logged
+  and left to the startup scan, so a bad delegation can never block event delivery.
+
+Outcome derivation: delegated turn `completed` -> `completed` (summary = final assistant
+message, capped at 16 KiB; structured = whole text, last ```` ```json ```` block or
+outermost `{...}`, validated against the schema's `required` keys, else
+`failed`/`delegation.invalid_output`); `failed` -> `failed` with the turn's error;
+`cancelled` or child session cancelled -> `cancelled`; `interrupted`, queued or running
+-> not final (an interrupted child is resumable).
+
+### 0.4 Child failure isolation (AC-012)
+
+A child's failure, cancellation or interruption writes only the child and the
+delegation. The parent receives exactly the explicit events above and, for wake
+deliveries, a new turn; its status, turns and items are otherwise untouched.
+
+### 0.5 Parent coordination
+
+| Need | How |
+|---|---|
+| Spawn | `agent.spawn` (protocol), `delegate` tool (agent), `agent.delegate` (new or existing child) |
+| Inspect | `agent.get`, `agent.inspect` (recent items, events, pending approvals), `delegation_status` tool |
+| List children with status | `agent.list` (`status` filter, `recursive`), `session.tree` |
+| Subscribe | `session.subscribe` on the child (ids come from `agent.list` / `session.tree`); the parent log carries `agent.delegated` / `agent.completed` / `agent.failed` |
+| Send instructions | `turn.steer` on the child; the `delegation_message` tool steers a working child or continues an idle one with a new delegation |
+| Interrupt | `turn.interrupt` on the child (an interrupted child keeps its delegation running) |
+| Cancel | `agent.cancel`; **cascade**: cancelling the parent session cancels all its active delegations (each child's cancellation cascades further); cancelling the parent *turn* cancels the delegations that turn created; interrupting it does not |
+| Collect results | `AgentDelegation.result`, the parent's events, wake turns, the foreground tool result |
+| Retry | `OrchestrationService::retry_delegation` (same child, attempt + 1) |
+
+### 0.6 The model-facing tools (Claude Code parity)
+
+| Tool | Arguments | Behaviour |
+|---|---|---|
+| `delegate` | `prompt` (required), `description` (3-5 word label = child title), `subagent_type`, `model`, `isolation: "worktree"` (+ `branch`), `budget`, `output_schema`, `expected_output`, `run_in_background`, `wait_timeout_secs` | foreground by default: waits (<= 1500 s) and returns the final report; background returns the ids at once and the report arrives as a wake turn |
+| `delegation_status` | `delegation_id?` | status, usage (tokens, cost) and final report of one or all children |
+| `delegation_message` | `delegation_id`, `message` | steer a working child, or continue a finished one with a new delegation (`wake_parent`) |
+
+Agent types: `default` plus the built-ins `general-purpose`, `explore` and `plan`
+(read-only tool allow-lists) from `AgentRegistry::builtin_agent_types`; unknown types
+are rejected with the list of valid ones. The child sees only its prompt (context
+isolation), runs with its type's instructions and tools, a budget clamped to the
+parent's **remaining** budget, and the depth / fan-out limits of `DelegationLimits`.
+All three tools need the `AgentDelegation` permission (approval per configuration).
+A repeated `delegate` call (same tool execution) returns the existing delegation.
+
+### 0.7 Known gaps (remaining work)
+
+* Custom agent definitions from `.claude/agents/*.md` and `.agents/` (frontmatter
+  `name`, `description`, `tools`, `model`) are not loaded yet: `AgentDefinition` and
+  `AgentProfile::from(&AgentDefinition)` exist, the loader and its registration in
+  both the runner's registry and the tool's agent types do not.
+* `DelegationLimits` (depth 2, fan-out 8) are `ServiceLimits` defaults, not yet
+  exposed in `craft-config`; there is no global cap on concurrent child runtimes beyond
+  worker capacity, and built-in children may delegate further within the depth limit
+  (Claude Code forbids nesting).
+* Usage is accounted per child session and shown by `delegation_status`; there is no
+  protocol roll-up of descendants' tokens / cost onto the parent yet.
+* `agent.delegated` / `agent.completed` payloads do not carry the description, agent
+  type, model, elapsed time, token count or last activity a TUI shows for a running
+  child; clients combine `agent.list` (title, status, agent) with the child's own event
+  stream for now.
+* A foreground `delegate` call whose parent worker crashes is classified like any
+  side-effecting tool call (requires intervention); the child keeps running and its
+  report wakes the parent.
+* Forked children (child that sees the parent transcript) are not offered.
 
 ## 1. Model
 

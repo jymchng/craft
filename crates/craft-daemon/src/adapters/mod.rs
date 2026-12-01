@@ -22,6 +22,7 @@ mod admission;
 mod approval;
 mod artifact_store;
 mod conversation;
+mod delegation;
 mod executors;
 mod process;
 mod publisher;
@@ -34,6 +35,7 @@ pub use approval::{
 };
 pub use artifact_store::FsArtifactStore;
 pub use conversation::RepoConversationSource;
+pub use delegation::OrchestrationBackend;
 pub use executors::WorkspaceExecutor;
 pub use process::{ManagedProcessControl, ProcessEventRecorder};
 pub use publisher::StoreEventPublisher;

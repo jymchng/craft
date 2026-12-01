@@ -88,6 +88,8 @@ pub(crate) fn delegation(d: &AgentDelegation) -> HandlerResult<dto::AgentDelegat
         status: enum_to_wire(&d.status)?,
         created_at: d.created_at,
         completed_at: d.completed_at,
+        delivery: None,
+        result: None,
     })
 }
 

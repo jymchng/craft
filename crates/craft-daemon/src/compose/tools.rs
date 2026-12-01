@@ -3,19 +3,24 @@
 
 use std::sync::Arc;
 
-use craft_application::ports::{ConfigStore, ToolHost};
+use craft_application::ports::{ConfigStore, ToolHost, UsageRepo};
 use craft_application::services::ServiceContext;
 use craft_config::CraftConfig;
 use craft_domain::ids::UserId;
 use craft_observability::{MetricsRegistry, Redactor};
 use craft_permissions::{BrokerConfig, PermissionBroker};
-use craft_tools::{BuiltinConfig, ToolRegistry, ToolRuntime, ToolRuntimeDeps, register_builtins};
+use craft_runtime::agent::AgentRegistry;
+use craft_tools::delegation::AgentType;
+use craft_tools::{
+    BuiltinConfig, ToolRegistry, ToolRuntime, ToolRuntimeDeps, register_builtins,
+    register_delegation_tools,
+};
 
 use super::execution::Execution;
 use super::storage::Storage;
 use crate::adapters::{
-    DurableApprovalSink, LogAuditSink, StoreEventPublisher, StoredPolicyStore, configured_rules,
-    default_effect,
+    DurableApprovalSink, LogAuditSink, OrchestrationBackend, StoreEventPublisher,
+    StoredPolicyStore, configured_rules, default_effect,
 };
 use crate::error::DaemonError;
 
@@ -65,6 +70,16 @@ pub fn build(
     let registry = Arc::new(ToolRegistry::new());
     register_builtins(&registry, &BuiltinConfig::default())
         .map_err(|e| DaemonError::compose("the built-in tools", e))?;
+    let usage: Arc<dyn UsageRepo> = Arc::new(storage.store.clone());
+    register_delegation_tools(
+        &registry,
+        Arc::new(OrchestrationBackend::new(
+            Arc::clone(ctx),
+            usage,
+            delegation_agent_types()?,
+        )),
+    )
+    .map_err(|e| DaemonError::compose("the delegation tools", e))?;
 
     let runtime = ToolRuntime::builder(ToolRuntimeDeps {
         registry: Arc::clone(&registry),
@@ -92,4 +107,22 @@ pub fn build(
         registry,
         broker,
     })
+}
+
+/// The agent types the `delegate` tool offers: the default agent and the
+/// built-in types of the runner's registry (custom `.claude/agents` / `.agents`
+/// definitions are not loaded yet).
+fn delegation_agent_types() -> Result<Vec<AgentType>, DaemonError> {
+    let builtin = AgentRegistry::builtin_agent_types()
+        .map_err(|e| DaemonError::compose("the built-in agent types", e))?;
+    let mut types = vec![AgentType {
+        name: "default".to_owned(),
+        description: "The session's own agent configuration (all tools the session allows)."
+            .to_owned(),
+    }];
+    types.extend(builtin.into_iter().map(|p| AgentType {
+        name: p.id.to_string(),
+        description: p.description,
+    }));
+    Ok(types)
 }

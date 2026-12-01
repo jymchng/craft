@@ -417,6 +417,15 @@ pub struct AgentResultPayload {
     /// Result summary.
     #[serde(default)]
     pub summary: String,
+    /// Final delegation status (`completed`, `failed`, `cancelled`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub status: Option<super::DelegationStatus>,
+    /// Structured result (untrusted), when the output contract asked for one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub structured: Option<serde_json::Value>,
+    /// Artifacts produced by the child.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub artifact_ids: Vec<crate::ids::ArtifactId>,
 }
 
 /// One hit of a [`SearchResultPayload`].

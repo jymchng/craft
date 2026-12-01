@@ -1,21 +1,26 @@
 //! Domain to wire mapping for `agent`.
 //!
-//! * `AgentDelegation.attempt` and `result_summary` have no wire field.
+//! * `AgentDelegation.attempt` has no wire field; the stored result
+//!   (`result_summary`, `result_structured`, `result_artifact_ids`,
+//!   `result_error`) is the wire `result` of a terminal delegation.
 //! * Free-form `input_context` / `output_contract` values: a JSON string is the
 //!   summary / description; an object may carry `summary` (+ `item_ids`,
 //!   `artifact_ids`) / `description` (+ `schema`); any other JSON value is
 //!   stored as its JSON text. On output they are always objects.
 //! * `SessionSummary.status`: the domain's `cancelled` has no wire name and is
 //!   reported as `unknown` (an archived session is `archived`).
-//! * `agent.spawn` ignores nothing silently: `new_worktree` and `branch`
-//!   (workspace provisioning) are rejected with a validation error because
-//!   `OrchestrationService` cannot provision workspaces for children.
+//! * `agent.spawn` with `new_worktree` provisions a Git worktree of the
+//!   parent's repository for the child (`branch` optional); `branch` without
+//!   `new_worktree`, or `new_worktree` with `workspace_id`, is a validation
+//!   error.
+//! * `agent.delegate` with `resume_parent: true` maps to the `wake_parent`
+//!   delivery, otherwise `notify`.
 
-use craft_application::services::{ChildView, SpawnChild};
+use craft_application::services::{ChildView, ChildWorktree, DelegateTask, SpawnChild};
 use craft_domain::entities as d;
 use craft_domain::names::{AgentId, ModelId, ProviderId};
 use craft_protocol::dto as w;
-use craft_protocol::methods::AgentSpawnParams;
+use craft_protocol::methods::{AgentDelegateParams, AgentSpawnParams};
 use serde_json::{Value, json};
 
 use super::common::{HandlerError, HandlerResult, dom, enum_to_domain, enum_to_wire, wire};
@@ -78,7 +83,33 @@ pub(crate) fn delegation(x: &d::AgentDelegation) -> HandlerResult<w::AgentDelega
         status: enum_to_wire(&x.status)?,
         created_at: x.created_at,
         completed_at: x.completed_at,
+        delivery: Some(match x.delivery {
+            d::ResultDelivery::Notify => w::ResultDelivery::Notify,
+            d::ResultDelivery::WakeParent => w::ResultDelivery::WakeParent,
+            d::ResultDelivery::AwaitInTurn => w::ResultDelivery::AwaitInTurn,
+        }),
+        result: delegation_result(x)?,
     })
+}
+
+/// The wire result of a terminal delegation.
+fn delegation_result(x: &d::AgentDelegation) -> HandlerResult<Option<w::DelegationResult>> {
+    if x.is_active() {
+        return Ok(None);
+    }
+    let Some(summary) = x.result_summary.clone() else {
+        return Ok(None);
+    };
+    Ok(Some(w::DelegationResult {
+        summary,
+        structured: x.result_structured.clone(),
+        artifact_ids: x
+            .result_artifact_ids
+            .iter()
+            .map(wire)
+            .collect::<HandlerResult<Vec<_>>>()?,
+        error: x.result_error.as_ref().map(super::execution::error_summary),
+    }))
 }
 
 /// Wire agent node from a child view.
@@ -206,10 +237,13 @@ pub(crate) fn session_config(c: &w::SessionConfig) -> HandlerResult<d::SessionCo
 
 /// Converts `agent.spawn` parameters.
 pub(crate) fn spawn_request(p: &AgentSpawnParams) -> HandlerResult<SpawnChild> {
-    if p.new_worktree || p.branch.is_some() {
+    if p.branch.is_some() && !p.new_worktree {
+        return Err(bad("branch", "a branch requires `new_worktree: true`"));
+    }
+    if p.new_worktree && p.workspace_id.is_some() {
         return Err(bad(
             "new_worktree",
-            "provisioning a worktree for a child is not supported by this server yet",
+            "`new_worktree` and `workspace_id` are mutually exclusive",
         ));
     }
     if p.task_description.trim().is_empty() {
@@ -229,9 +263,56 @@ pub(crate) fn spawn_request(p: &AgentSpawnParams) -> HandlerResult<SpawnChild> {
         .as_ref()
         .map(|w| dom(w.as_str(), "workspace_id"))
         .transpose()?;
+    req.worktree = p.new_worktree.then(|| ChildWorktree {
+        branch: p.branch.clone(),
+    });
     // The child starts working on its task right away.
     req.start_turn_input = Some(p.task_description.clone());
     Ok(req)
+}
+
+/// `agent.delegate` without a child: a new child whose turn starts at once.
+pub(crate) fn delegate_new_request(p: &AgentDelegateParams) -> HandlerResult<SpawnChild> {
+    if p.task_description.trim().is_empty() {
+        return Err(bad("task_description", "must not be empty"));
+    }
+    let agent: AgentId = match &p.agent_id {
+        Some(a) => agent_to_domain(a)?,
+        None => AgentId::new("default").map_err(|e| bad("agent_id", &e.message))?,
+    };
+    let mut req = SpawnChild::new(agent, p.task_description.clone());
+    req.input_context = context(p.input_context.as_ref())?;
+    req.output_contract = contract(p.output_contract.as_ref());
+    req.delivery = delivery(p.resume_parent);
+    req.start_turn_input = Some(p.task_description.clone());
+    Ok(req)
+}
+
+/// `agent.delegate` to an existing child.
+pub(crate) fn delegate_existing_request(p: &AgentDelegateParams) -> HandlerResult<DelegateTask> {
+    if p.task_description.trim().is_empty() {
+        return Err(bad("task_description", "must not be empty"));
+    }
+    if p.agent_id.is_some() {
+        return Err(bad(
+            "agent_id",
+            "an existing child keeps its agent profile; omit `agent_id`",
+        ));
+    }
+    Ok(DelegateTask {
+        task_description: p.task_description.clone(),
+        input_context: context(p.input_context.as_ref())?,
+        output_contract: contract(p.output_contract.as_ref()),
+        delivery: delivery(p.resume_parent),
+    })
+}
+
+fn delivery(resume_parent: bool) -> d::ResultDelivery {
+    if resume_parent {
+        d::ResultDelivery::WakeParent
+    } else {
+        d::ResultDelivery::Notify
+    }
 }
 
 /// Whether a delegation status is selected by a wire filter.

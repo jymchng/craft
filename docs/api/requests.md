@@ -215,10 +215,10 @@ request never undoes persisted effects; to stop agent work use `session.interrup
 |---|---|---|---|---|---|
 | `agent.list` | `AgentListParams` | `AgentListResult` | session observer | `read_only` |  |
 | `agent.get` | `AgentGetParams` | `AgentResult` | session observer | `read_only` |  |
-| `agent.spawn` | `AgentSpawnParams` | `AgentResult` | session editor | `keyed` | Creates a child session (a genuine durable session) and delegates a task. |
-| `agent.delegate` | `AgentDelegateParams` | `AgentResult` | session editor | `keyed` | Delegates to an existing child session. |
+| `agent.spawn` | `AgentSpawnParams` | `AgentResult` | session editor | `keyed` | Creates a child session (a genuine durable session) and delegates a task; `new_worktree` (+ optional `branch`) gives it its own Git worktree. |
+| `agent.delegate` | `AgentDelegateParams` | `AgentResult` | session editor | `keyed` | Human-initiated delegation: a new task for an existing child (`child_session_id`, refused while it has an active delegation) or, without it, a new child that starts at once. `resume_parent: true` resumes the parent agent with the result (a new parent turn); otherwise the parent only gets `agent.completed` / `agent.failed`. |
 | `agent.cancel` | `AgentGetParams` | `AgentResult` | session editor | `natural` |  |
-| `agent.inspect` | `AgentGetParams` | `AgentInspectResult` | session observer | `read_only` |  |
+| `agent.inspect` | `AgentGetParams` | `AgentInspectResult` | session observer | `read_only` | The child's last 20 items, last 20 events and its pending approvals. |
 
 ### `process.*`
 

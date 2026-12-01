@@ -541,8 +541,8 @@ embedded resources). Payload schemas are versioned per event type through
 | `agent.delegated` | `AgentEventPayload` | Task delegated. |
 | `agent.started` | `AgentEventPayload` | Agent started. |
 | `agent.progress` | `AgentEventPayload` | Progress message. Live: a `stream.notify` update (`AgentProgressStreamPayload`), never sequenced. |
-| `agent.completed` | `AgentEventPayload` | Completed. |
-| `agent.failed` | `AgentEventPayload` | Failed. |
+| `agent.completed` | `AgentEventPayload` | A delegation completed: appended once (idempotency key `delegation-result:{delegation}:{attempt}`) to the **parent** log with a bounded summary; the full result is on the delegation (`AgentDelegation.result`). |
+| `agent.failed` | `AgentEventPayload` | A delegation failed or was cancelled (`error.code` `delegation.cancelled`, `delegation.invalid_output`, or the child turn's error code); appended once to the parent log. |
 
 ### `process.*`
 

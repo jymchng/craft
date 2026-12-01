@@ -3,7 +3,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use super::{SessionSummary, default_schema_version};
-use crate::ids::{AgentId, DelegationId, SessionId};
+use crate::ids::{AgentId, ArtifactId, DelegationId, SessionId};
 
 wire_enum!(
     /// State of a delegation.
@@ -53,6 +53,43 @@ pub struct AgentDelegation {
     /// Completion time.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub completed_at: Option<DateTime<Utc>>,
+    /// How the result reaches the parent (absent from older servers: treat
+    /// as `notify`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub delivery: Option<ResultDelivery>,
+    /// The child's result once the delegation is completed, failed or
+    /// cancelled. All text in it is untrusted child output.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub result: Option<DelegationResult>,
+}
+
+wire_enum!(
+    /// How a delegation's result reaches the parent session.
+    ResultDelivery {
+        /// Only the `agent.completed` / `agent.failed` event on the parent.
+        Notify => "notify",
+        /// The event plus a new parent turn whose input is the result.
+        WakeParent => "wake_parent",
+        /// The delegating tool call waits inside the parent's turn; the parent
+        /// is woken only if that turn ended before the result arrived.
+        AwaitInTurn => "await_in_turn",
+    }
+);
+
+/// Result of a finished delegation (`AgentDelegation.result`).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct DelegationResult {
+    /// Summary: the child's final message, or the failure reason.
+    pub summary: String,
+    /// Structured result validated against the output contract's schema.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub structured: Option<Value>,
+    /// Artifacts produced by the child (diffs, reports).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub artifact_ids: Vec<ArtifactId>,
+    /// Why the delegation failed or was cancelled.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub error: Option<super::ErrorSummary>,
 }
 
 /// A delegation together with its child session summary (`agent.list`,

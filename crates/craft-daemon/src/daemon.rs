@@ -351,7 +351,29 @@ impl Daemon {
             "startup recovery finished"
         );
 
-        // 7. owned background tasks.
+        // Delegations whose child finished while no reactor ran (the
+        // outbox replays most of them; this settles the rest). Best effort:
+        // a failure is retried by the next start.
+        match composition
+            .services
+            .orchestration
+            .reconcile_active_delegations()
+            .await
+        {
+            Ok(settled) => tracing::info!(
+                component = "daemon",
+                delegations_settled = settled,
+                "delegation reconciliation finished"
+            ),
+            Err(e) => tracing::warn!(
+                component = "daemon",
+                error = %e,
+                "delegation reconciliation failed; retried at the next start"
+            ),
+        }
+
+        // 7. owned background tasks (the relay also applies the settlement
+        // follow-ups: child results, parent wake-ups, cascades, late steers).
         running.relay = Some(composition.services.start_relay());
         running.sweeper = Some(composition.services.start_approval_sweeper());
 

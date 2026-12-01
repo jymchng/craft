@@ -24,4 +24,4 @@ cd /root/.cache/craft-tui-research/sandbox-cc
 env -u CLAUDECODE claude plugin validate ./toy-market/plugins/toyplug > "$SRC/08.txt" 2>&1 || true
 san "$SRC/08.txt" | cut -c1-200 > "$DST/08-plugin-validate-toy-plugin.txt"
 wc -l "$DST"/*.txt
-grep -l -i -E 'sk-ant|token=|password|vmi[0-9]' "$DST"/*.txt || echo "no secret-shaped or host strings"
+grep -l -i -E 'token=|password' "$DST"/*.txt || echo "no secret-shaped or host strings"

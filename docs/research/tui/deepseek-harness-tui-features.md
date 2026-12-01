@@ -50,9 +50,16 @@ DeepSeek-rooted TUI, now multi-provider and explicitly not affiliated with DeepS
 | Codewhale (ex DeepSeek-TUI) | <https://github.com/codewhale-hq/CodeWhale> (redirect from `Hmbown/CodeWhale`) | Community, independent ("not affiliated with DeepSeek") | Rust, ratatui (vendored `vendor/codewhale-ratatui`), crossterm | MIT | about 41.2k stars, 3.6k forks (GitHub page); version 0.10.5; head commit 2026-12-01; `crates/tui` alone is about 477k lines of Rust | **Yes.** Full-screen and inline, mouse, workbar, pickers | Source `CW:Cargo.toml`; Documented `CW:README.md`, `CW:docs/REBRAND.md` |
 | First-party `@deepseek-ai/dsh-tui` (removed) | was `packages/ui/tui` in the harness repo | Official | TypeScript on `pi-tui` | MIT | Deleted by decision dated 2026-08-04; **absent from every public tag** (oldest public tag `dsh-v0.1.0-rc.7`, 2026-08-17, has no TUI path) | Was a full-screen TUI; no public source | Documented `DSH:.agents/notes/archived/simplification/2026-08-04-remove-tui-package.md`; Source: `git ls-tree` of tag `dsh-v0.1.0-rc.7` shows no `tui` path |
 | `turtle-ui` (out-of-tree `tui` profile) | `github:deepseek-harness/turtle-ui` | Named in official CLI docs | unknown | unknown | Repository returns 404; the `deepseek-harness` org lists no public repositories | Unknown | Documented `DSH:apps/cli/reference/README.md:102`; Unverified beyond that |
-| Deep Code (`@vegamo` npm scope) | TODO | Community (listed in DeepSeek's `awesome-deepseek-agent`) | TODO | TODO | TODO | TODO | Unverified (<https://github.com/deepseek-ai/awesome-deepseek-agent>) |
-| Reasonix (`esengine/DeepSeek-Reasonix`) | <https://pkg.go.dev/github.com/esengine/DeepSeek-Reasonix> | Community | Go (inferred from pkg.go.dev listing) | TODO | TODO | TODO | Unverified |
-| `kirineko/deepy`, `usewhale/whale`, `guoxiucai/dsh-code`, `guobaren/dsh`, PyPI `deepseek-agent`, `Doriandarko/deepseek-engineer`, `holasoymalva/deepseek-cli` | TODO | Community | TODO | TODO | TODO | TODO | Unverified (search hits only; pages not read) |
+| Reasonix (`esengine/DeepSeek-Reasonix`) | <https://github.com/esengine/DeepSeek-Reasonix> | Community | TypeScript topic; Go 1.25+ CLI and Node 24+ Studio per build notes | MIT | about 36.1k stars, 2.6k forks | **Archived: "no longer maintained as of 2026-11-12"**, final release v2.61.0 | Yes, full-screen text UI (topics `tui`, `ink`) | Documented (GitHub page, summarised); disqualified as "actively maintained"; listed in the official awesome list |
+| Deep Code (`@vegamo/deepcode-cli`) | <https://github.com/lessweb/deepcode-cli> | Community; also sells a paid "DeepCode Plus" plan | Node / TypeScript (inferred) | MIT | about 2.2k stars, 228 forks, 841 commits | date not shown | Terminal app with Normal / Lite / Raw modes; full-screen not stated | Documented (GitHub page; <https://api-docs.deepseek.com/quick_start/agent_integrations/deepcode/> redirects to the awesome list) |
+| `Doriandarko/deepseek-engineer` | <https://github.com/Doriandarko/deepseek-engineer> | Community | Python | MIT | about 2.2k stars | 26 commits, no releases | Coloured terminal chat, not full-screen | Documented; stale experiment |
+| `usewhale/whale` | <https://github.com/usewhale/whale> | Community ("not affiliated with DeepSeek Inc.") | Go (inferred, Bubble Tea) | MIT | about 933 stars | README: "no longer maintained", points users to the DeepSeek Harness | Interactive TUI | Documented; self-reported 98% prompt-cache hit |
+| `holasoymalva/deepseek-cli` | <https://github.com/holasoymalva/deepseek-cli> | Community | TypeScript | MIT | about 333 stars | 14 commits | REPL only, not a TUI | Documented |
+| `guoxiucai/dsh-code` (`@tsingwill/dsh-code`) | <https://github.com/guoxiucai/dsh-code> | Community ("not affiliated with or endorsed by DeepSeek AI") | TypeScript (inferred) | MIT | 8 stars | 79 commits | Yes, alternate-screen mode, session picker; built on the harness runtime | Documented; negligible adoption |
+| `kirineko/deepy` (`deepy-cli`) | <https://github.com/kirineko/deepy> | Community | Python (Textual "Modern UI" plus Rich "Classic UI") | not shown | 16 stars | 226 commits, v0.2.34 | Yes (Textual) | Documented; negligible adoption |
+| PyPI `deepseek-agent` | <https://pypi.org/project/deepseek-agent/> | Community | Python | not verified | not verified | v0.6.6 (search snippet) | Rich-based interactive shell, not full-screen | **Unverified** (page failed to load) |
+| `guobaren/dsh` | <https://github.com/guobaren/dsh> | Fork of the official repository | TS / Python | MIT | 0 | inherited | No (Web UI only) | Documented; mirror, not a candidate |
+| Other `dsh` terminal front ends (`gxinxing/deepseek-harness-tui`, `openma-ai/martty`, `boxeryao/dsh-mini-tui`, `tomowang/dsh-tui`, `huiliyi37/dsh-tianshu-tui`) | names only | Community | mixed (Ink, ratatui) | n/a | not fetched | n/a | n/a | **Unverified** (search hits only) |
 
 DeepSeek's own integration list (`deepseek-ai/awesome-deepseek-agent`) names 23 third-party agent
 integrations including "DeepSeek-TUI", "Deep Code" and "Reasonix"; it names no official DeepSeek
@@ -60,25 +67,43 @@ terminal CLI. **Documented** (<https://github.com/deepseek-ai/awesome-deepseek-a
 
 ### 1.3 Choice, rationale, confidence
 
-- **Leaning (not final): primary subject = the official DeepSeek Harness as used in a terminal,
-  i.e. `dsh` plus the dsh-TUI plugin; secondary subject = Codewhale.**
-- Rationale for the leaning: the owner's phrase matches an official product name exactly, and the
-  other three subjects of the research wave (Codex CLI, OpenCode, Claude Code) are vendor or
-  flagship harnesses. The official harness has no first-party TUI, so its terminal experience is
-  the dsh-TUI plugin plus the harness-owned interaction services (commands, permission presets,
-  approvals, plan, todo, goal, compaction, sub-agents).
-- Rationale against: the brief's selection rule says an official harness *with a TUI* wins,
-  otherwise the most widely used DeepSeek-focused terminal agent. Read strictly, the official
-  harness has no TUI of its own, which makes **Codewhale** the primary (about 41k stars against
-  about 8.5k for dsh-TUI; larger and older TUI). Codewhale was also literally named "DeepSeek TUI"
-  until version 0.8.41.
-- Confidence: about 80% that the owner means the official DeepSeek Harness by name; about 55% that
-  dsh-TUI (rather than Codewhale) is the TUI they have in mind. **The owner should confirm.**
-- Consequence for this document: both are inventoried. At hand-off the Codewhale inventory (§3C) is
-  the most complete; the dsh-TUI inventory (§3A) covers launch, composer, keys and slash commands
-  only; the official-harness section (§3B) covers entry modes and the removed first-party TUI.
+Selection rule from the brief: an **official** DeepSeek harness **with a TUI** wins; otherwise the
+most widely used, actively maintained, DeepSeek-focused terminal agent with a full TUI.
+
+1. The official DeepSeek Harness (`dsh`) has **no TUI** (first-party TUI deleted 2026-08-04, absent
+   from every public tag; README documents the Web UI only). The first branch of the rule yields no
+   winner.
+2. Fallback branch, ranked by stars among active, DeepSeek-focused, full-TUI projects:
+   Codewhale (about 41.2k, Rust, active, ex "DeepSeek-TUI", the only terminal agent DeepSeek's own
+   `awesome-deepseek-agent` list names from this family) > dsh-TUI (about 8.5k, active) > Deep Code
+   (about 2.2k). Reasonix (about 36.1k) is **archived since 2026-11-12** and is excluded.
+3. **Primary subject chosen: Codewhale (`codewhale-hq/CodeWhale`).** Inventory section 3C is the
+   primary deliverable.
+4. **Plausible second subject: `dsh` + dsh-TUI.** In the wild "DeepSeek Harness" overwhelmingly
+   means the official `dsh` product (launched about 2026-08-13; coverage by InfoQ, SCMP, The New
+   Stack, Better Stack, 36Kr — **Documented**, via search results); the only terminal front end that
+   targets it directly and is widely used is dsh-TUI. If the owner means that product, the answer
+   is dsh-TUI (section 3A) plus the harness-owned interaction services (section 3B). It is
+   inventoried in full for this reason.
+
+Confidence: **about 50%** that Codewhale is the intended subject; **about 40%** that the owner
+means `dsh` and its terminal front end dsh-TUI; about 10% something else (for example a
+smaller project). The rule decides for Codewhale, the phrase itself points at `dsh`. **The owner
+should confirm.** Counter-evidence worth stating plainly:
+
+- dsh-TUI's README says it is the harness lead's top-recommended community plugin and was featured by
+  the harness's official WeChat account. This is **self-claimed and uncorroborated**: the DeepSeek
+  integration list does not name dsh-TUI or the harness, and a web search found no DeepSeek
+  statement endorsing it. The same README states that the listing organisation "does not endorse
+  community plugins" (**Unverified**, summarised page).
+- Codewhale disclaims affiliation with DeepSeek and now supports 50+ providers; DeepSeek is only the
+  default.
+
+Because the identification is uncertain, all three subjects are inventoried at similar depth;
+sections 4 to 6 note which subject each finding comes from.
 
 ---
+
 
 ## 2. Method and versions
 

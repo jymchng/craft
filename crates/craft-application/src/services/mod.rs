@@ -17,6 +17,7 @@ pub mod diagnostics;
 pub mod error;
 pub mod event;
 pub mod external;
+pub mod facade;
 pub mod hub;
 pub mod orchestration;
 pub mod principal;
@@ -29,6 +30,24 @@ pub mod testing;
 pub mod transitions;
 pub mod turn;
 
+pub use approval::{
+    ApprovalService, ApprovalSweeper, DecisionResult, SweepReport, SweeperHandle,
+};
+pub use diagnostics::{
+    ChildSummary, DiagnosticsService, Finding, InspectOptions, SessionInspection, Severity, Subject,
+};
+pub use event::{EventPage, EventService};
+pub use facade::Services;
+pub use hub::{
+    CloseReason, EphemeralEvent, ResyncReason, SubscribeRequest, Subscription, SubscriptionFilter,
+    SubscriptionFrame, SubscriptionHub,
+};
+pub use orchestration::{
+    ChildInspection, ChildStop, ChildView, CollectedResult, OrchestrationService, SpawnChild,
+};
+pub use recovery::{REQUIRES_INTERVENTION_CODE, RecoveryReport, RecoveryService};
+pub use relay::{OutboxRelay, RelayHandle, RelaySink, ShutdownReport};
+pub use snapshot::SessionSnapshotView;
 pub use attachment::{
     AttachRequest, AttachResult, AttachmentService, ClientCapabilities, ClientHello, Negotiated,
     Presence, Registration, ServerCapabilities,

@@ -1,0 +1,78 @@
+//! The ports: every boundary an infrastructure crate implements or a service
+//! consumes. Traits only (plus small value types and two trivial
+//! implementations); no backend lives here.
+//!
+//! | Area | Traits |
+//! |---|---|
+//! | Tenancy | [`OrganizationRepo`], [`UserRepo`], [`ProjectRepo`], [`WorkspaceRepo`] |
+//! | Sessions | [`SessionRepo`], [`TurnRepo`], [`ItemRepo`], [`TranscriptStore`] |
+//! | Execution plane records | [`RuntimeRepo`], [`WorkerRepo`], [`LeaseRepo`], [`ExecutionRepo`], [`ProviderInvocationRepo`], [`ToolExecutionRepo`], [`ProcessRepo`] |
+//! | Clients | [`ClientRepo`], [`AttachmentRepo`] |
+//! | Permissions | [`ApprovalRepo`], [`PolicyRepo`], [`DelegationRepo`] |
+//! | History | [`EventStore`], [`OutboxStore`], [`UnitOfWork`] |
+//! | Recovery and debugging | [`CheckpointStore`], [`SnapshotStore`], [`ReplayStore`], [`RedactionStore`] |
+//! | Cross-cutting | [`UsageRepo`], [`ConfigStore`], [`IdempotencyStore`], [`ArtifactStore`], [`TelemetrySink`], [`IdGenerator`], `Clock` |
+//! | Runtime-facing | [`ApprovalSink`], [`WorkerGateway`], [`EventPublisher`], [`ProviderUsageSink`] |
+//!
+//! All async traits use `async_trait` and are **dyn-compatible**: services hold
+//! `Arc<dyn Port>`. Every fallible method returns [`PortResult`].
+
+mod approval;
+mod artifact;
+mod attachment;
+mod error;
+mod event_store;
+mod execution;
+mod gateway;
+mod ids;
+mod misc;
+mod page;
+mod recovery;
+mod runtime;
+mod session;
+mod telemetry;
+mod tenancy;
+mod transcript;
+mod turn;
+mod uow;
+
+pub use approval::{ApprovalRepo, DelegationRepo, PolicyRepo};
+pub use artifact::{ArtifactStore, BlobInfo, ByteStream, ContentHash, PutOutcome};
+pub use attachment::{AttachmentRepo, ClientRepo};
+pub use error::{PortError, PortErrorKind, PortResult};
+pub use event_store::{
+    AppendOptions, ArchiveReceipt, EVENT_CURSOR_ENTITY, EventFilter, EventStore, ExpectedSequence,
+    OutboxEntry, OutboxId, OutboxStore, cursor_expired, cursor_invalid, is_cursor_expired,
+};
+pub use execution::{ExecutionRepo, ProcessRepo, ProviderInvocationRepo, ToolExecutionRepo};
+pub use gateway::{
+    ApprovalSink, EventPublisher, ProviderUsageSink, ResumeContext, TurnOutcome, WorkerGateway,
+};
+pub use ids::{IdGenerator, RandomIdGenerator};
+pub use misc::{
+    ConfigScope, ConfigStore, IdempotencyRecord, IdempotencyScope, IdempotencyState,
+    IdempotencyStore, UsageRepo,
+};
+pub use page::{
+    DEFAULT_PAGE_LIMIT, MAX_PAGE_LIMIT, Page, PageCursor, PageRequest, Revision, SortDirection,
+    Versioned,
+};
+pub use recovery::{CheckpointStore, RedactionStore, ReplayStore, SnapshotStore};
+pub use runtime::{LeaseRepo, RuntimeRepo, WorkerRepo};
+pub use session::{
+    ArchivedFilter, ParentFilter, SessionFilter, SessionQuery, SessionRepo, SessionSortKey,
+};
+#[cfg(feature = "observability")]
+pub use telemetry::RedactingTelemetrySink;
+pub use telemetry::{
+    BoundedTelemetrySink, NoopTelemetrySink, TelemetryKind, TelemetryRecord, TelemetrySink,
+};
+pub use tenancy::{OrganizationRepo, ProjectRepo, UserRepo, WorkspaceRepo};
+pub use transcript::{
+    ItemRepo, TranscriptAnchor, TranscriptFilter, TranscriptPage, TranscriptStore,
+};
+pub use turn::{CreateTurnOutcome, TurnRepo};
+pub use uow::{CommitReceipt, Precondition, UnitOfWork, WriteBatch, WriteOp};
+
+/// Time source, re-exported from the domain so services depend on one `Clock`.
+pub use craft_domain::clock::{Clock, FixedClock, ManualClock, SystemClock};

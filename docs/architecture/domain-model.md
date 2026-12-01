@@ -23,6 +23,7 @@ machines), [event-model.md](event-model.md) (events, cursors, versioning).
 | `hierarchy` | `DelegationLimits`, `SessionDepth` |
 | `idempotency` | `IdempotencyKey` |
 | `clock` | `Clock`, `SystemClock`, `FixedClock`, `ManualClock` |
+| `trace` | W3C-compatible `TraceId`, `SpanId` |
 | `errors` | `DomainError` taxonomy |
 
 ## 2. Identifiers
@@ -48,10 +49,20 @@ rejected).
 | `AttachmentId` | `att` | `CorrelationId` | `cor` |
 | `ClientId` | `cli` | `CausationId` | `cau` |
 | `ConnectionId` | `con` | `PolicyId` | `pol` |
-| `EventId` | `evt` | | |
+| `EventId` | `evt` | `ExecutionId` | `exn` |
+| `ProviderInvocationId` | `pvi` | `ReplayId` | `rpl` |
+| `RedactionId` | `rdc` | | |
 
 `From<EventId> for CausationId` lets an event that causes another event be
 used as its causation id.
+
+PRD 04 vocabulary maps onto existing identifiers (ADR 0010):
+`MessageId = ItemId` (a transcript message *is* an item) and
+`ToolInvocationId = ToolExecutionId` (type aliases, one id space each).
+
+`TraceId` (32 lowercase hex characters) and `SpanId` (16) in `trace` are
+W3C Trace Context compatible: never all zero, canonical spelling enforced,
+correlation only (never ordering, never metric labels).
 
 Name identifiers (`AgentId`, `ProviderId`, `ModelId`, `ToolId`, `SkillId`,
 `WorkflowId`) are validated strings: 1-128 characters of ASCII letters,
@@ -86,6 +97,12 @@ erDiagram
     SESSION ||--o{ CHECKPOINT : has
     SESSION ||--o{ ARTIFACT : stores
     SESSION ||--o{ DELEGATION : "delegates via"
+    SESSION ||--o{ EXECUTION : "attempts (initial, retry, replay, branch)"
+    EXECUTION ||--o{ EXECUTION : "parent of (retry, branch)"
+    EXECUTION ||--o{ PROVIDER_INVOCATION : "calls models (one per attempt)"
+    EXECUTION ||--o{ TOOL_EXECUTION : "runs tools"
+    EXECUTION ||--o{ REPLAY_MANIFEST : "is replayed by"
+    ITEM ||--o| REDACTION_RECORD : "withdrawn by"
 ```
 
 Ownership rules (AGENTS.md §5): a session is not a runtime; a session is not a
@@ -116,6 +133,17 @@ session, not a message in the parent conversation.
 | `PermissionPolicy`, `PermissionCategory`, `RiskLevel` | `entities::permission` | deterministic `resolve_policies` (deny wins, then most specific, `Ask` wins ties, default `Ask`); expired policies never match |
 | `ApprovalRequest`, `ApprovalDecision`, `ApprovalRule` | `entities::approval` | see [session-lifecycle.md](session-lifecycle.md) §7 |
 | `UsageRecord`, `UsageTotals` | `entities::usage` | integer micro-USD, saturating sums |
+| `Execution` (+`ExecutionKind`) | `entities::execution` | logical attempt (initial/continuation/retry/replay/branch); derived ones need a parent; retry only from a failed parent; failed stays inspectable |
+| `ProviderInvocation` (+`ProviderUsage`, `FinishReason`, `RetryInfo`) | `entities::provider_invocation` | one record per attempt; retry = new record with `original_invocation_id`; usage `{reported, estimated}`; raw payload refs only under `Diagnostic` capture |
+| `ToolExecution` (extended) | `entities::tool` | `SideEffectClass`, `ReplayPolicy` (unknown -> replay recorded result; unsafe re-execution policies rejected), permission decision + approval refs, artifact refs |
+| `ReplayManifest` (+`ReplayMode`, `ReplayConfiguration`) | `entities::replay` | `may_cause_external_side_effects()`; side-effecting modes need explicit acknowledgement; never targets its source execution |
+| `CapturePolicy`, `PartialStreamPolicy` | `entities::capture` | `Minimal`/`Standard`/`Diagnostic` with predicate helpers; partial-stream persistence policy |
+| `RetentionPolicy`, `RetentionScope` | `entities::retention` | session > project > global resolution; zero-day retention rejected |
+| `RedactionRecord` | `entities::redaction` | append-only, explicit; no mutating methods; required by `Item::redact` |
+| `IncompleteOperation`, `RecoveryClass` | `entities::recovery` | `classify_incomplete`: side-effecting/unknown with no recorded outcome is never `SafelyRetryable` |
+| `CheckpointPayload` | `entities::checkpoint` | versioned, exact event sequence, content hash (`seal` / `verify_integrity`), future versions refused |
+| `ArtifactRef` | `entities::artifact` | artifact id + optional pinned SHA-256 |
+| `TranscriptEntryKind`, `MessageLifecycle` | `entities::transcript` | views over `ItemKind` / `ItemStatus` |
 
 Money is always integer **micro-US-dollars** (`cost_micro_usd`) to avoid float
 drift.

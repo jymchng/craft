@@ -1,0 +1,17 @@
+{
+  "causation_id": "cau_01a2304b-e237-7042-a616-fead542b031b",
+  "correlation_id": "cor_01a2304b-e237-7042-a616-feacbf560bde",
+  "event_id": "evt_01a2304b-e237-7042-a616-feae3a15ba62",
+  "event_type": "process.terminated",
+  "payload": {
+    "process_id": "prc_01a2304b-e237-7042-a616-feabad2d55aa",
+    "signal": 15
+  },
+  "runtime_generation": 2,
+  "runtime_id": "rtm_01a2304b-e237-7042-a616-feb0c1ff32a1",
+  "schema_version": 1,
+  "sequence": 5,
+  "session_id": "ses_01926f1c-3b7a-7d2e-8c11-5a4b9e0f7d51",
+  "timestamp": "2026-12-01T10:00:00Z",
+  "turn_id": "trn_01a2304b-e237-7042-a616-feaf3b88bb2f"
+}

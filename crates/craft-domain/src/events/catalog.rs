@@ -8,6 +8,7 @@ use serde::{Deserialize, Serialize};
 
 use super::kind::UnknownEventType;
 use super::payloads::*;
+use super::upcast::UpcasterRegistry;
 use crate::errors::ValidationError;
 
 /// The schema version produced by this build for every event type.
@@ -35,6 +36,51 @@ pub enum EventCategory {
     Agent,
     /// `process.*`
     Process,
+    /// `execution.*` (PRD 04)
+    Execution,
+    /// `message.*` (PRD 04)
+    Message,
+    /// `provider.*` (PRD 04)
+    Provider,
+    /// `worker.*` (PRD 04)
+    Worker,
+    /// `checkpoint.*` (PRD 04)
+    Checkpoint,
+    /// `replay.*` (PRD 04)
+    Replay,
+}
+
+/// How an event type is persisted and delivered (PRD 04 §4.3).
+///
+/// This is the explicit boundary between *durable event publication*,
+/// *ephemeral streaming updates* and *best-effort operational telemetry*.
+/// A runtime component must never assume an event is durable merely because
+/// it was broadcast; conversely it must not write high-frequency chunks as
+/// individual durable events.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum EventDurability {
+    /// Persisted in the session event log, sequenced, replayable, never
+    /// dropped. A runtime action is complete only after the event commits.
+    Durable,
+    /// Per-chunk stream updates (`item.delta`, `tool.execution.output`,
+    /// `process.output`, `agent.progress`). Delivered live; persisted only as
+    /// **coalesced batches** under the capture/partial-stream policy, and
+    /// compactable once the finalizing durable event exists. Consumers must be
+    /// able to reconstruct state from the finalizing event alone.
+    EphemeralStream,
+    /// Best-effort operational telemetry (`runtime.heartbeat`). Never written
+    /// to the event log: the event store rejects it. Durable liveness lives
+    /// on the worker/runtime rows and in `worker.lease.*` events.
+    TelemetryOnly,
+}
+
+impl EventDurability {
+    /// Whether the event store accepts events of this class.
+    #[must_use]
+    pub const fn is_persistable(self) -> bool {
+        !matches!(self, Self::TelemetryOnly)
+    }
 }
 
 macro_rules! define_events {
@@ -141,15 +187,27 @@ macro_rules! define_events {
                 }
             }
 
-            /// Decode a payload body for `event_type`.
+            /// Decode a payload body for `event_type` using the build's
+            /// [`UpcasterRegistry::builtin`].
             ///
             /// Returns the typed payload when the type is known and
-            /// `schema_version` is within `1..=current`; otherwise the raw
-            /// JSON as [`EventPayload::Unknown`]. A *known type at a
-            /// supported version* whose body does not parse is an error (the
-            /// record is corrupt or violates the schema), not silently
-            /// downgraded.
+            /// `schema_version` is within `1..=current` (older versions are
+            /// upcast first); otherwise the raw JSON as
+            /// [`EventPayload::Unknown`]. A *known type at a supported
+            /// version* whose body does not parse is an error (the record is
+            /// corrupt or violates the schema), not silently downgraded.
             pub fn decode_typed(
+                event_type: EventType,
+                schema_version: u32,
+                value: serde_json::Value,
+            ) -> Result<EventPayload, ValidationError> {
+                Self::decode_with(&UpcasterRegistry::builtin(), event_type, schema_version, value)
+            }
+
+            /// Like [`decode_typed`](Self::decode_typed) with an explicit
+            /// upcaster registry.
+            pub fn decode_with(
+                registry: &UpcasterRegistry,
                 event_type: EventType,
                 schema_version: u32,
                 value: serde_json::Value,
@@ -157,9 +215,17 @@ macro_rules! define_events {
                 if schema_version == 0 {
                     return Err(ValidationError::new("schema_version", "must be >= 1"));
                 }
-                if schema_version > event_type.current_schema_version() {
+                let current = event_type.current_schema_version();
+                if schema_version > current {
                     return Ok(EventPayload::Unknown(value));
                 }
+                let value = if schema_version < current {
+                    registry
+                        .upcast(event_type, schema_version, current, value)
+                        .map_err(|e| ValidationError::new("payload", e.to_string()))?
+                } else {
+                    value
+                };
                 match event_type {
                     $(
                         EventType::$variant => serde_json::from_value::<$payload>(value)
@@ -236,9 +302,79 @@ define_events! {
     ProcessExited => ("process.exited", ProcessExitedPayload, Process),
     ProcessTerminated => ("process.terminated", ProcessTerminatedPayload, Process),
     ProcessFailed => ("process.failed", ProcessFailedPayload, Process),
+    // ---- PRD 04 additions (see event-model.md section 2.1) ----
+    // Execution events
+    ExecutionCreated => ("execution.created", ExecutionCreatedPayload, Execution),
+    ExecutionStarted => ("execution.started", ExecutionRefPayload, Execution),
+    ExecutionCompleted => ("execution.completed", ExecutionRefPayload, Execution),
+    ExecutionFailed => ("execution.failed", ExecutionFailedPayload, Execution),
+    ExecutionInterrupted => ("execution.interrupted", ExecutionInterruptedPayload, Execution),
+    ExecutionRetried => ("execution.retried", ExecutionRetriedPayload, Execution),
+    ExecutionRecovered => ("execution.recovered", ExecutionRecoveredPayload, Execution),
+    ExecutionBranched => ("execution.branched", ExecutionBranchedPayload, Execution),
+    // Message (transcript projection) events
+    MessageCreated => ("message.created", MessageCreatedPayload, Message),
+    MessageUpdated => ("message.updated", MessageUpdatedPayload, Message),
+    MessageFinalized => ("message.finalized", MessageFinalizedPayload, Message),
+    MessageRedacted => ("message.redacted", MessageRedactedPayload, Message),
+    // Provider events
+    ProviderInvocationStarted => (
+        "provider.invocation.started", ProviderInvocationStartedPayload, Provider
+    ),
+    ProviderInvocationCompleted => (
+        "provider.invocation.completed", ProviderInvocationCompletedPayload, Provider
+    ),
+    ProviderInvocationFailed => (
+        "provider.invocation.failed", ProviderInvocationFailedPayload, Provider
+    ),
+    ProviderInvocationCancelled => (
+        "provider.invocation.cancelled", ProviderInvocationCancelledPayload, Provider
+    ),
+    ProviderRequestPrepared => (
+        "provider.request.prepared", ProviderRequestPreparedPayload, Provider
+    ),
+    ProviderRequestSent => ("provider.request.sent", ProviderRequestSentPayload, Provider),
+    ProviderFirstToken => ("provider.first_token", ProviderFirstTokenPayload, Provider),
+    ProviderRetryScheduled => (
+        "provider.retry.scheduled", ProviderRetryScheduledPayload, Provider
+    ),
+    // Tool / permission additions
+    ToolExecutionCancelled => (
+        "tool.execution.cancelled", ToolExecutionCancelledPayload, Tool
+    ),
+    PermissionEvaluated => ("permission.evaluated", PermissionEvaluatedPayload, Permission),
+    // Worker events
+    WorkerAssigned => ("worker.assigned", WorkerAssignedPayload, Worker),
+    WorkerLeaseAcquired => ("worker.lease.acquired", WorkerLeasePayload, Worker),
+    WorkerLeaseRenewed => ("worker.lease.renewed", WorkerLeasePayload, Worker),
+    WorkerLeaseExpired => ("worker.lease.expired", WorkerLeasePayload, Worker),
+    WorkerLost => ("worker.lost", WorkerLostPayload, Worker),
+    WorkerRecovered => ("worker.recovered", WorkerRecoveredPayload, Worker),
+    // Checkpoint events
+    CheckpointCreated => ("checkpoint.created", CheckpointCreatedPayload, Checkpoint),
+    CheckpointRestored => ("checkpoint.restored", CheckpointRestoredPayload, Checkpoint),
+    // Replay events
+    ReplayCreated => ("replay.created", ReplayCreatedPayload, Replay),
+    ReplayStarted => ("replay.started", ReplayStartedPayload, Replay),
+    ReplayCompleted => ("replay.completed", ReplayCompletedPayload, Replay),
+    ReplayFailed => ("replay.failed", ReplayFailedPayload, Replay),
+    ReplayDiverged => ("replay.diverged", ReplayDivergedPayload, Replay),
 }
 
 impl EventType {
+    /// Persistence/delivery class of the type (PRD 04 §4.3).
+    #[must_use]
+    pub const fn durability(self) -> EventDurability {
+        match self {
+            Self::ItemDelta
+            | Self::ToolExecutionOutput
+            | Self::ProcessOutput
+            | Self::AgentProgress => EventDurability::EphemeralStream,
+            Self::RuntimeHeartbeat => EventDurability::TelemetryOnly,
+            _ => EventDurability::Durable,
+        }
+    }
+
     /// Whether events of this type are high-volume and eligible for
     /// compaction after the entity they describe is finalized.
     #[must_use]
@@ -314,11 +450,103 @@ mod tests {
         "process.failed",
     ];
 
+    /// The PRD 04 §4.1 additions (dotted wire names). Exactly these, in this
+    /// order, follow the original 50 in the catalog.
+    const PRD04_EVENT_NAMES: &[&str] = &[
+        "execution.created",
+        "execution.started",
+        "execution.completed",
+        "execution.failed",
+        "execution.interrupted",
+        "execution.retried",
+        "execution.recovered",
+        "execution.branched",
+        "message.created",
+        "message.updated",
+        "message.finalized",
+        "message.redacted",
+        "provider.invocation.started",
+        "provider.invocation.completed",
+        "provider.invocation.failed",
+        "provider.invocation.cancelled",
+        "provider.request.prepared",
+        "provider.request.sent",
+        "provider.first_token",
+        "provider.retry.scheduled",
+        "tool.execution.cancelled",
+        "permission.evaluated",
+        "worker.assigned",
+        "worker.lease.acquired",
+        "worker.lease.renewed",
+        "worker.lease.expired",
+        "worker.lost",
+        "worker.recovered",
+        "checkpoint.created",
+        "checkpoint.restored",
+        "replay.created",
+        "replay.started",
+        "replay.completed",
+        "replay.failed",
+        "replay.diverged",
+    ];
+
     #[test]
     fn catalog_matches_prd_exactly() {
         let catalog: Vec<&str> = EventType::ALL.iter().map(|t| t.as_str()).collect();
-        assert_eq!(catalog, PRD_EVENT_NAMES);
-        assert_eq!(EventType::ALL.len(), 50);
+        let expected: Vec<&str> = PRD_EVENT_NAMES
+            .iter()
+            .chain(PRD04_EVENT_NAMES)
+            .copied()
+            .collect();
+        assert_eq!(catalog, expected);
+        assert_eq!(PRD_EVENT_NAMES.len(), 50);
+        assert_eq!(PRD04_EVENT_NAMES.len(), 35);
+        assert_eq!(EventType::ALL.len(), 85);
+    }
+
+    #[test]
+    fn durability_classification() {
+        use EventDurability::*;
+        for t in [
+            EventType::ItemDelta,
+            EventType::ToolExecutionOutput,
+            EventType::ProcessOutput,
+            EventType::AgentProgress,
+        ] {
+            assert_eq!(t.durability(), EphemeralStream, "{t}");
+            assert!(t.is_compactable());
+        }
+        assert_eq!(EventType::RuntimeHeartbeat.durability(), TelemetryOnly);
+        assert!(!TelemetryOnly.is_persistable());
+        assert!(EphemeralStream.is_persistable());
+        // Everything else is durable; in particular every state transition.
+        let non_durable = [
+            EventType::ItemDelta,
+            EventType::ToolExecutionOutput,
+            EventType::ProcessOutput,
+            EventType::AgentProgress,
+            EventType::RuntimeHeartbeat,
+        ];
+        for t in EventType::ALL.iter().filter(|t| !non_durable.contains(t)) {
+            assert_eq!(t.durability(), Durable, "{t}");
+        }
+        // Compactable types are exactly the non-durable ones.
+        for t in EventType::ALL {
+            assert_eq!(t.is_compactable(), t.durability() != Durable, "{t}");
+        }
+    }
+
+    #[test]
+    fn decoding_without_upcasters_at_current_version_is_plain() {
+        let reg = UpcasterRegistry::new();
+        let p = EventPayload::decode_with(
+            &reg,
+            EventType::TurnQueued,
+            CURRENT_SCHEMA_VERSION,
+            serde_json::json!({}),
+        )
+        .unwrap();
+        assert_eq!(p.event_type(), Some(EventType::TurnQueued));
     }
 
     #[test]
@@ -340,6 +568,12 @@ mod tests {
                 EventCategory::Permission => "permission.",
                 EventCategory::Agent => "agent.",
                 EventCategory::Process => "process.",
+                EventCategory::Execution => "execution.",
+                EventCategory::Message => "message.",
+                EventCategory::Provider => "provider.",
+                EventCategory::Worker => "worker.",
+                EventCategory::Checkpoint => "checkpoint.",
+                EventCategory::Replay => "replay.",
             }));
         }
     }

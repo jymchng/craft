@@ -1,0 +1,21 @@
+{
+  "causation_id": "cau_01a2304b-e16e-77a8-a1ed-75de3aecadad",
+  "correlation_id": "cor_01a2304b-e16e-77a8-a1ed-75dd9f08957f",
+  "event_id": "evt_01a2304b-e16e-77a8-a1ed-75dfcc07654b",
+  "event_type": "session.created",
+  "payload": {
+    "execution_mode": "background",
+    "owner_id": "usr_01a2304b-e16e-77a8-a1ed-75db9aa33890",
+    "parent_session_id": "ses_01a2304b-e16e-77a8-a1ed-75dc39b3c198",
+    "project_id": "prj_01a2304b-e16e-77a8-a1ed-75d932aacc71",
+    "title": "t",
+    "workspace_id": "wks_01a2304b-e16e-77a8-a1ed-75dae265b0f1"
+  },
+  "runtime_generation": 2,
+  "runtime_id": "rtm_01a2304b-e16e-77a8-a1ed-75e15f63f885",
+  "schema_version": 1,
+  "sequence": 5,
+  "session_id": "ses_01926f1c-3b7a-7d2e-8c11-5a4b9e0f7d21",
+  "timestamp": "2026-12-01T10:00:00Z",
+  "turn_id": "trn_01a2304b-e16e-77a8-a1ed-75e0148b5a0e"
+}

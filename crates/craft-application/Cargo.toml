@@ -1,0 +1,44 @@
+[package]
+name = "craft-application"
+description = "Application layer for craft: the ports (traits) every infrastructure crate implements, in-memory test doubles and reusable contract tests."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[features]
+default = []
+# Complete in-memory implementations of the repository and event-store ports.
+# Used by tests of services, server and runtime; never by production wiring.
+memory = ["dep:sha2"]
+# Reusable, backend-independent contract test suites (`craft_application::contract`).
+# Each infrastructure crate runs them against its own implementation.
+contract-tests = []
+# Adapters on top of craft-observability (redacting telemetry sink).
+observability = ["dep:craft-observability"]
+
+[dependencies]
+craft-domain = { workspace = true }
+craft-observability = { workspace = true, optional = true }
+async-trait = { workspace = true }
+bytes = { workspace = true }
+futures = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+sha2 = { workspace = true, optional = true }
+thiserror = { workspace = true }
+tokio = { workspace = true }
+tokio-util = { workspace = true }
+chrono = { workspace = true }
+
+[dev-dependencies]
+# Only for the event-name consistency test (tests/protocol_event_names.rs).
+craft-protocol = { workspace = true }
+craft-application = { path = ".", features = ["memory", "contract-tests"] }
+proptest = { workspace = true }
+tokio = { workspace = true }

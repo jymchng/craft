@@ -183,19 +183,43 @@ stateDiagram-v2
     Created --> Completed
     Created --> Failed
     Created --> Cancelled
+    Created --> Interrupted
     InProgress --> Completed
     InProgress --> Failed
     InProgress --> Cancelled
-    Completed --> [*]
-    Failed --> [*]
-    Cancelled --> [*]
+    InProgress --> Interrupted
+    Completed --> Redacted
+    Failed --> Redacted
+    Cancelled --> Redacted
+    Interrupted --> Redacted
+    Redacted --> [*]
 ```
 
 Atomic items (user message, status update) go `created -> completed`.
 Streaming items pass through `in_progress`; content updates while in progress
 are `item.delta` / `item.updated` events (snapshot + delta strategy, see
-`event-model.md`). Failed or cancelled streaming items keep their partial
-content (not finalized).
+`event-model.md`). Failed, cancelled or interrupted streaming items keep their
+partial content (not finalized).
+
+This machine **is** the PRD 04 §5.3 *message lifecycle* (a transcript message
+is an item, ADR 0010):
+
+| PRD 04 message state | `ItemStatus` |
+|---|---|
+| Created | `created` |
+| Streaming | `in_progress` |
+| Finalized | `completed` |
+| Interrupted | `interrupted` (an explicit `cancelled` is presented as interrupted) |
+| Failed | `failed` |
+| Redacted | `redacted` |
+
+`redacted` is reachable only from a *settled* state and only through
+`Item::redact(&RedactionRecord)`: redaction is an explicit, append-only record
+(who, why, which item), never an in-place edit of history. `redacted` is the
+only terminal state; use `ItemStatus::is_settled()` to ask "will the content
+still change?". Partial streamed content is persisted according to the
+`PartialStreamPolicy` (default: periodic snapshots plus on interruption and
+failure, never per token; finalized content is always persisted).
 
 ## 5. Runtime status and recovery
 
@@ -383,3 +407,133 @@ stateDiagram-v2
 A `denied` execution never runs. A `completed` execution is never re-run, even
 if its result was not delivered. `ToolExecution::is_safe_to_rerun` is true only
 for executions that never started.
+
+Every invocation also carries a `SideEffectClass` (`pure_read_only`,
+`deterministic`, `recordable`, `side_effecting`, `irreversible`, `unknown`;
+default `unknown`) and a `ReplayPolicy` (`replay_recorded_result`,
+`reexecute_read_only`, `reexecute_with_approval`, `never_reexecute`,
+`custom`). With no explicit policy the class default applies, and `unknown`
+means *replay the recorded result*. `ToolExecution::set_replay_policy` rejects a
+policy that could re-execute a possibly side-effecting tool without approval
+(`irreversible` tools may only replay the recorded result or never re-execute).
+A tool that is cancelled ends in `cancelled` (`tool.execution.cancelled`).
+
+## 11. Execution status
+
+An **execution** is a logical attempt at work inside a session (initial,
+continuation, retry, replay, branch; ADR 0010). It is distinct from the
+*runtime* (machinery) and the *turn* (interaction cycle).
+
+```mermaid
+stateDiagram-v2
+    [*] --> Created
+    Created --> Running
+    Created --> Failed
+    Running --> Completed
+    Running --> Failed
+    Running --> Interrupted
+    Interrupted --> Running
+    Interrupted --> Failed
+    Completed --> [*]
+    Failed --> [*]
+```
+
+A failed execution stays `failed` and inspectable; a **retry is a new
+execution** (`ExecutionKind::Retry`, only creatable from a failed parent) with
+`parent_execution_id` set. `interrupted -> running` is recovery
+(`execution.recovered`, `recovery_count` increments). Replays and branches also
+create new executions, so original history is never overwritten.
+
+## 12. Provider invocation status
+
+One record per **attempt** of a model request.
+
+```mermaid
+stateDiagram-v2
+    [*] --> Started
+    Started --> Prepared
+    Started --> Failed
+    Started --> Cancelled
+    Prepared --> Sent
+    Prepared --> Failed
+    Prepared --> Cancelled
+    Sent --> Streaming
+    Sent --> Completed
+    Sent --> Failed
+    Sent --> Cancelled
+    Streaming --> Completed
+    Streaming --> Failed
+    Streaming --> Cancelled
+    Completed --> [*]
+    Failed --> [*]
+    Cancelled --> [*]
+```
+
+Phases map to events: `started` -> `provider.invocation.started`, `prepared` ->
+`provider.request.prepared`, `sent` -> `provider.request.sent`, `streaming` ->
+`provider.first_token`, then exactly one of `provider.invocation.completed`,
+`.failed`, `.cancelled`. A retry is a **new** invocation
+(`ProviderInvocation::retry_after_failure`: `attempt + 1`,
+`original_invocation_id` = the first attempt, retry reason/policy/backoff,
+`provider.retry.scheduled`); failed attempts are never overwritten. Token usage
+is recorded as `{reported, estimated}` so estimates are never mistaken for
+provider-reported numbers. Raw wire payload references can be attached only
+under `CapturePolicy::Diagnostic`.
+
+## 13. Replay status
+
+```mermaid
+stateDiagram-v2
+    [*] --> Created
+    Created --> Running
+    Created --> Failed
+    Running --> Completed
+    Running --> Failed
+    Completed --> [*]
+    Failed --> [*]
+```
+
+Divergences are observations while `running` (`replay.diverged`,
+`divergence_count`); a diverging replay still completes. Cancellation is
+`failed` with error code `replay.cancelled`. A replay never writes into its
+source execution (`ReplayManifest::start` rejects it).
+
+`ReplayMode::may_cause_external_side_effects()`:
+
+| Mode | External side effects possible |
+|---|:-:|
+| `inspection` | no |
+| `deterministic_simulation` | no |
+| `comparative` | no |
+| `provider_reexecution` | yes (provider calls, cost, data egress) |
+| `tool_reexecution` | yes (tools run in the workspace) |
+| `branch` | yes (new execution runs work) |
+
+A manifest for a mode with side effects is refused unless the requester set
+`side_effects_acknowledged`; `branch` additionally needs a source checkpoint.
+
+## 14. Recovery classification of incomplete operations
+
+After a restart, operations whose completion was never recorded are classified
+by `classify_incomplete(kind, side_effect_class, has_recorded_result)`:
+
+| Operation | Verdict |
+|---|---|
+| any, outcome already durably recorded | `reconstructable` |
+| tool, class pure/deterministic/recordable | `safely_retryable` |
+| tool, class side_effecting/irreversible/unknown | `requires_intervention` |
+| managed process, effect-free | `safely_retryable` |
+| managed process, may have side effects | `cannot_resume` (OS processes are never resumed) |
+| provider request, checkpoint write | `safely_retryable` (new attempt record) |
+| approval wait, streamed message, unpublished events, delegation | `reconstructable` (durable records suffice) |
+
+Safety rule (property-tested): an operation that may have changed the outside
+world (`side_effecting`, `irreversible`, `unknown`) with no recorded outcome is
+**never** `safely_retryable`.
+
+Checkpoints carry a versioned `CheckpointPayload` (schema version, session and
+execution, **exact event sequence**, transcript position, pending work with
+side-effect class, orchestration state, workspace and artifact references,
+runtime version, SHA-256 content hash). `validate()` checks structure and, when
+present, the hash; recovery must call `verify_integrity()`, which also requires
+the payload to be sealed. Future schema versions are refused, never guessed.

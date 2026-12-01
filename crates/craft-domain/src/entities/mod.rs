@@ -18,23 +18,37 @@
 //! | `provider` | [`ProviderInfo`], [`ModelInfo`], [`CredentialReference`] |
 //! | `permission` / `approval` | [`PermissionPolicy`], [`ApprovalRequest`] |
 //! | `usage` | [`UsageRecord`] |
+//! | `execution` | [`Execution`] (logical attempt; PRD 04) |
+//! | `provider_invocation` | [`ProviderInvocation`] (one record per attempt) |
+//! | `replay` | [`ReplayManifest`], [`ReplayMode`] |
+//! | `capture` / `retention` / `redaction` | [`CapturePolicy`], [`RetentionPolicy`], [`RedactionRecord`] |
+//! | `recovery` | [`IncompleteOperation`], [`RecoveryClass`], [`classify_incomplete`] |
+//! | `transcript` | [`TranscriptEntryKind`], [`MessageLifecycle`] (views over [`Item`]) |
 
 mod agent;
 mod approval;
 mod artifact;
 mod attachment;
+mod capture;
 mod checkpoint;
 mod common;
+mod execution;
 mod item;
 mod lease;
 mod permission;
 mod process;
 mod provider;
+mod provider_invocation;
+mod recovery;
+mod redaction;
+mod replay;
+mod retention;
 mod runtime;
 mod session;
 mod snapshot;
 mod tenancy;
 mod tool;
+mod transcript;
 mod turn;
 mod usage;
 mod worker;
@@ -47,10 +61,15 @@ pub use approval::{
     ApprovalDecision, ApprovalRequest, ApprovalRule, Approver, DecisionKind, DecisionOutcome,
     MAX_PAYLOAD_SUMMARY_CHARS, NewApprovalRequest,
 };
-pub use artifact::Artifact;
+pub use artifact::{Artifact, ArtifactRef};
 pub use attachment::{Attachment, CapabilitySet, Client, ClientCapability, ClientType};
-pub use checkpoint::{Checkpoint, CheckpointKind};
+pub use capture::{CapturePolicy, PartialStreamPolicy};
+pub use checkpoint::{
+    CHECKPOINT_PAYLOAD_SCHEMA_VERSION, Checkpoint, CheckpointKind, CheckpointPayload,
+    OrchestrationState, PendingWork, TranscriptPosition, WorkspaceRef,
+};
 pub use common::{ErrorInfo, Metadata, ResourceUsage, TokenUsage};
+pub use execution::{Execution, ExecutionKind};
 pub use item::{
     AgentDelegationPayload, AgentResultPayload, ApprovalRequestPayload, ApprovalResponsePayload,
     AssistantMessage, AttachmentPayload, CommandExecutionPayload, ContentState, DeltaOutcome,
@@ -69,6 +88,20 @@ pub use provider::{
     CredentialReference, CredentialSource, ModelCapabilities, ModelInfo, ProviderInfo,
     ProviderKind, ReasoningEffort,
 };
+pub use provider_invocation::{
+    FinishReason, ProviderInvocation, ProviderUsage, RetryInfo, RetryReason,
+};
+pub use recovery::{
+    IncompleteOperation, OperationKind, OperationRef, RecoveryClass, classify_incomplete,
+};
+pub use redaction::{RedactionMode, RedactionRecord, RedactionTarget};
+pub use replay::{
+    ComparisonPolicy, Divergence, DivergenceKind, NewReplay, ReplayConfiguration, ReplayManifest,
+    ReplayMode,
+};
+pub use retention::{
+    RetainedData, RetentionPeriod, RetentionPolicy, RetentionScope, resolve_retention,
+};
 pub use runtime::Runtime;
 pub use session::{
     AttachmentState, Budgets, CompactionStrategy, ContextSettings, ExecutionMode, NewSession,
@@ -79,7 +112,11 @@ pub use tenancy::{
     AuthenticationIdentity, EnvironmentConfiguration, Organization, Project, User, Workspace,
     WorkspaceKind,
 };
-pub use tool::{ToolCategory, ToolDefinition, ToolExecution, ToolExecutionMode};
+pub use tool::{
+    PermissionDecisionRecord, ReplayPolicy, SideEffectClass, ToolCategory, ToolDefinition,
+    ToolExecution, ToolExecutionMode,
+};
+pub use transcript::{MessageLifecycle, TranscriptEntryKind};
 pub use turn::Turn;
 pub use usage::{UsageRecord, UsageTotals};
 pub use worker::{HeartbeatThresholds, Worker, WorkerCapacity, WorkerHealth};

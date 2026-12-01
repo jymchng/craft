@@ -1,0 +1,18 @@
+{
+  "causation_id": "cau_01a2304b-e229-727b-b182-0dd11251abca",
+  "correlation_id": "cor_01a2304b-e229-727b-b182-0dd0a022a2cf",
+  "event_id": "evt_01a2304b-e229-727b-b182-0dd26a96b92b",
+  "event_type": "item.delta",
+  "payload": {
+    "delta_index": 3,
+    "item_id": "itm_01a2304b-e229-727b-b182-0dcfb4072ce0",
+    "text": "hel"
+  },
+  "runtime_generation": 2,
+  "runtime_id": "rtm_01a2304b-e229-727b-b182-0dd4d316267f",
+  "schema_version": 1,
+  "sequence": 5,
+  "session_id": "ses_01926f1c-3b7a-7d2e-8c11-5a4b9e0f7d37",
+  "timestamp": "2026-12-01T10:00:00Z",
+  "turn_id": "trn_01a2304b-e229-727b-b182-0dd31e6e8a70"
+}

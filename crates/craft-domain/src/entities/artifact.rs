@@ -7,6 +7,54 @@ use super::common::validate_label;
 use crate::errors::{DomainResult, ValidationError};
 use crate::ids::{ArtifactId, ItemId, SessionId, TurnId};
 
+/// A stable reference to a stored [`Artifact`], used by records that point at
+/// large payloads (provider requests/responses, tool inputs/outputs,
+/// checkpoints, replay inputs) instead of embedding them.
+///
+/// The optional `sha256` pins the exact content so that a reference stays
+/// verifiable even after the blob moves between storage tiers.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct ArtifactRef {
+    /// Artifact metadata record.
+    pub artifact_id: ArtifactId,
+    /// Lowercase hex SHA-256 of the content, if known.
+    #[serde(default)]
+    pub sha256: Option<String>,
+}
+
+impl ArtifactRef {
+    /// Reference an artifact without pinning its hash.
+    #[must_use]
+    pub const fn new(artifact_id: ArtifactId) -> Self {
+        Self {
+            artifact_id,
+            sha256: None,
+        }
+    }
+
+    /// Reference an artifact and pin its content hash.
+    pub fn with_hash(artifact_id: ArtifactId, sha256: impl Into<String>) -> DomainResult<Self> {
+        let sha256 = sha256.into();
+        validate_sha256("sha256", &sha256)?;
+        Ok(Self {
+            artifact_id,
+            sha256: Some(sha256),
+        })
+    }
+}
+
+/// Require 64 lowercase hex characters.
+pub(crate) fn validate_sha256(field: &'static str, h: &str) -> Result<(), ValidationError> {
+    if h.len() == 64 && h.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f')) {
+        Ok(())
+    } else {
+        Err(ValidationError::new(
+            field,
+            "must be 64 lowercase hex characters",
+        ))
+    }
+}
+
 /// A stored blob (diff, image, log, attachment, tool output, ...).
 ///
 /// The bytes live in artifact storage under [`Artifact::storage_key`]; the

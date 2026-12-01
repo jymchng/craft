@@ -1,0 +1,18 @@
+{
+  "causation_id": "cau_01a2304b-e231-7286-b299-76b1b1cd8c71",
+  "correlation_id": "cor_01a2304b-e231-7286-b299-76b0095e6e14",
+  "event_id": "evt_01a2304b-e231-7286-b299-76b2d7d8b3f2",
+  "event_type": "agent.progress",
+  "payload": {
+    "delegation_id": "dlg_01a2304b-e231-7286-b299-76af98a3d607",
+    "message": "50%",
+    "percent": 50
+  },
+  "runtime_generation": 2,
+  "runtime_id": "rtm_01a2304b-e231-7286-b299-76b44c7dff34",
+  "schema_version": 1,
+  "sequence": 5,
+  "session_id": "ses_01926f1c-3b7a-7d2e-8c11-5a4b9e0f7d4b",
+  "timestamp": "2026-12-01T10:00:00Z",
+  "turn_id": "trn_01a2304b-e231-7286-b299-76b3e9bf390f"
+}

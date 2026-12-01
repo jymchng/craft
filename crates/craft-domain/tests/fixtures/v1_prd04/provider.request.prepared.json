@@ -1,0 +1,24 @@
+{
+  "causation_id": "cau_01a2304b-e289-77f1-9980-afeeb1ceecbf",
+  "correlation_id": "cor_01a2304b-e289-77f1-9980-afedc04b449d",
+  "event_id": "evt_01a2304b-e289-77f1-9980-afef44e8f5e9",
+  "event_type": "provider.request.prepared",
+  "occurred_at": "2026-12-01T10:00:00Z",
+  "payload": {
+    "invocation_id": "pvi_01a2304b-e289-77f1-9980-afeba79ec4fd",
+    "message_count": 4,
+    "normalized_request": {
+      "artifact_id": "art_01a2304b-e289-77f1-9980-afec17c38d0e",
+      "sha256": null
+    },
+    "tool_count": 9
+  },
+  "recorded_at": "2026-12-01T10:00:00Z",
+  "runtime_generation": 2,
+  "runtime_id": "rtm_01a2304b-e289-77f1-9980-aff1dda15bf6",
+  "schema_version": 1,
+  "sequence": 5,
+  "session_id": "ses_01926f1c-3b7a-7d2e-8c11-5a4b9e0f7d63",
+  "timestamp": "2026-12-01T10:00:00Z",
+  "turn_id": "trn_01a2304b-e289-77f1-9980-aff079914288"
+}

@@ -1,0 +1,19 @@
+{
+  "causation_id": "cau_01a2304b-e230-758c-84f8-26c02fc7959d",
+  "correlation_id": "cor_01a2304b-e230-758c-84f8-26bf6e9d4252",
+  "event_id": "evt_01a2304b-e230-758c-84f8-26c1e88dd1df",
+  "event_type": "agent.delegated",
+  "payload": {
+    "assigned_agent_id": "researcher",
+    "child_session_id": "ses_01a2304b-e230-758c-84f8-26be430fe6b3",
+    "delegation_id": "dlg_01a2304b-e230-758c-84f8-26bd9883b60b",
+    "task_summary": "look into it"
+  },
+  "runtime_generation": 2,
+  "runtime_id": "rtm_01a2304b-e230-758c-84f8-26c34586be30",
+  "schema_version": 1,
+  "sequence": 5,
+  "session_id": "ses_01926f1c-3b7a-7d2e-8c11-5a4b9e0f7d49",
+  "timestamp": "2026-12-01T10:00:00Z",
+  "turn_id": "trn_01a2304b-e230-758c-84f8-26c20fa46246"
+}

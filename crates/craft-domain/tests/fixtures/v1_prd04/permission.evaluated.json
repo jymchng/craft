@@ -1,0 +1,24 @@
+{
+  "causation_id": "cau_01a2304b-e28a-73a0-be3d-a7452f0242fd",
+  "correlation_id": "cor_01a2304b-e28a-73a0-be3d-a744eeeea03f",
+  "event_id": "evt_01a2304b-e28a-73a0-be3d-a7461fa6f6c2",
+  "event_type": "permission.evaluated",
+  "occurred_at": "2026-12-01T10:00:00Z",
+  "payload": {
+    "category": "shell_execution",
+    "decision": "ask",
+    "policy_id": "pol_01a2304b-e28a-73a0-be3d-a74353dc70cb",
+    "reason": "no matching allow policy",
+    "requires_approval": true,
+    "risk": "high",
+    "tool_execution_id": "tex_01a2304b-e28a-73a0-be3d-a7421692d8c5"
+  },
+  "recorded_at": "2026-12-01T10:00:00Z",
+  "runtime_generation": 2,
+  "runtime_id": "rtm_01a2304b-e28a-73a0-be3d-a748d54aaaf1",
+  "schema_version": 1,
+  "sequence": 5,
+  "session_id": "ses_01926f1c-3b7a-7d2e-8c11-5a4b9e0f7d68",
+  "timestamp": "2026-12-01T10:00:00Z",
+  "turn_id": "trn_01a2304b-e28a-73a0-be3d-a7476f93d0d7"
+}

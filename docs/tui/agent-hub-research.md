@@ -1,0 +1,771 @@
+# Craft TUI — Agent Hub research (`claude agents`) and the Craft agent hub
+
+- Status: **complete for what could be observed without a model-backed background agent.** Items
+  that need such an agent are labelled **Documented** and listed in §11. Continuation notes:
+  `docs/research/tui/handoff/agent-hub-handoff.md`
+- Date: 2026-12-01
+- Scope: the Claude Code 2.1.333 "agent view" opened by `claude agents`, its relationship to the
+  conversation TUI, its features, keymap and animations, and a design for the equivalent in Craft
+  (§10)
+- Related: `docs/tui/ux-research.md`, `docs/tui/animation-research.md`, `docs/tui/design.md`,
+  `docs/tui/keybindings.md`, `docs/api/requests.md`, `docs/api/events.md`
+
+Labels: **[Observed]** seen in this study; **[Documented]** official documentation only
+(<https://code.claude.com/docs/en/agent-view>, read in full, plus the pages it links: keybindings,
+terminal configuration, remote control, cross-session messaging, sub-agents, worktrees,
+accessibility; `claude <command> --help`); **[Inferred]** conclusion from observations;
+**[Recommendation]** proposal for Craft.
+
+---
+
+## 1. Environment, exact command, method
+
+### 1.1 Commands
+
+`claude agents --help` shows `--model`, so the hub was opened with:
+
+```bash
+ANTHROPIC_BASE_URL=http://127.0.0.1:18765 \
+ANTHROPIC_AUTH_TOKEN=unused \
+ANTHROPIC_SMALL_FAST_MODEL=gpt-6-luna \
+CLAUDE_CODE_AUTO_COMPACT_WINDOW=1050000 \
+CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1 \
+CLAUDE_CODE_DISABLE_NONSTREAMING_FALLBACK=1 \
+claude agents --model gpt-6-luna
+```
+
+Conversation sessions used for the "←" flow were started with the PRD 07 §2.1 command unchanged
+(`claude --model gpt-6-luna` with the same six variables). Everything ran in panes of a dedicated
+tmux 3.6 server (`tmux -L craft-ux`, harness `CLAUDE*` variables scrubbed, 120x40 unless stated),
+working directory `/root/.cache/craft-ux-research/sandbox`. The server was killed at the end.
+
+**[Observed]** Options listed by `claude agents --help`: `--add-dir`, `--agent`, `--all` (with
+`--json`), `--allow-dangerously-skip-permissions`, `--cwd <path>` (show only sessions started
+under a path), `--dangerously-skip-permissions`, `--effort`, `--json` (print active sessions,
+interactive and background, as a JSON array and exit), `--mcp-config`, `--model`,
+`--permission-mode`, `--plugin-dir`, `--restricted`, `--setting-sources`, `--settings`,
+`--strict-mcp-config`. The command is described as "Manage background agents". `--help` of the
+sibling commands:
+
+| Command | `--help` text (condensed) |
+|---|---|
+| `claude attach <id\|name>` | Open the background session in this terminal. "←" returns to agent view, `Ctrl+Z` drops back to the shell. The session keeps running either way. Part of the name works in place of the id |
+| `claude logs <id\|name>` | Print the session's recent terminal output |
+| `claude stop <id>` | Stop a session; its conversation is kept; `claude attach <id>` resumes it |
+| `claude respawn <id>\|--all` | Restart so it picks up the current binary |
+| `claude rm <id> [--discard-unpushed …] [--force-remove-worktree …]` | Remove from the list and delete its worktree if safe; the conversation stays available to `claude --resume`; works on exited sessions, unlike `stop` |
+| `claude daemon` | `run`, `status`, `logs`, `uninstall`, `stop [--any] [--keep-workers]`. "The daemon runs on demand and exits once no client is connected and no background session is running." Idle background sessions usually stop after about an hour; a session moved to the background with "←" before typing anything usually stops after about five minutes, or at once if agent view is exited |
+
+### 1.2 Method
+
+- Timed byte-stream recording with `tmux pipe-pane` and replay through the emulator described in
+  `animation-research.md` §1.2.
+- Privacy. The hub lists the user's real background sessions. The first pass used a masking script
+  (a row is printed only if it contains the marker `craft-ux-probe`). The second pass used
+  `--cwd <sandbox>`, which scopes the hub to sessions started under the study's own directory;
+  `claude agents --json --cwd <sandbox>` returned 0 entries before the probes existed and only
+  probe entries afterwards, so every visible row was the study's. An empty sibling directory gives
+  a hub with zero rows without touching anything else. Pre-existing entries were never opened,
+  messaged, stopped, renamed, pinned or removed.
+- Own entries: shell jobs dispatched with the `!` prefix. All were stopped and removed with
+  `claude stop` / `claude rm` at the end.
+
+### 1.3 The limitation that shaped the study
+
+**[Observed]** Background sessions are run by a per-user supervisor process (`claude daemon run`).
+In this environment the supervisor for the study's configuration directory is a *transient* one
+(`--origin transient`) that was started by the orchestrating session, which is itself one of its
+workers; it did not have the gateway variables in its environment. Every model-backed session
+handed to it stopped at once with:
+
+> No LLM gateway: session stopped. Run `claude daemon stop --any --keep-workers` and reopen from a
+> shell that sets your gateway's variables: the background service lacks the gateway. […] No model
+> request was sent.
+
+Restarting that supervisor would also have affected the orchestrating session, and an isolated
+configuration directory (`CLAUDE_CONFIG_DIR`, which **[Documented]** starts a separate supervisor
+with its own sessions) was not available to this pass: the project owner's consent was relayed by
+the coordinator, but the permission system denied the launch and it was not retried (see §11).
+**No model-backed background agent was run**, so the items in §11 remain documentation-only.
+Shell jobs do not need a model and ran normally.
+
+---
+
+## 2. What the hub is and how it relates to the conversation TUI
+
+| Topic | Finding |
+|---|---|
+| What it is | **[Observed]** A fullscreen (alternate screen, mouse reporting) list of background sessions grouped by state with a dispatch input at the bottom. Terminal title: `N awaiting input · claude agents`. **[Documented]** Each row is "a full Claude Code conversation that keeps running without a terminal attached". |
+| Entry 1: direct | **[Observed]** `claude agents` opens the hub without starting a conversation; `Esc` quits to the shell. **[Documented]** The `defaultToAgentsView` setting (`/config`: "Open agents view by default") makes plain `claude` open the hub; a prompt argument still starts a conversation. `--cwd` scopes the list. |
+| Entry 2: from a session | **[Observed]** In a conversation, "←" on an **empty** composer first showed the hint `Press ← again to background` for 3.0 s; a later single "←" backgrounded the session and painted the hub about 0.6 s after the key. With text in the composer "←" only moves the cursor. **[Documented]** From v2.1.196 a single "←" is enough; a confirmation is asked only within two seconds of deleting the prompt text or moving through history, and the second press must come at least a second later. A "←" inside pasted or scripted input never triggers it. It can be turned off (`leftArrowOpensAgents`). |
+| After "←" | **[Observed]** The same terminal shows the hub with a banner: `Your session moved to the background · enter opens it · esc returns to it · ctrl+c twice exits and it keeps running`; the session is a row (selected; **[Documented]** its name stays bold and undimmed when the selection moves so you can tell where you came from). |
+| Hand-off | **[Observed]** The interactive process hands the session to the supervisor: in `claude agents --json` the entry changed from `kind: interactive` to `kind: background` with a **new** session id. **[Documented]** The task list, `/color`, queued messages, background shell commands, backgrounded subagents and `/loop` schedules move with it; monitors and workflow subagents do not (a `Background this session?` dialog asks first); the session keeps editing where it was (no worktree move). |
+| In-flight work at "←" | **[Documented]** If a tool is running, Claude Code waits for it (up to about ten seconds) and the turn continues in the background; a second "←" backgrounds at once. It keeps waiting while foreground subagents run, or a permission prompt or question is open ("Still backgrounding after the current tool — a question is waiting for your answer"). Typing into the prompt cancels the switch ("you have unsent text in the input"). Stopping the turn cancels it. A queued message that cannot move cancels it. |
+| Returning | **[Observed]** `Esc` tried to return and failed with `Session can't start — No LLM gateway…` (§1.3). **[Documented]** `Enter` reopens the conversation, `Esc` undoes the switch and returns (a `Still starting — try again in a moment` notice means wait), double `Ctrl+C` exits to the shell; if the conversation cannot be reopened Claude Code exits and prints a `claude --resume` command. A hub opened by `claude agents` instead: `Esc` exits. |
+| Detaching from an attached session | **[Documented]** "←" on an empty prompt, `/exit`, or double `Ctrl+C` / `Ctrl+D` return to the hub (or `claude attach` goes back to the hub); `Ctrl+Z` returns to where you started (hub or shell) and works when a dialog has the focus. `Ctrl+C` once interrupts. Detaching never stops the session. Attached sessions always render fullscreen. |
+| Interactive sessions in the list | **[Observed]** A conversation that has not been backgrounded appears in `--json` (`kind: interactive`, `status: idle`) but has no row. Its footer shows `← N agents`. **[Documented]** "Interactive sessions you have open in other terminals don't appear until you background them." |
+| New-session defaults | **[Observed]** Header line `New sessions: <model> · <effort> · <directory>`. Opened directly with `--model` it showed the requested model; opened via "←" it showed the user's default, not the session's. **[Documented]** `/model`, `/effort`, `/fast` typed in the dispatch input change the defaults for the next dispatches (per window, not persisted). Permission mode of a dispatched session depends on how the hub was opened (a hub opened with "←" inherits the source session's mode unless the target directory's `defaultMode` says otherwise and is not more permissive). |
+| Transition | **[Observed]** No animation either way: a short `opening… · esc` status, then clear and one full paint (0.9–2.9 kB) within about 120–200 ms. |
+| Draft and scroll on return | **Not verified** (needs a model-backed session). **[Documented]** Unsent text in the composer *cancels* the switch, so a draft is never carried; the conversation's task list moves with it; on attach "Claude posts a short recap of what happened while you were away". |
+
+---
+
+## 3. Layout
+
+**[Observed]** (captures `62-agent-hub-layout.txt`, `63-agent-hub-empty-state.txt`,
+`64-agent-hub-rows-four-sizes.txt`)
+
+- Header (120 columns): logo block, product and version, `New sessions: …` line, and a counts line
+  (`2 working · 7 completed`; with sessions waiting, `3 awaiting input · …`). The counts line says
+  `nothing running` when there are no sessions at all.
+- Groups in state view, top to bottom: `Pinned` (only when something is pinned), `Needs input`,
+  `Working`, `Completed`. **[Documented]** also `Ready for review` (an open pull request that needs
+  review or has failing checks). A group header is a selectable line. **Stopped sessions are
+  counted and listed under `Completed`** (the counts line said `7 completed` for seven stopped
+  jobs), as documented ("`Completed` collects finished, failed, and stopped sessions together").
+- Row: selection marker, state glyph, name (fixed field, cut with `…`; 27 characters of text at
+  every width observed, with the activity column starting two spaces after it), current activity
+  (last output line or status text, cut with `…` at the right edge), right-aligned age. A stopped
+  or exited shell job shows `stopped` as its activity. **[Documented]** an optional `#N`/`!N` pull
+  request label before the age, coloured by pull-request state.
+- Selected row: marker and name in the highlight colour; other rows dim. The name is tinted with
+  the session's `/color` **[Documented]**.
+- Dispatch input between two rules, placeholder `describe a task for a new session`; one footer row
+  of context-dependent key hints, the first item being the model.
+- Collapse: `Enter` on a header folds the group to `Completed 7` (a count after the title) and the
+  footer changes to `enter to expand · ctrl+x to remove all`. **[Observed]**
+- `Alt+↓` / `Alt+↑` jump to the next or previous group header (stopping at the first and last).
+  **[Observed]**
+- `Ctrl+T` on a row moved it to a `Pinned` group above everything else; the selection stayed on
+  the moved row. A second press unpins. **[Observed]**
+- Directory view (`Ctrl+S`): groups become directories and each row's activity gains a state word
+  (`Done ·`, `Failed ·`). The choice persists (`fleetViewGroupMode` in `~/.claude.json`).
+- Find (`Ctrl+F`): the input becomes `⌕ n:<text>` and the list filters as you type.
+- `Tab` on an empty input opens a popup above the input listing **agent definitions** (two-line
+  entries: `@plugin:agent-name`, source and description, selection marker on the first). It is the
+  picker for "run this session as that agent", **not** a list of running subagents; `Esc` closes
+  it. **[Observed]** This corrects the first-pass note that `Tab` browses subagents of a session:
+  **[Documented]** "Subagents and teammates a session spawns aren't listed as separate rows".
+- Empty state **[Observed]**: header with `nothing running`; the three section headers
+  `Needs input`, `Working`, `Completed`, each with a one-line description under it
+  (`Sessions that have a question or need your decision land here`, `Sessions at work, even after
+  you exit. New ones default to a git worktree`, `Finished sessions wait here for you to review`);
+  a two-line paragraph near the bottom explaining the hub; the input and footer
+  (`<model> · ? for shortcuts`). `Pinned` and `Ready for review` are absent when empty. At 60x20
+  the `Working` description and the `Completed` section are dropped and the paragraph is
+  reflowed; at 80x24 the header gains a fourth line because the directory moves to its own line.
+- Sizes with rows **[Observed]**: at 80x24 and 60x20 the logo is gone (the counts line leads), the
+  path moves to its own line (80x24) or the header becomes plain text lines (60x20), the activity
+  column shrinks (60 columns: 25 characters; the age column stays), `Completed` rows are cut to
+  what fits (the `… N more` row, previously seen with more rows), and the footer is cut with `…`
+  (the `ctrl+x to remove` hint goes first). At 160x50 the activity column takes the extra width.
+- **[Documented]** Short terminals: the header compacts to a single summary line so working and
+  waiting rows stay visible; the `Completed` group fills the vertical space that is left.
+- **[Documented]** Mouse: hovering highlights a row without changing the dispatch target;
+  selecting by arrow keys or click changes the target directory in directory view.
+  (Not exercised.)
+
+---
+
+## 4. Feature inventory
+
+| Feature | Behaviour | Key / action | Evidence |
+|---|---|---|---|
+| Dispatch a prompt | New session row in `Working` about 100 ms after Enter, `starting…`; selection jumps to it. Prompts under four characters are rejected (`Too short`). Pasted text over 800 characters or three lines collapses to `[Pasted text #N]`; images can be pasted | Type, `Enter` | Observed (the session then stopped, §1.3); rest Documented |
+| Dispatch grammar | First word naming a custom agent, or `@agent`, runs that agent as the main agent; `@repo` runs in a repository under the launch directory or a registered worktree (typing `@` lists targets); `/skill` suggestions; `#123` or a pull-request URL selects the session already working on it; `!cmd` runs a shell job; `/model /effort /fast` set defaults; `/resume` opens a picker of past sessions (including deleted rows); `/login`, `/exit` run in the hub | in the input | Documented; `!` Observed |
+| Dispatch isolation | A dispatched session starts in the working directory and moves into its own git worktree under `.claude/worktrees/` before its first edit (skipped for sessions backgrounded with "←", inside an existing linked worktree, non-git directories without a creation hook, or when `worktree.bgIsolation` is `none`). Sessions commit, push their own branch (never main) and may open a draft pull request when done; deleting the row removes the worktree it created (uncommitted changes lost; refused for unpushed commits unless forced) | automatic | Documented |
+| Dispatch a shell job | Input switches to shell mode (`!` prefix, footer `! for shell mode`); runs under the supervisor in the hub's directory; row shows the last output line live; output kept in memory only; row and output are cleaned up about five minutes after exit; never restarted automatically | `!` then command, `Enter` | Observed; cleanup Documented |
+| Parallel jobs | Many jobs at once, one row each | — | Observed (nine at once) |
+| Job failure | Glyph becomes a coloured dot; activity `exit 3 — <last line>`; row moves to `Completed` | — | Observed |
+| Peek | Bordered panel above the footer: the sentence the row truncates (the exact question for a waiting session, the result for a finished one, the full status for a working one), linked pull requests, `waiting 3m` for a blocked session, and a reply input. `↑`/`↓` peek at adjacent rows; `→` attaches | `Space` (toggle) | Observed (layout); content rules Documented |
+| Reply from peek | A reply to a working session joins its message queue (`/model /effort /rename /usage` run at once; other commands wait for the turn end); `/stop` alone stops it; `!`-prefixed text runs a shell command; a reply to a shell job goes to its terminal as typed input; an undeliverable reply is saved and sent as the next prompt unless it starts with `!` or `/` | type, `Enter` | Documented; not verified |
+| Answer from peek | A question with choices lists numbered choices (press the number with an empty input, then `Enter`) or accepts free text; a question without choices accepts text and offers a suggested reply (`Tab` fills it); **a permission prompt or other dialog (sandbox, MCP input request, `/install-github-app`) cannot be answered by reply: attach with `→`** | — | Documented; not verified |
+| Open / attach | Finished shell job: full-screen output ending `— done · Ctrl+Z to return —`. **[Documented]** a model session opens as a full interactive session with a recap | `Enter`, `→`; back with `Ctrl+Z` or "←" | Shell job Observed |
+| Rename | Name cell becomes an inline field; the name persists across supervisor restarts | `Ctrl+R`, text, `Enter` (`Esc` cancels) | Observed |
+| Pin | Row moves to `Pinned`; **[Documented]** a pinned session's process is also kept running while idle (others are stopped after about an hour unattached and resume on attach) | `Ctrl+T` | Observed |
+| Reorder | Moves the selected row within its group | `Shift+↑` / `Shift+↓` | Documented (rows were indistinguishable; not verified) |
+| Find / filter | Live filter on the input: `n:` name or first prompt, `s:` state or group (`s:blocked` is everything waiting on you), `a:` agent, `o:` result text, `#123` or URL; filters combine; collapsed groups expand while a filter is active | `Ctrl+F` or type a token | `n:` Observed; rest Documented |
+| Switch grouping | State view ↔ directory view; dispatching with a directory group selected targets that directory | `Ctrl+S` | Observed |
+| Jump | Between group headers; `Alt+1`…`Alt+9` attach to session 1–9 of the focused session's directory; `PgUp`, `PgDn`, `Home`, `End` | | Alt+↑/↓, Home/End/PgDn/PgUp Observed to move the selection; `Alt+digit` Documented |
+| Stop / remove | First `Ctrl+X`: stop (text `ctrl+x again to remove`, footer `ctrl+x to confirm`); a second press within two seconds removes the row (even if the stop failed); `Esc` dismisses. On a group header: remove all in the group | `Ctrl+X`, `Ctrl+X` | Observed on finished rows; running rows Documented |
+| Collapse a group | `Enter` on a header (disabled while a filter is active) | | Observed |
+| Resume a stopped row | Footer `enter to resume`; after a long shutdown (over 48 h) a second `Enter` is required (`Press enter again to resume this session (it ended while the background service was off)`); `∙` marks an exited process, restarted from the saved conversation on reply or `Enter` | `Enter` | Hint Observed; rest Documented |
+| Shortcut overlay | Six hints replace the footer | `?` | Observed |
+| Dispatch and attach | Starts the session and opens it at once, in terminals where the `?` overlay lists `ctrl+enter to start and open` | `Ctrl+Enter` | Documented |
+| Editor, newline, history | `Ctrl+G` opens the dispatch prompt in `$VISUAL`/`$EDITOR`; `Shift+Enter` or `Ctrl+J` newline; `Ctrl+Y` restores the last cleared text; `Esc` twice clears a prompt; vim mode honoured | | Documented |
+| Voice | Hold-to-talk dictation works in the peek reply and the dispatch input | | Documented |
+| Row summaries | One-line summary per row from a small model: while working the text updates at most every 15 s from the session's own recent output (no model call), the model writes a fresh summary at turn end and rewrites it every few minutes during a long turn; billed through the normal provider | | Documented |
+| Pull-request status | `#N` / `!N` label from `gh` / `glab` output, colour = state (yellow waiting or failing checks, green passed, purple merged, grey draft or closed); `3 PRs` when several | | Documented |
+| Remote surfaces | Agent view runs sessions on this machine and is local; Remote Control (`claude remote-control`, `--remote-control`) connects claude.ai/code or the mobile app to a *foreground* local session and is unavailable with a custom `ANTHROPIC_BASE_URL` gateway; cloud "projects" run on the provider's infrastructure; cross-session messaging lets one session message another (never answering approvals) | | Documented |
+| Machine-readable list | `claude agents --json [--all] [--cwd]`: keys `cwd`, `id`, `kind`, `name`, `pid`, `sessionId`, `startedAt`, `state`, `status`, `waitingFor` (values `permission prompt`, `input needed`, `sandbox request`, `worker request`, `dialog open`). `~/.claude/jobs/*` is not a stable interface | CLI | Observed (keys); values Documented |
+| Management CLI | `attach`, `logs`, `stop`, `respawn [--all]`, `rm`, `daemon status\|logs\|stop` | CLI | `rm`, `stop` Observed; rest `--help` and Documented |
+| Settings | `disableAgentView` / `CLAUDE_CODE_DISABLE_AGENT_VIEW` turn the feature off; `defaultToAgentsView`; `leftArrowOpensAgents`; `prefersReducedMotion`; `preferredNotifChannel` | | Documented |
+
+---
+
+## 5. Keymap
+
+| Key | Context | Effect | Evidence |
+|---|---|---|---|
+| `Enter` | Input has text | Dispatch a new session (a filter token instead filters) | Observed |
+| `Enter` | Input empty, row selected | Open / attach (`resume` on a stopped row, `collapse`/`expand` on a header, `return` after "←") | Observed (finished job, header); hints |
+| `Space` | Row selected | Toggle peek | Observed |
+| `↑` / `↓`, `PgUp` / `PgDn`, `Home` / `End` | List | Move selection | Observed |
+| `Alt+↑` / `Alt+↓` | List | Previous / next group header | Observed |
+| `Esc` | Hub | Close peek, close popup, clear input or find; at the root quit, or after "←" return to the session | Observed (quit, popup); banner text |
+| `?` | Empty input | Toggle shortcut overlay | Observed |
+| `!` | Empty input | Shell mode | Observed |
+| `Tab` | Empty input | Agent-definition picker; otherwise accept the highlighted suggestion | Observed |
+| `Ctrl+F` | Hub | Find by name | Observed |
+| `Ctrl+S` | Hub | Switch grouping view (persisted) | Observed |
+| `Ctrl+R` | Row | Rename | Observed |
+| `Ctrl+T` | Row | Pin / unpin | Observed |
+| `Ctrl+X` twice | Row | Stop, then remove | Observed (remove) |
+| `Ctrl+Z` | Attached view | Return to the hub | Observed (shell job) |
+| `Ctrl+C` twice | Hub | Exit | Observed |
+| `←` | Conversation, empty composer | Background the session and show the hub | Observed |
+| `→`, `Ctrl+Enter`, `Alt+1..9`, `Shift+↑/↓`, `Ctrl+G`, `Ctrl+J`, `Shift+Enter`, `Ctrl+Y`, `Ctrl+D` twice | Hub | Attach, dispatch-and-attach, attach by number, reorder, editor, newline, restore input, exit | Documented |
+
+**[Documented]** `Ctrl+S`, `Ctrl+T`, `Ctrl+F`, `Ctrl+R`, `Alt+↑/↓` can be rebound in the `Agents`
+keybinding context (`agents:switchView`, `agents:togglePin`, `agents:find`, `agents:rename`,
+`agents:previousGroup`, `agents:nextGroup`); in that context they override `Chat` and `Global`
+bindings on the same key. Craft's equivalent is the `screen:agents` scope (§10.6).
+
+---
+
+## 6. Status vocabulary
+
+| Where | Values | Evidence |
+|---|---|---|
+| Group headers | `Pinned`, `Needs input`, `Working`, `Completed` (+ `Ready for review`) | Observed (+ Documented) |
+| Directory-view state words | `Done`, `Failed` | Observed |
+| `--json`, background entries (`state`) | `working`, `blocked`, `done`, `failed`, `stopped` | Observed (+ Documented) |
+| `--json`, live process `status` | `busy`, `waiting`, `idle` (+ `waitingFor`) | Documented |
+| Documented states | Working, Needs input, Idle (dimmed), Completed (green), Failed (red), Stopped (grey) | Documented |
+| Row glyphs | Animated six-glyph cycle while working; a static glyph for a working row with no recent output; `✢` during `starting…`; `✻` on needs-input rows; `∙` when the process has exited (colour: success, failure, stopped) | Observed |
+| Glyph shape vs state | **[Documented]** shape says whether the process runs; colour and animation say the state; a sleeping `/loop` has its own shape | Documented |
+| Counts line | `N awaiting input · N working · N completed`; `nothing running` | Observed |
+| What "blocked" means | **[Documented]** the session needs something only the user can give before it can continue: a question, a permission or sandbox decision, an error only the user can clear (expired login), or its first prompt if it was started without one. A session that finished its turn and waits for the next instruction is `done`, never `blocked` | Documented |
+
+---
+
+## 7. Notifications and attention routing
+
+- **[Observed]** Attention is expressed by grouping (`Needs input` first), the counts line, the
+  terminal title (`N awaiting input · claude agents`), and in ordinary conversations by the footer
+  hint `← N agents`. A finished or failed job moves to `Completed` in a single frame; no flash,
+  bell or badge was seen in the byte stream (jobs run without a model; the documented
+  notification is for model sessions).
+- **[Documented]** Footer in a conversation: `← for agents` for ten seconds after start; then the
+  count of background sessions waiting on the user (`← 2 agents`, `← 99+ agents`) refreshed about
+  every ten seconds while the terminal is focused and immediately on focus return; a brief
+  `← 2 done` when sessions finish successfully and none wait. The count changes colour briefly;
+  with `prefersReducedMotion` neither the colour change nor the `done` count appears; in screen
+  reader mode the hint is hidden.
+- **[Documented]** While agent view is open Claude Code sends a notification through
+  `preferredNotifChannel` (terminal bell, or a desktop notification in Ghostty, Kitty, iTerm2; in
+  tmux needs `allow-passthrough`) when a local background session starts needing input,
+  finishes, or fails; scheduled (`/loop`) sessions notify only when they need input. The
+  `Notification` hook fires with `agent_needs_input` or `agent_completed`.
+- **[Documented]** A cross-session message waiting for approval shows `approve message from …`
+  on a `Needs input` row; MCP elicitation, sandbox network prompts and commands needing a terminal
+  (`/mcp`, `/install-github-app`) also land in `Needs input`.
+- **[Documented]** After a shutdown, a session that was waiting on the user stays under
+  `Needs input`; others show failed (within 48 h) or stopped (older).
+- Not observed: ordering inside groups beyond the finding in §8 (row order is not stable), unread
+  markers (none documented), behaviour when an agent starts needing input while the hub is open.
+
+---
+
+## 8. Animations
+
+Measured as in `animation-research.md` (same host, same limits: writes fall on a ~100 ms grid and
+single intervals carry up to ~100 ms of jitter; load average 12–15). Raw recordings are in
+`/root/.cache/craft-ux-research/anim/` (outside the repository).
+
+| Animation | Measurement | Evidence |
+|---|---|---|
+| Working-row glyph | The six glyphs and ping-pong order of the conversation indicator, in dim grey; loop 1.4–1.5 s (median 1402 ms, n=7), about 120 ms per step | Observed |
+| **Which rows animate** | **Only rows with recent output animate.** A shell job that printed a line every second animated continuously; a job that printed every 20 s animated for roughly 1–3 s after each line and then showed a static `✻`; a job that printed once and then slept never animated beyond its first seconds. All three had `state: working` in `--json`. Selection did not matter. | Observed (shell jobs); model sessions not tested |
+| Shared phase | Rows that animate at the same instant show the same glyph (five rows sampled together), and one write carries all of them | Observed |
+| Write rate and cost | 3 rows: 6.4 writes/s, median 45 B per write, 350 B/s. 7 rows (5 animating): 6.5 writes/s, median 104 B per write, 745 B/s. So **writes per second stay at about one per ~120 ms tick; bytes per write grow by about 15–20 B per animating row** (cursor move + colour + glyph per row, no full-row repaint) | Observed |
+| Row age | Under a minute: an update about every 2 s (median 1991 ms, reduced-motion run); from one minute on, the text becomes `1m`, `2m`, … and updates once per minute; finished rows freeze at the run duration | Observed |
+| Activity text | Replaced in place when the job prints (the changed cells only); refreshed about every 2 s in the reduced-motion run although the job printed every second | Observed |
+| Row order | **Rows inside `Working` are not in a stable order**: with two animating rows the order swapped several times in 50 s (rows were identified by their text), apparently by recent activity. Selection followed the row. | Observed |
+| Idle: nothing at all | Hub scoped to an empty directory: **0 bytes in 15 s**. A key press (`?`) then produced one write of 956 B | Observed |
+| Idle: rows present, nothing working | Seven stopped rows: **0 bytes in 20 s** (ages frozen, no ticker). With one silent working row the only writes were the age text and the first glyph steps | Observed |
+| Selection movement | One write per move of about 200–410 B on top of the animation writes (about 105 B each): the two rows' marker and colour cells; first paint 0–110 ms after the key (the ~100 ms grid); `Home`/`End`/`PgUp`/`PgDn` the same (the `End` jump 409 B) | Observed |
+| Reduced motion | Started with an inline `--settings '{"prefersReducedMotion":true}'` (no file edited): working rows with output show a **static solid dot** instead of the cycling glyph; no animation writes; remaining writes at a 2 s cadence (age and activity cells, 44 B each; 7 writes in 12 s). **[Documented]** that setting also removes the colour change of the footer count and the `← N done` hint | Observed |
+| Row insertion, removal, regrouping, pin, collapse | One frame each (insertion 976 B); no slide or fade | Observed |
+| Peek open / close | One frame (801 B) about 100 ms after the key | Observed |
+| Open / return | Clear plus one full paint (883 and 2894 bytes) | Observed |
+| "←" from a session | Seven writes, 3.0 kB, hub painted 0.6 s after the key; no transition effect | Observed |
+| Hints | `Press ← again to background` stays 3.0 s | Observed |
+| Needs-input pulse, shimmer, state-change flash | None seen on shell-job rows; model sessions not tested | Not verified |
+
+Terminal modes used by the hub: alternate screen (`?1049h`), erase display, absolute cursor
+addressing, mouse reporting (`?1000h ?1002h ?1003h ?1006h`), bracketed paste, focus reporting.
+No synchronized-output sequences under tmux 3.6.
+
+---
+
+## 9. Persistence and independence from the terminal
+
+| Question | Claude Code | Evidence |
+|---|---|---|
+| Who runs background work? | A per-user supervisor, `claude daemon run`, parent PID 1, plus `claude bg-pty-host` children that own each job's pseudo-terminal. It is started on demand and exits when no client is connected and nothing runs | Observed (process list, `--help`) |
+| Where does state live? | `~/.claude/daemon.status.json`, `daemon/roster.json`, and one directory per job under `~/.claude/jobs/<id>/` (`state.json`, `tmp/`); with `CLAUDE_CONFIG_DIR` the supervisor uses that directory and is a separate instance | Observed / Documented |
+| Does work survive closing the hub? | Shell jobs kept running and their rows were present in a second hub; entries remained in `--json` after every hub was closed | Observed |
+| Do two terminals show the same entries? | Yes: the hub opened directly and the hub reached with "←" in another pane listed the same rows and counts | Observed |
+| Is the environment of the launching terminal used? | No for the supervisor: jobs inherit the supervisor's environment, which is why the gateway was missing (§1.3). **[Documented]** `PATH` and a gateway base URL are forwarded from the dispatching shell only in narrow cases, never persisted | Observed / Documented |
+| Does a turn continue after "←"? | Documented yes (with the waiting rules in §2); here it stopped for the gateway reason | Documented; not verified |
+| Agents needing permission with no UI open | They wait in `Needs input` and keep their process; the dialog needs an attach | Documented |
+| Idle reaping, reboot, sleep | Idle unattached finished sessions are stopped after about an hour and resume on attach (pin to prevent); sleep is survived; shutdown stops sessions (failed within 48 h, stopped after); the supervisor's own death stops sessions about a minute later unless `claude agents` is run | Documented |
+| Single owner of a conversation | Only one process may have a stopped session's conversation open (`Can't open — this session is running in another terminal`) | Documented |
+
+Contrast with Craft: §10.2.
+
+---
+
+## 10. Recommended Craft agent hub
+
+Everything in this section is **[Recommendation]** unless it cites existing Craft documents.
+Craft keeps its own identity: glyphs, words and colours below are Craft's (`animation-research.md`
+§8.5), not the reference interface's.
+
+### 10.1 Flow
+
+```mermaid
+stateDiagram-v2
+    [*] --> Conversation: craft
+    [*] --> Hub: craft agents
+    Conversation --> Conversation: Left on empty composer (hint, 3 s)
+    Conversation --> Hub: Left again (detach; session keeps running)
+    Hub --> Conversation: Enter / Right on a row (attach, replay, parked draft and scroll)
+    Hub --> Conversation: Esc when the hub was reached from a conversation
+    Hub --> [*]: Esc at the root of craft agents, Ctrl+Q, double Ctrl+C
+    Conversation --> [*]: Ctrl+Q, double Ctrl+C (detach, nothing stops)
+```
+
+1. **`craft`** opens straight into a conversation (today's behaviour; a new session or the
+   restored one).
+2. **Leaving to the hub.** On an empty composer (empty draft, no queued input being edited, no
+   popup, transcript not focused) the first `Left` shows the hint `press ← again for the agent
+   list` for 3 s (the window observed in the reference interface; longer than the 800 ms
+   double-press window used for `Ctrl+C` because the key is a cursor key and an accidental press
+   is common). A second `Left` within the window detaches. Any other key or text in the composer
+   cancels the hint. `Left` with text in the composer stays a cursor movement. A paste or
+   scripted input never counts (bracketed paste, burst detection: three or more key events in one
+   millisecond window). The behaviour is a configuration choice (`tui.left_opens_hub`), default on.
+3. **Detach means detach.** The TUI sends `session.unsubscribe` (final `event.ack`) and
+   `session.detach`; the session, its runtime, its turn and its approvals are untouched
+   (`requests.md`: "Never stops the session or its runtime"). There is **no hand-off step**, no
+   new session id, no waiting for the current tool (the reference interface waits up to ten
+   seconds for in-flight work to move, and cancels the switch when a question is open):
+   in Craft the hub appears in the same frame budget as any screen change (§10.10), even in the
+   middle of a turn or while an approval is pending. A pending approval simply shows in the hub
+   as a `needs you` row that can be answered from there (§10.7).
+4. **The hub** is a fullscreen screen (route `agents`, already reserved in `navigation::routes`;
+   the second `Presentation::Primary` screen next to `conversation`, because it replaces the
+   conversation rather than overlaying it). The row of the session just left is selected and
+   marked `came from` (kept bold when the selection moves); a one-line banner states
+   `left <title> — still running · Enter returns · Esc returns · Ctrl+Q leaves craft`.
+5. **Selecting an entry attaches back.** `Enter` or `Right` on a row opens the conversation using
+   the existing open path: `session.attach`, `event.snapshot`, answer, then
+   `session.subscribe(after_sequence = snapshot.last_event_sequence)` (`tui.md` "Client
+   integration"). Draft, cursor, scroll, expansions and collapsed pastes come from the parked
+   `UiState` of that session, which the TUI already restores when a session is opened again
+   (`tui.md` "Navigation"). **Limits to state plainly:** parked state lives in the TUI process;
+   after a TUI restart or on another machine the transcript, cursor and any pending approvals are
+   exact (daemon) but the *draft* is not (client state). A hub-to-hub round trip inside one TUI
+   process therefore preserves everything; across processes the replay is exact and the draft is
+   lost unless a client-side draft file is added (out of scope here).
+6. **`Esc`** in the hub: close peek or popup, then clear the input or filter, then (if the hub
+   was reached from a conversation) return to that conversation, otherwise quit the TUI (sessions
+   keep running).
+7. **`craft agents`** opens the hub as the first screen without starting or opening a
+   conversation: a `TuiOptions::with_restore` route of `agents`, plus a CLI subcommand that starts
+   the TUI with it. `Esc` at its root quits; `Enter` on a row opens the conversation, and `Esc`
+   from that conversation returns to the hub (the stack remembers the origin, as `/back` does for
+   child sessions). A hub opened this way takes `--workspace <path>` and `--project <id>` to scope
+   the list (the equivalent of `--cwd`); the machine-readable list is already served by
+   `craft session list --json` (`docs/api/cli-output.md`).
+8. **Two clients, one state.** Because attachments are not ownership, the same session can be open
+   in this hub's conversation on one machine and listed in another client's hub; both see the
+   same status and decisions. Nothing in the hub requires that a client "owns" a row.
+
+### 10.2 Where Craft is structurally ahead, and where it is not yet
+
+| Aspect | Reference interface | Craft |
+|---|---|---|
+| Where sessions live | Interactive sessions are tied to the terminal until handed to a supervisor; the hand-off creates a **new session id** and can lose the in-flight turn or its monitors | Every session is a daemon resource from `session.create`; foreground vs background is `execution_mode`, a policy; no hand-off, identity never changes |
+| Environment split | The supervisor has its own environment; a gateway exported in the launching shell may or may not reach it (the failure that blocked this study) | Provider configuration lives in the daemon; a client's shell cannot make a session unable to start |
+| Who can see and act | One machine, one user, one terminal family; remote surfaces attach to foreground sessions only (and not with a custom gateway) | Any authorised client on any machine: `session.list` and `session.attach` are transport-independent; observers, editors and approvers are access levels |
+| Approvals | Permission prompts **cannot be answered from the peek panel**; attach is required; they wait while no UI is open | Approvals are durable records (`permission.requested`); any approver client decides them with `permission.approve` / `reject`; atomic, first decision wins, expiry never approves; the hub can answer them without attaching |
+| Reattach | Opening a session shows the tail of the transcript while the process starts; a recap is generated | Exact replay from a cursor (`event.replay`, `event.snapshot`, `session.subscribe(after_sequence)`); no summary needed |
+| Subagents | Not listed as rows; only inspectable inside the session | Child agents are real sessions (`agent.spawn` creates a child session; `session.tree`); they can be rows or a tree under their parent, with their own approvals |
+| One conversation, one process | A conversation open in two processes is refused | Many clients can be attached to one session at once (`attached_clients`), conflicts are resolved by revision, idempotency keys and atomic decisions |
+| Restart | Sessions stop when the supervisor or machine stops; recovery is a restart from the transcript | Explicit recovery states (`recovering`, `runtime.restarted`), durable events, fenced runtime generations |
+| **Where Craft lags** | One-line row summaries kept current without opening a session; pull-request label; dispatch with automatic worktree isolation; session-less shell jobs as rows; pin, order and grouping persisted across runs; waiting-count footer hint; terminal notifications; `--json` scoped by directory | Needs the daemon capabilities in §10.12 |
+
+### 10.3 Grouping and status vocabulary
+
+The status of a row is derived from three independent facts, never from one flag:
+
+- **Execution state**: `Session.status` (`created`, `queued`, `running`, `waiting_for_approval`,
+  `waiting_for_input`, `interrupted`, `recovering`, `completed`, `failed`, `archived`);
+- **Attachment**: `Session.attached_clients` (informational), plus whether *this* client has the
+  session open (`came from`);
+- **Pending decisions**: the pending `ApprovalRequest`s of the session (`permission.list` with
+  `status = pending`), and the open `waiting_for_input` question.
+
+| Group (header text) | Rows included | Sort inside the group | Glyph (Unicode / ASCII / reduced) |
+|---|---|---|---|
+| `Pinned` | Rows the user pinned, whatever their state; shown with their own state glyph | manual order | the row's own glyph |
+| `Needs you` | `waiting_for_approval`, `waiting_for_input`; **also** `failed` and `interrupted` sessions not yet seen by this principal (see §10.12 item 3) | oldest wait first (a longer wait is more urgent) | `▲` / `!` / `▲` (steady, warning colour) |
+| `Running` | `running`, `queued`, `recovering`, and `created` sessions that were dispatched with a first turn | creation time, then id (stable) | braille spinner / `- \ \| /` / `•`; `recovering` uses the warning colour and the label `recovering`; `queued` is a dim `◇` |
+| `Failed` (shown only when not empty) | `failed` sessions already seen | newest first | `✘` / `x` |
+| `Idle` | `completed`, `created` without a turn, `interrupted` already seen; the session is ready for a next prompt | last activity, newest first | `○` / `o` |
+
+`archived` sessions are not shown by default (`ArchivedFilter`), reachable with `Ctrl+S` (the
+existing sessions browser) or the filter `state:archived`.
+
+Rules:
+
+1. **Order is stable.** Within a group rows are ordered by a key that does not change while the
+   user looks at them (manual order, creation time, wait start). Rows never reorder because they
+   printed output. (In the reference interface two working rows were seen swapping places several
+   times within a minute, so the row under the cursor can move away.) A row moves only when its
+   *group* changes, and then in one frame.
+2. **Attachment is a separate column, not a state.** `attached_clients > 0` shows a small
+   `● n` badge (ASCII `n open`) and, when the open client is this one, the `came from` mark.
+   This keeps "running and attached" and "running and detached" distinguishable, as
+   `multi-client-architecture.md` requires, without inventing a hub-only state.
+3. **Counts line**: `2 need you · 3 running · 1 failed · 12 idle`, omitting zeros, `nothing
+   running` when there are no live sessions. The terminal title carries the first number:
+   `2 need you · craft agents`.
+4. **Words are literal and lower-case** (`animation-research.md` §8.5). A row's activity text
+   states what the event stream says (`waiting for approval: run cargo test`, `running cargo
+   test`, `responding`, `reasoning`, `recovering runtime`, `failed: provider timeout`, `done: 3
+   files changed`), never a mood.
+5. **Reason chip for `Needs you`**: `approval ×2`, `question`, `failed`, `stalled`
+   (`runtime.stalled`) so the user knows what answer is wanted before opening the peek.
+6. **Directory view** (`Alt+G`): groups by workspace (workspace name + branch from `workspace.list`,
+   cached); the state word opens the activity text as in the reference interface, because the
+   group header no longer names the state.
+
+### 10.4 Row layout and where each column comes from
+
+```
+▎ ⠙ fix flaky checkout test            ● 2   running cargo test --workspace         ↳3   $0.42   4m
+  ▲ migrate billing schema            ● 0   waiting for approval: run psql …  approval ×2        9m
+  ○ release notes draft               ● 0   done: 3 files changed                                  2h
+```
+
+| Column | Source (today) | Source (with the additions in §10.12) |
+|---|---|---|
+| Selection / came-from marker | UI state | same |
+| State glyph | `Session.status`, pending approvals | `Session.attention` |
+| Title | `Session.title` (editable with `session.update` + `expected_revision`) | same; daemon-suggested title (item 7) |
+| Attachment badge | `Session.attached_clients`; this client's own attachment | `client.list` presence for names (`Web — active`) |
+| Activity text | **derived by the client**: for the peeked row, the last items of `item.list`; for other rows only a static label from `status` | `Session.activity` kept current by the daemon (item 8): last tool or assistant sentence, no model call |
+| Child count `↳n` | `session.tree` per row on demand; `session.list { parent_session_id }` | `Session.child_count` in the list result |
+| Cost / tokens | `Turn.token_usage` per turn only | `Session.usage` aggregate (item 9) |
+| Workspace chip (wide terminals) | `Session.workspace_id` → `workspace.list` cache | same |
+| Age | `Session.created_at` for running rows; `completed_at - created_at` frozen for finished rows; `waiting` since `ApprovalRequest.created_at` for `Needs you` rows; always computed from server timestamps, so two clients agree | same |
+| Mode mark | `Session.execution_mode` (`background`, `scheduled` get a small mark) | same |
+
+Truncation: title field is `min(28, 40 % of the width)`, never wider than its longest visible
+title; the activity text takes the rest and is cut with `…`; age is right-aligned and never cut;
+the peek shows the full sentence (the reference interface does the same). The cost column
+shows only above 100 columns.
+
+### 10.5 Data flow: what ships on today's protocol, by polling
+
+| Need | Calls today | Notes |
+|---|---|---|
+| Rows | `session.list` (`status` filter, sort `last_activity`, `roots_only`, pages) | The result is the full `Session` with `revision`, `last_event_sequence`, `attached_clients`, `last_activity_at`, `current_turn_id`: enough to decide groups and to skip unchanged rows by `revision` |
+| Pending approvals | `permission.list { session_id, status: [pending] }` **per session whose status is `waiting_for_approval`** | The handler requires `session_id` (without it `-32003 validation`; verified in `craft-server`), so there is no cross-session query yet; per-row calls are bounded by the number of waiting rows |
+| Peek | `item.list` (last N) or `event.snapshot` for the one peeked session; optional live `session.subscribe` while the peek is open | One subscription at a time is the TUI's current rule; the hub has no open conversation, so the peek can use that slot |
+| Reply to a running session | `turn.steer` (keyed) | Injects guidance into the active turn |
+| Reply to an idle / completed / failed session | `turn.start` (keyed; `queue_if_busy` when racing) | New turn in the same session |
+| Reply to `waiting_for_input` | **Unspecified today** (`tui.md` "Protocol and SDK gaps": the TUI offers explicit steering only) | Needs the decision in item 10 |
+| Approve / reject from the peek | `permission.approve` / `permission.reject` | Atomic; only `once` is accepted today (`scope != once` is `unsupported`); the answer reports `applied: false` when someone else decided first |
+| Stop the turn | `session.interrupt` | Session and runtime stay |
+| Stop the session | `session.terminate` (owner; runtime stops, history kept; `stop_processes` explicit) | Confirmed with `y` |
+| Remove from the list | `session.archive` (reversible, history kept) | Hard delete (`session.delete`, `confirm: true`, owner) only from the sessions browser, never from the hub's two-key gesture |
+| Rename | `session.update { title }` | Conflicts resolved by `expected_revision` |
+| Dispatch | `session.create` (title, workspace, `execution_mode: background`, configuration: model, reasoning effort) then `turn.start` with an idempotency key | Two calls; the session exists (persisted) before the turn |
+| Dispatch in a worktree | `workspace.create { kind: git_worktree, git_branch }`, then `session.create { workspace_id }`, then `turn.start` | Three non-atomic calls. `session.fork { new_worktree }` and `agent.spawn { new_worktree }` currently return `unsupported` |
+| Children | `session.tree`, `agent.list`; `process.list { session_id }` | `process.list` requires a session |
+| Pin, order, grouping, collapsed groups | **Client-local** state stored with the TUI configuration/state (restored through `NavigationSnapshot`/`TuiOptions::with_restore`) | Not shared between clients until item 4 |
+| Unseen | Client-local map `session_id → last seen sequence`, compared with `Session.last_event_sequence` | Per client, lost on another machine until item 3 |
+| Notifications | Diffs between two polls (status entered `Needs you`, `failed`, `completed`) | Idempotent by `(session id, status, revision)`; first poll after start never notifies |
+
+Poll cadence: 2 s while the hub is visible and the terminal focused; 10 s unfocused; none below
+the minimum size notice; immediate after any action of this client and after focus return;
+exponential back-off to 30 s on errors, with a visible `daemon unreachable` segment (the
+connection state already exists). One `session.list` page (100 rows) per poll, plus at most one
+`permission.list` per waiting row. At 50 sessions this is about one small request per second.
+
+### 10.6 Keymap
+
+The hub is a screen with its own scope `screen:agents` in front of `component:list` and `global`
+(`keybindings.md` scoping). The dispatch input has the focus when the hub opens, as in the
+reference interface, so printable keys are text; list commands are non-printing keys, `Alt`
+chords, or single keys valid only when the input is empty. Every key is rebindable and appears in
+the generated help.
+
+| Key | When | Command | Effect |
+|---|---|---|---|
+| `↑` / `↓`, `PgUp` / `PgDn`, `Home` / `End` | list | `ui.up` … | Move the selection |
+| `Alt+↑` / `Alt+↓` | list | `agents.group_prev` / `group_next` | Jump to the previous / next group header |
+| `Enter` | input empty | `agents.open` | Attach to the row (conversation); on a header, collapse or expand it; on a row with `needs you`, attach with the approval prompt focused |
+| `Enter` | input has text | `agents.dispatch` | Create a session from the text (§10.8); a leading filter token filters instead |
+| `Right` | input empty | `agents.open` | Same as `Enter` on a row |
+| `Alt+Enter` (`Ctrl+Enter` where the kitty protocol is on) | input has text | `agents.dispatch_open` | Dispatch and attach at once |
+| `Space` | input empty | `agents.peek` | Toggle the peek panel for the row |
+| `↑` / `↓` | peek open | | Peek at the adjacent row without closing |
+| `Esc` | any | `ui.cancel` | Ladder in §10.1 item 6 |
+| `Tab` | row has children | `agents.toggle_children` | Expand or collapse the child sessions (subagents) of the row |
+| `Tab` | popup open | `composer.complete` | Accept the highlighted completion |
+| `a` / `s` / `r` / `c` | peek on a `needs you` approval, reply input empty | `dialog.approve`, `dialog.approve_session`, `dialog.reject`, `prompt.comment` | Same keys and the same two-step rule for high-risk requests as the approval prompt (`keybindings.md`); digits choose an option |
+| `Alt+p` | row | `agents.pin` | Pin or unpin |
+| `Alt+r` | row | `agents.rename` | Edit the title in place; `Enter` saves, `Esc` cancels |
+| `Shift+↑` / `Shift+↓` | row | `agents.move_up` / `move_down` | Reorder inside the group (pinned or manual order) |
+| `Alt+g` | hub | `agents.group_mode` | Switch state view and workspace view |
+| `Ctrl+f` | hub | `agents.find` | Focus the filter; typing `state:`, `name:`, `ws:`, `agent:`, `tag:` tokens also filters |
+| `Alt+x` | row | `agents.stop` | First press interrupts the turn (`session.interrupt`) and shows `Alt+x again to archive`; a second press within 2 s archives; `Esc` dismisses. On a header: archive all in the group, after a confirmation dialog |
+| `Alt+Shift+x` | row, running | `agents.terminate` | Confirmation dialog, then `session.terminate` |
+| `Alt+1` … `Alt+9` | list | `agents.open_nth` | Attach to the n-th visible row (the number is drawn when `Alt` is held) |
+| `!` | input empty | `agents.shell_mode` | Shell-job dispatch (needs §10.12 item 6; until then the key is unavailable and the help lists it as such, as `design.md` does for `/model`) |
+| `Ctrl+s` | hub | `nav.sessions` | The existing sessions browser (history, archived, search) as an overlay |
+| `Alt+a` | hub | `nav.approvals` | The existing approvals overlay |
+| `Ctrl+l` | hub | `app.refresh` | Poll now |
+| `?` / `F1` | input empty / any | `nav.help` | Help generated from the registry |
+| `Ctrl+c` | hub | `app.clear_or_quit` | Clear the input, then (double press) leave |
+| `Ctrl+q` | any | `app.exit` | Leave the TUI |
+| `Left` | conversation, empty composer | `conversation.leave_to_hub` | The flow in §10.1 |
+
+Notes: `Ctrl+t` keeps its global meaning (background tasks) and `Ctrl+r` keeps history search in the
+input, so the reference interface's `Ctrl+T` / `Ctrl+R` are deliberately not reused; `Alt+p`,
+`Alt+r`, `Alt+g`, `Alt+x` are free in `keybindings.md`.
+
+### 10.7 Peek, reply and approve from the hub
+
+The peek is a bordered panel above the footer, as tall as the content (at most 40 % of the rows;
+under 24 rows it replaces the list while open). Its content depends on the group:
+
+| Row state | Panel content | Reply input does |
+|---|---|---|
+| `Needs you`, approval | The request exactly as the approval prompt shows it: `action_description`, risk level, requested permission categories, the payload summary (command or diff head), expiry countdown from `expires_at`, `waiting 3m`, the other clients attached (`also open in: Web, active`) | Free text is a comment sent with approve or reject; `a` / `s` / `r` / digits decide when the input is empty |
+| `Needs you`, question | The question text (last assistant item) | Text answers it (item 10) |
+| `Running` | Last three or four items (assistant text tail, running tool and its elapsed time) from the live subscription; `turn` age | Text goes to `turn.steer`; the panel says `steering — the agent reads it at its next step` |
+| `Idle` | The result: last assistant message, files changed if available | Text starts a new turn in the same session |
+| `Failed` | The error from `turn.failed` (code, message, retryable) | Text starts a new turn; `Alt+x` keeps its meaning |
+| Child rows | Parent title and the delegated task | As the row's own state |
+
+Rules for deciding from the hub:
+
+1. **Never approve blind.** The decision keys work only when the panel shows the whole subject
+   (no truncated command or path). When the payload is longer than the panel, `a` is replaced by
+   `Right` (`attach to inspect`). High-risk requests keep the two-step confirmation.
+2. **Offered scopes are shown, not assumed.** Until `ApprovalRequest` has a field for offered
+   scopes (`tui.md` gap), `s` appears only when `request_payload_summary.offered_scopes` contains
+   `session`; the result line says what was applied (`applied`, or `already decided by <client>`
+   when the answer is `applied: false` or `session_conflict`).
+3. **The hub reflects decisions made elsewhere** in the next poll or event: the row leaves
+   `Needs you`, the peek shows `decided in Web at 10:42`.
+4. **Replies are idempotent**: every send carries an idempotency key; a reply that cannot be
+   delivered stays in the input (not silently saved and re-sent later, unlike the reference
+   interface), with the error from the protocol (`session_conflict`, `unsupported_capability`,
+   unreachable daemon).
+5. A reply that starts with `/` is a hub command (`/interrupt`, `/archive`, `/model <name>` shown
+   as unavailable until it exists) and is never delivered to the agent as text.
+
+### 10.8 Dispatch input
+
+- Placeholder `describe a task for a new session`-style text in Craft's own words:
+  `start a task — @ for agent or workspace, ! for a shell job`.
+- Defaults line under the header: `new: <model> · <effort> · <workspace> · <isolation>`. `/model`,
+  `/effort`, `/mode`, `/isolate worktree|shared|ask` change the defaults for this hub only (not
+  persisted); `/new` opens the full new-session form (existing).
+- `@` completes agent profiles (`agent_profile` once a catalog exists) and workspaces
+  (`workspace.list`, including `git_worktree` workspaces labelled with their branch); the label
+  says which kind. An `@workspace` mention targets that workspace, otherwise the hub's.
+- A prompt shorter than three characters is not dispatched (the input keeps it with a one-line
+  hint). Long pastes collapse to a placeholder (existing composer behaviour).
+- On `Enter`: `session.create` with `execution_mode: background` and an idempotency key, then
+  `turn.start`; the row appears in `Running` as soon as `session.create` returns, labelled
+  `starting`; selection jumps to it. If `turn.start` fails the row stays in `Idle` with the error
+  shown and the text restored to the input.
+- **Isolation.** When two or more non-idle sessions share one `workspace_id`, each of those rows
+  shows a `shared` chip and the footer warns once `2 sessions edit the same workspace`. With the
+  worktree capability (item 5) the default for a git workspace is `worktree`, the row shows the
+  branch, and archiving a row asks whether to remove the worktree (`workspace.delete` with
+  `remove_files`), refusing while commits are unpushed unless confirmed — never silently.
+- The `!` shell mode and the jobs it creates are phase 3.
+
+### 10.9 Notifications and attention routing
+
+| Surface | Trigger | Rule |
+|---|---|---|
+| Counts line, terminal title (`N need you · craft agents`) | Any change of the derived groups | Updated with the row, one frame |
+| Conversation footer hint | Poll or feed result | `← for agents` for 10 s after a session opens, then `← 2 need you`, `← 99+ need you` while any wait; `← 2 done` briefly after successful completions when none wait; hidden in screen-reader mode; the colour change is suppressed in reduced motion |
+| Row `Flash` | A row enters `Needs you` or `Failed` while the hub is open and focused | 240 ms for needs-you, 400 ms for failure (the existing `Flash`); never during replay or the first poll |
+| Terminal notification (bell or OSC desktop notification, user's channel) | A session transitions into `Needs you`, `Failed` or `Idle` after a running turn (`completed`) while this client is **not** attached to it or is unfocused | Deduplicated by `(session id, status, revision)` so two polls or a reconnect cannot repeat it; coalesced to one notification per second naming the count; scheduled sessions notify only for `Needs you`; off for sessions the user is currently typing into |
+| Hook / extension event | Same triggers | `agent.needs_you`, `agent.finished`, `agent.failed` extension events (extensions are an existing Craft subsystem) |
+| Other clients (web, mobile) | The same events | Not a TUI concern: `events.md` already says push notifications are driven from `permission.requested`, `turn.completed`, `turn.failed`, `agent.completed`; the hub only needs the per-principal feed (item 1) to agree with them |
+
+Routing principle: **attention is a property of the session and the principal, not of a
+terminal.** Which clients make noise is decided by what each client can see: a client attached
+and focused on a session stays quiet about it; a client not attached notifies. Resolving the
+approval in any client clears the attention everywhere (the next poll or feed event).
+
+### 10.10 Animation specification for the hub
+
+Primitives are those of `animation-research.md` §8.3 and the rules of `design.md` §10; nothing
+below names a new clock.
+
+| Element | Spec |
+|---|---|
+| Clock | The one TUI animation clock. The hub adds no timer of its own; it registers demand through `animation::demand` only while at least one **visible** row needs motion |
+| Running-row spinner | `Spinner` (Unicode braille, 80 ms per frame in the conversation; in the hub rows use **160 ms per frame**, a five-fold cost reduction at the same perceived liveness, ASCII `- \ \| /` at 240 ms). **One phase for every row**: the glyph is `frames[floor(t / step) mod N]` computed from the shared clock, so all animating rows show the same glyph and one paint updates all of them (the reference interface does the same, §8) |
+| Which rows spin | Rows in `running` with **an event or stream update seen in the last 5 s** (from `last_activity_at` on poll, or event arrival when subscribed). A running row with no recent activity shows a steady dim `◐` (ASCII `~`) with the elapsed ticker, so a long silent tool call does not cost paints. This matches what was observed (rows animate only around output) but makes it explicit and testable |
+| `Needs you` | Steady `▲`; no spin (nothing executes while a person decides); `Flash` on entry (240 ms) when the hub is open and focused |
+| `recovering` | Spinner in the warning colour at the same phase |
+| Age tickers | `ElapsedTicker`, but **coalesced**: one deadline for the whole list at the next boundary any visible ticker needs. Under 1 minute: every 2 s aligned to the second; 1 min to 1 h: at the minute; over 1 h: every 5 minutes. Finished rows freeze (no ticker) |
+| Activity text updates | Applied when the poll or event brings them, at most once per 2 s per row; in place, no motion |
+| Insertion, removal, regroup, pin, collapse, peek open/close, selection move | One frame each; no slide, fade or easing |
+| Hub open and close | No transition; the first paint shows cached rows (from the last poll or parked state) immediately; the counts line shows `refreshing` until the first poll returns; one full paint, within the 33 ms paint cap |
+| Reduced motion (`animations = reduced`) | Spinner becomes a static `•`/`*` (the reference interface shows a static solid dot); no `Flash`; the footer hint count and `done` count do not change colour; tickers still update at the coarse cadence above |
+| `off` | Plain state glyphs; output independent of the clock |
+| Unfocused | After 2 s without focus: spinner step 320 ms (static if no row has fresh activity); tickers continue at their coarse cadence; no polls faster than 10 s |
+| Idle | **Zero timers and zero paints** when no visible row is `running` with fresh activity and no ticker is due: a hub with only finished rows, or no rows, writes nothing (the reference interface wrote 0 bytes in 15 s and 20 s in those two cases) |
+| Slow link | The existing rule: three paints in a row over a tick widen the tick to 160 ms and the hub row spinner to 320 ms |
+
+Cost bound. With `R` rows animating in the visible window and tick `T = 160 ms`, the output is
+about `(1000 / T) × (30 + 18·R)` bytes per second (the reference interface measured 15–20 bytes
+per animating row per write and about 6.5 writes per second): 12 rows ≈ 1.5 kB/s, and the worst
+case at 160x50 (about 38 list rows) ≈ 4.5 kB/s. To stay inside the 1.5 kB/s budget of
+`animation-research.md` §8.7 the hub **animates at most 12 rows at once** (the first twelve in
+display order; further running rows show the steady `◐`), and the 5 s freshness rule removes
+rows that went quiet. Acceptance tests:
+a paused-clock test that an empty hub and a hub of finished rows arm no timer; a test that 100
+running rows with fresh activity produce one paint per tick and at most `18·visible + 30` changed
+cells per paint (`TestBackend` changed-cell count); a test that all animating rows show the same
+glyph in one frame; reduced-motion and `off` snapshots for every group; a test that a running row
+silent for 5 s stops painting; an ordering test that rows do not move when their activity changes.
+
+### 10.11 Narrow and short terminals
+
+| Size | Rule |
+|---|---|
+| 160x50 and wider | Header (product line, defaults line, counts line), workspace chip and cost column, full activity text |
+| 120x40 | As the reference layout: header three lines, rows with attachment badge and age |
+| 80x24 | Header collapses to the counts line plus the defaults line; workspace and cost columns hidden; title field 28; peek replaces the list |
+| 60x20 | Counts line only; title field `min(24, 40 %)`; activity cut to what is left (at least 12 characters, else hidden and the peek is the only place to read it); the age and the state glyph never hide; footer keeps `Enter` and `?` and cuts the rest with `…` |
+| Under 40x10 | The existing notice replaces the screen; keys keep working |
+| Vertical priority | `Needs you` and `Running` rows are always visible before anything else; `Failed` next; `Idle` takes what is left and folds into `… N more` (selecting that row opens the sessions browser filtered to idle); `Pinned` always visible |
+| Empty state | Section headers each with a one-line description, a two-line explanation of the hub near the bottom (own wording), dropped in order from the bottom as height shrinks (at 20 rows only the headers `Needs you` and `Running` and the input remain) |
+| Colour | Status is always text or a glyph as well as colour (`tui.md` component contract) |
+
+### 10.12 Daemon and protocol additions needed for parity
+
+Each is additive within protocol version 1 (`docs/api/compatibility.md`) unless noted. "Today"
+states what the repository has now (checked against `craft-protocol` and the handlers in
+`craft-server`).
+
+| # | Capability | Today | Proposed addition | Needed for |
+|---|---|---|---|---|
+| 1 | **Daemon-wide durable feed** instead of polling | `session.subscribe` needs a `session_id`; `docs/architecture/tui.md` lists "no server-wide notification stream" as a gap | A per-principal feed with its own sequence and replay: `feed.subscribe { after_sequence, filter }`, `feed.replay`, events `feed.session_status_changed`, `feed.approval_requested/decided`, `feed.session_created/archived`, `feed.attention_changed` carrying `(session_id, revision, status)`. Durable like session events (cursor, expiry, snapshot rule), only state transitions, no deltas | Hub freshness without polling; mobile and other clients; notification dedupe |
+| 2 | **Cross-session pending approvals** | `permission.list` requires `session_id` (`-32003` otherwise) | Make `session_id` optional: lists approvals of every session the principal can observe, `status` filter, stable sort by `created_at`; plus `feed.approval_requested` | Needs-you group without per-session calls; Alt+a approvals overlay |
+| 3 | **Attention and unseen state per principal** | `Attachment.last_acknowledged_sequence` exists per attachment; `Session.last_event_sequence`; nothing aggregates | `Session.attention { kind: none\|approval\|input\|failed\|finished, since, pending_approvals }` computed by the daemon; `session.mark_seen { session_id, sequence }` storing a per-principal `last_seen_sequence`; `session.list` returns `unseen_events` and supports a filter `needs_attention` | Failed-or-finished-unseen routing, counts line, footer hint, identical numbers in every client |
+| 4 | **Pin, order and grouping persisted** | None; `Session.tags` and `metadata` are shared and need editor access | Per-principal preferences: `preference.get` / `preference.set` (keys such as `hub.pins`, `hub.order`, `hub.group_mode`), or `session.annotate { pinned, sort_key }` stored per principal; sync through the feed | Pinned group and manual order identical on every client |
+| 5 | **Dispatch with worktree isolation in one call** | `workspace.create { kind: git_worktree }` exists (provisioned through the external port); `session.fork { new_worktree }` and `agent.spawn { new_worktree }` return `unsupported` | `session.create { isolation: { kind: git_worktree, branch?, base? } }` that provisions the worktree and the session atomically (compensating cleanup on failure), reports the branch, and defines archive behaviour (`remove_worktree: ask\|never\|if_clean`) | `/isolate worktree`, parallel sessions on one repository, collision-free dispatch |
+| 6 | **Managed processes as hub rows** | `process.start`, `process.list`, `process.logs` all need `session_id` | `process.start` in a workspace scope without a session (`workspace_id`), `process.list` across sessions and workspaces, an event `process.*` on the feed, `process.input` for replies to a job's terminal | `!` jobs, the Tasks overlay across sessions |
+| 7 | **Session titles** | `session.update { title }` works; the title starts as the creator gives it | Optional daemon-side title suggestion after the first turn (`[sessions] auto_title = off\|model`), recorded as an ordinary `session.updated` event | Readable rows from a dispatch line |
+| 8 | **Daemon-kept activity line** | None; clients derive it from items | `Session.activity { kind, text, at }` updated on `turn.started`, tool start/finish, `turn.completed` and `permission.requested` with no model call; optionally a model-written one-line result at turn end (`auto_summary`), billed to the session | Activity column for all rows without opening them; peek header |
+| 9 | **Cost and tokens per session** | `Turn.token_usage` per turn; `SessionConfig.max_cost_micros` as a cap | `Session.usage { input_tokens, output_tokens, cached_tokens, cost_micros, turns }` aggregate, updated with `turn.completed` | Cost column, budget warnings |
+| 10 | **Replying to `waiting_for_input`** | Unspecified (TUI gap); `input.request` only on bidirectional transports | Define that a `turn.steer` to a session in `waiting_for_input` answers the open question (event `input.answered`), valid from any editor client, idempotent | Reply from the peek on every transport |
+| 11 | **Offered approval scopes and grant outcome** | Read from `request_payload_summary.offered_scopes`; `PermissionDecisionResult` has no grant info; only `scope: once` is accepted | `ApprovalRequest.offered_scopes`, `PermissionDecisionResult.grant`, and scope `session` supported | Correct approve-from-peek options |
+| 12 | **Session child count** | `session.tree` per root | `Session.child_count` and `session.list` `include: children` | Tree rows without extra calls |
+| 13 | **Notification preferences and routing** | `client.update_presence` is informational | Per-client `notify { needs_you, finished, failed }` registration and server-side suppression when the client is attached and active on that session; delivery as feed events | Quiet-when-attached rule, mobile push |
+| 14 | **Directory scoping** | `SessionFilter` has `workspace_id` and `project_id` only | `workspace_path_prefix` filter (`craft agents --workspace <path>`) | The `--cwd` equivalent |
+| 15 | **Awaitable connection state** | `connection_state()` is sampled each tick (`tui.md` gap) | A watch-style change stream in the SDK | No housekeeping tick on an idle hub |
+
+### 10.13 Phased implementation plan
+
+| Phase | Ships | Depends on | Exit criteria |
+|---|---|---|---|
+| 0 | `agents` route and screen; `craft agents`; `Left` flow with confirm hint; rows from `session.list`; groups and glyphs from `Session.status`; peek via `item.list`; reply via `turn.steer` / `turn.start`; approve/reject from peek via `permission.*` (per waiting session); dispatch via `session.create` + `turn.start`; rename, interrupt, archive; client-local pin, order and unseen; poll cadence and diffs; notifications from poll diffs; animation and cost tests of §10.10; snapshots at four sizes; two-TUI convergence test (approval decided in one, row leaves `Needs you` in the other) | Existing protocol only | Hub works against the in-tree daemon end to end; idle hub paints nothing; no key bound twice; `docs/tui/keybindings.md` regenerated |
+| 1 | Activity line, usage, child count, `needs_attention` filter, workspace path filter, `permission.list` without session id, offered scopes | Items 2, 8, 9, 11, 12, 14 | Per-row calls disappear; activity column filled for every row; peek shows real scopes |
+| 2 | Feed with replay, per-principal attention and seen markers, server-side pins and order, notification routing | Items 1, 3, 4, 13, 15 | No polling in steady state; counts agree across two clients; reconnect replays feed events exactly; notifications deduplicated across clients |
+| 3 | Worktree-isolated dispatch, shell-job rows, `waiting_for_input` replies, daemon titles | Items 5, 6, 7, 10 | `/isolate worktree` default for git workspaces; `!` jobs visible in every client |
+| Later | Pull-request label (derive from the workspace's git state, never from model output), cross-machine hub (several daemons) | New design | — |
+
+### 10.14 Risks
+
+- **Per-row calls multiply** until phase 1: the poll rule (one list page, one `permission.list` per
+  waiting row) caps this; measure with 200 sessions before phase 1.
+- **Approving from a list** is a security-relevant surface: never approve a truncated subject,
+  keep the high-risk two-step, show `applied: false` honestly, log the client id with the
+  decision (already recorded in `ApprovalDecision.client_id`).
+- **Stale rows**: every action sends `expected_revision` where the method has it and re-reads
+  after `session_conflict`.
+- **Hub vs sessions browser overlap**: the hub is the live board; the sessions browser stays the
+  searchable history. Do not grow two copies of the same list logic: both read one session
+  projection in `UiState`.
+- **Silent long runs** look dead without a spinner: the steady `◐` and the elapsed ticker must be
+  tested at 80x24 so they remain legible.
+
+---
+
+## 11. Not verified
+
+- **Everything requiring a model-backed background agent** (§1.3): working → needs-input
+  transitions, permission prompts and their `waitingFor` value, replies and `/stop` from the peek
+  panel, numbered choices and suggested replies, attaching to a live agent and detaching (`←`,
+  `Ctrl+Z`), the turn continuing after "←", the `Background this session?` dialog, the "Still
+  backgrounding…" waiting states, returning with `Enter`/`Esc` and what is restored (draft,
+  scroll), the attach recap, subagent behaviour inside a session, completion and needs-input
+  notifications, the `← N agents` footer count, `/fork`, `/resume` picker, pull-request labels,
+  row summaries, animation of model-backed rows (shimmer, needs-input pulse, shared phase with
+  several agents), and the reorder keys on distinguishable rows.
+- **What consent is needed.** The project owner's consent to run a model-backed agent was relayed
+  by the coordinator (preferred method: a separate configuration directory,
+  `CLAUDE_CONFIG_DIR=/root/.cache/craft-ux-research/claude-config`, with the six gateway
+  variables, so a separate supervisor starts with the gateway; fallback: restart the user's
+  supervisor with `--keep-workers`). The environment's permission system denied the launch of the
+  isolated instance, and the study's brief had named an alternative configuration directory as
+  out of bounds without the owner's own consent, so it was **not retried and not worked around**.
+  To verify these items the user (not an agent message) must allow that launch, for example with a
+  permission rule for the isolated-config command, or confirm in a direct message.
+- Exactly when one "←" is enough: the first press showed a confirmation hint in the first
+  pass; the documentation says a single press suffices from v2.1.196 except right after deleting
+  prompt text or moving through history. Not re-tested.
+- "←" while a permission prompt is open (documented: waits).
+- Mouse interaction; group-collapse persistence; the `Alt+digit` attach; `Shift+↑/↓` reorder
+  (rows were indistinguishable in the observation); the 48-hour `Enter` twice rule; `/resume`.
+- Platform: Linux, tmux 3.6, under `tmux-256color` only.
+- Configuration state: the sha256 of `~/.claude/settings.json` was `3634f3e2…` at the start and
+  again at the end (unchanged). A hash taken once in the middle of the pass showed a different
+  value with an extra top-level key `editorMode`; it had reverted by the end. The study never wrote
+  the file (the hub was started with an inline `--settings` override only); other live sessions
+  share it, so the transient change is reported, not attributed.
+
+---
+
+## 12. Sources
+
+- Claude Code documentation read in full: agent view
+  (<https://code.claude.com/docs/en/agent-view>, including its version history), keybindings
+  (`Agents` context), terminal configuration (bell and notification channel, tmux passthrough),
+  Run agents in parallel, remote control, cross-session messaging, sessions, worktrees,
+  accessibility, sub-agents ("observe and steer running forks").
+- `claude agents|attach|logs|stop|respawn|rm|daemon --help` (Claude Code 2.1.333).
+- Craft: `docs/api/requests.md`, `docs/api/events.md`, `docs/architecture/{multi-client-architecture,
+  application-services,daemon,tui}.md`, `docs/tui/{design,keybindings}.md` (as on `main`), and the
+  source of `craft-protocol` (`dto/session.rs`, `methods/session.rs`, `methods/permission.rs`,
+  `methods/process.rs`) and `craft-server` (`permission` handler, `mapping/session.rs`) as on
+  `main`.

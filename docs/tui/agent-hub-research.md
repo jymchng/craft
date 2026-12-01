@@ -765,8 +765,8 @@ What the observations in §13 confirmed, changed or added to the design above. E
    always on. The footer count must refresh on the hub poll (2 s), not on a slow timer, because the
    reference's count was absent for 70 s while another session waited.
 5. **Fork.** `/fork` in the reference creates a new background row marked `⑂` that is blocked on its
-   first prompt and listed under `Needs input`. Craft's `session.fork` (existing) creates a child
-   in status `created`; the hub shows it under `Idle` with the activity `send a prompt to start`
+   first prompt and listed under `Needs input`. Craft's `session.fork` (existing method; the resulting
+   status was not re-checked here, `created` is assumed) creates a child; the hub shows it under `Idle` with the activity `send a prompt to start`
    and the fork mark, **not** under `Needs you`: nothing is waiting on a decision, and counting it
    as attention would inflate the counts line. Replying from its peek calls `turn.start`.
 6. **Stale summaries.** After an answer given in an attached view the reference row kept the
@@ -775,10 +775,10 @@ What the observations in §13 confirmed, changed or added to the design above. E
    `permission.decided` in the same frame as the status; add a test.
 7. **Process-alive glyph.** The reference distinguishes `✻` (process alive) from `∙` (process
    gone, resumes from the saved conversation). Craft's sessions have no per-session OS process, so
-   the equivalent is **runtime state**: `session.runtime_state` of `running | stopped | recovering`
-   already exists in the status vocabulary; render a session whose runtime is stopped but whose
-   history is intact with a dim `○` plus the word `stopped`, and let `Enter` or a reply start a
-   runtime explicitly (never silently).
+   the equivalent is **runtime state** (the daemon has runtime generations and a `recovering` state,
+   §10.2; whether a client can read "runtime stopped, history intact" as a separate field was not
+   re-checked here and is a daemon question): render such a session with a dim `○` plus the word
+   `stopped`, and let `Enter` or a reply start a runtime explicitly (never silently).
 8. **Stop semantics.** Observed: `/stop` in the peek ended the session's process and the row read
    `stopped` (§13.9); Ctrl+X on a header removed every row in the group in one action (two presses
    within 2 s). Craft keeps interrupt (turn) and terminate (runtime) as two separate commands (§10.6)
@@ -1142,3 +1142,32 @@ only because fewer rows were active at any instant.
   (the row activity), `intent` (first prompt), `name` with `nameSource: auto`, `tokens`, `tempo`
   (`idle`, `blocked`), `inFlight` and `timeline.jsonl` entries (`at`, `state`, `detail`, `text`)
   written at working-state changes about every 25-60 s; a finished job keeps `output.result`.
+
+### 13.9 Stop, remove, quit: what persists
+
+**[Observed]** (`96-persistence-after-hub-quit.txt`)
+
+- **`/stop` in the peek** of a running agent ended its session process: the row went to
+  `Completed` with the glyph `∙` and the activity `stopped`.
+- **Removing a group.** `Ctrl+X` on the `Completed` header, pressed again within 2 s (the first
+  press changes the footer to `ctrl+x to confirm`), removed all 13 rows at once; the supervisor log
+  shows seven `settled (killed)` lines in 0.5 s, and the counts line read `nothing running`.
+  Two presses more than 2 s apart (this host's key latency) did nothing.
+- **Closing the hub.** Two `Ctrl+C` presses sent in one command quit the hub; two sent about 6 s apart
+  did not. The pane returned to the shell prompt.
+- **The supervisor outlives the hub.** The supervisor was started as a child of `claude agents`
+  (`--origin transient --spawned-by {"label":"claude agents", …}`); after the quit its parent was
+  PID 1 and it kept running with two pre-warmed spare session hosts. 13 minutes later it
+  restarted itself because the `claude` binary on disk had been upgraded (2.1.333 → 2.1.334; log
+  `shutting down (cause=upgrade …)`, `daemon start … origin=transient`), adopting its sessions
+  (`adopted=1`); the new supervisor again had parent PID 1. So the supervisor does not exit as
+  soon as the hub quits and is not tied to the hub's life.
+- **A running agent keeps running after the hub closes.** The agent that was running at the quit
+  finished its turn about 35 s later (its transcript ends with the eight requested sentences),
+  but its `state.json` was never updated past `working` and no worker process was listed ten
+  minutes later: the record is stale, which a reopened hub would have to reconcile. That job
+  record remains in the isolated configuration (see the handoff).
+- **Not observed:** reopening the hub in the same configuration (not allowed to start a second
+  Claude Code process), so which rows and states a reopened hub shows is **Documented** only:
+  background sessions and their names, pins and groups are restored from `jobs/` and
+  `daemon/roster`, and a session that was waiting on the user stays under `Needs input`.

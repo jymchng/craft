@@ -1,0 +1,20 @@
+{
+  "version": 2,
+  "skills": {
+    "pdf-tools": {
+      "source": "craft-fixtures/skills",
+      "sourceType": "github",
+      "computedHash": "345b22a90d4a7bb60f2aae970008c780a828f66986f09c6f2901b2d1e4fe5662"
+    },
+    "code-review": {
+      "source": "./local-skills",
+      "sourceType": "local",
+      "computedHash": "d4a7282581074c0587db0cf1aad79f5e3ea43d398d1cd66420238324cbaa10b7"
+    },
+    "tampered": {
+      "source": "craft-fixtures/skills",
+      "sourceType": "github",
+      "computedHash": "0000000000000000000000000000000000000000000000000000000000000000"
+    }
+  }
+}

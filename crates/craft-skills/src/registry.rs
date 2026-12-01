@@ -33,7 +33,7 @@ use crate::parse::parse_skill_md;
 use crate::skill::{Provenance, Skill};
 
 /// A skill as seen from one workspace.
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct SkillEntry {
     /// The skill.
     pub skill: Arc<Skill>,
@@ -58,7 +58,7 @@ impl SkillEntry {
 
 /// The skills visible from one workspace (or from no workspace: user and
 /// built-in skills only).
-#[derive(Debug, Clone, Default, PartialEq, Serialize)]
+#[derive(Debug, Clone, Default, PartialEq)]
 pub struct SkillSet {
     /// The workspace.
     pub workspace: Option<PathBuf>,

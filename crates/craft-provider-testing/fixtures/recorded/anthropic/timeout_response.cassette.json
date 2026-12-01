@@ -1,0 +1,53 @@
+{
+  "exchanges": [
+    {
+      "meta": {
+        "body_bytes": 0,
+        "head_ms": 3,
+        "total_ms": 3
+      },
+      "request": {
+        "body": {
+          "json": {
+            "max_tokens": 32,
+            "messages": [
+              {
+                "content": [
+                  {
+                    "text": "Reply with one short greeting.",
+                    "type": "text"
+                  }
+                ],
+                "role": "user"
+              }
+            ],
+            "model": "gpt-6-luna"
+          },
+          "kind": "json"
+        },
+        "headers": {
+          "accept": "application/json",
+          "anthropic-version": "2023-06-01",
+          "x-api-key": "[REDACTED]"
+        },
+        "method": "POST",
+        "path": "/v1/messages"
+      },
+      "response": {
+        "error": "timeout_response",
+        "kind": "transport_error"
+      }
+    }
+  ],
+  "format_version": 1,
+  "meta": {
+    "craft_git_rev": "ca1e1bd",
+    "endpoint_kind": "local-proxy",
+    "model": "gpt-6-luna",
+    "notes": "Client response-head timeout of 1 ms: a transport failure, no HTTP response.",
+    "origin": "live",
+    "provider": "anthropic",
+    "recorded_at": "2026-12-01T13:52:39Z",
+    "scenario": "timeout_response"
+  }
+}

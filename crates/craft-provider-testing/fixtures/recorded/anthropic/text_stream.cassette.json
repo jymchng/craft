@@ -1,0 +1,138 @@
+{
+  "exchanges": [
+    {
+      "meta": {
+        "body_bytes": 2598,
+        "dropped_response_headers": [
+          "connection",
+          "date",
+          "transfer-encoding"
+        ],
+        "head_ms": 1302,
+        "total_ms": 1404
+      },
+      "request": {
+        "body": {
+          "json": {
+            "max_tokens": 96,
+            "messages": [
+              {
+                "content": [
+                  {
+                    "text": "List the numbers one to eight as words, comma separated.",
+                    "type": "text"
+                  }
+                ],
+                "role": "user"
+              }
+            ],
+            "model": "gpt-6-luna",
+            "stream": true
+          },
+          "kind": "json"
+        },
+        "headers": {
+          "accept": "text/event-stream",
+          "anthropic-version": "2023-06-01",
+          "x-api-key": "[REDACTED]"
+        },
+        "method": "POST",
+        "path": "/v1/messages"
+      },
+      "response": {
+        "body": {
+          "chunks": [
+            {
+              "delay_ms": 0,
+              "text": "event: message_start\ndata: {\"message\":{\"content\":[],\"id\":\"msg_355adb6509144946941327377475b09e\",\"model\":\"gpt-6-luna\",\"role\":\"assistant\",\"stop_reason\":null,\"stop_sequence\":null,\"type\":\"message\",\"usage\":{\"input_tokens\":22,\"output_tokens\":0}},\"type\":\"message_start\"}\n\nevent: ping\ndata: {\"type\":\"ping\"}\n\nevent: ping\ndata: {\"type\":\"ping\"}\n\nevent: ping\ndata: {\"type\":\"ping\"}\n\nevent: content_block_start\ndata: {\"content_block\":{\"text\":\"\",\"type\":\"text\"},\"index\":0,\"type\":\"content_block_start\"}\n\nevent: content_block_delta\ndata: {\"delta\":{\"text\":\"one\",\"type\":\"text_delta\"},\"index\":0,\"type\":\"content_block_delta\"}\n\n"
+            },
+            {
+              "delay_ms": 1,
+              "text": "event: content_block_delta\ndata: {\"delta\":{\"text\":\",\",\"type\":\"text_delta\"},\"index\":0,\"type\":\"content_block_delta\"}\n\n"
+            },
+            {
+              "delay_ms": 3,
+              "text": "event: content_block_delta\ndata: {\"delta\":{\"text\":\" two\",\"type\":\"text_delta\"},\"index\":0,\"type\":\"content_block_delta\"}\n\n"
+            },
+            {
+              "delay_ms": 1,
+              "text": "event: content_block_delta\ndata: {\"delta\":{\"text\":\",\",\"type\":\"text_delta\"},\"index\":0,\"type\":\"content_block_delta\"}\n\n"
+            },
+            {
+              "delay_ms": 1,
+              "text": "event: content_block_delta\ndata: {\"delta\":{\"text\":\" three\",\"type\":\"text_delta\"},\"index\":0,\"type\":\"content_block_delta\"}\n\n"
+            },
+            {
+              "delay_ms": 0,
+              "text": "event: content_block_delta\ndata: {\"delta\":{\"text\":\",\",\"type\":\"text_delta\"},\"index\":0,\"type\":\"content_block_delta\"}\n\n"
+            },
+            {
+              "delay_ms": 1,
+              "text": "event: content_block_delta\ndata: {\"delta\":{\"text\":\" four\",\"type\":\"text_delta\"},\"index\":0,\"type\":\"content_block_delta\"}\n\n"
+            },
+            {
+              "delay_ms": 0,
+              "text": "event: content_block_delta\ndata: {\"delta\":{\"text\":\",\",\"type\":\"text_delta\"},\"index\":0,\"type\":\"content_block_delta\"}\n\n"
+            },
+            {
+              "delay_ms": 1,
+              "text": "event: content_block_delta\ndata: {\"delta\":{\"text\":\" five\",\"type\":\"text_delta\"},\"index\":0,\"type\":\"content_block_delta\"}\n\n"
+            },
+            {
+              "delay_ms": 1,
+              "text": "event: content_block_delta\ndata: {\"delta\":{\"text\":\",\",\"type\":\"text_delta\"},\"index\":0,\"type\":\"content_block_delta\"}\n\n"
+            },
+            {
+              "delay_ms": 4,
+              "text": "event: content_block_delta\ndata: {\"delta\":{\"text\":\" six\",\"type\":\"text_delta\"},\"index\":0,\"type\":\"content_block_delta\"}\n\n"
+            },
+            {
+              "delay_ms": 1,
+              "text": "event: content_block_delta\ndata: {\"delta\":{\"text\":\",\",\"type\":\"text_delta\"},\"index\":0,\"type\":\"content_block_delta\"}\n\n"
+            },
+            {
+              "delay_ms": 1,
+              "text": "event: content_block_delta\ndata: {\"delta\":{\"text\":\" seven\",\"type\":\"text_delta\"},\"index\":0,\"type\":\"content_block_delta\"}\n\n"
+            },
+            {
+              "delay_ms": 1,
+              "text": "event: content_block_delta\ndata: {\"delta\":{\"text\":\",\",\"type\":\"text_delta\"},\"index\":0,\"type\":\"content_block_delta\"}\n\n"
+            },
+            {
+              "delay_ms": 1,
+              "text": "event: content_block_delta\ndata: {\"delta\":{\"text\":\" eight\",\"type\":\"text_delta\"},\"index\":0,\"type\":\"content_block_delta\"}\n\n"
+            },
+            {
+              "delay_ms": 76,
+              "text": "event: content_block_stop\ndata: {\"index\":0,\"type\":\"content_block_stop\"}\n\n"
+            },
+            {
+              "delay_ms": 3,
+              "text": "event: message_delta\ndata: {\"delta\":{\"stop_reason\":\"end_turn\",\"stop_sequence\":null},\"type\":\"message_delta\",\"usage\":{\"cache_creation_input_tokens\":0,\"cache_read_input_tokens\":0,\"input_tokens\":18,\"output_tokens\":19}}\n\nevent: message_stop\ndata: {\"type\":\"message_stop\"}\n\n"
+            }
+          ],
+          "end": "dropped",
+          "kind": "chunks"
+        },
+        "headers": {
+          "cache-control": "no-cache",
+          "content-type": "text/event-stream",
+          "request-id": "req_recorded_0000"
+        },
+        "kind": "http",
+        "status": 200
+      }
+    }
+  ],
+  "format_version": 1,
+  "meta": {
+    "craft_git_rev": "ca1e1bd",
+    "endpoint_kind": "local-proxy",
+    "model": "gpt-6-luna",
+    "notes": "Streaming text completion; chunk boundaries and timing as delivered.",
+    "origin": "live",
+    "provider": "anthropic",
+    "recorded_at": "2026-12-01T13:45:53Z",
+    "scenario": "text_stream"
+  }
+}

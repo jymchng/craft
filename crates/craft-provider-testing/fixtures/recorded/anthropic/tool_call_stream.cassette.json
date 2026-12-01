@@ -1,0 +1,287 @@
+{
+  "exchanges": [
+    {
+      "meta": {
+        "body_bytes": 1955,
+        "dropped_response_headers": [
+          "connection",
+          "date",
+          "transfer-encoding"
+        ],
+        "head_ms": 1681,
+        "total_ms": 1901
+      },
+      "request": {
+        "body": {
+          "json": {
+            "max_tokens": 128,
+            "messages": [
+              {
+                "content": [
+                  {
+                    "text": "What is the weather in Reykjavik right now?",
+                    "type": "text"
+                  }
+                ],
+                "role": "user"
+              }
+            ],
+            "model": "gpt-6-luna",
+            "stream": true,
+            "tool_choice": {
+              "type": "any"
+            },
+            "tools": [
+              {
+                "description": "Returns the current weather for a city.",
+                "input_schema": {
+                  "properties": {
+                    "city": {
+                      "description": "City name",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "city"
+                  ],
+                  "type": "object"
+                },
+                "name": "get_weather"
+              }
+            ]
+          },
+          "kind": "json"
+        },
+        "headers": {
+          "accept": "text/event-stream",
+          "anthropic-version": "2023-06-01",
+          "x-api-key": "[REDACTED]"
+        },
+        "method": "POST",
+        "path": "/v1/messages"
+      },
+      "response": {
+        "body": {
+          "chunks": [
+            {
+              "delay_ms": 0,
+              "text": "event: message_start\ndata: {\"message\":{\"content\":[],\"id\":\"msg_792173ce2e6a4899b1c69168cc64e338\",\"model\":\"gpt-6-luna\",\"role\":\"assistant\",\"stop_reason\":null,\"stop_sequence\":null,\"type\":\"message\",\"usage\":{\"input_tokens\":74,\"output_tokens\":0}},\"type\":\"message_start\"}\n\nevent: ping\ndata: {\"type\":\"ping\"}\n\nevent: ping\ndata: {\"type\":\"ping\"}\n\nevent: ping\ndata: {\"type\":\"ping\"}\n\nevent: content_block_start\ndata: {\"content_block\":{\"id\":\"call_e207af22e0824df8933b86065ac23402\",\"input\":{},\"name\":\"get_weather\",\"type\":\"tool_use\"},\"index\":0,\"type\":\"content_block_start\"}\n\nevent: content_block_delta\ndata: {\"delta\":{\"partial_json\":\"{\\\"\",\"type\":\"input_json_delta\"},\"index\":0,\"type\":\"content_block_delta\"}\n\n"
+            },
+            {
+              "delay_ms": 0,
+              "text": "event: content_block_delta\ndata: {\"delta\":{\"partial_json\":\"city\",\"type\":\"input_json_delta\"},\"index\":0,\"type\":\"content_block_delta\"}\n\n"
+            },
+            {
+              "delay_ms": 96,
+              "text": "event: content_block_delta\ndata: {\"delta\":{\"partial_json\":\"\\\":\\\"\",\"type\":\"input_json_delta\"},\"index\":0,\"type\":\"content_block_delta\"}\n\n"
+            },
+            {
+              "delay_ms": 1,
+              "text": "event: content_block_delta\ndata: {\"delta\":{\"partial_json\":\"Re\",\"type\":\"input_json_delta\"},\"index\":0,\"type\":\"content_block_delta\"}\n\n"
+            },
+            {
+              "delay_ms": 0,
+              "text": "event: content_block_delta\ndata: {\"delta\":{\"partial_json\":\"yk\",\"type\":\"input_json_delta\"},\"index\":0,\"type\":\"content_block_delta\"}\n\n"
+            },
+            {
+              "delay_ms": 1,
+              "text": "event: content_block_delta\ndata: {\"delta\":{\"partial_json\":\"jav\",\"type\":\"input_json_delta\"},\"index\":0,\"type\":\"content_block_delta\"}\n\n"
+            },
+            {
+              "delay_ms": 1,
+              "text": "event: content_block_delta\ndata: {\"delta\":{\"partial_json\":\"ik\",\"type\":\"input_json_delta\"},\"index\":0,\"type\":\"content_block_delta\"}\n\n"
+            },
+            {
+              "delay_ms": 1,
+              "text": "event: content_block_delta\ndata: {\"delta\":{\"partial_json\":\"\\\"}\",\"type\":\"input_json_delta\"},\"index\":0,\"type\":\"content_block_delta\"}\n\n"
+            },
+            {
+              "delay_ms": 4,
+              "text": "event: content_block_stop\ndata: {\"index\":0,\"type\":\"content_block_stop\"}\n\n"
+            },
+            {
+              "delay_ms": 112,
+              "text": "event: message_delta\ndata: {\"delta\":{\"stop_reason\":\"tool_use\",\"stop_sequence\":null},\"type\":\"message_delta\",\"usage\":{\"cache_creation_input_tokens\":0,\"cache_read_input_tokens\":0,\"input_tokens\":140,\"output_tokens\":21}}\n\nevent: message_stop\ndata: {\"type\":\"message_stop\"}\n\n"
+            }
+          ],
+          "end": "dropped",
+          "kind": "chunks"
+        },
+        "headers": {
+          "cache-control": "no-cache",
+          "content-type": "text/event-stream",
+          "request-id": "req_recorded_0000"
+        },
+        "kind": "http",
+        "status": 200
+      }
+    },
+    {
+      "meta": {
+        "body_bytes": 2370,
+        "dropped_response_headers": [
+          "connection",
+          "date",
+          "transfer-encoding"
+        ],
+        "head_ms": 1990,
+        "total_ms": 2187
+      },
+      "request": {
+        "body": {
+          "json": {
+            "max_tokens": 128,
+            "messages": [
+              {
+                "content": [
+                  {
+                    "text": "What is the weather in Reykjavik right now?",
+                    "type": "text"
+                  }
+                ],
+                "role": "user"
+              },
+              {
+                "content": [
+                  {
+                    "id": "call_e207af22e0824df8933b86065ac23402",
+                    "input": {
+                      "city": "Reykjavik"
+                    },
+                    "name": "get_weather",
+                    "type": "tool_use"
+                  }
+                ],
+                "role": "assistant"
+              },
+              {
+                "content": [
+                  {
+                    "content": "Reykjavik: 18 C, sunny",
+                    "tool_use_id": "call_e207af22e0824df8933b86065ac23402",
+                    "type": "tool_result"
+                  }
+                ],
+                "role": "user"
+              }
+            ],
+            "model": "gpt-6-luna",
+            "stream": true,
+            "tools": [
+              {
+                "description": "Returns the current weather for a city.",
+                "input_schema": {
+                  "properties": {
+                    "city": {
+                      "description": "City name",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "city"
+                  ],
+                  "type": "object"
+                },
+                "name": "get_weather"
+              }
+            ]
+          },
+          "kind": "json"
+        },
+        "headers": {
+          "accept": "text/event-stream",
+          "anthropic-version": "2023-06-01",
+          "x-api-key": "[REDACTED]"
+        },
+        "method": "POST",
+        "path": "/v1/messages"
+      },
+      "response": {
+        "body": {
+          "chunks": [
+            {
+              "delay_ms": 0,
+              "text": "event: message_start\ndata: {\"message\":{\"content\":[],\"id\":\"msg_a7ca3abd98cc47518d40ed62e99b779e\",\"model\":\"gpt-6-luna\",\"role\":\"assistant\",\"stop_reason\":null,\"stop_sequence\":null,\"type\":\"message\",\"usage\":{\"input_tokens\":102,\"output_tokens\":0}},\"type\":\"message_start\"}\n\nevent: ping\ndata: {\"type\":\"ping\"}\n\nevent: ping\ndata: {\"type\":\"ping\"}\n\nevent: ping\ndata: {\"type\":\"ping\"}\n\nevent: content_block_start\ndata: {\"content_block\":{\"text\":\"\",\"type\":\"text\"},\"index\":0,\"type\":\"content_block_start\"}\n\nevent: content_block_delta\ndata: {\"delta\":{\"text\":\"It\",\"type\":\"text_delta\"},\"index\":0,\"type\":\"content_block_delta\"}\n\n"
+            },
+            {
+              "delay_ms": 0,
+              "text": "event: content_block_delta\ndata: {\"delta\":{\"text\":\"’s\",\"type\":\"text_delta\"},\"index\":0,\"type\":\"content_block_delta\"}\n\n"
+            },
+            {
+              "delay_ms": 0,
+              "text": "event: content_block_delta\ndata: {\"delta\":{\"text\":\" \",\"type\":\"text_delta\"},\"index\":0,\"type\":\"content_block_delta\"}\n\n"
+            },
+            {
+              "delay_ms": 0,
+              "text": "event: content_block_delta\ndata: {\"delta\":{\"text\":\"18\",\"type\":\"text_delta\"},\"index\":0,\"type\":\"content_block_delta\"}\n\n"
+            },
+            {
+              "delay_ms": 0,
+              "text": "event: content_block_delta\ndata: {\"delta\":{\"text\":\"°C\",\"type\":\"text_delta\"},\"index\":0,\"type\":\"content_block_delta\"}\n\n"
+            },
+            {
+              "delay_ms": 0,
+              "text": "event: content_block_delta\ndata: {\"delta\":{\"text\":\" and\",\"type\":\"text_delta\"},\"index\":0,\"type\":\"content_block_delta\"}\n\n"
+            },
+            {
+              "delay_ms": 0,
+              "text": "event: content_block_delta\ndata: {\"delta\":{\"text\":\" sunny\",\"type\":\"text_delta\"},\"index\":0,\"type\":\"content_block_delta\"}\n\n"
+            },
+            {
+              "delay_ms": 0,
+              "text": "event: content_block_delta\ndata: {\"delta\":{\"text\":\" in\",\"type\":\"text_delta\"},\"index\":0,\"type\":\"content_block_delta\"}\n\n"
+            },
+            {
+              "delay_ms": 0,
+              "text": "event: content_block_delta\ndata: {\"delta\":{\"text\":\" Reykjav\",\"type\":\"text_delta\"},\"index\":0,\"type\":\"content_block_delta\"}\n\n"
+            },
+            {
+              "delay_ms": 93,
+              "text": "event: content_block_delta\ndata: {\"delta\":{\"text\":\"ik\",\"type\":\"text_delta\"},\"index\":0,\"type\":\"content_block_delta\"}\n\n"
+            },
+            {
+              "delay_ms": 0,
+              "text": "event: content_block_delta\ndata: {\"delta\":{\"text\":\" right\",\"type\":\"text_delta\"},\"index\":0,\"type\":\"content_block_delta\"}\n\n"
+            },
+            {
+              "delay_ms": 0,
+              "text": "event: content_block_delta\ndata: {\"delta\":{\"text\":\" now\",\"type\":\"text_delta\"},\"index\":0,\"type\":\"content_block_delta\"}\n\n"
+            },
+            {
+              "delay_ms": 5,
+              "text": "event: content_block_delta\ndata: {\"delta\":{\"text\":\".\",\"type\":\"text_delta\"},\"index\":0,\"type\":\"content_block_delta\"}\n\n"
+            },
+            {
+              "delay_ms": 96,
+              "text": "event: content_block_stop\ndata: {\"index\":0,\"type\":\"content_block_stop\"}\n\n"
+            },
+            {
+              "delay_ms": 0,
+              "text": "event: message_delta\ndata: {\"delta\":{\"stop_reason\":\"end_turn\",\"stop_sequence\":null},\"type\":\"message_delta\",\"usage\":{\"cache_creation_input_tokens\":0,\"cache_read_input_tokens\":0,\"input_tokens\":182,\"output_tokens\":17}}\n\nevent: message_stop\ndata: {\"type\":\"message_stop\"}\n\n"
+            }
+          ],
+          "end": "dropped",
+          "kind": "chunks"
+        },
+        "headers": {
+          "cache-control": "no-cache",
+          "content-type": "text/event-stream",
+          "request-id": "req_recorded_0001"
+        },
+        "kind": "http",
+        "status": 200
+      }
+    }
+  ],
+  "format_version": 1,
+  "meta": {
+    "craft_git_rev": "ca1e1bd",
+    "endpoint_kind": "local-proxy",
+    "model": "gpt-6-luna",
+    "notes": "Streaming tool call (tool_choice=any) with partial JSON arguments, then the streamed final answer.",
+    "origin": "live",
+    "provider": "anthropic",
+    "recorded_at": "2026-12-01T13:46:06Z",
+    "scenario": "tool_call_stream"
+  }
+}

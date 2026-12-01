@@ -1,0 +1,42 @@
+{
+  "format_version": 1,
+  "scenario": "timeout_idle",
+  "steps": [
+    {
+      "call": "stream",
+      "events": [
+        "start",
+        "reasoning_delta",
+        "text_delta"
+      ],
+      "outcome": {
+        "kind": "timeout",
+        "result": "error",
+        "retryable": true
+      },
+      "request": {
+        "messages": [
+          {
+            "content": [
+              {
+                "text": "Count from 1 to 150, one number per line.",
+                "type": "text"
+              }
+            ],
+            "role": "user"
+          }
+        ],
+        "model": "gpt-6-luna",
+        "params": {
+          "max_tokens": 768
+        },
+        "response_format": {
+          "type": "text"
+        },
+        "tool_choice": {
+          "type": "auto"
+        }
+      }
+    }
+  ]
+}

@@ -1,0 +1,173 @@
+{
+  "exchanges": [
+    {
+      "meta": {
+        "body_bytes": 344,
+        "dropped_response_headers": [
+          "date",
+          "transfer-encoding"
+        ],
+        "head_ms": 1871,
+        "total_ms": 1871
+      },
+      "request": {
+        "body": {
+          "json": {
+            "max_tokens": 64,
+            "messages": [
+              {
+                "content": [
+                  {
+                    "text": "My favourite colour is teal. Please remember it.",
+                    "type": "text"
+                  }
+                ],
+                "role": "user"
+              }
+            ],
+            "model": "gpt-6-luna",
+            "system": "You are a terse assistant. Answer in one short sentence."
+          },
+          "kind": "json"
+        },
+        "headers": {
+          "accept": "application/json",
+          "anthropic-version": "2023-06-01",
+          "x-api-key": "[REDACTED]"
+        },
+        "method": "POST",
+        "path": "/v1/messages"
+      },
+      "response": {
+        "body": {
+          "json": {
+            "content": [
+              {
+                "text": "I’ll remember that your favourite colour is teal.",
+                "type": "text"
+              }
+            ],
+            "id": "msg_efef5eaab85043adbebf85491d5f4987",
+            "model": "gpt-6-luna",
+            "role": "assistant",
+            "stop_reason": "end_turn",
+            "stop_sequence": null,
+            "type": "message",
+            "usage": {
+              "cache_creation_input_tokens": 0,
+              "cache_read_input_tokens": 0,
+              "input_tokens": 32,
+              "output_tokens": 14
+            }
+          },
+          "kind": "json"
+        },
+        "headers": {
+          "content-type": "application/json",
+          "request-id": "req_recorded_0000"
+        },
+        "kind": "http",
+        "status": 200
+      }
+    },
+    {
+      "meta": {
+        "body_bytes": 332,
+        "dropped_response_headers": [
+          "date",
+          "transfer-encoding"
+        ],
+        "head_ms": 1699,
+        "total_ms": 1699
+      },
+      "request": {
+        "body": {
+          "json": {
+            "max_tokens": 64,
+            "messages": [
+              {
+                "content": [
+                  {
+                    "text": "My favourite colour is teal. Please remember it.",
+                    "type": "text"
+                  }
+                ],
+                "role": "user"
+              },
+              {
+                "content": [
+                  {
+                    "text": "I’ll remember that your favourite colour is teal.",
+                    "type": "text"
+                  }
+                ],
+                "role": "assistant"
+              },
+              {
+                "content": [
+                  {
+                    "text": "Which colour did I say was my favourite?",
+                    "type": "text"
+                  }
+                ],
+                "role": "user"
+              }
+            ],
+            "model": "gpt-6-luna",
+            "system": "You are a terse assistant. Answer in one short sentence."
+          },
+          "kind": "json"
+        },
+        "headers": {
+          "accept": "application/json",
+          "anthropic-version": "2023-06-01",
+          "x-api-key": "[REDACTED]"
+        },
+        "method": "POST",
+        "path": "/v1/messages"
+      },
+      "response": {
+        "body": {
+          "json": {
+            "content": [
+              {
+                "text": "You said your favourite colour is teal.",
+                "type": "text"
+              }
+            ],
+            "id": "msg_1c08546f6a944ed59a19b312cd3f3697",
+            "model": "gpt-6-luna",
+            "role": "assistant",
+            "stop_reason": "end_turn",
+            "stop_sequence": null,
+            "type": "message",
+            "usage": {
+              "cache_creation_input_tokens": 0,
+              "cache_read_input_tokens": 0,
+              "input_tokens": 61,
+              "output_tokens": 12
+            }
+          },
+          "kind": "json"
+        },
+        "headers": {
+          "content-type": "application/json",
+          "request-id": "req_recorded_0001"
+        },
+        "kind": "http",
+        "status": 200
+      }
+    }
+  ],
+  "format_version": 1,
+  "meta": {
+    "craft_git_rev": "ca1e1bd",
+    "endpoint_kind": "local-proxy",
+    "model": "gpt-6-luna",
+    "notes": "Two turns with a system prompt; the second request replays the first answer.",
+    "origin": "live",
+    "provider": "anthropic",
+    "recorded_at": "2026-12-01T13:46:22Z",
+    "scenario": "multi_turn_system"
+  }
+}

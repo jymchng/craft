@@ -1,0 +1,85 @@
+{
+  "exchanges": [
+    {
+      "meta": {
+        "body_bytes": 298,
+        "dropped_response_headers": [
+          "date",
+          "transfer-encoding"
+        ],
+        "head_ms": 2387,
+        "total_ms": 2388
+      },
+      "request": {
+        "body": {
+          "json": {
+            "max_tokens": 32,
+            "messages": [
+              {
+                "content": [
+                  {
+                    "text": "Reply with one short greeting.",
+                    "type": "text"
+                  }
+                ],
+                "role": "user"
+              }
+            ],
+            "model": "gpt-6-luna",
+            "temperature": 9.0
+          },
+          "kind": "json"
+        },
+        "headers": {
+          "accept": "application/json",
+          "anthropic-version": "2023-06-01",
+          "x-api-key": "[REDACTED]"
+        },
+        "method": "POST",
+        "path": "/v1/messages"
+      },
+      "response": {
+        "body": {
+          "json": {
+            "content": [
+              {
+                "text": "Hello!",
+                "type": "text"
+              }
+            ],
+            "id": "msg_fafdc9e1d4b3415c87c65b0d58830673",
+            "model": "gpt-6-luna",
+            "role": "assistant",
+            "stop_reason": "end_turn",
+            "stop_sequence": null,
+            "type": "message",
+            "usage": {
+              "cache_creation_input_tokens": 0,
+              "cache_read_input_tokens": 0,
+              "input_tokens": 12,
+              "output_tokens": 6
+            }
+          },
+          "kind": "json"
+        },
+        "headers": {
+          "content-type": "application/json",
+          "request-id": "req_recorded_0000"
+        },
+        "kind": "http",
+        "status": 200
+      }
+    }
+  ],
+  "format_version": 1,
+  "meta": {
+    "craft_git_rev": "ca1e1bd",
+    "endpoint_kind": "local-proxy",
+    "model": "gpt-6-luna",
+    "notes": "DEVIATION: temperature=9 (outside Anthropic's documented 0..=1) was accepted with HTTP 200; Anthropic answers 400 invalid_request_error.",
+    "origin": "live",
+    "provider": "anthropic",
+    "recorded_at": "2026-12-01T13:46:39Z",
+    "scenario": "lenient_validation"
+  }
+}

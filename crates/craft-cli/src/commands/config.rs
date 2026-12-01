@@ -242,11 +242,29 @@ fn replace_file(file: &Path, content: &str) -> std::io::Result<()> {
 }
 
 fn migrate(ctx: &mut Ctx, file: Option<PathBuf>, write: bool) -> Result<(), CliError> {
+    migrate_with(
+        ctx,
+        file,
+        write,
+        &MigrationRegistry::builtin(),
+        craft_config::CURRENT_CONFIG_VERSION,
+    )
+}
+
+/// `craft config migrate` over a given migration registry and target
+/// version (the command uses the built-in registry and the current version).
+pub fn migrate_with(
+    ctx: &mut Ctx,
+    file: Option<PathBuf>,
+    write: bool,
+    registry: &MigrationRegistry,
+    target: u32,
+) -> Result<(), CliError> {
     let file = file.unwrap_or_else(|| ctx.user_config_file());
     let input = std::fs::read_to_string(&file)
         .map_err(|e| CliError::io("read", &file, &e).with_hint("create one with: craft init"))?;
-    let (migrated_text, report) = MigrationRegistry::builtin()
-        .migrate_str(&input)
+    let (migrated_text, report) = registry
+        .migrate_str_to(&input, target)
         .map_err(|e| load_error(&e))?;
 
     let mut output = ConfigMigrateOutput {

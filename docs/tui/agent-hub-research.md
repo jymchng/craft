@@ -865,3 +865,83 @@ carrying the session name (`──── example.com page title ─`), the compo
 `auto mode on (shift+tab to cycle) · ← for agents`. `←` on the empty composer returned to the hub
 **with one press** (no hint) in this attached view; the hub footer then offered `enter to return`
 on that row.
+
+### 13.3 A question from an agent: needs-input row, answering from the peek
+
+**[Observed]** (`78-hub-needs-input-question-peek.txt`, `79-hub-question-answer-typed-in-peek.txt`)
+Probe: an agent told to use `AskUserQuestion` before writing a file.
+
+1. About 15 s after dispatch the row moved from `Working` to `Needs input` (counts line `1 awaiting
+   input · 4 completed`, terminal title `1 awaiting input · claude agents`). Activity text:
+   `answer: Which filenam…`; glyph `✻`, static. The row name was rewritten by the model
+   (`alpha.txt beta.txt choice`) while it waited.
+2. Peek shows the exact question and the numbered choices with their descriptions plus
+   `waiting 1m`, and an input line `❯ press 1-2 or type your answer`.
+3. Pressing `2` with the input empty **fills the input with the choice text** (`❯ beta.txt`) and the
+   footer becomes `enter to send · esc to close · ctrl+x to remove`; `Enter` sends it. The row left
+   `Needs input` at once, was `Working` (`beta.txt` as activity, spinner back) for about 15 s, then
+   `Completed` with `You chose beta.txt.`. **A question can therefore be answered entirely from
+   the peek; a permission prompt cannot** (§13.2).
+4. Age on a needs-input row advanced in uneven jumps (21 s, 25 s, 34 s, 50 s, 1 m), not every
+   2 s.
+
+### 13.4 Subagents (Observed)
+
+Captures: `research-captures/subagents/01…08`. Probe prompts asked for parallel subagents, a
+background subagent and a nested one. Facts come from the screen and from the session's own files
+under the isolated config (`projects/<cwd>/<session>/subagents/agent-<id>.meta.json`, internal and
+not a stable interface).
+
+**Spawning needs a permission mode other than `auto` here [Observed].** In `auto` mode the first
+`Agent` call was refused: `claude(List docs directory) ⎿ Error: Auto mode is unavailable: its safety
+check does not run for this session, so Agent was not run.` (`01-…`). The agent fell back to doing
+the work itself and said so. After switching the attached session to `accept edits`, the same
+request spawned subagents.
+
+**How the spawn renders in the attached session [Observed]:**
+
+- Tool line: `● claude(List docs directory)` (agent type in front, `description` in brackets) with
+  the result line `⎿ Backgrounded agent (↓ to manage · ctrl+o to expand)`. Every subagent in these
+  probes was `requestShape: background` (the model chose async; the tool result is `Async agent
+  launched successfully`), including a second request for "two parallel" agents (two `Agent` calls
+  15 s apart, not one parallel batch; this is model behaviour).
+- Meta fields: `agentType` (`claude` or `general-purpose`), `description`, `toolUseId`,
+  `spawnDepth`, `requestShape`, `model`, `parentAgentId` for nested agents, `finished`.
+- While running, a **task panel is drawn under the composer footer** (two rows are visible in the
+  captures): `● main` and `◯ claude  Describe requested files  14s · ↑ 7.6k tokens`. The row
+  carries an elapsed counter and a token counter with an arrow (`↑ 7.6k`, then `↓ 7.6k` after
+  the first response), updated about every 5 s in the screen samples. The footer gains `· …`
+  (cut) to make room.
+- The main spinner line shows its own counters: `Blanching… (24s · ↓ 285 tokens)`, later `(33s ·
+  ↓ 292 tokens · thinking)`, `(39s · ↓ 436 tokens · thought for 7s)`; the spinner word changes per
+  turn (`Burrowing`, `Mulling`, `Zesting`, `Blanching`, ...), the glyph cycles `✢ ✶ ✻ * · ✽`.
+- `↓` on an empty composer moves focus into the panel (`↑/↓ to select`); on a row the hint is
+  `enter to view · x to stop`. A nested subagent is **not a separate row**: the parent entry reads
+  `claude (+1)  waiting on 1 subagent · Describe requested f…` (`05-…`, `06-…`).
+- Completion: a transcript line `● Agent "List docs directory" finished · 12m 12s` followed by
+  the agent's result text, then the parent continues (`07-…`). The parent's end line is `✻ Baked
+  for 12m 59s · done 9:21 PM`. A task-notification message enters the parent's conversation when a
+  subagent finishes.
+- Parent turn while waiting: `✻ Waiting for 1 background agent to finish`. The model also
+  scheduled a `ScheduleWakeup` (`✻ Claude resuming /loop wakeup (Dec 1 9:33pm)`) and spawned extra
+  helper agents to "wait" (`general-purpose`, `Collect docs agent result`): wasteful model
+  behaviour, but it shows these are ordinary agents with their own rows in the panel.
+- `ctrl+o` toggles the detailed transcript (adds model name and time stamps per message,
+  `Showing detailed transcript · ctrl+o to toggle`).
+
+**Nested spawning [Observed].** A subagent spawned its own subagent (`Read Makefile only`,
+`spawnDepth: 2`, `parentAgentId` = the first agent) and both finished; no limit was reached at
+depth 2 (deeper not tried).
+
+**Subagent permission prompts bubble up to the parent [Observed]** (`02-…`, `03-…`, `04-…`). A
+subagent's `Bash` call needed approval under `accept edits`. The prompt appeared in the parent
+session's attached view with the header `Bash command · from the claude agent` and options
+`1. Yes  2. Yes, and switch to auto mode  3. No`. In the hub the parent row first showed `Working`
+with the activity `approve Bash: if [ -d…` (spinner still turning), and 8-20 s later moved to
+`Needs input` (the same lag as in §13.2). The peek showed the full command and `waiting 5m`
+with `enter to open and answer`. The subagent waited 12 minutes for the answer without failing
+(`finished · 12m 12s`).
+
+**Subagents are not hub rows [Observed].** In every probe the hub showed exactly one row per
+dispatched session; `state.json` has `children: null` and `inFlight { tasks, kinds:
+[local_agent, session_cron] }` counting them. The hub shows no child count or tree.

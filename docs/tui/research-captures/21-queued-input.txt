@@ -1,0 +1,19 @@
+     tick 2
+     … +6 lines (ctrl+o to expand)
+  ⎿  (timeout 10m)
+
+  Bash(sleep 20 && echo finished)
+  ⎿  Running… (9s · timeout 30s)
+     (ctrl+b ctrl+b (twice) to run in background)
+
+❯ when finished, print the branch name
+  second queued item
+  ⎿  Queued · ctrl+x ctrl+s to send now
+
+✢ Frolicking… (30s · ↓ 110 tokens)
+
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+❯ Press up to edit queued messages
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  ⏸ manual mode on · esc to interrupt · ← 2 agents
+

@@ -1,0 +1,11 @@
+[logo elided: a 3-row, ~9-column block-character mascot in the accent colour occupies columns 1-9 of the next 3 rows]
+           Claude Code v2.1.333
+           gpt-6-luna with xhigh effort · API Usage Billing
+           ~/.cache/craft-ux-research/sandbox
+
+
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+❯
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  ⏵⏵ auto mode on (shift+tab to cycle) · ← 3 agents
+  ⚠ claude.ai connectors are disabled because ANTHROPIC_API_KEY or another auth source is set and takes precedence ov…

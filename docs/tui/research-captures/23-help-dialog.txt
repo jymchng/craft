@@ -1,0 +1,39 @@
+=== /help, "General" tab (dialog replaces the composer) ===
+❯ /help
+
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  Help  General   Commands   Custom commands
+
+  Claude understands your codebase, makes edits with your permission, and runs commands — right from your terminal.
+
+  Shortcuts
+  ! for shell mode        esc esc to clear input             ctrl+shift+_ to undo
+  / for commands          shift+tab to cycle modes           ctrl+z to suspend
+  @ for file paths        ctrl+o to see full transcript      ctrl+v to paste images
+  /btw for side question  ctrl+t to toggle tasks             alt+p to switch model
+                          \ then enter for newline           ctrl+s to stash prompt
+                                                             ctrl+g to edit in $EDITOR
+                                                             /keybindings to customize
+
+  For more help: https://code.claude.com/docs/en/overview
+
+  ←/→ to switch · Esc to close
+
+=== after Right: "Commands" tab, scrollable two-line entries (tail of the visible list) ===
+    /clear
+    Start a new session with empty context; loops carry over, and the old one stays in /resume
+    /code-review
+    Review the current diff or a PR for bugs
+    /color
+    Set the prompt bar color for this session
+    /compact
+    Free up context by summarizing the conversation so far
+    ↓ 65 more
+
+  For more help: https://code.claude.com/docs/en/overview
+
+  ↓ to navigate · ←/→ to switch · Esc to close
+
+=== after Esc: a one-line result is left in the transcript ===
+❯ /help
+  ⎿  Help dialog dismissed

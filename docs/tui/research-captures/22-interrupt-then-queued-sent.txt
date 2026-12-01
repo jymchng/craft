@@ -1,0 +1,19 @@
+     tick 2
+     … +6 lines (ctrl+o to expand)
+  ⎿  (timeout 10m)
+
+● Bash(sleep 20 && echo finished)
+  ⎿  Interrupted · What should Claude do instead?
+
+❯ when finished, print the branch name
+  second queued item
+
+✽ Tomfoolering…
+
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+❯ 
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  ⏸ manual mode on · esc to interrupt · ← 2 agents
+
+
+

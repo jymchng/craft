@@ -1,0 +1,28 @@
+
+● Bash(printf '%s\n' '--- greet search ---'; grep -RInw --exclude-dir=.git 'greet' . || true; printf '%s\n' '--- files
+      (glob) ---'; shopt -s globstar dotglob nullglob;…)
+  ⎿  Waiting…
+
+● Auto mode can't check actions in this session. Its safety check runs on the server, and your requests go
+  through 127.0.0.1:18765, which doesn't pass it through. Actions that need the check now ask for your approval.
+  To work without these prompts, switch permission mode with Shift+Tab. To use auto mode, ask whoever runs
+  127.0.0.1:18765 to pass Claude Code's server-side safety check through:
+  https://code.claude.com/docs/en/permission-modes#server-side-classifier-review
+
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+ Bash command
+ Search files, inspect Git state, and run tests
+╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌
+ │ printf '%s\n' '--- greet search ---'; grep -RInw --exclude-dir=.git 'greet' . || true; printf '%s\n' '--- files
+ │ (glob) ---'; shopt -s globstar dotglob nullglob; for f in **/*; do [[ -f "$f" && "$f" != .git/* ]] && printf '%s\n'
+ │ "$f"; done; printf '%s\n' '--- git log --oneline ---'; git log --oneline; printf '%s\n' '--- git status ---'; git
+ │ status; printf '%s\n' '--- make test ---'; make test
+╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌
+ Auto mode can't check actions in this session, so this one needs your approval
+
+ Do you want to proceed?
+ ❯ No
+   Yes
+
+ Esc to cancel · Tab to amend
+

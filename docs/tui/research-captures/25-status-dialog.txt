@@ -1,0 +1,23 @@
+❯ /status
+
+──────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  Settings  Status   Config   Usage   Stats
+
+  Version:                    2.1.333
+  Session name:               /rename to add a name
+  Session ID:                 [throwaway sandbox session id elided]
+  Session kind:               interactive
+  Peer address:               [local socket path elided]
+  cwd:                        /root/.cache/craft-ux-research/sandbox
+  Auth token:                 ANTHROPIC_AUTH_TOKEN
+  Anthropic base URL:         http://127.0.0.1:18765
+
+  Model:                      gpt-6-luna
+  Setting sources:            User settings, Project local settings
+  Managed settings (remote):  not fetched — not available with a custom ANTHROPIC_BASE_URL
+  Organization policy:        not fetched with a custom ANTHROPIC_BASE_URL
+  Auto mode server:           Disabled
+  Features:                   some aren't available while CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC is set, suc
+                              [list of affected commands elided]
+
+  ←/→ to switch · Esc to close

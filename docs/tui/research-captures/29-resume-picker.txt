@@ -1,0 +1,17 @@
+=== /resume in the first session of a project: empty state ===
+❯ /resume
+
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  Resume session
+  ╭──────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
+  │ ⌕ Search…                                                                                                        │
+  ╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+    sandbox
+
+  No sessions in this project yet
+
+  Ctrl+A to show all projects · Ctrl+B to only show current branch · Esc to close
+
+=== after Esc ===
+❯ /resume
+  ⎿  Resume cancelled

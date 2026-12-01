@@ -1,0 +1,21 @@
+    sandbox
+
+  ❯ /clear
+    15 seconds ago · main · 23.1KB
+
+    Reply with the single word ping, then count from 1 to 40 one number per line.
+    23 seconds ago · main · 1.2MB
+
+    first second line: reply with the single word pong
+    57 seconds ago · main · 234.2KB
+
+  Ctrl+A to show all projects · Ctrl+B to only show current branch · Space to preview · Ctrl+R to rename · Type to
+  search · Enter to resume · Esc to close
+
+
+
+
+
+
+
+

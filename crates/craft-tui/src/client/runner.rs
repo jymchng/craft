@@ -1,0 +1,570 @@
+//! Asynchronous execution of client requests and the session subscription.
+//!
+//! [`ClientRunner`] turns each [`ClientRequest`] into protocol calls on its
+//! own task and reports the outcome as a background event carrying the
+//! request's correlation id. Properties:
+//!
+//! * **Owned tasks**: every task lives in the runner's `JoinSet` under one
+//!   `CancellationToken`. [`ClientRunner::shutdown`] cancels them, joins them
+//!   under a deadline and aborts stragglers. Nothing is detached.
+//! * **Cancellation**: [`ClientRunner::cancel`] aborts the task of a request;
+//!   dropping the SDK future makes the SDK send `$/cancelRequest`.
+//! * **Bounded channel, explicit backpressure**: results and stream events
+//!   are sent with `send().await` into the bounded event channel. A slow UI
+//!   therefore slows the forwarder, which stops polling the subscription,
+//!   which lets the SDK's own slow-consumer policy apply. Nothing is dropped
+//!   and nothing grows without bound.
+//! * **One subscription**: opening a session replaces the previous
+//!   subscription. The task that opens a session delivers the snapshot
+//!   first and then forwards the stream, so the dispatcher always sees
+//!   "snapshot, then events after it" in order.
+//!
+//! Closing or crashing never touches a session: the runner only reads,
+//! subscribes and forwards explicit user commands.
+
+use std::collections::HashMap;
+use std::time::Duration;
+
+use craft_client::{Client, ClientError, SessionEvent, SubscribeOptions};
+use craft_protocol::dto::{DecisionKind, SessionConfig};
+use craft_protocol::error::ErrorKind;
+use craft_protocol::ids::{IdempotencyKey, SessionId};
+use craft_protocol::methods::{
+    EventSnapshotParams, ForkPoint, PermissionApproveParams, PermissionListParams,
+    PermissionRejectParams, SessionAttachParams, SessionCancelParams, SessionDetachParams,
+    SessionForkParams, SessionIdParams, SessionInterruptParams, SessionListParams,
+    SessionResumeParams, SessionSetExecutionModeParams, TranscriptGetParams, TurnInput,
+    TurnStartParams, TurnSteerParams,
+};
+use craft_protocol::pagination::PageRequest;
+use craft_protocol::{ErrorCode, dto::ApprovalStatus};
+use futures::StreamExt;
+use tokio::sync::mpsc;
+use tokio::task::{AbortHandle, JoinSet};
+use tokio_util::sync::CancellationToken;
+
+use super::request::{
+    ClientRequest, ClientResponse, HistoryPage, Opened, RequestId, ResponseData, SessionOp,
+};
+use crate::events::{
+    AppEvent, ConnectionStatus, ErrorClass, FailureKind, StreamEvent, TuiEvent, TuiFailure,
+};
+
+/// Rows requested per list call.
+const LIST_LIMIT: u32 = 200;
+
+/// Executes client requests and owns the session subscription.
+#[derive(Debug)]
+pub struct ClientRunner {
+    client: Client,
+    events: mpsc::Sender<TuiEvent>,
+    tasks: JoinSet<()>,
+    cancel: CancellationToken,
+    requests: HashMap<RequestId, AbortHandle>,
+    subscription: Option<(SessionId, CancellationToken)>,
+}
+
+impl ClientRunner {
+    /// A runner that reports into `events`.
+    #[must_use]
+    pub fn new(client: Client, events: mpsc::Sender<TuiEvent>) -> Self {
+        Self {
+            client,
+            events,
+            tasks: JoinSet::new(),
+            cancel: CancellationToken::new(),
+            requests: HashMap::new(),
+            subscription: None,
+        }
+    }
+
+    /// Starts executing `request`. Must be called inside a Tokio runtime.
+    pub fn execute(&mut self, id: RequestId, request: ClientRequest) {
+        self.reap();
+        let client = self.client.clone();
+        let events = self.events.clone();
+        let cancel = self.cancel.child_token();
+        let stream_token = match &request {
+            ClientRequest::OpenSession { session_id, .. } => {
+                self.unsubscribe_all();
+                let token = self.cancel.child_token();
+                self.subscription = Some((session_id.clone(), token.clone()));
+                Some(token)
+            }
+            _ => None,
+        };
+        let handle = self.tasks.spawn(async move {
+            match (request, stream_token) {
+                (
+                    ClientRequest::OpenSession {
+                        session_id,
+                        attach,
+                        subscribe,
+                    },
+                    Some(token),
+                ) => {
+                    // Cancellation of this task goes through the stream
+                    // token, so that the subscription is closed gracefully.
+                    open_session(&client, id, session_id, attach, subscribe, &events, token).await;
+                }
+                (request, _) => {
+                    tokio::select! {
+                        biased;
+                        () = cancel.cancelled() => {}
+                        () = run_request(client, id, request, events) => {}
+                    }
+                }
+            }
+        });
+        self.requests.insert(id, handle);
+    }
+
+    /// Aborts the task of a pending request.
+    pub fn cancel(&mut self, id: RequestId) {
+        if let Some(handle) = self.requests.remove(&id) {
+            handle.abort();
+        }
+    }
+
+    /// Drops the subscription of `session` (if it is the current one).
+    pub fn unsubscribe(&mut self, session: &SessionId) {
+        if self
+            .subscription
+            .as_ref()
+            .is_some_and(|(id, _)| id == session)
+        {
+            self.unsubscribe_all();
+        }
+    }
+
+    fn unsubscribe_all(&mut self) {
+        if let Some((_, token)) = self.subscription.take() {
+            token.cancel();
+        }
+    }
+
+    /// Collects finished tasks. Called on every use; cheap.
+    pub fn reap(&mut self) {
+        while let Some(result) = self.tasks.try_join_next() {
+            if let Err(error) = result
+                && error.is_panic()
+            {
+                tracing::error!(%error, "a client task panicked");
+            }
+        }
+        self.requests.retain(|_, handle| !handle.is_finished());
+    }
+
+    /// Tasks currently alive.
+    #[must_use]
+    pub fn live_tasks(&self) -> usize {
+        self.tasks.len()
+    }
+
+    /// The connection state of the underlying client.
+    #[must_use]
+    pub fn connection(&self) -> ConnectionStatus {
+        match self.client.connection_state() {
+            craft_client::ConnectionState::Connected => ConnectionStatus::Connected,
+            craft_client::ConnectionState::Reconnecting { attempt, cause } => {
+                ConnectionStatus::Reconnecting { attempt, cause }
+            }
+            craft_client::ConnectionState::Closed { reason } => ConnectionStatus::Closed { reason },
+            _ => ConnectionStatus::Connected,
+        }
+    }
+
+    /// Stops every task: cancels them, waits up to `deadline` and aborts what
+    /// is left. Returns the number of aborted tasks. Subscriptions get the
+    /// chance to unsubscribe cleanly within the deadline.
+    pub async fn shutdown(&mut self, deadline: Duration) -> usize {
+        self.unsubscribe_all();
+        self.cancel.cancel();
+        let joined = tokio::time::timeout(deadline, async {
+            while self.tasks.join_next().await.is_some() {}
+        })
+        .await;
+        let aborted = if joined.is_err() { self.tasks.len() } else { 0 };
+        self.tasks.shutdown().await;
+        self.requests.clear();
+        aborted
+    }
+}
+
+async fn run_request(
+    client: Client,
+    id: RequestId,
+    request: ClientRequest,
+    events: mpsc::Sender<TuiEvent>,
+) {
+    let result = perform(&client, request).await.map_err(failure);
+    let _ = events
+        .send(TuiEvent::Background(ClientResponse { id, result }))
+        .await;
+}
+
+fn key(key: &str) -> Result<IdempotencyKey, ClientError> {
+    IdempotencyKey::new(key).map_err(|e| ClientError::Config(e.to_string()))
+}
+
+fn page() -> PageRequest {
+    PageRequest {
+        cursor: None,
+        limit: Some(LIST_LIMIT),
+    }
+}
+
+async fn perform(client: &Client, request: ClientRequest) -> Result<ResponseData, ClientError> {
+    Ok(match request {
+        ClientRequest::ListSessions => {
+            let params = SessionListParams {
+                page: page(),
+                ..SessionListParams::default()
+            };
+            ResponseData::Sessions(client.sessions().list(params).await?.items)
+        }
+        ClientRequest::ListApprovals => {
+            let params = PermissionListParams {
+                session_id: None,
+                status: vec![ApprovalStatus::Pending],
+                page: page(),
+            };
+            ResponseData::Approvals(client.permissions().list(params).await?.items)
+        }
+        ClientRequest::OpenSession { .. } => {
+            return Err(ClientError::Config("open is handled separately".to_owned()));
+        }
+        ClientRequest::LoadHistory {
+            session_id,
+            cursor,
+            before_sequence,
+        } => {
+            let mut params = TranscriptGetParams::new(session_id);
+            match (cursor, before_sequence) {
+                (Some(cursor), _) => params.page.cursor = Some(cursor),
+                (None, Some(sequence)) => params.to_sequence = Some(sequence),
+                (None, None) => params.latest = true,
+            }
+            let result = client.transcripts().get(params).await?;
+            ResponseData::History(HistoryPage {
+                entries: result.entries,
+                has_more_before: result.has_more_before,
+                cursor: result.prev_cursor,
+            })
+        }
+        ClientRequest::StartTurn {
+            session_id,
+            key: idempotency,
+            text,
+        } => {
+            let params = TurnStartParams {
+                session_id,
+                input: TurnInput {
+                    text,
+                    artifact_ids: Vec::new(),
+                },
+                configuration: None,
+                queue_if_busy: true,
+            };
+            let result = client
+                .turns()
+                .start(params)
+                .idempotency_key(key(&idempotency)?)
+                .await?;
+            ResponseData::Turn(Box::new(result.turn))
+        }
+        ClientRequest::Steer {
+            turn_id,
+            key: idempotency,
+            text,
+            ..
+        } => {
+            client
+                .turns()
+                .steer(TurnSteerParams { turn_id, text })
+                .idempotency_key(key(&idempotency)?)
+                .await?;
+            ResponseData::Done
+        }
+        ClientRequest::CreateSession(params) => {
+            ResponseData::Session(Box::new(client.sessions().create(*params).await?.session))
+        }
+        ClientRequest::SessionOp { session_id, op } => session_op(client, session_id, op).await?,
+        ClientRequest::DecideApproval {
+            approval_id,
+            decision,
+            scope,
+        } => {
+            let result = match decision {
+                DecisionKind::Approve => {
+                    client
+                        .permissions()
+                        .approve(PermissionApproveParams {
+                            approval_id,
+                            scope,
+                            expires_at: None,
+                            comment: None,
+                        })
+                        .await?
+                }
+                _ => {
+                    client
+                        .permissions()
+                        .reject(PermissionRejectParams {
+                            approval_id,
+                            comment: None,
+                        })
+                        .await?
+                }
+            };
+            ResponseData::Approval(Box::new(result.approval))
+        }
+    })
+}
+
+async fn session_op(
+    client: &Client,
+    session_id: SessionId,
+    op: SessionOp,
+) -> Result<ResponseData, ClientError> {
+    let sessions = client.sessions();
+    let reason = Some("requested from the TUI".to_owned());
+    let session = match op {
+        SessionOp::Attach => {
+            let result = sessions
+                .attach(SessionAttachParams {
+                    session_id,
+                    access_level: None,
+                })
+                .await?;
+            return Ok(ResponseData::Attached(Box::new(result.attachment)));
+        }
+        SessionOp::Detach => {
+            sessions
+                .detach(SessionDetachParams {
+                    session_id,
+                    attachment_id: None,
+                })
+                .await?;
+            return Ok(ResponseData::Done);
+        }
+        SessionOp::Interrupt => {
+            sessions
+                .interrupt(SessionInterruptParams { session_id, reason })
+                .await?
+                .session
+        }
+        SessionOp::Cancel => {
+            sessions
+                .cancel(SessionCancelParams {
+                    session_id,
+                    turn_ids: Vec::new(),
+                    reason,
+                })
+                .await?
+                .session
+        }
+        SessionOp::Resume => {
+            sessions
+                .resume(SessionResumeParams { session_id })
+                .await?
+                .session
+        }
+        SessionOp::Archive => {
+            sessions
+                .archive(SessionIdParams { session_id })
+                .await?
+                .session
+        }
+        SessionOp::Fork { title } => {
+            sessions
+                .fork(SessionForkParams {
+                    session_id,
+                    fork_point: ForkPoint::Entire,
+                    title,
+                    workspace_id: None,
+                    new_worktree: false,
+                    branch: None,
+                    configuration: SessionConfig::default(),
+                    instructions: None,
+                })
+                .await?
+                .session
+        }
+        SessionOp::SetMode(execution_mode) => {
+            sessions
+                .set_execution_mode(SessionSetExecutionModeParams {
+                    session_id,
+                    execution_mode,
+                    schedule: None,
+                })
+                .await?
+                .session
+        }
+    };
+    Ok(ResponseData::Session(Box::new(session)))
+}
+
+/// Attaches (optionally), fetches the snapshot, answers the request, then
+/// forwards the event stream until the subscription token is cancelled.
+async fn open_session(
+    client: &Client,
+    id: RequestId,
+    session_id: SessionId,
+    attach: bool,
+    subscribe: bool,
+    events: &mpsc::Sender<TuiEvent>,
+    token: CancellationToken,
+) {
+    let opening = async {
+        let attachment = if attach {
+            let params = SessionAttachParams {
+                session_id: session_id.clone(),
+                access_level: None,
+            };
+            match client.sessions().attach(params).await {
+                Ok(result) => Some(result.attachment),
+                // Attaching is optional: a server without it still lets us view.
+                Err(error) if failure_of(&error).is_unsupported() => None,
+                Err(error) => return Err(error),
+            }
+        } else {
+            None
+        };
+        let snapshot = client
+            .events()
+            .snapshot(EventSnapshotParams {
+                session_id: session_id.clone(),
+                max_turns: None,
+                max_items: None,
+            })
+            .await?
+            .snapshot;
+        let subscription = if subscribe {
+            let options = SubscribeOptions::default().after_sequence(snapshot.last_event_sequence);
+            match client.subscribe_session(session_id.clone(), options).await {
+                Ok(subscription) => Some(subscription),
+                Err(error) if failure_of(&error).is_unsupported() => None,
+                Err(error) => return Err(error),
+            }
+        } else {
+            None
+        };
+        Ok((snapshot, attachment, subscription))
+    };
+    let opened = tokio::select! {
+        biased;
+        () = token.cancelled() => return,
+        opened = opening => opened,
+    };
+    let (result, subscription) = match opened {
+        Ok((snapshot, attachment, subscription)) => (
+            Ok(ResponseData::Opened(Box::new(Opened {
+                snapshot,
+                attachment,
+                live: subscription.is_some(),
+            }))),
+            subscription,
+        ),
+        Err(error) => (Err(failure(error)), None),
+    };
+    if events
+        .send(TuiEvent::Background(ClientResponse { id, result }))
+        .await
+        .is_err()
+    {
+        return;
+    }
+    let Some(mut subscription) = subscription else {
+        return;
+    };
+    let forward = |event: StreamEvent| {
+        events.send(TuiEvent::Application(AppEvent::Session {
+            session_id: session_id.clone(),
+            event,
+        }))
+    };
+    loop {
+        let item = tokio::select! {
+            biased;
+            () = token.cancelled() => break,
+            item = subscription.next() => item,
+        };
+        let event = match item {
+            Some(Ok(SessionEvent::Event(envelope))) => StreamEvent::Event(Box::new(envelope)),
+            Some(Ok(SessionEvent::Live { head_sequence })) => StreamEvent::Live { head_sequence },
+            Some(Ok(SessionEvent::Reconnecting { attempt, cause })) => {
+                StreamEvent::Reconnecting { attempt, cause }
+            }
+            Some(Ok(SessionEvent::Reconnected { resumed_after })) => {
+                StreamEvent::Reconnected { resumed_after }
+            }
+            Some(Ok(SessionEvent::Resynced { snapshot, .. })) => StreamEvent::Resynced(snapshot),
+            // A stream item this version does not know: nothing to project.
+            Some(Ok(_)) => continue,
+            Some(Err(error)) => {
+                let _ = forward(StreamEvent::Ended(Some(error.to_string()))).await;
+                break;
+            }
+            None => {
+                let _ = forward(StreamEvent::Ended(None)).await;
+                break;
+            }
+        };
+        if forward(event).await.is_err() {
+            break;
+        }
+    }
+    // Flushes the final acknowledgement and unsubscribes (bounded by the SDK).
+    subscription.close().await;
+}
+
+fn failure(error: ClientError) -> TuiFailure {
+    failure_of(&error)
+}
+
+/// Maps an SDK error onto the TUI's typed failure. Matching is on the
+/// structured kind, never on message text.
+fn failure_of(error: &ClientError) -> TuiFailure {
+    let message = error.to_string();
+    let (class, kind) = match error {
+        ClientError::Rpc(rpc) => {
+            if rpc.code == ErrorCode::MethodNotFound {
+                (ErrorClass::Application, FailureKind::Unsupported)
+            } else {
+                match rpc.kind() {
+                    ErrorKind::UnsupportedCapability => {
+                        (ErrorClass::Application, FailureKind::Unsupported)
+                    }
+                    ErrorKind::NotFound => (ErrorClass::Application, FailureKind::NotFound),
+                    ErrorKind::SessionConflict | ErrorKind::IdempotencyConflict => {
+                        (ErrorClass::Application, FailureKind::Conflict)
+                    }
+                    ErrorKind::Authentication | ErrorKind::Authorization => {
+                        (ErrorClass::Authorization, FailureKind::Other)
+                    }
+                    ErrorKind::Validation => (ErrorClass::InvalidInput, FailureKind::Other),
+                    ErrorKind::Cancelled => (ErrorClass::Recoverable, FailureKind::Cancelled),
+                    ErrorKind::RateLimited | ErrorKind::Unavailable => {
+                        (ErrorClass::Recoverable, FailureKind::Other)
+                    }
+                    _ if error.is_retryable() => (ErrorClass::Recoverable, FailureKind::Other),
+                    _ => (ErrorClass::Application, FailureKind::Other),
+                }
+            }
+        }
+        ClientError::Transport(_) | ClientError::Timeout { .. } => {
+            (ErrorClass::Connection, FailureKind::Other)
+        }
+        ClientError::Cancelled => (ErrorClass::Recoverable, FailureKind::Cancelled),
+        ClientError::Closed => (ErrorClass::NonRecoverable, FailureKind::Other),
+        ClientError::CapabilityMismatch { .. } | ClientError::Unsupported(_) => {
+            (ErrorClass::Application, FailureKind::Unsupported)
+        }
+        ClientError::Subscription(craft_client::SubscriptionError::Unsupported) => {
+            (ErrorClass::Application, FailureKind::Unsupported)
+        }
+        _ => (ErrorClass::Application, FailureKind::Other),
+    };
+    TuiFailure::new(class, kind, message)
+}

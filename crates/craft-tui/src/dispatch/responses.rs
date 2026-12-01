@@ -1,0 +1,433 @@
+//! Reduction of server-originated events into the application and client
+//! state layers: answers to client requests (correlated by request id) and
+//! the session event stream.
+//!
+//! This is the only code that writes the application cache. Everything it
+//! writes comes from the server, which is what keeps the cache a projection.
+
+use craft_protocol::dto::{ApprovalRequest, ApprovalStatus, Session, SessionStatus, TurnStatus};
+use craft_protocol::ids::SessionId;
+
+use super::Cx;
+use crate::actions::{ClientAction, NavAction, NavTarget};
+use crate::client::{ClientRequest, ClientResponse, Opened, ResponseData, SessionOp};
+use crate::events::{AppEvent, ErrorClass, FailureKind, StreamEvent, TuiFailure};
+use crate::navigation::routes;
+use crate::state::{
+    FailedRequest, MAX_APPROVALS, MAX_SESSIONS, NOT_AVAILABLE, NoticeLevel, SessionNotice,
+    SessionView, StreamLink, SubscriptionState,
+};
+
+pub(super) fn on_app_event(cx: &mut Cx<'_>, event: AppEvent) {
+    match event {
+        AppEvent::Session { session_id, event } => on_stream(cx, &session_id, event),
+        // Presence is informational; the foundation does not present it yet.
+        AppEvent::Presence(_) => {}
+    }
+}
+
+fn on_stream(cx: &mut Cx<'_>, session_id: &SessionId, event: StreamEvent) {
+    if cx.state.session_id() != Some(session_id) {
+        // An event of a session that is no longer open: nothing to project.
+        return;
+    }
+    let live = matches!(cx.state.client.link(), Some(StreamLink::Live));
+    let (Some(view), Some(subscription)) = (
+        cx.state.app.open.as_mut(),
+        cx.state.client.subscription.as_mut(),
+    ) else {
+        return;
+    };
+    match event {
+        StreamEvent::Event(envelope) => {
+            cx.state.client.stats.session_events += 1;
+            let notices = view.apply_event(&envelope);
+            // Replayed history is not news: only live events raise toasts.
+            if live {
+                for notice in notices {
+                    session_notice(cx, notice);
+                }
+            }
+        }
+        StreamEvent::Live { .. } => subscription.link = StreamLink::Live,
+        StreamEvent::Reconnecting { attempt, cause } => {
+            subscription.link = StreamLink::Reconnecting { attempt, cause };
+        }
+        StreamEvent::Reconnected { .. } => {
+            subscription.link = StreamLink::Replaying;
+            subscription.reconnects += 1;
+        }
+        StreamEvent::Resynced(snapshot) => {
+            view.rebuild(*snapshot);
+            subscription.link = StreamLink::Replaying;
+            subscription.resyncs += 1;
+            cx.notify(
+                NoticeLevel::Info,
+                "Too much was missed to replay; the session was reloaded from a snapshot",
+            );
+        }
+        StreamEvent::Ended(reason) => {
+            let reason = reason.unwrap_or_else(|| "the stream was closed".to_owned());
+            subscription.link = StreamLink::Ended {
+                reason: reason.clone(),
+            };
+            cx.notify(NoticeLevel::Warn, format!("Live updates stopped: {reason}"));
+        }
+    }
+}
+
+fn session_notice(cx: &mut Cx<'_>, notice: SessionNotice) {
+    match notice {
+        SessionNotice::TurnFinished { status, error, .. } => match status {
+            TurnStatus::Completed => cx.notify(NoticeLevel::Success, "Turn completed"),
+            TurnStatus::Failed => {
+                let detail = error.unwrap_or_else(|| "no details".to_owned());
+                cx.notify(NoticeLevel::Error, format!("Turn failed: {detail}"));
+            }
+            TurnStatus::Interrupted => cx.notify(NoticeLevel::Info, "Turn interrupted"),
+            TurnStatus::Cancelled => cx.notify(NoticeLevel::Info, "Turn cancelled"),
+            _ => {}
+        },
+        SessionNotice::ApprovalRequested(approval) => {
+            cx.notify(
+                NoticeLevel::Warn,
+                format!("Approval requested: {}", approval.action_description),
+            );
+        }
+        SessionNotice::ApprovalResolved { status, .. } => {
+            cx.notify(NoticeLevel::Info, format!("Approval {status}"));
+        }
+        SessionNotice::ChildFinished { success, task, .. } => {
+            if success {
+                cx.notify(
+                    NoticeLevel::Success,
+                    format!("Child agent finished: {task}"),
+                );
+            } else {
+                cx.notify(NoticeLevel::Error, format!("Child agent failed: {task}"));
+            }
+        }
+        SessionNotice::RuntimeRecovering => {
+            cx.notify(NoticeLevel::Warn, "The runtime is recovering");
+        }
+        SessionNotice::RuntimeRecovered => cx.notify(NoticeLevel::Success, "The runtime recovered"),
+        SessionNotice::SessionFinished { failed: true } => {
+            cx.notify(NoticeLevel::Error, "Session failed");
+        }
+        SessionNotice::SessionFinished { failed: false } => {
+            cx.notify(NoticeLevel::Success, "Session completed");
+        }
+    }
+}
+
+pub(super) fn on_response(cx: &mut Cx<'_>, response: ClientResponse) {
+    // A response without a pending entry belongs to a request that was
+    // cancelled locally: it is ignored.
+    let Some(pending) = cx.state.client.finish(response.id) else {
+        return;
+    };
+    match response.result {
+        Ok(data) => on_success(cx, pending.request, data),
+        Err(failure) => on_failure(cx, pending.request, failure),
+    }
+}
+
+fn on_failure(cx: &mut Cx<'_>, request: ClientRequest, failure: TuiFailure) {
+    cx.state.client.stats.failures += 1;
+    let label = request.label();
+    let level = NoticeLevel::from(failure.class);
+    let message = if failure.is_unsupported() {
+        format!("{label}: {NOT_AVAILABLE}")
+    } else {
+        format!("{label} failed: {}", failure.message)
+    };
+    let mut retryable = true;
+    match &request {
+        ClientRequest::ListSessions | ClientRequest::ListApprovals => {
+            // Periodic refreshes fail repeatedly while the connection is
+            // down: the connection banner covers that. The failure is still
+            // recorded, and shown once if nothing was ever loaded.
+            let now = cx.state.now;
+            let first_load =
+                matches!(request, ClientRequest::ListSessions) && !cx.state.app.sessions_loaded;
+            if first_load && failure.class != ErrorClass::Connection {
+                cx.notify(level, message);
+            } else if !failure.is_unsupported() {
+                cx.state.ui.notifications.log_only(level, message, now);
+            }
+        }
+        ClientRequest::StartTurn { key, text, .. } => {
+            // The text goes back to the user: nothing typed is ever lost, and
+            // submitting it again reuses nothing but the text (a new key).
+            retryable = false;
+            let conversation = &mut cx.state.ui.conversation;
+            if conversation.sending.as_ref().is_some_and(|s| &s.key == key) {
+                conversation.sending = None;
+            }
+            if conversation.composer.is_empty() {
+                conversation.composer.set_text(text);
+            } else {
+                conversation.queue.push_front(crate::state::QueuedInput {
+                    key: key.clone(),
+                    text: text.clone(),
+                });
+                conversation.queue_paused = true;
+            }
+            cx.notify(
+                level,
+                format!("{message}. Your text was kept; submit it again"),
+            );
+        }
+        ClientRequest::DecideApproval { .. } if failure.kind == FailureKind::Conflict => {
+            retryable = false;
+            cx.notify(NoticeLevel::Warn, "That approval was already decided");
+            cx.push(ClientAction::Refresh);
+        }
+        _ => cx.notify(level, message),
+    }
+    if retryable && failure.kind != FailureKind::Cancelled {
+        cx.state.client.last_failure = Some(FailedRequest {
+            request,
+            failure,
+            at: cx.state.now,
+        });
+    }
+}
+
+fn announce_session_changes(cx: &mut Cx<'_>, fresh: &[Session]) {
+    if !cx.state.app.sessions_loaded {
+        return;
+    }
+    let open = cx.state.session_id().cloned();
+    let mut news = Vec::new();
+    for session in fresh {
+        if open.as_ref() == Some(&session.id) {
+            continue; // the open session reports through its event stream
+        }
+        let before = cx.state.app.sessions.iter().find(|s| s.id == session.id);
+        if before.is_none_or(|b| b.status == session.status) {
+            continue;
+        }
+        match session.status {
+            SessionStatus::Completed => {
+                news.push((
+                    NoticeLevel::Success,
+                    format!("\"{}\" completed", session.title),
+                ));
+            }
+            SessionStatus::Failed => {
+                news.push((NoticeLevel::Error, format!("\"{}\" failed", session.title)));
+            }
+            SessionStatus::WaitingForInput => {
+                news.push((
+                    NoticeLevel::Warn,
+                    format!("\"{}\" is waiting for input", session.title),
+                ));
+            }
+            SessionStatus::Recovering => {
+                news.push((
+                    NoticeLevel::Warn,
+                    format!("\"{}\" is recovering", session.title),
+                ));
+            }
+            _ => {}
+        }
+    }
+    for (level, text) in news.into_iter().take(3) {
+        cx.notify(level, text);
+    }
+}
+
+fn announce_new_approvals(cx: &mut Cx<'_>, fresh: &[ApprovalRequest]) {
+    let open = cx.state.session_id().cloned();
+    let new = fresh
+        .iter()
+        .filter(|a| open.as_ref() != Some(&a.session_id))
+        .filter(|a| !cx.state.app.approvals.iter().any(|known| known.id == a.id))
+        .count();
+    if new > 0 {
+        cx.notify(
+            NoticeLevel::Warn,
+            format!("{new} approval(s) waiting in other sessions (Ctrl+A)"),
+        );
+    }
+}
+
+fn opened(cx: &mut Cx<'_>, session_id: &SessionId, opened: Opened) {
+    let Opened {
+        snapshot,
+        attachment,
+        live,
+    } = opened;
+    let session = snapshot.session.clone();
+    let reload = cx.state.session_id() == Some(session_id);
+    if reload {
+        if let Some(view) = cx.state.app.open.as_mut() {
+            view.rebuild(snapshot);
+        }
+    } else {
+        cx.state.app.open = Some(SessionView::from_snapshot(snapshot));
+        cx.state.ui.conversation.unpark(session_id);
+    }
+    let previous = cx.state.client.subscription.take().filter(|_| reload);
+    cx.state.client.subscription = Some(SubscriptionState {
+        session_id: session_id.clone(),
+        link: if live {
+            StreamLink::Connecting
+        } else {
+            StreamLink::Unavailable
+        },
+        resyncs: previous.as_ref().map_or(0, |p| p.resyncs),
+        reconnects: previous.as_ref().map_or(0, |p| p.reconnects),
+        attachment: attachment
+            .map(|a| a.id)
+            .or_else(|| previous.and_then(|p| p.attachment)),
+    });
+    cx.state.app.upsert_session(session);
+}
+
+fn close_if_open(cx: &mut Cx<'_>, session_id: &SessionId) {
+    if cx.state.session_id() == Some(session_id) {
+        cx.close_session();
+    }
+}
+
+#[allow(clippy::too_many_lines)]
+fn on_success(cx: &mut Cx<'_>, request: ClientRequest, data: ResponseData) {
+    match (request, data) {
+        (ClientRequest::ListSessions, ResponseData::Sessions(mut sessions)) => {
+            announce_session_changes(cx, &sessions);
+            sessions.truncate(MAX_SESSIONS);
+            cx.state.app.sessions = sessions;
+            cx.state.app.sessions_loaded = true;
+        }
+        (ClientRequest::ListApprovals, ResponseData::Approvals(mut approvals)) => {
+            approvals.retain(|a| a.status == ApprovalStatus::Pending);
+            approvals.truncate(MAX_APPROVALS);
+            announce_new_approvals(cx, &approvals);
+            cx.state.app.approvals = approvals;
+        }
+        (ClientRequest::OpenSession { session_id, .. }, ResponseData::Opened(result)) => {
+            opened(cx, &session_id, *result);
+        }
+        (ClientRequest::LoadHistory { .. }, ResponseData::History(page)) => {
+            let added = cx.state.app.open.as_mut().map_or(0, |view| {
+                view.prepend_history(page.entries, page.has_more_before, page.cursor)
+            });
+            if added == 0 {
+                cx.notify(NoticeLevel::Info, "No older history");
+            }
+        }
+        (ClientRequest::StartTurn { key, .. }, ResponseData::Turn(turn)) => {
+            let conversation = &mut cx.state.ui.conversation;
+            if conversation.sending.as_ref().is_some_and(|s| s.key == key) {
+                conversation.sending = None;
+            }
+            if let Some(view) = cx.state.app.open.as_mut()
+                && view.session.id == turn.session_id
+            {
+                view.note_turn(*turn);
+            }
+        }
+        (ClientRequest::Steer { .. }, _) => {
+            cx.notify(NoticeLevel::Info, "Guidance sent to the running turn");
+        }
+        (ClientRequest::CreateSession(_), ResponseData::Session(session)) => {
+            let id = session.id.clone();
+            cx.notify(
+                NoticeLevel::Success,
+                format!("Created \"{}\"", session.title),
+            );
+            cx.state.app.upsert_session(*session);
+            cx.push(NavAction::To(NavTarget::session(routes::CONVERSATION, id)));
+        }
+        (ClientRequest::SessionOp { session_id, op }, data) => match (op, data) {
+            (SessionOp::Attach, ResponseData::Attached(attachment)) => {
+                if let Some(subscription) = cx.state.client.subscription.as_mut() {
+                    subscription.attachment = Some(attachment.id);
+                }
+                cx.notify(NoticeLevel::Info, "Attached");
+            }
+            (SessionOp::Detach, _) => {
+                close_if_open(cx, &session_id);
+                cx.notify(NoticeLevel::Info, "Detached; the session keeps running");
+            }
+            (SessionOp::Fork { .. }, ResponseData::Session(fork)) => {
+                let id = fork.id.clone();
+                cx.notify(
+                    NoticeLevel::Success,
+                    format!("Forked into \"{}\"", fork.title),
+                );
+                cx.state.app.upsert_session(*fork);
+                cx.push(NavAction::To(NavTarget::session(routes::CONVERSATION, id)));
+            }
+            (SessionOp::Archive, ResponseData::Session(session)) => {
+                cx.state.app.sessions.retain(|s| s.id != session.id);
+                close_if_open(cx, &session_id);
+                cx.notify(
+                    NoticeLevel::Success,
+                    format!("Archived \"{}\"", session.title),
+                );
+            }
+            (op, ResponseData::Session(session)) => {
+                // Without a live stream the response is the only news.
+                let live = matches!(
+                    cx.state.client.link(),
+                    Some(StreamLink::Live | StreamLink::Replaying | StreamLink::Connecting)
+                );
+                if !live
+                    && let Some(view) = cx.state.app.open.as_mut()
+                    && view.session.id == session.id
+                {
+                    view.session = (*session).clone();
+                }
+                cx.state.app.upsert_session(*session);
+                cx.notify(
+                    NoticeLevel::Info,
+                    format!("{} requested", capitalize(op.label())),
+                );
+            }
+            (op, _) => cx.notify(
+                NoticeLevel::Info,
+                format!("{} done", capitalize(op.label())),
+            ),
+        },
+        (ClientRequest::DecideApproval { .. }, ResponseData::Approval(approval)) => {
+            if approval.status != ApprovalStatus::Pending {
+                cx.state.app.approvals.retain(|a| a.id != approval.id);
+                if let Some(view) = cx.state.app.open.as_mut() {
+                    view.pending_approvals.retain(|a| a.id != approval.id);
+                }
+            }
+            let level = if approval.status == ApprovalStatus::Approved {
+                NoticeLevel::Success
+            } else {
+                NoticeLevel::Info
+            };
+            cx.notify(
+                level,
+                format!(
+                    "{}: {}",
+                    capitalize(approval.status.as_str()),
+                    approval.action_description
+                ),
+            );
+        }
+        (request, _) => {
+            // The runner answered with data of another shape: a programming
+            // error on our side, reported instead of being swallowed.
+            cx.notify(
+                NoticeLevel::Error,
+                format!("internal error: unexpected response to {}", request.label()),
+            );
+        }
+    }
+}
+
+fn capitalize(text: &str) -> String {
+    let mut chars = text.chars();
+    chars
+        .next()
+        .map(|first| first.to_uppercase().chain(chars).collect())
+        .unwrap_or_default()
+}

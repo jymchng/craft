@@ -77,7 +77,7 @@ prove them. Status is deliberately strict:
 | Terminal restored after a panic | none: no panic is reachable in the real binary without a test-only hook; the hook is unit-tested (`craft-tui` `terminal` tests) | partial |
 | Two TUIs attached to the same session see the same stream; an approval decided in one closes the other's prompt | `tui_pty.rs::two_tuis_share_a_session_and_its_approvals` | proven |
 | Session continues after client termination; missed events replayed to a new client | `tui_pty.rs::a_killed_tui_...`, `tui_pty.rs::a_killed_cli_follower_...` | proven |
-| Live provider smoke through the TUI (Anthropic Messages, OpenAI-compatible chat completions) | `live_tui.rs` (`#[ignore]`, env-gated) | manual |
+| Live provider smoke through the TUI (Anthropic Messages, OpenAI-compatible chat completions) | `live_tui.rs` (`#[ignore]`, env-gated; passed against the local endpoints on 2026-12-02) | proven (manual run) |
 
 ## Other checklists
 

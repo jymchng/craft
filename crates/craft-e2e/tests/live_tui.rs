@@ -121,29 +121,40 @@ fn live_tui_turn(url_env: &str, kind: &str) {
     term.type_text(prompt);
     term.send(keys::ENTER);
 
-    let done = home.wait_inspect(&session, "the live turn to finish", WAIT, |doc| {
-        doc["data"]["current_turn"].is_null()
-            && doc["data"]["session"]["status"] != "running"
-            && !doc["data"]["recent_events"]
-                .as_array()
-                .is_none_or(Vec::is_empty)
-    });
+    // The turn ends: completed (or failed, which is reported with its events).
+    let ended = |kind: &str| {
+        home.json(&["session", "events", &session, "--type", kind])["data"]["events"]
+            .as_array()
+            .is_some_and(|events| !events.is_empty())
+    };
+    let deadline = std::time::Instant::now() + WAIT;
+    loop {
+        if ended("turn.completed") {
+            break;
+        }
+        assert!(
+            !ended("turn.failed"),
+            "the live turn failed: {:#}",
+            home.json(&["session", "events", &session, "--type", "turn.failed"])
+        );
+        assert!(
+            std::time::Instant::now() < deadline,
+            "the live turn did not finish: {:#}",
+            home.json(&["session", "inspect", &session])
+        );
+        std::thread::sleep(Duration::from_millis(500));
+    }
     let transcript = home.json(&["session", "transcript", &session]);
     let text = transcript.to_string();
     assert!(
         text.contains("Reply with one short friendly sentence"),
         "{transcript:#}"
     );
-    let events = home.json(&["session", "events", &session]);
-    let types: Vec<String> = events["data"]["items"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .filter_map(|e| e["event_type"].as_str().map(str::to_owned))
-        .collect();
     assert!(
-        types.iter().any(|t| t == "turn.completed"),
-        "the live turn did not complete: {types:?}\n{done:#}"
+        transcript["data"]["entries"]
+            .as_array()
+            .is_some_and(|entries| entries.len() >= 2),
+        "a user message and an answer: {transcript:#}"
     );
     // Some assistant text reached the screen.
     term.wait_for("assistant text", Duration::from_secs(30), |s| {

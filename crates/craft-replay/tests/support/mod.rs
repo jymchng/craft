@@ -31,7 +31,7 @@ use craft_observability::Redactor;
 use craft_provider::Provider;
 use craft_replay::{ReplayCapability, ReplayRunnerParts, ReplayTurnRunner};
 use craft_runtime::agent::{AgentRunner, RunnerConfig};
-use craft_runtime::context::{ConversationSource, ContextEngine, SessionInfo};
+use craft_runtime::context::{ContextEngine, ConversationSource, SessionInfo};
 use craft_runtime::seam::{SteerInbox, TurnAssignment, TurnEnd, TurnRunner, WorkspaceRef};
 use craft_runtime::spans::{SpanRecordingGateway, SpanRecordingToolHost};
 use craft_runtime::worker::{EventFactory, GatewayConfig, StoreGateway};
@@ -91,7 +91,12 @@ impl CountingToolHost {
 
     /// Executions of `name`.
     pub fn runs(&self, name: &str) -> usize {
-        self.runs.lock().unwrap().iter().filter(|n| *n == name).count()
+        self.runs
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|n| *n == name)
+            .count()
     }
 
     pub fn total_runs(&self) -> usize {
@@ -206,7 +211,9 @@ impl Provider for NoNetworkProvider {
         _ctx: &craft_provider::CallContext,
     ) -> craft_provider::ProviderResult<Vec<craft_domain::entities::ModelInfo>> {
         self.calls.fetch_add(1, Ordering::AcqRel);
-        Err(craft_provider::ProviderError::network("network access is unavailable in this test"))
+        Err(craft_provider::ProviderError::network(
+            "network access is unavailable in this test",
+        ))
     }
     async fn model_metadata(
         &self,
@@ -214,7 +221,9 @@ impl Provider for NoNetworkProvider {
         _ctx: &craft_provider::CallContext,
     ) -> craft_provider::ProviderResult<craft_domain::entities::ModelInfo> {
         self.calls.fetch_add(1, Ordering::AcqRel);
-        Err(craft_provider::ProviderError::network("network access is unavailable in this test"))
+        Err(craft_provider::ProviderError::network(
+            "network access is unavailable in this test",
+        ))
     }
     async fn complete(
         &self,
@@ -222,7 +231,9 @@ impl Provider for NoNetworkProvider {
         _ctx: &craft_provider::CallContext,
     ) -> craft_provider::ProviderResult<craft_provider::ChatResponse> {
         self.calls.fetch_add(1, Ordering::AcqRel);
-        Err(craft_provider::ProviderError::network("network access is unavailable in this test"))
+        Err(craft_provider::ProviderError::network(
+            "network access is unavailable in this test",
+        ))
     }
     async fn stream(
         &self,
@@ -230,7 +241,9 @@ impl Provider for NoNetworkProvider {
         _ctx: &craft_provider::CallContext,
     ) -> craft_provider::ProviderResult<craft_provider::ChatStream> {
         self.calls.fetch_add(1, Ordering::AcqRel);
-        Err(craft_provider::ProviderError::network("network access is unavailable in this test"))
+        Err(craft_provider::ProviderError::network(
+            "network access is unavailable in this test",
+        ))
     }
 }
 
@@ -243,7 +256,9 @@ pub struct PortsSource {
 #[async_trait]
 impl ConversationSource for PortsSource {
     async fn session_info(&self, session: &SessionId) -> PortResult<SessionInfo> {
-        let s = craft_application::ports::SessionRepo::get(&self.store, session).await?.value;
+        let s = craft_application::ports::SessionRepo::get(&self.store, session)
+            .await?
+            .value;
         let mut info = SessionInfo::new(s.id, s.project_id);
         info.config = s.config;
         Ok(info)
@@ -434,7 +449,10 @@ impl World {
         .await
         .unwrap();
         let active = ExecutionRepo::list_active(store, &session).await.unwrap();
-        let execution = match active.iter().find(|e| e.value.trigger_turn_id == Some(turn)) {
+        let execution = match active
+            .iter()
+            .find(|e| e.value.trigger_turn_id == Some(turn))
+        {
             Some(e) => e.value.id,
             None => {
                 let mut ex = Execution::initial(session, "0.1.0", now).unwrap();
@@ -473,9 +491,10 @@ impl World {
                 usage: TokenUsage::default(),
                 cost_micro_usd: 0,
             }),
-            TurnEnd::Failed { code, message, .. } => {
-                Some(TurnOutcome::Failed(ErrorInfo::new(code.clone(), message.clone())))
-            }
+            TurnEnd::Failed { code, message, .. } => Some(TurnOutcome::Failed(ErrorInfo::new(
+                code.clone(),
+                message.clone(),
+            ))),
             TurnEnd::Cancelled => Some(TurnOutcome::Cancelled),
             TurnEnd::Interrupted => Some(TurnOutcome::Interrupted),
             TurnEnd::AwaitingApproval { .. } | TurnEnd::NeedsIntervention { .. } => None,

@@ -33,8 +33,8 @@ pub use inputs::{CapturedInputs, capture};
 pub use records::ExecutionRecord;
 pub use replay::{
     CreateReplay, MAX_DIVERGENCE_EVENTS, RECONCILE_BATCH, RECONCILE_INTERVAL, REPLAY_CANCELLED,
-    REPLAY_SESSION_TAG, ReconcilerHandle,
-    ReplayComparisonReport, ReplayService, ReplayTimelinePage, ReplayTimelineRow, TimelineSide,
+    REPLAY_SESSION_TAG, ReconcilerHandle, ReplayComparisonReport, ReplayService,
+    ReplayTimelinePage, ReplayTimelineRow, TimelineSide,
 };
 pub use timeline::{
     EntityLink, TimelineEntry, TimelinePage, TimelineQuery, TimelineSeverity, severity_of,

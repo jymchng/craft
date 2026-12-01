@@ -26,7 +26,8 @@ use craft_application::ports::{
     ToolInvocationContext, ToolOutcome, ToolOutcomeStatus, ToolScope, ToolSpec, WorkerGateway,
 };
 use craft_domain::entities::{
-    ErrorInfo, FencingToken, NewApprovalRequest, ReplayConfiguration, ReplayMode, ReplayPolicy,
+    ErrorInfo, FencingToken, NewApprovalRequest, PermissionCategory, ReplayConfiguration,
+    ReplayMode, ReplayPolicy,
     RiskLevel, ToolExecution,
 };
 use craft_domain::events::payloads::{
@@ -425,7 +426,10 @@ impl RecordedToolHost {
                     } else {
                         RiskLevel::Medium
                     },
-                    requested_permissions: Vec::new(),
+                    // The tool host does not expose a tool's permission categories;
+                    // a re-execution of a call that may change state is presented
+                    // conservatively as a write (the description names the tool).
+                    requested_permissions: vec![PermissionCategory::FilesystemWrite],
                     request_payload_summary: format!(
                         "re-execution of recorded call {}",
                         recorded.record.id

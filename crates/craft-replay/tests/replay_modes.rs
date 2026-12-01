@@ -44,9 +44,8 @@ fn multi_step_provider() -> MockedProvider {
         .respond_with_tool_calls([MockToolCall::new("c1", "get_time")])
         .done()
         .scenario()
-        .respond_with_tool_calls([
-            MockToolCall::new("c2", "write_file").arguments(serde_json::json!({"path": "time.txt"}))
-        ])
+        .respond_with_tool_calls([MockToolCall::new("c2", "write_file")
+            .arguments(serde_json::json!({"path": "time.txt"}))])
         .done()
         .scenario()
         .respond_with_text("Done: it is noon and I wrote it down.")
@@ -66,7 +65,9 @@ async fn source_run(w: &World) -> (SessionId, ExecutionId) {
     let session = w.new_session("source").await;
     let turn = w.start_turn(session.id, PROMPT).await;
     let runner = w.normal_runner(Arc::new(multi_step_provider()));
-    let (end, exec) = w.drive(&runner, session.id, turn, CancellationToken::new()).await;
+    let (end, exec) = w
+        .drive(&runner, session.id, turn, CancellationToken::new())
+        .await;
     assert_eq!(end, TurnEnd::Completed);
     assert_eq!(w.tools.runs("get_time"), 1);
     assert_eq!(w.tools.runs("write_file"), 1);
@@ -129,7 +130,14 @@ async fn deterministic_simulation_reproduces_a_multi_step_session_offline() {
     let (session, exec) = source_run(&w).await;
     let before = w.fingerprint(session).await;
 
-    let m = create(&w, session, exec, ReplayMode::DeterministicSimulation, ReplayConfiguration::default()).await;
+    let m = create(
+        &w,
+        session,
+        exec,
+        ReplayMode::DeterministicSimulation,
+        ReplayConfiguration::default(),
+    )
+    .await;
     assert_eq!(m.status, ReplayStatus::Created);
     assert!(!ReplayService::requires_confirmation(&m));
     assert_eq!(m.inputs.tool_execution_ids.len(), 2);
@@ -143,7 +151,12 @@ async fn deterministic_simulation_reproduces_a_multi_step_session_offline() {
         m.missing_dependencies
     );
 
-    let m = w.services.replay.start(w.owner(), &m.id, false).await.unwrap();
+    let m = w
+        .services
+        .replay
+        .start(w.owner(), &m.id, false)
+        .await
+        .unwrap();
     assert_eq!(m.status, ReplayStatus::Running);
     let (rs, rt) = replay_turn(&w, &m).await;
     assert_ne!(rs, session, "a replay never runs in the source session");
@@ -168,12 +181,25 @@ async fn deterministic_simulation_reproduces_a_multi_step_session_offline() {
         .unwrap();
     let c = report.comparison.unwrap();
     assert!(
-        matches!(c.verdict, ComparisonVerdict::Identical | ComparisonVerdict::Equivalent),
+        matches!(
+            c.verdict,
+            ComparisonVerdict::Identical | ComparisonVerdict::Equivalent
+        ),
         "{c:?}"
     );
     // Same tool-call sequence and final text.
-    let a = w.services.replay.execution_record(w.owner(), &exec).await.unwrap();
-    let b = w.services.replay.execution_record(w.owner(), &rexec).await.unwrap();
+    let a = w
+        .services
+        .replay
+        .execution_record(w.owner(), &exec)
+        .await
+        .unwrap();
+    let b = w
+        .services
+        .replay
+        .execution_record(w.owner(), &rexec)
+        .await
+        .unwrap();
     let names = |r: &craft_application::services::debug::ExecutionRecord| -> Vec<String> {
         steps(r)
             .iter()
@@ -187,7 +213,11 @@ async fn deterministic_simulation_reproduces_a_multi_step_session_offline() {
     assert_eq!(b.execution.parent_execution_id, Some(exec));
     assert_eq!(b.execution.status, ExecutionStatus::Completed);
     // Replayed tool results are marked as recorded.
-    assert!(b.tools.iter().all(|t| t.execution_backend.as_deref() == Some(craft_replay::RECORDED_BACKEND)));
+    assert!(
+        b.tools
+            .iter()
+            .all(|t| t.execution_backend.as_deref() == Some(craft_replay::RECORDED_BACKEND))
+    );
 
     // The source history is untouched (no event, no revision, no item).
     assert_eq!(w.fingerprint(session).await, before);
@@ -216,30 +246,68 @@ async fn deterministic_simulation_of_the_recorded_cassette() {
     let prompt = "What time is it right now? Call the get_time tool to find out, then answer in one short sentence.";
     let turn = w.start_turn(session.id, prompt).await;
     let (end, exec) = w
-        .drive(&w.normal_runner(Arc::new(recorded)), session.id, turn, CancellationToken::new())
+        .drive(
+            &w.normal_runner(Arc::new(recorded)),
+            session.id,
+            turn,
+            CancellationToken::new(),
+        )
         .await;
     assert_eq!(end, TurnEnd::Completed);
     assert_eq!(w.tools.runs("get_time"), 1);
 
-    let m = create(&w, session.id, exec, ReplayMode::DeterministicSimulation, ReplayConfiguration::default()).await;
-    let m = w.services.replay.start(w.owner(), &m.id, false).await.unwrap();
+    let m = create(
+        &w,
+        session.id,
+        exec,
+        ReplayMode::DeterministicSimulation,
+        ReplayConfiguration::default(),
+    )
+    .await;
+    let m = w
+        .services
+        .replay
+        .start(w.owner(), &m.id, false)
+        .await
+        .unwrap();
     let (rs, rt) = replay_turn(&w, &m).await;
     let offline = Arc::new(NoNetworkProvider::new());
     let (end, rexec) = w
-        .drive(&w.replay_runner(offline.clone()), rs, rt, CancellationToken::new())
+        .drive(
+            &w.replay_runner(offline.clone()),
+            rs,
+            rt,
+            CancellationToken::new(),
+        )
         .await;
     assert_eq!(end, TurnEnd::Completed);
     assert_eq!(offline.calls.load(Ordering::Acquire), 0);
-    assert_eq!(w.tools.runs("get_time"), 1, "the tool is not executed again");
+    assert_eq!(
+        w.tools.runs("get_time"),
+        1,
+        "the tool is not executed again"
+    );
     let done = w.services.replay.get(w.owner(), &m.id).await.unwrap();
     assert_eq!(done.status, ReplayStatus::Completed);
     assert_eq!(done.divergence_count, 0);
-    let a = w.services.replay.execution_record(w.owner(), &exec).await.unwrap();
-    let b = w.services.replay.execution_record(w.owner(), &rexec).await.unwrap();
+    let a = w
+        .services
+        .replay
+        .execution_record(w.owner(), &exec)
+        .await
+        .unwrap();
+    let b = w
+        .services
+        .replay
+        .execution_record(w.owner(), &rexec)
+        .await
+        .unwrap();
     assert_eq!(a.final_text(), b.final_text());
     assert!(a.final_text().is_some());
     // The replay reports the original provider and model.
-    let inv = ProviderInvocationRepo::list_by_turn(&w.h.store, &rt).await.unwrap();
+    let inv = ProviderInvocationRepo::list_by_turn(&w.h.store, &rt)
+        .await
+        .unwrap();
     assert!(!inv.is_empty());
     assert_eq!(inv[0].provider_id.as_str(), cassette.meta.provider);
 }
@@ -256,8 +324,19 @@ async fn provider_reexecution_with_another_model_diverges_at_the_right_invocatio
     let m = create(&w, session, exec, ReplayMode::ProviderReexecution, cfg).await;
     assert!(ReplayService::requires_confirmation(&m));
     // Starting without the explicit confirmation is refused.
-    assert!(w.services.replay.start(w.owner(), &m.id, false).await.is_err());
-    let m = w.services.replay.start(w.owner(), &m.id, true).await.unwrap();
+    assert!(
+        w.services
+            .replay
+            .start(w.owner(), &m.id, false)
+            .await
+            .is_err()
+    );
+    let m = w
+        .services
+        .replay
+        .start(w.owner(), &m.id, true)
+        .await
+        .unwrap();
 
     // The other model calls get_time, then answers without writing.
     let other = MockedProvider::builder()
@@ -273,7 +352,12 @@ async fn provider_reexecution_with_another_model_diverges_at_the_right_invocatio
         .unwrap();
     let (rs, rt) = replay_turn(&w, &m).await;
     let (end, _) = w
-        .drive(&w.replay_runner(Arc::new(other.clone())), rs, rt, CancellationToken::new())
+        .drive(
+            &w.replay_runner(Arc::new(other.clone())),
+            rs,
+            rt,
+            CancellationToken::new(),
+        )
         .await;
     assert_eq!(end, TurnEnd::Completed);
     assert_eq!(other.invocation_count(), 2);
@@ -281,7 +365,11 @@ async fn provider_reexecution_with_another_model_diverges_at_the_right_invocatio
     assert_eq!(w.tools.total_runs(), 2);
 
     let done = w.services.replay.get(w.owner(), &m.id).await.unwrap();
-    assert_eq!(done.status, ReplayStatus::Completed, "a diverged replay still completes");
+    assert_eq!(
+        done.status,
+        ReplayStatus::Completed,
+        "a diverged replay still completes"
+    );
     assert!(done.divergence_count >= 1);
     let c = w
         .services
@@ -311,8 +399,19 @@ async fn provider_reexecution_with_another_model_diverges_at_the_right_invocatio
         first.kind,
         DivergenceKind::FinishReason | DivergenceKind::ToolCallSequence
     ));
-    assert!(first.replayed.as_ref().unwrap().provider_invocation_id.is_some());
-    assert!(c.divergences.iter().any(|d| d.kind == DivergenceKind::ToolCallSequence));
+    assert!(
+        first
+            .replayed
+            .as_ref()
+            .unwrap()
+            .provider_invocation_id
+            .is_some()
+    );
+    assert!(
+        c.divergences
+            .iter()
+            .any(|d| d.kind == DivergenceKind::ToolCallSequence)
+    );
     let events = replay_event_types(&w, &m).await;
     assert!(events.iter().any(|t| t == "replay.diverged"), "{events:?}");
     assert_eq!(events.last().map(String::as_str), Some("replay.completed"));
@@ -345,17 +444,38 @@ async fn side_effecting_tools_are_never_reexecuted_and_approval_gated_ones_wait(
 
     // Tool re-execution with default policies: the read-only tool runs again,
     // the side-effecting one is answered from the recording.
-    let m = create(&w, session, exec, ReplayMode::ToolReexecution, ReplayConfiguration::default()).await;
-    let m = w.services.replay.start(w.owner(), &m.id, true).await.unwrap();
+    let m = create(
+        &w,
+        session,
+        exec,
+        ReplayMode::ToolReexecution,
+        ReplayConfiguration::default(),
+    )
+    .await;
+    let m = w
+        .services
+        .replay
+        .start(w.owner(), &m.id, true)
+        .await
+        .unwrap();
     let (rs, rt) = replay_turn(&w, &m).await;
     let offline = Arc::new(NoNetworkProvider::new());
     let (end, _) = w
-        .drive(&w.replay_runner(offline.clone()), rs, rt, CancellationToken::new())
+        .drive(
+            &w.replay_runner(offline.clone()),
+            rs,
+            rt,
+            CancellationToken::new(),
+        )
         .await;
     assert_eq!(end, TurnEnd::Completed);
     assert_eq!(offline.calls.load(Ordering::Acquire), 0);
     assert_eq!(w.tools.runs("get_time"), 2, "read-only tool re-executed");
-    assert_eq!(w.tools.runs("write_file"), 1, "side-effecting tool executed 0 times by the replay");
+    assert_eq!(
+        w.tools.runs("write_file"),
+        1,
+        "side-effecting tool executed 0 times by the replay"
+    );
     let done = w.services.replay.get(w.owner(), &m.id).await.unwrap();
     assert_eq!(done.status, ReplayStatus::Completed);
 
@@ -369,13 +489,25 @@ async fn side_effecting_tools_are_never_reexecuted_and_approval_gated_ones_wait(
         ToolId::new("write_file").unwrap(),
         ReplayPolicy::ReexecuteWithApproval,
     );
-    cfg.tool_policies
-        .insert(ToolId::new("get_time").unwrap(), ReplayPolicy::ReplayRecordedResult);
+    cfg.tool_policies.insert(
+        ToolId::new("get_time").unwrap(),
+        ReplayPolicy::ReplayRecordedResult,
+    );
     let m2 = create(&w, session, exec, ReplayMode::ToolReexecution, cfg).await;
-    let m2 = w.services.replay.start(w.owner(), &m2.id, true).await.unwrap();
+    let m2 = w
+        .services
+        .replay
+        .start(w.owner(), &m2.id, true)
+        .await
+        .unwrap();
     let (rs2, rt2) = replay_turn(&w, &m2).await;
     let (end, _) = w
-        .drive(&w.replay_runner(offline.clone()), rs2, rt2, CancellationToken::new())
+        .drive(
+            &w.replay_runner(offline.clone()),
+            rs2,
+            rt2,
+            CancellationToken::new(),
+        )
         .await;
     assert!(matches!(end, TurnEnd::AwaitingApproval { .. }), "{end:?}");
     assert_eq!(w.tools.runs("write_file"), 1, "still not executed");
@@ -419,7 +551,12 @@ async fn branch_from_a_checkpoint_leaves_the_original_untouched() {
         .await
         .unwrap();
     assert_eq!(m.source_execution_id, exec);
-    let m = w.services.replay.start(w.owner(), &m.id, true).await.unwrap();
+    let m = w
+        .services
+        .replay
+        .start(w.owner(), &m.id, true)
+        .await
+        .unwrap();
     let (rs, rt) = replay_turn(&w, &m).await;
     let live = MockedProvider::builder()
         .id("scripted")
@@ -430,13 +567,22 @@ async fn branch_from_a_checkpoint_leaves_the_original_untouched() {
         .build()
         .unwrap();
     let (end, bexec) = w
-        .drive(&w.replay_runner(Arc::new(live)), rs, rt, CancellationToken::new())
+        .drive(
+            &w.replay_runner(Arc::new(live)),
+            rs,
+            rt,
+            CancellationToken::new(),
+        )
         .await;
     assert_eq!(end, TurnEnd::Completed);
     let b = ExecutionRepo::get(&w.h.store, &bexec).await.unwrap().value;
     assert_eq!(b.kind, ExecutionKind::Branch);
     assert_eq!(b.source_checkpoint_id, Some(cp.id));
-    assert_eq!(w.fingerprint(session).await, before, "event count and revision unchanged");
+    assert_eq!(
+        w.fingerprint(session).await,
+        before,
+        "event count and revision unchanged"
+    );
     let done = w.services.replay.get(w.owner(), &m.id).await.unwrap();
     assert_eq!(done.status, ReplayStatus::Completed);
 }
@@ -445,8 +591,20 @@ async fn branch_from_a_checkpoint_leaves_the_original_untouched() {
 async fn replay_cancellation_cancels_the_replay_turn() {
     let w = world().await;
     let (session, exec) = source_run(&w).await;
-    let m = create(&w, session, exec, ReplayMode::DeterministicSimulation, ReplayConfiguration::default()).await;
-    let m = w.services.replay.start(w.owner(), &m.id, false).await.unwrap();
+    let m = create(
+        &w,
+        session,
+        exec,
+        ReplayMode::DeterministicSimulation,
+        ReplayConfiguration::default(),
+    )
+    .await;
+    let m = w
+        .services
+        .replay
+        .start(w.owner(), &m.id, false)
+        .await
+        .unwrap();
     let (_, rt) = replay_turn(&w, &m).await;
     let cancelled = w
         .services
@@ -461,7 +619,13 @@ async fn replay_cancellation_cancels_the_replay_turn() {
     // Idempotent reads; a second cancel is a conflict.
     let again = w.services.replay.get(w.owner(), &m.id).await.unwrap();
     assert_eq!(again.status, ReplayStatus::Failed);
-    assert!(w.services.replay.cancel(w.owner(), &m.id, None).await.is_err());
+    assert!(
+        w.services
+            .replay
+            .cancel(w.owner(), &m.id, None)
+            .await
+            .is_err()
+    );
     let events = replay_event_types(&w, &m).await;
     assert_eq!(events.last().map(String::as_str), Some("replay.failed"));
 }
@@ -470,29 +634,72 @@ async fn replay_cancellation_cancels_the_replay_turn() {
 async fn inspection_and_comparative_execute_nothing() {
     let w = world().await;
     let (session, exec) = source_run(&w).await;
-    let m = create(&w, session, exec, ReplayMode::Inspection, ReplayConfiguration::default()).await;
-    let m = w.services.replay.start(w.owner(), &m.id, false).await.unwrap();
+    let m = create(
+        &w,
+        session,
+        exec,
+        ReplayMode::Inspection,
+        ReplayConfiguration::default(),
+    )
+    .await;
+    let m = w
+        .services
+        .replay
+        .start(w.owner(), &m.id, false)
+        .await
+        .unwrap();
     assert_eq!(m.status, ReplayStatus::Completed);
     assert!(m.target_execution_id.is_none());
 
     // A simulation, then a comparative replay of source vs simulation.
-    let sim = create(&w, session, exec, ReplayMode::DeterministicSimulation, ReplayConfiguration::default()).await;
-    let sim = w.services.replay.start(w.owner(), &sim.id, false).await.unwrap();
+    let sim = create(
+        &w,
+        session,
+        exec,
+        ReplayMode::DeterministicSimulation,
+        ReplayConfiguration::default(),
+    )
+    .await;
+    let sim = w
+        .services
+        .replay
+        .start(w.owner(), &sim.id, false)
+        .await
+        .unwrap();
     let (rs, rt) = replay_turn(&w, &sim).await;
     let (_, rexec) = w
-        .drive(&w.replay_runner(Arc::new(NoNetworkProvider::new())), rs, rt, CancellationToken::new())
+        .drive(
+            &w.replay_runner(Arc::new(NoNetworkProvider::new())),
+            rs,
+            rt,
+            CancellationToken::new(),
+        )
         .await;
     let cfg = ReplayConfiguration {
         compare_with_execution_id: Some(rexec),
         ..ReplayConfiguration::default()
     };
     let cmp = create(&w, session, exec, ReplayMode::Comparative, cfg).await;
-    let cmp = w.services.replay.start(w.owner(), &cmp.id, false).await.unwrap();
+    let cmp = w
+        .services
+        .replay
+        .start(w.owner(), &cmp.id, false)
+        .await
+        .unwrap();
     assert_eq!(cmp.status, ReplayStatus::Completed);
     assert_eq!(cmp.divergence_count, 0);
     let runs = w.tools.total_runs();
     assert_eq!(runs, 2);
     // Strangers see nothing.
-    assert!(w.services.replay.get(&w.h.stranger(), &cmp.id).await.is_err());
-    let _ = (EventKind::Known(EventType::ReplayCreated), Provider::id(&NoNetworkProvider::new()));
+    assert!(
+        w.services
+            .replay
+            .get(&w.h.stranger(), &cmp.id)
+            .await
+            .is_err()
+    );
+    let _ = (
+        EventKind::Known(EventType::ReplayCreated),
+        Provider::id(&NoNetworkProvider::new()),
+    );
 }

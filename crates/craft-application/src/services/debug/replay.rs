@@ -373,6 +373,26 @@ impl ReplayService {
             .chars()
             .take(120)
             .collect();
+        // Provider overrides apply through the replay session's own
+        // configuration (a session override wins over agent defaults).
+        let mut config = src.config.clone();
+        let c = &manifest.configuration;
+        if let Some(m) = &c.model_override {
+            config.model = Some(m.clone());
+        }
+        if let Some(p) = &c.provider_override {
+            config.provider = Some(p.clone());
+        }
+        if let Some(t) = c
+            .parameter_overrides
+            .get("temperature")
+            .and_then(serde_json::Value::as_f64)
+        {
+            #[allow(clippy::cast_possible_truncation)]
+            {
+                config.temperature = Some(t as f32);
+            }
+        }
         let mut s = Session::new_root(
             src.project_id,
             src.workspace_id,
@@ -381,7 +401,7 @@ impl ReplayService {
                 title: Some(title),
                 description: String::new(),
                 execution_mode: src.execution_mode,
-                config: src.config.clone(),
+                config,
                 tags: vec![REPLAY_SESSION_TAG.to_owned()],
             },
             ctx.now(),

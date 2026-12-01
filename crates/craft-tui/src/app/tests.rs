@@ -39,21 +39,23 @@ fn builtin_registries_are_consistent() {
 #[test]
 fn valid_configuration_is_applied() {
     let mut registries = Registries::builtin();
-    let mut config = TuiConfig::default();
-    config.theme = Some("solar".to_owned());
-    config.custom_themes = vec![ThemeSpec {
-        id: "solar".to_owned(),
-        base: Some("light".to_owned()),
-        tokens: [("accent".to_owned(), "fg=yellow bold".to_owned())].into(),
-    }];
-    config.keybindings = vec![
-        binding("component:composer", "enter", "composer.submit"),
-        binding("global", "ctrl+o", "none"),
-        binding("screen:sessions", "f5", "app.refresh"),
-    ];
-    config.default_screen = Some("sessions".to_owned());
-    config.toast_secs = Some(10);
-    config.refresh_secs = Some(30);
+    let config = TuiConfig {
+        theme: Some("solar".to_owned()),
+        custom_themes: vec![ThemeSpec {
+            id: "solar".to_owned(),
+            base: Some("light".to_owned()),
+            tokens: [("accent".to_owned(), "fg=yellow bold".to_owned())].into(),
+        }],
+        keybindings: vec![
+            binding("component:composer", "enter", "composer.submit"),
+            binding("global", "ctrl+o", "none"),
+            binding("screen:sessions", "f5", "app.refresh"),
+        ],
+        default_screen: Some("sessions".to_owned()),
+        toast_secs: Some(10),
+        refresh_secs: Some(30),
+        ..TuiConfig::default()
+    };
     let applied = registries.apply_config(&config);
     assert!(applied.issues.is_empty(), "{:?}", applied.issues);
     assert_eq!(applied.theme, Some("solar".into()));
@@ -88,24 +90,24 @@ fn valid_configuration_is_applied() {
 fn invalid_configuration_yields_actionable_issues_and_safe_defaults() {
     let mut registries = Registries::builtin();
     let before = registries.keys.bindings().len();
-    let mut config = TuiConfig::default();
-    config.theme = Some("neon".to_owned());
-    config.custom_themes = vec![ThemeSpec {
-        id: "broken".to_owned(),
-        base: None,
-        tokens: [("accent".to_owned(), "fg=nope".to_owned())].into(),
-    }];
-    config.keybindings = vec![
-        binding("everywhere", "enter", "composer.submit"),
-        binding("global", "hyper+x", "app.exit"),
-        binding("global", "f7", "does.not.exist"),
-    ];
-    config.default_screen = Some("nowhere".to_owned());
-    config.toast_secs = Some(0);
-    config.refresh_secs = Some(999_999);
-    config
-        .extensions
-        .insert("ghost".to_owned(), serde_json::json!({}));
+    let config = TuiConfig {
+        theme: Some("neon".to_owned()),
+        custom_themes: vec![ThemeSpec {
+            id: "broken".to_owned(),
+            base: None,
+            tokens: [("accent".to_owned(), "fg=nope".to_owned())].into(),
+        }],
+        keybindings: vec![
+            binding("everywhere", "enter", "composer.submit"),
+            binding("global", "hyper+x", "app.exit"),
+            binding("global", "f7", "does.not.exist"),
+        ],
+        default_screen: Some("nowhere".to_owned()),
+        toast_secs: Some(0),
+        refresh_secs: Some(999_999),
+        extensions: [("ghost".to_owned(), serde_json::json!({}))].into(),
+        ..TuiConfig::default()
+    };
     let applied = registries.apply_config(&config);
     let fields: Vec<&str> = applied.issues.iter().map(|i| i.field.as_str()).collect();
     assert_eq!(

@@ -154,13 +154,10 @@ async fn full_conversation_flow_preserves_state_across_navigation() {
     server.request_approval(&session, "Run cargo test", None);
     until(&mut app, "the approval dialog", |s| {
         matches!(s.ui.overlays.dialog, Some(Dialog::Approval(_)))
+            && s.view().unwrap().session.status.as_str() == "waiting_for_approval"
     })
     .await;
     assert!(screen(&app).contains("Run cargo test"));
-    assert_eq!(
-        app.state().view().unwrap().session.status.as_str(),
-        "waiting_for_approval"
-    );
     app.handle(char_key('a'));
     until(&mut app, "the approval to be resolved", |s| {
         s.pending_approvals().is_empty() && s.ui.overlays.dialog.is_none()
@@ -185,6 +182,11 @@ async fn full_conversation_flow_preserves_state_across_navigation() {
     assert!(notices(&app).iter().any(|n| n == "Turn completed"));
 
     // 7-8. Navigate away and back: draft, scroll and projection are intact.
+    let head = server.head(&session);
+    until(&mut app, "the view to catch up", |s| {
+        s.view().unwrap().last_sequence == head
+    })
+    .await;
     send(&mut app, typed("next idea"));
     app.handle(key(KeyCode::PageUp));
     let scroll = app.state().ui.conversation.scroll;
@@ -529,8 +531,9 @@ async fn failures_unsupported_methods_and_cancellation() {
     ));
     assert!(
         server
-            .eventually(|s| !s.requests("event.snapshot").is_empty())
-            .await
+            .eventually(|s| s.requests("event.snapshot").len() == 2)
+            .await,
+        "the second snapshot request reached the server"
     );
     assert!(screen(&app).contains("loading session"));
     command(&mut app, "/stop");

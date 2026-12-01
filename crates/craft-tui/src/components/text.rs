@@ -152,7 +152,7 @@ mod tests {
 
         #[test]
         fn truncated_text_fits(text in "\\PC{0,80}", max in 0usize..30) {
-            prop_assert!(width(&truncate(&text, max, "...")) <= max.max(0));
+            prop_assert!(width(&truncate(&text, max, "...")) <= max);
         }
     }
 }

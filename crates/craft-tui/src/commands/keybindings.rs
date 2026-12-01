@@ -563,7 +563,9 @@ mod tests {
         assert_eq!(refused.outcome, "refused");
         let n = KeyChord::plain(KeyCode::Char('n'));
         assert_eq!(
-            registry.lookup(&[scope.clone()], n).map(|c| c.0.as_str()),
+            registry
+                .lookup(std::slice::from_ref(&scope), n)
+                .map(|c| c.0.as_str()),
             Some("session.new")
         );
         // The user can.
@@ -572,7 +574,9 @@ mod tests {
             .unwrap_err();
         assert_eq!(overridden.outcome, "applied (user override)");
         assert_eq!(
-            registry.lookup(&[scope.clone()], n).map(|c| c.0.as_str()),
+            registry
+                .lookup(std::slice::from_ref(&scope), n)
+                .map(|c| c.0.as_str()),
             Some("nav.home")
         );
         assert_eq!(registry.conflicts().len(), 2);

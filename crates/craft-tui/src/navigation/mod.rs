@@ -307,7 +307,6 @@ impl NavigationState {
     }
 
     /// Recent destinations, most recent first (the current route excluded).
-    #[must_use]
     pub fn recent(&self) -> impl Iterator<Item = &RouteId> {
         self.recent.iter().filter(|r| **r != self.current)
     }

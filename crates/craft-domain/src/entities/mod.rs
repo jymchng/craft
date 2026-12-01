@@ -55,7 +55,7 @@ mod worker;
 
 pub use agent::{
     AgentDefinition, AgentDelegation, AgentExecution, AgentOutcome, DelegationContext,
-    OutputContract,
+    DelegationOrigin, OutputContract, ResultDelivery,
 };
 pub use approval::{
     ApprovalDecision, ApprovalRequest, ApprovalRule, Approver, DecisionKind, DecisionOutcome,

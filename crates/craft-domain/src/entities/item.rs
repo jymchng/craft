@@ -470,6 +470,15 @@ pub struct AgentResultPayload {
     pub status: DelegationStatus,
     /// Result summary (untrusted).
     pub summary: String,
+    /// Structured result (untrusted), when the output contract asked for one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub structured: Option<serde_json::Value>,
+    /// Artifacts produced by the child.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub artifact_ids: Vec<ArtifactId>,
+    /// Why the delegation failed or was cancelled.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub error: Option<ErrorInfo>,
 }
 
 /// One search hit.

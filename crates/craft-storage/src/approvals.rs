@@ -324,4 +324,16 @@ impl DelegationRepo for SqliteStore {
         )
         .await
     }
+
+    async fn list_active(&self, limit: u32) -> PortResult<Vec<AgentDelegation>> {
+        let mut c = self.read_conn().await?;
+        query_values::<AgentDelegation>(
+            &mut c,
+            "SELECT revision, doc FROM agent_delegations WHERE active = 1 \
+             ORDER BY created_at, id LIMIT ?"
+                .to_owned(),
+            &[Val::Int(i64::from(limit))],
+        )
+        .await
+    }
 }

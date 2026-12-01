@@ -116,7 +116,7 @@ fn convert_blocks(m: &Message) -> ProviderResult<Vec<Value>> {
                 // came from another provider cannot be replayed and are dropped.
                 if let Some(data) = redacted_data {
                     rest.push(json!({"type": "redacted_thinking", "data": data}));
-                } else if let Some(sig) = signature {
+                } else if let Some(sig) = signature.as_deref().filter(|sig| !sig.is_empty()) {
                     rest.push(json!({"type": "thinking", "thinking": text, "signature": sig}));
                 }
             }
@@ -382,6 +382,7 @@ impl WireMessage {
                     signature: block
                         .get("signature")
                         .and_then(Value::as_str)
+                        .filter(|sig| !sig.is_empty())
                         .map(str::to_owned),
                     redacted_data: None,
                 }),

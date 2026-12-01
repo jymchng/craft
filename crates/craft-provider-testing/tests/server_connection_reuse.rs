@@ -113,6 +113,7 @@ async fn sequential_buffered_calls_share_one_connection() {
 
 #[tokio::test]
 async fn sequential_streamed_calls_share_one_connection() {
+    let mut counts = Vec::new();
     for f in FLAVORS {
         let server = builder(f)
             .stream_text("pooled")
@@ -125,13 +126,12 @@ async fn sequential_streamed_calls_share_one_connection() {
             "{f:?}: {CALLS} streamed calls used {} connection(s)",
             server.accepted_connections()
         );
-        assert_eq!(
-            server.accepted_connections(),
-            1,
-            "{f:?}: a streamed call must leave its connection reusable"
-        );
+        counts.push((f, server.accepted_connections()));
         server.assert_streams_completed();
         within(server.shutdown()).await;
+    }
+    for (f, n) in counts {
+        assert_eq!(n, 1, "{f:?}: a streamed call must leave its connection reusable");
     }
 }
 
@@ -139,6 +139,7 @@ async fn sequential_streamed_calls_share_one_connection() {
 /// separate TCP segment, as a proxy may do). The bounded wait still catches it.
 #[tokio::test]
 async fn a_late_end_of_body_is_still_read_and_the_connection_reused() {
+    let mut counts = Vec::new();
     for f in FLAVORS {
         let server = builder(f)
             .respond_with_spec(sse_then(f, vec![StreamStep::delay_ms(20), StreamStep::End]))
@@ -151,8 +152,11 @@ async fn a_late_end_of_body_is_still_read_and_the_connection_reused() {
             "{f:?}: {CALLS} streamed calls with a late end used {} connection(s)",
             server.accepted_connections()
         );
-        assert_eq!(server.accepted_connections(), 1, "{f:?}");
+        counts.push((f, server.accepted_connections()));
         within(server.shutdown()).await;
+    }
+    for (f, n) in counts {
+        assert_eq!(n, 1, "{f:?}");
     }
 }
 

@@ -210,12 +210,54 @@ fn secs(s: f64) -> Option<Duration> {
     }
 }
 
-/// Parses an IMF-fixdate such as `Sun, 06 Nov 1994 08:49:37 GMT`.
+/// Parses an HTTP-date (RFC 9110 §5.6.7). Senders use the IMF-fixdate
+/// `Sun, 06 Nov 1994 08:49:37 GMT`; recipients must also accept the obsolete
+/// RFC 850 form `Sunday, 06-Nov-94 08:49:37 GMT` and the asctime form
+/// `Sun Nov  6 08:49:37 1994`.
 fn parse_http_date(s: &str) -> Option<SystemTime> {
-    let (_, rest) = s.split_once(", ")?;
-    let mut parts = rest.split_whitespace();
+    let s = s.trim();
+    if let Some((_, rest)) = s.split_once(", ") {
+        let mut parts = rest.split_whitespace();
+        let date = parts.next()?;
+        let (day, month, year) = if date.contains('-') {
+            // RFC 850: dd-Mon-yy; a two-digit year below 70 is 20yy.
+            let mut d = date.split('-');
+            let day: i64 = d.next()?.parse().ok()?;
+            let month = month_number(d.next()?)?;
+            let yy: i64 = d.next()?.parse().ok()?;
+            let year = match yy {
+                0..=69 => 2000 + yy,
+                70..=99 => 1900 + yy,
+                _ => yy,
+            };
+            (day, month, year)
+        } else {
+            let day: i64 = date.parse().ok()?;
+            let month = month_number(parts.next()?)?;
+            let year: i64 = parts.next()?.parse().ok()?;
+            (day, month, year)
+        };
+        let time = parts.next()?;
+        if parts.next()? != "GMT" || parts.next().is_some() {
+            return None;
+        }
+        return civil_time(year, month, day, time);
+    }
+    // asctime: `Sun Nov  6 08:49:37 1994`.
+    let mut parts = s.split_whitespace();
+    let _weekday = parts.next()?;
+    let month = month_number(parts.next()?)?;
     let day: i64 = parts.next()?.parse().ok()?;
-    let month = match parts.next()? {
+    let time = parts.next()?;
+    let year: i64 = parts.next()?.parse().ok()?;
+    if parts.next().is_some() {
+        return None;
+    }
+    civil_time(year, month, day, time)
+}
+
+fn month_number(m: &str) -> Option<i64> {
+    Some(match m {
         "Jan" => 1,
         "Feb" => 2,
         "Mar" => 3,
@@ -229,13 +271,16 @@ fn parse_http_date(s: &str) -> Option<SystemTime> {
         "Nov" => 11,
         "Dec" => 12,
         _ => return None,
-    };
-    let year: i64 = parts.next()?.parse().ok()?;
-    let mut hms = parts.next()?.split(':');
+    })
+}
+
+/// `year-month-day` at `hh:mm:ss` UTC.
+fn civil_time(year: i64, month: i64, day: i64, hms: &str) -> Option<SystemTime> {
+    let mut hms = hms.split(':');
     let h: u64 = hms.next()?.parse().ok()?;
     let m: u64 = hms.next()?.parse().ok()?;
     let sec: u64 = hms.next()?.parse().ok()?;
-    if parts.next()? != "GMT" || h > 23 || m > 59 || sec > 60 || !(1..=31).contains(&day) {
+    if hms.next().is_some() || h > 23 || m > 59 || sec > 60 || !(1..=31).contains(&day) {
         return None;
     }
     // Days since the Unix epoch (Howard Hinnant's civil-from-days inverse).
@@ -569,6 +614,31 @@ mod tests {
             Some(UNIX_EPOCH + Duration::from_secs(784_111_777))
         );
         assert!(parse_http_date("garbage").is_none());
+    }
+
+    #[test]
+    fn obsolete_http_date_forms_are_accepted() {
+        let at = Some(UNIX_EPOCH + Duration::from_secs(784_111_777));
+        assert_eq!(parse_http_date("Sunday, 06-Nov-94 08:49:37 GMT"), at);
+        assert_eq!(parse_http_date("Sun Nov  6 08:49:37 1994"), at);
+        assert_eq!(
+            parse_http_date("Thursday, 01-Jan-26 00:00:00 GMT"),
+            Some(UNIX_EPOCH + Duration::from_secs(1_767_225_600))
+        );
+        let now = UNIX_EPOCH + Duration::from_secs(784_111_777 - 3);
+        assert_eq!(
+            parse_retry_after(&h(&[("retry-after", "Sun Nov  6 08:49:37 1994")]), now),
+            Some(Duration::from_secs(3))
+        );
+        for bad in [
+            "Sun, 06 Nov 1994 08:49:37 UTC",
+            "Sun, 06 Nov 1994 08:49:37 GMT extra",
+            "Sunday, 06-Foo-94 08:49:37 GMT",
+            "Sun Nov 6 08:49 1994",
+            "Sun, 32 Nov 1994 08:49:37 GMT",
+        ] {
+            assert!(parse_http_date(bad).is_none(), "{bad}");
+        }
     }
 
     #[test]

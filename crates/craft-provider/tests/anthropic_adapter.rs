@@ -116,6 +116,70 @@ async fn version_beta_and_max_tokens_are_configurable() {
     assert_eq!(t.last().json()["max_tokens"], 7);
 }
 
+/// The default `max_tokens` (8192) is capped at the model's known output limit: the
+/// API rejects `max_tokens: 8192` for a Claude 3 model limited to 4096. An explicit
+/// value is sent unchanged (the caller asked for it).
+#[tokio::test]
+async fn default_max_tokens_never_exceeds_the_model_output_limit() {
+    let cases: [(&str, Option<u32>, u32); 4] = [
+        ("claude-3-haiku-20240307", None, 4096),
+        ("claude-3-haiku-20240307", Some(5000), 5000),
+        (MODEL, None, 8192),
+        ("some-proxy-model", None, 8192),
+    ];
+    for (model, explicit, expected) in cases {
+        for streaming in [false, true] {
+            let step = if streaming {
+                Step::sse_whole(fixture("anthropic", "stream_text.sse"))
+            } else {
+                Step::json(200, fixture("anthropic", "message_basic.json"))
+            };
+            let t = ScriptedTransport::new(vec![step]);
+            let mut r = ChatRequest::new(ModelId::new(model).unwrap(), vec![Message::user("hi")]);
+            r.params.max_tokens = explicit;
+            if streaming {
+                let _ = provider(&t).stream(r, &CallContext::new()).await.unwrap();
+            } else {
+                provider(&t).complete(r, &CallContext::new()).await.unwrap();
+            }
+            assert_eq!(
+                t.last().json()["max_tokens"],
+                expected,
+                "{model} {explicit:?} streaming={streaming}"
+            );
+        }
+    }
+    // A per-model override lowers the default too.
+    let t = ScriptedTransport::new(vec![Step::json(
+        200,
+        fixture("anthropic", "message_basic.json"),
+    )]);
+    let p = AnthropicProvider::builder()
+        .api_key(KEY)
+        .model_capabilities(
+            ModelId::new("small-model").unwrap(),
+            ModelCapabilities {
+                context_window: 8000,
+                max_output_tokens: Some(1000),
+                tool_calling: true,
+                streaming: true,
+                image_input: false,
+                reasoning: false,
+                structured_output: false,
+                provider_specific: Default::default(),
+            },
+        )
+        .transport(t.arc())
+        .build()
+        .unwrap();
+    let r = ChatRequest::new(
+        ModelId::new("small-model").unwrap(),
+        vec![Message::user("hi")],
+    );
+    p.complete(r, &CallContext::new()).await.unwrap();
+    assert_eq!(t.last().json()["max_tokens"], 1000);
+}
+
 #[tokio::test]
 async fn streaming_request_shape() {
     let t = ScriptedTransport::new(vec![Step::sse_whole(fixture(

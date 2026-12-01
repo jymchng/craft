@@ -134,7 +134,8 @@ impl EventTranslator {
                     Some("signature_delta") => {
                         step.events.push(StreamEvent::ReasoningSummaryDelta {
                             text: String::new(),
-                            signature: s(d, "signature"),
+                            // An empty signature verifies nothing; never replay it.
+                            signature: s(d, "signature").filter(|sig| !sig.is_empty()),
                             redacted_data: None,
                         });
                     }

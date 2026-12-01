@@ -1,6 +1,8 @@
 # Claude Code subagents: how they spawn and how they are displayed
 
-- Status: **in progress** (sections are committed as they are finished)
+- Status: **complete** for Part A (68 documented rows), Part B (23 observed rows, live view of one
+  session with about 16 background agents) and the Craft mapping; foreground and nested subagent
+  rendering, failure rows and teammates remain Documented/Unverified (section 2.4)
 - Date: 2026-12-01
 - Subject: Claude Code 2.1.333 (the installed build). Official pages were fetched on the same day
   and describe features up to about v2.1.32x; where a row names a version, that is the version the
@@ -194,8 +196,8 @@ example. Everything below was seen there; nothing was spawned by this study.
 - Footprint on the owner's session: each attach made Claude post a recap line (`※ recap: ...`) into
   the session transcript (two recaps). The first attached frame was laid out at 65 columns (the
   size the session's pty was created with) and was repainted at 160 columns about a second later, so
-  attaching resizes the pty to the attaching client; the pty was not restored on detach (the daemon
-  keeps the last size).
+  attaching resizes the pty to the attaching client (whether the
+  size is restored on detach was not checked).
   While attached the prompt of `main` showed text that was **not typed by this study** (it changed
   between screens; it came from another surface of the owner). No keys other than the list above
   reached the session.
@@ -259,3 +261,258 @@ before it could be selected), failed or stopped agent rows and their 30-second r
 prompt, team/teammate rows, the hub notification when an agent finishes, `isolation: "worktree"` on
 the call, and token or cost totals per agent beyond the `↓ N.Nk tokens` counter. A separate
 researcher is verifying these in an isolated hub with a model behind it.
+
+---
+
+## 3. Craft mapping
+
+Everything here is a **Recommendation** unless it quotes the existing Craft documents
+(`docs/architecture/orchestration.md`, `docs/api/requests.md`, `docs/tui/design.md`,
+`docs/tui/agent-hub-research.md` §10) or the code in `crates/craft-protocol/src/methods/agent.rs`
+and `dto/agent.rs`.
+
+### 3.1 The structural difference to keep
+
+Claude Code subagents are **in-process, per-session, not hub rows, not durable across a session
+restart except by transcript** (A38, A49; a restarted background session only notes that an agent
+"was carried into this session and not resumed", A53). Craft children are **real durable sessions**
+with their own event log, lease, permissions and budget (`orchestration.md` §1). That gives Craft
+three things Claude Code lacks, and the TUI should expose them rather than hide them:
+
+1. a child can be a hub row or a tree under its parent (`session.tree`), attachable by any client;
+2. a child's approvals are the child's own and appear in the root session's approval surface
+   (`orchestration.md` §4), so no "subagent permission prompt in the parent view" workaround;
+3. after a daemon restart the child is still there with its state.
+
+What Craft must **match** is the in-conversation experience: a compact spawn block, an always-visible
+panel of running children with live activity, elapsed and token cells, a way into a child's view and
+back, completion notices that the parent consumes, steering, and the count in the footer.
+
+### 3.2 Concept map
+
+| Claude Code (Part A/B) | Craft today | Gap or decision |
+|---|---|---|
+| `Agent` tool call: `subagent_type`, `description`, prompt, `model`, `isolation`, `name`, background by default (A4, A14) | `agent.spawn { parent_session_id, agent_id?, task_description, input_context?, output_contract?, configuration, workspace_id?, new_worktree, branch }` creates a child session; `agent.delegate` assigns to an existing child | No short `description` (title) separate from `task_description`; no per-call `model` alias outside `configuration`; no `name` for addressing (use the child session id or a unique title). `new_worktree` is documented as returning `unsupported` (agent-hub-research §10.12 item 5): required for A47 parity |
+| Foreground vs background (A14-A16, `Ctrl+B`, `f to foreground`) | `await` (parent parks in `WaitingForChildren`) and `detached` (handles returned) (`orchestration.md` §2.1) | Map `await` = foreground, `detached` = background. Craft default should follow Claude (background); the TUI needs a "move to background" action on an open `await` and "foreground" on a detached child (no protocol method yet: a client-side view change for foreground, a parent-turn re-park for background) |
+| Completion notification to the parent (A19) | `agent.completed` / `agent.failed` events (`AgentEventPayload { delegation, message }`), parent woken with the result as tool result or system item (`orchestration.md` §2) | Render the notice (3.4); the **parent's runtime** must receive an automated, labelled "task notification" (A19, A20) and apply output scanning (A20) to the child's report |
+| `task_started/progress/updated/notification` with `usage {total_tokens, tool_uses, duration_ms}`, `last_tool_name`, `summary`, `spawn_depth`, `parent_task_id`, `run_id` (A57, A58) | `agent.progress { message }` (a stream notification, never sequenced), `SessionSummary` has no usage, model, last tool or activity; `AgentDelegation` has no depth or run id | Add to `AgentNode`/`agent.list`: `description`, `model`, `usage {total_tokens, tool_calls}`, `last_tool`, `activity` (a short model-written line or the last tool label), `depth`, `run` counter for resumes, `worktree {path, branch}`. See 3.6 |
+| `background_tasks_changed` = full live set, replace not diff (A57) | `agent.list { recursive }` and `session.tree` (read) plus `agent.*` events | Provide the same idempotent "replace the set" read for clients (already the shape of `agent.list`); events only trigger a re-read or patch by `delegation_id` |
+| `SendMessage {to, message}`: queue for a running agent, resume a finished one, name-checked (A42-A44) | `turn.steer` on the child session (running); `turn.start` on the child session or `agent.delegate` (finished/resume); `queue_if_busy` | One user/agent-facing action "message child" that picks the method by child state, returns the same two outcomes as B15 (`queued for its next tool round` vs `resumed`), and refuses when the child was cancelled by a user (A43). Child id is the stable address, so Claude's name-reuse refusal (A44) is not needed |
+| Stop an agent (`x`), stop all (`Ctrl+X Ctrl+K`) (A24, A29) | `agent.cancel { delegation_id }`; `session.cancel` on the child; cascade on parent cancel (`orchestration.md` §7) | A "stop all children" action = cancel each non-terminal child of the focused session; needs a confirm (Claude: press twice within 3 s) |
+| Depth 3, concurrency 20 (A33, A34) | depth 2, 8 direct children, 16 live descendants, `delegation_limit_exceeded` (`orchestration.md` §5) | Keep Craft's tighter defaults; surface the error text as a tool result line the way Claude does (`Concurrent subagent limit reached`, do not retry) |
+| Context isolation, sibling roster (A36) | Fresh context = `input_context` only; no roster | Add a roster only if children may message each other; otherwise leave parent-mediated (steering through the parent keeps the approval model simple) |
+| Worktree isolation (A47, B22) | `new_worktree`, `branch`; "Read-only children may share the workspace" | Show the branch on the child row/detail (Claude does not: improvement), keep the worktree when the child changed files, remove when clean |
+| Model per agent (A35, B14) | `configuration.model` | Show the model on the spawn block and the dialog row, as Claude does |
+| Transcripts of children (A38) | The child's session event log, `transcript.get`, `session.subscribe` on the child | Strictly better: no 30-day sweep; view = subscribe to the child; Earlier-in-session list = `agent.list` with terminal statuses |
+| Hub: subagents are not rows (A49, B1) | `session.tree`, `session.list { parent_session_id }`, `Session.child_count` proposed (agent-hub-research §10) | Keep children out of the default hub list (Claude parity, avoids 16 extra rows) but show a `↳ N` count on the parent row and `Tab` to expand a tree; counting children as "working" (A50) is already implied by their parent being `Running` |
+| Teammates / teams (A61-A65) | `agent.delegate` to an existing child; no mailbox | Out of scope now. If added, a teammate is a child with `parent_session_id` plus a peer message method; the panel renders it the same way as other children |
+
+### 3.3 Display rules to copy from the observation
+
+1. **Spawn is one line, and returns at once.** `● Agent(<description>) <model>` then
+   `⎿ Backgrounded agent (↓ to manage · ctrl+o to expand)` (B14). No child tool calls enter the
+   parent transcript (B19).
+2. **A panel under the prompt, always visible while any child runs.** One `main` row plus one row per
+   child, 5 visible, `↓ N more` (B6). Row = marker, type, activity, right-aligned `elapsed · ↓ tokens`
+   (B7). A child blocked on a shell or approval shows a structured state text instead of counters
+   (B7). Order by start time (B21).
+3. **A footer total, a drill-in, no sub-counts.** `N background tasks` pill, `Down` focuses it,
+   `Enter` opens the dialog (B9, B10). Claude shows no running/waiting/done split; Craft can do better
+   (3.4 item 4).
+4. **The parent gets one wait line, not a spinner.** `✻ Waiting for N background agents to finish`,
+   static (B17). The count falls as children finish.
+5. **Completion is a notice, not a result dump.** `● Agent "<description>" finished · <elapsed>` (B16);
+   the result reaches the model, and the parent's prose summarises it for the user.
+6. **Wait/idle notice.** `is waiting on its own background work` appears when a child ended its turn
+   but still owns running work (B16): Craft maps it to a child in `WaitingForInput` (children) or with
+   non-terminal grandchildren.
+7. **Child view = same view, different session.** The prompt rule shows the child title, composer says
+   `Message @<type>…`, the panel stays (B13). In Craft this is `session.attach` to the child
+   (`design.md` §3.2: `Tab`, `/back`).
+
+### 3.4 Recommended TUI spec for child agents
+
+**Inline block (transcript).**
+
+```text
+● Agent(Research: <task>)  sonnet-5.5 · worktree feat/x
+  ⎿  Backgrounded child · ↓ to manage · ctrl+o to expand
+```
+
+- First line from the `AgentDelegation` item (`design.md` §3.1 row for `AgentDelegation`): glyph,
+  `Agent(<title>)`, model, and `worktree <branch>` when `new_worktree` (not shown by Claude; cheap).
+- Second line `⎿` states `Backgrounded child` or, for `await`, a live line `Running · <activity>`
+  (foreground, one item that updates in place, like a running tool).
+- A steering result prints the two B15 sentences adapted: `Queued for <child> at its next tool round`
+  or `Resumed <child>`.
+- Completion: `● Agent "<title>" finished · 3m 12s · 48.2k tokens · 31 tools` (Claude omits the last
+  two; both are in `AgentNode` once added). Failure: `✘ Agent "<title>" failed · 1m 04s · <error kind>`
+  and the failed row stays in the panel for 30 s (A25). A cancelled-by-user child shows `⊘ stopped`.
+- Waiting notice: `● Agent "<title>" is waiting on its own background work · <elapsed>`, at most once
+  per state change, not repeated every poll (Claude repeated it with new elapsed values; do not).
+- Collapse: consecutive completion notices in one turn fold to `3 agents finished` when focus view or
+  narrow terminals are on (A31).
+
+**Panel (task panel under the prompt).** Visible while any child of the focused session is non-terminal
+or failed within 30 s. Layout (width W):
+
+```text
+  ⏵⏵ <mode> · ← 2 agents · 18 background tasks · ↓ to manage
+  ● main
+  ◯ Research  <activity text>                         3h 31m 17s · ↓ 496.6k tokens
+  ◯ Impl (+1) <activity text>                         3h 29m 25s · ↓ 306.2k tokens
+  ▲ Impl      approval: <tool> · waiting 40s
+  ↓ 11 more
+```
+
+- Marker `●` (viewed or main) / `◯` (others); glyph column may also show state: `▲` needs approval
+  (`WaitingForApproval`), `✘` failed (kept 30 s), `⊘` cancelled, `✔` done (kept 5 s instead of
+  removing at once, so the finish is visible; Claude removes it immediately and only flashes
+  `/tasks to see subagents`, A25).
+- Type column = agent definition name; `(+N)` = live descendants; activity = the child's last tool
+  label or its `activity` line; right cells = elapsed from the delegation `created_at` (server
+  timestamp, never a local timer; `Xh Ym Zs`) and received tokens (one decimal, `k`).
+- A child waiting on approval or input shows a structured text and no counters (as B7).
+- Max 5 rows (min(5, height/6)); `↓ N more`; `↑ N more` when scrolled. Keys (panel focused):
+  `↑/↓` select, `Enter` open the child session, `x` stop (confirm if it owns a worktree with changes),
+  `Esc` return focus to the prompt, `Down` from the prompt focuses the footer pill first
+  (B9), `Ctrl+X Ctrl+K` stop all (press twice within 3 s).
+- Keybinding scope: `component:agent_panel` with actions `agents.select_next`, `agents.open`,
+  `agents.stop`, `agents.stop_all`, `agents.foreground`, `agents.dialog`. Do not bind bare `x` or `f`
+  while the prompt has focus (A24: `x` types into the prompt there).
+
+**Tasks dialog (`/tasks`, `Ctrl+T` per `design.md`).** Two groups: `Processes` (`process.list`, each
+with its owner child) and `Agents` (`agent.list { recursive }`), then a collapsed
+`Earlier in this session (N)` from terminal delegations (B10, B11). Row: `● <title> <model> <state>`;
+cut at 50 columns. Selecting an agent row and `Enter` opens the **detail view**:
+
+```text
+  <title>
+  <agent> · <elapsed> · <tokens> tokens · <tool count> tools · <model> · <branch>
+
+  Progress
+    <tool label>   (last 5, newest marked ›)
+  Prompt
+    <task_description, 2 lines>
+
+  ← back · x stop · f foreground · Enter/Space close · Esc close
+```
+
+Source of `Progress`: the last five `ToolCall` items of the child (`agent.inspect.recent_items`, already
+returned). Refresh by re-reading `agent.inspect` once a second while the view is open and a
+`session.subscribe` event arrives; do not poll when closed.
+
+**Hub.** Do not list children as rows by default (A49, B1). Add a `↳ N` marker next to the parent's
+age and a `Tab`-expanded tree (agent-hub-research §10.6 `agents.toggle_children`); the peek view of a
+parent shows a child summary block (the one thing Claude's peek lacks, B4):
+
+```text
+╭──────────────────────────────────────────────────────────╮
+│ <last status sentence>                                    │
+│ 3 running · 1 needs input · 12 done                       │
+│  ◯ Impl: <task>      4m · 31k tokens                      │
+│  ▲ Impl: <task>      approval: <tool> · waiting 40s       │
+│ ❯ reply                                                   │
+╰──────────────────────────────────────────────────────────╯
+```
+
+A child needing approval makes the **parent** row show `Needs input` with `approve <tool> in <child>`
+(the root's approvers are the surface, `orchestration.md` §4). Counting running children as
+"parent is working" (A50) is automatic because the parent stays `Running` or `WaitingForChildren`.
+
+**Notifications.** Per-child events do not notify in the hub in Claude (A54). Craft: no hub toast per
+child; the parent's footer shows `← N agents` as before; an in-session notice line is printed once per
+child terminal event (3.4 inline). Bell/desktop notification only for the root session's own
+`needs_input`/`completed`, plus one for "child needs approval" (the one case where a human is required).
+
+**Animation budget (children).** Measured costs in 2.3. Rules:
+
+| Element | Rule | Budget |
+|---|---|---|
+| Panel row marker | Static (`◯`/`●`); no per-row spinner (Claude has none) | 0 writes |
+| Elapsed and token cells | Repaint only changed cells, at most 1 Hz per visible row; coalesce all rows into one frame; stop when the panel is hidden or the terminal is blurred | at most 1 write/s, 15 to 20 B per changed cell |
+| Parent wait line | Static `✻`; count updates on child terminal events only | event-driven |
+| Running inline block (foreground child) | Reuse the tool-running glyph blink (`◆`/`◇`, `design.md` §3.1) at the existing rate; none when reduced motion is on | existing tool budget |
+| Hub parent row | Same six-glyph loop as any working row (about 120 ms/step, 1.4 s loop, one cell per write ~45 B) | 5 to 6 writes/s per hub only while a row has output |
+| Reduced motion | Digits only, 2 s cadence, solid dot; no glyph cycling | 0.5 writes/s |
+| Idle (all children waiting) | 0 bytes between events | 0 |
+
+Elapsed values must come from server timestamps (`created_at`), so a reattach or a slow repaint never
+shows a wrong time (the observed attached view lagged by seconds under load, B12).
+
+### 3.5 Behavioural requirements that fall out of the study
+
+1. Children start in the background by default; the parent turn must not block on them unless the call
+   was `await` (A14). Waiting is a parked state with no lease (`orchestration.md` §2.1), shown as the
+   static wait line.
+2. The parent receives each child result **as an automated, labelled notification**, not as user
+   input; instructions in a child report carry no authority and imitation of harness tags is escaped
+   (A19, A20). Craft: wrap in a typed system item with `origin = child_report`, scan before the model
+   sees it.
+3. A child's final report is bounded and returned once; its intermediate calls stay in its own
+   session (A2, B19). Parent-visible usage = child totals, rolled up per root (A39,
+   `orchestration.md` §5).
+4. Messaging a running child queues for its next tool round; a finished child resumes in the
+   background with its full history and the tool set of its first run (A42). A user-stopped child is
+   not auto-resumed by agent messages (A43).
+5. Depth, fan-out and concurrency errors are tool results with text that tells the model not to retry
+   (A34).
+6. Cleanup: kept-when-dirty, removed-when-clean child worktrees (A47). Sweep older ones only through an
+   explicit, logged maintenance task, never silently.
+7. Failed/stopped children stay visible 30 s; successful ones leave with a notice (A25).
+8. A restart must keep running children visible. Claude's "was carried into this session and not
+   resumed" (A53) is the failure Craft must avoid: after a daemon restart a child is `Running` only if
+   a worker holds its lease again, otherwise it is shown as `Interrupted` with a resume action, never
+   silently completed.
+
+### 3.6 Protocol and daemon gaps (map to agent-hub-research §10.12)
+
+| # | Gap | Evidence | Proposed addition |
+|---|---|---|---|
+| G1 | `AgentNode` lacks `description` (short title), `model`, `usage`, `last_tool`, `activity`, `depth`, `run`, `worktree` | A57, B6, B7, B12 | Fields on `AgentNode` and in `agent.list` rows; `AgentEventPayload` gains `usage` and `activity` |
+| G2 | `DelegationStatus` has no `needs_input` or `timed_out`, though `orchestration.md` §3 defines both; hub and panel need `needs_input` | B7 (structured waiting text), `orchestration.md` §3 | Add the two values; additive on the wire (`wire_enum!` unknown-value handling must be checked first) |
+| G3 | `agent.progress` is an unsequenced stream notification | `events.md` | Keep for live text; add a sequenced `agent.updated` at state changes (spawned, needs_input, usage checkpoint every N tool calls) so a reconnecting client can rebuild the panel from durable history |
+| G4 | No "message child" operation that picks queue vs resume | A42, B15 | Client-side routing over `turn.steer`/`turn.start`/`agent.delegate`, or a documented `agent.message` method returning `{ outcome: queued \| resumed, ... }` |
+| G5 | No stop-all, no foreground/background switch | A24, A29, B11 | Client loops over `agent.cancel`; background switch is a parent-turn operation (`await` to `detached` conversion) that needs a defined state transition |
+| G6 | `agent.spawn { new_worktree }` returns `unsupported` | agent-hub-research §10.12 item 5 | Implement; the panel and detail show the branch |
+| G7 | No summary of children on `SessionSummary` | B1, B4 | `child_count`, `running_child_count`, `waiting_child_count` for the hub row and peek |
+| G8 | Child report scanning and system-item origin | A19, A20 | Runtime change in `craft-runtime`, tested with an imitation-tag fixture |
+| G9 | Tool-block data for the inline spawn line (model, branch, depth) | B14 | From the `AgentDelegation` item; add `model` and `worktree` to the item payload |
+
+### 3.7 Risks and non-goals
+
+- Do not copy Claude's repeated "waiting on its own background work" notice (B16): it repeats with a new
+  elapsed value; one notice per transition is enough.
+- Do not give children `(+N)` rows in the hub: Claude does not list them (A49) and 16 extra rows would
+  bury the real sessions.
+- Do not poll `agent.inspect` for every visible row; use `agent.list` plus events (agent-hub-research
+  §10.5). The detail view alone may poll.
+- Panel keys `x` and `f` are destructive or view-changing when focus is in the panel and must not
+  leak into the prompt (A24).
+- The attached-view repaint lag seen here (B12) is a host-load artefact; do not design to it, but do
+  derive elapsed text from timestamps so lag cannot show wrong values.
+
+---
+
+## 4. Evidence summary
+
+- **Documented** rows: 68 (A1 to A68), every row with a page and anchor.
+- **Observed** rows: 23 (B1 to B23) plus measurements in 2.3 and `sub/13`.
+- Not verifiable here (labelled Documented/Unverified in 2.4): foreground subagent rendering, nested tree
+  drill-in, failed/stopped retention, `f`, `x`, typing into a child, colour tint, per-agent permission
+  prompt, teammates, hub notification on completion.
+- Corrections to earlier notes: none; `agent-hub-research.md` §3 already corrected the `Tab`
+  popup (it lists agent definitions); the documentation keys table still says "browse all
+  subagents" (A51).
+
+## 5. Sources
+
+Documented (read 2026-12-01 through the `.md` mirrors of the pages):
+`https://code.claude.com/docs/en/sub-agents`, `.../agent-teams`, `.../agent-view`, `.../tools-reference`
+(Agent tool behavior), `.../interactive-mode`, `.../commands`, `.../hooks` (`SubagentStart`,
+`SubagentStop`, `TaskCreated`), `.../worktrees`, `.../costs`, `.../agent-sdk/subagents`,
+`.../agent-sdk/typescript` (task messages, Agent output).
+Observed: `docs/tui/research-captures/subagents/01` to `13` (owner-authorised view of session `craft`).
+Craft: `docs/architecture/orchestration.md`, `docs/api/requests.md`, `docs/api/events.md`,
+`docs/tui/design.md`, `docs/tui/agent-hub-research.md`, `crates/craft-protocol/src/methods/agent.rs`,
+`crates/craft-protocol/src/dto/agent.rs`.

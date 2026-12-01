@@ -132,6 +132,41 @@ const SHUTDOWN: &[(&str, Node)] = &[
     ("process_policy", Node::Leaf),
 ];
 
+const TUI_KEYBINDING: &[(&str, Node)] = &[
+    ("scope", Node::Leaf),
+    ("chord", Node::Leaf),
+    ("command", Node::Leaf),
+];
+const TUI_THEME: &[(&str, Node)] = &[
+    ("id", Node::Leaf),
+    ("base", Node::Leaf),
+    ("tokens", Node::StringMap),
+];
+const TUI: &[(&str, Node)] = &[
+    ("theme", Node::Leaf),
+    ("animations", Node::Leaf),
+    ("reduced_motion", Node::Leaf),
+    ("mouse", Node::Leaf),
+    ("bell", Node::Leaf),
+    ("status_line", Node::Leaf),
+    ("default_screen", Node::Leaf),
+    ("ascii", Node::Leaf),
+    ("color", Node::Leaf),
+    ("toast_secs", Node::Leaf),
+    ("refresh_secs", Node::Leaf),
+    ("markdown", Node::Leaf),
+    ("syntax_highlighting", Node::Leaf),
+    ("expand_tool_output", Node::Leaf),
+    ("tool_preview_lines", Node::Leaf),
+    ("text_measure", Node::Leaf),
+    ("composer_max_rows", Node::Leaf),
+    ("paste_collapse_lines", Node::Leaf),
+    ("alternate_screen", Node::Leaf),
+    ("keyboard_enhancement", Node::Leaf),
+    ("keybindings", Node::TableArray(TUI_KEYBINDING)),
+    ("themes", Node::TableArray(TUI_THEME)),
+];
+
 pub(crate) const ROOT: &[(&str, Node)] = &[
     ("config_version", Node::Leaf),
     ("server", Node::Table(SERVER)),
@@ -147,6 +182,7 @@ pub(crate) const ROOT: &[(&str, Node)] = &[
     ("retry", Node::Table(RETRY)),
     ("circuit_breaker", Node::Table(CIRCUIT_BREAKER)),
     ("shutdown", Node::Table(SHUTDOWN)),
+    ("tui", Node::Table(TUI)),
 ];
 
 /// A deprecated configuration key.
@@ -564,6 +600,33 @@ mod tests {
             tool: Some("shell_run".into()),
             ..Default::default()
         });
+        cfg.tui = TuiSettings {
+            theme: Some("dark".into()),
+            animations: Some("full".into()),
+            reduced_motion: Some(false),
+            mouse: Some(false),
+            bell: Some(false),
+            status_line: Some(vec!["state".into()]),
+            default_screen: Some("conversation".into()),
+            ascii: Some(false),
+            color: Some(true),
+            toast_secs: Some(4),
+            refresh_secs: Some(5),
+            markdown: Some(true),
+            syntax_highlighting: Some(true),
+            expand_tool_output: Some(false),
+            tool_preview_lines: Some(3),
+            text_measure: Some(100),
+            composer_max_rows: Some(8),
+            paste_collapse_lines: Some(8),
+            alternate_screen: Some(true),
+            keyboard_enhancement: Some(true),
+            keybindings: vec![TuiKeybinding::default()],
+            themes: vec![TuiTheme {
+                base: Some("dark".into()),
+                ..Default::default()
+            }],
+        };
 
         let json = serde_json::to_value(&cfg).unwrap();
         let mut model = Vec::new();

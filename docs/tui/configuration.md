@@ -10,6 +10,38 @@ the TUI from starting: it produces a `ConfigIssue { field, problem }` with an
 actionable message, the default is used instead, and the issues are shown as
 notifications. `/config` shows the configuration in effect.
 
+## In the configuration file
+
+`craft` reads the `[tui]` section of the user configuration
+(`~/.config/craft/config.toml`, or `--config`) and maps it onto `TuiConfig`
+(`crates/craft-cli/src/commands/tui.rs`). Every key is optional; an unset key
+keeps the default below. Keys have the names of the fields, except that
+custom themes are `[[tui.themes]]` and key overrides `[[tui.keybindings]]`.
+`--no-color` forces `color = false`. Before the interface opens, `craft`
+prints each problem the TUI will report (`warning: config
+\`tui.status_line[1]\`: unknown segment ...`) on stderr, so it is still
+readable after leaving the TUI. The section is ignored by the daemon and may
+not be set by project or workspace configuration files.
+
+```toml
+[tui]
+theme = "solarized"
+animations = "reduced"        # full | reduced | off
+mouse = true
+status_line = ["state", "elapsed", "approvals", "model", "tokens"]
+refresh_secs = 10
+
+[[tui.keybindings]]
+scope = "component:composer"
+chord = "ctrl+enter"
+command = "composer.submit"
+
+[[tui.themes]]
+id = "solarized"
+base = "dark"
+tokens = { accent = "fg=#268bd2 bold", user = "fg=#2aa198" }
+```
+
 ## Settings
 
 | Field | Type | Default | Meaning | Validation |

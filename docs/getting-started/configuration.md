@@ -280,6 +280,14 @@ effect = "ask"
 | `connection_drain_seconds` | integer | `10` | Time for connections and subscriptions to drain. Must be <= the deadline. |
 | `process_policy` | `"terminate"` \| `"detach"` | `"terminate"` | What happens to processes still running at the deadline. |
 
+### `[tui]`, `[[tui.keybindings]]`, `[[tui.themes]]`
+
+Preferences of the terminal UI (`craft` without arguments). Read by the
+client only; the daemon ignores the section, and project and workspace files
+may not set it. Every key is optional and the TUI validates the values itself
+(an invalid value is reported and replaced by its default, never fatal). Keys,
+defaults and ranges: [`docs/tui/configuration.md`](../tui/configuration.md#in-the-configuration-file).
+
 ## Example
 
 ```toml

@@ -1328,3 +1328,109 @@ async fn concurrent_idempotent_creates_and_idempotency_keys_have_one_winner() {
     }
     assert_eq!(started, 1);
 }
+
+#[tokio::test]
+async fn deleting_a_session_removes_the_aggregate_and_keeps_the_log() {
+    use craft_domain::entities::{Execution, ProcessRecord};
+    let env = file_env().await;
+    let (store, clock) = (env.store.clone(), env.clock.clone());
+    let p = common::ports(&store);
+    let now = clock.now();
+    let s = new_session(&store, &clock, "doomed").await;
+    let turn = queued_turn(s.id, 1, None, now);
+    p.turns.create(turn.clone()).await.unwrap();
+    let mut item = Item::new(
+        s.id,
+        turn.id,
+        Ordinal::FIRST,
+        ItemPayload::UserMessage(UserMessage { text: "hi".into() }),
+        now,
+    );
+    item.complete(None, now).unwrap();
+    p.items.append(item).await.unwrap();
+    craft_application::ports::ExecutionRepo::create(
+        &store,
+        Execution::initial(s.id, "v1", now).unwrap(),
+    )
+    .await
+    .unwrap();
+    craft_application::ports::ProcessRepo::create(
+        &store,
+        ProcessRecord::new(RuntimeId::new(), s.id, "ls", vec![], "/tmp", None, now).unwrap(),
+    )
+    .await
+    .unwrap();
+    p.approvals
+        .create(pending_approval(now, s.id))
+        .await
+        .unwrap();
+    let tok = token(s.id, RuntimeId::new(), 1, WorkerId::new());
+    p.leases.issue(lease(tok, now, 60), now).await.unwrap();
+
+    // A session with children cannot be deleted (foreign key RESTRICT), nothing changes.
+    let child = craft_application::contract::root_session("x", &[], now);
+    let mut child = child;
+    child.parent_session_id = Some(s.id);
+    p.sessions
+        .create(child.clone(), vec![created_event(&child, now)])
+        .await
+        .unwrap();
+    let v = p.sessions.get(&s.id).await.unwrap();
+    let tombstone = |id| {
+        craft_domain::events::NewEvent::new(
+            id,
+            EventPayload::SessionDeleted(craft_domain::events::payloads::SessionDeletedPayload {
+                deleted_by: UserId::new(),
+            }),
+            craft_domain::ids::CorrelationId::new(),
+            craft_domain::ids::CausationId::new(),
+            now,
+        )
+        .unwrap()
+    };
+    let err = p
+        .sessions
+        .delete(&s.id, v.revision, tombstone(s.id))
+        .await
+        .unwrap_err();
+    assert_eq!(err.kind(), PortErrorKind::Constraint, "{err}");
+    assert_eq!(
+        p.events.last_sequence(&s.id).await.unwrap(),
+        Some(seq(1)),
+        "tombstone rolled back too"
+    );
+
+    // Without children it goes, and everything hanging off it with it.
+    let cv = p.sessions.get(&child.id).await.unwrap();
+    p.sessions
+        .delete(&child.id, cv.revision, tombstone(child.id))
+        .await
+        .unwrap();
+    p.sessions
+        .delete(&s.id, v.revision, tombstone(s.id))
+        .await
+        .unwrap();
+    let mut c = raw(&env.path).await;
+    for table in [
+        "sessions",
+        "turns",
+        "items",
+        "executions",
+        "processes",
+        "approval_requests",
+        "leases",
+        "session_tags",
+    ] {
+        let n: i64 =
+            sqlx::query_scalar(sqlx::AssertSqlSafe(format!("SELECT COUNT(*) FROM {table}")))
+                .fetch_one(&mut c)
+                .await
+                .unwrap();
+        assert_eq!(n, 0, "{table} is emptied with the session");
+    }
+    assert_eq!(
+        p.events.last_sequence(&s.id).await.unwrap(),
+        Some(seq(2)),
+        "history is retained"
+    );
+}

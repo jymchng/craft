@@ -905,16 +905,19 @@ impl OutboxStore for SqliteStore {
             .map(|c| format!("e.{}", c.trim()))
             .collect::<Vec<_>>()
             .join(", ");
+        // The oldest `limit` pending rows are picked first (index `idx_outbox_pending`), then
+        // joined to the hot or archive tier by primary key: cost is O(limit), not O(pending).
         let sql = format!(
-            "SELECT o.id AS outbox_id, o.attempts AS attempts, {cols} FROM outbox o \
-             JOIN events e ON e.session_id = o.session_id AND e.sequence = o.sequence \
-             WHERE o.delivered_at IS NULL \
+            "SELECT o.id AS outbox_id, o.attempts AS attempts, {cols} \
+               FROM (SELECT id, session_id, sequence, attempts FROM outbox \
+                     WHERE delivered_at IS NULL ORDER BY id LIMIT ?1) o \
+               JOIN events e ON e.session_id = o.session_id AND e.sequence = o.sequence \
              UNION ALL \
-             SELECT o.id AS outbox_id, o.attempts AS attempts, {cols_a} FROM outbox o \
-             JOIN events_archive e ON e.session_id = o.session_id AND e.sequence = o.sequence \
-             WHERE o.delivered_at IS NULL \
-             ORDER BY outbox_id LIMIT ?",
-            cols_a = cols,
+             SELECT o.id AS outbox_id, o.attempts AS attempts, {cols} \
+               FROM (SELECT id, session_id, sequence, attempts FROM outbox \
+                     WHERE delivered_at IS NULL ORDER BY id LIMIT ?1) o \
+               JOIN events_archive e ON e.session_id = o.session_id AND e.sequence = o.sequence \
+             ORDER BY outbox_id",
         );
         let mut c = self.read_conn().await?;
         let rows = sqlx::query(AssertSqlSafe(sql))

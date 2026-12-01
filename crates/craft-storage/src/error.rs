@@ -52,6 +52,7 @@ mod code {
     pub const FULL: i64 = 13;
     pub const CANTOPEN: i64 = 14;
     pub const NOTADB: i64 = 26;
+    pub const CONSTRAINT_TRIGGER: i64 = 1811;
 }
 
 /// Map a driver error onto the port vocabulary without leaking SQL or content.
@@ -90,10 +91,15 @@ pub(crate) fn map_db(err: &sqlx::Error) -> PortError {
                     PortError::Corrupt(format!("database file is corrupt (sqlite code {extended})"))
                 }
                 _ => {
-                    // Triggers raise ABORT with a fixed message ("... append-only"); treat as a
-                    // constraint. Anything else is opaque on purpose.
-                    if db.message().contains("append-only") {
-                        PortError::Constraint("record is append-only".to_owned())
+                    // SQLITE_CONSTRAINT_TRIGGER (1811) is what SQLite reports for `ON DELETE
+                    // RESTRICT` foreign keys and for trigger `RAISE(ABORT)` (the append-only
+                    // tables): both are data constraints. Anything else is opaque on purpose.
+                    if extended == code::CONSTRAINT_TRIGGER {
+                        if db.message().contains("append-only") {
+                            PortError::Constraint("record is append-only".to_owned())
+                        } else {
+                            PortError::Constraint("data constraint violated".to_owned())
+                        }
                     } else {
                         PortError::Other(format!("database error (sqlite code {extended})"))
                     }

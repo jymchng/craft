@@ -265,7 +265,49 @@ with rows, checksum tampering, interrupted migration, newer database.
 the table and are a baseline for regressions, not a promise; the load average of the host was
 high while measuring (shared build machine), so treat them as upper bounds.
 
-BENCH_RESULTS_PLACEHOLDER
+**Machine.** Intel Core (Broadwell, no TSX) virtual machine, 8 vCPUs, 23 GiB RAM, Linux
+7.0.0-38, database on the root ext4 volume of `/dev/sda1` (not tmpfs; `TMPDIR` pointed at it),
+bundled SQLite from SQLx 0.9.1 / libsqlite3-sys 0.40, release profile. The host was shared with
+other builds: load average was 16-37 on 8 CPUs during the final run, so every figure below is an
+**upper bound with large variance** (criterion reported confidence intervals wider than the
+mean for several benchmarks). Re-measure on a quiet machine before using the numbers for
+capacity planning.
+
+Mean time per operation (criterion, 30 samples each, `cargo bench -p craft-storage --bench
+storage`); the "first run" column was taken before the outbox fetch fix described below and on a
+slightly different host load, and is kept to show the spread:
+
+| Benchmark | Final run | First run | PRD 01 26.2 target |
+|---|---|---|---|
+| `event_append_single` (1 event, 1 transaction) | 2.0 ms | 10.5 ms | event persistence < 50 ms |
+| `event_append_batch_50` (50 events, 1 transaction) | 15.0 ms | 20.0 ms | event persistence < 50 ms |
+| `event_range_read_100_of_20k` (100 events, middle of a 20k-event session) | 16.8 ms | 22.7 ms | metadata retrieval < 100 ms |
+| `outbox_fetch_100` (oldest 100 of 20k+ undelivered, with their events) | 41.2 ms | 323.6 ms (O(pending) query, fixed) | n/a |
+| `session_create` (row + 2 tags + `session.created` event, 1 transaction) | 16.3 ms | 10.9 ms | session create < 200 ms |
+| `session_list_page_50` (project filter, newest activity first) | 5.7 ms | 5.0 ms | metadata retrieval < 100 ms |
+| `session_get` | 1.1 ms | 1.2 ms | metadata retrieval < 100 ms |
+| `transcript_page_latest_50_of_5k` | 0.6 ms | 6.6 ms | metadata retrieval < 100 ms |
+| `event_append_16_concurrent` (16 tasks, 1 event each, same session; per round) | 15.6 ms | 233 ms | event persistence < 50 ms |
+
+Reading the table:
+
+* Every operation measured is within the PRD targets even on a loaded machine, with a wide
+  margin for the single-statement metadata reads. The single writer serialises the 16 concurrent
+  appenders at roughly the cost of 16 sequential transactions (about 1 ms each when the host is
+  not saturated).
+* The first outbox figure exposed a real defect: the original query joined **every** pending
+  outbox row to its event before applying `LIMIT`, so the cost grew with the backlog. The query
+  now takes the oldest `limit` pending ids from `idx_outbox_pending` first and joins only those
+  (O(limit)); the backlog size no longer matters.
+* `event_range_read` is dominated by decoding 100 events (the envelope is rebuilt from columns
+  and parsed by the domain's serde implementation, including payload upcasting). If replay
+  throughput becomes a bottleneck, decode directly from columns instead of through
+  `serde_json::Value`; no schema change is needed.
+* The numbers are for `synchronous=NORMAL` (WAL). `Synchronous::Full` adds one `fsync` per commit.
+
+The `EXPLAIN QUERY PLAN` assertions (`tests/plans.rs`) additionally run the same hot queries on a
+seeded 50k-event / 5k-item single session and assert index searches without scans or temporary
+sort B-trees.
 
 ## Known limitations
 
@@ -277,3 +319,13 @@ BENCH_RESULTS_PLACEHOLDER
   validate them.
 * Timestamps are limited to 1677..2262.
 * `ArtifactStore` (blob bytes) is not implemented here; `craft-artifacts` owns it.
+
+## Tests
+
+| File | What it proves |
+|---|---|
+| `tests/contract.rs` | the `craft-application` contract suites (event store, sessions, turns, approvals, idempotency; `run_all` and each suite) on a temp-file and an in-memory database |
+| `tests/parity.rs` | differential tests: tenancy, runtimes, workers, leases, clients, attachments, executions, provider invocations, tools, processes, policies, delegations, items, transcript anchors, usage, configuration, checkpoints, snapshots, replays give the same observable results on `MemoryStore` and `SqliteStore` |
+| `tests/migrations.rs` | fresh database has every table; upgrade from the frozen version-1 schema (`tests/fixtures/v0`) preserves rows and writes the pre-migration backup; checksum tampering; interrupted migration; newer-than-binary database; frozen baseline equals the embedded migration |
+| `tests/storage.rs` | restart persistence (graceful and not), rollback atomicity under injected failure (failing precondition, trigger-injected SQL error), 64-appender stress, 32-way turn-lease / approval / idempotency races, recovery-generation and worker-slot races, readers vs writer, read-only and quota ("disk full") behaviour, corruption detection, backup, opaque future events, archive + dedupe + outbox, redaction, streaming snapshots, error hygiene, id encoding, session delete cascade |
+| `tests/plans.rs` | `EXPLAIN QUERY PLAN` of the hot queries on 50k events / 5k items |

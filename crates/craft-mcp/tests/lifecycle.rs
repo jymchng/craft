@@ -275,14 +275,20 @@ async fn an_mcp_call_needs_approval_by_default_and_runs_once_after_it() {
     assert_eq!(h.marker_lines(), 1, "executed twice");
 
     let kinds = h.kinds();
+    // The record is created (`started`), evaluated (`ask`), then completed
+    // after the approval; exactly one completion.
     for expected in [
-        "permission.requested",
-        "permission.approved",
         "tool.execution.started",
+        "permission.evaluated",
         "tool.execution.completed",
     ] {
         assert!(kinds.iter().any(|k| k == expected), "missing {expected} in {kinds:?}");
     }
+    assert_eq!(
+        kinds.iter().filter(|k| *k == "tool.execution.completed").count(),
+        1,
+        "{kinds:?}"
+    );
     h.manager.shutdown(Duration::from_secs(5)).await;
 }
 
@@ -296,7 +302,10 @@ async fn a_denying_policy_stops_the_call_without_executing_it() {
     };
     assert_eq!(outcome.status, ToolOutcomeStatus::Denied);
     assert_eq!(h.marker_lines(), 0, "a denied call executed");
-    assert!(!h.kinds().iter().any(|k| k == "tool.execution.started"));
+    let kinds = h.kinds();
+    assert!(kinds.iter().any(|k| k == "tool.execution.failed"), "{kinds:?}");
+    assert!(!kinds.iter().any(|k| k == "tool.execution.completed"), "{kinds:?}");
+    assert_eq!(outcome.error_code.as_deref(), Some("permission.denied"));
     h.manager.shutdown(Duration::from_secs(5)).await;
 
     // A category-wide deny for the stdio category covers every MCP tool too.

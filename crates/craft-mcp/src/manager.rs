@@ -106,7 +106,7 @@ pub struct McpServerStatus {
     pub pid: Option<u32>,
     /// Reconnects so far (reset when a connection stays up).
     pub restarts: u32,
-    /// Last connection error.
+    /// The most recent connection error (kept after a successful reconnect).
     pub last_error: Option<String>,
     /// What the server said about itself (untrusted, sanitized).
     pub server_info: Option<Implementation>,
@@ -763,7 +763,6 @@ async fn connect(
         });
         info.protocol_version = Some(client.protocol_version().to_owned());
         info.pid = client.pid();
-        info.last_error = None;
     }
     Ok((client, tools))
 }

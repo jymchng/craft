@@ -82,6 +82,7 @@ late binding, no global and no `unsafe`.
 | 4 | `compose` | `ServiceContext`, `Services` | ports, supervisor (as `TurnScheduler` + `RuntimeControl`), workspace ops |
 | 5 | `compose::providers` | `ProviderRegistry`, `ProviderRouter` | configuration, redactor |
 | 6 | `compose::tools` | `PermissionBroker` over `DurableApprovalSink`, `ToolRegistry` with the built-ins, `ToolRuntime` | service context, executors, artifacts |
+| 6b | `compose::mcp` | `McpManager` over `[[mcp.servers]]` (nothing started; see `docs/extensions/mcp.md`) | tool registry, redactor, provider credential resolvers |
 | 7 | `compose::runtime::worker` | `AgentRunner`, `StoreGateway`, `WorkerHost`; registers the worker | providers, tools, supervisor |
 | 8 | `compose` | `ProcessEventRecorder`, `ManagedProcessControl` | service context, process manager |
 
@@ -210,7 +211,7 @@ flowchart TD
     D --> E["open SQLite (migrations), artifact store"]
     E --> F["compose (section 1)"]
     F --> G["startup recovery pass"]
-    G --> H["start outbox relay and approval sweeper"]
+    G --> H["start outbox relay and approval sweeper;<br/>connect eager MCP servers (background)"]
     H --> I["bind unix socket (and TCP), serve"]
     I --> J["write pid file"]
     J --> K["install SIGTERM / SIGINT handlers"]
@@ -235,6 +236,7 @@ Triggered by `SIGTERM` / `SIGINT`, by `system.shutdown` over the protocol, or by
 flowchart LR
     S1["server: stop accepting, refuse new requests,<br/>notify clients, drain in-flight,<br/>close connections, remove socket"] -->
     S2["supervisor: stop assigning,<br/>cancel and park running turns,<br/>process manager per policy"] -->
+    S2b["MCP servers: close, SIGTERM/SIGKILL<br/>stdio process groups"] -->
     S3["process recorder: drain"] -->
     S4["outbox relay: drain; sweeper: stop"] -->
     S5["executors: release"] -->

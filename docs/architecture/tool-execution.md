@@ -187,4 +187,5 @@ no arguments or outputs are logged. With a `MetricsRegistry` the runtime records
 * Cross-process exclusion relies on the execution lease/fencing of the stores, not on a
   distributed lock in this crate.
 * Git tools require a locally resolvable workspace (see section 6).
-* MCP tools are not implemented here; they register through `ToolRegistry::register`.
+* MCP tools live in `craft-mcp` (`McpTool`, see `docs/extensions/mcp.md`); they register through
+  `ToolRegistry::register` while their server is ready and run through this same lifecycle.

@@ -17,7 +17,7 @@ use super::hooks::{CostEstimator, PayloadCapture};
 use super::profile::AgentRegistry;
 use super::turn;
 use crate::context::{ContextEngine, ConversationSource};
-use crate::seam::{TurnAssignment, TurnEnd, TurnRunner};
+use crate::seam::{SteerInbox, TurnAssignment, TurnEnd, TurnRunner};
 
 /// A required collaborator was not supplied.
 #[derive(Debug, Clone, PartialEq, Eq, Error)]
@@ -277,6 +277,18 @@ impl TurnRunner for AgentRunner {
         gateway: Arc<dyn WorkerGateway>,
         cancel: CancellationToken,
     ) -> TurnEnd {
+        self.run_with_inbox(assignment, gateway, cancel, SteerInbox::closed())
+            .await
+    }
+
+    /// Runs the turn and honours live steering (see `agent/steer.rs`).
+    async fn run_with_inbox(
+        &self,
+        assignment: TurnAssignment,
+        gateway: Arc<dyn WorkerGateway>,
+        cancel: CancellationToken,
+        inbox: SteerInbox,
+    ) -> TurnEnd {
         let span = tracing::info_span!(
             "agent.turn",
             session_id = %assignment.token.session_id,
@@ -285,7 +297,7 @@ impl TurnRunner for AgentRunner {
             runtime_id = %assignment.token.runtime_id,
             resume = assignment.resume,
         );
-        turn::run_turn(self, assignment, gateway, cancel)
+        turn::run_turn(self, assignment, gateway, cancel, inbox)
             .instrument(span)
             .await
     }

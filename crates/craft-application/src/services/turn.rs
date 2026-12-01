@@ -49,6 +49,8 @@ use super::error::{ServiceError, ServiceResult};
 use super::external::{ControlAck, SteerInput};
 use super::principal::Principal;
 use super::transitions::move_session;
+mod followup;
+
 use crate::ports::{
     AppendOptions, IdempotencyScope, IdempotencyState, Page, PageRequest, Precondition,
     TurnOutcome, Versioned, WriteBatch,
@@ -106,6 +108,9 @@ pub struct SteerOutcome {
     /// The runtime acknowledged delivery. `false` means the input is durable
     /// and the runtime will see it when it (re)loads the transcript.
     pub delivered: bool,
+    /// The turn ended before it could consume the input, so a follow-up turn
+    /// was started for it (see [`TurnService::follow_up_steers`]).
+    pub follow_up_turn_id: Option<TurnId>,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -400,6 +405,14 @@ impl TurnService {
 
     /// Add input to the **active** turn (steering). The input is recorded as a
     /// durable item first, then delivered to the runtime.
+    ///
+    /// Delivery is a hint: the agent loop merges the item at its next safe
+    /// boundary (see `docs/architecture/agent-runtime.md`, "Steering"). If the
+    /// turn ended before the loop could see the item, a follow-up turn is
+    /// started ([`TurnService::follow_up_steers`]). The settlement reactor runs
+    /// the same check when it sees the turn end; whichever side observes the
+    /// other's write starts the follow-up, and its idempotency key makes a
+    /// double observation harmless.
     pub async fn steer(
         &self,
         principal: &Principal,
@@ -413,47 +426,17 @@ impl TurnService {
                     .authorize_session(principal, session_id, Operation::SubmitInput)
                     .await?;
                 validate_input(&text)?;
-                let Some(turn) = self.ctx.ports.turns.active_turn(session_id).await? else {
-                    return Err(ServiceError::conflict("no active turn to steer"));
-                };
-                let now = self.ctx.now();
-                let ordinal = self.ctx.ports.items.next_ordinal(session_id).await?;
-                let mut item = Item::new(
-                    *session_id,
-                    turn.value.id,
-                    ordinal,
-                    ItemPayload::UserMessage(UserMessage { text: text.clone() }),
-                    now,
-                );
-                item.complete(None, now)?;
-                let ev = self
+                // Ordinal collisions with the runner's own items are races:
+                // re-read and retry.
+                let (turn_id, item_id) = self
                     .ctx
-                    .event(
-                        &cmd,
-                        *session_id,
-                        EventPayload::ItemCreated(ItemCreatedPayload {
-                            item_id: item.id,
-                            ordinal: item.ordinal,
-                            kind: item.kind(),
-                            payload: item.payload.clone(),
-                        }),
-                    )?
-                    .with_turn(turn.value.id);
-                let item_id = item.id;
-                self.ctx
-                    .ports
-                    .uow
-                    .commit(WriteBatch::new().item(item).append_events(
-                        *session_id,
-                        vec![ev],
-                        AppendOptions::default(),
-                    ))
+                    .retry_races(|| self.record_steer(&cmd, session_id, &text))
                     .await?;
                 let delivered = match self
                     .ctx
                     .collab
                     .runtime_control
-                    .deliver_input(session_id, &turn.value.id, &SteerInput { text })
+                    .deliver_input(session_id, &turn_id, &SteerInput { text })
                     .await
                 {
                     Ok(ControlAck::Delivered) => true,
@@ -463,9 +446,75 @@ impl TurnService {
                         false
                     }
                 };
-                Ok(SteerOutcome { item_id, delivered })
+                // Two-sided check: the item is committed; if the turn ended
+                // meanwhile, the loop may never have seen it.
+                let mut follow_up_turn_id = None;
+                let after = self.ctx.ports.turns.get(&turn_id).await?;
+                if !after.value.status.is_executing() {
+                    match self.follow_up_steers(&turn_id).await {
+                        Ok(t) => follow_up_turn_id = t,
+                        Err(e) => warn(
+                            &cmd,
+                            "steer follow-up failed; the turn-end reactor retries it",
+                            &e,
+                        ),
+                    }
+                }
+                Ok(SteerOutcome {
+                    item_id,
+                    delivered,
+                    follow_up_turn_id,
+                })
             })
             .await
+    }
+
+    /// One attempt of recording steering input on the active turn.
+    async fn record_steer(
+        &self,
+        cmd: &super::CommandCtx,
+        session_id: &SessionId,
+        text: &str,
+    ) -> ServiceResult<(TurnId, ItemId)> {
+        let Some(turn) = self.ctx.ports.turns.active_turn(session_id).await? else {
+            return Err(ServiceError::conflict("no active turn to steer"));
+        };
+        let now = self.ctx.now();
+        let ordinal = self.ctx.ports.items.next_ordinal(session_id).await?;
+        let mut item = Item::new(
+            *session_id,
+            turn.value.id,
+            ordinal,
+            ItemPayload::UserMessage(UserMessage {
+                text: text.to_owned(),
+            }),
+            now,
+        );
+        item.complete(None, now)?;
+        let ev = self
+            .ctx
+            .event(
+                cmd,
+                *session_id,
+                EventPayload::ItemCreated(ItemCreatedPayload {
+                    item_id: item.id,
+                    ordinal: item.ordinal,
+                    kind: item.kind(),
+                    payload: item.payload.clone(),
+                }),
+            )?
+            .with_turn(turn.value.id);
+        let item_id = item.id;
+        self.ctx
+            .ports
+            .uow
+            .commit(WriteBatch::new().item(item).append_events(
+                *session_id,
+                vec![ev],
+                AppendOptions::default(),
+            ))
+            .await?;
+        Ok((turn.value.id, item_id))
     }
 
     /// Interrupt the turn: stop it, keep it resumable. Idempotent.

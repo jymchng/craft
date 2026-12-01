@@ -341,8 +341,9 @@ The full table, with honest status per criterion, is `docs/development/acceptanc
   `adapters::publisher`). Until then clients get durable events only; live tool output is
   dropped, never stored. Durable truth (`item.completed`, the transcript, the tool record) is
   unaffected.
-* **Steering**: the agent runner does not consume the steer inbox; `turn.steer` input is durable
-  and seen by the next model request only if the loop re-reads the transcript.
+* **Steering**: the agent runner consumes `turn.steer` input at safe boundaries and starts a
+  follow-up turn for input a completed turn never saw (`agent-runtime.md` §3.1). Steering input
+  carries no author field.
 * **Grants**: `permission.approve` cannot attach an "allow for ..." grant yet (ADR 0014).
 * **No approval notifier**: a pending approval is announced by the durable `permission.requested`
   event only. The server-initiated `permission.request` to interactive clients

@@ -641,3 +641,122 @@ async fn get_and_list_are_authorized_and_hide_foreign_turns() {
     );
     let _ = CreateTurnOutcome::Created;
 }
+
+/// Steering input recorded on a turn that then completes without consuming
+/// it gets exactly one follow-up turn.
+#[tokio::test]
+async fn unconsumed_steering_of_a_completed_turn_gets_one_follow_up() {
+    use craft_domain::entities::{AssistantMessage, Item, ItemPayload, StreamingText};
+    let k = Kit::new().await;
+    let s = k.session("follow-up").await;
+    let a = k
+        .turns
+        .start(&k.h.owner, start(s.id, "a", None, false))
+        .await
+        .unwrap();
+    let (_rt, token) = k.runtime_for(&s).await;
+    k.turns
+        .begin_execution(&k.system(), &token, &a.turn.value.id)
+        .await
+        .unwrap();
+    // Consumed steer: a completed assistant message follows it.
+    let consumed = k
+        .turns
+        .steer(&k.h.owner, &s.id, "consumed".into())
+        .await
+        .unwrap();
+    assert_eq!(consumed.follow_up_turn_id, None);
+    let ordinal = ItemRepo::next_ordinal(&k.h.store, &s.id).await.unwrap();
+    let mut answer = Item::new(
+        s.id,
+        a.turn.value.id,
+        ordinal,
+        ItemPayload::AssistantMessage(AssistantMessage {
+            content: StreamingText::finalized("ok").unwrap(),
+            model: None,
+        }),
+        k.h.ctx.now(),
+    );
+    answer.complete(None, k.h.ctx.now()).unwrap();
+    ItemRepo::append(&k.h.store, answer).await.unwrap();
+    // Unconsumed steer: recorded after the final answer.
+    let late = k
+        .turns
+        .steer(&k.h.owner, &s.id, "late".into())
+        .await
+        .unwrap();
+    // Nothing yet: the turn is still running.
+    assert_eq!(
+        k.turns.follow_up_steers(&a.turn.value.id).await.unwrap(),
+        None
+    );
+    k.turns
+        .finish(
+            &k.system(),
+            &a.turn.value.id,
+            TurnOutcome::Completed {
+                usage: TokenUsage::default(),
+                cost_micro_usd: 0,
+            },
+        )
+        .await
+        .unwrap();
+    let before = k.h.scheduler.enqueued().len();
+    let first = k
+        .turns
+        .follow_up_steers(&a.turn.value.id)
+        .await
+        .unwrap()
+        .expect("a follow-up turn");
+    // Idempotent: the reactor and the steering command may both ask.
+    let again = k.turns.follow_up_steers(&a.turn.value.id).await.unwrap();
+    assert_eq!(again, Some(first));
+    let follow_up = TurnRepo::get(&k.h.store, &first).await.unwrap().value;
+    assert_eq!(follow_up.status, TurnStatus::Queued);
+    assert_eq!(follow_up.input_item_id, Some(late.item_id));
+    assert_eq!(k.h.scheduler.enqueued().len(), before + 1);
+    assert_eq!(
+        SessionRepo::get(&k.h.store, &s.id)
+            .await
+            .unwrap()
+            .value
+            .status,
+        SessionStatus::Queued
+    );
+}
+
+#[tokio::test]
+async fn consumed_or_unfinished_steering_needs_no_follow_up() {
+    let k = Kit::new().await;
+    let s = k.session("no-follow-up").await;
+    let a = k
+        .turns
+        .start(&k.h.owner, start(s.id, "a", None, false))
+        .await
+        .unwrap();
+    let (_rt, token) = k.runtime_for(&s).await;
+    k.turns
+        .begin_execution(&k.system(), &token, &a.turn.value.id)
+        .await
+        .unwrap();
+    k.turns.steer(&k.h.owner, &s.id, "x".into()).await.unwrap();
+    // Interrupted turns resume and reload the transcript instead.
+    k.turns
+        .finish(&k.system(), &a.turn.value.id, TurnOutcome::Interrupted)
+        .await
+        .unwrap();
+    assert_eq!(
+        k.turns.follow_up_steers(&a.turn.value.id).await.unwrap(),
+        None
+    );
+    // A turn without steering input never gets one.
+    let b = k
+        .turns
+        .start(&k.h.owner, start(s.id, "b", None, true))
+        .await
+        .unwrap();
+    assert_eq!(
+        k.turns.follow_up_steers(&b.turn.value.id).await.unwrap(),
+        None
+    );
+}

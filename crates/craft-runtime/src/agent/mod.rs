@@ -20,6 +20,7 @@ mod model;
 mod profile;
 mod resume;
 mod runner;
+mod steer;
 mod stop;
 mod tools;
 mod turn;

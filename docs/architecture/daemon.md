@@ -79,8 +79,9 @@ late binding, no global and no `unsafe`.
 | 1 | `compose::storage` | `SqliteStore` (migrations, WAL), `Ports`, `FsArtifactStore` | configuration, paths |
 | 2 | `compose::execution` | `WorkspaceExecutor`, `ExecutorRegistry`, `ProcessManager`, `GitWorkspaceOps`, `WorkspaceAdmission` | ports |
 | 3 | `compose::runtime::supervisor` | `RuntimeSupervisor` | **ports only**, process manager |
-| 4 | `compose` | `ServiceContext`, `Services` | ports, supervisor (as `TurnScheduler` + `RuntimeControl`), workspace ops |
+| 4 | `compose` | `ServiceContext` | ports, supervisor (as `TurnScheduler` + `RuntimeControl`), workspace ops |
 | 5 | `compose::providers` | `ProviderRegistry`, `ProviderRouter` | configuration, redactor |
+| 5a | `compose` | `Services` with `ServiceExtensions` (`RegistryModelCatalog`, `UsageRepo`, `ExecutorWorkspaceInspector`, compaction threshold from `runtime::context_config`) | service context, providers, executor |
 | 6 | `compose::tools` | `PermissionBroker` over `DurableApprovalSink`, `ToolRegistry` with the built-ins, `ToolRuntime` | service context, executors, artifacts |
 | 6b | `compose::mcp` | `McpManager` over `[[mcp.servers]]` (nothing started; see `docs/extensions/mcp.md`) | tool registry, redactor, provider credential resolvers |
 | 7 | `compose::runtime::worker` | `AgentRunner`, `StoreGateway`, `WorkerHost`; registers the worker | providers, tools, supervisor |
@@ -101,7 +102,8 @@ lives in the composition root.
 |---|---|---|---|
 | `FsArtifactStore` | `craft_application::ports::ArtifactStore` | `craft_artifacts::LocalFsArtifactStore` | The port is `hash -> bytes`; the backend addresses objects by `ArtifactRef`. A hash index (`<data>/artifacts/index`) written after the object bridges the two |
 | `GitWorkspaceOps` | `services::WorkspaceOps` | `craft_git::WorkspaceManager` | Directories are used in place and never deleted; worktrees are created under `<data>/workspaces/worktrees`. No clone path exists in `WorkspaceSource` |
-| `WorkspaceExecutor` | `craft_execution::Executor` | one `LocalExecutor` per workspace root | Routes by root; a path under no recorded workspace is denied before any I/O |
+| `WorkspaceExecutor` | `craft_execution::Executor` | one `LocalExecutor` per workspace root | Routes by root; a path under no recorded workspace is denied before any I/O. `is_sensitive(path)` exposes the routed policy's sensitive-path check (unrouted paths count as sensitive) for paths learned outside the executor |
+| `ExecutorWorkspaceInspector` | `services::WorkspaceInspector` | `WorkspaceExecutor` files + `craft_git` over `ExecutorGitRunner` | Git workspaces list with `git ls-files` (ignore rules apply), others with the executor's walk; status/diff are git-only (`unsupported` otherwise). Sensitive paths are dropped from every view, diff text is redacted, untracked files are read through the executor. Wired in `compose` (`ServiceExtensions`) |
 | `WorkspaceAdmission`, `AdmittingRunner` | `TurnRunner` decorator | workspace records | Admits the assignment's recorded workspace directory before a turn runs |
 | `RepoConversationSource` | `craft_runtime::context::ConversationSource` | repository ports, executor registry | Project instruction files are read through the executor's path guard |
 | `DurableApprovalSink` | `craft_permissions::ApprovalSink` | `ApprovalRepo`, `UnitOfWork`, `ApprovalService`, `ConfigStore` | ADR 0014 |
@@ -112,6 +114,7 @@ lives in the composition root.
 | `StoreEventPublisher` | `ports::EventPublisher` | `EventStore` | Durable event types are appended (with the caller's fencing token); the relay fans out. Ephemeral stream types (`tool.execution.output`, ...) are never stored and are dropped until the live sink is attached (`HOOK(ephemeral-sink)`) |
 | `ManagedProcessControl` | `craft_server::ProcessControl` | `ProcessManager` | Authorizes against the session; cwd confined to the workspace |
 | `ProcessEventRecorder` | owned task | `ProcessRepo`, `EventStore` | Persists process lifecycle; output stays in the manager's log buffer |
+| `RegistryModelCatalog` | `services::ModelCatalog` | `ProviderRegistry` + skipped entries | `provider.list` / `model.list` and model-selection validation. Listings cached (5 min; failures 30 s), each bounded by 10 s; never exposes credentials |
 
 ### Providers
 

@@ -1,0 +1,13 @@
+{
+  "items": [
+    {
+      "id": "claude-sonnet-x",
+      "provider_id": "anthropic",
+      "name": "claude-sonnet-x",
+      "context_window": 200000,
+      "max_output_tokens": 8192,
+      "capabilities": ["tools", "streaming", "vision", "reasoning"]
+    }
+  ],
+  "next_cursor": "ml1.616e7468726f706963"
+}

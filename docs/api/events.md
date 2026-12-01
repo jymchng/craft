@@ -754,3 +754,23 @@ conformance tests decode every row's payload from a real server.
 | `replay.diverged` | `ReplayDivergedPayload` | the event | **did not conform** (stored payload sent verbatim) | conforms |
 
 <!-- END EVENT PAYLOAD INVENTORY -->
+
+## Extension events (outside the catalog)
+
+The runtime records a few durable events whose types are not (yet) part of the
+catalog above. They are persisted and delivered like every other event (with a
+sequence number, through `event.notify`, `event.list` and replay); clients that
+do not know them skip them, as for any unknown type. Their payloads only ever
+gain fields.
+
+| Event type | Payload (JSON object) | Meaning |
+|---|---|---|
+| `context.compacted` | `item_id`, `covers_from`, `covers_through`, `covered_items`, `model`, `trigger` (`automatic` or `manual`), `tokens_before`, `tokens_after` | Older conversation was summarized into the new item `item_id` (a completed `status_update`). The covered items stay in the transcript; only the model view uses the summary. Token counts are the runtime's estimates of the conversation part of the request (model view), before and after. `trigger: "manual"` comes from `session.compact`; records written before the field existed have no `trigger` / token fields. |
+| `context.compaction_skipped` | `trigger` (`manual`), `reason` (`nothing_to_compact`), `message`, `tokens` | A `session.compact` turn found nothing to summarize (the conversation is shorter than what is always kept verbatim). The turn still completes. |
+
+A compaction requested with `session.compact` runs as a **compaction turn**: the
+usual `turn.created` / `turn.queued` / `turn.started` / `turn.completed` (or
+`turn.failed` with code `compaction_failed`, `turn.interrupted`) events frame
+it, and its input item is a completed `status_update` whose message starts with
+"Compaction requested" (it carries a machine-readable marker and is never shown
+to the model).

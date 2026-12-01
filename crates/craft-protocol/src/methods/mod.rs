@@ -58,11 +58,13 @@ mod project;
 mod replay;
 mod runtime;
 mod session;
+mod session_controls;
 mod system;
 mod trace;
 mod transcript;
 mod turn;
 mod workspace;
+mod workspace_files;
 
 pub use agent::*;
 pub use auth::*;
@@ -81,11 +83,13 @@ pub use project::*;
 pub use replay::*;
 pub use runtime::*;
 pub use session::*;
+pub use session_controls::*;
 pub use system::*;
 pub use trace::*;
 pub use transcript::*;
 pub use turn::*;
 pub use workspace::*;
+pub use workspace_files::*;
 
 /// Parameters of methods that take none. Accepts `{}`, `null` and absent params.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -411,6 +415,12 @@ define_methods! {
     WorkspaceSnapshot => "workspace.snapshot", WorkspaceSnapshotParams, WorkspaceSnapshotResult, A::Owner, I::Keyed;
     /// `workspace.restore`
     WorkspaceRestore => "workspace.restore", WorkspaceRestoreParams, WorkspaceRestoreResult, A::Owner, I::Keyed;
+    /// `workspace.list_files`: files of a session's workspace (`.gitignore`-aware, policy-filtered).
+    WorkspaceListFiles => "workspace.list_files", WorkspaceListFilesParams, WorkspaceListFilesResult, A::Observer, I::ReadOnly;
+    /// `workspace.status`: git status of a session's workspace.
+    WorkspaceStatus => "workspace.status", WorkspaceStatusParams, WorkspaceStatusResult, A::Observer, I::ReadOnly;
+    /// `workspace.diff`: changed files of a session's workspace with unified diff text.
+    WorkspaceDiff => "workspace.diff", WorkspaceDiffParams, WorkspaceDiffResult, A::Observer, I::ReadOnly;
     // ---- session ----
     /// `session.create`
     SessionCreate => "session.create", SessionCreateParams, SessionResult, A::Authenticated, I::Keyed;
@@ -450,6 +460,14 @@ define_methods! {
     SessionSetExecutionMode => "session.set_execution_mode", SessionSetExecutionModeParams, SessionResult, A::Editor, I::Natural;
     /// `session.tree`: parent/child hierarchy.
     SessionTree => "session.tree", SessionTreeParams, SessionTreeResult, A::Observer, I::ReadOnly;
+    /// `session.set_model`: validated provider / model / reasoning-effort override from the next turn on.
+    SessionSetModel => "session.set_model", SessionSetModelParams, SessionSetModelResult, A::Editor, I::Natural;
+    /// `session.compact`: summarize older history in a compaction turn (history is kept).
+    SessionCompact => "session.compact", SessionCompactParams, SessionCompactResult, A::Editor, I::Keyed;
+    /// `session.context`: context-window usage of the session.
+    SessionContext => "session.context", SessionIdParams, SessionContextResult, A::Observer, I::ReadOnly;
+    /// `session.usage`: token and cost totals of the session.
+    SessionUsage => "session.usage", SessionIdParams, SessionUsageResult, A::Observer, I::ReadOnly;
     // ---- turn ----
     /// `turn.start`
     TurnStart => "turn.start", TurnStartParams, TurnStartResult, A::Editor, I::Keyed;

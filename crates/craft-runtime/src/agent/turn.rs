@@ -249,6 +249,10 @@ impl<'a> TurnRun<'a> {
 
     async fn drive(&mut self) -> Flow<()> {
         self.check_cancelled()?;
+        // A compaction turn (`session.compact`) runs the summarization only.
+        if let Some(request) = self.compaction_request() {
+            return self.run_compaction(request).await;
+        }
         if self.assignment.resume {
             if let Some(()) = self.recover().await? {
                 return Ok(());
@@ -424,7 +428,7 @@ impl<'a> TurnRun<'a> {
 
     /// Persist a compaction as a NEW item plus a `context.compacted` event.
     /// The covered items are not touched.
-    async fn persist_compaction(&mut self, rec: &CompactionRecord) -> Flow<()> {
+    pub(crate) async fn persist_compaction(&mut self, rec: &CompactionRecord) -> Flow<()> {
         let now = self.io.now();
         let item = rec.to_item(
             self.io.session_id,
@@ -440,6 +444,9 @@ impl<'a> TurnRun<'a> {
             "covers_through": rec.covers_through,
             "covered_items": rec.covered_items,
             "model": rec.model,
+            "trigger": rec.trigger,
+            "tokens_before": rec.tokens_before,
+            "tokens_after": rec.tokens_after,
         });
         let ev = self.io.custom_event("context.compacted", body)?;
         match self.io.publish_events(vec![ev]).await {

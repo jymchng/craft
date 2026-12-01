@@ -496,3 +496,19 @@ Reading the numbers:
 | Unsequenced stream updates (`SessionEvent::Stream`) | deltas arrive as durable `item.delta` events; the intake adapter (`client::intake`) and `StreamEvent::Delta` are ready for the live channel |
 | Awaitable connection state, server-wide notification stream | a 250 ms housekeeping tick and a periodic refresh |
 | Model context window with the session | no context-usage segment |
+
+### 14.1 Now provided by the daemon (TUI wiring pending)
+
+The daemon implements these capabilities (`docs/api/requests.md`); the TUI
+still lists the commands as unavailable until it is wired. Offer each one only
+when `system.capabilities` lists its method.
+
+| TUI feature | Method(s) | Wiring notes |
+|---|---|---|
+| `/model` | `model.list`, `session.set_model` | Picker from `model.list` (context window, capability tags). Send only what changed (`model`, `provider`, `reasoning_effort`; `null` resets to the default). Errors carry `details.code` (`unknown_model`, `unknown_provider`, `reasoning_unsupported`). Say "from the next turn": a running turn keeps its model. React to `session.updated` with `changed_fields` containing `config.model`. |
+| `/compact [instructions]` | `session.compact` | `keyed`: send an idempotency key. Refused with `-32005` while a turn is active or queued (show "after the current turn"). Progress is an ordinary turn (`turn.started` / `turn.completed`); the outcome is the `context.compacted` event (`tokens_before` → `tokens_after`) or `context.compaction_skipped`. Render the compaction turn's `status_update` input as a system line, not as a user message. |
+| Context-usage segment | `session.context` | Show `last_input_tokens / context_window` and the auto-compact point (`compaction_threshold` is a fraction of the input budget). Absent values mean unknown: hide the segment, never estimate. Refresh after `turn.completed`, `session.updated` and `context.compacted`. |
+| `@` file completion | `workspace.list_files` | Pass the typed fragment as `prefix` (or a `glob`), `include_directories: true`, a small `limit`; follow `next_cursor` only on demand. `source` tells whether `.gitignore` applied; `truncated` means narrow the prefix. |
+| `/diff` | `workspace.status`, `workspace.diff` | Summary from `files[].additions/deletions`, per-file unified text from `diff` (already redacted; may be `truncated`). `-32009` with `details.reason` for a non-git workspace. |
+| Agent hub usage column, `/cost` | `session.usage` | Totals and per-model rows from durable usage records (`cost_micros` in micro-USD). |
+| Session rename | `session.update` (`title`) | Already available; no new method. |

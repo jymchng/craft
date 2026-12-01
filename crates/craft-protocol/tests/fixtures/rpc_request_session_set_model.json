@@ -1,0 +1,16 @@
+{
+  "jsonrpc": "2.0",
+  "id": "req-77",
+  "method": "session.set_model",
+  "params": {
+    "session_id": "ses_01JSESSION",
+    "expected_revision": 12,
+    "provider": "anthropic",
+    "model": "claude-sonnet-x",
+    "reasoning_effort": null
+  },
+  "meta": {
+    "correlation_id": "cor-set-model-1",
+    "protocol_version": 1
+  }
+}

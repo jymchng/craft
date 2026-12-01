@@ -7,6 +7,7 @@
 //! | [`FsArtifactStore`] | `craft_application::ports::ArtifactStore` | `craft_artifacts::LocalFsArtifactStore` |
 //! | [`GitWorkspaceOps`] | `craft_application::services::WorkspaceOps` | `craft_git::WorkspaceManager` |
 //! | [`WorkspaceExecutor`] | `craft_execution::Executor` | one `LocalExecutor` per recorded workspace |
+//! | [`ExecutorWorkspaceInspector`] | `craft_application::services::WorkspaceInspector` | [`WorkspaceExecutor`] files + `craft_git` over `ExecutorGitRunner` |
 //! | [`WorkspaceAdmission`], [`AdmittingRunner`] | `craft_runtime::seam::TurnRunner` (decorator) | workspace records + [`WorkspaceExecutor`] |
 //! | [`RepoConversationSource`] | `craft_runtime::context::ConversationSource` | repository ports + executor registry |
 //! | [`DurableApprovalSink`] | `craft_permissions::ApprovalSink` | `ApprovalRepo`, `UnitOfWork`, `ApprovalService` |
@@ -17,15 +18,18 @@
 //! | [`StoreEventPublisher`] | `craft_application::ports::EventPublisher` | `EventStore` |
 //! | [`ManagedProcessControl`] | `craft_server::ProcessControl` | `craft_execution::ProcessManager` |
 //! | [`ProcessEventRecorder`] | (owned task) | `ProcessRepo`, `EventStore` |
+//! | [`RegistryModelCatalog`] | `craft_application::services::ModelCatalog` | `craft_provider::ProviderRegistry` |
 
 mod admission;
 mod approval;
 mod artifact_store;
+mod catalog;
 mod conversation;
 mod executors;
 mod process;
 mod publisher;
 mod usage;
+mod workspace_inspector;
 mod workspace_ops;
 
 pub use admission::{AdmittingRunner, WORKSPACE_UNAVAILABLE_CODE, WorkspaceAdmission};
@@ -33,9 +37,11 @@ pub use approval::{
     DurableApprovalSink, LogAuditSink, StoredPolicyStore, configured_rules, default_effect,
 };
 pub use artifact_store::FsArtifactStore;
+pub use catalog::RegistryModelCatalog;
 pub use conversation::RepoConversationSource;
 pub use executors::WorkspaceExecutor;
 pub use process::{ManagedProcessControl, ProcessEventRecorder};
 pub use publisher::StoreEventPublisher;
 pub use usage::{StoreUsageSink, UsageAccountingGateway};
+pub use workspace_inspector::ExecutorWorkspaceInspector;
 pub use workspace_ops::GitWorkspaceOps;

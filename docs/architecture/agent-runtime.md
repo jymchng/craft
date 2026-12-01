@@ -186,6 +186,16 @@ Without a `CostEstimator` the cost budget is not enforced.
    deleted or mutated**; `build_groups` just hides them in the *model view* and places the summary
    at the start of the range. Later builds reuse the persisted summary. A new summary can cover
    an older one.
+   Every record carries `trigger` (`automatic` here) and the estimated conversation tokens
+   before and after (`tokens_before`, `tokens_after`), also published in `context.compacted`.
+   **Manual compaction** (`session.compact`) arrives as a *compaction turn* whose input item is a
+   `CompactionRequest` marker: `TurnRun::drive` detects it and calls
+   `ContextEngine::compact_now` instead of the loop. It summarizes regardless of the threshold and
+   of the session strategy, keeps only `manual_keep_recent_groups` (2) newest groups verbatim, passes
+   the user's instructions to the summarizer as a `<summary_focus>` block (data, like the
+   transcript), persists the record (`trigger: "manual"`) through the same path, and completes the
+   turn. Nothing to summarize: a `context.compaction_skipped` event, turn completed. On resume a
+   summary already written by the turn ends it (no second summary). No checkpoint is taken.
 4. **Pinned facts.** Extracted deterministically from the covered items and carried into the
    summarization prompt **and** appended verbatim to the stored summary: tool failures, files
    changed, approvals denied, user constraints ("never", "must not", "only", ...), capped per

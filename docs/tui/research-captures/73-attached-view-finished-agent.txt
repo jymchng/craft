@@ -1,0 +1,30 @@
+
+  Thought for 16s
+
+● I’ll fetch the page and read its document title.
+
+● Fetch(https://example.com)
+  ⎿  Not run · auto mode's check had no usable answer
+
+● Auto mode can't check actions in this session. Its
+  safety check runs on the server, and your requests go
+  through 127.0.0.1:18765, which doesn't pass it through.
+  Nobody can be asked to approve actions in this
+  session, so every action that needs the check is
+  refused. To run these actions, use another permission
+  mode. To use auto mode, ask whoever runs
+  127.0.0.1:18765 to pass Claude Code's server-side
+  safety check through: https://code.claude.com/docs/en/p
+  ermission-modes#server-side-classifier-review
+
+  Thought for 17s
+
+● The title is Example Domain. WebFetch was blocked by the
+  session’s safety check, so I couldn’t verify it live.
+
+✻ Baked for 1m 17s · done 8:22 PM
+
+──────────────────────────────────────── example.com page title ─
+❯ 
+─────────────────────────────────────────────────────────────────
+  ⏵⏵ auto mode on (shift+tab to cycle) · ← for agents

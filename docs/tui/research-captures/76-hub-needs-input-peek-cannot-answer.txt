@@ -1,0 +1,30 @@
+
+Claude Code v2.1.333
+New sessions: gpt-6-luna · high effort
+~/.cache/craft-ux-research/sandbox
+1 awaiting input · 3 completed
+
+  Needs input
+❯ ✻ example.com page title            approve Write: /root/…  17m
+
+  Completed
+  ✻ bash sleep output                 Command output was `d…   3m
+  ✻ note.txt text file                `note.txt` is ready o…   1m
+  ✻ craft-ux-probe directory listing  6                       58s
+
+
+
+
+
+
+
+
+
+
+
+
+
+─────────────────────────────────────────────────────────────────
+❯ describe a task for a new session
+─────────────────────────────────────────────────────────────────
+  gpt-6-luna · enter to return · space to see more · ? for short…

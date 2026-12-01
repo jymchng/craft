@@ -1,0 +1,24 @@
+# Isolated hub quit with one agent running (times: local = UTC+1)
+# 23:04:xx  Ctrl+C twice at the hub input (the first attempt, two presses ~6 s apart, did not exit; two presses sent in one command exited)
+# pane after exit: the shell prompt in the sandbox directory; the `claude agents` process is gone
+#
+# ps after the quit (pid ppid stat start args):
+3741457       1 SNsl 19:39:38  claude daemon run --origin transient --spawned-by {"label":"claude agents", ... "pid":3741165}   <- parent was the hub (3741165), now PID 1
+4092916 3741457 SNsl 22:31      claude bg-pty-host ... spare/…  (pre-warmed spare session host)
+4164597 3741457 SNsl 23:01      claude bg-pty-host ... spare/…  (second spare)
+#
+# job of the running agent, jobs/b3628b76/state.json
+state: working   tempo: idle   detail: "Reading long.txt in eight chunks before summarizing"   updatedAt 22:05:48Z
+# session transcript: last assistant text at 22:05:40Z with the eight sentences (the turn finished about 35 s after the quit);
+# state.json was never updated to done and no worker process for the job was listed ten minutes later
+#
+# daemon.log (isolated config), excerpt:
+[22:01:34.587Z] [bg] bg claimed-spare b3628b76 (fleet)
+[22:04:37.690Z] [bg] bg settled eec4b066 (killed)
+[22:19:06.805Z] [supervisor] binary at …/claude changed (…/2.1.333 → …/2.1.334) — self-restarting for upgrade
+[22:19:06.812Z] [supervisor] shutting down (cause=upgrade, uptime=13157s, leases=0, live_workers=1)
+[22:19:11.306Z] [supervisor] ─── daemon start ─── version=2.1.334 origin=transient            <- new supervisor pid 7209, parent PID 1
+[22:19:12.000Z] [bg] bg adopt: adopted=1 respawned=0 dead=0
+[22:19:12.012Z] [bg] bg orphan-spare reap: 1
+# earlier in the same log, group removal with Ctrl+X twice on the Completed header:
+[21:59:44.391Z .. 21:59:44.903Z] seven lines "bg settled <id> (killed)" within 0.5 s

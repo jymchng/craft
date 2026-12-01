@@ -1,0 +1,13 @@
+# 65x30, isolated hub, after Enter on "craft-ux-probe: list the files in this directory"
+# 2 s:
+  Working
+❯ * craft-ux-probe: list the…  craft-ux-probe: list the fil…   2s
+# turn done (title rewritten by the model, activity = result sentence, glyph static):
+  Completed
+❯ ✻ craft-ux-probe directory listing  Current directory con…  58s
+# reply typed in the peek of that row + Enter: the row moves Completed -> Working in one step
+  Working
+❯ · craft-ux-probe directory listing  craft-ux-probe: how m…   3m
+# turn done again: activity = the answer, row back in Completed
+  Completed
+❯ ✻ craft-ux-probe directory listing  6                       58s

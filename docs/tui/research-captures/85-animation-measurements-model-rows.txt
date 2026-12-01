@@ -1,0 +1,27 @@
+Timed pipe-pane recordings of the isolated hub (window 65x30, tmux 3.6, host load average 12-15; writes fall on a ~100 ms grid).
+Recording a1-multi: idle, then 1, 3 and 5 model-backed working rows (sessions dispatched from the hub input, each reading a 400-line file in 8 chunks).
+
+window                         rows working  writes/s  median B/write  bytes/s
+idle, 6 finished rows          0             0         -               0     (0 bytes in 17 s)
+1 working row ("starting…")    1             5.2       45              204
+3 working rows                 3             5.0       68              364
+5 working rows (early)         5             3.6       68              295
+5 working rows (t 130-200)     5             5.0       66              327
+5 working rows (t 250-370)     5             5.2       92              443
+
+Per-row cost, 1 -> 3 rows: +11 B per write per row; 3 -> 5: +0 to +12 B (rows partly quiet).
+Shell-job pass for comparison: 46 B (1 row), 81 B (4 rows), 104 B (7 rows, 5 animating); 6.4-6.5 writes/s.
+
+Glyph cycle of one model row (t 250.0-254.8 s): ✽ ✻ * ✢ · ✢ ✶ ✻ ✽ ✻ * ✢ · * ✻ ✽ ✻ ✶ * ✢ · ✢ * ✻ ✽ * ✢
+  six glyphs, ping-pong; step median 197 ms between observed changes (host jitter on a 100 ms grid)
+  period between successive entries into "·": median 1492 ms (n=37, p10 1200, p90 2923; shell jobs: 1402 ms)
+  the glyph is the row's own colour (selected row 38;5;153, others grey)
+
+Row age while working, row "craft-ux-probe: create a…", values seen at (s): 0@2.0, 6@8.4, 15@17.6, 25@26.9, 29@32.6, 36@38.2, 39@41.5, 45@47.7, 52@54.8, 56@58.5, 1m@70.8
+  update interval median 5.6 s (3-9 s); not a fixed 2 s ticker (shell jobs: 2 s); changes arrive together with activity-text updates
+
+Group change (Working -> Needs input), recording p5-question, t=24.003:
+  one write of 226 B (title OSC 0 "1 awaiting input · claude agents", counts line, header "Needs input", the row glyph as ✻ colour 38;5;220) and one 64 B write for the activity text "answer: Which filenam…"; no flash, bold pulse or reverse video
+Group change (Working -> Completed), recording a1-multi: one write of 355 B (counts line + row), later 1047 B when all rows moved and reordered
+Silent working row: a gap of 56.8 s with zero bytes while one row stayed in Working (static glyph, no age tick)
+Notifications: no BEL and no OSC 9/777 desktop-notification sequence in any recording (9 recordings, about 450 kB); OSC 0 titles only; OSC 11 query on attach; OSC 8 file hyperlinks in attached views

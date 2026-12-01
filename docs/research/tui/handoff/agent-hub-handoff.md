@@ -6,13 +6,52 @@
 - Branch / worktree of the first pass: `worktree-agent-ad76c19af7c6afa4c`; second pass:
   `worktree-agent-aa2bcdb083eeb14ae` at
   `/root/rust_projects/craft/.claude/worktrees/agent-aa2bcdb083eeb14ae`
-- Deliverable: `docs/tui/agent-hub-research.md` (sections 1-12 written, including §10
-  "Recommended Craft agent hub")
+- Deliverable: `docs/tui/agent-hub-research.md` (sections 1-13 written, including §10
+  "Recommended Craft agent hub" and §13 "Third pass")
 - Captures: `docs/tui/research-captures/62-agent-hub-layout.txt`, `63-agent-hub-empty-state.txt`,
   `64-agent-hub-rows-four-sizes.txt`
 - Background reading: `docs/tui/ux-research.md`, `docs/tui/animation-research.md`
 
 This file is self-contained: a new researcher can continue from it without the previous session.
+
+## 0. Final state: study complete (third pass)
+
+- Status: **complete.** The owner started an isolated hub (tmux server `craft-ux`, window `ux:hub`,
+  `CLAUDE_CONFIG_DIR=/root/.cache/craft-ux-research/claude-config`, the six gateway variables,
+  `claude agents --model gpt-6-luna`, cwd the sandbox) with its own supervisor, so model-backed
+  background agents ran. Everything the earlier passes listed as unverified was observed, except the
+  items kept in §11.2 of the research document (each with its reason).
+- Where things are: `docs/tui/agent-hub-research.md` §13 (Observed results, sub-sections 13.1-13.9
+  including "Subagents (Observed)" in §13.4), §11 (verification status), §10.15 (design changes);
+  captures `docs/tui/research-captures/70-…` to `96-…` and `research-captures/subagents/01-…`
+  to `11-…`.
+- Branch / worktree of the third pass: `worktree-agent-abd2a915556374949` at
+  `/root/rust_projects/craft/.claude/worktrees/agent-abd2a915556374949`.
+- Probes: only agents whose first prompt started with `craft-ux-probe:` (about 25 sessions incl.
+  subagents and one fork), all inside the sandbox directory or its `.claude/worktrees/` (the agents
+  created linked worktrees `add-note-file`, `refactored-churning-pearl`, branches
+  `worktree-add-note-file` etc. under the sandbox repository). 13 rows were removed through the
+  hub (`Ctrl+X` twice on the group header). **One probe session remains in the isolated
+  configuration** (`jobs/b3628b76`, a finished read-only agent whose record says `working`) because
+  it was started to test "agents after the hub closes" and the hub could not be reopened by the
+  study. It can be removed with `claude rm b3628b76` under that `CLAUDE_CONFIG_DIR`.
+- Supervisor of the isolated hub: pid 3741457 until it restarted itself for a binary upgrade at
+  22:19Z; the current one is pid 7209 (`claude daemon run --origin transient`, parent PID 1), with
+  one spare session host. An orphaned spare host from the old supervisor (pid 4092916, parent
+  PID 1) may remain. The study did not stop any supervisor or process.
+- The tmux server `craft-ux` was killed at the end; the hub had been quit with `Ctrl+C` twice.
+- Reproduce: scripts in `/root/.cache/craft-ux-research/bin/` (the new ones: `h` for `say`/`k`/`cap`/
+  `snap`, `sub3.sh`, `anim1.sh`, `n1.sh`, `lt.sh`); recordings in `/root/.cache/craft-ux-research/anim/`
+  (`p1…p9`, `a1-multi`, `n1-notify`, `l1-left`, `q1-quit`, `c1-cleanup`, `f1-fork`); the measurements
+  are summarised in `research-captures/85-animation-measurements-model-rows.txt`.
+- Lessons for the next study: the host adds seconds of key and capture latency (a screen read right
+  after a key can show the previous state; the `Ctrl+X` double press and `Ctrl+C` double press need
+  both keys in one `tmux send-keys` call); hub-dispatched sessions run in `auto` mode, which does not
+  work through the gateway, so permission prompts and `Agent` calls need `Shift+Tab` to `manual` or
+  `accept edits` inside an attached session first; avoid the word `git` in shell commands issued from
+  this repository's worktree guard.
+
+(§6 and §7 below describe the state after the first two passes and are kept for history.)
 
 ## 1. Commands used
 

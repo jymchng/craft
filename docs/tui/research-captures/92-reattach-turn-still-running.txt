@@ -1,0 +1,30 @@
+
+
+✻ Sautéed for 2m 16s · done 10:10 PM
+
+❯ craft-ux-probe: reply with the word ok
+
+● ok
+
+✻ Cooked for 16s · done 10:38 PM
+
+❯ craft-ux-probe: read long.txt with the Read tool in eight
+  chunks of 50 lines, one call per chunk, then one sentence per
+  chunk
+
+  Thought for 16s
+
+● I’ll reread long.txt with eight separate 50-line Read calls,
+  then give one sentence per chunk.
+
+● Reading 1 file…
+  ⎿  long.txt
+
+· Generating… (1m 43s · ↓ 619 tokens)
+  ⎿  Tip: Use /btw to ask a side question without interrupting
+     Claude
+
+───────────────────────────────────── long.txt chunk synopsis ⑂ ─
+❯ 
+─────────────────────────────────────────────────────────────────
+  ⏵⏵ auto mode on · ← 1 agent · esc to interrupt

@@ -1,0 +1,30 @@
+  result: All four files were read and described, with the
+  Makefile handled by a nested agent.
+
+✻ Brewed for 4m 5s · done 9:36 PM
+
+❯ craft-ux-probe: launch ONE background Agent subagent that
+  reads long.txt with the Read tool in eight chunks of 50 lines
+  (offset and limit), one chunk per call, and writes one
+  sentence per chunk. Do nothing else yourself.
+
+● I’ll launch one read-only agent to inspect long.txt in eight
+  50-line chunks and write one sentence per chunk.
+
+● claude(Summarize long.txt chunks)
+  ⎿  Backgrounded agent (↓ to manage · ctrl+o to expand)
+
+  Thought for 20s
+
+● The agent is running; I’ll return its eight chunk summaries
+  when it finishes.
+
+· Slithering… (1m 7s · ↓ 302 tokens)
+
+──────────────────────────────────────── docs .claude inventory ─
+❯ 
+─────────────────────────────────────────────────────────────────
+  ↑/↓ to select
+
+❯ ● main
+  ◯ claude  Summarize long.txt chunks                       30s

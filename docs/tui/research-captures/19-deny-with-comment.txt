@@ -1,0 +1,25 @@
+=== option 4 focused, Tab pressed, comment typed (the option label becomes an inline text field) ===
+ Do you want to proceed?
+   1. Yes
+   2. Yes, and always allow access to /root/.cache/craft-ux-research/sandbox from this project
+   3. Yes, and switch to auto mode · auto mode handles these prompts for you
+ ❯ 4. No, keep the file, just say ok
+
+ Esc to cancel
+
+=== after Enter: the tool is marked rejected and the model continues with the comment ===
+❯ Delete scratch.txt with rm scratch.txt.
+
+  Thought for 12s (ctrl+o to expand)
+
+● Bash(rm scratch.txt)
+  ⎿  Not run · rejected
+
+● ok
+
+✻ Sautéed for 19s · done 1:04 PM
+
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+❯
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  ⏸ manual mode on · ← 2 agents

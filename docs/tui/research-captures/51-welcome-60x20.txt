@@ -1,0 +1,27 @@
+=== 60 columns x 20 rows: header grows to 4 text rows (model and billing split) ===
+[logo elided: 3-row block-character mascot in columns 1-9 of rows 2-4]
+           Claude Code v2.1.333
+           gpt-6-luna with xhigh effort
+           API Usage Billing
+           ~/.cache/craft-ux-research/sandbox
+
+
+────────────────────────────────────────────────────────────
+❯
+────────────────────────────────────────────────────────────
+  ⏵⏵ auto mode on (shift+tab to cycle) · ← 2 agents
+  ⚠ claude.ai connectors are disabled because ANTHROPIC_A…
+
+=== 40 columns x 12 rows: truncation with "…", path middle-elided, footer hint dropped ===
+[logo elided as above]
+           Claude Code v2.1.333
+           gpt-6-luna with xhigh ef…
+           API Usage Billing
+           ~/…/sandbox
+
+
+────────────────────────────────────────
+❯
+────────────────────────────────────────
+  ⏵⏵ auto mode on (shift+tab to cycle)
+                     ◉ xhigh · /effort

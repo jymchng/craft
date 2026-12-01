@@ -1,0 +1,21 @@
+=== /compact while running ===
+❯ /compact
+
+✽ Compacting conversation… (13s)
+
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+❯
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  ⏸ manual mode on · esc to interrupt · ← 2 agents
+
+=== result on the research endpoint (both attempts failed the same way; the error text is rendered in the error colour) ===
+❯ /compact
+  ⎿  Error during compaction: summarization produced empty response
+
+❯ /compact keep only the list of files in the sandbox
+  ⎿  Error during compaction: summarization produced empty response
+
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+❯
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  ⏸ manual mode on · ← 2 agents

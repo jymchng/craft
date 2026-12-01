@@ -1,0 +1,20 @@
+❯ /tasks
+  ⎿  Viewing agent
+
+────────────────────────────────────────────────────────────
+❯ 
+────────────────────────────────────────────────────────────
+  ! for shell     esc esc to clear       ctrl+shift+_ to
+  mode            input                  undo
+  / for commands  shift+tab to cycle     ctrl+z to suspend
+  @ for file      modes                  ctrl+v to paste
+  paths           ctrl+o to see full     images
+  /btw for side   transcript             alt+p to switch
+  question        ctrl+t to toggle       model
+                  tasks                  ctrl+s to stash
+                  \ then enter for       prompt
+                  newline                ctrl+g to edit in
+                                         $EDITOR
+                                         /keybindings to
+                                         customize
+

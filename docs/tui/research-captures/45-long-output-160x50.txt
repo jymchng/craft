@@ -1,0 +1,18 @@
+❯ Run cat long.txt with Bash. Then, as your reply text (not a tool), write a numbered list of 70 short made-up shell tips, one per line, normal prose.
+
+  Thought for 18s, read 1 file (ctrl+o to expand)
+
+● 1. Use glowfind to spot files with warm names.
+  2. Let moss soften noisy logs.
+  3. Ask pathbird to map your folders.
+  4. Use quietgrep for whispers in text.
+  5. Let tabloom grow command completions.
+  6. Run sparkpwd to light your current path.
+  7. Use crumbdiff to compare tiny changes.
+  8. Ask shellwhistle to call your prompt.
+  9. Let filefern label forgotten folders.
+  10. Use slowpipe to pace fast output.
+  11. Run nameberry to suggest file names.
+  12. Let promptkite lift your prompt colors.
+  13. Use lineotter to count wandering lines.
+  14. Ask dockmoth to find nearby configs.

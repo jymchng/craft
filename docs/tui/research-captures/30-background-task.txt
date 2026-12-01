@@ -1,0 +1,14 @@
+❯ Run make slow as a background task (run_in_background true), then immediately reply "started" without waiting for it.
+
+  Thought for 6s (ctrl+o to expand)
+
+● Bash(make slow)
+  ⎿  Running in the background (↓ to manage)
+
+● started
+
+✻ Sautéed for 12s · done 1:11 PM
+
+● Background command "Run slow Make target in background" completed (exit code 0)
+
+  Thought for 17s (ctrl+o to expand)

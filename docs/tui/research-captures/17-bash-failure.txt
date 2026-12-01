@@ -1,0 +1,21 @@
+
+● Bash(make fail)
+  ⎿  Error: Exit code 2
+     about to fail
+     make: *** [Makefile:8: fail] Error 3
+
+  Thought for 13s (ctrl+o to expand)
+
+● make fail exited with status 2.
+
+✻ Brewed for 24s · done 1:03 PM
+
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+❯ 
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  ⏸ manual mode on · ← 3 agents
+
+
+
+
+

@@ -1,0 +1,73 @@
+❯ Without using any tools, reply with a markdown showcase: an H1, H2 and H3 heading; a sentence with bold, italic,
+  bold-italic, strikethrough and inline code; a nested bullet list (3 levels) and a numbered list; a blockquote; a link
+  to https://example.com with link text; a 3-column table with 3 rows; a horizontal rule; fenced code blocks in rust,
+  python, bash and json (5-8 lines each); and a diff code block. Normal full prose, no caveman style.
+
+● Markdown Showcase
+
+  Formatting
+
+  Text Styles
+
+  This sentence uses bold, italic, bold-italic, ~~strikethrough~~, and inline code.
+
+  Lists
+
+  - First-level item
+    - Second-level item
+      - Third-level item
+
+  1. First numbered item
+  2. Second numbered item
+  3. Third numbered item
+
+  ▎ This is a blockquote.
+
+  Visit Example
+
+  ┌────────┬──────┬───────────┐
+  │  Name  │ Type │  Status   │
+  ├────────┼──────┼───────────┤
+  │ Cedar  │ Tree │ Active    │
+  ├────────┼──────┼───────────┤
+  │ Salmon │ Fish │ Migrating │
+  ├────────┼──────┼───────────┤
+  │ Falcon │ Bird │ Soaring   │
+  └────────┴──────┴───────────┘
+
+  ---
+
+  fn main() {
+      let name = "world";
+      let count = 3;
+      for _ in 0..count {
+          println!("Hello, {name}!");
+      }
+  }
+
+  def greet(name):
+      for _ in range(3):
+          print(f"Hello, {name}!")
+
+  if __name__ == "__main__":
+      greet("world")
+
+  #!/usr/bin/env bash
+  set -euo pipefail
+  name="${1:-world}"
+  for _ in 1 2 3; do
+    printf 'Hello, %s!\n' "$name"
+  done
+
+  {
+    "name": "markdown-showcase",
+    "version": 1,
+    "active": true,
+    "tags": ["example", "formatting"]
+  }
+
+  - const greeting = "Hi";
+  + const greeting = "Hello";
+    console.log(greeting);
+
+✻ Cooked for 13s · done 12:58 PM

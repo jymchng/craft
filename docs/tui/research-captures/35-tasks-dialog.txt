@@ -1,0 +1,51 @@
+=== /tasks with nothing running ===
+❯ /tasks
+
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  Background
+
+  No tasks currently running
+
+  ❯ Earlier in this session (0)
+
+  Esc to close
+
+=== with one background shell running (reached with Down from the composer, then Enter) ===
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  Background
+  1 shell
+
+  ❯ ● for i in $(seq 1 60); do echo tock $i; sleep 1; d…   running
+
+      Earlier in this session (0)
+
+  ↑/↓ to navigate · x to stop · Enter to view · Esc to close
+
+=== after two subagents finished: Enter on "Earlier in this session (2)" expands the group ===
+  Background
+
+  No tasks currently running
+
+    Earlier in this session (2)
+  ❯ Inspect long file boundaries   Explore · started 2m ago
+    List project functions         Explore · started 2m ago · last active 1m ago
+
+  ↑/↓ to navigate · Enter to view · Esc to close
+
+=== /agents in this version prints text instead of opening a dialog ===
+❯ /agents
+  ⎿  The /agents wizard has been removed.
+
+     Ask Claude to create or update subagents for you (e.g. "create a code-reviewer subagent that ..."),
+     or edit the files directly:
+       • .claude/agents/       (this project)
+       • ~/.claude/agents/     (all projects)
+
+     Docs: https://code.claude.com/docs/en/sub-agents
+
+=== unknown command: live hint under the composer, then a local error line on submit ===
+❯ /nosuchcommand
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  No commands match "/nosuchcommand"
+
+● Unknown command: /nosuchcommand

@@ -1,0 +1,20 @@
+❯ Using the Edit tool, change the README.md title line to
+  "# toybox demo". Then run make fail once. One normal
+  sentence reply.
+
+  Thought for 7s (ctrl+o to expand)
+
+● Update(README.md)
+  ⎿  Rejected update to README.md
+      1 -# toybox
+      1 +# toybox demo
+      2
+      3  A tiny sandbox project used for terminal UI
+         research.
+      4
+
+────────────────────────────────────────────────────────────
+❯ 
+────────────────────────────────────────────────────────────
+  ⏸ manual mode on · ← 2 agents
+

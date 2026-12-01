@@ -1,0 +1,20 @@
+
+✻ Crunched for 5s · done 1:15 PM
+
+❯ /tasks
+  ⎿  Viewing agent
+
+────────────────────────────────────────────────────────────
+❯ /
+────────────────────────────────────────────────────────────
+  ❯ /[user-skill-elided]    [selected row: description
+                            wraps to a second line, cut "…"]
+    /add-dir                Add a working directory
+    /auto-mode-setup        Teach auto mode about your en…
+    /autocompact            Set how full the context gets…
+    /background             Send this session to the back…
+    /branch                 Create a branch of the curren…
+    /btw                    Ask a side question without i…
+    /bug                    Report a bug or share your se…
+    ↓ 117 more
+

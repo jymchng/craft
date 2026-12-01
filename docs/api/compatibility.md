@@ -122,6 +122,44 @@ events inside `event.notify`. They are now delivered **only** live, in
 A golden fixture (`rpc_notification_stream_notify.json`) and forward-compatibility
 tests (`crates/craft-protocol/tests/stream.rs`) cover the new message.
 
+## Server conformance fix: durable event payloads
+
+A **server bug fix towards the documented contract**, not a protocol change.
+`PROTOCOL_VERSION` is unchanged and nothing documented was altered.
+
+Before the fix `craft-server` sent the *stored* payload of durable events on
+every path. For most event types that was not the payload type this
+documentation and `craft_protocol::events` define (for example `item.completed`
+arrived as `{item_id, payload: {content: {text}}}` instead of
+`ItemEventPayload {item}`); the [inventory](events.md#appendix-payload-inventory)
+lists every type and whether it conformed. Clients written against the
+documented types could not decode real events.
+
+The server now maps every event type to its documented payload on every path
+([events.md](events.md#payloads-are-wire-types-and-they-carry-state)). For
+clients:
+
+* a client written against the **documented** types starts working; nothing to
+  change;
+* a client that had adapted to the stored shapes must switch to the documented
+  ones. No released client did; the Rust SDK's `ItemTextTracker` still accepts
+  the stored `item.*` shape so that event streams recorded from older servers
+  can be fed to it;
+* identifiers inside payloads now use the wire prefixes everywhere (`chk_`,
+  `tli_`, `msg_`, `agt_`), as the request methods already did;
+* every wire `Item` (events, `item.get`, `item.list`) now carries `raw`, the
+  plain-text fallback the documentation promised.
+
+One **additive** type came with it: `MessageEventPayload.snapshot`
+(`MessageSnapshotInfo {through_stream_seq, text_bytes}`), optional and absent
+unless the event is the snapshot notice of a streaming message
+(`message.updated`). Old clients ignore the unknown member. Golden fixture:
+`event_message_updated_snapshot.json`.
+
+Semantics worth knowing when upgrading a client: resource payloads carry the
+resource as stored **at delivery time** (current state in a replay), see
+[events.md](events.md#payloads-are-wire-types-and-they-carry-state).
+
 ## Obligations on receivers (what makes additions safe)
 
 Every implementation, client or server, MUST:

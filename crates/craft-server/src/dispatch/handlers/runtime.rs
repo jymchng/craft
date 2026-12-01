@@ -20,7 +20,7 @@ use craft_protocol::methods::{
 use super::Call;
 use crate::error_map::not_implemented;
 use crate::mapping::runtime as map;
-use crate::mapping::{HandlerResult, dom, event as event_map, page_info, page_request, wire};
+use crate::mapping::{HandlerResult, dom, event_payload, page_info, page_request, wire};
 
 /// Loads a runtime and checks that the caller may act on its session.
 async fn load(call: &Call<'_>, runtime_id: &str, op: Operation) -> HandlerResult<Runtime> {
@@ -149,11 +149,11 @@ pub(crate) async fn handle(call: &Call<'_>, request: Request) -> HandlerResult<R
                 .iter()
                 .map(crate::mapping::process::process)
                 .collect::<HandlerResult<Vec<_>>>()?;
-            let recent_events = inspection
-                .recent_events
-                .iter()
-                .map(event_map::envelope)
-                .collect::<HandlerResult<Vec<_>>>()?;
+            let recent_events = event_payload::envelopes_strict(
+                &call.svc.ctx.ports,
+                inspection.recent_events.iter(),
+            )
+            .await?;
             Response::RuntimeInspect(RuntimeInspectResult {
                 runtime: map::runtime(&rt)?,
                 active_turn_id: if current {

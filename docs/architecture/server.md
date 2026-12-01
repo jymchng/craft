@@ -182,6 +182,25 @@ the subscribe response to be queued (response gate), so it can never overtake
 it. A hub-side overflow (`ResyncRequired`) is reported with a `system.notice`
 (`kind = "resync_required"`, `after_sequence`) and the bridge ends: the client
 re-subscribes from its cursor, or from `event.snapshot` on `cursor_expired`.
+**Durable event payloads** are mapped, never passed through. `mapping::event_payload`
+is the only way an event leaves the server (subscription bridge for live, replay and
+SSE; `event.list` / `event.replay`; the recent events of `agent.inspect` and
+`runtime.inspect`). It is exhaustive over the domain `EventPayload` (a new event type
+does not compile until it has a wire payload) and produces the documented
+`craft_protocol` payload type for each. Because those payloads carry the resource
+("the turn after the change") while stored events are thin facts, the mapper loads
+what a batch refers to: every distinct record **once per batch**, by primary key,
+through the same mapping functions the `*.get` handlers use; events with
+self-contained payloads cost no read, and events a client may not receive are
+filtered out before mapping. A record that no longer exists is rebuilt from the
+event's own fields; an event that cannot be represented at all is an internal error
+for that event (skipped and counted on a live subscription as
+`rejected_frames_total{reason="event_unmappable"}`), never a leaked stored payload.
+Each subscription bridge maps independently (N subscribers, N loads); sharing the
+mapped batch across subscribers of a session is a possible later optimisation.
+`tests/event_conformance.rs` pushes a sample of every event type through the real
+paths and decodes it as the documented type.
+
 **Ephemeral stream updates** (token deltas, tool and process output, agent
 progress) have no place in the sequenced `event.notify`. A connection that
 negotiated `streaming` subscribes with ephemeral frames included; the bridge maps

@@ -12,8 +12,8 @@ use craft_protocol::pagination::{PageInfo, SortDirection};
 
 use super::Call;
 use crate::error_map::{not_implemented, validation_error};
-use crate::mapping::event as event_map;
 use crate::mapping::event_api::{ReadFilter, read_filter, snapshot};
+use crate::mapping::event_payload;
 use crate::mapping::session as session_map;
 use crate::mapping::{HandlerError, HandlerResult, dom};
 
@@ -33,22 +33,21 @@ fn sequence(n: u64, field: &str) -> HandlerResult<Option<Sequence>> {
 /// Maps a page of stored events to wire envelopes, dropping the types the
 /// caller excluded or its negotiated capabilities cannot use. Coverage stays
 /// contiguous: the page's range is reported by the caller.
-fn envelopes(
+///
+/// The type filter runs first, so withheld events cost no mapping and no
+/// record read; the rest is mapped as one batch
+/// ([`event_payload::envelopes`]).
+async fn envelopes(
     call: &Call<'_>,
     page: &EventPage,
     filter: &ReadFilter,
 ) -> HandlerResult<Vec<EventEnvelope>> {
     let caps = call.conn.capabilities();
-    let mut out = Vec::with_capacity(page.events.len());
-    for ev in &page.events {
-        let env = event_map::envelope(ev)?;
-        if caps.accepts_event_type(&env.event_type)
-            && !filter.exclude_types.contains(&env.event_type)
-        {
-            out.push(env);
-        }
-    }
-    Ok(out)
+    let wanted = page.events.iter().filter(|ev| {
+        let event_type = ev.envelope.event_type.as_str();
+        caps.accepts_event_type(event_type) && !filter.exclude_types.iter().any(|x| x == event_type)
+    });
+    event_payload::envelopes_strict(&call.svc.ctx.ports, wanted).await
 }
 
 fn bad_cursor(reason: &str) -> HandlerError {
@@ -77,7 +76,7 @@ pub(crate) async fn handle(call: &Call<'_>, request: Request) -> HandlerResult<R
                 session_id: p.session_id,
                 after_sequence: p.after_sequence,
                 through_sequence: page.next_after.map_or(p.after_sequence, Sequence::get),
-                events: envelopes(call, &page, &filter)?,
+                events: envelopes(call, &page, &filter).await?,
                 head_sequence: page.head.map_or(0, Sequence::get),
                 has_more: page.has_more,
             })
@@ -110,7 +109,7 @@ pub(crate) async fn handle(call: &Call<'_>, request: Request) -> HandlerResult<R
                     &filter.store,
                 )
                 .await?;
-            let mut wire_events = envelopes(call, &page, &filter)?;
+            let mut wire_events = envelopes(call, &page, &filter).await?;
             wire_events.retain(|e| {
                 p.since.is_none_or(|t| e.recorded_at() >= t)
                     && p.until.is_none_or(|t| e.recorded_at() < t)

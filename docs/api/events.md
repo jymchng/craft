@@ -65,6 +65,62 @@ See [Ephemeral stream updates](#ephemeral-stream-updates).
 | `causation_id` | What caused the event (typically a preceding `event_id`); absent for root events. |
 | `payload` | Type-specific JSON; typed Rust views in the table below. |
 
+## Payloads are wire types, and they carry state
+
+`payload` is always one of the `craft_protocol::events::*Payload` types listed in
+the [catalog](#event-catalog-prd-83); the complete per-type list is the
+[inventory](#appendix-payload-inventory). The server maps every stored event to
+its wire payload on **every** path (live `event.notify`, replay, `event.list`,
+`event.replay`, SSE, the recent events of `agent.inspect` / `runtime.inspect`);
+the internal stored form is never sent.
+
+Most payloads carry the **resource** the event is about (`TurnEventPayload {turn}`,
+`ItemEventPayload {item}`, `SessionEventPayload {session}`, ...). What that DTO
+means:
+
+* **It is the resource as stored when the event is delivered.** In live delivery
+  that is the state after the change, or a later one if more changes were
+  committed in the meantime. In a replay it is the *current* state. The DTO in an
+  event is identical to what the matching `*.get` returns at that moment
+  (`item.completed` and `item.get` cannot disagree).
+* **`event_type` says what happened; the DTO says what the resource looks like.**
+  Apply the DTO as an idempotent upsert keyed by its id. Do not infer history
+  from DTO fields of replayed events, and do not assume a replayed
+  `turn.started` shows `status: running`: it shows the turn as it is now.
+* **Sequences are the order.** `sequence` on the envelope orders events; the
+  `sequence` *inside* a turn or item DTO is its position in the session.
+* **Records that no longer exist** (a deleted session, data removed by
+  retention) do not lose events: the DTO is rebuilt from the event's own fields.
+  Fields the event does not carry then take neutral values: the status the event
+  type implies, the event's `occurred_at` for times, `0` for positions, empty
+  text, `"unknown"` for names. Three cases are weaker than that and are listed
+  under [limits of the mapping](#limits-of-the-mapping).
+* **Identifiers** follow the prefixes of [protocol.md](protocol.md#identifiers)
+  on every path: `chk_` checkpoints, `tli_` tool invocations, `msg_` transcript
+  entries, `agt_` agents.
+* **Unknown event types** (written by a newer component) keep their type string
+  and their payload as an opaque JSON value; they are never dropped. Skip types
+  you do not know.
+
+Cost, for server operators: the mapper reads each distinct resource a batch
+refers to **once per batch**, by primary key (one `event.notify` or one replay
+page; ten events about one item are one read). Events whose payload is
+self-contained (status changes, worker leases, provider progress, retries,
+replay events) cause no read. Events a client cannot receive (capability or
+filter) are dropped before mapping and cost nothing.
+
+### Limits of the mapping
+
+| Case | What is sent |
+|---|---|
+| `session.updated` / `session.archived` / `session.forked` when the session record is already gone | Nothing can describe the session: the event is skipped on a live subscription (coverage still advances; `session.deleted` follows) and fails an explicit read with an internal error. |
+| `session.deleted` | The session record is deleted in the same commit, so `session` is a tombstone: the id, `owner_id` = the deleting user, an empty title, `status: "archived"`. Treat the event type, not the DTO, as the signal. |
+| `permission.evaluated` for an evaluation that is not tied to a tool execution | `tool_invocation_id` is required by the payload type: it is derived from the event id and does not resolve with `tool_invocation.get`; `tool_name` is the permission category. |
+| `agent.spawned` / `agent.started` without a delegation record | `delegation.id` is derived from the agent execution id. |
+| `replay.*` | The server has no replay store yet: the manifest is built from the event alone. `replay.created` carries mode and source; `.started` / `.completed` / `.failed` carry the id, the status and their own fields, with `mode: "inspection"` and empty `source` / `config` as placeholders. |
+| `tool.execution.completed` | `summary` is the duration (and whether output was truncated); the stored event has no result summary. |
+| Sequenced `item.delta` / `tool.execution.output` / `process.output` in logs written before `stream.notify` | Mapped to the offset-based payloads; offsets are computed by scanning the earlier chunks of the session (only for such logs). |
+
 ## Delivery, ordering and acknowledgement
 
 * **At-least-once with de-duplication.** The server may redeliver; consumers
@@ -201,9 +257,16 @@ sequenceDiagram
   beyond the accumulated length is a gap.
 * **Durable** truth of streamed content is the item itself: its row is
   snapshotted periodically while it streams (policy: the session's partial-stream
-  policy; a `message.updated` event announces each snapshot, and a producer may
-  emit `item.updated` carrying it) and `item.completed` carries the **final**
-  item. Clients replace accumulated partial content with it. A client that lacks
+  policy) and `item.completed` carries the **final** item. Each snapshot is
+  announced by a durable **`message.updated`** whose payload is
+  `MessageEventPayload {entry, snapshot}`: `snapshot.through_stream_seq` is the
+  last live delta the stored text includes, `snapshot.text_bytes` its length
+  (the `offset` of the next delta), and `entry` is sent **without `content`**
+  (`partial: true`). The text is deliberately not repeated in the event log
+  (that would make the log quadratic in message length): a client whose live
+  text is shorter than `text_bytes`, or has a hole, fetches the item
+  (`item.get`); every other client ignores the notice. The server does not emit
+  a full-text `item.updated` per snapshot. Clients replace accumulated partial content with it. A client that lacks
   the `streaming` capability, joins late, reconnects or replays loses nothing:
   `item.completed` alone suffices, and `item.get` returns the latest snapshot in
   between.
@@ -516,7 +579,7 @@ authoritative entry. These events complement `item.*`; they do not replace it.
 | Event type | Payload type | Meaning |
 |---|---|---|
 | `message.created` | `MessageEventPayload` | Entry created (`created`/`streaming`). |
-| `message.updated` | `MessageEventPayload` | Entry changed (for example a streaming persistence checkpoint, or `interrupted` with `partial: true`). |
+| `message.updated` | `MessageEventPayload` | Snapshot notice of a streaming entry: `snapshot` (`MessageSnapshotInfo {through_stream_seq, text_bytes}`) says what the stored text covers; `entry` comes without `content`. Fetch the item when you need the text. |
 | `message.finalized` | `MessageEventPayload` | Final, authoritative content. |
 | `message.redacted` | `MessageEventPayload` | Content redacted; the envelope and ids remain. |
 
@@ -587,3 +650,107 @@ heartbeat.
 
 `craft_protocol::events::event_types` exposes every name as a constant, `ALL`, and
 helpers (`is_known`, `category`, `is_partial_content`, `is_terminal`).
+
+## Appendix: payload inventory
+
+One row per event type of the catalog: the wire payload it carries, what the
+server builds it from, and whether the payload the server sent before the
+conformance fix (the stored payload, verbatim) already matched the documented
+type. Generated from the mapping tests
+(`CRAFT_BLESS=1 cargo test -p craft-server --test event_conformance inventory`);
+the test fails when this table and the implementation disagree, and the
+conformance tests decode every row's payload from a real server.
+
+<!-- BEGIN EVENT PAYLOAD INVENTORY (generated by craft-server tests/event_conformance.rs) -->
+
+**85 event types: 83 did not conform before the fix, 2 did; all conform now.**
+
+| Event type | Wire payload | Built from | Before the fix | Now |
+|---|---|---|---|---|
+| `session.created` | `SessionEventPayload` | stored session; the event when the record is gone | **did not conform** (stored payload sent verbatim) | conforms |
+| `session.updated` | `SessionEventPayload` | stored session; the event when the record is gone | **did not conform** (stored payload sent verbatim) | conforms |
+| `session.archived` | `SessionEventPayload` | stored session; the event when the record is gone | **did not conform** (stored payload sent verbatim) | conforms |
+| `session.deleted` | `SessionEventPayload` | stored session; the event when the record is gone | **did not conform** (stored payload sent verbatim) | conforms |
+| `session.forked` | `SessionEventPayload` | stored session; the event when the record is gone | **did not conform** (stored payload sent verbatim) | conforms |
+| `session.status.changed` | `SessionStatusChangedPayload` | the event | conformed | conforms |
+| `session.execution_mode.changed` | `ExecutionModeChangedPayload` | the event | conformed | conforms |
+| `session.attached` | `SessionAttachmentPayload` | stored attachment; the event when the record is gone | **did not conform** (stored payload sent verbatim) | conforms |
+| `session.detached` | `SessionAttachmentPayload` | stored attachment; the event when the record is gone | **did not conform** (stored payload sent verbatim) | conforms |
+| `turn.created` | `TurnEventPayload` | stored turn; the event when the record is gone | **did not conform** (stored payload sent verbatim) | conforms |
+| `turn.queued` | `TurnEventPayload` | stored turn; the event when the record is gone | **did not conform** (stored payload sent verbatim) | conforms |
+| `turn.started` | `TurnEventPayload` | stored turn; the event when the record is gone | **did not conform** (stored payload sent verbatim) | conforms |
+| `turn.completed` | `TurnEventPayload` | stored turn; the event when the record is gone | **did not conform** (stored payload sent verbatim) | conforms |
+| `turn.failed` | `TurnEventPayload` | stored turn; the event when the record is gone | **did not conform** (stored payload sent verbatim) | conforms |
+| `turn.interrupted` | `TurnEventPayload` | stored turn; the event when the record is gone | **did not conform** (stored payload sent verbatim) | conforms |
+| `turn.cancelled` | `TurnEventPayload` | stored turn; the event when the record is gone | **did not conform** (stored payload sent verbatim) | conforms |
+| `item.created` | `ItemEventPayload` | stored item; the event when the record is gone | **did not conform** (stored payload sent verbatim) | conforms |
+| `item.started` | `ItemEventPayload` | stored item; the event when the record is gone | **did not conform** (stored payload sent verbatim) | conforms |
+| `item.updated` | `ItemEventPayload` | stored item; the event when the record is gone | **did not conform** (stored payload sent verbatim) | conforms |
+| `item.completed` | `ItemEventPayload` | stored item; the event when the record is gone | **did not conform** (stored payload sent verbatim) | conforms |
+| `item.failed` | `ItemEventPayload` | stored item; the event when the record is gone | **did not conform** (stored payload sent verbatim) | conforms |
+| `item.cancelled` | `ItemEventPayload` | stored item; the event when the record is gone | **did not conform** (stored payload sent verbatim) | conforms |
+| `item.delta` | `ItemDeltaPayload` | the event | **did not conform** (stored payload sent verbatim) | conforms |
+| `runtime.created` | `RuntimeEventPayload` | stored runtime; the event when the record is gone | **did not conform** (stored payload sent verbatim) | conforms |
+| `runtime.started` | `RuntimeEventPayload` | stored runtime; the event when the record is gone | **did not conform** (stored payload sent verbatim) | conforms |
+| `runtime.heartbeat` | `RuntimeEventPayload` | stored runtime; the event when the record is gone | **did not conform** (stored payload sent verbatim) | conforms |
+| `runtime.stalled` | `RuntimeEventPayload` | stored runtime; the event when the record is gone | **did not conform** (stored payload sent verbatim) | conforms |
+| `runtime.recovering` | `RuntimeEventPayload` | stored runtime; the event when the record is gone | **did not conform** (stored payload sent verbatim) | conforms |
+| `runtime.restarted` | `RuntimeEventPayload` | stored runtime; the event when the record is gone | **did not conform** (stored payload sent verbatim) | conforms |
+| `runtime.terminated` | `RuntimeEventPayload` | stored runtime; the event when the record is gone | **did not conform** (stored payload sent verbatim) | conforms |
+| `runtime.failed` | `RuntimeEventPayload` | stored runtime; the event when the record is gone | **did not conform** (stored payload sent verbatim) | conforms |
+| `tool.execution.started` | `ToolExecutionPayload` | the event | **did not conform** (stored payload sent verbatim) | conforms |
+| `tool.execution.output` | `ToolOutputPayload` | the event | **did not conform** (stored payload sent verbatim) | conforms |
+| `tool.execution.completed` | `ToolExecutionPayload` | stored tool execution (name); the event when the record is gone | **did not conform** (stored payload sent verbatim) | conforms |
+| `tool.execution.failed` | `ToolExecutionPayload` | stored tool execution (name); the event when the record is gone | **did not conform** (stored payload sent verbatim) | conforms |
+| `permission.requested` | `PermissionEventPayload` | stored approval; the event when the record is gone | **did not conform** (stored payload sent verbatim) | conforms |
+| `permission.approved` | `PermissionEventPayload` | stored approval; the event when the record is gone | **did not conform** (stored payload sent verbatim) | conforms |
+| `permission.rejected` | `PermissionEventPayload` | stored approval; the event when the record is gone | **did not conform** (stored payload sent verbatim) | conforms |
+| `permission.expired` | `PermissionEventPayload` | stored approval; the event when the record is gone | **did not conform** (stored payload sent verbatim) | conforms |
+| `agent.spawned` | `AgentEventPayload` | stored delegation; the event when the record is gone | **did not conform** (stored payload sent verbatim) | conforms |
+| `agent.delegated` | `AgentEventPayload` | stored delegation; the event when the record is gone | **did not conform** (stored payload sent verbatim) | conforms |
+| `agent.started` | `AgentEventPayload` | stored delegation; the event when the record is gone | **did not conform** (stored payload sent verbatim) | conforms |
+| `agent.progress` | `AgentEventPayload` | stored delegation; the event when the record is gone | **did not conform** (stored payload sent verbatim) | conforms |
+| `agent.completed` | `AgentEventPayload` | stored delegation; the event when the record is gone | **did not conform** (stored payload sent verbatim) | conforms |
+| `agent.failed` | `AgentEventPayload` | stored delegation; the event when the record is gone | **did not conform** (stored payload sent verbatim) | conforms |
+| `process.started` | `ProcessEventPayload` | stored process; the event when the record is gone | **did not conform** (stored payload sent verbatim) | conforms |
+| `process.output` | `ProcessOutputPayload` | the event | **did not conform** (stored payload sent verbatim) | conforms |
+| `process.exited` | `ProcessEventPayload` | stored process; the event when the record is gone | **did not conform** (stored payload sent verbatim) | conforms |
+| `process.terminated` | `ProcessEventPayload` | stored process; the event when the record is gone | **did not conform** (stored payload sent verbatim) | conforms |
+| `process.failed` | `ProcessEventPayload` | stored process; the event when the record is gone | **did not conform** (stored payload sent verbatim) | conforms |
+| `execution.created` | `ExecutionEventPayload` | stored execution; the event when the record is gone | **did not conform** (stored payload sent verbatim) | conforms |
+| `execution.started` | `ExecutionEventPayload` | stored execution; the event when the record is gone | **did not conform** (stored payload sent verbatim) | conforms |
+| `execution.completed` | `ExecutionEventPayload` | stored execution; the event when the record is gone | **did not conform** (stored payload sent verbatim) | conforms |
+| `execution.failed` | `ExecutionEventPayload` | stored execution; the event when the record is gone | **did not conform** (stored payload sent verbatim) | conforms |
+| `execution.interrupted` | `ExecutionEventPayload` | stored execution; the event when the record is gone | **did not conform** (stored payload sent verbatim) | conforms |
+| `execution.retried` | `ExecutionEventPayload` | stored execution; the event when the record is gone | **did not conform** (stored payload sent verbatim) | conforms |
+| `execution.recovered` | `ExecutionEventPayload` | stored execution; the event when the record is gone | **did not conform** (stored payload sent verbatim) | conforms |
+| `execution.branched` | `ExecutionEventPayload` | stored execution; the event when the record is gone | **did not conform** (stored payload sent verbatim) | conforms |
+| `message.created` | `MessageEventPayload` | stored item; the event when the record is gone | **did not conform** (stored payload sent verbatim) | conforms |
+| `message.updated` | `MessageEventPayload` | stored item; the event when the record is gone | **did not conform** (stored payload sent verbatim) | conforms |
+| `message.finalized` | `MessageEventPayload` | stored item; the event when the record is gone | **did not conform** (stored payload sent verbatim) | conforms |
+| `message.redacted` | `MessageEventPayload` | stored item; the event when the record is gone | **did not conform** (stored payload sent verbatim) | conforms |
+| `provider.invocation.started` | `ProviderInvocationEventPayload` | stored provider invocation; the event when the record is gone | **did not conform** (stored payload sent verbatim) | conforms |
+| `provider.invocation.completed` | `ProviderInvocationEventPayload` | stored provider invocation; the event when the record is gone | **did not conform** (stored payload sent verbatim) | conforms |
+| `provider.invocation.failed` | `ProviderInvocationEventPayload` | stored provider invocation; the event when the record is gone | **did not conform** (stored payload sent verbatim) | conforms |
+| `provider.invocation.cancelled` | `ProviderInvocationEventPayload` | stored provider invocation; the event when the record is gone | **did not conform** (stored payload sent verbatim) | conforms |
+| `provider.request.prepared` | `ProviderProgressPayload` | stored provider invocation (provider, model); the event when the record is gone | **did not conform** (stored payload sent verbatim) | conforms |
+| `provider.request.sent` | `ProviderProgressPayload` | stored provider invocation (provider, model); the event when the record is gone | **did not conform** (stored payload sent verbatim) | conforms |
+| `provider.first_token` | `ProviderProgressPayload` | stored provider invocation (provider, model); the event when the record is gone | **did not conform** (stored payload sent verbatim) | conforms |
+| `provider.retry.scheduled` | `ProviderRetryScheduledPayload` | the event | **did not conform** (stored payload sent verbatim) | conforms |
+| `tool.execution.cancelled` | `ToolExecutionPayload` | stored tool execution (name); the event when the record is gone | **did not conform** (stored payload sent verbatim) | conforms |
+| `permission.evaluated` | `PermissionEvaluatedPayload` | stored tool execution (name); the event when the record is gone | **did not conform** (stored payload sent verbatim) | conforms |
+| `worker.assigned` | `WorkerEventPayload` | the event | **did not conform** (stored payload sent verbatim) | conforms |
+| `worker.lease.acquired` | `WorkerEventPayload` | the event | **did not conform** (stored payload sent verbatim) | conforms |
+| `worker.lease.renewed` | `WorkerEventPayload` | the event | **did not conform** (stored payload sent verbatim) | conforms |
+| `worker.lease.expired` | `WorkerEventPayload` | the event | **did not conform** (stored payload sent verbatim) | conforms |
+| `worker.lost` | `WorkerEventPayload` | the event | **did not conform** (stored payload sent verbatim) | conforms |
+| `worker.recovered` | `WorkerEventPayload` | the event | **did not conform** (stored payload sent verbatim) | conforms |
+| `checkpoint.created` | `CheckpointEventPayload` | stored checkpoint; the event when the record is gone | **did not conform** (stored payload sent verbatim) | conforms |
+| `checkpoint.restored` | `CheckpointEventPayload` | stored checkpoint; the event when the record is gone | **did not conform** (stored payload sent verbatim) | conforms |
+| `replay.created` | `ReplayEventPayload` | the event | **did not conform** (stored payload sent verbatim) | conforms |
+| `replay.started` | `ReplayEventPayload` | the event | **did not conform** (stored payload sent verbatim) | conforms |
+| `replay.completed` | `ReplayEventPayload` | the event | **did not conform** (stored payload sent verbatim) | conforms |
+| `replay.failed` | `ReplayEventPayload` | the event | **did not conform** (stored payload sent verbatim) | conforms |
+| `replay.diverged` | `ReplayDivergedPayload` | the event | **did not conform** (stored payload sent verbatim) | conforms |
+
+<!-- END EVENT PAYLOAD INVENTORY -->

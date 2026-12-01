@@ -461,6 +461,25 @@ mod tracker {
         assert_eq!(t.apply_stream(&update(2, 3, "tial")), None);
     }
 
+    /// `message.updated` as the server sends it: the transcript entry
+    /// without content plus what the stored snapshot covers.
+    fn snapshot_notice(through_stream_seq: u64, text_bytes: u64) -> Value {
+        let payload = json!({
+            "entry": {
+                "id": "msg_01JSTREAM", "session_id": SESSION, "kind": "assistant_message",
+                "state": "streaming", "sequence": 2, "updated_sequence": 2,
+                "partial": true, "item_id": ITEM, "created_at": "2026-12-01T10:00:00Z",
+            },
+            "snapshot": {"through_stream_seq": through_stream_seq, "text_bytes": text_bytes},
+        });
+        // It is the documented payload type.
+        let typed: craft_protocol::events::MessageEventPayload =
+            serde_json::from_value(payload.clone()).unwrap();
+        assert_eq!(typed.snapshot.unwrap().text_bytes, text_bytes);
+        assert!(typed.entry.content.is_empty());
+        payload
+    }
+
     #[test]
     fn a_hole_asks_for_a_refetch_again_when_a_newer_snapshot_is_announced() {
         let id = item_id();
@@ -476,11 +495,7 @@ mod tracker {
         assert_eq!(t.text(&id), Some("0123456789"));
         // The server announces a newer durable snapshot: refetch now.
         assert_eq!(
-            t.apply(&event(
-                12,
-                "message.updated",
-                json!({"message_id": ITEM, "through_delta_index": 9, "chars": 23})
-            )),
+            t.apply(&event(12, "message.updated", snapshot_notice(9, 23))),
             Some(id.clone())
         );
         t.apply_snapshot(&id, "0123456789abcdefghijuvw");
@@ -488,11 +503,7 @@ mod tracker {
         assert_eq!(t.state(&id), Some(TextState::Streaming));
         // No hole, no refetch request.
         assert_eq!(
-            t.apply(&event(
-                13,
-                "message.updated",
-                json!({"message_id": ITEM, "through_delta_index": 10, "chars": 26})
-            )),
+            t.apply(&event(13, "message.updated", snapshot_notice(10, 26))),
             None
         );
     }

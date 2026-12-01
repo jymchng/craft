@@ -53,7 +53,7 @@ use craft_application::services::{
     CloseReason as HubClose, Principal, ResyncReason, SubscribeRequest, Subscription,
     SubscriptionFilter, SubscriptionFrame,
 };
-use craft_domain::events::{EventKind, EventPayload};
+use craft_domain::events::{Event, EventKind, EventPayload};
 use craft_domain::ids::SessionId as DomainSessionId;
 use craft_domain::sequence::Sequence;
 use craft_protocol::capabilities::{CapabilitySet, names};
@@ -72,7 +72,7 @@ use super::ctx::{ConnectionCtx, SubEntry};
 use crate::dispatch::Call;
 use crate::error_map::{rate_limited_error, validation_error};
 use crate::mapping::{
-    HandlerError, HandlerResult, dom, event as event_mapping, stream as stream_mapping, wire,
+    HandlerError, HandlerResult, dom, event_payload, stream as stream_mapping, wire,
 };
 use crate::state::ServerShared;
 
@@ -267,7 +267,7 @@ async fn run(
     let delay = b.shared.config.limits.batch_delay;
     let mut end: Option<End> = None;
     while end.is_none() && !cancel.is_cancelled() {
-        let mut batch: Vec<EventEnvelope> = Vec::new();
+        let mut batch: Vec<Event> = Vec::new();
         let first = if b.phase == SubscriptionPhase::Replay {
             tokio::select! {
                 () = cancel.cancelled() => break,
@@ -291,7 +291,7 @@ async fn run(
             }
         };
         let dt = sub.delivered_through().map_or(0, Sequence::get);
-        b.take(first, &mut batch, &mut end, dt);
+        b.take(first, &mut batch, &mut end, dt).await;
         // Bounded by frames taken (not by batch size): stream updates do not
         // grow the batch, and the cancellation check above must stay reachable
         // under a continuous stream.
@@ -300,7 +300,7 @@ async fn run(
             match tokio::time::timeout(delay, sub.next()).await {
                 Ok(frame) => {
                     let dt = sub.delivered_through().map_or(0, Sequence::get);
-                    b.take(frame, &mut batch, &mut end, dt);
+                    b.take(frame, &mut batch, &mut end, dt).await;
                     taken += 1;
                 }
                 Err(_) => break,
@@ -308,7 +308,7 @@ async fn run(
         }
         let dt = sub.delivered_through().map_or(0, Sequence::get);
         b.shared.metrics.subscription_backlog(sub.buffered_len().0);
-        b.flush(batch, dt);
+        b.flush_events(batch, dt).await;
         b.flush_stream();
     }
     if let Some(end) = end {
@@ -337,30 +337,26 @@ fn finish(b: &Bridge, sub: &mut Subscription) {
 impl Bridge {
     /// Consumes one hub frame. `delivered_through` is the subscription's
     /// durable position after this frame.
-    fn take(
+    async fn take(
         &mut self,
         frame: Option<SubscriptionFrame>,
-        batch: &mut Vec<EventEnvelope>,
+        batch: &mut Vec<Event>,
         end: &mut Option<End>,
         delivered_through: u64,
     ) {
         match frame {
             None => *end = Some(End::StreamEnded),
             Some(SubscriptionFrame::Event(ev)) => {
-                let Ok(env) = event_mapping::envelope(&ev) else {
-                    tracing::error!(
-                        component = "server",
-                        "event could not be mapped to the wire"
-                    );
-                    return;
-                };
-                let wanted = self.caps.accepts_event_type(&env.event_type)
-                    && !self.exclude.contains(&env.event_type);
+                // Gate on the type before mapping: a withheld event costs no
+                // record read. The batch is mapped to the wire when flushed.
+                let event_type = ev.envelope.event_type.as_str();
+                let wanted = self.caps.accepts_event_type(event_type)
+                    && !self.exclude.iter().any(|x| x == event_type);
                 if wanted {
                     // Stream updates the hub delivered before this event go
                     // out before the batch that will carry it.
                     self.flush_stream();
-                    batch.push(env);
+                    batch.push(ev);
                 }
             }
             Some(SubscriptionFrame::Ephemeral(frame)) => {
@@ -390,7 +386,8 @@ impl Bridge {
                 }
                 // Durable events the hub delivered first are written first,
                 // and nothing ephemeral precedes the live switch marker.
-                self.flush(std::mem::take(batch), delivered_through);
+                self.flush_events(std::mem::take(batch), delivered_through)
+                    .await;
                 if self.phase != SubscriptionPhase::Live {
                     self.shared.metrics.stream_updates("dropped_filtered", 1);
                     return;
@@ -487,6 +484,36 @@ impl Bridge {
             self.stream_gaps.remove(0);
         }
         self.stream_gaps.push(key);
+    }
+
+    /// Maps a batch of committed events to the wire
+    /// ([`event_payload::envelopes`]: one batched, deduplicated load of the
+    /// records the events refer to) and writes it. An event that cannot be
+    /// represented is logged and skipped; coverage still advances over it.
+    async fn flush_events(&mut self, events: Vec<Event>, delivered_through: u64) {
+        let mut wire_events = Vec::with_capacity(events.len());
+        if !events.is_empty() {
+            let ports = &self.shared.services.ctx.ports;
+            for (ev, mapped) in events
+                .iter()
+                .zip(event_payload::envelopes(ports, events.iter()).await)
+            {
+                match mapped {
+                    Ok(env) => wire_events.push(env),
+                    Err(_) => {
+                        self.shared.metrics.rejected_frame("event_unmappable");
+                        tracing::error!(
+                            component = "server",
+                            session_id = %self.session,
+                            sequence = ev.sequence.get(),
+                            event_type = ev.envelope.event_type.as_str(),
+                            "event could not be mapped to the wire; skipped"
+                        );
+                    }
+                }
+            }
+        }
+        self.flush(wire_events, delivered_through);
     }
 
     /// Writes `events` (ascending) plus whatever coverage `delivered_through`

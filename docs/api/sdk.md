@@ -311,9 +311,12 @@ Rules it implements (all by byte `offset`, so they are idempotent):
   usually behind the live text); when it is longer or disagrees it replaces the
   text and parked deltas that now fit are spliced on;
 * a snapshot may be older than the parked deltas, so one refetch does not always
-  close the hole. `apply` returns the id again when a durable `message.updated`
-  / `item.updated` announces a newer snapshot (`message.*` events need the
-  `transcript.read` capability); `item.completed` settles the item in any case;
+  close the hole. `apply` returns the id again when the durable snapshot notice
+  arrives: `message.updated` with `MessageEventPayload.snapshot`
+  (`through_stream_seq`, `text_bytes`; the notice carries no text, and
+  `message.*` events need the `transcript.read` capability), or an
+  `item.updated` when a producer emits one. `item.completed` settles the item
+  in any case;
 * `SessionEvent::Resynced` marks every unfinished item `NeedsRefetch`
   (`invalidate_streaming`), because a finalizing event may have been skipped.
   After a plain reconnect nothing is reset: the offset rule finds any hole by

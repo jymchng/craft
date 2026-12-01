@@ -1,0 +1,293 @@
+{
+  "exchanges": [
+    {
+      "meta": {
+        "body_bytes": 761,
+        "dropped_response_headers": [
+          "content-length",
+          "content-security-policy",
+          "date",
+          "llm_provider-content-type",
+          "llm_provider-date",
+          "llm_provider-request-id",
+          "llm_provider-transfer-encoding",
+          "vary",
+          "x-content-type-options",
+          "x-frame-options",
+          "x-litellm-attempted-fallbacks",
+          "x-litellm-attempted-retries",
+          "x-litellm-call-id",
+          "x-litellm-callback-duration-ms",
+          "x-litellm-key-spend",
+          "x-litellm-model-api-base",
+          "x-litellm-model-group",
+          "x-litellm-model-id",
+          "x-litellm-model-name",
+          "x-litellm-overhead-duration-ms",
+          "x-litellm-response-duration-ms",
+          "x-litellm-version"
+        ],
+        "head_ms": 1478,
+        "total_ms": 1478
+      },
+      "request": {
+        "body": {
+          "json": {
+            "max_completion_tokens": 128,
+            "messages": [
+              {
+                "content": "What is the weather in Oslo right now?",
+                "role": "user"
+              }
+            ],
+            "model": "gpt-6-luna",
+            "tool_choice": {
+              "function": {
+                "name": "get_weather"
+              },
+              "type": "function"
+            },
+            "tools": [
+              {
+                "function": {
+                  "description": "Returns the current weather for a city.",
+                  "name": "get_weather",
+                  "parameters": {
+                    "properties": {
+                      "city": {
+                        "description": "City name",
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "city"
+                    ],
+                    "type": "object"
+                  }
+                },
+                "type": "function"
+              }
+            ]
+          },
+          "kind": "json"
+        },
+        "headers": {
+          "accept": "application/json",
+          "authorization": "[REDACTED]"
+        },
+        "method": "POST",
+        "path": "/v1/chat/completions"
+      },
+      "response": {
+        "body": {
+          "json": {
+            "choices": [
+              {
+                "finish_reason": "tool_calls",
+                "index": 0,
+                "message": {
+                  "content": null,
+                  "provider_specific_fields": {
+                    "citations": null,
+                    "thinking_blocks": null
+                  },
+                  "role": "assistant",
+                  "tool_calls": [
+                    {
+                      "function": {
+                        "arguments": "{\"city\": \"Oslo\"}",
+                        "name": "get_weather"
+                      },
+                      "id": "call_382f11c69676430a9415aaab2ec35701",
+                      "index": 0,
+                      "type": "function"
+                    }
+                  ]
+                }
+              }
+            ],
+            "created": 1796151821,
+            "id": "chatcmpl-36962cda-e27b-4ae7-be1b-05fc7394eff9",
+            "model": "gpt-6-luna",
+            "object": "chat.completion",
+            "usage": {
+              "cache_creation_input_tokens": 0,
+              "cache_read_input_tokens": 0,
+              "completion_tokens": 19,
+              "completion_tokens_details": {
+                "reasoning_tokens": 0,
+                "text_tokens": 19
+              },
+              "prompt_tokens": 139,
+              "prompt_tokens_details": {
+                "cache_creation_tokens": 0,
+                "cache_write_tokens": 0,
+                "cached_tokens": 0,
+                "text_tokens": 139
+              },
+              "total_tokens": 158
+            }
+          },
+          "kind": "json"
+        },
+        "headers": {
+          "content-type": "application/json",
+          "request-id": "req_recorded_0000"
+        },
+        "kind": "http",
+        "status": 200
+      }
+    },
+    {
+      "meta": {
+        "body_bytes": 635,
+        "dropped_response_headers": [
+          "content-length",
+          "content-security-policy",
+          "date",
+          "llm_provider-content-type",
+          "llm_provider-date",
+          "llm_provider-request-id",
+          "llm_provider-transfer-encoding",
+          "vary",
+          "x-content-type-options",
+          "x-frame-options",
+          "x-litellm-attempted-fallbacks",
+          "x-litellm-attempted-retries",
+          "x-litellm-call-id",
+          "x-litellm-callback-duration-ms",
+          "x-litellm-key-spend",
+          "x-litellm-model-api-base",
+          "x-litellm-model-group",
+          "x-litellm-model-id",
+          "x-litellm-model-name",
+          "x-litellm-overhead-duration-ms",
+          "x-litellm-response-duration-ms",
+          "x-litellm-version"
+        ],
+        "head_ms": 1326,
+        "total_ms": 1326
+      },
+      "request": {
+        "body": {
+          "json": {
+            "max_completion_tokens": 128,
+            "messages": [
+              {
+                "content": "What is the weather in Oslo right now?",
+                "role": "user"
+              },
+              {
+                "content": null,
+                "role": "assistant",
+                "tool_calls": [
+                  {
+                    "function": {
+                      "arguments": "{\"city\":\"Oslo\"}",
+                      "name": "get_weather"
+                    },
+                    "id": "call_382f11c69676430a9415aaab2ec35701",
+                    "type": "function"
+                  }
+                ]
+              },
+              {
+                "content": "Oslo: 18 C, sunny",
+                "role": "tool",
+                "tool_call_id": "call_382f11c69676430a9415aaab2ec35701"
+              }
+            ],
+            "model": "gpt-6-luna",
+            "tools": [
+              {
+                "function": {
+                  "description": "Returns the current weather for a city.",
+                  "name": "get_weather",
+                  "parameters": {
+                    "properties": {
+                      "city": {
+                        "description": "City name",
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "city"
+                    ],
+                    "type": "object"
+                  }
+                },
+                "type": "function"
+              }
+            ]
+          },
+          "kind": "json"
+        },
+        "headers": {
+          "accept": "application/json",
+          "authorization": "[REDACTED]"
+        },
+        "method": "POST",
+        "path": "/v1/chat/completions"
+      },
+      "response": {
+        "body": {
+          "json": {
+            "choices": [
+              {
+                "finish_reason": "stop",
+                "index": 0,
+                "message": {
+                  "content": "It’s 18°C and sunny in Oslo right now.",
+                  "provider_specific_fields": {
+                    "citations": null,
+                    "thinking_blocks": null
+                  },
+                  "role": "assistant"
+                }
+              }
+            ],
+            "created": 1796151822,
+            "id": "chatcmpl-9fdf2851-b3d9-4da9-8fec-6f08a6e33be7",
+            "model": "gpt-6-luna",
+            "object": "chat.completion",
+            "usage": {
+              "cache_creation_input_tokens": 0,
+              "cache_read_input_tokens": 0,
+              "completion_tokens": 16,
+              "completion_tokens_details": {
+                "reasoning_tokens": 0,
+                "text_tokens": 16
+              },
+              "prompt_tokens": 177,
+              "prompt_tokens_details": {
+                "cache_creation_tokens": 0,
+                "cache_write_tokens": 0,
+                "cached_tokens": 0,
+                "text_tokens": 177
+              },
+              "total_tokens": 193
+            }
+          },
+          "kind": "json"
+        },
+        "headers": {
+          "content-type": "application/json",
+          "request-id": "req_recorded_0001"
+        },
+        "kind": "http",
+        "status": 200
+      }
+    }
+  ],
+  "format_version": 1,
+  "meta": {
+    "craft_git_rev": "bfdc99b",
+    "endpoint_kind": "local-proxy",
+    "model": "gpt-6-luna",
+    "notes": "Forced tool call (tool_choice=function), tool result sent back, final answer. Endpoint: LiteLLM proxy in front of an Anthropic-format upstream; the OpenAI wire format is LiteLLM's translation.",
+    "origin": "live",
+    "provider": "openai",
+    "recorded_at": "2026-12-01T19:03:42Z",
+    "scenario": "tool_call_roundtrip"
+  }
+}

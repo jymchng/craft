@@ -6,7 +6,10 @@ use craft_domain::entities::{ModelCapabilities, ReasoningEffort};
 use serde::Deserialize;
 use serde_json::{Map, Value, json};
 
-use crate::adapters::common::{error_for_status, float, looks_like_context_length, merge_extra};
+use crate::adapters::common::{
+    endpoint_not_found, error_for_status, float, looks_like_context_length, mentions_model,
+    merge_extra,
+};
 use crate::error::{ProviderError, ProviderResult};
 use crate::types::{
     ChatRequest, ChatResponse, ContentBlock, FinishReason, ImageSource, Message, Metadata,
@@ -113,7 +116,7 @@ fn convert_blocks(m: &Message) -> ProviderResult<Vec<Value>> {
                 // came from another provider cannot be replayed and are dropped.
                 if let Some(data) = redacted_data {
                     rest.push(json!({"type": "redacted_thinking", "data": data}));
-                } else if let Some(sig) = signature {
+                } else if let Some(sig) = signature.as_deref().filter(|sig| !sig.is_empty()) {
                     rest.push(json!({"type": "thinking", "thinking": text, "signature": sig}));
                 }
             }
@@ -379,6 +382,7 @@ impl WireMessage {
                     signature: block
                         .get("signature")
                         .and_then(Value::as_str)
+                        .filter(|sig| !sig.is_empty())
                         .map(str::to_owned),
                     redacted_data: None,
                 }),
@@ -451,9 +455,7 @@ pub(super) fn classify(status: u16, ty: &str, message: &str) -> ProviderError {
         "api_error" => ProviderError::server(if status == 0 { 500 } else { status }, message),
         "timeout_error" => ProviderError::timeout(message),
         "request_too_large" => ProviderError::invalid_request(message),
-        "not_found_error" if message.to_ascii_lowercase().contains("model") => {
-            ProviderError::model_not_found(message)
-        }
+        "not_found_error" if mentions_model(message) => ProviderError::model_not_found(message),
         "invalid_request_error" if looks_like_context_length(message) => {
             ProviderError::context_length_exceeded(message)
         }
@@ -475,17 +477,18 @@ pub(super) fn parse_error(status: u16, body: &[u8]) -> ProviderError {
         .and_then(|v| v.get("error"))
         .filter(|e| e.is_object());
     let Some(err) = err else {
-        if status == 404 {
-            return ProviderError::configuration(
-                "endpoint not found (HTTP 404); check the configured base_url",
-            )
-            .with_status(404);
-        }
         return error_for_status(status, "", None);
     };
     let ty = err.get("type").and_then(Value::as_str).unwrap_or("");
     let msg = err.get("message").and_then(Value::as_str).unwrap_or("");
-    let e = classify(status, ty, msg);
+    // A 404 is a missing model only when Anthropic says so (`not_found_error` naming
+    // the model). Everything else that is not found is the endpoint itself: a proxy's
+    // unknown route (`not_found`), Anthropic's own unknown path, any other type.
+    let e = if status == 404 && !(ty == "not_found_error" && mentions_model(msg)) {
+        endpoint_not_found()
+    } else {
+        classify(status, ty, msg)
+    };
     match v
         .as_ref()
         .and_then(|v| v.get("request_id"))

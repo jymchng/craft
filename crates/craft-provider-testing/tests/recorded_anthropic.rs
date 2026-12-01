@@ -598,9 +598,11 @@ fn recorded_errors_map_to_non_retryable_client_errors() {
         "stream and complete disagree on the same failure"
     );
     for ex in &f.cassette.exchanges {
-        // FINDING: this endpoint answers 400 `invalid_request_error` where Anthropic
-        // documents 404 `not_found_error`, so the adapter reports `invalid_request`,
-        // not `model_not_found`. See docs/development/live-testing.md.
+        // This endpoint answers 400 `invalid_request_error` where Anthropic documents
+        // 404 `not_found_error`, so the adapter reports `invalid_request`, not
+        // `model_not_found`: a lenient proxy's answer stays a client error and a router
+        // fallback configured for `model_not_found` does not fire against it. See
+        // docs/development/provider-compatibility.md.
         assert_eq!(ex.response.status(), Some(400));
         let RecordedBody::Json { json } = ex.response.body().unwrap() else {
             panic!("JSON error body expected")
@@ -640,9 +642,49 @@ fn recorded_errors_map_to_non_retryable_client_errors() {
         panic!("an error expected")
     };
     assert_eq!((*status, *retryable), (Some(404), false));
-    // FINDING: a wrong `base_url` path is reported as `model_not_found` because the
-    // body has an `error` object; a 404 without one is reported as `configuration`.
-    assert_eq!(kind, "model_not_found");
+    // A wrong `base_url` path is a configuration error whatever the 404 body holds:
+    // only Anthropic's `not_found_error` naming the model means a missing model.
+    assert_eq!(kind, "configuration");
+}
+
+/// The two recorded "not found" situations through the production adapter: kind,
+/// status, no echo of the provider's message, and the request id (this endpoint's
+/// unknown-route answer carries none).
+#[tokio::test]
+async fn recorded_not_found_answers_map_to_the_documented_kinds() {
+    for (name, kind, status, has_request_id) in [
+        ("error_unknown_model", "invalid_request", 400, true),
+        ("error_wrong_path", "configuration", 404, false),
+    ] {
+        let f = Fixture::load(name);
+        let transport = f.cassette.clone().into_mocked_transport().unwrap();
+        let provider = adapter(
+            f.cassette.placeholder_base_url(),
+            Arc::new(transport.clone()),
+        );
+        for step in &f.golden.steps {
+            let e = match step.call {
+                CallKind::Complete => provider
+                    .complete(step.request.clone(), &CallContext::new())
+                    .await
+                    .unwrap_err(),
+                CallKind::Stream => provider
+                    .stream(step.request.clone(), &CallContext::new())
+                    .await
+                    .unwrap_err(),
+            };
+            assert_eq!(e.kind().label(), kind, "{name}");
+            assert_eq!(e.status(), Some(status), "{name}");
+            assert!(!e.is_retryable(), "{name}");
+            assert_eq!(e.request_id().is_some(), has_request_id, "{name}");
+            if kind == "configuration" {
+                let shown = e.to_string();
+                assert!(shown.contains("base_url"), "{shown}");
+                assert!(!shown.contains("No route"), "the body was echoed: {shown}");
+            }
+        }
+        transport.assert_request_count(f.cassette.len());
+    }
 }
 
 #[test]
@@ -909,28 +951,31 @@ async fn recordings_replay_through_the_provider_router() {
             .unwrap();
         let replayed = within(f.golden.replay(Arc::new(router))).await;
         // The router does not retry client errors and changes nothing in a reported
-        // response, except that it tags a *non-streaming* response with the route it
-        // took. (FINDING: a streamed response gets no such tag; see the docs.)
+        // response, except that it tags it with the route it took, buffered or
+        // streamed alike (a stream carries the tag as one `ProviderMetadata` event
+        // just before `Finish`).
         for (i, (got, want)) in replayed.steps.iter().zip(&f.golden.steps).enumerate() {
             let mut got_outcome = got.outcome.clone();
+            let mut want_events = want.events.clone();
             if let GoldenOutcome::Response { response } = &mut got_outcome {
-                let (provider, attempt) = match got.call {
-                    CallKind::Complete => (Some(Value::from("anthropic")), Some(Value::from(1))),
-                    CallKind::Stream => (None, None),
-                };
                 assert_eq!(
                     response.provider_metadata.remove("routed_provider"),
-                    provider,
+                    Some(Value::from("anthropic")),
                     "{name} step {i}"
                 );
                 assert_eq!(
                     response.provider_metadata.remove("routed_attempt"),
-                    attempt,
+                    Some(Value::from(1)),
                     "{name} step {i}"
                 );
+                if got.call == CallKind::Stream {
+                    assert_eq!(want_events.last().map(String::as_str), Some("finish"));
+                    let at = want_events.len() - 1;
+                    want_events.insert(at, "provider_metadata".to_owned());
+                }
             }
             assert_eq!(got_outcome, want.outcome, "{name} step {i}");
-            assert_eq!(got.events, want.events, "{name} step {i}");
+            assert_eq!(got.events, want_events, "{name} step {i}");
         }
         let attempts = observer.0.lock().unwrap().clone();
         assert_eq!(

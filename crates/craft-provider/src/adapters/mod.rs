@@ -8,6 +8,7 @@
 pub mod anthropic;
 pub(crate) mod common;
 pub mod openai_compatible;
+mod sse_body;
 
 use std::sync::Arc;
 

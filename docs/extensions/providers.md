@@ -126,6 +126,12 @@ live adapters yield `Err` items and `normalize_item` converts between the forms)
 * OpenAI streams finish on `[DONE]` (or on a clean end after a `finish_reason`, which some servers do
   instead). Anthropic streams finish on `message_stop`. A body that ends earlier is
   `StreamInterrupted`.
+* After the terminal event the adapter yields the final events first and then, on the next poll,
+  reads the rest of the HTTP body to its end within a bounded budget (64 KiB, 250 ms), so the
+  HTTP/1.1 connection returns to the pool. An end of body that has already arrived is consumed
+  before `Finish` is handed out. A server that keeps the body open after the terminal event costs at
+  most 250 ms before the stream ends and the connection is closed. Cancelling or dropping the stream
+  stops the wait at once. Measurements: `docs/development/provider-compatibility.md`.
 
 ## Errors
 
@@ -134,9 +140,10 @@ live adapters yield `Err` items and `normalize_item` converts between the forms)
 | `Authentication` | 401 | no |
 | `Authorization` | 403, exhausted quota/billing | no |
 | `InvalidRequest` | 400/422 | no |
-| `RateLimited { retry_after }` | 429 (`retry-after-ms`, `retry-after` seconds or HTTP date, capped at 1 h) | yes |
+| `RateLimited { retry_after }` | 429 (`retry-after-ms`, `retry-after` seconds or HTTP date in any RFC 9110 form: IMF-fixdate, RFC 850, asctime; capped at 1 h) | yes |
 | `ContextLengthExceeded` | provider code or message | no |
-| `ModelNotFound` | 404 with a model code/message | no |
+| `ModelNotFound` | 404 whose body identifies the model (Anthropic `not_found_error` naming it; OpenAI `model_not_found` code, at any status, or a message naming the model) | no |
+| `Configuration` (HTTP 404) | any other 404: an unknown route, HTML/plain/empty body, an unrecognised error type. Points at `base_url`; the body is not echoed | no |
 | `Server { status }` | 5xx incl. 529 overloaded, in-stream overload | yes |
 | `Network`, `Timeout`, `StreamInterrupted` | transport | yes |
 | `ResponseParse` | malformed JSON, bad tool arguments | no |
@@ -196,7 +203,11 @@ or `Keyring` and converts from `craft_config::CredentialRef`.
   for streams that failed or were dropped, since that output was billed).
 * **Metrics** (catalog names): `craft_provider_requests_total`, `..._request_duration_seconds`,
   `..._tokens_total`, `..._failures_total`, `..._retries_total`.
-* The response gets `provider_metadata["routed_provider"]` and `["routed_attempt"]`.
+* The response gets `provider_metadata["routed_provider"]` and `["routed_attempt"]`, for `complete()`
+  and `stream()` alike: a routed stream carries them as one `ProviderMetadata` event immediately
+  before `Finish`, so the accumulated response equals the buffered one.
+* A proxy that answers an unknown model with `400 invalid_request_error` (observed live) yields
+  `InvalidRequest`, not `ModelNotFound`: `also_on("model_not_found")` does not fire against it.
 
 ### Invocation observation (PRD 04)
 
@@ -257,31 +268,25 @@ Current coverage (all offline and deterministic; time is virtual in router tests
   (server observes the closed connection), incremental streaming, truncated chunked body, connection
   refused without URL leakage, cross-origin redirect refusal, same-origin redirect with credentials.
 
-Compatibility matrix (PRD 03 §7), `S` = scripted transport, `R` = real `ReqwestTransport` against the
-raw server:
-
-| Capability | OpenAI-compatible | Anthropic |
-|---|---|---|
-| Authentication | S, R | S |
-| Endpoint construction | S, R | S |
-| Request serialisation | S | S |
-| Response deserialisation | S, R | S |
-| Text completion | S, R | S |
-| Tool calls | S | S |
-| Streaming | S, R | S |
-| Streaming tool calls | S, R | S |
-| Usage extraction | S, R | S |
-| Finish-reason mapping | S | S |
-| Error parsing | S, R | S |
-| Timeout behaviour | transport tests (R) | transport tests (R) |
-| Cancellation | S, R | S |
+Compatibility matrix (PRD 03 §7): one row per capability and adapter, each cell naming the
+`MockedTransport` and `MockedProviderServer` tests that cover it and whether live-recorded traffic
+does too, in [`docs/development/provider-compatibility.md`](../development/provider-compatibility.md).
+A test (`compatibility_matrix::the_matrix_names_only_tests_that_exist`) fails when that table names
+a test that does not exist or leaves a supported capability uncovered at either layer.
 
 No test needs credentials or external network; fixtures contain no real keys.
 
 ## Known limitations
 
 * Anthropic: no structured output (use a forced tool call) and no `seed`; Messages `thinking` budget
-  is derived from `reasoning_effort` and capped at half of `max_tokens`.
+  is derived from `reasoning_effort` and capped at half of `max_tokens`. When a request sets no
+  `max_tokens`, the builder's `default_max_tokens` (8192) is sent, capped at the model's known
+  output limit (built-in table or `model_capabilities` override). A thinking block with an empty
+  signature is kept as reasoning without a signature and never sent back.
+* OpenAI-compatible usage: `cache_read_tokens` comes from `prompt_tokens_details.cached_tokens`
+  (or a proxy's top-level `cache_read_input_tokens`); `cache_write_tokens` from LiteLLM's
+  `prompt_tokens_details.cache_creation_tokens` / `cache_write_tokens` or top-level
+  `cache_creation_input_tokens`. `prompt_tokens` already includes both.
 * OpenAI-compatible: tool-result `is_error` and assistant reasoning blocks cannot be sent back
   (the wire format has no field for them); only the first choice is used.
 * The built-in model tables are heuristics.

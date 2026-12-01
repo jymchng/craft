@@ -1,0 +1,49 @@
+{
+  "format_version": 1,
+  "scenario": "error_malformed_request",
+  "steps": [
+    {
+      "call": "complete",
+      "outcome": {
+        "kind": "invalid_request",
+        "result": "error",
+        "retryable": false,
+        "status": 400
+      },
+      "request": {
+        "messages": [
+          {
+            "content": [
+              {
+                "text": "hi",
+                "type": "text"
+              }
+            ],
+            "role": "user"
+          },
+          {
+            "content": [
+              {
+                "content": "18 C",
+                "id": "call_craft_live_test_orphan",
+                "is_error": false,
+                "type": "tool_result"
+              }
+            ],
+            "role": "tool"
+          }
+        ],
+        "model": "gpt-6-luna",
+        "params": {
+          "max_tokens": 16
+        },
+        "response_format": {
+          "type": "text"
+        },
+        "tool_choice": {
+          "type": "auto"
+        }
+      }
+    }
+  ]
+}

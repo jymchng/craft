@@ -294,6 +294,86 @@ async fn invalid_tool_arguments_are_a_parse_error() {
     assert!(!e.to_string().contains("{\"a\""));
 }
 
+/// LiteLLM (and other proxies in front of Anthropic-format upstreams) report prompt
+/// cache writes as well as reads: `prompt_tokens_details.cache_creation_tokens` /
+/// `cache_write_tokens` and the top-level `cache_creation_input_tokens` /
+/// `cache_read_input_tokens`. Reads and writes both reach `Usage`, buffered and
+/// streamed; OpenAI's own `cached_tokens` keeps its meaning.
+#[tokio::test]
+async fn cache_reads_and_writes_reported_by_proxies_are_extracted() {
+    let usages = [
+        (
+            "litellm details",
+            json!({"prompt_tokens": 20, "completion_tokens": 4, "total_tokens": 24,
+                   "completion_tokens_details": {"reasoning_tokens": 0, "text_tokens": 4},
+                   "prompt_tokens_details": {"cached_tokens": 3, "cache_write_tokens": 5, "text_tokens": 12, "cache_creation_tokens": 5},
+                   "cache_creation_input_tokens": 5, "cache_read_input_tokens": 3}),
+            Some(3),
+            Some(5),
+        ),
+        (
+            "top-level only",
+            json!({"prompt_tokens": 20, "completion_tokens": 4, "total_tokens": 24,
+                   "cache_creation_input_tokens": 2, "cache_read_input_tokens": 4}),
+            Some(4),
+            Some(2),
+        ),
+        (
+            "openai",
+            json!({"prompt_tokens": 20, "completion_tokens": 4, "total_tokens": 24,
+                   "prompt_tokens_details": {"cached_tokens": 8}}),
+            Some(8),
+            None,
+        ),
+        (
+            "none",
+            json!({"prompt_tokens": 20, "completion_tokens": 4, "total_tokens": 24}),
+            None,
+            None,
+        ),
+    ];
+    for (what, usage, read, write) in usages {
+        let body = json!({"id": "chatcmpl-1", "object": "chat.completion", "model": "gpt-4o",
+            "choices": [{"index": 0, "finish_reason": "stop",
+                         "message": {"role": "assistant", "content": "hi",
+                                     "provider_specific_fields": {"citations": null, "thinking_blocks": null}}}],
+            "usage": usage});
+        let t = ScriptedTransport::new(vec![Step::json(200, body.to_string().into_bytes())]);
+        let r = provider(&t)
+            .complete(req("gpt-4o"), &CallContext::new())
+            .await
+            .unwrap();
+        let u = r.usage.unwrap();
+        assert_eq!((u.input_tokens, u.output_tokens), (20, 4), "{what}");
+        assert_eq!(
+            (u.cache_read_tokens, u.cache_write_tokens),
+            (read, write),
+            "{what} (complete)"
+        );
+
+        let sse = format!(
+            "data: {}\n\ndata: {}\n\ndata: {}\n\ndata: [DONE]\n\n",
+            json!({"id": "c", "model": "gpt-4o", "choices": [{"index": 0, "delta": {"role": "assistant", "content": "hi"}}]}),
+            json!({"id": "c", "choices": [{"index": 0, "delta": {}, "finish_reason": "stop"}]}),
+            json!({"id": "c", "choices": [], "usage": usage}),
+        );
+        let t = ScriptedTransport::new(vec![Step::sse(sse.into_bytes(), 11)]);
+        let r = provider(&t)
+            .stream(req("gpt-4o"), &CallContext::new())
+            .await
+            .unwrap()
+            .collect_response()
+            .await
+            .unwrap();
+        let u = r.usage.unwrap();
+        assert_eq!(
+            (u.cache_read_tokens, u.cache_write_tokens),
+            (read, write),
+            "{what} (stream)"
+        );
+    }
+}
+
 #[tokio::test]
 async fn malformed_json_is_a_parse_error() {
     let e = complete_err(Step::json(200, fixture("openai", "malformed.json"))).await;
@@ -583,6 +663,106 @@ async fn invalid_request_context_length_model_and_server_errors() {
 
     let e = complete_err(Step::json(404, b"<html>nope</html>".to_vec())).await;
     assert!(matches!(e.kind(), ProviderErrorKind::Configuration));
+}
+
+/// A 404 is `ModelNotFound` only when the body identifies a model problem (the
+/// `model_not_found` code, or a message naming the model as OpenAI, vLLM and Ollama
+/// send); any other 404 is a wrong endpoint, reported as a configuration error that
+/// points at the base URL, without echoing the body and with the request id kept.
+#[tokio::test]
+async fn not_found_is_model_not_found_only_when_the_body_names_the_model() {
+    let model_errors: [(&str, serde_json::Value); 4] = [
+        (
+            "openai code",
+            serde_json::from_slice(&fixture("openai", "error_model_not_found.json")).unwrap(),
+        ),
+        (
+            "code without message",
+            json!({"error": {"code": "model_not_found"}}),
+        ),
+        (
+            "vllm",
+            json!({"object": "error", "message": "The model `x` does not exist.", "type": "NotFoundError", "code": 404}),
+        ),
+        (
+            "ollama",
+            json!({"error": "model \"llama9\" not found, try pulling it first"}),
+        ),
+    ];
+    for (what, body) in model_errors {
+        let e = complete_err(Step::json(404, body.to_string().into_bytes())).await;
+        assert!(
+            matches!(e.kind(), ProviderErrorKind::ModelNotFound),
+            "{what}: {:?}",
+            e.kind()
+        );
+        assert_eq!(e.status(), Some(404), "{what}");
+    }
+
+    let unknown_routes: [(&str, Vec<u8>); 5] = [
+        (
+            "anthropic-style proxy route",
+            json!({"type": "error", "error": {"type": "not_found", "message": "No route for POST /v1/chat/completions"}})
+                .to_string()
+                .into_bytes(),
+        ),
+        (
+            "openai unknown url",
+            json!({"error": {"message": "Invalid URL (POST /v1/chat/complete)", "type": "invalid_request_error", "param": null, "code": null}})
+                .to_string()
+                .into_bytes(),
+        ),
+        (
+            "route naming /models",
+            json!({"error": {"message": "Not found: GET /api/models"}})
+                .to_string()
+                .into_bytes(),
+        ),
+        ("plain text", b"404 page not found".to_vec()),
+        ("empty", Vec::new()),
+    ];
+    for (what, body) in unknown_routes {
+        let t = ScriptedTransport::new(vec![Step::json_with(
+            404,
+            body,
+            &[("x-request-id", "req_header_id")],
+        )]);
+        let e = provider(&t)
+            .complete(req("gpt-4o"), &CallContext::new())
+            .await
+            .unwrap_err();
+        assert!(
+            matches!(e.kind(), ProviderErrorKind::Configuration),
+            "{what}: {:?}",
+            e.kind()
+        );
+        assert_eq!(e.status(), Some(404), "{what}");
+        assert_eq!(e.request_id(), Some("req_header_id"), "{what}");
+        let shown = format!("{e}");
+        assert!(shown.contains("base_url"), "{what}: {shown}");
+        for leaked in ["No route", "Invalid URL", "page not found", "/api/models"] {
+            assert!(!shown.contains(leaked), "{what}: body echoed: {shown}");
+        }
+    }
+
+    // `model_not_found` identifies the model whatever the status; a lenient proxy's
+    // 400 without that code stays `InvalidRequest`.
+    let e = complete_err(Step::json(
+        400,
+        json!({"error": {"message": "unknown model nope", "type": "invalid_request_error", "code": "model_not_found"}})
+            .to_string()
+            .into_bytes(),
+    ))
+    .await;
+    assert!(matches!(e.kind(), ProviderErrorKind::ModelNotFound));
+    let e = complete_err(Step::json(
+        400,
+        json!({"error": {"message": "unknown model nope", "type": "invalid_request_error"}})
+            .to_string()
+            .into_bytes(),
+    ))
+    .await;
+    assert!(matches!(e.kind(), ProviderErrorKind::InvalidRequest));
 }
 
 #[tokio::test]

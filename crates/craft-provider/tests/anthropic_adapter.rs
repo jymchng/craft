@@ -116,6 +116,70 @@ async fn version_beta_and_max_tokens_are_configurable() {
     assert_eq!(t.last().json()["max_tokens"], 7);
 }
 
+/// The default `max_tokens` (8192) is capped at the model's known output limit: the
+/// API rejects `max_tokens: 8192` for a Claude 3 model limited to 4096. An explicit
+/// value is sent unchanged (the caller asked for it).
+#[tokio::test]
+async fn default_max_tokens_never_exceeds_the_model_output_limit() {
+    let cases: [(&str, Option<u32>, u32); 4] = [
+        ("claude-3-haiku-20240307", None, 4096),
+        ("claude-3-haiku-20240307", Some(5000), 5000),
+        (MODEL, None, 8192),
+        ("some-proxy-model", None, 8192),
+    ];
+    for (model, explicit, expected) in cases {
+        for streaming in [false, true] {
+            let step = if streaming {
+                Step::sse_whole(fixture("anthropic", "stream_text.sse"))
+            } else {
+                Step::json(200, fixture("anthropic", "message_basic.json"))
+            };
+            let t = ScriptedTransport::new(vec![step]);
+            let mut r = ChatRequest::new(ModelId::new(model).unwrap(), vec![Message::user("hi")]);
+            r.params.max_tokens = explicit;
+            if streaming {
+                let _ = provider(&t).stream(r, &CallContext::new()).await.unwrap();
+            } else {
+                provider(&t).complete(r, &CallContext::new()).await.unwrap();
+            }
+            assert_eq!(
+                t.last().json()["max_tokens"],
+                expected,
+                "{model} {explicit:?} streaming={streaming}"
+            );
+        }
+    }
+    // A per-model override lowers the default too.
+    let t = ScriptedTransport::new(vec![Step::json(
+        200,
+        fixture("anthropic", "message_basic.json"),
+    )]);
+    let p = AnthropicProvider::builder()
+        .api_key(KEY)
+        .model_capabilities(
+            ModelId::new("small-model").unwrap(),
+            ModelCapabilities {
+                context_window: 8000,
+                max_output_tokens: Some(1000),
+                tool_calling: true,
+                streaming: true,
+                image_input: false,
+                reasoning: false,
+                structured_output: false,
+                provider_specific: Default::default(),
+            },
+        )
+        .transport(t.arc())
+        .build()
+        .unwrap();
+    let r = ChatRequest::new(
+        ModelId::new("small-model").unwrap(),
+        vec![Message::user("hi")],
+    );
+    p.complete(r, &CallContext::new()).await.unwrap();
+    assert_eq!(t.last().json()["max_tokens"], 1000);
+}
+
 #[tokio::test]
 async fn streaming_request_shape() {
     let t = ScriptedTransport::new(vec![Step::sse_whole(fixture(
@@ -502,6 +566,90 @@ async fn error_mapping() {
         e.kind(),
         ProviderErrorKind::Server { status: 502 }
     ));
+}
+
+/// A 404 means "model not found" only when the body says the model is the problem
+/// (Anthropic's `not_found_error` naming the model). Any other 404 is a wrong
+/// endpoint: an unknown route of a proxy, Anthropic's own `not_found_error` for a
+/// path, an HTML page or no body at all. Those are configuration errors pointing at
+/// the base URL, carry no body text and keep the provider's request id.
+#[tokio::test]
+async fn not_found_is_model_not_found_only_when_the_body_names_the_model() {
+    // Anthropic's documented unknown-model answer.
+    let e = complete_err(404, fixture("anthropic", "error_not_found_model.json"), &[]).await;
+    assert!(matches!(e.kind(), ProviderErrorKind::ModelNotFound));
+    assert_eq!(e.status(), Some(404));
+    assert_eq!(e.request_id(), Some("req_011test"));
+
+    let unknown_routes: [(&str, Vec<u8>); 6] = [
+        // A local proxy's unknown route (recorded live): non-Anthropic error type.
+        (
+            "proxy not_found",
+            json!({"type": "error", "error": {"type": "not_found", "message": "No route for POST /v1/wrong/messages"}})
+                .to_string()
+                .into_bytes(),
+        ),
+        // Anthropic's own unknown route: the documented type, but no model named.
+        (
+            "anthropic not_found_error without model",
+            json!({"type": "error", "error": {"type": "not_found_error", "message": "Not Found"}, "request_id": "req_body_id"})
+                .to_string()
+                .into_bytes(),
+        ),
+        // A path that merely contains the word "model" is not a model problem.
+        (
+            "route naming /models",
+            json!({"type": "error", "error": {"type": "not_found_error", "message": "No route for GET /v2/models"}})
+                .to_string()
+                .into_bytes(),
+        ),
+        (
+            "unrecognised type",
+            json!({"error": {"type": "weird_error", "message": "gone"}})
+                .to_string()
+                .into_bytes(),
+        ),
+        ("html", b"<html><body>404 Not Found</body></html>".to_vec()),
+        ("empty", Vec::new()),
+    ];
+    for (what, body) in unknown_routes {
+        let e = complete_err(404, body, &[("request-id", "req_header_id")]).await;
+        assert!(
+            matches!(e.kind(), ProviderErrorKind::Configuration),
+            "{what}: {:?}",
+            e.kind()
+        );
+        assert_eq!(e.status(), Some(404), "{what}");
+        assert!(!e.is_retryable(), "{what}");
+        let shown = format!("{e}");
+        assert!(shown.contains("base_url"), "{what}: {shown}");
+        for leaked in ["No route", "Not Found", "gone", "<html>", "/v2/models"] {
+            assert!(!shown.contains(leaked), "{what}: body echoed: {shown}");
+        }
+        assert!(e.request_id().is_some(), "{what}: request id lost");
+    }
+    // The body's request id wins over the header's, as for every other error.
+    let e = complete_err(
+        404,
+        json!({"type": "error", "error": {"type": "not_found_error", "message": "Not Found"}, "request_id": "req_body_id"})
+            .to_string()
+            .into_bytes(),
+        &[],
+    )
+    .await;
+    assert_eq!(e.request_id(), Some("req_body_id"));
+
+    // A lenient proxy that answers 400 for an unknown model stays a client error:
+    // fallback on `model_not_found` does not fire there (documented).
+    let e = complete_err(
+        400,
+        json!({"type": "error", "error": {"type": "invalid_request_error", "message": "Unknown model \"nope\""}})
+            .to_string()
+            .into_bytes(),
+        &[],
+    )
+    .await;
+    assert!(matches!(e.kind(), ProviderErrorKind::InvalidRequest));
 }
 
 #[tokio::test]

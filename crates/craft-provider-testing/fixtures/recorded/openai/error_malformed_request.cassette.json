@@ -1,0 +1,86 @@
+{
+  "exchanges": [
+    {
+      "meta": {
+        "body_bytes": 377,
+        "dropped_response_headers": [
+          "content-length",
+          "content-security-policy",
+          "date",
+          "llm_provider-content-length",
+          "llm_provider-content-type",
+          "llm_provider-date",
+          "llm_provider-request-id",
+          "vary",
+          "x-content-type-options",
+          "x-frame-options",
+          "x-litellm-call-id",
+          "x-litellm-key-spend",
+          "x-litellm-model-id",
+          "x-litellm-model-name",
+          "x-litellm-response-cost",
+          "x-litellm-timeout"
+        ],
+        "error_message_truncated": true,
+        "head_ms": 1300,
+        "total_ms": 1301
+      },
+      "request": {
+        "body": {
+          "json": {
+            "max_completion_tokens": 16,
+            "messages": [
+              {
+                "content": "hi",
+                "role": "user"
+              },
+              {
+                "content": "18 C",
+                "role": "tool",
+                "tool_call_id": "call_craft_live_test_orphan"
+              }
+            ],
+            "model": "gpt-6-luna"
+          },
+          "kind": "json"
+        },
+        "headers": {
+          "accept": "application/json",
+          "authorization": "[REDACTED]"
+        },
+        "method": "POST",
+        "path": "/v1/chat/completions"
+      },
+      "response": {
+        "body": {
+          "json": {
+            "error": {
+              "code": "400",
+              "message": "litellm.BadRequestError: AnthropicException - {\"type\":\"error\",\"error\":{\"type\":\"api_error\",\"message\":\"No tool call found  [truncated by recorder: 160 characters removed]",
+              "param": null,
+              "type": "invalid_request_error"
+            }
+          },
+          "kind": "json"
+        },
+        "headers": {
+          "content-type": "application/json",
+          "request-id": "req_recorded_0000"
+        },
+        "kind": "http",
+        "status": 400
+      }
+    }
+  ],
+  "format_version": 1,
+  "meta": {
+    "craft_git_rev": "bfdc99b",
+    "endpoint_kind": "local-proxy",
+    "model": "gpt-6-luna",
+    "notes": "A tool result that answers no tool call: the upstream's 400, as LiteLLM wraps it. Endpoint: LiteLLM proxy in front of an Anthropic-format upstream; the OpenAI wire format is LiteLLM's translation.",
+    "origin": "live",
+    "provider": "openai",
+    "recorded_at": "2026-12-01T19:04:21Z",
+    "scenario": "error_malformed_request"
+  }
+}

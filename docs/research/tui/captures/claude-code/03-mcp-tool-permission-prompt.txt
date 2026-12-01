@@ -1,0 +1,40 @@
+● Skill(shout)
+  ⎿  Loaded skill
+
+  Thought for 5s (ctrl+o to expand)
+
+● THE TESTS ARE GREEN!!!
+
+✻ Brewed for 9s · done 5:46 PM
+
+● Unknown command: /toy:greet
+
+● Args from unknown skill: bob
+
+❯ call the toy MCP tool echo_upper with text "abc" and tell me the result
+
+  Calling toy… (ctrl+o to expand)
+
+● Auto mode can't check actions in this session. Its safety check runs on the server, and your requests go
+  through 127.0.0.1:18765, which doesn't pass it through. Actions that need the check now ask for your approval.
+  To work without these prompts, switch permission mode with Shift+Tab. To use auto mode, ask whoever runs
+  127.0.0.1:18765 to pass Claude Code's server-side safety check through:
+  https://code.claude.com/docs/en/permission-modes#server-side-classifier-review
+
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+ Tool use
+ toy — Echo Upper Tool: (MCP)
+╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌
+ text: "abc"
+╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌
+ About the toy — Echo Upper Tool:
+ │ Return the given text in upper case.
+
+ Auto mode can't check actions in this session, so this one needs your approval
+
+ Do you want to proceed?
+ ❯ No
+   Yes
+
+ Esc to cancel · Tab to amend
+

@@ -1,0 +1,40 @@
+
+● Started; waiting for events.
+
+✻ Baked for 28s · done 5:50 PM
+
+● Monitor event: tick 1 of 5 at 17:50:38 · ticker events
+
+● Monitor event: tick 2 of 5 at 17:50:42 · ticker events
+
+● Monitor event: tick 3 of 5 at 17:50:46 · ticker events
+
+● Tick 1 of 5.
+  Tick 2 of 5.
+  Tick 3 of 5.
+
+✻ Sautéed for 7s · done 5:50 PM
+
+● Monitor event: tick 4 of 5 at 17:50:50 · ticker events
+
+● Monitor event: tick 5 of 5 at 17:50:54 · ticker events
+
+● Tick 4 of 5.
+  Tick 5 of 5.
+
+✻ Sautéed for 4s · done 5:51 PM
+
+● Monitor "ticker events" stream ended
+
+  Thought for 5s (ctrl+o to expand)
+
+● Ticker finished.
+
+✻ Crunched for 5s · done 5:51 PM
+
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+❯ 
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  [sb] gpt-6-luna | ctx 2% | sandbox-cc
+  ⏸ manual mode on · ← N agents
+

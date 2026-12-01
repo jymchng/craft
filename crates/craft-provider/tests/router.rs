@@ -887,13 +887,16 @@ fn routing_metadata(r: &craft_provider::ChatResponse) -> (serde_json::Value, ser
     )
 }
 
+/// Scripted transport steps for a streamed (`true`) or buffered (`false`) call.
+type StepsFor = fn(bool) -> Vec<Step>;
+
 /// A streamed response carries the same routing metadata as a buffered one: the
 /// router emits it as a `ProviderMetadata` event just before `Finish`, so the
 /// accumulated `ChatResponse` says which provider answered and on which attempt.
 #[tokio::test(start_paused = true)]
 async fn streamed_responses_carry_the_same_routing_metadata_as_complete() {
     // (primary steps, backup steps) per call; the expected route.
-    let cases: [(fn(bool) -> Vec<Step>, fn(bool) -> Vec<Step>, &str, i64); 3] = [
+    let cases: [(StepsFor, StepsFor, &str, i64); 3] = [
         (
             |s| vec![if s { stream_ok() } else { ok_body() }],
             |_| vec![],

@@ -1,7 +1,7 @@
 # "DeepSeek harness" — TUI feature inventory (desk study)
 
-- Status: **INCOMPLETE — handed off mid-study.** Sections marked `TODO` were not finished. See
-  `docs/research/tui/handoff/deepseek-handoff.md` for the handoff summary and next steps.
+- Status: complete desk study (identification settled with a stated confidence, see §1.3). Companion
+  handoff: `docs/research/tui/handoff/deepseek-handoff.md`.
 - Date: 2026-12-01
 - Scope: read-only desk study of the terminal UI surface of the "DeepSeek harness". Nothing was
   installed, built or executed; no model API was contacted; no credentials were read.
@@ -114,7 +114,7 @@ sections 4 to 6 note which subject each finding comes from.
 | Extra fetch | One additional shallow fetch of tag `dsh-v0.1.0-rc.7` in the harness clone, used only for `git ls-tree` (to check whether a TUI package ever shipped publicly) |
 | Versions | See the prefix table above |
 | Limits of a desk study | Layout, colours, timing, flicker and real key delivery are not verified. Documentation may describe `main` rather than the latest release (Codewhale says so in `CW:README.md`). Star counts come from a summarised GitHub page |
-| Sub-agents | Planned parallel readers could not be started (concurrency limit); all reading was done by one agent, which is why coverage is uneven |
+| Sub-agents | Four read-only delegated readers (dsh-TUI docs and source; official harness packages; Codewhale gaps; candidate identification) returned reports that the lead integrated; a few Codewhale claims were spot-checked in source (§3C.27). Line citations in 3A, 3B and §3C.22–3C.28 come from those reports |
 
 ---
 
@@ -137,8 +137,8 @@ files. **Not read:** `docs/architecture.en.md` beyond quoted lines, most React c
 | Launchpad | Every ordinary launch lands on a landing page with a real input box, quick actions, tips line, clickable model / effort / mode / permission segments and a kernel/version plate | default on; `/settings` `launchpad` off boots straight into chat | Documented `DT:README.md`, `DT:docs/interaction.en.md` §"Launchpad and first-run guide" |
 | First-run wizard | Four steps: accounts and models; language and theme; model and workspace; shortcuts | automatic on first run; `/setup` re-runs it | Documented `DT:README.md`; Source `DT:src/commands.ts:88` |
 | Continue last session from launchpad | Resumes the most recent session | `Alt+R` (launchpad only, remappable) | Documented `DT:docs/interaction.en.md` |
-| Resume flag | Resume a session at launch | `dsh-tui --resume [id]` | Unverified (web summary of README) |
-| Maintenance subcommands | Update, environment check, safe mode, session migration | `dsh-tui update`, `dsh-tui doctor`, `dsh-tui safe`, `dsh-tui migrate` | Unverified (web summary of README) |
+| Resume flag | Resume a session at launch | `dsh-tui --resume [id]` | Documented `DT:docs/user-guide.en.md:465-470` |
+| Maintenance subcommands | Update, environment check, safe mode, session migration | `dsh-tui update`, `dsh-tui doctor`, `dsh-tui safe`, `dsh-tui migrate` | Documented `DT:docs/getting-started.en.md:146-235`; see §3A.17 |
 | Alternative kernels | Runs on the DSH kernel by default; Claude and Codex backends are experimental | `--backend claude|codex`; `/kernel`, `/dsh`, `/codex`, `/claude` | Documented `DT:docs/interaction.en.md` §Slash commands; Source `DT:src/commands.ts:129-132` |
 | Account sign-in | pi-ai OAuth for several providers; host-owned DeepSeek browser sign-in on harness 0.2.0-rc.1+ | `/provider`, `/auth login deepseek-account` | Documented `DT:README.md` |
 | Compatibility target | Primary target is harness `0.2.2-rc.5`; older hosts keep compatibility paths | n/a | Documented `DT:README.md` |
@@ -147,13 +147,13 @@ files. **Not read:** `docs/architecture.en.md` beyond quoted lines, most React c
 
 | Feature | What it does | How invoked | Evidence |
 |---|---|---|---|
-| Inline and fullscreen modes | Inline keeps terminal scrollback; fullscreen owns the screen and enables split panels and mouse selection per pane | setting (key name TODO) | Documented `DT:docs/interaction.en.md` (global shortcuts table) |
+| Inline and fullscreen modes | Inline keeps terminal scrollback; fullscreen owns the screen and enables split panels and mouse selection per pane | setting `fullscreen` (needs `/restart`) | Documented `DT:docs/interaction.en.md:649-652` |
 | Side panel column | Splits the chat with a panel column in fullscreen at content width ≥ 93 columns; nine built-in panels; divider is draggable | `Ctrl+B` (three-state: open, focus, close); `Alt+Z` zoom; `/panel` | Documented `DT:README.md`, `DT:docs/interaction.en.md` |
-| Timeline rail | Every turn is a clickable mark; gutter can be timeline, scrollbar or hidden | setting (key name TODO) | Documented `DT:README.md` |
+| Timeline rail | Every turn is a clickable mark; gutter can be timeline, scrollbar or hidden | setting `scrollGutter` | Documented `DT:docs/user-guide.en.md:674` |
 | Goal / todo footer | Compact goal and todo rows above the input; folds while working, hides while idle | `Ctrl+Q`; click the todo header | Documented `DT:README.md`, `DT:docs/interaction.en.md` |
 | Loaded-context panel | Shows the context loaded at startup | `Ctrl+P` | Documented `DT:docs/interaction.en.md` |
 | Plugin status views | A plugin may add one text line above the prompt or a rich view of up to three rows | plugin seam `tuiStatus.registerView` | Documented `DT:docs/interaction.en.md` |
-| Remaining layout detail | TODO (`docs/user-guide.en.md` §2) | | |
+| Remaining layout detail | See §3A.7 | | |
 
 ### 3A.3 Input composer
 
@@ -174,7 +174,7 @@ files. **Not read:** `docs/architecture.en.md` beyond quoted lines, most React c
 | Image tokens | Pasted or `@`-mentioned images are staged as an atomic `[Image #N]` token; preview card with zoom and pan | paste or `@path`; click the token | Documented `DT:docs/interaction.en.md` §"Pasted files and staged image tokens" |
 | `@` file mentions | Completion at any position; fuzzy matching with 2 s cache and 100-file / 100-directory budget; path-shaped queries list one directory; `~/` expansion | type `@` | Documented `DT:docs/interaction.en.md` §"@ file references" |
 | Line ranges | `#L12-14` range syntax on references | type it | Documented `DT:README.md` |
-| Shell mode | `!` commands | `!` prefix | Documented `DT:README.md` (mentions `!` commands follow the working directory); detail TODO |
+| Shell mode | `!` commands | `!` prefix | Documented `DT:README.md` (mentions `!` commands follow the working directory); detail not found in the docs read (**Unverified**) |
 | IDE selection channel | A VS Code selection lands in the prompt | VS Code integration | Documented `DT:README.md` |
 | Native cursor | Focused inputs use the terminal's own cursor shape, colour and blink | automatic | Documented `DT:README.md` |
 
@@ -1337,106 +1337,136 @@ Paths relative to the `CW:` pin.
 
 ## 4. Distinctive features worth considering for Craft
 
-| # | Feature | Seen in | Why it matters |
+Selected from all three subjects (Codewhale = primary, dsh-TUI and the official harness = second
+subject). Ordered by value for Craft's daemon-plus-clients model. "Why" states the reason for
+inclusion, not a commitment.
+
+| # | Feature | Seen in | Why it matters for Craft |
 |---|---|---|---|
-| 1 | Three explicit delivery paths while a turn runs: steer into the turn, queue for after, interrupt and send | dsh-TUI (`Enter` / `Tab` / `Ctrl+Enter`); Codewhale (`Ctrl-Enter` steer, `Enter` queue, `/queue`) | Removes the "what happens to my text" ambiguity that every agent TUI has |
-| 2 | Held queue after interrupt, never auto-resent, editable, "exactly once" delivery rules | dsh-TUI | Makes interruption safe; maps well onto a daemon that already persists turns |
-| 3 | One permission dial that includes Plan, live even mid-turn, applied at the next step with a transcript line per change | Codewhale | One mental model for plan mode plus approval posture; the mid-turn semantics are specified, not accidental |
-| 4 | Accidental-`Enter` guard on approvals (ignored for 0.75 s and right after typing) with a visible notice | Codewhale | Cheap, client-only safety for a real failure mode |
-| 5 | Approval scope menu (once / this conversation / always in this repo) and "edit before approve" | Codewhale | Matches Craft's approvals-with-scopes model directly |
-| 6 | Child-agent approvals raised in the parent UI with the agent id; worker shows "waiting for user" | Codewhale | Craft already has a session tree; this is the missing presentation rule |
-| 7 | Reasoning shown live, then folded under "Thought for N s" with a configurable preview and a separate detail pager; hidden entirely by one setting | Codewhale | A well-specified fold model; Craft would apply it to safe reasoning summaries only |
-| 8 | Prefix-cache stability as a product feature: every cache miss attributable, `/cache stats`, drift counter | Codewhale (crediting the official harness design) | Directly lowers cost on DeepSeek-style prefix caches; needs daemon-side instrumentation |
-| 9 | Status line composer with live preview and per-row size presets (`full` / `compact` / `hidden`) | Codewhale | Lets a small tmux pane shed chrome without losing configuration |
-| 10 | Honest metrics: TTFT and effective output rate with stated definitions; "unknown price is shown as unknown, never as free" | Codewhale | Sets a truthfulness bar for meters |
-| 11 | Receipts: per-session, per-turn list of what was done, who approved it, and what the receipt cannot show | Codewhale | Durable-event platforms can produce this cheaply; high trust value |
-| 12 | Separate recovery primitives with stated limits: conversation backtrack, proven undo, workspace restore, fork, tree | Codewhale; dsh-TUI (`/rewind`, `/tree`, `/fork`) | Clear vocabulary for a feature Craft lacks (undo/rollback) |
-| 13 | Work dock that persists finished items (goal, to-dos, agents, jobs, files) with details on `Enter` or click | Codewhale; dsh-TUI side panels | Keeps long-task state visible without scrolling the transcript |
-| 14 | Session manager as one screen for resume, home, agent view and background sessions | dsh-TUI | Fits a multi-session daemon better than a resume list |
-| 15 | Draft safety: recoverable clear (`Ctrl-U` then `Ctrl-Z`), stash, fullscreen draft editor, external editor | Both | Low-cost, high-satisfaction composer features |
-| 16 | Motion contract: provider deltas are never the animation clock; one draw loop; reduced / still modes | Codewhale | A written rule set Craft's animation work can adopt |
-| 17 | Control-character sanitisation of all model and tool text before it reaches the terminal | Removed official TUI (`displayText()`) | Security baseline for any TUI rendering untrusted output |
-| 18 | Kernel switch: one TUI over several agent back-ends (DSH, Claude, Codex) | dsh-TUI | Evidence that a client decoupled from its runtime is valued by users |
+| 1 | Three explicit delivery paths while a turn runs: steer into the turn, queue for after, interrupt and send; a **held queue** after `Esc` that is never auto-resent and is editable | dsh-TUI (`Enter` / `Tab` / `Ctrl+Enter`, held queue); Codewhale (`Ctrl-Enter` steer, `Enter` queue, `/queue`, 500 ms double-tap); harness Web (double-`Esc` stop keeps the queue) | Removes the "what happens to my text" ambiguity; maps onto a daemon that already persists turns |
+| 2 | One permission dial that includes Plan, live mid-turn, applied at the next step, with one transcript line per change | Codewhale (cycle order confirmed in source); dsh-TUI (default → plan → full-access) | One mental model for plan mode plus approval posture; Craft lacks plan mode, so the semantics are worth copying precisely |
+| 3 | Approval hardening: accidental-`Enter` guard (750 ms arming plus 200 ms quiet gap, grants only, with a visible toast), scope menu (once / conversation / repo), edit-before-approve, `Esc` fails closed, notifications never carry command text | Codewhale (source-verified); dsh-TUI (fail-closed keys, privacy of toast text) | Cheap, mostly client-only safety for a real failure mode; scopes match Craft's approvals |
+| 4 | Child-agent approvals raised in the parent UI with the agent id; worker shows "waiting for user"; `Esc` hides the card without cancelling, `g` opens the child transcript | Codewhale | Craft has a session tree; this is the missing presentation rule |
+| 5 | Reasoning shown live in a **fixed-height** ticker (3 rows), then folded to a one-line "Thought for N s" with a configurable preview and a detail pager; one setting hides it and "canonical replay receipts remain unchanged" | Codewhale (default on, 2-line preview); dsh-TUI (`thinkingFold` preview / full) | A well-specified fold model; Craft would apply it to **safe reasoning summaries only**, never raw reasoning |
+| 6 | Truthful cost and cache meters: unknown price is "unknown", never zero (about 24 typed reasons); peak / off-peak aware DeepSeek rates; per-turn pricing at its own timestamp; cache-hit shown as a stated formula; absent telemetry is "unavailable" not 0% | Codewhale; dsh-TUI (peak / idle in CNY) | Sets a truthfulness bar for meters. Note the user complaint that a per-request cache rate disagrees with session totals (dsh-TUI #2077) |
+| 7 | Prefix-cache stability as a product feature: frozen system prompt and tool catalogue, every header change logged with a reason, `/cache stats`, drift counter, compaction requests that reuse the cached prefix | Codewhale; harness (summariser replays the warm prefix, context appended after retained history) | Directly lowers cost on prefix-cache providers; needs daemon-side instrumentation |
+| 8 | Compaction design: trigger `min(0.8·W, W − O − 65536)`, keeps the newest 16% verbatim, fixed eight-section summary, model-free tool-result pruner (head 4096 / tail 1024), overflow-retry, compact-before-switching-to-a-smaller-model | Official harness | Concrete parameters for Craft's missing manual and automatic compaction |
+| 9 | Separate recovery primitives with stated limits: conversation backtrack, proven undo (refuses on incomplete records), workspace restore from side-git snapshots, fork, tree; harness adds "interrupted tool call is an unknown outcome and is never auto-retried" | Codewhale; dsh-TUI (`/rewind` forks and replays); harness | Clear vocabulary for the undo / rollback capability Craft lacks, and the unknown-outcome rule fits durable execution |
+| 10 | Session manager as one screen: park rather than stop (turn keeps running, draft kept), lock against double-driving ("held by pid"), pins, source tabs, per-row state (working / needs input / idle / failed) | dsh-TUI | Fits a multi-session daemon and multi-client attach better than a resume list |
+| 11 | Receipts: per-session and per-turn list of what was done, who approved, what ran without asking, and an explicit "Not recorded" section; one builder shared by TUI, CLI and API | Codewhale | Durable events make this cheap; high trust value |
+| 12 | Notifications designed as a policy: attention gate (only when unfocused for 2 s), duration threshold, six categories, `final-only` sub-agent completion, bounded payload with no command text, tmux and terminal quirks documented | Codewhale; dsh-TUI | Client-only, driven by existing events; the privacy rules are the part worth copying |
+| 13 | Layered authorisation order that only tightens after the typed-rule layer; Auto-Review as deterministic floor plus a fail-closed model reviewer, with blocked-call one-use retry bound to a call digest and the engine (not the host) minting "attended / unattended" | Codewhale | Informs Craft's policy design and the missing policy listing; shows how to avoid approval fatigue without a bypass flag |
+| 14 | Work dock and Agent Board: persistent to-dos, goal, agents and jobs with five states (Needs you / Working / Completed / Failed / Idle) and details on `Enter` | Codewhale; dsh-TUI side panels | Keeps long-task state visible without scrolling the transcript |
+| 15 | Defensive rendering and motion rules: control-character sanitisation of all model and tool text; a motion contract (provider deltas never drive animation, one draw loop, `Full` / `Reduced` / `Still`); `NO_COLOR`, ASCII tier, contrast floor | Removed official TUI (`displayText()`); Codewhale | Security baseline and a written rule set for Craft's animation work |
+| 16 | Client independence in practice: one TUI over several back-ends (DSH, Claude, Codex kernels), and a remote-control lease that hands a running session to a web client while the terminal becomes a read-only surface | dsh-TUI (`/kernel`); Codewhale (`/rc`) | External evidence that decoupling client and runtime is valued; the lease is the input-ownership rule Craft needs for multi-attach |
+
+Anti-patterns worth avoiding (from the same sources): an advertised "plan mode" that is not
+enforced (harness: every tool stays callable); default-on upload of the full session log to the
+model endpoint (harness `dsh_session_log`); approval grants with no always-allow store (forces
+fatigue) versus broad allows that suspend under Auto-Review; footer metrics that disagree with
+other clients.
 
 ---
 
 ## 5. Weaknesses and complaints
 
-**TODO: issue trackers and discussions were not read.** The rows below are limitations the
-projects state about themselves (**Documented**), not user complaints.
+Labels: **Issue** = user report on the project's public tracker, read through a summarised page on
+2026-12-01 (titles paraphrased, counts not exhaustive); **Self-documented** = the project states it
+itself.
 
-| Subject | Limitation | Evidence |
+| Subject | Weakness | Evidence |
 |---|---|---|
-| Official harness | No terminal UI package; a terminal front end would need "a named product or deployment" to return | `DSH:.agents/notes/archived/simplification/2026-08-04-remove-tui-package.md` |
-| Official harness | Developer preview with compatibility-breaking changes; external pull requests not accepted (web summary) | `DSH:README.md` via web summary — Unverified wording |
-| Official harness | The documented out-of-tree TUI `turtle-ui` is not publicly reachable | `DSH:apps/cli/reference/README.md:102`; 404 on fetch |
-| Codewhale | Global key chords are not user-configurable (issues #436, #437 deferred) | `CW:docs/KEYBINDINGS.md` |
-| Codewhale | `F1` is "eaten by tmux and some emulators"; several chords need the kitty keyboard protocol | same |
-| Codewhale | No OS sandbox on Windows | `CW:README.md` |
-| Codewhale | Streaming catch-up "is staged, not wired" | `CW:docs/MOTION_CONTRACT.md` |
-| Codewhale | Redraw flicker on Tilix / Terminator (auto low-motion) and on terminals with synchronized-output problems such as Ptyxis | `CW:docs/ACCESSIBILITY.md`, `CW:docs/CONFIGURATION.md` |
-| Codewhale | Vim mode documents only a minimal key set | `CW:docs/KEYBINDINGS.md` |
-| Codewhale | Terminal dock shows only the latest 64 KiB, no cursor-addressed programs; PTYs on macOS and Linux only | `CW:docs/GUIDE.md` |
-| Codewhale | Docs follow `main` and "may describe changes not yet in the latest release" | `CW:README.md` |
-| Codewhale | Very large surface (about 107 slash commands, 477k lines in the TUI crate) — a maintainability and discoverability risk; the project itself hides 27 commands as "advanced" | Source counts; `CW:crates/tui/src/commands/traits.rs` |
-| dsh-TUI | `/connect` and `/hooks` are "compatibility placeholders" | `DT:docs/interaction.en.md` |
-| dsh-TUI | `/compact` unavailable under the `minimal` preset | same |
-| dsh-TUI | No sandbox of its own; Windows profile default reported as full access with no approvals; background sessions stop when the TUI exits; cost figures are estimates | Unverified (web summary of README) |
+| Official harness | No terminal UI package; a terminal front end would need "a named product or deployment" to return | Self-documented `DSH:.agents/notes/archived/simplification/2026-08-04-remove-tui-package.md` |
+| Official harness | Developer preview with compatibility-breaking changes; the documented out-of-tree TUI profile `turtle-ui` is not reachable (404) | Self-documented `DSH:apps/cli/reference/README.md:102` |
+| Official harness | Plan mode is advisory only; approvals are one-shot with no always-allow; sandbox covers file effects only (no network, syscall or credential restriction); "not security-audited" | Self-documented `DSH:packages/plan/plan-mode/README.md`, `DSH:packages/sandbox/sandbox/README.md`, `DSH:SAFETY.md` |
+| Official harness | `dsh_session_log` (whole session log, including tool arguments and results) and plugin-package list are sent to the model endpoint by default | Self-documented `DSH:docs/deepseek-llm-api-wire-extensions.md` |
+| Official harness | No rewind, undo or file rollback found; no price or cost display found | **Unverified** (README search only) |
+| Official harness | Public tracker shows 0 issues | Issue tracker page |
+| dsh-TUI | Inline-mode repaint bugs: shrink reprints earlier screen content (#1934), stale border corner at 80x24 (#1903), bottom-aligned shrink leaves a blank band (#1923, closed), footer gap lines jitter in narrow terminals (#1926, closed) | **Issue** |
+| dsh-TUI | tmux: Sixel ignored under `$TMUX` (#2105); `Ctrl+B` clashes with tmux (documented workaround) | **Issue**; Self-documented `UG:347-348` |
+| dsh-TUI | Clipboard: "copy absolute path" drops the OSC 52 sequence and fails silently without local tools (#2080); macOS image paste blanks the composer for about 3.4 s (#1882) | **Issue** |
+| dsh-TUI | Windows: `Ctrl+G` external editor gets no keyboard input (#2074) | **Issue** |
+| dsh-TUI | Performance: slow startup with many sessions (#2101); memory retained by sub-agent activity (#2097); trackpad scroll jitter (#1786) | **Issue** |
+| dsh-TUI | Cost / cache: footer cache rate is per request, not session cumulative, so it does not match Desktop (#2077) | **Issue**; Source `DT:src/screens/StatusLine.tsx:429-440` |
+| dsh-TUI | A `/model` pick permanently overrides the harness default with no way back to "follow default" (#2104, closed); cannot create a new conversation after install (#2079) | **Issue** |
+| dsh-TUI | `/hooks` and `/connect` are compatibility placeholders; `/compact` unavailable under the `minimal` preset; no always-allow on the DSH kernel; no explicit `reasoning_content` handling in the TUI (delegated to the harness) | Self-documented / Source |
+| dsh-TUI | Cost figures are estimates from a dated price snapshot ("2026-09") | Source `DT:src/deepseekPricing.ts` |
+| Codewhale | Cache-hit accounting is the most frequent complaint: low input cache hit rate (#1177, #1120, #7564), sharp token consumption rise (#743), usage diagnostics request (#6011) | **Issue** |
+| Codewhale | Reliability: "Turn stalled" with no completion signal (#2487), stuck mid-task (#774), context-pressure warning is transient and the agent does not react (#5620) | **Issue** |
+| Codewhale | Scrolling: laggy after a long run (#6652), session box cannot scroll on Windows 10 (#1255) | **Issue** |
+| Codewhale | Sessions: picker refuses saved sessions from another runtime store (#6207); onboarding key rejection message (#7485) | **Issue** |
+| Codewhale | Agent behaviour: over-involved edits and drift (#3275), not following the constitution (#4032, 41 comments) | **Issue** |
+| Codewhale | Security gaps stated openly: path rules, workspace boundary, read deny-list and repository law do not cover shell or MCP tools (#7575); blocking hooks skip sub-agents (#7576) | **Issue**; Self-documented `CW:docs/AUTHORIZATION_ORDER.md` |
+| Codewhale | Global key chords not user-configurable (#436, #437 deferred); `F1` eaten by tmux; several chords need the kitty keyboard protocol; no OS sandbox on Windows | Self-documented `CW:docs/KEYBINDINGS.md`, `CW:README.md` |
+| Codewhale | Flicker on Tilix / Terminator and some terminals with synchronized-output problems (auto low-motion); streaming catch-up "staged, not wired"; terminal dock limited to latest 64 KiB, no cursor-addressed programs | Self-documented `CW:docs/ACCESSIBILITY.md`, `CW:docs/CONFIGURATION.md`, `CW:docs/MOTION_CONTRACT.md`, `CW:docs/GUIDE.md` |
+| Codewhale | Very large surface (107 slash commands, 477k lines in the TUI crate, an epic to decompose the TUI crate #5316, a "make Codewhale simpler" issue #7486); docs follow `main`; rename from DeepSeek-TUI to Codewhale; "not affiliated with DeepSeek" | Source counts; Issue; Self-documented `CW:README.md`, `CW:docs/REBRAND.md` |
+| Codewhale | Keyword searches for flicker, tmux, SSH, IME, copy and rename issues did not return filtered results, so those themes are **not confirmed** either way | **Unverified** |
 
 ---
 
 ## 6. Mapping hints for Craft
 
+"Client-only" = a TUI feature over existing protocol data. "Daemon / protocol" = needs a new
+capability. Craft shows only safe reasoning summaries by design, and currently lacks plan mode,
+manual compaction, durable model switching, workspace file listing, policy listing and
+undo / rollback.
+
 | Feature | What Craft would need |
 |---|---|
-| Steer / queue / interrupt delivery paths | Protocol: a "steer current turn" request and a server-side follow-up queue (or client-held queue). Client: key routing and the queued-message strip |
-| Held queue with exactly-once resend | Client-only if the queue is client-held; daemon capability if queued messages must survive a client disconnect |
-| Permission dial including Plan | **Daemon capability**: Craft lacks plan mode. Execution mode exists; a read-only plan posture and mid-turn posture change semantics must be defined in the daemon. Client: dial, footer chip, transcript line |
-| Approval scope menu, edit-before-approve | Scopes exist in the protocol; "edit the approved input" needs an approval response that carries amended arguments. Client: bar, scope menu |
-| Accidental-`Enter` guard | Client-only |
-| Child approvals in the parent view | Mostly client: Craft has a session tree and approvals; needs approval events addressable by child session and a "waiting for user" child state |
-| Reasoning fold ("Thought for N s", preview lines, detail pager) | Client-only for presentation, applied to **safe reasoning summaries only**; raw reasoning display stays out by design |
-| Manual compaction with focus text and progress | **Daemon capability** (Craft lacks manual compaction) plus a progress event |
-| Context meter, cost, cache-hit, TTFT, output rate | Daemon must expose usage, cache counters and timing per request through the protocol; client composes the status line |
-| Cache-stability report (`/cache stats`) | Daemon capability: prefix hashing and change-reason logging |
-| Model and effort switching mid-session | **Daemon capability**: Craft lacks durable model switching; needs capability negotiation for per-model effort ladders |
+| Steer / queue / interrupt delivery paths | Protocol: a "steer current turn" request and a server-side follow-up queue, or a client-held queue. Client: key routing, queued-message strip. Harness semantics to copy: `steer()` wakes the loop at the next step, `followup()` queues the next turn |
+| Held queue with exactly-once resend | Client-only if client-held; daemon capability if queued messages must survive a client disconnect |
+| Permission dial including Plan | **Daemon / protocol** (no plan mode): a read-only plan posture, mid-turn posture change applied at the next step, audit event per change, restore of the pre-plan posture on exit. Client: dial, footer chip, transcript line. Do not copy the harness's non-enforced plan mode |
+| Approval scope menu, edit-before-approve | Scopes exist; "edit the approved input" needs an approval response carrying amended arguments. Client: bar, scope menu |
+| Accidental-`Enter` guard, fail-closed `Esc` | Client-only |
+| Child approvals in the parent view | Mostly client: approval events addressable by child session, child state "waiting for user", hide-without-cancel |
+| Reasoning fold, preview lines, detail pager | Client-only presentation of **safe reasoning summaries**; fixed-height live ticker is a rendering rule; raw reasoning stays out by design |
+| Manual compaction with focus text and progress | **Daemon / protocol** (no manual compaction): operation plus progress and result events. Parameters from the harness (trigger formula, retained tail, pruner, structured summary) are a starting point |
+| Context meter, cost, cache hit, TTFT, output rate | Daemon must expose usage, cache counters (absent vs zero), timing and a price-source identifier per request; client composes the status line; price tables and peak / off-peak logic belong in a replaceable daemon-side component |
+| Cache-stability report (`/cache stats`) | Daemon: prefix hashing and change-reason logging |
+| Model and effort switching mid-session | **Daemon / protocol** (no durable model switching): capability negotiation for per-model effort ladders, switch notice to the model, compact-before-downsizing rule |
 | Status line composer and row presets | Client-only |
-| Receipts | Client-only projection over Craft's durable events and items, if approvals record who decided |
-| Backtrack (conversation only) | Fork exists; a "rewind to item" operation or fork-at-item covers it |
-| Undo / restore of file changes | **Daemon capability** Craft lacks: workspace snapshots per turn and a restore operation with refusal rules |
-| Session tree browser | Client: Craft has a session tree; needs a tree view and fork-at-point |
-| Work dock (to-dos, agents, jobs, files) | To-dos / plan items need a protocol representation; agents and processes already exist; touched files need workspace file listing, which Craft lacks |
-| `@` file mentions with fuzzy search | **Daemon capability**: workspace file listing is missing; ranking can be client-side |
+| Receipts | Client-only projection over durable events, provided approvals record who decided and what ran without asking |
+| Backtrack (conversation only), fork-and-replay rewind | Fork exists; add fork-at-item and "restore message to composer". Rewind must state that files are untouched |
+| Undo / restore of file changes | **Daemon / protocol** (no undo / rollback): per-turn workspace snapshots, a restore operation with refusal rules ("proven" changes only) |
+| Session manager (park, lock, pins, states) | Client plus a session-state projection; lock maps to Craft's attach / input-ownership model |
+| Work dock (to-dos, agents, jobs, files) | To-dos need a protocol representation; agents and processes exist; touched files need workspace file listing, which Craft lacks |
+| `@` file mentions with fuzzy search | **Daemon / protocol** (no workspace file listing); ranking can be client-side; harness rule: keep the literal `@path` in the message and do not inject file content |
 | `@git` / `@diff` curated mentions | Daemon-side resolution with byte budgets |
 | Shell mode `!` | Protocol: a user-initiated process request through the same approval and sandbox path |
-| Background jobs panel | Client: Craft has processes; needs list, tail, stdin, cancel operations exposed |
-| Notifications (approval waiting, question waiting, turn complete) | Client-only (OSC 9 / bell), driven by existing events |
+| Background jobs panel | Client: processes exist; need list, tail, stdin, cancel operations exposed |
+| Notifications | Client-only (OSC 9 / 99 / 777, bell) driven by existing events; copy the attention gate, categories and no-command-text rule |
+| Auto-Review style reviewer, typed rules, authorisation order | **Daemon / protocol**: needs policy listing and rule evaluation exposed; monotonic-tightening order is a design rule for Craft's permission evaluator |
+| Sandbox escalation retry (denied call, model retries with justification) | Daemon-side; client shows the approval |
 | Motion contract, reduced motion, ASCII tier, `NO_COLOR` | Client-only |
 | Control-character sanitisation | Client-only, mandatory |
-| Policy / rule listing (`/permissions`, `/network`) | **Daemon capability**: Craft lacks policy listing |
-| Remote control hand-off (`/rc`) | Craft's multi-client attach model already covers this; needs an input-ownership lease so two clients do not race |
-| Export (Markdown / HTML / JSON, redacted) | Client-side over replayed events; redaction rules shared |
+| Remote control / lease | Craft's multi-attach covers this; needs an input-ownership lease |
+| Export (Markdown / HTML / JSON, redacted) | Client-side over replayed events; shared redaction rules; keep a separate unredacted archive operation |
+| Session log upload to the model endpoint | Do not copy: keep any such telemetry opt-in |
 
 ---
 
 ## 7. Open questions and unverified items
 
-1. **Which subject does the owner mean?** Official DeepSeek Harness (name match), dsh-TUI (its
-   terminal UI), or Codewhale (ex DeepSeek-TUI)? See §1.3.
-2. dsh-TUI: approval prompt anatomy, questionnaire and plan-review flows, rewind semantics (does it
-   restore files?), `/btw`, trajectory scene, settings keys, themes, mouse details, headless CLI,
-   DeepSeek pricing and balance code — all unread.
-3. dsh-TUI's claim of being the harness lead's first-recommended plugin comes from its own README;
-   not corroborated from an official DeepSeek source.
-4. Official harness: built-in command list, permission preset names and semantics, approval scopes,
-   compaction behaviour, sub-agent and team presentation, KV-cache accounting, reasoning pass-back
-   rules — package READMEs unread.
-5. What `turtle-ui` is, and whether it is related to dsh-TUI.
-6. Codewhale: notifications, sub-agent and Fleet detail, MCP / skills / plugin manager screens,
-   sandbox detail, Auto-Review detail, user-defined commands, pet mode, voice input, DeepSeek price
-   table values — unread.
-7. Codewhale: rows labelled Documented were not individually confirmed in code; the keybinding doc
-   claims a test keeps it honest, which was not checked.
-8. Star, fork and commit counts come from summarised GitHub pages on 2026-12-01.
-9. Candidate table rows marked TODO (Deep Code, Reasonix, Deepy, Whale, dsh-code, others).
-10. No issue tracker was read for any subject; §5 has no user-reported complaints yet.
+1. **Which subject does the owner mean?** Codewhale (selected by the rule), `dsh` with dsh-TUI
+   (selected by the phrase), or something else? See §1.3. All three are inventoried.
+2. dsh-TUI's claim of being the harness lead's top-recommended plugin is self-claimed; no official
+   DeepSeek source corroborates it. The official WeChat account and the harness docs site were not
+   checked.
+3. What `turtle-ui` is, and whether it relates to dsh-TUI (repository is a 404).
+4. Official harness: whether rewind, undo or file checkpoints exist in code (only READMEs searched);
+   whether a price or cost display exists in code; the key and approval value of the Web `Read Only`
+   preset; per-profile default plugins; most `docs/subsystems/*.md` bodies; about 20 archived TUI
+   notes.
+5. dsh-TUI: the full shortcut-remap list, `docs/architecture.en.md`, `src/deepseekPricing.ts` lines
+   200–357, the "35 activity frames" figure, behaviour on Windows beyond what the docs state.
+6. Codewhale: rows labelled Documented in §3C.1–§3C.21 were not individually confirmed in code
+   (§3C.27 lists the ones that were); in-TUI manager view sources; the keybinding doc's claim of a
+   guarding test was not checked; default posture `accept-edits` is documented only.
+7. Issue trackers were read through summarised pages; keyword filters did not apply, so complaint
+   themes such as IME, SSH and copy are not confirmed for Codewhale or the harness.
+8. Star, fork and commit counts and last-activity dates come from summarised GitHub pages on
+   2026-12-01; several candidates show no activity date.
+9. No behaviour was observed on a screen: layout, colours, timing, flicker and key delivery are
+   unverified for every subject (no software was run).
+10. The delegated readers' reports were integrated by the lead; line citations were taken from
+    their reports and spot-checked only where marked Source in §3C.27.

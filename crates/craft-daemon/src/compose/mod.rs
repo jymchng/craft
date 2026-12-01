@@ -7,15 +7,16 @@
 //!                                              │            │
 //!                                              ▼            ▼
 //!                                            tools ──▶ worker (runner + gateway + host)
-//!                                                           │
-//!                                                           ▼
-//!                                              process recorder / process control
+//!                                              │            │
+//!                                              ▼            ▼
+//!                                   mcp (adds tools)   process recorder / process control
 //! ```
 //!
 //! Nothing here listens, recovers or accepts work: that is
 //! [`Daemon::start`](crate::Daemon::start).
 
 pub mod execution;
+pub mod mcp;
 pub mod providers;
 pub mod runtime;
 pub mod server;
@@ -103,6 +104,8 @@ pub struct Composition {
     pub metrics: MetricsRegistry,
     /// The redactor every component shares.
     pub redactor: Arc<Redactor>,
+    /// MCP servers (started by `Daemon::start`, stopped on shutdown).
+    pub mcp: craft_mcp::McpManager,
 }
 
 impl std::fmt::Debug for Composition {
@@ -169,6 +172,7 @@ pub async fn build(
 
     let providers = providers::build(config, &redactor, Some(&metrics)).await?;
     let tools = tools::build(config, &ctx, &storage, &execution, &redactor, &metrics)?;
+    let mcp = mcp::build(config, &tools.registry, &redactor)?;
 
     let usage: Arc<dyn UsageRepo> = Arc::new(storage.store.clone());
     let worker = runtime::worker(runtime::WorkerParts {
@@ -209,5 +213,6 @@ pub async fn build(
         providers,
         metrics,
         redactor,
+        mcp,
     })
 }

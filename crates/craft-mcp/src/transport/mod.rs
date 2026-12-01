@@ -104,6 +104,9 @@ pub(crate) enum OutKind {
         id: u64,
         /// Its method.
         method: String,
+        /// How long the caller waits; transport work for the request is
+        /// abandoned shortly after.
+        timeout: Duration,
     },
     /// A notification.
     Notification,

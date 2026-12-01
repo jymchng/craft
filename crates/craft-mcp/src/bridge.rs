@@ -207,9 +207,10 @@ impl Tool for McpTool {
         _env: &PermissionEnv<'_>,
     ) -> Result<ToolPermission, ToolError> {
         Ok(ToolPermission::new(self.category, Target::None).describe(format!(
-            "Call MCP tool `{}` on server `{}`",
+            "Call MCP tool `{}` on server `{}` ({})",
             one_line(&self.remote_name, 128),
-            self.server()
+            self.server(),
+            self.meta.name
         )))
     }
 

@@ -107,7 +107,9 @@ registry.register(Arc::new(WordCount::new()?))?;
 `ToolRegistry::register` compiles the schema, closes the top-level object
 (`additionalProperties: false` unless you set it), and checks the metadata. It fails on duplicate
 names/ids, bad names, empty descriptions or permission lists, zero timeouts, and replay policies
-the side-effect class forbids. MCP and custom tools register through the same call, at any time.
+the side-effect class forbids. MCP and custom tools register through the same call, at any time
+(MCP tools are registered and unregistered by `craft-mcp` as their servers come and go; see
+[`mcp.md`](mcp.md)).
 
 ### Tool-level errors vs. host errors
 

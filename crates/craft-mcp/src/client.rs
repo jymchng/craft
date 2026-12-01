@@ -438,7 +438,12 @@ impl McpClient {
             () = shared.closed.cancelled() => Err(McpError::Closed(shared.reason())),
             () = tokio::time::sleep(timeout) => Err(McpError::Timeout(timeout)),
             r = async {
-                shared.send_value(OutKind::Request { id, method: method.to_owned() }, &message).await?;
+                shared
+                    .send_value(
+                        OutKind::Request { id, method: method.to_owned(), timeout },
+                        &message,
+                    )
+                    .await?;
                 rx.await.unwrap_or_else(|_| Err(McpError::Closed(shared.reason())))
             } => r,
         };

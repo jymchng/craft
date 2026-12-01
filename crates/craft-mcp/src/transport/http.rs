@@ -45,6 +45,8 @@ const LAST_EVENT_ID: &str = "last-event-id";
 const MAX_RESUMES: u32 = 5;
 /// Upper bound of a server-requested `retry` delay.
 const MAX_RETRY: Duration = Duration::from_secs(30);
+/// Extra time a request's transport task may run after its caller's timeout.
+const REQUEST_SLACK: Duration = Duration::from_secs(5);
 /// Consecutive failures after which the optional GET stream is given up.
 const MAX_LISTEN_FAILURES: u32 = 5;
 
@@ -543,12 +545,23 @@ impl Transport for HttpTransport {
         }
         let shared = Arc::clone(&self.shared);
         match message.kind {
-            OutKind::Request { id, method } => {
-                self.spawn(shared.run_request(id, method, message.body));
+            OutKind::Request {
+                id,
+                method,
+                timeout,
+            } => {
+                // Bounded, so a server that never answers cannot accumulate
+                // tasks after the caller gave up.
+                let bound = timeout.saturating_add(REQUEST_SLACK);
+                self.spawn(async move {
+                    let _ = tokio::time::timeout(bound, shared.run_request(id, method, message.body))
+                        .await;
+                });
             }
-            OutKind::Notification | OutKind::Response => {
-                self.spawn(shared.post_message(message.body));
-            }
+            // Sent inline (the caller bounds the wait), so a notification such
+            // as `notifications/initialized` reaches the server before any
+            // request issued after it.
+            OutKind::Notification | OutKind::Response => shared.post_message(message.body).await,
         }
         Ok(())
     }

@@ -1,0 +1,12 @@
+ Resume a previous session
+
+ Filter:  Cwd  All    Status:  Active  Archived    Sort:  Updated  Created
+
+ Type to search
+
+  › say hello
+    50s ago        main
+
+───────────────────────────────────────────────────────────────────────────────────────────────────────── 1 / 1 · 100% ─
+ enter resume   ^a archive   esc start new   ^c quit   tab focus sort/filter   ←/→ change option
+ ^o dense view   ^t transcript   ^e expand   ↑/↓ browse

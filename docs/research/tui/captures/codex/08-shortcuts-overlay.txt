@@ -1,0 +1,23 @@
+
+  >_ OpenAI Codex (v0.172.0)
+     ~/.cache/craft-tui-research/sandbox-codex
+
+  Keyboard shortcuts  ·  Tab: Keyboard
+
+  Compose                       Session                                    Transcript (open first)
+  /        Commands             tab            Send message                ^t                         Open transcript
+  @        Mention files        shift+tab      Change mode                 f3                         Find text
+  !        Shell command        alt+,          Less reasoning              pgup / pgdn                Scroll
+  ^j       New line             alt+.          More reasoning              ^space                     Start selection
+  ^v       Paste image          f8             Voice                       ^home / ^end               Top / latest
+  ^g       External editor      ←              Agents (empty prompt)       shift+alt+, / shift+alt+.  Top / latest
+  ^r       Search history       alt+← / alt+→  Subagents (empty prompt)
+  esc esc  Edit last message    f4             Inspect activity
+                                ^c             Quit
+
+  /keymap customize
+
+› Ask Codex to do anything
+
+  GPT-6-Luna default · ~/.cache/craft-tui-research/sandbox-codex
+  ? / esc close

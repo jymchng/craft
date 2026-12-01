@@ -1,0 +1,16 @@
+
+  >_ OpenAI Codex (v0.172.0)
+     ~/.cache/craft-tui-research/sandbox-codex
+
+› /model         choose what model and reasoning effort to use
+  /fast          1.5x speed
+  /presets       run or save reusable prompts and slash commands
+  /ide           include current selection, open files, and other context from your IDE
+  /permissions   choose what Codex is allowed to do
+  /keymap        remap TUI shortcuts
+  /vim           toggle Vim mode for the composer
+  /experimental  toggle experimental features
+
+› /
+
+  GPT-6-Luna default · ~/.cache/craft-tui-research/sandbox-codex

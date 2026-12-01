@@ -1,0 +1,39 @@
+› say hello
+    43
+    44
+    45
+    46
+    47
+    48
+    49
+    50
+    51
+    52
+    53
+    54
+    55
+    56
+    57
+    58
+    59
+    60
+    + Show details
+
+  Worked for <1s • 17:47
+
+  Configure Status Line
+  Select which items to display in the status line.
+
+  Type to search
+
+› [x] Use theme colors      Apply colors from the active /theme
+  ───────────────────────
+  [x] model-with-reasoning  Current model name with reasoning level
+  [x] current-dir           Current working directory
+  [x] thread-name           Current thread name (omitted when unnamed)
+  [ ] model                 Current model name
+  [ ] reasoning             Current reasoning level
+  [ ] project-name          Project name (omitted when unavailable)
+↓
+  GPT-6-Luna medium fast · ~/.cache/craft-tui-research/sandbox-codex · say hello
+  space toggle · ←/→ reorder · enter save · esc cancel

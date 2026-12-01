@@ -961,7 +961,9 @@ dispatched session; `state.json` has `children: null` and `inFlight { tasks, kin
   `Needs input` the attached footer stayed `auto mode on (shift+tab to cycle)`; no `← N agents`
   count and no title change appeared, and the new `Needs input` row was visible only after
   returning (`82-hub-needs-input-above-completed.txt`). The `← for agents` hint was shown for a
-  short time after attaching and then dropped.
+  short time after attaching and then dropped. Later, in another attached session, the footer did
+  show `← 1 agent` (`87-fork-result-line-and-footer-count.txt`) once a session was waiting, so
+  the count exists but it was not refreshed within the 70 s of the first window.
 - **Draft survives a round trip [Observed]** (`83-reattach-draft-kept.txt`): text typed into an
   attached session's composer (`draft-keep-me-12345`, not sent) was still there after `Ctrl+Z`
   to the hub and `Enter` back into the same session. The draft lives in the session process the
@@ -998,3 +1000,25 @@ agents.
 Comparison with the shell-job pass: same glyph set, same cycle, same shared phase and same
 instant regrouping; the row age is irregular for model rows; the cost per animating row is lower
 only because fewer rows were active at any instant.
+
+### 13.7 `/fork`, reorder, subagent counter cadence
+
+- **`/fork` [Observed]** (`86-…` to `89-…`). In an attached session the slash menu lists `/fork
+  Copy this conversation into a new background session and keep work…`. After `Enter` the
+  composer area showed `Forking…` for about 25 s, then the transcript line `❯ /fork ⎿ session
+  waiting · long.txt chunk synopsis · 53f955e6` (name and an 8-character id). The hub gained a
+  **new row** with the same name plus a fork mark `⑂`, in `Needs input` with the activity `send a
+  prompt to start` (blocked until it receives its first prompt, as documented). The peek offered a
+  plain `❯ reply`; a reply typed there started the fork's first turn (row `Working`, then
+  `Completed` with `ok`). The original session was untouched and stayed in `Completed`.
+- **Reorder [Observed].** `Shift+↑` on a row in `Needs input` swapped it with the row above and the
+  selection followed; the order then stayed fixed across later updates (a manual order exists,
+  unlike the automatic order of `Working` rows).
+- **Subagent counters while a background agent runs [Observed, recording p9-sub3, host loaded].**
+  The task-panel row `claude  Summarize long.txt chunks` changed its right-hand text at intervals
+  of 1.2-6.8 s (median 4.4 s): elapsed (`0s`, `14s`, `15s`, `20s`, `27s`, `30s`, `32s`), and after
+  about 30 s a token counter (`34s · ↓ 7.7k tokens`). The parent's spinner line updated its
+  elapsed and token counters at similar steps (`17s`, `23s`, `25s`, `28s`, `29s`, then
+  `47s · ↓ 25 tokens`, `50s · ↓ 246 tokens`, `1m 1s · ↓ 302 tokens`); the glyph stepped about every
+  100-200 ms when it moved (same six glyphs) but stalled for up to 20 s between writes on the loaded
+  host, so cadence figures are upper bounds on regularity, not a design target.

@@ -89,6 +89,9 @@ async fn a_recorded_turn_is_replayed_offline_and_inspectable_through_the_sdk() {
         .expect("execution.list");
     assert_eq!(executions.items.len(), 1);
     let exec = serde_json::to_value(&executions.items[0].id).unwrap();
+    // The supervisor settles the finished runtime in a later commit; snapshot
+    // after that so the comparison below measures the replay alone.
+    support::wait_for_runtime_settled(&client, &s.session_id).await;
     let before = head(&client, &sid).await;
 
     // ---- create and start ---------------------------------------------------

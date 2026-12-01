@@ -128,6 +128,9 @@ pub struct RecordedToolHostParts {
     pub recorded: Vec<RecordedTool>,
     /// The live host, for policy-allowed re-execution and definitions.
     pub inner: Option<Arc<dyn ToolHost>>,
+    /// Where tool definitions (model-facing names) come from; never used to
+    /// execute. Normally the live host.
+    pub catalog: Option<Arc<dyn ToolHost>>,
     /// The fenced gateway of the replay turn.
     pub gateway: Arc<dyn WorkerGateway>,
     /// The replay turn's fencing token.
@@ -179,7 +182,10 @@ impl RecordedToolHost {
     /// Build the host.
     #[must_use]
     pub fn new(parts: RecordedToolHostParts) -> Self {
-        let specs = definitions_for(parts.inner.as_ref(), &parts.recorded);
+        let specs = definitions_for(
+            parts.catalog.as_ref().or(parts.inner.as_ref()),
+            &parts.recorded,
+        );
         Self {
             mode: parts.mode,
             config: parts.config,

@@ -144,6 +144,7 @@ impl ReplayTurnRunner {
                 config: m.configuration.clone(),
                 recorded: script.tools,
                 inner: live_tools,
+                catalog: Some(Arc::clone(&p.tools)),
                 gateway: Arc::clone(gateway),
                 token: assignment.token,
                 records: Arc::clone(&p.records),

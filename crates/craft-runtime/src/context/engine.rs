@@ -26,7 +26,10 @@ use craft_provider::{Message, ToolDefinition};
 use tokio_util::sync::CancellationToken;
 
 use super::ContextError;
-use super::compaction::{CompactionRecord, PinnedFacts, Summarizer, SummaryRequest, count_items};
+use super::compaction::{
+    CompactionRecord, PinnedFacts, Summarizer, SummaryRequest, TRIGGER_AUTOMATIC, TRIGGER_MANUAL,
+    count_items,
+};
 use super::contributors::{
     ContextContributor, ContextSnippet, ContributionContext, DEFAULT_CONTRIBUTION_MAX_BYTES,
     DEFAULT_PROJECT_FILE_MAX_BYTES, SkillProvider, render_snippets,
@@ -46,6 +49,10 @@ pub struct ContextConfig {
     pub compaction_target: f64,
     /// The newest this-many groups are never summarized.
     pub keep_recent_groups: usize,
+    /// The newest this-many groups a **manual** compaction (`session.compact`)
+    /// keeps verbatim. Smaller than `keep_recent_groups`: the user asked to
+    /// compact, so as much as possible is summarized.
+    pub manual_keep_recent_groups: usize,
     /// The newest this-many exchanges keep their full tool results.
     pub prune_keep_recent_exchanges: usize,
     /// Tool results at or below this many tokens are never pruned.
@@ -70,6 +77,7 @@ impl Default for ContextConfig {
             compaction_threshold: 0.80,
             compaction_target: 0.50,
             keep_recent_groups: 4,
+            manual_keep_recent_groups: 2,
             prune_keep_recent_exchanges: 2,
             prune_min_result_tokens: 200,
             summary_max_output_tokens: 1_500,
@@ -148,6 +156,17 @@ pub struct BuiltContext {
     /// Compactions created by this build. The caller **must persist** them
     /// (as new items plus a `context.compacted` event) before relying on them.
     pub new_compactions: Vec<CompactionRecord>,
+}
+
+/// Outcome of [`ContextEngine::compact_now`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ManualCompaction {
+    /// The new record, or `None` when there was nothing to summarize.
+    pub record: Option<CompactionRecord>,
+    /// Estimated conversation tokens (model view) before.
+    pub tokens_before: u64,
+    /// Estimated conversation tokens (model view) after.
+    pub tokens_after: u64,
 }
 
 /// Builds model requests from durable history.
@@ -297,8 +316,22 @@ impl ContextEngine {
             && total > soft
             && let Some(summarizer) = summarizer
         {
+            let span = CompactSpan {
+                target: fraction(budget, self.config.compaction_target),
+                keep_recent: self.config.keep_recent_groups,
+                trigger: TRIGGER_AUTOMATIC,
+                focus: None,
+            };
             match self
-                .compact(&mut groups, input.items, summarizer, budget, now, cancel)
+                .compact(
+                    &mut groups,
+                    input.items,
+                    summarizer,
+                    budget,
+                    &span,
+                    now,
+                    cancel,
+                )
                 .await
             {
                 Ok(Some(rec)) => {
@@ -368,12 +401,56 @@ impl ContextEngine {
             .saturating_sub(overhead)
     }
 
+    /// Summarize now, regardless of the threshold and of the session's
+    /// strategy: the span from after the first user message up to the newest
+    /// `manual_keep_recent_groups` groups (never past an unresolved tool call)
+    /// becomes one new [`CompactionRecord`] with trigger `manual`. `focus` is
+    /// the user's guidance for the summary. The caller persists the record.
+    ///
+    /// # Errors
+    ///
+    /// [`ContextError::Cancelled`], or [`ContextError::Summarization`] when the
+    /// summarizer fails (nothing is persisted then).
+    #[allow(clippy::too_many_arguments)]
+    pub async fn compact_now(
+        &self,
+        items: &[Item],
+        tools: &[ToolSpec],
+        window: WindowLimits,
+        summarizer: &dyn Summarizer,
+        focus: Option<&str>,
+        now: DateTime<Utc>,
+        cancel: &CancellationToken,
+    ) -> Result<ManualCompaction, ContextError> {
+        let dir = ToolDirectory::from_specs(tools);
+        let mut groups = build_groups(items, &dir);
+        let tokens_before = total_tokens(self.counter.as_ref(), &groups);
+        let budget = self.budget(window, 0).max(1);
+        let span = CompactSpan {
+            target: 0,
+            keep_recent: self.config.manual_keep_recent_groups,
+            trigger: TRIGGER_MANUAL,
+            focus,
+        };
+        let record = self
+            .compact(&mut groups, items, summarizer, budget, &span, now, cancel)
+            .await?;
+        let tokens_after = total_tokens(self.counter.as_ref(), &groups);
+        Ok(ManualCompaction {
+            record,
+            tokens_before,
+            tokens_after,
+        })
+    }
+
+    #[allow(clippy::too_many_arguments)]
     async fn compact(
         &self,
         groups: &mut Vec<Group>,
         items: &[Item],
         summarizer: &dyn Summarizer,
         budget: u64,
+        span_cfg: &CompactSpan<'_>,
         now: DateTime<Utc>,
         cancel: &CancellationToken,
     ) -> Result<Option<CompactionRecord>, ContextError> {
@@ -381,7 +458,7 @@ impl ContextEngine {
             return Ok(None);
         };
         let start = first_user + 1;
-        let end_exclusive = groups.len().saturating_sub(self.config.keep_recent_groups);
+        let end_exclusive = groups.len().saturating_sub(span_cfg.keep_recent);
         if start >= end_exclusive {
             return Ok(None);
         }
@@ -404,7 +481,7 @@ impl ContextEngine {
             .map(|g| group_tokens(self.counter.as_ref(), g))
             .collect();
         let total: u64 = counts.iter().sum();
-        let target = fraction(budget, self.config.compaction_target);
+        let target = span_cfg.target;
         let summary_reserve = u64::from(self.config.summary_max_output_tokens);
         let mut end = start; // exclusive
         let mut covered = 0u64;
@@ -464,6 +541,7 @@ impl ContextEngine {
                         transcript: chunk,
                         pinned: &pinned,
                         max_output_tokens: self.config.summary_max_output_tokens,
+                        focus: span_cfg.focus,
                     },
                     cancel,
                 )
@@ -485,7 +563,7 @@ impl ContextEngine {
             .map(|g| g.first)
             .ok_or_else(|| ContextError::Summarization("empty compaction span".to_owned()))?;
         let covers_through = span.iter().map(|g| g.last).max().unwrap_or(covers_from);
-        let record = CompactionRecord {
+        let mut record = CompactionRecord {
             covers_from,
             covers_through,
             covered_items: count_items(
@@ -497,6 +575,9 @@ impl ContextEngine {
             pinned,
             model: summarizer.model_name(),
             created_at: now,
+            trigger: Some(span_cfg.trigger.to_owned()),
+            tokens_before: Some(total),
+            tokens_after: None,
         };
         let replacement = Group {
             kind: GroupKind::Summary(record.clone()),
@@ -505,8 +586,29 @@ impl ContextEngine {
             item_ids: Vec::new(),
         };
         groups.splice(start..end, std::iter::once(replacement));
+        let after = total_tokens(self.counter.as_ref(), groups);
+        record.tokens_after = Some(after);
+        if let Some(Group {
+            kind: GroupKind::Summary(r),
+            ..
+        }) = groups.get_mut(start)
+        {
+            r.tokens_after = Some(after);
+        }
         Ok(Some(record))
     }
+}
+
+/// How one compaction picks its span.
+struct CompactSpan<'a> {
+    /// Stop extending the span once the rest fits this many tokens.
+    target: u64,
+    /// Newest groups never summarized.
+    keep_recent: usize,
+    /// Recorded trigger.
+    trigger: &'static str,
+    /// User guidance for the summary.
+    focus: Option<&'a str>,
 }
 
 fn fraction(value: u64, f: f64) -> u64 {

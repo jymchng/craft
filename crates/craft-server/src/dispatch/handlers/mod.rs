@@ -27,6 +27,7 @@ mod agent;
 mod auth;
 mod checkpoint;
 mod client;
+mod controls;
 mod diagnostics;
 mod event;
 mod execution;
@@ -68,6 +69,11 @@ pub struct Call<'a> {
 
 /// Routes a typed request to its namespace handler.
 pub(crate) async fn route(call: &Call<'_>, request: Request) -> HandlerResult<Response> {
+    // Session controls, catalog and workspace views share one module across
+    // the `session`, `workspace`, `provider` and `model` namespaces.
+    if controls::handles(&request) {
+        return controls::handle(call, request).await;
+    }
     match request.method().namespace() {
         "system" => system::handle(call, request).await,
         "auth" => auth::handle(call, request).await,

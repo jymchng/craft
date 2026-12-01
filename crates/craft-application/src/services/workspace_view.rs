@@ -199,8 +199,11 @@ pub struct DiffView {
 pub trait WorkspaceInspector: Send + Sync {
     /// Files of the workspace, policy-filtered, ignore rules applied when it
     /// is a git repository.
-    async fn list_files(&self, workspace: &Workspace, request: &ScanRequest)
-    -> PortResult<FileScan>;
+    async fn list_files(
+        &self,
+        workspace: &Workspace,
+        request: &ScanRequest,
+    ) -> PortResult<FileScan>;
 
     /// Git status of the workspace.
     async fn status(&self, workspace: &Workspace) -> PortResult<StatusView>;
@@ -267,7 +270,8 @@ pub struct WorkspaceViewService {
 
 impl std::fmt::Debug for WorkspaceViewService {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("WorkspaceViewService").finish_non_exhaustive()
+        f.debug_struct("WorkspaceViewService")
+            .finish_non_exhaustive()
     }
 }
 
@@ -358,9 +362,7 @@ impl WorkspaceViewService {
                 matching.dedup_by(|a, b| a.path == b.path);
                 let next_cursor = if matching.len() > limit {
                     matching.truncate(limit);
-                    matching
-                        .last()
-                        .map(|e| encode_cursor(&e.path, &filter_key))
+                    matching.last().map(|e| encode_cursor(&e.path, &filter_key))
                 } else {
                     None
                 };
@@ -583,9 +585,9 @@ fn match_segments(pattern: &[String], parts: &[&str]) -> bool {
             (0..=parts.len()).any(|skip| match_segments(rest, &parts[skip..]))
         }
         Some((first, rest)) => match parts.split_first() {
-            Some((part, tail)) => match_segment(first.as_bytes(), part.as_bytes()) && {
-                match_segments(rest, tail)
-            },
+            Some((part, tail)) => {
+                match_segment(first.as_bytes(), part.as_bytes()) && { match_segments(rest, tail) }
+            }
             None => false,
         },
     }

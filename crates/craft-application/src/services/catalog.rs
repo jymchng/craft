@@ -76,8 +76,11 @@ pub trait ModelCatalog: Send + Sync {
     /// # Errors
     ///
     /// [`PortError::NotFound`] when `provider` is not registered.
-    async fn lookup(&self, provider: Option<&ProviderId>, model: &ModelId)
-    -> PortResult<ModelLookup>;
+    async fn lookup(
+        &self,
+        provider: Option<&ProviderId>,
+        model: &ModelId,
+    ) -> PortResult<ModelLookup>;
 
     /// The daemon's default provider and model, when configured.
     fn default_model(&self) -> Option<(Option<ProviderId>, ModelId)>;

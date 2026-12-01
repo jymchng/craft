@@ -271,7 +271,9 @@ mod tests {
     #[test]
     fn summary_facts_parse_the_runtime_record() {
         let json = r#"{"covers_from":2,"covers_through":9,"covered_items":7,"summary":"s","pinned":{},"model":"m","created_at":"2026-12-01T10:00:00Z","trigger":"manual","tokens_before":900,"tokens_after":120}"#;
-        let msg = format!("Earlier conversation compacted (items 2-9).\n<!--{COMPACTION_SUMMARY_MARKER} {json} -->");
+        let msg = format!(
+            "Earlier conversation compacted (items 2-9).\n<!--{COMPACTION_SUMMARY_MARKER} {json} -->"
+        );
         let facts = SummaryFacts::from_item(&status_item(msg.clone(), true)).unwrap();
         assert_eq!((facts.covers_from, facts.covers_through), (2, 9));
         assert_eq!(facts.tokens_after, Some(120));

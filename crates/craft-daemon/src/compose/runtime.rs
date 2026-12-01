@@ -26,7 +26,9 @@ use craft_domain::clock::Clock;
 use craft_execution::ProcessManager;
 use craft_observability::{MetricsRegistry, Redactor, RetryPolicy};
 use craft_runtime::agent::{AgentProfile, AgentRegistry, AgentRunner, RunnerConfig};
-use craft_runtime::context::{ContextEngine, ConversationSource, ProjectInstructions};
+use craft_runtime::context::{
+    ContextConfig, ContextEngine, ConversationSource, ProjectInstructions,
+};
 use craft_runtime::seam::TurnRunner;
 use craft_runtime::supervisor::{
     RuntimeSupervisor, SupervisorConfig, SupervisorDeps, SupervisorMetrics,
@@ -167,6 +169,13 @@ pub fn build_gateway(
 /// Build the agent runner, the fenced gateway and the in-process worker host,
 /// and make the worker schedulable (step 4 of the construction order).
 ///
+/// The context engine's tunables. One function so that the engine and the
+/// facts reported by `session.context` (compaction threshold) agree.
+#[must_use]
+pub fn context_config() -> ContextConfig {
+    ContextConfig::default()
+}
+
 /// # Errors
 ///
 /// When the runner cannot be built or the worker cannot register.
@@ -176,6 +185,7 @@ pub async fn worker(parts: WorkerParts<'_>) -> Result<Arc<WorkerHost>, DaemonErr
         Arc::clone(&parts.execution.executors),
     ));
     let context = ContextEngine::default()
+        .with_config(context_config())
         .with_contributor(Arc::new(ProjectInstructions::new(Arc::clone(&source))));
 
     let mut runner_config = RunnerConfig::new(parts.providers.default_model.clone());

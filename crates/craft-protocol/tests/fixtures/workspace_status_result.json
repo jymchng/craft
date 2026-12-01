@@ -1,0 +1,13 @@
+{
+  "branch": "feat/parser",
+  "head": "4b825dc642cb6eb9a060e54bf8d69288fbee4904",
+  "upstream": "origin/feat/parser",
+  "ahead": 2,
+  "behind": 0,
+  "clean": false,
+  "files": [
+    { "path": "README.md", "change": "untracked" },
+    { "path": "src/lexer.rs", "original_path": "src/tokens.rs", "change": "renamed", "staged": true },
+    { "path": "src/parser.rs", "change": "modified", "unstaged": true }
+  ]
+}

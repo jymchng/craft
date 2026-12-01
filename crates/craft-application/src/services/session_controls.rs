@@ -19,8 +19,7 @@ use std::sync::Arc;
 use chrono::{DateTime, Utc};
 use craft_domain::authz::Operation;
 use craft_domain::entities::{
-    CompactionStrategy, ModelInfo, ProviderInvocation, ReasoningEffort, Session, Turn,
-    UsageTotals,
+    CompactionStrategy, ModelInfo, ProviderInvocation, ReasoningEffort, Session, Turn, UsageTotals,
 };
 use craft_domain::events::EventPayload;
 use craft_domain::events::payloads::SessionUpdatedPayload;
@@ -329,14 +328,12 @@ impl SessionControlService {
                     .ctx
                     .retry_races(|| create_compaction_turn(&self.ctx, &cmd, id, &request))
                     .await?;
-                if let Err(e) = self
-                    .ctx
-                    .collab
-                    .scheduler
-                    .enqueue(id, &turn.value.id)
-                    .await
-                {
-                    warn(&cmd, "scheduler hand-off failed; compaction stays queued", &e);
+                if let Err(e) = self.ctx.collab.scheduler.enqueue(id, &turn.value.id).await {
+                    warn(
+                        &cmd,
+                        "scheduler hand-off failed; compaction stays queued",
+                        &e,
+                    );
                 }
                 let session = self.ctx.ports.sessions.get(id).await?;
                 Ok(CompactionStarted { session, turn })
@@ -394,10 +391,7 @@ impl SessionControlService {
         });
         Ok(ContextReport {
             session_id: session.id,
-            provider: info
-                .as_ref()
-                .map(|i| i.provider_id.clone())
-                .or(provider),
+            provider: info.as_ref().map(|i| i.provider_id.clone()).or(provider),
             model,
             model_source,
             context_window: info.as_ref().map(|i| i.capabilities.context_window),

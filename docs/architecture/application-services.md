@@ -42,6 +42,9 @@ flowchart LR
 | `OrchestrationService` | `orchestration.rs` | parent / child sessions and delegations |
 | `RecoveryService` | `recovery.rs` | startup recovery pass |
 | `DiagnosticsService` | `diagnostics.rs` | structural health checks, `inspect_session` |
+| `CatalogService` | `catalog.rs` | `provider.list` / `model.list` over the `ModelCatalog` port; validation of model selections (`unknown_provider`, `unknown_model`, `reasoning_unsupported`) |
+| `SessionControlService` | `session_controls.rs`, `compaction.rs` | `set_model` (validated, durable, from the next turn), `compact` (queues a compaction turn), `context` (window usage report), `usage` (totals from usage records) ([section 6a](#6a-session-controls)) |
+| `WorkspaceViewService` | `workspace_view.rs` | `list_files` / `status` / `diff` of a session's workspace over the `WorkspaceInspector` port; filtering, glob, sorting and keyset pagination |
 | `ServiceContext`, `Principal`, `ServiceError` | `context.rs`, `principal.rs`, `error.rs` | shared environment, caller identity, error taxonomy |
 
 `Services` (in `services/mod.rs`) is a thin facade that builds every service over one
@@ -176,9 +179,38 @@ Implemented elsewhere; fakes live in `services::testing`.
 | `RuntimeControl { interrupt_turn, cancel_work, terminate_runtime, deliver_input, notify_approval_resolved }` | the runtime supervisor | commands to the execution plane; **idempotent**; `Ok(NoRuntime)` when nothing owns the session |
 | `TurnScheduler { enqueue, withdraw }` | the scheduler | at-least-once hand-off of `Queued` turns; lease acquisition is the real gate |
 | `ApprovalPolicyEngine { check_decision }` | `craft-permissions` | extra veto only; built-in rules (any / owner-only / designated / N-of-M) are always enforced atomically by `ApprovalRepo::decide` |
+| `ModelCatalog { providers, models, lookup, default_model }` | daemon `RegistryModelCatalog` over the provider registry | read-only; listings cached by the adapter; `lookup` distinguishes `Listed`, `Unverified` (provider cannot list) and `Unknown` |
+| `WorkspaceInspector { list_files, status, diff }` | daemon adapter over the workspace executor + executor-backed git | read-only; executor path policy applies (sensitive paths never returned); `Unsupported` for git views of non-git workspaces |
 
-All of these are called **after** the durable state change has committed, so a failure never loses a
-decision; the service logs and relies on recovery / re-delivery for liveness.
+All of the mutating out-calls are called **after** the durable state change has committed, so a
+failure never loses a decision; the service logs and relies on recovery / re-delivery for liveness.
+The read-only ports (`ModelCatalog`, `WorkspaceInspector`, `UsageRepo`) are wired through
+`ServiceExtensions` (`Services::with_extensions`); without them the operations answer `unsupported`
+and model selections are refused.
+
+## 6a. Session controls
+
+* **Model switching** (`set_model`): authorize `Operation::Update` (editor), merge the patch into the
+  stored `SessionConfig`, validate provider / model / reasoning effort with the `ModelCatalog`, then
+  one `SessionRepo::update` with `session.updated` (`changed_fields`: `config` plus
+  `config.provider` / `config.model` / `config.reasoning_effort`). The agent loop reads the
+  configuration once per turn, so the change applies from the next turn and never to one in flight.
+  `session.update` with a configuration whose model selection changed runs the same validation
+  (`check_config_change`).
+* **Manual compaction** (`compact`): a *compaction turn*. One `UnitOfWork::commit` writes the turn,
+  its input item (a completed `status_update` carrying a `CompactionRequest` marker, never model
+  visible), `turn.created` / `item.created` / `turn.queued` and the session's move to `queued`; the
+  turn is then handed to the scheduler. It is refused (`session_conflict`, `active_turn_id`) while any
+  turn is executing or queued, so it never races the agent loop. The worker runs the context
+  engine's summarization instead of the loop (see `agent-runtime.md`). Markers are defined once in
+  `compaction.rs` (`COMPACTION_SUMMARY_MARKER`, `COMPACTION_REQUEST_MARKER`).
+* **Context report** (`context`): model from the session configuration, else the most recent
+  provider request (current turn, then up to 20 earlier turns), else the catalog default; window
+  facts from `ModelCatalog::lookup`; last request's input tokens from the provider invocation's
+  reported (else estimated) usage; the newest summary item (transcript pages of `status_update`
+  items, newest first, bounded) for `last_compaction`. Unknown values stay `None`.
+* **Usage** (`usage`): pages the session's `UsageRecord`s and sums them overall and per provider /
+  model (`UsageTotals`).
 
 ## 7. Known port limitations (reported, worked around)
 

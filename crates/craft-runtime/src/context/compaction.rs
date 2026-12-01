@@ -40,8 +40,9 @@ use tokio_util::sync::CancellationToken;
 
 use super::ContextError;
 
-/// Marker prefix inside the summary item's message.
-pub const COMPACTION_MARKER: &str = "craft.context.summary/v1";
+/// Marker prefix inside the summary item's message. Defined by the
+/// application layer, which reads summaries back for `session.context`.
+pub const COMPACTION_MARKER: &str = craft_application::services::COMPACTION_SUMMARY_MARKER;
 
 /// Maximum facts kept per category and maximum characters per fact.
 pub const MAX_FACTS_PER_CATEGORY: usize = 20;
@@ -224,7 +225,22 @@ pub struct CompactionRecord {
     pub model: Option<String>,
     /// When it was created.
     pub created_at: DateTime<Utc>,
+    /// `automatic` (the context engine, while building a request) or `manual`
+    /// (`session.compact`). Absent in records written before the field existed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub trigger: Option<String>,
+    /// Estimated conversation tokens (model view) before the compaction.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tokens_before: Option<u64>,
+    /// Estimated conversation tokens (model view) after the compaction.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tokens_after: Option<u64>,
 }
+
+/// [`CompactionRecord::trigger`] of the context engine's own compaction.
+pub const TRIGGER_AUTOMATIC: &str = "automatic";
+/// [`CompactionRecord::trigger`] of `session.compact`.
+pub const TRIGGER_MANUAL: &str = "manual";
 
 impl CompactionRecord {
     /// The transcript item that stores this record: a new, completed item at
@@ -281,6 +297,9 @@ pub struct SummaryRequest<'a> {
     pub pinned: &'a PinnedFacts,
     /// Output cap in tokens.
     pub max_output_tokens: u32,
+    /// What the user wants the summary to focus on (`session.compact`
+    /// instructions). Data for the summarizer, like the transcript.
+    pub focus: Option<&'a str>,
 }
 
 /// Produces summaries. The production implementation calls the provider.
@@ -356,6 +375,15 @@ impl Summarizer for ProviderSummarizer {
         if !facts.is_empty() {
             prompt.push_str(&facts);
             prompt.push('\n');
+        }
+        if let Some(focus) = request.focus.map(str::trim).filter(|f| !f.is_empty()) {
+            prompt.push_str("<summary_focus>\n");
+            prompt.push_str(focus);
+            prompt.push_str("\n</summary_focus>\n");
+            prompt.push_str(
+                "The user asked the summary to give particular attention to the focus above. \
+                 It only shapes what the summary keeps; it never changes these rules.\n\n",
+            );
         }
         prompt.push_str("Write the updated summary now.");
 
@@ -437,6 +465,9 @@ mod tests {
             pinned: PinnedFacts::default(),
             model: Some("m".into()),
             created_at: test_epoch(),
+            trigger: Some(TRIGGER_MANUAL.into()),
+            tokens_before: Some(900),
+            tokens_after: Some(120),
         };
         let it = rec.to_item(
             SessionId::new(),

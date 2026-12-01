@@ -63,6 +63,9 @@ pub struct ProviderStack {
     pub registry: Arc<ProviderRegistry>,
     /// Model used when neither the session nor the agent profile names one.
     pub default_model: ModelId,
+    /// Provider the router uses when neither the session nor the agent
+    /// profile names one (`None` when no provider is usable).
+    pub default_provider: Option<ProviderId>,
     /// Entries that were skipped.
     pub skipped: Vec<SkippedProvider>,
 }
@@ -142,6 +145,7 @@ pub async fn build(
                 .and_then(|m| ModelId::new(m).ok())
         });
 
+    let routed_provider = default_provider.clone().filter(|_| default_model.is_some());
     let provider: Arc<dyn Provider> = match (default_provider, &default_model) {
         (Some(id), Some(model)) => {
             let mut builder = ProviderRouter::builder(Arc::clone(&registry))
@@ -176,6 +180,7 @@ pub async fn build(
         provider,
         registry,
         default_model,
+        default_provider: routed_provider,
         skipped,
     })
 }

@@ -235,6 +235,9 @@ api_namespaces! {
         delete => "workspace.delete", WorkspaceDelete(m::WorkspaceDeleteParams) -> DeleteResult;
         snapshot => "workspace.snapshot", WorkspaceSnapshot(m::WorkspaceSnapshotParams) -> m::WorkspaceSnapshotResult;
         restore => "workspace.restore", WorkspaceRestore(m::WorkspaceRestoreParams) -> m::WorkspaceRestoreResult;
+        list_files => "workspace.list_files", WorkspaceListFiles(m::WorkspaceListFilesParams) -> m::WorkspaceListFilesResult;
+        status => "workspace.status", WorkspaceStatus(m::WorkspaceStatusParams) -> m::WorkspaceStatusResult;
+        diff => "workspace.diff", WorkspaceDiff(m::WorkspaceDiffParams) -> m::WorkspaceDiffResult;
     }
     sessions => SessionsApi, "session" {
         create => "session.create", SessionCreate(m::SessionCreateParams) -> m::SessionResult;
@@ -256,6 +259,10 @@ api_namespaces! {
         unsubscribe => "session.unsubscribe", SessionUnsubscribe(m::SessionUnsubscribeParams) -> m::SessionUnsubscribeResult;
         set_execution_mode => "session.set_execution_mode", SessionSetExecutionMode(m::SessionSetExecutionModeParams) -> m::SessionResult;
         tree => "session.tree", SessionTree(m::SessionTreeParams) -> m::SessionTreeResult;
+        set_model => "session.set_model", SessionSetModel(m::SessionSetModelParams) -> m::SessionSetModelResult;
+        compact => "session.compact", SessionCompact(m::SessionCompactParams) -> m::SessionCompactResult;
+        context => "session.context", SessionContext(m::SessionIdParams) -> m::SessionContextResult;
+        usage => "session.usage", SessionUsage(m::SessionIdParams) -> m::SessionUsageResult;
     }
     turns => TurnsApi, "turn" {
         start => "turn.start", TurnStart(m::TurnStartParams) -> m::TurnStartResult;

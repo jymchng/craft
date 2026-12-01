@@ -19,6 +19,7 @@
 pub mod agent;
 pub mod checkpoint;
 pub mod common;
+pub mod controls;
 pub mod diagnostics;
 pub mod event;
 pub mod event_api;

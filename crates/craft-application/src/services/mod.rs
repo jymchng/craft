@@ -39,6 +39,10 @@ pub use attachment::{
     AttachRequest, AttachResult, AttachmentService, ClientCapabilities, ClientHello, Negotiated,
     Presence, Registration, ServerCapabilities,
 };
+pub use catalog::{CatalogService, ModelCatalog, ModelLookup, NoModelCatalog, ProviderEntry};
+pub use compaction::{
+    COMPACTION_REQUEST_MARKER, COMPACTION_SUMMARY_MARKER, CompactionRequest, SummaryFacts,
+};
 pub use context::{
     ApprovalConfig, Collaborators, CommandCtx, DiagnosticsConfig, Ports, QueuePolicy, RelayConfig,
     ServiceContext, ServiceLimits, SubscriptionLimits,
@@ -68,20 +72,16 @@ pub use project::{
 pub use recovery::{REQUIRES_INTERVENTION_CODE, RecoveryReport, RecoveryService};
 pub use relay::{OutboxRelay, RelayHandle, RelaySink, ShutdownReport};
 pub use session::{CreateSession, ForkRequest, SessionPatch, SessionService};
-pub use catalog::{CatalogService, ModelCatalog, ModelLookup, NoModelCatalog, ProviderEntry};
-pub use compaction::{
-    COMPACTION_REQUEST_MARKER, COMPACTION_SUMMARY_MARKER, CompactionRequest, SummaryFacts,
-};
 pub use session_controls::{
     CompactionInfo, CompactionStarted, ContextReport, ControlsConfig, ModelChange, ModelSelection,
     ModelSource, ModelUsageTotals, SessionControlService, UsageReport,
 };
-pub use workspace_view::{
-    DiffQuery, DiffView, FileDiff, FileEntry, FilePage, FileQuery, FileScan, FileStatus,
-    NoWorkspaceInspector, ScanRequest, ScanSource, StatusView, WorkspaceInspector,
-    WorkspaceViewService,
-};
 pub use snapshot::SessionSnapshotView;
 pub use turn::{
     MAX_INPUT_BYTES, StartDisposition, StartTurn, StartedTurn, SteerOutcome, TurnService,
+};
+pub use workspace_view::{
+    ChangeKind, DiffQuery, DiffView, EntryKind, FileDiff, FileEntry, FilePage, FileQuery, FileScan,
+    FileStatus, NoWorkspaceInspector, ScanRequest, ScanSource, StatusView, WorkspaceInspector,
+    WorkspaceViewService,
 };

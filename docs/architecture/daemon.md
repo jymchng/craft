@@ -79,8 +79,9 @@ late binding, no global and no `unsafe`.
 | 1 | `compose::storage` | `SqliteStore` (migrations, WAL), `Ports`, `FsArtifactStore` | configuration, paths |
 | 2 | `compose::execution` | `WorkspaceExecutor`, `ExecutorRegistry`, `ProcessManager`, `GitWorkspaceOps`, `WorkspaceAdmission` | ports |
 | 3 | `compose::runtime::supervisor` | `RuntimeSupervisor` | **ports only**, process manager |
-| 4 | `compose` | `ServiceContext`, `Services` | ports, supervisor (as `TurnScheduler` + `RuntimeControl`), workspace ops |
+| 4 | `compose` | `ServiceContext` | ports, supervisor (as `TurnScheduler` + `RuntimeControl`), workspace ops |
 | 5 | `compose::providers` | `ProviderRegistry`, `ProviderRouter` | configuration, redactor |
+| 5a | `compose` | `Services` with `ServiceExtensions` (`RegistryModelCatalog`, `UsageRepo`, `ExecutorWorkspaceInspector`, compaction threshold from `runtime::context_config`) | service context, providers, executor |
 | 6 | `compose::tools` | `PermissionBroker` over `DurableApprovalSink`, `ToolRegistry` with the built-ins, `ToolRuntime` | service context, executors, artifacts |
 | 7 | `compose::runtime::worker` | `AgentRunner`, `StoreGateway`, `WorkerHost`; registers the worker | providers, tools, supervisor |
 | 8 | `compose` | `ProcessEventRecorder`, `ManagedProcessControl` | service context, process manager |
@@ -111,6 +112,8 @@ lives in the composition root.
 | `StoreEventPublisher` | `ports::EventPublisher` | `EventStore` | Durable event types are appended (with the caller's fencing token); the relay fans out. Ephemeral stream types (`tool.execution.output`, ...) are never stored and are dropped until the live sink is attached (`HOOK(ephemeral-sink)`) |
 | `ManagedProcessControl` | `craft_server::ProcessControl` | `ProcessManager` | Authorizes against the session; cwd confined to the workspace |
 | `ProcessEventRecorder` | owned task | `ProcessRepo`, `EventStore` | Persists process lifecycle; output stays in the manager's log buffer |
+| `RegistryModelCatalog` | `services::ModelCatalog` | `ProviderRegistry` + skipped entries | `provider.list` / `model.list` and model-selection validation. Listings cached (5 min; failures 30 s), each bounded by 10 s; never exposes credentials |
+| `ExecutorWorkspaceInspector` | `services::WorkspaceInspector` | `WorkspaceExecutor` + `ExecutorGitRunner` | `workspace.list_files` / `status` / `diff`: git through the executor, files through the executor's path policy (sensitive paths never returned), diff text redacted |
 
 ### Providers
 

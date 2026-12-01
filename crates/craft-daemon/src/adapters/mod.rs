@@ -17,10 +17,12 @@
 //! | [`StoreEventPublisher`] | `craft_application::ports::EventPublisher` | `EventStore` |
 //! | [`ManagedProcessControl`] | `craft_server::ProcessControl` | `craft_execution::ProcessManager` |
 //! | [`ProcessEventRecorder`] | (owned task) | `ProcessRepo`, `EventStore` |
+//! | [`RegistryModelCatalog`] | `craft_application::services::ModelCatalog` | `craft_provider::ProviderRegistry` |
 
 mod admission;
 mod approval;
 mod artifact_store;
+mod catalog;
 mod conversation;
 mod executors;
 mod process;
@@ -33,6 +35,7 @@ pub use approval::{
     DurableApprovalSink, LogAuditSink, StoredPolicyStore, configured_rules, default_effect,
 };
 pub use artifact_store::FsArtifactStore;
+pub use catalog::RegistryModelCatalog;
 pub use conversation::RepoConversationSource;
 pub use executors::WorkspaceExecutor;
 pub use process::{ManagedProcessControl, ProcessEventRecorder};

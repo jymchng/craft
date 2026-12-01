@@ -56,7 +56,7 @@ pub enum GoldenOutcome {
     /// The call produced a response.
     Response {
         /// The response after [`normalize_response`].
-        response: ChatResponse,
+        response: Box<ChatResponse>,
     },
     /// The call failed.
     Error {
@@ -76,7 +76,7 @@ impl GoldenOutcome {
     pub fn of(result: &ProviderResult<ChatResponse>) -> Self {
         match result {
             Ok(response) => Self::Response {
-                response: normalize_response(response.clone()),
+                response: Box::new(normalize_response(response.clone())),
             },
             Err(e) => Self::of_error(e),
         }

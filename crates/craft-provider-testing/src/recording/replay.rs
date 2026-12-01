@@ -552,11 +552,9 @@ mod tests {
     }
 
     fn provider(
-        c: &Cassette,
         transport: Arc<dyn craft_provider::HttpTransport>,
         base: String,
     ) -> AnthropicProvider {
-        let _ = c;
         AnthropicProvider::builder()
             .api_key(REPLAY_API_KEY)
             .base_url(base)
@@ -605,7 +603,7 @@ mod tests {
         ] {
             let c = cassette();
             let t = c.mocked_transport(&opts).unwrap();
-            let p = provider(&c, Arc::new(t.clone()), c.placeholder_base_url());
+            let p = provider(Arc::new(t.clone()), c.placeholder_base_url());
             let (first, second) = drive(&p).await;
             check(&first, &second);
             t.assert_request_count(2);
@@ -621,7 +619,7 @@ mod tests {
         let t = c
             .mocked_transport(&ReplayOptions::new().timing(ReplayTiming::Recorded))
             .unwrap();
-        let p = provider(&c, Arc::new(t), c.placeholder_base_url());
+        let p = provider(Arc::new(t), c.placeholder_base_url());
         let started = tokio::time::Instant::now();
         let _ = p
             .stream(chat("weather in Oslo?"), &CallContext::new())
@@ -638,7 +636,7 @@ mod tests {
         let c = cassette();
         // Wrong text.
         let t = c.clone().into_mocked_transport().unwrap();
-        let p = provider(&c, Arc::new(t.clone()), c.placeholder_base_url());
+        let p = provider(Arc::new(t.clone()), c.placeholder_base_url());
         let err = p
             .stream(chat("weather in Bergen?"), &CallContext::new())
             .await
@@ -648,7 +646,7 @@ mod tests {
 
         // Out of order: the second recorded request first.
         let t = c.clone().into_mocked_transport().unwrap();
-        let p = provider(&c, Arc::new(t.clone()), c.placeholder_base_url());
+        let p = provider(Arc::new(t.clone()), c.placeholder_base_url());
         assert!(
             p.complete(chat("again"), &CallContext::new())
                 .await
@@ -659,7 +657,7 @@ mod tests {
         // Structure matching accepts other text but still not other tools.
         let opts = ReplayOptions::new().matching(RequestMatching::Structure);
         let t = c.mocked_transport(&opts).unwrap();
-        let p = provider(&c, Arc::new(t.clone()), c.placeholder_base_url());
+        let p = provider(Arc::new(t.clone()), c.placeholder_base_url());
         let mut with_tool = chat("weather in Bergen?");
         with_tool.tools = vec![ToolDefinition::new("t", "d", json!({"type": "object"}))];
         assert!(p.stream(with_tool, &CallContext::new()).await.is_err());
@@ -676,7 +674,6 @@ mod tests {
             let c = cassette();
             let server = c.mocked_server(&opts).await.unwrap();
             let p = provider(
-                &c,
                 Arc::new(ReqwestTransport::new().unwrap()),
                 c.server_base_url(&server),
             );
@@ -736,7 +733,7 @@ mod tests {
         });
         assert!(c.has_transport_errors());
         let t = c.clone().into_mocked_transport().unwrap();
-        let p = provider(&c, Arc::new(t), c.placeholder_base_url());
+        let p = provider(Arc::new(t), c.placeholder_base_url());
         let e = p
             .complete(chat("hi"), &CallContext::new())
             .await

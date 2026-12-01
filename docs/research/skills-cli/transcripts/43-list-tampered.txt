@@ -1,0 +1,15 @@
+$ (cwd=$STUDY/project) npx --yes skills@1.9.1 list
+Project Skills
+project-website        ./.agents/skills/project-website       
+  Agents: not linked  Source: $STUDY/ai-skills-copy
+python-project         ./.agents/skills/python-project        
+  Agents: not linked  Source: $STUDY/ai-skills-copy
+std                    ./.agents/skills/std                   
+  Agents: not linked  Source: $STUDY/ai-skills-copy  modified (differs from the lock)
+typescript-application ./.agents/skills/typescript-application
+  Agents: not linked  Source: $STUDY/ai-skills-copy
+vulnerabilities-scan   ./.agents/skills/vulnerabilities-scan  
+  Agents: not linked  Source: $STUDY/ai-skills-copy
+webapp-project         ./.agents/skills/webapp-project        
+  Agents: not linked  Source: $STUDY/ai-skills-copy
+exit=0

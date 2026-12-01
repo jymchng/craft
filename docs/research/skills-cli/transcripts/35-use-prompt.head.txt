@@ -1,0 +1,18 @@
+You are being given a Skill to execute for the user's next request.
+
+Use the following SKILL.md as your instructions:
+
+<SKILL.md>
+---
+name: std
+description: Evidence-driven GitHub project investigation, enhancement discovery, human approval, implementation, verification, and continuous improvement. Use when translating user intent into actionable GitHub issues and managing their co
+---
+
+# GitHub Workflow Standard
+
+A workflow for improving a GitHub project in two separated halves, with a human
+decision between them:
+
+1. **Discovery.** Understand what the user wants, investigate
+
+[... trimmed; full prompt was 8694 bytes = the SKILL.md plus a wrapper sentence and the support-dir path]

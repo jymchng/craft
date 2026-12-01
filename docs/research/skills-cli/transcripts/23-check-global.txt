@@ -1,0 +1,6 @@
+$ (cwd=$STUDY/project-claude) npx --yes skills@1.9.1 check -g
+Checking for skill updates…
+6 skill(s) cannot be checked automatically:
+  • project-website, python-project, typescript-application, vulnerabilities-scan, webapp-project, std (Local path)
+    To update: npx skills add $STUDY/ai-skills-copy -g -y
+exit=0

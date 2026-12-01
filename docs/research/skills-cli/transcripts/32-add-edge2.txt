@@ -1,0 +1,29 @@
+$ (cwd=$STUDY/project-edge2) npx --yes skills@1.9.1 add $STUDY/fixtures/edge2 -a universal -y
+┌   skills 
+│
+│  Tip: use the --yes (-y) and --global (-g) flags to install without prompts.
+│
+◇  Source: $STUDY/fixtures/edge2
+│
+◇  Local path validated
+│
+│
+●  Skill: edge2
+│
+│  bad filename
+│
+◇  Installation Summary ───╮
+│                          │
+│  ./.agents/skills/edge2  │
+│    universal: Universal  │
+│                          │
+├──────────────────────────╯
+│
+◇  Installation complete
+│
+■  Failed to install 1
+│
+│    ✗ edge2 → Universal: ENOENT: no such file or directory, stat '$STUDY/fixtures/edge2/bad�.txt'
+│
+└  Done!  Review skills before use; they run with full agent permissions.
+exit=0

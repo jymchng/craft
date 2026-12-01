@@ -1,0 +1,130 @@
+yaml available: True
+
+== project-website  (dir project-website)
+   SKILL.md: 14298 bytes, CRLF=False, BOM=False
+   frontmatter: 1288 bytes, 4 lines
+   field 'name': string(15 chars, 15 bytes, 1 line(s))
+   field 'description': string(930 chars, 932 bytes, 1 line(s))
+   field 'compatibility': string(288 chars, 288 bytes, 1 line(s))
+   field 'license': string(3 chars, 3 bytes, 1 line(s))
+   name == dir name: True | name matches ^[a-z0-9-]+$: True | name len: 15
+   description > 1024 chars: False
+   body: 13001 bytes, 216 lines, headings(h1/h2/h3): 2/5/8
+   body links into sub-dirs: 0
+   top-level dirs : ['references', 'scripts', 'template', 'template-chat', 'tests']
+   top-level files: ['.gitignore', 'AGENTS.md', 'CLAUDE.md', 'LICENSE', 'README.md', 'SKILL.md']
+   files (hashable): 111, bytes: 381841, executable-bit files: 52, symlinks: 0, files with NUL: 0, text files with CRLF: 0
+   extensions: {'.tsx': 42, '.ts': 19, '.md': 15, '(none)': 9, '.mjs': 6, '.py': 6, '.json': 5, '.toml': 2}
+   references/: 5 files
+   scripts/: 2 files
+   template/: 91 files
+   tests/: 3 files
+   has AGENTS.md (1587 bytes)
+   has CLAUDE.md (1613 bytes)
+   has README.md (1407 bytes)
+   has LICENSE (1089 bytes)
+
+== python-project  (dir python-project)
+   SKILL.md: 32250 bytes, CRLF=False, BOM=False
+   frontmatter: 1569 bytes, 5 lines
+   field 'name': string(14 chars, 14 bytes, 1 line(s))
+   field 'description': string(1005 chars, 1011 bytes, 1 line(s))
+   field 'compatibility': string(356 chars, 356 bytes, 1 line(s))
+   field 'license': string(3 chars, 3 bytes, 1 line(s))
+   field 'argument-hint': string(117 chars, 117 bytes, 1 line(s))
+   name == dir name: True | name matches ^[a-z0-9-]+$: True | name len: 14
+   description > 1024 chars: False
+   body: 30672 bytes, 463 lines, headings(h1/h2/h3): 1/8/11
+   body links into sub-dirs: 0
+   top-level dirs : ['references', 'scripts', 'skills', 'template', 'tests']
+   top-level files: ['.gitignore', 'AGENTS.md', 'CHANGELOG.md', 'CLAUDE.md', 'LICENSE', 'README.md', 'SKILL.md', 'llms-full.txt', 'llms.txt']
+   files (hashable): 44, bytes: 290543, executable-bit files: 0, symlinks: 0, files with NUL: 0, text files with CRLF: 0
+   extensions: {'.md': 18, '.py': 11, '(none)': 5, '.txt': 4, '.yml': 3, '.yaml': 1, '.in': 1, '.toml': 1}
+   references/: 5 files
+   scripts/: 2 files
+   template/: 25 files
+   tests/: 2 files
+   has llms.txt (2289 bytes)
+   has llms-full.txt (10070 bytes)
+   has AGENTS.md (4051 bytes)
+   has CLAUDE.md (2337 bytes)
+   has README.md (17516 bytes)
+   has LICENSE (1089 bytes)
+   has CHANGELOG.md (4032 bytes)
+
+== typescript-application  (dir typescript-application)
+   SKILL.md: 10812 bytes, CRLF=False, BOM=False
+   frontmatter: 907 bytes, 2 lines
+   field 'name': string(22 chars, 22 bytes, 1 line(s))
+   field 'description': string(863 chars, 863 bytes, 1 line(s))
+   name == dir name: True | name matches ^[a-z0-9-]+$: True | name len: 22
+   description > 1024 chars: False
+   body: 9896 bytes, 170 lines, headings(h1/h2/h3): 1/8/7
+   body links into sub-dirs: 0
+   top-level dirs : ['references', 'templates', 'tests']
+   top-level files: ['AGENTS.md', 'CLAUDE.md', 'README.md', 'SKILL.md']
+   files (hashable): 222, bytes: 1034857, executable-bit files: 0, symlinks: 0, files with NUL: 0, text files with CRLF: 0
+   extensions: {'.ts': 117, '.md': 50, '(none)': 19, '.json': 10, '.yaml': 7, '.yml': 7, '.example': 3, '.js': 3}
+   references/: 16 files
+   templates/: 201 files
+   tests/: 1 files
+   has AGENTS.md (4688 bytes)
+   has CLAUDE.md (1534 bytes)
+   has README.md (8602 bytes)
+
+== vulnerabilities-scan  (dir vulnerabilities-scan)
+   SKILL.md: 16871 bytes, CRLF=False, BOM=False
+   frontmatter: 1402 bytes, 4 lines
+   field 'name': string(20 chars, 20 bytes, 1 line(s))
+   field 'description': string(954 chars, 956 bytes, 1 line(s))
+   field 'compatibility': string(373 chars, 373 bytes, 1 line(s))
+   field 'license': string(3 chars, 3 bytes, 1 line(s))
+   name == dir name: True | name matches ^[a-z0-9-]+$: True | name len: 20
+   description > 1024 chars: False
+   body: 15460 bytes, 224 lines, headings(h1/h2/h3): 1/5/9
+   body links into sub-dirs: 0
+   top-level dirs : ['.agenthicc', '.pytest_cache', '.research', '.ruff_cache', '.scratch', 'docs', 'prds', 'references', 'schemas', 'scripts', 'templates', 'tests']
+   top-level files: ['.gitignore', 'README.md', 'SKILL.md']
+   files (hashable): 949, bytes: 24734698, executable-bit files: 2, symlinks: 0, files with NUL: 7, text files with CRLF: 3
+   extensions: {'.json': 733, '.py': 48, '.md': 35, '.html': 24, '(none)': 17, '.yml': 13, '.sql': 9, '.c': 9}
+   references/: 8 files
+   scripts/: 44 files
+   templates/: 4 files
+   tests/: 137 files
+   has README.md (28080 bytes)
+
+== webapp-project  (dir webapp-project)
+   SKILL.md: 21032 bytes, CRLF=False, BOM=False
+   frontmatter: 977 bytes, 2 lines
+   field 'name': string(14 chars, 14 bytes, 1 line(s))
+   field 'description': string(941 chars, 941 bytes, 1 line(s))
+   name == dir name: True | name matches ^[a-z0-9-]+$: True | name len: 14
+   description > 1024 chars: False
+   body: 20046 bytes, 327 lines, headings(h1/h2/h3): 1/6/9
+   body links into sub-dirs: 0
+   top-level dirs : ['docs', 'references', 'template', 'tests']
+   top-level files: ['README.md', 'SKILL.md']
+   files (hashable): 232, bytes: 1198206, executable-bit files: 3, symlinks: 0, files with NUL: 0, text files with CRLF: 0
+   extensions: {'.ts': 87, '.tsx': 83, '.md': 28, '.json': 10, '(none)': 7, '.yml': 5, '.mjs': 3, '.sql': 3}
+   references/: 19 files
+   template/: 208 files
+   tests/: 1 files
+   has README.md (19665 bytes)
+
+== std  (dir github-workflows/std)
+   SKILL.md: 8358 bytes, CRLF=False, BOM=False
+   frontmatter: 267 bytes, 2 lines
+   field 'name': string(3 chars, 3 bytes, 1 line(s))
+   field 'description': string(244 chars, 244 bytes, 1 line(s))
+   name == dir name: True | name matches ^[a-z0-9-]+$: True | name len: 3
+   description > 1024 chars: False
+   body: 8082 bytes, 143 lines, headings(h1/h2/h3): 1/7/0
+   body links into sub-dirs: 0
+   top-level dirs : ['references', 'scripts', 'templates', 'tests']
+   top-level files: ['SKILL.md']
+   files (hashable): 25, bytes: 96308, executable-bit files: 0, symlinks: 0, files with NUL: 0, text files with CRLF: 0
+   extensions: {'.md': 22, '.py': 3}
+   references/: 12 files
+   scripts/: 2 files
+   templates/: 8 files
+   tests/: 2 files

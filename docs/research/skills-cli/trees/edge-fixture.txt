@@ -1,0 +1,5 @@
+d .
+d ./.agents
+d ./.agents/skills
+d ./.agents/skills/edge-fixture
+f ./skills-lock.json

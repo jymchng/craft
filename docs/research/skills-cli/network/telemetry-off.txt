@@ -1,0 +1,10 @@
+skills add <copy> --full-depth -s std -s python-project -a claude-code -a universal -y  ->  blocked network attempts: 0
+skills add <copy> --full-depth -s std -g -a universal -y  ->  blocked network attempts: 0
+skills list  ->  blocked network attempts: 0
+skills check  ->  blocked network attempts: 0
+skills update -p -y  ->  blocked network attempts: 0
+skills check -g  ->  blocked network attempts: 0
+skills remove std -y  ->  blocked network attempts: 0
+skills remove python-project -g -y  ->  blocked network attempts: 0
+skills remove --all  ->  blocked network attempts: 0
+--- distinct blocked targets:

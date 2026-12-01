@@ -1,0 +1,15 @@
+$ (cwd=$STUDY/project) npx --yes skills@1.9.1 experimental_install -a universal
+│
+●  5 skills already installed (use --force to reinstall)
+│
+▲  std does not match skills-lock.json; restoring the locked version
+│
+●  Restoring 1 skill from skills-lock.json into .agents/skills/
+│
+◒  Downloading 1 source…◐  Downloading 1 source…◓  Downloading 1 source…◑  Downloading 1 source…◒  Downloading 1 source…◐  Downloading 1 source…◓  Downloading 1 source…◑  Downloading 1 source…◒  Downloading 1 source….◐  Downloading 1 source
+(node:PID) Warning: Keys with collection values will be stringified due to JS Object restrictions: "{ project_name }". Set mapAsMap: true to use object keys.
+(Use `node --trace-warnings ...` to show where the warning was created)
+◇  Downloaded 1 source
+│
+◆  Restored std
+exit=0

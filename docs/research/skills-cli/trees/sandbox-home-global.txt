@@ -1,0 +1,18 @@
+d .
+d ./.agents
+f ./.agents/.skill-lock.json
+d ./.agents/skills
+d ./.agents/skills/project-website
+d ./.agents/skills/std
+d ./.agents/skills/typescript-application
+d ./.agents/skills/vulnerabilities-scan
+d ./.agents/skills/webapp-project
+d ./.cache
+d ./.claude
+d ./.claude/skills
+l ./.claude/skills/webapp-project ../../.agents/skills/webapp-project
+d ./.config
+d ./.local
+d ./.local/state
+d ./.local/state/skills
+d ./tmp

@@ -1,0 +1,11 @@
+== CLI hash  d6a0b94b569042c3  reference algorithm (README)
+differs     d3cf9bf2e196f0d7  no CRLF normalisation
+differs     d787cff73e9dc5f7  normalise CRLF in binary (NUL) files too
+differs     874216884c9b7b54  also turn lone CR into LF
+differs     c32d8a4cc600bc2d  locale-ish (case-folded) sort
+differs     434a3da0f2991031  sort by length then path
+differs     ae946a48105a32ea  omit the length field
+differs     e65b4eaae19c512e  also exclude node_modules (v1 behaviour)
+differs     24fdc457add2a17f  do not follow symlinks
+differs     285499ab64f60ef4  follow symlinks that point outside the skill
+differs     cf81af9cdcdd3546  do not exclude metadata.json

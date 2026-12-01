@@ -1,0 +1,8 @@
+d .
+d ./.agents
+d ./.agents/skills
+d ./.agents/skills/std
+d ./.claude
+d ./.claude/skills
+d ./.claude/skills/std
+f ./skills-lock.json

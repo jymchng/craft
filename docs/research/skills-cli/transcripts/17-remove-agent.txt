@@ -1,0 +1,10 @@
+$ (cwd=$STUDY/project-both) npx --yes skills@1.9.1 remove python-project -a claude-code -y
+│
+◇  Found 5 unique installed skill(s)
+│
+◇  Removal process complete
+│
+◆  Successfully removed 1 skill(s)
+│
+└  Done!
+exit=0

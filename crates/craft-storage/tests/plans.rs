@@ -65,7 +65,11 @@ async fn hot_queries_use_indexes_on_a_large_session() {
         append_n(&store, s.id, 1000, clock.now()).await;
     }
     let turn = queued_turn(s.id, 1, None, clock.now());
-    common::ports(&store).turns.create(turn.clone()).await.unwrap();
+    common::ports(&store)
+        .turns
+        .create(turn.clone())
+        .await
+        .unwrap();
     for chunk in 0..10u64 {
         let mut batch = WriteBatch::new();
         for i in 1..=500u64 {
@@ -91,7 +95,8 @@ async fn hot_queries_use_indexes_on_a_large_session() {
         let now = clock.now() + chrono::Duration::seconds(i);
         let other = root_session_in(projects[(i % 5) as usize], &format!("s{i}"), &[], now);
         common::ports(&store)
-            .sessions.create(other.clone(), vec![created_event(&other, now)])
+            .sessions
+            .create(other.clone(), vec![created_event(&other, now)])
             .await
             .unwrap();
     }
@@ -212,7 +217,8 @@ async fn hot_queries_use_indexes_on_a_large_session() {
     // And the real ports on this dataset behave (and are fast).
     let t = Instant::now();
     let page = common::ports(&store)
-        .events.read_range(
+        .events
+        .read_range(
             &s.id,
             Some(craft_application::contract::seq(25_000)),
             None,
@@ -225,7 +231,8 @@ async fn hot_queries_use_indexes_on_a_large_session() {
     let read_ms = t.elapsed();
     let t = Instant::now();
     let tp = common::ports(&store)
-        .transcript.page(
+        .transcript
+        .page(
             &s.id,
             TranscriptAnchor::Latest,
             50,
@@ -238,7 +245,8 @@ async fn hot_queries_use_indexes_on_a_large_session() {
     let page_ms = t.elapsed();
     let t = Instant::now();
     let listed = common::ports(&store)
-        .sessions.list(&SessionQuery {
+        .sessions
+        .list(&SessionQuery {
             filter: SessionFilter {
                 project_id: Some(projects[0]),
                 ..SessionFilter::default()

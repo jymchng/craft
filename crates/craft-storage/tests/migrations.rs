@@ -162,16 +162,20 @@ async fn upgrade_from_frozen_v1_preserves_rows_and_takes_a_backup() {
         .unwrap();
     let now = clock.now();
     let s = root_session("kept", &["a", "b"], now);
-    common::ports(&v1).sessions.create(s.clone(), vec![created_event(&s, now)])
+    common::ports(&v1)
+        .sessions
+        .create(s.clone(), vec![created_event(&s, now)])
         .await
         .unwrap();
-    common::ports(&v1).events.append(
-        &s.id,
-        vec![queued_event(s.id, now)],
-        AppendOptions::default(),
-    )
-    .await
-    .unwrap();
+    common::ports(&v1)
+        .events
+        .append(
+            &s.id,
+            vec![queued_event(s.id, now)],
+            AppendOptions::default(),
+        )
+        .await
+        .unwrap();
     v1.close().await;
 
     // Upgrade with a synthetic version 2.
@@ -187,11 +191,18 @@ async fn upgrade_from_frozen_v1_preserves_rows_and_takes_a_backup() {
     assert_eq!(got.value.title, "kept");
     assert_eq!(got.value.tags.len(), 2);
     assert_eq!(
-        common::ports(&v2).events.last_sequence(&s.id).await.unwrap().map(|x| x.get()),
+        common::ports(&v2)
+            .events
+            .last_sequence(&s.id)
+            .await
+            .unwrap()
+            .map(|x| x.get()),
         Some(2)
     );
     assert_eq!(
-        common::ports(&v2).events.read_range(&s.id, None, None, 10, &EventFilter::default())
+        common::ports(&v2)
+            .events
+            .read_range(&s.id, None, None, 10, &EventFilter::default())
             .await
             .unwrap()
             .len(),
@@ -211,7 +222,16 @@ async fn upgrade_from_frozen_v1_preserves_rows_and_takes_a_backup() {
     let old = open_with(&backup, clock.clone(), migrator(&[(1, "initial", V1)]))
         .await
         .unwrap();
-    assert_eq!(common::ports(&old).sessions.get(&s.id).await.unwrap().value.title, "kept");
+    assert_eq!(
+        common::ports(&old)
+            .sessions
+            .get(&s.id)
+            .await
+            .unwrap()
+            .value
+            .title,
+        "kept"
+    );
     old.close().await;
 }
 
@@ -313,7 +333,16 @@ async fn an_interrupted_migration_leaves_the_database_restartable() {
     )
     .await
     .unwrap();
-    assert_eq!(common::ports(&fixed).sessions.get(&s.id).await.unwrap().value.title, "survivor");
+    assert_eq!(
+        common::ports(&fixed)
+            .sessions
+            .get(&s.id)
+            .await
+            .unwrap()
+            .value
+            .title,
+        "survivor"
+    );
     assert_eq!(fixed.health().await.unwrap().schema_version, 2);
     let _ = PortErrorKind::NotFound;
 }

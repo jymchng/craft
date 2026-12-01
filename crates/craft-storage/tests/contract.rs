@@ -2,6 +2,8 @@
 //! and on an in-memory database. These are the same suites the in-memory backend passes, which
 //! is what keeps "services tested on memory behave the same on SQLite" honest (ADR 0011).
 
+#![allow(clippy::unwrap_used, clippy::expect_used)]
+
 use std::future::Future;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU32, Ordering};

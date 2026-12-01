@@ -68,8 +68,12 @@ fn bench(c: &mut Criterion) {
     g.bench_function("event_append_batch_50", |b| {
         b.iter(|| {
             let batch = (0..50).map(|_| queued_event(batched, now())).collect();
-            rt.block_on(ports(&store).events.append(&batched, batch, AppendOptions::default()))
-                .unwrap()
+            rt.block_on(
+                ports(&store)
+                    .events
+                    .append(&batched, batch, AppendOptions::default()),
+            )
+            .unwrap()
         });
     });
 
@@ -79,7 +83,8 @@ fn bench(c: &mut Criterion) {
         for _ in 0..20 {
             let batch = (0..1000).map(|_| queued_event(big, now())).collect();
             ports(&store)
-                .events.append(&big, batch, AppendOptions::default())
+                .events
+                .append(&big, batch, AppendOptions::default())
                 .await
                 .unwrap();
         }
@@ -87,14 +92,23 @@ fn bench(c: &mut Criterion) {
     let mid = Sequence::new(10_000).unwrap();
     g.bench_function("event_range_read_100_of_20k", |b| {
         b.iter(|| {
-            rt.block_on(ports(&store).events.read_range(&big, Some(mid), None, 100, &EventFilter::default()))
-                .unwrap()
+            rt.block_on(ports(&store).events.read_range(
+                &big,
+                Some(mid),
+                None,
+                100,
+                &EventFilter::default(),
+            ))
+            .unwrap()
         });
     });
 
     // Outbox fetch: oldest 100 undelivered rows (20k+ are pending).
     g.bench_function("outbox_fetch_100", |b| {
-        b.iter(|| rt.block_on(ports(&store).outbox.fetch_undelivered(100)).unwrap());
+        b.iter(|| {
+            rt.block_on(ports(&store).outbox.fetch_undelivered(100))
+                .unwrap()
+        });
     });
 
     // Session create: row + tags + the session.created event in one transaction.
@@ -102,8 +116,12 @@ fn bench(c: &mut Criterion) {
     g.bench_function("session_create", |b| {
         b.iter(|| {
             let s = root_session_in(project, "bench", &["a", "b"], now());
-            rt.block_on(ports(&store).sessions.create(s.clone(), vec![created_event(&s, now())]))
-                .unwrap()
+            rt.block_on(
+                ports(&store)
+                    .sessions
+                    .create(s.clone(), vec![created_event(&s, now())]),
+            )
+            .unwrap()
         });
     });
 
@@ -124,8 +142,12 @@ fn bench(c: &mut Criterion) {
 
     // Session get (metadata retrieval).
     let one = root_session_in(project, "one", &[], now());
-    rt.block_on(ports(&store).sessions.create(one.clone(), vec![created_event(&one, now())]))
-        .unwrap();
+    rt.block_on(
+        ports(&store)
+            .sessions
+            .create(one.clone(), vec![created_event(&one, now())]),
+    )
+    .unwrap();
     g.bench_function("session_get", |b| {
         b.iter(|| rt.block_on(ports(&store).sessions.get(&one.id)).unwrap());
     });
@@ -134,7 +156,8 @@ fn bench(c: &mut Criterion) {
     let ts = root_session_in(project, "transcript", &[], now());
     rt.block_on(async {
         ports(&store)
-            .sessions.create(ts.clone(), vec![created_event(&ts, now())])
+            .sessions
+            .create(ts.clone(), vec![created_event(&ts, now())])
             .await
             .unwrap();
         let mut turn = Turn::new(ts.id, Ordinal::FIRST, None, None, now());
@@ -182,7 +205,8 @@ fn bench(c: &mut Criterion) {
                     let store = store.clone();
                     hs.push(tokio::spawn(async move {
                         ports(&store)
-                            .events.append(
+                            .events
+                            .append(
                                 &contended,
                                 vec![queued_event(contended, now())],
                                 AppendOptions::default(),

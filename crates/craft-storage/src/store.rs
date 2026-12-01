@@ -26,7 +26,7 @@ use sqlx::pool::PoolConnection;
 use sqlx::sqlite::{
     SqliteConnectOptions, SqliteJournalMode, SqlitePool, SqlitePoolOptions, SqliteSynchronous,
 };
-use sqlx::{Row, SqlSafeStr, Sqlite, SqliteConnection, Transaction};
+use sqlx::{Connection, Row, SqlSafeStr, Sqlite, SqliteConnection, Transaction};
 
 use crate::config::{Location, StorageConfig, Synchronous};
 use crate::error::{StorageError, db};
@@ -81,6 +81,8 @@ pub(crate) struct Inner {
     pub policy: PartialStreamPolicy,
     pub location: Location,
     pub read_only: bool,
+    /// Options for short-lived administrative connections (backups): same file, not `query_only`.
+    pub admin: Option<SqliteConnectOptions>,
 }
 
 impl std::fmt::Debug for Inner {
@@ -223,6 +225,7 @@ impl SqliteStore {
             Self::migrate(&write, &config, &migrator).await?;
         }
 
+        let admin = file.then(|| connect_options(&config, false));
         let read = if file {
             SqlitePoolOptions::new()
                 .max_connections(config.read_pool_size)
@@ -247,6 +250,7 @@ impl SqliteStore {
                 policy: config.partial_stream_policy,
                 location: config.location,
                 read_only: config.read_only,
+                admin,
             }),
         })
     }
@@ -275,6 +279,7 @@ impl SqliteStore {
                 policy,
                 location: i.location.clone(),
                 read_only: i.read_only,
+                admin: i.admin.clone(),
             }),
         }
     }
@@ -456,10 +461,28 @@ impl SqliteStore {
     /// Safe while the daemon runs (readers and the writer are not blocked for the duration of
     /// the copy under WAL). `dest` must not exist. See `docs/operations/backups.md`.
     pub async fn backup_to(&self, dest: &Path) -> Result<(), StorageError> {
-        if matches!(self.inner.location, Location::Memory) {
-            // A private in-memory database has a single connection; VACUUM INTO works on it.
+        match &self.inner.admin {
+            // File database: a dedicated connection, so neither the single writer nor the read
+            // pool is held for the duration of the copy.
+            Some(options) => {
+                let mut conn = SqliteConnection::connect_with(options)
+                    .await
+                    .map_err(|e| open_err(&e))?;
+                let r = backup_on(&mut conn, dest).await;
+                let _ = conn.close().await;
+                r
+            }
+            // A private in-memory database has one connection; use it.
+            None => {
+                let mut conn = self
+                    .inner
+                    .write
+                    .acquire()
+                    .await
+                    .map_err(|e| StorageError::Port(db(e)))?;
+                backup_on(&mut conn, dest).await
+            }
         }
-        backup_into(&self.inner.read, dest).await
     }
 
     /// Truncate the WAL file (`PRAGMA wal_checkpoint(TRUNCATE)`).
@@ -493,6 +516,14 @@ impl SqliteStore {
 }
 
 async fn backup_into(pool: &SqlitePool, dest: &Path) -> Result<(), StorageError> {
+    let mut conn = pool
+        .acquire()
+        .await
+        .map_err(|e| StorageError::Port(db(e)))?;
+    backup_on(&mut conn, dest).await
+}
+
+async fn backup_on(conn: &mut SqliteConnection, dest: &Path) -> Result<(), StorageError> {
     let text = dest
         .to_str()
         .ok_or_else(|| StorageError::Io("backup path is not valid UTF-8".to_owned()))?;
@@ -506,7 +537,7 @@ async fn backup_into(pool: &SqlitePool, dest: &Path) -> Result<(), StorageError>
     }
     sqlx::query("VACUUM INTO ?")
         .bind(text)
-        .execute(pool)
+        .execute(&mut *conn)
         .await
         .map_err(|e| StorageError::Port(db(e)))?;
     Ok(())

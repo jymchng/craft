@@ -24,8 +24,7 @@ use crate::error::{corrupt, db};
 use crate::events::stream_state;
 use crate::store::SqliteStore;
 use crate::stored::{
-    KeyKind, Keyset, exists, insert, keyset_page, load, load_opt, overwrite, query_values,
-    upsert,
+    KeyKind, Keyset, exists, insert, keyset_page, load, load_opt, overwrite, query_values, upsert,
 };
 
 // ---------------------------------------------------------------------------------------------

@@ -494,7 +494,24 @@ pub enum McpTransport {
     Http,
 }
 
+/// When a configured MCP server is connected.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum McpConnect {
+    /// Connect in the background when the daemon starts.
+    #[default]
+    Eager,
+    /// Connect only when the server is first used through the MCP manager
+    /// (an explicit start, or a resource/prompt request).
+    Lazy,
+}
+
 /// A configured MCP server (`[[mcp.servers]]`).
+///
+/// MCP servers are only ever read from configuration the user controls: the
+/// repository (project/workspace) layers cannot set the `mcp` section unless
+/// the repository is explicitly trusted (see
+/// [`UNTRUSTED_LAYER_ALLOWED_SECTIONS`](crate::UNTRUSTED_LAYER_ALLOWED_SECTIONS)).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct McpServerConfig {
@@ -502,20 +519,56 @@ pub struct McpServerConfig {
     pub name: String,
     /// Transport.
     pub transport: McpTransport,
-    /// Command to spawn (stdio).
+    /// Program to spawn (stdio). Executed directly (argv), never by a shell.
     pub command: Option<String>,
     /// Command arguments (stdio).
     pub args: Vec<String>,
+    /// Working directory of the server process (stdio).
+    pub cwd: Option<PathBuf>,
     /// Endpoint URL (http).
     pub url: Option<String>,
     /// Non-secret environment variables for the server process.
     pub env: BTreeMap<String, String>,
     /// Secret environment variables, by reference.
     pub env_refs: BTreeMap<String, CredentialRef>,
+    /// Names of daemon environment variables passed through to the server
+    /// process in addition to the built-in allow-list (`PATH`, `HOME`, ...).
+    /// Everything else in the daemon's environment is withheld.
+    pub env_passthrough: Vec<String>,
+    /// Non-secret HTTP headers (http).
+    pub headers: BTreeMap<String, String>,
+    /// Secret HTTP headers, by reference; the resolved value is sent verbatim
+    /// (http).
+    pub header_refs: BTreeMap<String, CredentialRef>,
+    /// Bearer token sent as `Authorization: Bearer <token>` (http).
+    pub bearer_token: Option<CredentialRef>,
     /// Whether the server is started.
     pub enabled: bool,
-    /// Startup timeout.
+    /// When the server is connected.
+    pub connect: McpConnect,
+    /// Startup (connect + initialize + first tool listing) timeout.
     pub startup_timeout_seconds: u64,
+    /// Timeout of protocol requests other than tool calls.
+    pub request_timeout_seconds: u64,
+    /// Upper bound of one tool call.
+    pub tool_timeout_seconds: u64,
+    /// Reconnect attempts after a connection failure before the server is
+    /// marked failed (0 disables reconnecting).
+    pub max_restarts: u32,
+    /// Only tools whose MCP name matches one of these globs are offered
+    /// (empty: every tool).
+    pub allow_tools: Vec<String>,
+    /// Tools whose MCP name matches one of these globs are never offered
+    /// (wins over `allow_tools`).
+    pub deny_tools: Vec<String>,
+    /// Tools (globs over the MCP name) the user declares read-only: they are
+    /// recorded as `recordable` instead of `unknown` side effects. Approval
+    /// policy is unaffected.
+    pub read_only_tools: Vec<String>,
+    /// Trust the server's self-description: its `readOnlyHint` tool
+    /// annotations are honoured like `read_only_tools`. Never affects
+    /// permissions.
+    pub trust: bool,
 }
 
 impl Default for McpServerConfig {
@@ -525,11 +578,24 @@ impl Default for McpServerConfig {
             transport: McpTransport::Stdio,
             command: None,
             args: Vec::new(),
+            cwd: None,
             url: None,
             env: BTreeMap::new(),
             env_refs: BTreeMap::new(),
+            env_passthrough: Vec::new(),
+            headers: BTreeMap::new(),
+            header_refs: BTreeMap::new(),
+            bearer_token: None,
             enabled: true,
+            connect: McpConnect::Eager,
             startup_timeout_seconds: 30,
+            request_timeout_seconds: 60,
+            tool_timeout_seconds: 300,
+            max_restarts: 5,
+            allow_tools: Vec::new(),
+            deny_tools: Vec::new(),
+            read_only_tools: Vec::new(),
+            trust: false,
         }
     }
 }

@@ -423,6 +423,26 @@ dependencies = [
 ]
 
 [[package]]
+name = "craft-provider-testing"
+version = "0.1.0"
+dependencies = [
+ "async-trait",
+ "bytes",
+ "craft-domain",
+ "craft-observability",
+ "craft-provider",
+ "futures",
+ "proptest",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "thiserror",
+ "tokio",
+ "tokio-util",
+ "url",
+]
+
+[[package]]
 name = "crossbeam-channel"
 version = "0.5.17"
 source = "registry+https://github.com/rust-lang/crates.io-index"

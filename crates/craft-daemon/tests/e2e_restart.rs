@@ -17,7 +17,7 @@ use craft_config::PermissionPolicy;
 use craft_provider_testing::server::emulation::ToolCall;
 use serde_json::{Value, json};
 use support::{
-    assert_contiguous, connect, events_until, git_repo, mock, params, rule, scenario, start,
+    assert_ordered, connect, events_until, git_repo, mock, params, rule, scenario, start,
     start_turn, stop, subscribe, transcript, wait_for_status, within,
 };
 
@@ -86,7 +86,7 @@ async fn a_pending_approval_survives_a_restart_and_the_turn_finishes_once() {
     )
     .await;
     let before = events_until(&mut sub, "permission.requested").await;
-    assert_contiguous(&before);
+    assert_ordered(&before);
     wait_for_status(&client, &s.session_id, "waiting_for_approval").await;
 
     let pending = client
@@ -166,10 +166,9 @@ async fn a_pending_approval_survives_a_restart_and_the_turn_finishes_once() {
         .await
         .expect("permission.approve");
     let after = events_until(&mut sub, "turn.completed").await;
-    assert_contiguous(&after);
-    assert_eq!(
-        after.first().unwrap().sequence,
-        before.last().unwrap().sequence + 1,
+    assert_ordered(&after);
+    assert!(
+        after.first().unwrap().sequence > before.last().unwrap().sequence,
         "new events continue the old sequence"
     );
     assert_eq!(

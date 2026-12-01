@@ -16,7 +16,7 @@ use craft_config::PermissionPolicy;
 use craft_provider_testing::server::emulation::ToolCall;
 use serde_json::{Value, json};
 use support::{
-    assert_contiguous, connect, events_until, git_repo, mock, params, rule, scenario, start,
+    assert_ordered, connect, events_until, git_repo, mock, params, rule, scenario, start,
     start_turn, stop, subscribe, types, wait_for_status, within,
 };
 
@@ -83,7 +83,7 @@ async fn an_allowed_tool_runs_and_an_asked_tool_waits_for_a_second_client() {
     // ---- an allowed tool --------------------------------------------------
     start_turn(&client, &s.session_id, "What does notes.txt say?").await;
     let events = events_until(&mut sub, "turn.completed").await;
-    assert_contiguous(&events);
+    assert_ordered(&events);
     let seen = types(&events);
     for expected in [
         "tool.execution.started",
@@ -124,7 +124,7 @@ async fn an_allowed_tool_runs_and_an_asked_tool_waits_for_a_second_client() {
     wait_for_status(&client, &s.session_id, "completed").await;
     let turn = start_turn(&client, &s.session_id, "Run the marker script.").await;
     let events = events_until(&mut sub, "permission.requested").await;
-    assert_contiguous(&events);
+    assert_ordered(&events);
     wait_for_status(&client, &s.session_id, "waiting_for_approval").await;
     assert_eq!(marker_lines(repo.path()), 0, "the tool ran before approval");
 

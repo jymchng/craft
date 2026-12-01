@@ -107,6 +107,12 @@ pub fn rule(tool: &str, effect: PermissionPolicy) -> PermissionRuleConfig {
 pub fn config(root: &Path, base_url: &str, rules: Vec<PermissionRuleConfig>) -> CraftConfig {
     let key_file = root.join("api-key");
     std::fs::write(&key_file, API_KEY).unwrap();
+    // The file resolver refuses credential files readable by group or others.
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&key_file, std::fs::Permissions::from_mode(0o600)).unwrap();
+    }
     let mut config = CraftConfig::default();
     config.providers = vec![ProviderConfig {
         name: "mock".to_owned(),
@@ -138,14 +144,17 @@ pub fn write_config(root: &Path, config: &CraftConfig) -> PathBuf {
 
 /// Build and start a daemon rooted at `root` (unix socket only).
 pub async fn start(root: &Path, config: CraftConfig) -> DaemonHandle {
-    Daemon::builder(config, CraftPaths::rooted(root))
+    let daemon = Daemon::builder(config, CraftPaths::rooted(root))
         .listen(Listen::Disabled)
         .build()
         .await
-        .expect("daemon builds")
-        .start()
-        .await
-        .expect("daemon starts")
+        .expect("daemon builds");
+    assert!(
+        daemon.providers().skipped.is_empty(),
+        "a configured provider was not usable: {:?}",
+        daemon.providers().skipped
+    );
+    daemon.start().await.expect("daemon starts")
 }
 
 /// Shut a daemon down and require a clean, complete shutdown.
@@ -312,9 +321,20 @@ pub async fn events_until_matching(
         match next {
             Some(Ok(SessionEvent::Event(event))) => {
                 let stop = done(&event);
+                // A turn that failed while the test waits for something else
+                // will never produce it: fail now, with the reasons.
+                let dead_end = !stop && event.event_type == "turn.failed";
                 seen.push(event);
                 if stop {
                     return seen;
+                }
+                if dead_end {
+                    let failures: Vec<String> = seen
+                        .iter()
+                        .filter(|e| e.event_type.ends_with(".failed"))
+                        .map(|e| format!("{} {}", e.event_type, e.payload))
+                        .collect();
+                    panic!("the turn failed while waiting for `{what}`: {failures:#?}");
                 }
             }
             Some(Ok(_)) => {}
@@ -329,13 +349,19 @@ pub fn types(events: &[EventEnvelope]) -> Vec<&str> {
     events.iter().map(|e| e.event_type.as_str()).collect()
 }
 
-/// Sequences must be strictly increasing by exactly one (no gap, no repeat).
-pub fn assert_contiguous(events: &[EventEnvelope]) {
+/// Delivered sequences must be strictly increasing: no repeat, no reordering.
+///
+/// They need not be consecutive: the server withholds events a client did not
+/// negotiate a capability for (streaming deltas, for example) while keeping
+/// the *coverage* of its batches contiguous. A real gap in that coverage is
+/// detected by the SDK, which then recovers or ends the subscription with an
+/// error; `events_until` panics on such an error, so every test that reads a
+/// subscription also checks that no persisted event was silently skipped.
+pub fn assert_ordered(events: &[EventEnvelope]) {
     for pair in events.windows(2) {
-        assert_eq!(
-            pair[1].sequence,
-            pair[0].sequence + 1,
-            "gap or repeat between {} ({}) and {} ({})",
+        assert!(
+            pair[1].sequence > pair[0].sequence,
+            "repeat or reordering between {} ({}) and {} ({})",
             pair[0].sequence,
             pair[0].event_type,
             pair[1].sequence,

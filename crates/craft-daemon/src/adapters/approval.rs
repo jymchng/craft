@@ -55,9 +55,9 @@ use craft_permissions::{
 };
 
 /// Key prefix of approval subjects in the `ConfigStore`.
-const SUBJECT_PREFIX: &str = "approval-subject/";
+const SUBJECT_PREFIX: &str = "approval-subject.";
 /// Key prefix of persisted grant rules in the `ConfigStore`.
-const RULE_PREFIX: &str = "permission-rule/";
+const RULE_PREFIX: &str = "permission-rule.";
 
 fn backend(error: &PortError) -> SinkError {
     SinkError::Backend(error.to_string())

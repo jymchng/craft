@@ -67,7 +67,7 @@ sequenceDiagram
 
 | `craft_permissions::ApprovalSink` | Implementation |
 |---|---|
-| `create(record)` | Idempotent per approval id. Writes the `ApprovalSubject` as a `ConfigStore` document (`approval-subject/<id>`, session scope), then commits **one** `UnitOfWork` batch: the approval row, the turn and the session `-> waiting_for_approval`, `permission.requested` and `session.status.changed`. The event append carries the worker's fencing token (`ApprovalRecord::fencing`) and the idempotency key `approval-requested:<id>`. |
+| `create(record)` | Idempotent per approval id. Writes the `ApprovalSubject` as a `ConfigStore` document (`approval-subject.<id>`, session scope), then commits **one** `UnitOfWork` batch: the approval row, the turn and the session `-> waiting_for_approval`, `permission.requested` and `session.status.changed`. The event append carries the worker's fencing token (`ApprovalRecord::fencing`) and the idempotency key `approval-requested:<id>`. |
 | `get(id)` | `ApprovalRepo::get` + the stored subject. |
 | `find_by_tool_execution(id)` | The tool execution names its session; the newest approval of that session for that tool execution. |
 | `decide_atomic(id, decision, expected)` | `apply_decision` (the reference rules of `craft-permissions`) on a **copy** for precise errors and idempotent repeats, then `ApprovalRepo::decide` as the atomic compare-and-set, then `ApprovalService::reconcile` to complete the follow-up. |
@@ -91,7 +91,7 @@ field for it, so it is stored next to the row instead of changing the schema.
 
 * `StoredPolicyStore`: rules from `[[permissions.rules]]` (rebuilt at each start, never
   persisted) plus grants added by approvers at run time (persisted as `ConfigStore` documents,
-  `permission-rule/<policy id>`). A stored rule that cannot be decoded fails the lookup; the broker
+  `permission-rule.<policy id>`). A stored rule that cannot be decoded fails the lookup; the broker
   fails closed.
 * `LogAuditSink`: the audit trail is a structured log stream (`component = "audit"`). The durable
   evidence of a decision is the event log (`permission.evaluated`, `permission.requested`,

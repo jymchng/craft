@@ -11,7 +11,7 @@ mod support;
 
 use serde_json::json;
 use support::{
-    assert_contiguous, connect, events_until, git_repo, mock, params, scenario, start, start_turn,
+    assert_ordered, connect, events_until, git_repo, mock, params, scenario, start, start_turn,
     stop, subscribe, transcript, types, wait_for_status, within,
 };
 
@@ -51,7 +51,7 @@ async fn a_scripted_turn_runs_to_completion_and_the_session_stays_usable() {
     // ---- first turn -------------------------------------------------------
     let started = start_turn(&client, &s.session_id, "Say hello.").await;
     let events = events_until(&mut sub, "turn.completed").await;
-    assert_contiguous(&events);
+    assert_ordered(&events);
     let seen = types(&events);
     for expected in [
         "session.created",
@@ -109,8 +109,8 @@ async fn a_scripted_turn_runs_to_completion_and_the_session_stays_usable() {
     let second = start_turn(&client, &s.session_id, "And again?").await;
     assert_ne!(second.turn.id, started.turn.id);
     let more = events_until(&mut sub, "turn.completed").await;
-    assert_contiguous(&more);
-    assert_eq!(more.first().unwrap().sequence, completed.sequence + 1);
+    assert_ordered(&more);
+    assert!(more.first().unwrap().sequence > completed.sequence);
     let text = serde_json::to_string(&transcript(&client, &s.session_id).await).unwrap();
     assert!(text.contains("Second answer."), "{text}");
     // The second request carried the whole conversation so far.

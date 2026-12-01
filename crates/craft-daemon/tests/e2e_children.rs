@@ -92,7 +92,7 @@ async fn a_child_session_has_its_own_identity_and_lifecycle() {
     let mut child_sub = subscribe(&client, &child.id, 0).await;
     start_turn(&client, &child.id, "child question").await;
     let child_events = events_until(&mut child_sub, "turn.completed").await;
-    support::assert_contiguous(&child_events);
+    support::assert_ordered(&child_events);
     assert!(child_events.iter().all(|e| e.session_id == child.id));
     let child_text = serde_json::to_string(&transcript(&client, &child.id).await).unwrap();
     assert!(child_text.contains("Child answer."), "{child_text}");

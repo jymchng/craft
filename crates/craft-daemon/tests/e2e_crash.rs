@@ -229,7 +229,7 @@ async fn kill_dash_nine_during_a_side_effecting_tool_needs_intervention_and_reru
 
     let mut sub = subscribe(&client, &s.session_id, 0).await;
     let history = events_until(&mut sub, "turn.interrupted").await;
-    support::assert_contiguous(&history);
+    support::assert_ordered(&history);
     assert_eq!(history.first().unwrap().sequence, 1);
     assert!(history.last().unwrap().sequence > last_sequence_before);
     let seen = support::types(&history);

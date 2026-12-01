@@ -484,6 +484,7 @@ fn test_sources(root: &Path) -> BTreeMap<String, String> {
     for dir in [
         "crates/craft-provider/tests",
         "crates/craft-provider-testing/tests",
+        "crates/craft-runtime/tests",
     ] {
         for entry in std::fs::read_dir(root.join(dir)).unwrap() {
             let path = entry.unwrap().path();

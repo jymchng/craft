@@ -1,9 +1,10 @@
 # Live testing, recording and replay
 
 Craft's provider layer is tested offline (PRD 03): hand-written fixtures, `MockedTransport`,
-`MockedProvider` and `MockedProviderServer`. This document covers the one place where a **live**
-model endpoint is involved: a small, opt-in suite that runs the production `AnthropicProvider`
-against a real Anthropic Messages endpoint, and the recorder that turns what it saw into
+`MockedProvider` and `MockedProviderServer`. This document covers the one place where **live**
+model endpoints are involved: small, opt-in suites that run the production `AnthropicProvider`
+against a real Anthropic Messages endpoint and the production `OpenAiCompatibleProvider` against a
+real OpenAI-compatible Chat Completions endpoint, and the recorder that turns what they saw into
 *cassettes*, so the same conversations run forever after as deterministic, offline tests.
 
 Overview of the API: [`provider-testing.md`](provider-testing.md#live-recording-and-replay).
@@ -13,8 +14,9 @@ Code: `crates/craft-provider-testing/src/recording/`.
 
 | Suite | Files | Network | Runs in `cargo test` |
 |---|---|---|---|
-| Live | `crates/craft-provider-testing/tests/live_anthropic.rs`, `live_record_agent_tool_conversation` in `crates/craft-runtime/tests/agent_recorded.rs` | the live endpoint | **never**: `#[ignore]` and skipped unless `CRAFT_LIVE_ANTHROPIC_BASE_URL` is set |
-| Recorded | `crates/craft-provider-testing/tests/recorded_anthropic.rs`, the other tests of `agent_recorded.rs` | loopback only | always; no environment needed |
+| Live (Anthropic) | `crates/craft-provider-testing/tests/live_anthropic.rs`, `live_record_agent_tool_conversation` in `crates/craft-runtime/tests/agent_recorded.rs` | the live endpoint | **never**: `#[ignore]` and skipped unless `CRAFT_LIVE_ANTHROPIC_BASE_URL` is set |
+| Live (OpenAI-compatible) | `crates/craft-provider-testing/tests/live_openai.rs`, the `live_openai_agent_*` tests of `crates/craft-runtime/tests/agent_recorded_openai.rs`, `live_daemon_turn_over_openai_compatible` in `crates/craft-daemon/tests/provider_openai_config.rs` | the live endpoint | **never**: `#[ignore]` and skipped unless `CRAFT_LIVE_OPENAI_BASE_URL` is set |
+| Recorded | `crates/craft-provider-testing/tests/recorded_anthropic.rs`, `recorded_openai.rs`, the other tests of `agent_recorded.rs` and `agent_recorded_openai.rs` | loopback only | always; no environment needed |
 
 The double gate is deliberate (PRD 03 §8.7). `cargo test -- --include-ignored` on a machine without
 the endpoint prints `skipped: set CRAFT_LIVE_ANTHROPIC_BASE_URL to run the live tests` and passes.
@@ -43,11 +45,57 @@ CRAFT_LIVE_ANTHROPIC_BASE_URL=http://127.0.0.1:18765 \
 | `CRAFT_RECORD` | `1` writes or overwrites the cassettes and goldens. | off: assert only |
 | `CRAFT_LIVE_ALLOW_NON_LOOPBACK` | `1` permits an endpoint that is not on the loopback interface. | off: such an endpoint is refused |
 
+### OpenAI-compatible endpoint
+
+```bash
+# assert only: adapter scenarios, the agent loop, a whole daemon turn
+CRAFT_LIVE_OPENAI_BASE_URL=http://127.0.0.1:4000/v1 \
+  cargo test -p craft-provider-testing --test live_openai -- --ignored --nocapture
+CRAFT_LIVE_OPENAI_BASE_URL=http://127.0.0.1:4000/v1 \
+  cargo test -p craft-runtime --test agent_recorded_openai -- --ignored --nocapture
+CRAFT_LIVE_OPENAI_BASE_URL=http://127.0.0.1:4000/v1 CRAFT_LIVE_OPENAI_API_KEY=unused \
+  cargo test -p craft-daemon --test provider_openai_config -- --ignored --nocapture
+
+# re-record (then run the offline suites with the variables unset)
+CRAFT_LIVE_OPENAI_BASE_URL=http://127.0.0.1:4000/v1 CRAFT_RECORD=1 \
+  cargo test -p craft-provider-testing --test live_openai -- --ignored --nocapture
+CRAFT_LIVE_OPENAI_BASE_URL=http://127.0.0.1:4000/v1 CRAFT_RECORD=1 \
+  cargo test -p craft-runtime --test agent_recorded_openai -- --ignored --nocapture
+cargo test -p craft-provider-testing --test recorded_openai
+cargo test -p craft-runtime --test agent_recorded_openai
+```
+
+| Variable | Meaning | Default |
+|---|---|---|
+| `CRAFT_LIVE_OPENAI_BASE_URL` | Endpoint, with or without the `/v1` suffix. | unset: every OpenAI live test is skipped |
+| `CRAFT_LIVE_OPENAI_MODEL` | Model id. | `gpt-6-luna` |
+| `CRAFT_LIVE_OPENAI_API_KEY` | Key sent as `authorization: Bearer`. The daemon test reads it through `api_key = { env = "CRAFT_LIVE_OPENAI_API_KEY" }` when set. | the endpoint's dummy key `unused` |
+| `CRAFT_RECORD`, `CRAFT_LIVE_ALLOW_NON_LOOPBACK` | As above. | off |
+
+Selecting such an endpoint for the daemon is a provider entry; the key stays in the environment:
+
+```toml
+[agent]
+default_provider = "litellm"
+default_model = "gpt-6-luna"
+
+[[providers]]
+name = "litellm"
+kind = "openai_compatible"          # also: openai, openai-compatible
+base_url = "http://127.0.0.1:4000/v1"
+api_key = { env = "CRAFT_LIVE_OPENAI_API_KEY" }
+default_model = "gpt-6-luna"
+```
+
+`an_openai_compatible_entry_with_an_env_key_is_selected` (default suite) loads exactly this TOML
+and proves that the composed provider is `ProviderRouter` over `OpenAiCompatibleProvider`, reaching
+the configured URL with the configured key and model.
+
 Rules the live tests follow, and that new ones must follow:
 
 * **Tiny synthetic prompts only.** Never repository content, user data or anything sensitive.
 * **One request at a time.** A process-wide lock serialises the tests whatever `--test-threads` is.
-  A full run is about 25 small requests.
+  A full run is about 25 small requests per suite.
 * **Small `max_tokens`**, a handful of scenarios.
 * **Structural assertions only**: non-empty text, tool name and arguments that parse and match the
   schema, usage present, finish reason mapped, events well ordered (`Start` ... exactly one
@@ -164,7 +212,7 @@ loader rejects any other `format_version` (`CassetteError::UnsupportedVersion`) 
 | `response` | `{"kind": "http", status, headers, body}` or `{"kind": "transport_error", "error": "<kind>"}` when the call failed before a response head (`connect`, `timeout_response`, `timeout_idle`, `timeout_deadline`, `tls`, `io`, `cancelled`, ...). Only the kind is kept: messages can name hosts. |
 | `response.body` | `json` (a complete JSON document; byte layout is not kept), `text`, `empty`, or `chunks`. |
 | `chunks` | One entry per body chunk exactly as the transport delivered it: `{"text": "..", "delay_ms": 3}`. `delay_ms` is the silence before the chunk. A chunk that is not valid UTF-8 on its own (a multi-byte character cut by a boundary) is `{"base64": ".."}`. Event streams are always `chunks`. |
-| `chunks.end` | `clean` (the server closed the body), `{"error": "<kind>"}` (the body failed mid-stream) or `dropped` (the consumer stopped reading before the server closed the body). `dropped` is the **normal** ending of a successful live stream: the adapter stops at `message_stop` and drops the body. A cancelled call is `dropped` too, with a body that lacks the terminal event. |
+| `chunks.end` | `clean` (the server closed the body), `{"error": "<kind>"}` (the body failed mid-stream) or `dropped` (the consumer stopped reading before the server closed the body). Since the adapters read a stream to its end after the terminal event (bounded, see `provider-compatibility.md`), a successful stream is `clean`; the Anthropic cassettes recorded before that change end in `dropped`, which replays identically. A cancelled call is `dropped`, with a body that lacks the terminal event. |
 | `meta` | `head_ms`, `total_ms`, `body_bytes`; `dropped_response_headers` (names only); `redacted_fields`, `opaque_tokens_scrubbed`, `error_message_truncated`, `body_truncated` when they apply. |
 
 The golden next to a cassette (`<scenario>.expected.json`, `format_version` 1) holds, per provider
@@ -234,11 +282,15 @@ tool calls in both forms, tool results, system prompt, multi-turn history, usage
 request ids, error mapping for the errors the endpoint produces, cancellation, timeouts, the router
 and the agent loop.
 
+Covered live since the LiteLLM endpoint became available: the Chat Completions route through
+`OpenAiCompatibleProvider`, the same scenario set plus a malformed request, the agent loop through
+`ProviderRouter` (tool round trip, streamed deltas, usage, cancellation, an error turn) and a whole
+daemon turn configured from TOML.
+
 **Not** covered live:
 
-* **`OpenAiCompatibleProvider`.** The endpoint has no OpenAI-compatible route
-  (`POST /v1/chat/completions` answers 404), so there are no OpenAI recordings and none were
-  fabricated. That adapter is covered by hand-written fixtures and emulation only.
+* OpenAI's own service. The OpenAI wire format recorded here is LiteLLM's translation of an
+  Anthropic-format upstream (below).
 * Anything the endpoint does not do (see the deviations below): authentication failures, rate
   limits, overload, context-length errors, server errors, `max_tokens` truncation, request
   validation. Those paths remain covered by the hand-written fixtures in
@@ -267,6 +319,28 @@ and `.expected.json`; `crates/craft-runtime/tests/fixtures/recorded/agent_get_ti
 | `timeout_response` | 1 | 1.3 KB | no response: `transport_error: timeout_response` |
 | `timeout_idle` | 1 | 3.1 KB | `200` SSE, 3 chunks, then `end: {"error": "timeout_idle"}`; holds a scrubbed reasoning signature |
 | `agent_get_time` (runtime) | 2 | 10.7 KB | the agent loop: streamed `tool_use` of `get_time`, then the streamed answer after the `tool_result` |
+
+### OpenAI-compatible recordings
+
+Recorded on **2026-12-01** against `http://127.0.0.1:4000/v1`, a **LiteLLM 1.111** proxy in front
+of the Anthropic-format endpoint above (`endpoint_kind: local-proxy`, model **`gpt-6-luna`**).
+Files: `crates/craft-provider-testing/fixtures/recorded/openai/` and
+`crates/craft-runtime/tests/fixtures/recorded/openai_agent_get_time.cassette.json`.
+
+| Scenario | Requests | What was recorded |
+|---|---|---|
+| `text_complete`, `text_stream` | 1 each | `200`; the stream ends with a finish chunk, a usage chunk (`stream_options.include_usage`), `[DONE]`, then the body ends cleanly |
+| `tool_call_roundtrip` | 2 | forced named tool (`tool_choice: {"type": "function", ...}`), `call_<32 hex>` id, then the answer |
+| `tool_call_stream` | 2 | `tool_choice: "required"`; arguments in 8 fragments |
+| `multi_tool_calls` | 3 | one call per turn, two turns, then the answer |
+| `multi_turn_system` | 2 | system message plus history |
+| `max_tokens` | 1 | `max_completion_tokens: 5` **ignored** (83 output tokens, `stop`) |
+| `lenient_validation` | 1 | `temperature: 9` **accepted** with `200` |
+| `error_unknown_model` | 2 | `400 invalid_request_error`, `code: "400"`, no request id |
+| `error_wrong_path` | 1 | `404 {"detail": "Not Found"}` (FastAPI) => `Configuration` |
+| `error_malformed_request` | 1 | a tool message answering no call: the upstream's error wrapped in `400 invalid_request_error` |
+| `timeout_response`, `timeout_idle` | 1 each | client timeouts of 1 ms |
+| `openai_agent_get_time` (runtime) | 2 | the agent loop through the router: streamed tool call, streamed answer |
 
 Not recorded on purpose: the cancellation test (a cancelled stream is a prefix of a response, not a
 conversation) and the router test (it issues the same requests as `text_complete` / `text_stream`;
@@ -331,22 +405,48 @@ adapter.
 * **Unknown route: `404` with `error.type: "not_found"`** (Anthropic: `not_found_error`).
 * `POST /v1/chat/completions` is such an unknown route: there is no OpenAI-compatible API.
 
-## Findings in craft (reported, not changed)
+### Observed deviations of the OpenAI-compatible endpoint (LiteLLM)
 
-Found while recording; `craft-provider` production code was not modified.
+Pinned by the cassettes and by `KNOWN_DIVERGENCES` in `recorded_openai.rs` (the structural
+differences from `MockedProviderServer`'s OpenAI emulation):
 
-1. **A wrong `base_url` path is reported as `model_not_found`.** In `AnthropicProvider`, a `404`
+* **Headers**: `request-id` (the upstream's) on success and on the malformed-request error, none on
+  the unknown-model error; about twenty `x-litellm-*` / `llm_provider-*` headers, one of which names
+  the upstream's address. The recorder drops them all (names only are kept).
+* **Bodies**: `choices[].message.provider_specific_fields` (`citations`, `thinking_blocks`, both
+  `null`); buffered tool calls carry `index`; no `system_fingerprint`, `service_tier`, `logprobs` or
+  `refusal`.
+* **Usage**: Anthropic-style counters next to OpenAI's: `cache_creation_input_tokens`,
+  `cache_read_input_tokens`, `prompt_tokens_details.{cached_tokens, cache_creation_tokens,
+  cache_write_tokens, text_tokens}`, `completion_tokens_details.{reasoning_tokens, text_tokens}`.
+  `prompt_tokens` includes cached tokens. The adapter maps reads and writes
+  (`cache_read_tokens`, `cache_write_tokens`); before this recording cache writes were dropped.
+* **Streams**: no `finish_reason: null` keys on deltas; the first tool-call chunk carries `role`,
+  `content: ""` and the call together (OpenAI sends a role-only chunk first); every tool-call delta
+  repeats `content: ""`. The usage chunk (`choices: []`) follows the finish chunk; `[DONE]` closes
+  the body.
+* **Validation**: `max_completion_tokens` and `temperature` limits are not enforced (the upstream
+  ignores them). An unknown model is `400 invalid_request_error` (OpenAI: `404 model_not_found`), so
+  `FallbackPolicy::also_on("model_not_found")` does not fire. An unknown route is FastAPI's
+  `404 {"detail": "Not Found"}`.
+
+## Findings in craft
+
+Found while recording the Anthropic cassettes. Items 1 to 3 are fixed (see
+[`provider-compatibility.md`](provider-compatibility.md)); 4 and 5 are by design.
+
+1. **Fixed: a wrong `base_url` path was reported as `model_not_found`.** In `AnthropicProvider`, a `404`
    whose body has an `error` object of a type the adapter does not single out falls through to the
    generic status table, where `404` means `ModelNotFound`; only a `404` *without* an `error` object
    becomes `Configuration` ("check the configured base_url"). This endpoint's unknown-route answer
    has an `error` object (type `not_found`), so a misconfigured base URL surfaces as a missing
    model. Anthropic's own `not_found_error` for a path would take the same route unless its message
    mentions a model. Pinned by `recorded_errors_map_to_non_retryable_client_errors`.
-2. **The adapter does not read a successful stream to its end.** It stops at `message_stop` and drops
+2. **Fixed: the adapter did not read a successful stream to its end.** It stops at `message_stop` and drops
    the body, so every live stream is recorded with `end: dropped`. Correct for the response; the
    HTTP/1.1 connection is probably not returned to the pool (the terminating chunk was not read), so
    each streamed call may pay for a new connection.
-3. **`ProviderRouter` tags only non-streaming responses.** `complete()` adds `routed_provider` and
+3. **Fixed: `ProviderRouter` tagged only non-streaming responses.** `complete()` adds `routed_provider` and
    `routed_attempt` to `provider_metadata`; a response accumulated from `stream()` has neither.
    Pinned by `recordings_replay_through_the_provider_router`.
 4. **The agent loop names tool calls by its own id on the wire.** `AgentRunner` sends its

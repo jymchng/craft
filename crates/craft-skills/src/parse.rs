@@ -412,8 +412,8 @@ pub fn parse_skill_md(
 
     let license = optional_string(&mut obj, "license", path, &mut warnings);
     let compatibility = optional_string(&mut obj, "compatibility", path, &mut warnings);
-    let argument_hint = optional_string(&mut obj, "argument-hint", path, &mut warnings)
-        .map(|h| sanitize_text(&h));
+    let argument_hint =
+        optional_string(&mut obj, "argument-hint", path, &mut warnings).map(|h| sanitize_text(&h));
     let allowed_tools = match obj.remove("allowed-tools") {
         None | Some(Value::Null) => Vec::new(),
         Some(Value::String(s)) => split_tool_list(&s),

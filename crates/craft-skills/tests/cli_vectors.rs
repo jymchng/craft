@@ -138,7 +138,14 @@ fn user_skills_verify_against_the_user_level_lock() {
     let home = tmp.path().join("home");
     let agents = home.join(".agents/skills");
     support::skill(&agents, "std", "std", "Standard checks.", "", "Run them.");
-    support::skill(&agents, "edited", "edited", "Edited after install.", "", "New.");
+    support::skill(
+        &agents,
+        "edited",
+        "edited",
+        "Edited after install.",
+        "",
+        "New.",
+    );
     let std_hash = compute_skill_hash(&agents.join("std"), &SkillLimits::default()).unwrap();
     // The layout `npx skills add -g` writes (version 3, `skillFolderHash`).
     let lock = home.join(".agents/.skill-lock.json");
@@ -163,11 +170,17 @@ fn user_skills_verify_against_the_user_level_lock() {
         .with_user_roots(vec![agents.clone(), home.join(".claude/skills")])
         .with_user_lock(Some(lock));
     let reg = SkillRegistry::new(config);
-    assert_eq!(reg.get(None, "std").unwrap().skill.integrity, Integrity::Pending);
+    assert_eq!(
+        reg.get(None, "std").unwrap().skill.integrity,
+        Integrity::Pending
+    );
     assert_eq!(reg.verify(None), 2);
     let set = reg.resolve_for(None);
     assert_eq!(set.get("std").unwrap().skill.integrity.label(), "tracked");
-    assert_eq!(set.get("edited").unwrap().skill.integrity.label(), "modified");
+    assert_eq!(
+        set.get("edited").unwrap().skill.integrity.label(),
+        "modified"
+    );
     assert!(!set.get("edited").unwrap().available());
     assert_eq!(set.missing.len(), 1);
     assert_eq!(set.missing[0].name, "gone");

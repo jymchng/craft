@@ -157,8 +157,7 @@ impl LockFile {
                     LockEntry {
                         source: field("source"),
                         source_type: field("sourceType"),
-                        computed_hash: field("computedHash")
-                            .or_else(|| field("skillFolderHash")),
+                        computed_hash: field("computedHash").or_else(|| field("skillFolderHash")),
                     },
                 );
             }

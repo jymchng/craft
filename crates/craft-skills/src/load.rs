@@ -16,9 +16,7 @@ use sha2::{Digest, Sha256};
 use crate::config::{IntegrityPolicy, SkillsConfig};
 use crate::diagnostic::Diagnostic;
 use crate::discover::{Candidate, find_candidates};
-use crate::lock::{
-    Integrity, LockFile, LockLookup, compare, inventory, read_bounded_string,
-};
+use crate::lock::{Integrity, LockFile, LockLookup, compare, inventory, read_bounded_string};
 use crate::parse::parse_skill_md;
 use crate::skill::{Provenance, Skill, SkillLocation};
 
@@ -225,7 +223,8 @@ pub fn load_candidate(
             Some(inv) => match hashes(&candidate.canonical, inv.cache_key()) {
                 Some(actual) => compare(
                     expected,
-                    actual.map_err(|why| Diagnostic::error("unreadable_skill", &candidate.dir, why)),
+                    actual
+                        .map_err(|why| Diagnostic::error("unreadable_skill", &candidate.dir, why)),
                 ),
                 None => Integrity::Pending,
             },

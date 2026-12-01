@@ -41,7 +41,10 @@ fn sample_directory_loads_and_verifies() {
         reg.resolve_for(Some(&dir))
     };
     for m in &set.missing {
-        println!("  missing: {} (lock entry without an installed skill)", m.name);
+        println!(
+            "  missing: {} (lock entry without an installed skill)",
+            m.name
+        );
     }
     println!("{} skill(s) in {}", set.entries.len(), dir.display());
     for e in set.entries.values() {

@@ -117,9 +117,18 @@ fn lock_state_is_pending_until_verified() {
     let reg = registry(SkillsConfig::default());
     // Scanning (the prompt path) never hashes.
     let set = reg.resolve_for(Some(&ws));
-    assert_eq!(set.get("pdf-tools").unwrap().skill.integrity, Integrity::Pending);
-    assert_eq!(set.get("pdf-tools").unwrap().skill.integrity.label(), "pending");
-    assert!(set.get("tampered").unwrap().available(), "not known to be modified yet");
+    assert_eq!(
+        set.get("pdf-tools").unwrap().skill.integrity,
+        Integrity::Pending
+    );
+    assert_eq!(
+        set.get("pdf-tools").unwrap().skill.integrity.label(),
+        "pending"
+    );
+    assert!(
+        set.get("tampered").unwrap().available(),
+        "not known to be modified yet"
+    );
     assert_eq!(
         set.get("changelog").unwrap().skill.integrity.label(),
         "untracked"
@@ -132,13 +141,28 @@ fn lock_state_is_pending_until_verified() {
     assert_eq!(reg.verify(Some(&ws)), 3);
     assert_eq!(reg.verify(Some(&ws)), 0, "cached");
     let set = reg.resolve_for(Some(&ws));
-    assert_eq!(set.get("pdf-tools").unwrap().skill.integrity, Integrity::Verified);
-    assert_eq!(set.get("pdf-tools").unwrap().skill.integrity.label(), "tracked");
-    assert_eq!(set.get("code-review").unwrap().skill.integrity, Integrity::Verified);
+    assert_eq!(
+        set.get("pdf-tools").unwrap().skill.integrity,
+        Integrity::Verified
+    );
+    assert_eq!(
+        set.get("pdf-tools").unwrap().skill.integrity.label(),
+        "tracked"
+    );
+    assert_eq!(
+        set.get("code-review").unwrap().skill.integrity,
+        Integrity::Verified
+    );
     let tampered = set.get("tampered").unwrap();
-    assert!(matches!(tampered.skill.integrity, Integrity::Mismatch { .. }));
+    assert!(matches!(
+        tampered.skill.integrity,
+        Integrity::Mismatch { .. }
+    ));
     assert_eq!(tampered.skill.integrity.label(), "modified");
-    assert!(!tampered.available(), "a verified mismatch makes the skill unavailable");
+    assert!(
+        !tampered.available(),
+        "a verified mismatch makes the skill unavailable"
+    );
     assert!(codes(&set).contains(&("integrity_mismatch", Some("tampered".into()))));
     // The cache survives a rescan; a changed file invalidates it.
     let _ = reg.reload(Some(&ws));
@@ -146,7 +170,11 @@ fn lock_state_is_pending_until_verified() {
         reg.get(Some(&ws), "pdf-tools").unwrap().skill.integrity,
         Integrity::Verified
     );
-    std::fs::write(ws.join(".agents/skills/pdf-tools/references/forms.md"), "edited, longer\n").unwrap();
+    std::fs::write(
+        ws.join(".agents/skills/pdf-tools/references/forms.md"),
+        "edited, longer\n",
+    )
+    .unwrap();
     let report = reg.reload(Some(&ws));
     assert_eq!(report.changed, ["pdf-tools"]);
     assert_eq!(
@@ -154,8 +182,12 @@ fn lock_state_is_pending_until_verified() {
         Integrity::Pending
     );
     let report = reg.reload_and_verify(Some(&ws));
-    assert!(report.diagnostics.iter().any(|d| d.code == "integrity_mismatch"
-        && d.skill.as_deref() == Some("pdf-tools")));
+    assert!(
+        report
+            .diagnostics
+            .iter()
+            .any(|d| d.code == "integrity_mismatch" && d.skill.as_deref() == Some("pdf-tools"))
+    );
 
     let warn = registry(SkillsConfig::default().with_integrity(IntegrityPolicy::Warn));
     let _ = warn.verify(Some(&ws));

@@ -19,8 +19,7 @@ pub fn materialize(src: &Path) -> (tempfile::TempDir, PathBuf) {
             let ft = entry.file_type().unwrap();
             if ft.is_symlink() {
                 #[cfg(unix)]
-                std::os::unix::fs::symlink(fs::read_link(entry.path()).unwrap(), &target)
-                    .unwrap();
+                std::os::unix::fs::symlink(fs::read_link(entry.path()).unwrap(), &target).unwrap();
             } else if ft.is_dir() {
                 copy(&entry.path(), &target);
             } else {

@@ -116,8 +116,13 @@ async fn offered(skills: Arc<FakeSkills>, reader: bool) -> (Vec<String>, World) 
         w.run_with(a, CancellationToken::new()).await,
         TurnEnd::Completed
     );
-    let names = provider.invocation(0).unwrap().tool_names();
-    (names.into_iter().map(str::to_owned).collect(), w)
+    let invocation = provider.invocation(0).unwrap();
+    let names = invocation
+        .tool_names()
+        .into_iter()
+        .map(str::to_owned)
+        .collect();
+    (names, w)
 }
 
 #[tokio::test]

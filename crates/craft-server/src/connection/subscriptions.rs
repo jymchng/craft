@@ -44,11 +44,12 @@
 use std::sync::Arc;
 use std::time::Duration;
 
+use craft_application::ports::EphemeralEvent;
 use craft_application::services::{
     CloseReason as HubClose, Principal, ResyncReason, SubscribeRequest, Subscription,
     SubscriptionFilter, SubscriptionFrame,
 };
-use craft_domain::events::EventKind;
+use craft_domain::events::{EventKind, EventPayload};
 use craft_domain::ids::SessionId as DomainSessionId;
 use craft_domain::sequence::Sequence;
 use craft_protocol::capabilities::{CapabilitySet, names};
@@ -82,6 +83,10 @@ const REPLAY_IDLE_POLL: Duration = Duration::from_millis(50);
 /// the list is full the oldest marker is forgotten: the client still sees the
 /// hole through `stream_seq`.
 const MAX_STREAM_GAP_MARKERS: usize = 256;
+/// A `stream.notify` is written as soon as the text it carries reaches this
+/// size, so one notification stays far below frame limits however large the
+/// producer's chunks are.
+const STREAM_NOTIFY_SOFT_BYTES: usize = 256 * 1024;
 
 /// `session.subscribe`.
 pub(crate) async fn subscribe(
@@ -175,6 +180,7 @@ pub(crate) async fn subscribe(
         principal: call.principal.clone(),
         streaming,
         stream: Vec::new(),
+        stream_bytes: 0,
         stream_gaps: Vec::new(),
     };
     conn.spawn(run(bridge, sub, gate, cancel));
@@ -224,6 +230,8 @@ struct Bridge {
     streaming: bool,
     /// Stream updates taken from the hub and not yet written.
     stream: Vec<StreamUpdate>,
+    /// Text bytes carried by `stream`.
+    stream_bytes: usize,
     /// Entities whose updates were dropped at this hop (bounded).
     stream_gaps: Vec<String>,
 }
@@ -305,6 +313,17 @@ async fn run(
     finish(&b, &mut sub);
 }
 
+/// Bytes of text an ephemeral frame carries (what dominates its wire size).
+fn text_len(frame: &EphemeralEvent) -> usize {
+    match &frame.event.payload {
+        EventPayload::ItemDelta(p) => p.text.len(),
+        EventPayload::ToolExecutionOutput(p) => p.text.len(),
+        EventPayload::ProcessOutput(p) => p.text.len(),
+        EventPayload::AgentProgress(p) => p.message.len(),
+        _ => 0,
+    }
+}
+
 fn finish(b: &Bridge, sub: &mut Subscription) {
     sub.close();
     b.conn.remove_subscription(&b.sub_id);
@@ -370,6 +389,10 @@ impl Bridge {
                     update.gap = true;
                 }
                 self.stream.push(update);
+                self.stream_bytes = self.stream_bytes.saturating_add(text_len(&frame));
+                if self.stream_bytes >= STREAM_NOTIFY_SOFT_BYTES {
+                    self.flush_stream();
+                }
             }
             Some(SubscriptionFrame::ResyncRequired {
                 from_sequence,
@@ -418,6 +441,7 @@ impl Bridge {
             return;
         }
         let updates = std::mem::take(&mut self.stream);
+        self.stream_bytes = 0;
         let count = updates.len();
         let keys: Vec<Option<String>> = updates.iter().map(StreamUpdate::entity_key).collect();
         let note = ServerNotification::Stream(StreamNotifyParams {

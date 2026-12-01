@@ -22,9 +22,11 @@
 //! * **Wake-ups are an optimisation.** [`RelayHandle::wake`] cuts latency;
 //!   correctness never depends on it (the relay also polls).
 //!
-//! Events of ephemeral-stream types found in the outbox (persisted coalesced
-//! batches) are delivered like any durable event: they have sequences and
-//! clients rely on gap-free numbering.
+//! Events of ephemeral-stream types found in the outbox (logs written before
+//! ADR 0015, when coalesced delta batches were persisted) are delivered like
+//! any durable event: they have sequences and clients rely on gap-free
+//! numbering. New stream updates never reach the outbox: producers offer them
+//! to the [`EphemeralSink`](crate::ports::EphemeralSink) instead.
 //!
 //! ```
 //! # tokio_test_block_on(async {

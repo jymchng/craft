@@ -283,7 +283,7 @@ async fn the_sdk_reconstructs_streamed_text_and_then_sees_the_durable_completion
             delta_index: index,
             text: (*chunk).to_owned(),
         })];
-        if (i + 1) % SNAPSHOT_EVERY == 0 {
+        if (i + 1).is_multiple_of(SNAPSHOT_EVERY) {
             p.gateway.put_item(&p.token, item.clone()).await.unwrap();
             events.push(EventPayload::MessageUpdated(MessageUpdatedPayload {
                 message_id: item.id,

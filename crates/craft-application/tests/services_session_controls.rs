@@ -665,7 +665,7 @@ async fn list_files_filters_sorts_and_pages() {
     );
     assert_eq!(
         k.inspector.seen.lock().unwrap().as_slice(),
-        [k.h.workspace.working_directory.clone()]
+        std::slice::from_ref(&k.h.workspace.working_directory)
     );
 
     let src = k

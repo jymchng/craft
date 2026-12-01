@@ -102,7 +102,7 @@ lives in the composition root.
 | `FsArtifactStore` | `craft_application::ports::ArtifactStore` | `craft_artifacts::LocalFsArtifactStore` | The port is `hash -> bytes`; the backend addresses objects by `ArtifactRef`. A hash index (`<data>/artifacts/index`) written after the object bridges the two |
 | `GitWorkspaceOps` | `services::WorkspaceOps` | `craft_git::WorkspaceManager` | Directories are used in place and never deleted; worktrees are created under `<data>/workspaces/worktrees`. No clone path exists in `WorkspaceSource` |
 | `WorkspaceExecutor` | `craft_execution::Executor` | one `LocalExecutor` per workspace root | Routes by root; a path under no recorded workspace is denied before any I/O. `is_sensitive(path)` exposes the routed policy's sensitive-path check (unrouted paths count as sensitive) for paths learned outside the executor |
-| `ExecutorWorkspaceInspector` | `services::WorkspaceInspector` | `WorkspaceExecutor` files + `craft_git` over `ExecutorGitRunner` | Git workspaces list with `git ls-files` (ignore rules apply), others with the executor's walk; status/diff are git-only (`unsupported` otherwise). Sensitive paths are dropped from every view, diff text is redacted, untracked files are read through the executor. Not wired into `compose` yet |
+| `ExecutorWorkspaceInspector` | `services::WorkspaceInspector` | `WorkspaceExecutor` files + `craft_git` over `ExecutorGitRunner` | Git workspaces list with `git ls-files` (ignore rules apply), others with the executor's walk; status/diff are git-only (`unsupported` otherwise). Sensitive paths are dropped from every view, diff text is redacted, untracked files are read through the executor. Wired in `compose` (`ServiceExtensions`) |
 | `WorkspaceAdmission`, `AdmittingRunner` | `TurnRunner` decorator | workspace records | Admits the assignment's recorded workspace directory before a turn runs |
 | `RepoConversationSource` | `craft_runtime::context::ConversationSource` | repository ports, executor registry | Project instruction files are read through the executor's path guard |
 | `DurableApprovalSink` | `craft_permissions::ApprovalSink` | `ApprovalRepo`, `UnitOfWork`, `ApprovalService`, `ConfigStore` | ADR 0014 |
@@ -114,7 +114,6 @@ lives in the composition root.
 | `ManagedProcessControl` | `craft_server::ProcessControl` | `ProcessManager` | Authorizes against the session; cwd confined to the workspace |
 | `ProcessEventRecorder` | owned task | `ProcessRepo`, `EventStore` | Persists process lifecycle; output stays in the manager's log buffer |
 | `RegistryModelCatalog` | `services::ModelCatalog` | `ProviderRegistry` + skipped entries | `provider.list` / `model.list` and model-selection validation. Listings cached (5 min; failures 30 s), each bounded by 10 s; never exposes credentials |
-| `ExecutorWorkspaceInspector` | `services::WorkspaceInspector` | `WorkspaceExecutor` + `ExecutorGitRunner` | `workspace.list_files` / `status` / `diff`: git through the executor, files through the executor's path policy (sensitive paths never returned), diff text redacted |
 
 ### Providers
 

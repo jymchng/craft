@@ -26,8 +26,8 @@ use std::sync::Arc;
 
 use craft_application::ports::{IdGenerator, RandomIdGenerator, UsageRepo};
 use craft_application::services::{
-    Collaborators, ControlsConfig, DomainRulesOnly, NoWorkspaceInspector, ServiceContext,
-    ServiceExtensions, ServiceLimits, Services,
+    Collaborators, ControlsConfig, DomainRulesOnly, ServiceContext, ServiceExtensions,
+    ServiceLimits, Services,
 };
 use craft_config::{CraftConfig, CraftPaths};
 use craft_domain::clock::{Clock, SystemClock};
@@ -39,7 +39,9 @@ use craft_runtime::worker::WorkerHost;
 use craft_server::ProcessControl;
 use craft_storage::SqliteStore;
 
-use crate::adapters::{ManagedProcessControl, ProcessEventRecorder, RegistryModelCatalog};
+use crate::adapters::{
+    ExecutorWorkspaceInspector, ManagedProcessControl, ProcessEventRecorder, RegistryModelCatalog,
+};
 use crate::error::DaemonError;
 
 /// Wraps the turn runner the worker host drives. An embedding hook (tracing,
@@ -172,7 +174,10 @@ pub async fn build(
     let services = Services::new(Arc::clone(&ctx)).with_extensions(ServiceExtensions {
         catalog: Arc::new(RegistryModelCatalog::new(&providers)),
         usage: Some(Arc::clone(&usage)),
-        inspector: Arc::new(NoWorkspaceInspector),
+        inspector: Arc::new(ExecutorWorkspaceInspector::new(
+            Arc::clone(&execution.executor),
+            Arc::clone(&redactor),
+        )),
         controls: ControlsConfig {
             compaction_threshold: Some(runtime::context_config().compaction_threshold),
         },

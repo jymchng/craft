@@ -20,6 +20,7 @@
 //! | [`hierarchy`] | Delegation depth/fan-out limits |
 //! | [`idempotency`] | [`IdempotencyKey`](idempotency::IdempotencyKey) |
 //! | [`clock`] | [`Clock`](clock::Clock), [`SystemClock`](clock::SystemClock), [`FixedClock`](clock::FixedClock), [`ManualClock`](clock::ManualClock) |
+//! | [`trace`] | W3C-compatible [`TraceId`](trace::TraceId) / [`SpanId`](trace::SpanId) |
 //! | [`errors`] | [`DomainError`] taxonomy |
 //!
 //! ## Invariants this crate enforces
@@ -67,6 +68,7 @@ pub mod ids;
 pub mod names;
 pub mod sequence;
 pub mod state;
+pub mod trace;
 
 pub use errors::{DomainError, DomainResult};
 pub use sequence::{Generation, Ordinal, Sequence};

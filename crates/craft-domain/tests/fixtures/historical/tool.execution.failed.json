@@ -1,0 +1,21 @@
+{
+  "causation_id": "cau_01a2304b-e22e-738f-9579-3097f6b1775a",
+  "correlation_id": "cor_01a2304b-e22e-738f-9579-30967d8f117e",
+  "event_id": "evt_01a2304b-e22e-738f-9579-30985dc23d63",
+  "event_type": "tool.execution.failed",
+  "payload": {
+    "error": {
+      "code": "test.error",
+      "message": "something failed",
+      "retryable": false
+    },
+    "tool_execution_id": "tex_01a2304b-e22e-738f-9579-3095e8c1c37c"
+  },
+  "runtime_generation": 2,
+  "runtime_id": "rtm_01a2304b-e22e-738f-9579-309a49c8e7b0",
+  "schema_version": 1,
+  "sequence": 5,
+  "session_id": "ses_01926f1c-3b7a-7d2e-8c11-5a4b9e0f7d43",
+  "timestamp": "2026-12-01T10:00:00Z",
+  "turn_id": "trn_01a2304b-e22e-738f-9579-30999280d800"
+}

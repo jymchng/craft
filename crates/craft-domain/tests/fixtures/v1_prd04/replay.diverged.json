@@ -1,0 +1,22 @@
+{
+  "causation_id": "cau_01a2304b-e28e-7727-b53b-8629b62373af",
+  "correlation_id": "cor_01a2304b-e28e-7727-b53b-862814c4661a",
+  "event_id": "evt_01a2304b-e28e-7727-b53b-862aff1be3d0",
+  "event_type": "replay.diverged",
+  "occurred_at": "2026-12-01T10:00:00Z",
+  "payload": {
+    "description": "different tool order",
+    "kind": "tool_call_sequence",
+    "replay_id": "rpl_01a2304b-e28e-7727-b53b-86279831a008",
+    "replay_sequence": 7,
+    "source_sequence": 7
+  },
+  "recorded_at": "2026-12-01T10:00:00Z",
+  "runtime_generation": 2,
+  "runtime_id": "rtm_01a2304b-e28e-7727-b53b-862c1ddf083a",
+  "schema_version": 1,
+  "sequence": 5,
+  "session_id": "ses_01926f1c-3b7a-7d2e-8c11-5a4b9e0f7d75",
+  "timestamp": "2026-12-01T10:00:00Z",
+  "turn_id": "trn_01a2304b-e28e-7727-b53b-862b94e10464"
+}

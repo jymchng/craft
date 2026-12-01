@@ -1,0 +1,18 @@
+{
+  "causation_id": "cau_01a2304b-e22e-738f-9579-30845443ce80",
+  "correlation_id": "cor_01a2304b-e22e-738f-9579-30836eb5a7cd",
+  "event_id": "evt_01a2304b-e22e-738f-9579-3085e288d8c6",
+  "event_type": "tool.execution.started",
+  "payload": {
+    "input_summary": "ls",
+    "tool_execution_id": "tex_01a2304b-e22e-738f-9579-308238a0addb",
+    "tool_id": "shell.exec"
+  },
+  "runtime_generation": 2,
+  "runtime_id": "rtm_01a2304b-e22e-738f-9579-308711dd5868",
+  "schema_version": 1,
+  "sequence": 5,
+  "session_id": "ses_01926f1c-3b7a-7d2e-8c11-5a4b9e0f7d40",
+  "timestamp": "2026-12-01T10:00:00Z",
+  "turn_id": "trn_01a2304b-e22e-738f-9579-3086e78c6c6c"
+}

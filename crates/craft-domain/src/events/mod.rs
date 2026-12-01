@@ -29,10 +29,15 @@
 mod catalog;
 mod cursor;
 mod envelope;
+mod execution_payloads;
 mod kind;
 pub mod payloads;
+mod upcast;
 
-pub use catalog::{CURRENT_SCHEMA_VERSION, EventCategory, EventPayload, EventType};
+pub use catalog::{
+    CURRENT_SCHEMA_VERSION, EventCategory, EventDurability, EventPayload, EventType,
+};
 pub use cursor::{CursorResolution, EventCursor, Gap, detect_gap, resolve_cursor};
 pub use envelope::{Event, NewEvent};
 pub use kind::{EventKind, MAX_EVENT_TYPE_LEN, UnknownEventType};
+pub use upcast::{FnUpcaster, UpcastError, Upcaster, UpcasterRegistry};

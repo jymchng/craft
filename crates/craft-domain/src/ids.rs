@@ -268,6 +268,38 @@ define_id!(
     "pol"
 );
 
+define_id!(
+    /// Identifies an [`Execution`](crate::entities::Execution): one logical
+    /// attempt at doing work within a session (PRD 04 §3.3).
+    ExecutionId,
+    "exn"
+);
+define_id!(
+    /// Identifies one [`ProviderInvocation`](crate::entities::ProviderInvocation)
+    /// **attempt** (a retry gets a new id).
+    ProviderInvocationId,
+    "pvi"
+);
+define_id!(
+    /// Identifies a [`ReplayManifest`](crate::entities::ReplayManifest).
+    ReplayId,
+    "rpl"
+);
+define_id!(
+    /// Identifies a [`RedactionRecord`](crate::entities::RedactionRecord).
+    RedactionId,
+    "rdc"
+);
+
+/// PRD 04 calls a transcript entry a *message*. In this domain a message **is**
+/// an [`Item`](crate::entities::Item); there is one concept and one identifier.
+/// See ADR 0010.
+pub type MessageId = ItemId;
+
+/// PRD 04 calls one execution of a tool a *tool invocation*. In this domain it
+/// is a [`ToolExecution`](crate::entities::ToolExecution). See ADR 0010.
+pub type ToolInvocationId = ToolExecutionId;
+
 impl From<EventId> for CausationId {
     /// An event caused by another event uses that event's identity as its
     /// causation id.

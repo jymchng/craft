@@ -35,9 +35,11 @@ use serde::{Deserialize, Serialize};
 
 use super::approval::DecisionKind;
 use super::common::ErrorInfo;
+use super::redaction::RedactionRecord;
 use crate::errors::{ConflictError, DomainResult, ValidationError};
 use crate::ids::{
-    ApprovalId, ArtifactId, DelegationId, ItemId, ProcessId, SessionId, ToolExecutionId, TurnId,
+    ApprovalId, ArtifactId, DelegationId, ExecutionId, ItemId, ProcessId, RedactionId, SessionId,
+    ToolExecutionId, TurnId,
 };
 use crate::names::{AgentId, ModelId, ToolId};
 use crate::sequence::Ordinal;
@@ -213,6 +215,12 @@ impl StreamingText {
             through_delta_index: self.last_delta_index(),
             finalized: self.is_finalized(),
         }
+    }
+
+    /// Drop the text and mark the content final (used by redaction).
+    fn scrub(&mut self) {
+        self.text.clear();
+        self.state = ContentState::Finalized;
     }
 
     /// Finalize the content. If `final_text` is given it replaces the
@@ -609,6 +617,49 @@ impl ItemPayload {
             _ => None,
         }
     }
+
+    /// Clear every field that carries user-, model- or tool-originated
+    /// content, keeping identifiers and the kind. Used by [`Item::redact`].
+    fn scrub_content(&mut self) {
+        match self {
+            Self::UserMessage(m) => m.text.clear(),
+            Self::AssistantMessage(m) => m.content.scrub(),
+            Self::ReasoningSummary(r) => r.summary.scrub(),
+            Self::ToolCall(c) => c.arguments = serde_json::Value::Null,
+            Self::ToolResult(r) => {
+                r.output.clear();
+                r.artifact_id = None;
+            }
+            Self::CommandExecution(c) => {
+                c.command.clear();
+                c.args.clear();
+                c.working_directory = None;
+            }
+            Self::FileRead(f) => {
+                f.path.clear();
+                f.line_range = None;
+            }
+            Self::FileChange(f) => {
+                f.path.clear();
+                f.diff_artifact_id = None;
+                if let FileChangeKind::Rename { from } = &mut f.change {
+                    from.clear();
+                }
+            }
+            Self::AgentDelegation(d) => d.task_summary.clear(),
+            Self::AgentResult(r) => r.summary.clear(),
+            Self::SearchResult(s) => {
+                s.query.clear();
+                s.hits.clear();
+            }
+            Self::ImageInput(i) => i.alt_text = None,
+            Self::Attachment(a) => a.name.clear(),
+            Self::Error(e) => e.error.message.clear(),
+            Self::StatusUpdate(s) => s.message.clear(),
+            // Identifier-only payloads carry no content.
+            Self::ApprovalRequest(_) | Self::ApprovalResponse(_) => {}
+        }
+    }
 }
 
 /// A unit of conversation or execution within a turn.
@@ -626,11 +677,18 @@ pub struct Item {
     pub status: ItemStatus,
     /// Creation time.
     pub created_at: DateTime<Utc>,
-    /// Completion time (any terminal status).
+    /// Completion time (any settled status).
     #[serde(default)]
     pub completed_at: Option<DateTime<Utc>>,
     /// Typed payload. The item's kind is `payload.kind()`.
     pub payload: ItemPayload,
+    /// Logical execution (attempt) the item belongs to (PRD 04 §3.5).
+    #[serde(default)]
+    pub execution_id: Option<ExecutionId>,
+    /// The redaction record that withdrew this item's content, set only by
+    /// [`Item::redact`].
+    #[serde(default)]
+    pub redaction_id: Option<RedactionId>,
 }
 
 impl Item {
@@ -652,7 +710,16 @@ impl Item {
             created_at: now,
             completed_at: None,
             payload,
+            execution_id: None,
+            redaction_id: None,
         }
+    }
+
+    /// Associate the item with a logical execution.
+    #[must_use]
+    pub fn with_execution(mut self, execution_id: ExecutionId) -> Self {
+        self.execution_id = Some(execution_id);
+        self
     }
 
     /// Kind of the item.
@@ -663,9 +730,30 @@ impl Item {
 
     fn apply(&mut self, to: ItemStatus, now: DateTime<Utc>) -> DomainResult<()> {
         self.status = self.status.transition(to)?;
-        if self.status.is_terminal() {
+        if self.status.is_settled() && self.completed_at.is_none() {
             self.completed_at = Some(now);
         }
+        Ok(())
+    }
+
+    /// Mark the item interrupted (runtime loss, restart, client stop).
+    /// Partial streamed content is kept as-is, un-finalized.
+    pub fn interrupt(&mut self, now: DateTime<Utc>) -> DomainResult<()> {
+        self.apply(ItemStatus::Interrupted, now)
+    }
+
+    /// Withdraw the item's content through an explicit redaction record.
+    ///
+    /// The record must target **this** item in **this** session. The item
+    /// moves to `Redacted` (allowed only from a settled state), its content
+    /// fields are cleared and `redaction_id` points at the record. Nothing in
+    /// the event log is edited: the redaction is itself new history
+    /// (`message.redacted`).
+    pub fn redact(&mut self, record: &RedactionRecord) -> DomainResult<()> {
+        record.ensure_targets_item(self.session_id, self.id)?;
+        self.status = self.status.transition(ItemStatus::Redacted)?;
+        self.payload.scrub_content();
+        self.redaction_id = Some(record.id);
         Ok(())
     }
 
@@ -936,6 +1024,89 @@ mod tests {
         i.apply_delta(1, "hey").unwrap();
         let j = serde_json::to_string(&i).unwrap();
         assert_eq!(serde_json::from_str::<Item>(&j).unwrap(), i);
+    }
+
+    #[test]
+    fn old_items_without_execution_or_redaction_still_decode() {
+        let i = assistant_item();
+        let mut v = serde_json::to_value(&i).unwrap();
+        let o = v.as_object_mut().unwrap();
+        o.remove("execution_id");
+        o.remove("redaction_id");
+        let back: Item = serde_json::from_value(v).unwrap();
+        assert_eq!(back, i);
+    }
+
+    #[test]
+    fn interrupted_streaming_item_keeps_partial_text() {
+        let mut i = assistant_item();
+        i.start().unwrap();
+        i.apply_delta(1, "par").unwrap();
+        i.interrupt(test_epoch()).unwrap();
+        assert_eq!(i.status, ItemStatus::Interrupted);
+        assert!(i.completed_at.is_some());
+        assert_eq!(i.payload.streaming_text().unwrap().text(), "par");
+        assert!(!i.payload.streaming_text().unwrap().is_finalized());
+        assert!(i.apply_delta(2, "t").is_err());
+        assert!(i.complete(None, test_epoch()).is_err());
+    }
+
+    fn record_for(i: &Item) -> RedactionRecord {
+        RedactionRecord::new(
+            i.session_id,
+            crate::entities::RedactionTarget::Item(i.id),
+            crate::entities::RedactionMode::Withhold,
+            "user request",
+            None,
+            test_epoch(),
+        )
+        .unwrap()
+    }
+
+    #[test]
+    fn redaction_requires_a_matching_record_and_a_settled_item() {
+        let mut i = assistant_item();
+        let rec = record_for(&i);
+        // Live items cannot be redacted.
+        assert!(i.redact(&rec).is_err());
+        i.start().unwrap();
+        assert!(i.redact(&rec).is_err());
+        i.apply_delta(1, "secret").unwrap();
+        i.complete(None, test_epoch()).unwrap();
+        // A record for another item is refused and changes nothing.
+        let other = record_for(&assistant_item());
+        assert!(i.redact(&other).is_err());
+        assert_eq!(i.status, ItemStatus::Completed);
+        assert_eq!(i.payload.streaming_text().unwrap().text(), "secret");
+        // The matching record redacts: content gone, record referenced.
+        i.redact(&rec).unwrap();
+        assert_eq!(i.status, ItemStatus::Redacted);
+        assert_eq!(i.redaction_id, Some(rec.id));
+        assert_eq!(i.payload.streaming_text().unwrap().text(), "");
+        assert_eq!(i.kind(), ItemKind::AssistantMessage);
+        // Redaction is terminal and not repeatable.
+        assert!(i.redact(&rec).is_err());
+        assert!(i.apply_delta(2, "x").is_err());
+    }
+
+    #[test]
+    fn redaction_scrubs_every_content_bearing_kind() {
+        let mut item = Item::new(
+            SessionId::new(),
+            TurnId::new(),
+            Ordinal::FIRST,
+            ItemPayload::UserMessage(UserMessage {
+                text: "my password is hunter2".into(),
+            }),
+            test_epoch(),
+        );
+        item.complete(None, test_epoch()).unwrap();
+        let rec = record_for(&item);
+        item.redact(&rec).unwrap();
+        let ItemPayload::UserMessage(m) = &item.payload else {
+            panic!("kind must survive redaction");
+        };
+        assert!(m.text.is_empty());
     }
 
     proptest! {

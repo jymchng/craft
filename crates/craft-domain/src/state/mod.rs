@@ -21,8 +21,11 @@ use crate::errors::TransitionError;
 
 mod approval;
 mod delegation;
+mod execution;
 mod item;
 mod process;
+mod provider_invocation;
+mod replay;
 mod runtime;
 mod session;
 mod tool_execution;
@@ -31,8 +34,11 @@ mod worker;
 
 pub use approval::ApprovalStatus;
 pub use delegation::DelegationStatus;
+pub use execution::ExecutionStatus;
 pub use item::ItemStatus;
 pub use process::ProcessStatus;
+pub use provider_invocation::ProviderInvocationStatus;
+pub use replay::ReplayStatus;
 pub use runtime::{RecoveryState, RuntimeStatus};
 pub use session::SessionStatus;
 pub use tool_execution::ToolExecutionStatus;

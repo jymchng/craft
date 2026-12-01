@@ -1,0 +1,29 @@
+{
+  "causation_id": "cau_01a2304b-e22f-7067-96ea-85ecaf0a139f",
+  "correlation_id": "cor_01a2304b-e22f-7067-96ea-85ebb19a1f21",
+  "event_id": "evt_01a2304b-e22f-7067-96ea-85edd0b0cee6",
+  "event_type": "permission.requested",
+  "payload": {
+    "action_description": "run tests",
+    "approval_id": "apr_01a2304b-e22f-7067-96ea-85e9758072b1",
+    "expires_at": "2026-12-01T10:00:00Z",
+    "request_payload_summary": "cargo test",
+    "requested_permissions": [
+      "shell_execution"
+    ],
+    "requesting_agent": "coder",
+    "risk_level": "medium",
+    "rule": {
+      "required": 2,
+      "type": "multiple_required"
+    },
+    "tool_execution_id": "tex_01a2304b-e22f-7067-96ea-85ea129c556c"
+  },
+  "runtime_generation": 2,
+  "runtime_id": "rtm_01a2304b-e22f-7067-96ea-85eff5dc40b0",
+  "schema_version": 1,
+  "sequence": 5,
+  "session_id": "ses_01926f1c-3b7a-7d2e-8c11-5a4b9e0f7d44",
+  "timestamp": "2026-12-01T10:00:00Z",
+  "turn_id": "trn_01a2304b-e22f-7067-96ea-85ee02811842"
+}

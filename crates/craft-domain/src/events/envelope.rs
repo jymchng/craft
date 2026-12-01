@@ -9,10 +9,27 @@
 //!   "sequence": 104, "session_id": "ses_...", "turn_id": "trn_...",
 //!   "runtime_id": "rtm_...", "runtime_generation": 2,
 //!   "timestamp": "2026-12-01T10:00:00Z",
+//!   "occurred_at": "2026-12-01T10:00:00Z", "recorded_at": "2026-12-01T10:00:00.012Z",
+//!   "execution_id": "exn_...", "trace_id": "<32 hex>", "span_id": "<16 hex>",
 //!   "correlation_id": "cor_...", "causation_id": "cau_...",
 //!   "payload": {}
 //! }
 //! ```
+//!
+//! # Time fields
+//!
+//! * `occurred_at` -- when the action happened, from the **producer's** clock
+//!   ([`NewEvent::timestamp`] holds it; [`NewEvent::occurred_at`] is the
+//!   accessor). Useful for diagnostics; never defines ordering.
+//! * `recorded_at` -- when the durable event store recorded the event, from
+//!   the **store's** clock ([`Event::recorded_at`]). Assigned at persistence.
+//! * `timestamp` -- legacy name of `occurred_at`, always written equal to it
+//!   so that older readers keep working. When reading, `occurred_at` wins if
+//!   both are present; a missing `recorded_at` (events written before PRD 04)
+//!   defaults to the timestamp.
+//!
+//! Ordering is by `sequence`, never by either timestamp; clocks of distributed
+//! workers are not assumed synchronized.
 //!
 //! Deserialization is deliberately lenient about *unknown fields* (ignored)
 //! and *unknown event types / future schema versions* (payload kept as raw
@@ -24,8 +41,9 @@ use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use super::catalog::{CURRENT_SCHEMA_VERSION, EventPayload, EventType};
 use super::kind::EventKind;
 use crate::errors::{DomainResult, ValidationError};
-use crate::ids::{CausationId, CorrelationId, EventId, RuntimeId, SessionId, TurnId};
+use crate::ids::{CausationId, CorrelationId, EventId, ExecutionId, RuntimeId, SessionId, TurnId};
 use crate::sequence::{Generation, Sequence};
+use crate::trace::{SpanId, TraceId};
 
 /// An event that has not been persisted yet and therefore has no sequence.
 ///
@@ -43,8 +61,15 @@ pub struct NewEvent {
     pub runtime_id: Option<RuntimeId>,
     /// Generation of that runtime; used to reject stale writers.
     pub runtime_generation: Option<Generation>,
-    /// When the event occurred.
+    /// When the event occurred (`occurred_at`; producer clock). Named
+    /// `timestamp` for backwards compatibility; see [`NewEvent::occurred_at`].
     pub timestamp: DateTime<Utc>,
+    /// Logical execution (attempt) the event belongs to.
+    pub execution_id: Option<ExecutionId>,
+    /// Distributed trace the event was produced in.
+    pub trace_id: Option<TraceId>,
+    /// Span that produced the event.
+    pub span_id: Option<SpanId>,
     /// Groups all events caused by one originating request.
     pub correlation_id: CorrelationId,
     /// The command or event that directly caused this one.
@@ -84,6 +109,9 @@ impl NewEvent {
             runtime_id: None,
             runtime_generation: None,
             timestamp,
+            execution_id: None,
+            trace_id: None,
+            span_id: None,
             correlation_id,
             causation_id,
             schema_version: event_type.current_schema_version(),
@@ -107,8 +135,41 @@ impl NewEvent {
         self
     }
 
+    /// Attach the logical execution.
+    #[must_use]
+    pub fn with_execution(mut self, execution_id: ExecutionId) -> Self {
+        self.execution_id = Some(execution_id);
+        self
+    }
+
+    /// Attach trace context.
+    #[must_use]
+    pub fn with_trace(mut self, trace_id: TraceId, span_id: SpanId) -> Self {
+        self.trace_id = Some(trace_id);
+        self.span_id = Some(span_id);
+        self
+    }
+
+    /// When the action occurred (producer clock).
+    #[must_use]
+    pub const fn occurred_at(&self) -> DateTime<Utc> {
+        self.timestamp
+    }
+
+    /// Whether the event may be written to the durable event log
+    /// ([`EventType::durability`]). Unknown types are persisted (they are
+    /// carried through unchanged).
+    #[must_use]
+    pub fn is_persistable(&self) -> bool {
+        self.known_type()
+            .is_none_or(|t| t.durability().is_persistable())
+    }
+
     /// Check envelope invariants.
     pub fn validate(&self) -> DomainResult<()> {
+        if self.span_id.is_some() && self.trace_id.is_none() {
+            return Err(ValidationError::new("span_id", "requires trace_id").into());
+        }
         if self.schema_version == 0 {
             return Err(ValidationError::new("schema_version", "must be >= 1").into());
         }
@@ -139,18 +200,47 @@ impl NewEvent {
 pub struct Event {
     /// Per-session, gapless, monotonic sequence number.
     pub sequence: Sequence,
+    /// When the durable store recorded the event (store clock).
+    pub recorded_at: DateTime<Utc>,
     /// The envelope as it was appended.
     pub envelope: NewEvent,
 }
 
 impl Event {
-    /// Assign `sequence` to a new event (done by the event store on append).
+    /// Assign `sequence` to a new event, recording it at the moment it
+    /// occurred (`recorded_at = occurred_at`). Use [`Event::persisted`] when
+    /// the store has its own clock reading.
     #[must_use]
     pub fn from_new(new: NewEvent, sequence: Sequence) -> Self {
+        let recorded_at = new.timestamp;
         Self {
             sequence,
+            recorded_at,
             envelope: new,
         }
+    }
+
+    /// Assign `sequence` and the store's `recorded_at` (done by the event
+    /// store on append).
+    #[must_use]
+    pub fn persisted(new: NewEvent, sequence: Sequence, recorded_at: DateTime<Utc>) -> Self {
+        Self {
+            sequence,
+            recorded_at,
+            envelope: new,
+        }
+    }
+
+    /// When the action occurred (producer clock).
+    #[must_use]
+    pub const fn occurred_at(&self) -> DateTime<Utc> {
+        self.envelope.timestamp
+    }
+
+    /// When the store recorded it (store clock).
+    #[must_use]
+    pub const fn recorded_at(&self) -> DateTime<Utc> {
+        self.recorded_at
     }
 
     /// Stable identity.
@@ -209,7 +299,19 @@ struct EventWire {
     runtime_id: Option<RuntimeId>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     runtime_generation: Option<Generation>,
-    timestamp: DateTime<Utc>,
+    /// Legacy name of `occurred_at`; always written, equal to `occurred_at`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    timestamp: Option<DateTime<Utc>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    occurred_at: Option<DateTime<Utc>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    recorded_at: Option<DateTime<Utc>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    execution_id: Option<ExecutionId>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    trace_id: Option<TraceId>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    span_id: Option<SpanId>,
     correlation_id: CorrelationId,
     causation_id: CausationId,
     #[serde(default)]
@@ -220,8 +322,18 @@ const fn default_schema_version() -> u32 {
     CURRENT_SCHEMA_VERSION
 }
 
+/// What [`NewEvent::from_wire`] extracts besides the envelope itself.
+struct WireExtras {
+    sequence: Option<Sequence>,
+    recorded_at: Option<DateTime<Utc>>,
+}
+
 impl NewEvent {
-    fn to_wire(&self, sequence: Option<Sequence>) -> Result<EventWire, serde_json::Error> {
+    fn to_wire(
+        &self,
+        sequence: Option<Sequence>,
+        recorded_at: Option<DateTime<Utc>>,
+    ) -> Result<EventWire, serde_json::Error> {
         Ok(EventWire {
             event_id: self.event_id,
             event_type: self.event_type.clone(),
@@ -231,14 +343,25 @@ impl NewEvent {
             turn_id: self.turn_id,
             runtime_id: self.runtime_id,
             runtime_generation: self.runtime_generation,
-            timestamp: self.timestamp,
+            timestamp: Some(self.timestamp),
+            occurred_at: Some(self.timestamp),
+            recorded_at,
+            execution_id: self.execution_id,
+            trace_id: self.trace_id,
+            span_id: self.span_id,
             correlation_id: self.correlation_id,
             causation_id: self.causation_id,
             payload: self.payload.to_value()?,
         })
     }
 
-    fn from_wire(w: EventWire) -> Result<(Self, Option<Sequence>), ValidationError> {
+    fn from_wire(w: EventWire) -> Result<(Self, WireExtras), ValidationError> {
+        let timestamp = w.occurred_at.or(w.timestamp).ok_or_else(|| {
+            ValidationError::new(
+                "occurred_at",
+                "missing `occurred_at` (or legacy `timestamp`)",
+            )
+        })?;
         let payload = match &w.event_type {
             EventKind::Known(t) => EventPayload::decode_typed(*t, w.schema_version, w.payload)?,
             EventKind::Unknown(_) => {
@@ -255,21 +378,27 @@ impl NewEvent {
                 turn_id: w.turn_id,
                 runtime_id: w.runtime_id,
                 runtime_generation: w.runtime_generation,
-                timestamp: w.timestamp,
+                timestamp,
+                execution_id: w.execution_id,
+                trace_id: w.trace_id,
+                span_id: w.span_id,
                 correlation_id: w.correlation_id,
                 causation_id: w.causation_id,
                 schema_version: w.schema_version,
                 event_type: w.event_type,
                 payload,
             },
-            w.sequence,
+            WireExtras {
+                sequence: w.sequence,
+                recorded_at: w.recorded_at,
+            },
         ))
     }
 }
 
 impl Serialize for NewEvent {
     fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        self.to_wire(None)
+        self.to_wire(None, None)
             .map_err(serde::ser::Error::custom)?
             .serialize(serializer)
     }
@@ -286,7 +415,7 @@ impl<'de> Deserialize<'de> for NewEvent {
 impl Serialize for Event {
     fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
         self.envelope
-            .to_wire(Some(self.sequence))
+            .to_wire(Some(self.sequence), Some(self.recorded_at))
             .map_err(serde::ser::Error::custom)?
             .serialize(serializer)
     }
@@ -295,9 +424,18 @@ impl Serialize for Event {
 impl<'de> Deserialize<'de> for Event {
     fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
         let wire = EventWire::deserialize(deserializer)?;
-        let (envelope, sequence) = NewEvent::from_wire(wire).map_err(serde::de::Error::custom)?;
-        let sequence = sequence.ok_or_else(|| serde::de::Error::missing_field("sequence"))?;
-        Ok(Self { sequence, envelope })
+        let (envelope, extras) = NewEvent::from_wire(wire).map_err(serde::de::Error::custom)?;
+        let sequence = extras
+            .sequence
+            .ok_or_else(|| serde::de::Error::missing_field("sequence"))?;
+        // Events written before PRD 04 have no `recorded_at`: fall back to the
+        // time they occurred.
+        let recorded_at = extras.recorded_at.unwrap_or(envelope.timestamp);
+        Ok(Self {
+            sequence,
+            recorded_at,
+            envelope,
+        })
     }
 }
 

@@ -459,3 +459,8 @@ Found while recording the Anthropic cassettes. Items 1 to 3 are fixed (see
    proxy deviates, so the emulation was left alone; the differences are listed in
    `KNOWN_DIVERGENCES` (`recorded_anthropic.rs`) and the test fails if the set changes.
    Non-streaming bodies have identical key paths.
+6. **Open: durable invocation records name the router, not the provider that answered.** With the
+   agent loop behind `ProviderRouter` (as the daemon composes it), every `ProviderInvocation` has
+   `provider_id = "router"` (observed in `live_openai_agent_tool_conversation`). The served
+   provider is in the response's `provider_metadata["routed_provider"]` (now for streams too) but
+   does not reach the invocation record. Owned by `craft-runtime`; not changed here.

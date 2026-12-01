@@ -153,6 +153,19 @@ impl DaemonBuilder {
     /// occupied socket path), [`DaemonError::Config`], [`DaemonError::Storage`]
     /// or [`DaemonError::Compose`].
     pub async fn build(self) -> Result<Daemon, DaemonError> {
+        // An embedder may hand over a configuration that never went through
+        // the loader: validate it here, before anything is touched.
+        let errors: Vec<String> = self
+            .config
+            .validate()
+            .into_iter()
+            .filter(|d| d.severity == craft_config::Severity::Error)
+            .map(|d| format!("{}: {}", d.path, d.message))
+            .collect();
+        if !errors.is_empty() {
+            return Err(DaemonError::Config(errors.join("; ")));
+        }
+
         let runtime = self.paths.runtime_dir().to_path_buf();
         runtime_dir::prepare(&runtime)?;
         let lock = DaemonLock::acquire(&self.paths.lock_file())?;

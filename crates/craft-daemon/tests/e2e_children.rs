@@ -1,12 +1,10 @@
 //! End to end: child sessions (AC-012), as far as the protocol reaches today.
 //!
-//! `agent.spawn` creates a durable child session and its delegation record.
-//! The server does not start the child's first turn by itself yet
-//! (`OrchestrationService::start_delegation` is not exposed and
-//! `agent.delegate` answers not-implemented), so the test starts the child's
-//! turn with `turn.start` on the child session, which is a genuine session.
-//! Result collection (`agent.completed` on the parent) has no protocol method
-//! either; see the ignored test at the end.
+//! `agent.spawn` creates a durable child session with its delegation record
+//! and queues the child's first turn (its input is the task description). The
+//! child then runs like any other session. What is missing is the way back:
+//! nothing reports the child's result to the parent delegation, so the parent
+//! never receives `agent.completed` / `agent.failed` (see the ignored test).
 
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
@@ -15,8 +13,8 @@ mod support;
 use craft_provider_testing::server::emulation::ApiError;
 use serde_json::json;
 use support::{
-    connect, events_until, git_repo, mock, params, scenario, start, start_turn, stop, subscribe,
-    transcript, wait_for_status, within,
+    connect, events_until, events_until_matching, git_repo, mock, params, scenario, start,
+    start_turn, stop, subscribe, transcript, wait_for_status, within,
 };
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
@@ -40,8 +38,17 @@ async fn a_child_session_has_its_own_identity_and_lifecycle() {
     let s = scenario(&client, repo.path(), "parent").await;
     let mut parent_sub = subscribe(&client, &s.session_id, 0).await;
     start_turn(&client, &s.session_id, "parent question").await;
-    events_until(&mut parent_sub, "turn.completed").await;
+    // The parent's own turn is fully settled once its runtime is released.
+    let parent_turn = events_until(&mut parent_sub, "runtime.terminated").await;
+    let parent_done_at = parent_turn.last().unwrap().sequence;
     wait_for_status(&client, &s.session_id, "completed").await;
+    let parent_before = client
+        .sessions()
+        .get(params(json!({ "session_id": s.session_id })))
+        .await
+        .unwrap()
+        .session;
+    let parent_transcript = transcript(&client, &s.session_id).await;
 
     // ---- spawn: a durable child with its own identity ----------------------
     let spawned = client
@@ -81,21 +88,17 @@ async fn a_child_session_has_its_own_identity_and_lifecycle() {
     assert!(tree.contains(&child.id.to_string()), "{tree}");
 
     // ---- the child runs its own turn, independently ------------------------
-    let parent_before = client
-        .sessions()
-        .get(params(json!({ "session_id": s.session_id })))
-        .await
-        .unwrap()
-        .session;
-    let parent_transcript = transcript(&client, &s.session_id).await;
-
     let mut child_sub = subscribe(&client, &child.id, 0).await;
-    start_turn(&client, &child.id, "child question").await;
     let child_events = events_until(&mut child_sub, "turn.completed").await;
     support::assert_ordered(&child_events);
     assert!(child_events.iter().all(|e| e.session_id == child.id));
     let child_text = serde_json::to_string(&transcript(&client, &child.id).await).unwrap();
+    assert!(
+        child_text.contains("summarise the repository"),
+        "{child_text}"
+    );
     assert!(child_text.contains("Child answer."), "{child_text}");
+    wait_for_status(&client, &child.id, "completed").await;
 
     // The parent can inspect the child without attaching to it.
     let inspected = client
@@ -123,10 +126,9 @@ async fn a_child_session_has_its_own_identity_and_lifecycle() {
         .agent
         .session
         .unwrap();
-    events_until(&mut parent_sub, "agent.delegated").await;
     let mut failing_sub = subscribe(&client, &failing.id, 0).await;
-    start_turn(&client, &failing.id, "doomed").await;
     events_until(&mut failing_sub, "turn.failed").await;
+    wait_for_status(&client, &failing.id, "failed").await;
 
     let parent_after = client
         .sessions()
@@ -137,20 +139,29 @@ async fn a_child_session_has_its_own_identity_and_lifecycle() {
     assert_eq!(parent_after.status, parent_before.status);
     assert_eq!(parent_after.current_turn_id, parent_before.current_turn_id);
     assert_eq!(transcript(&client, &s.session_id).await, parent_transcript);
-    // The parent's log gained exactly the second `agent.delegated`, nothing
-    // about the child's turn or its failure.
-    assert_eq!(
-        parent_after.last_event_sequence,
-        parent_before.last_event_sequence + 1
-    );
+    // Since its own turn ended, the parent's log gained delegation events
+    // only: nothing about a child's turns, items or failure.
+    let mut after = subscribe(&client, &s.session_id, parent_done_at).await;
+    let mut delegations = 0;
+    let parent_tail = events_until_matching(&mut after, "the second agent.delegated", |e| {
+        if e.event_type == "agent.delegated" {
+            delegations += 1;
+        }
+        delegations == 2
+    })
+    .await;
+    for event in &parent_tail {
+        assert!(
+            event.event_type.starts_with("agent."),
+            "unexpected event on the parent after its turn settled: {}",
+            event.event_type
+        );
+    }
     // The first child is untouched by its sibling's failure.
-    let first_child = client
-        .sessions()
-        .get(params(json!({ "session_id": child.id })))
-        .await
-        .unwrap()
-        .session;
-    assert_ne!(support::wire_name(&first_child.status), "failed");
+    assert_eq!(
+        support::session_status(&client, &child.id).await,
+        "completed"
+    );
 
     within("close", client.close()).await;
     stop(&daemon).await;
@@ -158,5 +169,5 @@ async fn a_child_session_has_its_own_identity_and_lifecycle() {
 }
 
 #[tokio::test]
-#[ignore = "missing capability: the server does not start a spawned child's first turn nor report its result to the parent (`agent.delegate` is not implemented and `OrchestrationService::start_delegation` / `collect_result` have no protocol method), so `agent.completed` / `agent.failed` on the parent cannot be driven through the public protocol"]
-async fn a_spawned_child_runs_and_reports_back_to_its_parent_without_client_help() {}
+#[ignore = "missing capability: nothing reports a child's result to its parent (`OrchestrationService::collect_result` / `fail_delegation` are not called by the runtime and have no protocol method; `agent.delegate` is not implemented), so the delegation never leaves `running` and the parent never receives `agent.completed` / `agent.failed`"]
+async fn a_finished_child_reports_its_result_to_the_parent() {}

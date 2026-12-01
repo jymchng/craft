@@ -128,6 +128,8 @@ pub fn config(root: &Path, base_url: &str, rules: Vec<PermissionRuleConfig>) -> 
     config.permissions.rules = rules;
     config.shutdown.deadline_seconds = 20;
     config.shutdown.connection_drain_seconds = 5;
+    // Must stay below the shutdown deadline (configuration validation).
+    config.server.background.worker_shutdown_timeout_seconds = 10;
     // The agent loop retries with these delays; keep failures fast.
     config.retry.max_attempts = 2;
     config.retry.initial_backoff_ms = 10;
@@ -161,6 +163,13 @@ pub async fn start(root: &Path, config: CraftConfig) -> DaemonHandle {
 pub async fn stop(handle: &DaemonHandle) {
     let report = within("daemon shutdown", handle.shutdown(Duration::from_secs(20))).await;
     assert!(report.clean, "shutdown was not clean: {report:?}");
+    // An idle daemon has nothing to wait for: shutdown must not sit out
+    // timeouts (a regression here would make every restart slow).
+    assert!(
+        report.elapsed < Duration::from_secs(8),
+        "shutdown of an idle daemon took {:?}: {report:?}",
+        report.elapsed
+    );
     assert!(!handle.socket_path().exists(), "socket was not removed");
     assert!(!handle.pid_file().exists(), "pid file was not removed");
 }
@@ -171,6 +180,8 @@ pub fn capabilities() -> CapabilitySet {
         names::TRANSCRIPT_READ,
         names::DEBUG_INSPECT,
         names::RUNTIME_INSPECT,
+        // Without it the server withholds `permission.requested` events.
+        names::INTERACTIVE_APPROVAL,
     ])
     .unwrap()
 }

@@ -2016,6 +2016,152 @@ fn live_deltas_outside_the_event_log_update_the_text_without_advancing_the_seque
     );
 }
 
+/// The daemon's durable payloads may not decode into this version's typed
+/// views (for example `item.created` as `{item_id, kind, ordinal, payload}`
+/// instead of `{item}`). The projection then reloads the authoritative
+/// snapshot, keeps text streamed live, and live deltas continue.
+#[test]
+fn an_undecodable_payload_reloads_the_snapshot_and_keeps_streaming() {
+    let is_refresh = |r: &ClientRequest| matches!(r, ClientRequest::RefreshSnapshot { .. });
+    let mut h = Harness::new();
+    h.open_default();
+    h.emit(
+        "item.created",
+        json!({"item_id": "itm_1", "kind": "assistant_message", "ordinal": 1,
+               "payload": {"type": "assistant_message", "text": ""}}),
+    );
+    // A second undecodable event while the first refresh is in flight asks
+    // for one more after it, not for a parallel one.
+    h.emit("turn.started", json!({}));
+    let refreshes: Vec<_> = h
+        .requests()
+        .into_iter()
+        .filter(|(_, r)| is_refresh(r))
+        .collect();
+    assert_eq!(refreshes.len(), 1, "one refresh in flight: {refreshes:?}");
+    let (id, _) = h.take_request(is_refresh).unwrap();
+
+    let mut fresh = snapshot(session(SES, "Fix the bug", "running"), 2);
+    fresh.items = vec![
+        serde_json::from_value(item(
+            SES,
+            "itm_1",
+            1,
+            "assistant_message",
+            "in_progress",
+            json!({"text": ""}),
+        ))
+        .unwrap(),
+    ];
+    h.respond(id, ResponseData::Snapshot(Box::new(fresh.clone())));
+    let view = h.state.view().unwrap();
+    assert_eq!(view.last_sequence, 2);
+    assert_eq!(view.session.status.as_str(), "running");
+    assert_eq!(h.state.client.subscription.as_ref().unwrap().refreshes, 1);
+    let (again, _) = h
+        .take_request(is_refresh)
+        .expect("the wanted second refresh");
+
+    // Live text streams into the reloaded item and survives the next refresh.
+    for (offset, delta) in [(0u64, "Hello"), (5, " world")] {
+        h.stream(
+            &sid(SES),
+            crate::client::intake::live_delta("itm_1".parse().unwrap(), "text", offset, delta),
+        );
+    }
+    h.respond(again, ResponseData::Snapshot(Box::new(fresh)));
+    assert_eq!(h.state.view().unwrap().items[0].text(), Some("Hello world"));
+    assert!(h.screen(80, 24).contains("Hello world"));
+    assert!(
+        h.take_request(is_refresh).is_none(),
+        "nothing more was wanted"
+    );
+
+    // A snapshot older than the stream is not applied; another is asked for.
+    h.emit(
+        "item.completed",
+        json!({"item_id": "itm_1", "payload": {"text": "Hello world!"}}),
+    );
+    let (id, _) = h.take_request(is_refresh).unwrap();
+    let stale = snapshot(session(SES, "Fix the bug", "running"), 1);
+    h.respond(id, ResponseData::Snapshot(Box::new(stale)));
+    assert_eq!(h.state.view().unwrap().last_sequence, 3);
+    let (id, _) = h
+        .take_request(is_refresh)
+        .expect("a newer snapshot is requested");
+    let mut done = snapshot(session(SES, "Fix the bug", "completed"), 3);
+    done.items = vec![
+        serde_json::from_value(item(
+            SES,
+            "itm_1",
+            1,
+            "assistant_message",
+            "completed",
+            json!({"text": "Hello world!"}),
+        ))
+        .unwrap(),
+    ];
+    h.respond(id, ResponseData::Snapshot(Box::new(done)));
+    assert_eq!(
+        h.state.view().unwrap().items[0].text(),
+        Some("Hello world!")
+    );
+}
+
+/// `permission.approved` naming the approval only by id (the daemon's own
+/// payload) still closes the prompt and says who decided.
+#[test]
+fn an_approval_resolved_by_id_closes_the_prompt_and_names_the_decider() {
+    let mut fresh = snapshot(session(SES, "Fix the bug", "waiting_for_approval"), 0);
+    fresh.pending_approvals = vec![approval_dto(SES, "apr_1", "Run the tests")];
+    let mut h = Harness::new();
+    h.open(fresh);
+    assert!(h.screen(80, 24).contains("Approve once"));
+    h.emit(
+        "permission.approved",
+        json!({"approval_id": "apr_1", "decisions": [{
+            "approval_id": "apr_1", "decided_by": "usr_alice", "client_id": "cli_1",
+            "decision": "approve", "decided_at": TS
+        }]}),
+    );
+    let view = h.state.view().unwrap();
+    assert!(view.pending_approvals.is_empty());
+    assert_eq!(view.undecodable_events, 0);
+    assert!(!h.screen(80, 24).contains("Approve once"));
+    assert!(
+        h.notices()
+            .iter()
+            .any(|n| n.contains("approved by usr_alice")),
+        "{:?}",
+        h.notices()
+    );
+}
+
+/// A session that starts waiting for an approval this client has not seen
+/// reloads the snapshot, which carries the pending request.
+#[test]
+fn waiting_for_an_unseen_approval_reloads_the_snapshot() {
+    let is_refresh = |r: &ClientRequest| matches!(r, ClientRequest::RefreshSnapshot { .. });
+    let mut h = Harness::new();
+    h.open_default();
+    h.emit(
+        "session.status.changed",
+        json!({"from": "running", "to": "waiting_for_approval"}),
+    );
+    let (id, _) = h.take_request(is_refresh).expect("a refresh");
+    let mut fresh = snapshot(session(SES, "Fix the bug", "waiting_for_approval"), 1);
+    fresh.pending_approvals = vec![approval_dto(SES, "apr_1", "Run the tests")];
+    h.respond(id, ResponseData::Snapshot(Box::new(fresh)));
+    assert_eq!(h.state.view().unwrap().pending_approvals.len(), 1);
+    assert!(h.screen(80, 24).contains("Approve once"));
+    // Known already: no further refresh.
+    h.emit(
+        "session.status.changed",
+        json!({"from": "running", "to": "waiting_for_approval"}),
+    );
+    assert!(h.take_request(is_refresh).is_none());
+}
+
 #[test]
 fn an_observer_sees_the_request_read_only() {
     let mut h = Harness::new();

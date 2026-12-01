@@ -292,6 +292,14 @@ async fn perform(client: &Client, request: ClientRequest) -> Result<ResponseData
             ResponseData::Session(Box::new(client.sessions().create(*params).await?.session))
         }
         ClientRequest::SessionOp { session_id, op } => session_op(client, session_id, op).await?,
+        ClientRequest::RefreshSnapshot { session_id } => {
+            let params = EventSnapshotParams {
+                session_id,
+                max_turns: None,
+                max_items: None,
+            };
+            ResponseData::Snapshot(Box::new(client.events().snapshot(params).await?.snapshot))
+        }
         ClientRequest::DecideApproval {
             approval_id,
             decision,

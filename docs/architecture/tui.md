@@ -239,6 +239,16 @@ turn is active.
 * Backpressure: a slow UI slows the forwarder, which stops polling the
   subscription, which lets the SDK's slow-consumer policy apply. Nothing is
   dropped silently; the stream ending is reported (`StreamLink::Ended`).
+* A durable event of a known type whose payload this version cannot decode
+  (`SessionView::undecodable_events` grows) means the projection fell
+  behind the server. The dispatcher then asks for `event.snapshot`
+  (`ClientRequest::RefreshSnapshot`, at most one in flight, one more queued)
+  and `SessionView::refresh` reloads the durable state while keeping text
+  streamed live, so `stream.notify` deltas continue. A snapshot older than
+  the stream is not applied; a newer one is asked for. This is how the TUI
+  follows the real daemon today, whose `turn.*`, `item.*`, `runtime.*` and
+  attachment payloads are its domain payloads rather than the typed views of
+  `craft_protocol::events::payloads` (see "Protocol and SDK gaps found").
 * Reconnection and gap repair are the SDK's job. The TUI shows
   `Reconnecting`, counts `Reconnected`, and rebuilds the projection on
   `Resynced`; UI state (draft, scroll) survives.
@@ -492,6 +502,20 @@ Behaviour tests look for substrings in rendered text
   `/permissions`, `/plan`, `/compact`).
 
 ## Protocol and SDK gaps found
+
+* **Event payloads differ from `docs/api/events.md`.** Against the real
+  daemon (`crates/craft-e2e`), `item.*` events carry
+  `{item_id, kind, ordinal, payload}` (and `item.completed` only
+  `{item_id, payload}`), `turn.*` carry `{input_item_id, ordinal}`, `{}` or
+  usage, `runtime.*` carry `{worker_id, executor_id}` and so on: the server
+  passes the domain payloads through (`craft-server/src/mapping/event.rs`),
+  while the protocol documents `ItemEventPayload { item }`,
+  `TurnEventPayload { turn }`, `RuntimeEventPayload { runtime }`. The TUI
+  copes by reloading the snapshot (above); one side has to change so that
+  clients can project events without a round trip.
+* `permission.requested` is withheld from clients that do not declare
+  `interactive_approval` (the TUI does not, by design); pending approvals
+  reach the TUI through the snapshot and the `permission.list` refresh.
 
 * No server-wide notification stream: the session list and approvals of other
   sessions are polled (`refresh_secs`).

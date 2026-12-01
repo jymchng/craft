@@ -446,6 +446,26 @@ impl SessionView {
         self.load(snapshot);
     }
 
+    /// Replaces the durable part of the model with a fresh snapshot of the
+    /// same session, keeping what was streamed live: an item the snapshot
+    /// still has keeps its streamed text unless the snapshot's is final or
+    /// longer (the same rule as a durable item update), so live deltas
+    /// continue where they were.
+    ///
+    /// Used when the stream delivered an event this version could not
+    /// decode: the snapshot is the server's authoritative state.
+    pub fn refresh(&mut self, snapshot: SessionSnapshot) {
+        let previous = std::mem::take(&mut self.items);
+        self.rebuild(snapshot);
+        for view in &mut self.items {
+            if let Some(old) = previous.iter().find(|old| old.item.id == view.item.id) {
+                let mut merged = old.clone();
+                merged.replace(view.item.clone());
+                *view = merged;
+            }
+        }
+    }
+
     /// Changes whenever anything in the view changes. Renderers compare it
     /// to skip work for an unchanged view; it is local bookkeeping and not
     /// part of the [`Projection`].
@@ -823,7 +843,7 @@ impl SessionView {
             | et::PERMISSION_REJECTED
             | et::PERMISSION_EXPIRED => {
                 let Ok(payload) = event.payload_as::<PermissionEventPayload>() else {
-                    return false;
+                    return self.resolve_by_id(event, notices);
                 };
                 let approval = payload.approval;
                 self.pending_approvals.retain(|a| a.id != approval.id);
@@ -896,6 +916,43 @@ impl SessionView {
             // lifecycle, future event types) only feeds the activity timeline.
             _ => {}
         }
+        true
+    }
+
+    /// The outcome of an approval from a payload that names it only by id:
+    /// `{approval_id, decisions: [{decided_by, client_id, ...}]}` for
+    /// `permission.approved|rejected`, `{approval_id, expired_at}` for
+    /// `permission.expired` (the daemon's own payloads). Enough to close the
+    /// request and say who decided. False when even that is missing.
+    fn resolve_by_id(&mut self, event: &EventEnvelope, notices: &mut Vec<Notice>) -> bool {
+        let status = match event.event_type.as_str() {
+            et::PERMISSION_APPROVED => ApprovalStatus::Approved,
+            et::PERMISSION_REJECTED => ApprovalStatus::Rejected,
+            et::PERMISSION_EXPIRED => ApprovalStatus::Expired,
+            _ => return false,
+        };
+        let Some(approval_id) = event
+            .payload
+            .get("approval_id")
+            .and_then(serde_json::Value::as_str)
+            .and_then(|id| id.parse::<ApprovalId>().ok())
+        else {
+            return false;
+        };
+        let decided_by = event
+            .payload
+            .get("decisions")
+            .and_then(serde_json::Value::as_array)
+            .and_then(|decisions| decisions.last())
+            .and_then(|last| last.get("decided_by").or_else(|| last.get("client_id")))
+            .and_then(serde_json::Value::as_str)
+            .map(str::to_owned);
+        self.pending_approvals.retain(|a| a.id != approval_id);
+        notices.push(Notice::ApprovalResolved {
+            approval_id,
+            status,
+            decided_by,
+        });
         true
     }
 

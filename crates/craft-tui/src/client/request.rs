@@ -141,6 +141,12 @@ pub enum ClientRequest {
         /// The session.
         session_id: SessionId,
     },
+    /// `event.snapshot` of the open session, to reload the projection after
+    /// the stream delivered an event this version could not decode.
+    RefreshSnapshot {
+        /// The session.
+        session_id: SessionId,
+    },
 }
 
 impl ClientRequest {
@@ -161,6 +167,7 @@ impl ClientRequest {
             Self::ListWorkspaces => "workspaces",
             Self::ListProcesses { .. } => "processes",
             Self::SessionTree { .. } => "agents",
+            Self::RefreshSnapshot { .. } => "session",
         }
     }
 
@@ -177,6 +184,7 @@ impl ClientRequest {
                 | Self::ListWorkspaces
                 | Self::ListProcesses { .. }
                 | Self::SessionTree { .. }
+                | Self::RefreshSnapshot { .. }
         )
     }
 
@@ -192,6 +200,7 @@ impl ClientRequest {
                 | Self::ListWorkspaces
                 | Self::ListProcesses { .. }
                 | Self::SessionTree { .. }
+                | Self::RefreshSnapshot { .. }
         )
     }
 }
@@ -247,6 +256,8 @@ pub enum ResponseData {
     Processes(Vec<Process>),
     /// `SessionTree`.
     Tree(Box<SessionTreeNode>),
+    /// `RefreshSnapshot`.
+    Snapshot(Box<SessionSnapshot>),
 }
 
 /// The answer to a [`ClientRequest`].

@@ -127,6 +127,12 @@ pub struct SubscriptionState {
     pub resyncs: u32,
     /// How often the stream resumed after a reconnect.
     pub reconnects: u32,
+    /// How often the projection was refreshed from `event.snapshot` because
+    /// the stream delivered an event whose payload this version could not
+    /// decode (see `SessionView::refresh`).
+    pub refreshes: u32,
+    /// Another refresh is wanted once the one in flight has answered.
+    pub refresh_again: bool,
     /// This client's attachment to the session, when attached.
     pub attachment: Option<AttachmentId>,
 }

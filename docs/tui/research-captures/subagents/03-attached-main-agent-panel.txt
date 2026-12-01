@@ -1,0 +1,30 @@
+Attached to the session from the hub (`Enter`). Bottom: the prompt rule titled with the session name,
+the footer (`← 2 agents · N background tasks · ↓ to manage`), then the agent panel: one `main` row and
+one row per running agent, 5 visible, `↓ N more`. `(+1)` = the agent has one descendant. Row text is a
+model-written progress line (replaced here by `<Verb> <object>`). Above: transcript with the
+`✻ Waiting for N background agents to finish` line and completion notices.
+
+  [conversation text]
+✻ Waiting for 16 background agents to finish
+
+● Agent "<task>" is waiting on its own background work · 2h 52m 30s
+  ⎿  UserPromptSubmit hook [<hook name>] timed out after 5s
+     Its output was discarded. Raise the hook's "timeout" to allow more time.
+
+  [conversation text]
+
+  [conversation text]
+                                                                                                                      ✘ Auto-update failed · Run claude doctor
+──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────── craft ─
+❯
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+
+  ⏵⏵ auto mode on · ← 2 agents · 32 background tasks · ↓ to manage
+
+  ● main
+  ◯ general-purpose       waiting on 1 shell · <task description> · since 4:23 PM
+  ◯ general-purpose       Waiting for <thing>                                                                                     3h 31m 17s · ↓ 496.6k tokens
+  ◯ general-purpose       Reading <object>                                                                                        3h 31m 16s · ↓ 392.5k tokens
+  ◯ general-purpose       Checking <object>                                                                                       3h 31m 10s · ↓ 489.1k tokens
+  ◯ general-purpose (+1)  Patching <object>                                                                                       3h 29m 25s · ↓ 306.2k tokens
+  ↓ 11 more

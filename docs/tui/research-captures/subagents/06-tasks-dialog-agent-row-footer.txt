@@ -1,0 +1,6 @@
+Footer of the background-tasks dialog by selection (verbatim):
+
+on a shell row:      ↑/↓ to navigate · x to stop · Enter to view · Esc to close
+on an agent row:     ↑/↓ to navigate · x to stop · f to foreground · Enter to view · ctrl+x ctrl+k to stop all agents · Esc to close
+on a finished row:   ↑/↓ to navigate · Enter to view · Esc to close
+in an agent detail:  ← to go back · x to stop · f to foreground · Enter/Space to close · ctrl+x ctrl+k to stop all agents · Esc to close

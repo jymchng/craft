@@ -1,0 +1,20 @@
+Hub row text variants seen for the same session over about an hour (each is a model-written one-line summary,
+replaced here by its shape), glyph and age. The row never showed a subagent count, badge or child row.
+
+  ✢ craft   <N> agents running: <three short task names>                         14h
+  ✻ craft   <one sentence in the first person about the next step>               15h
+  * craft   <one sentence>                                                        15h     (glyph mid-cycle)
+  ✻ craft   waiting on <name> subagent; will merge its work                      16h
+  * craft   <Verb>ing <object> and <verb>ing                                      16h
+
+Header line while it ran: `1 working`. Group description lines (empty `Needs input` and `Completed` still shown
+because the lone row sits in `Working`).
+
+Hub footers seen (verbatim):
+  nothing selected:  enter to collapse · ctrl+x to remove all · ? for shortcuts
+  row selected:      enter to open · space to reply · ctrl+x to remove · ? for shortcuts
+  peek open:         enter to open · space to close · ctrl+x to remove
+  after leaving an attached session: enter to return · space to reply · ctrl+x to remove · ? for shortcuts
+
+`claude agents --json --cwd <project>` for this row: keys `pid`, `id`, `cwd`, `kind` (`background`), `startedAt`,
+`sessionId`, `name`, `status` (`busy`), `state` (`working`). No key for subagents, children or counts.

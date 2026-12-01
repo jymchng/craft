@@ -1,0 +1,20 @@
+Peek (`Space`) on the same row. The panel shows only the last status sentence and a reply input; nothing
+about the ~16 running subagents. Footer: `enter to open · space to close · ctrl+x to remove`.
+
+ ▐▛███▛█   Claude Code v2.1.333
+▝▜██████▀  New sessions: Opus 5.5 · medium effort · ~/<project>
+ ▝▝   ▝▝   1 working
+
+  Working
+❯ * craft          <row summary>                                                                                                                     15h
+
+
+
+
+  ...
+╭──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
+│ <the same one-sentence summary, nothing else>                                                                                                                │
+│                                                                                                                                                              │
+│ ❯ reply                                                                                                                                                      │
+╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+  enter to open · space to close · ctrl+x to remove

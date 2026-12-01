@@ -1,0 +1,17 @@
+A finished agent's transcript opened with `Enter` (rule titled with its description, composer
+`Message @general-purpose…`). The panel keeps all rows: `◯` idle/other, `●` the viewed agent, `0s` on a
+completed row, `↑ 11 more` beside `main`. Transcript body omitted.
+
+                                                                                                                      ✘ Auto-update failed · Run claude doctor
+──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────── Wave<N>: <task> ─
+❯ Message @general-purpose…
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+
+  ⏵⏵ auto mode on · ← 2 agents · 37 background tasks · ↓ to manage
+
+  ◯ main                                                                                                                                             ↑ 11 more
+  ◯ general-purpose       Reading <object>                                                                                        3h 10m 34s · ↓ 445.1k tokens
+  ◯ general-purpose       Editing <object>                                                                                        2h 51m 45s · ↓ 506.9k tokens
+  ◯ general-purpose       Summarizing <object>                                                                                    2h 26m 38s · ↓ 175.2k tokens
+  ◯ general-purpose       Capturing <object>                                                                                      1h 51m 46s · ↓ 207.2k tokens
+  ● general-purpose       Wave1: <object>                                                                                         0s

@@ -1,0 +1,17 @@
+After one `Down` from the empty prompt: the `N background tasks` footer pill is reverse-video selected and
+the hint becomes `enter to view tasks`. Footer also shows `esc to interrupt` while the main turn runs.
+
+                                                                                                                      ✘ Auto-update failed · Run claude doctor
+──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────── craft ─
+❯
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+
+  ⏵⏵ auto mode on · ← 2 agents · 33 background tasks · esc to interrupt · ↓ to manage
+
+  ● main
+  ◯ general-purpose       waiting on 1 shell · <task description> · since 4:23 PM
+  ◯ general-purpose       Scanning <object>                                                                                       3h 33m 41s · ↓ 497.9k tokens
+  ◯ general-purpose       Running <object>                                                                                        3h 33m 40s · ↓ 393.4k tokens
+  ◯ general-purpose       Running <object>                                                                                        3h 33m 34s · ↓ 490.6k tokens
+  ◯ general-purpose (+1)  Patching <object>                                                                                       3h 31m 49s · ↓ 308.2k tokens
+  ↓ 10 more

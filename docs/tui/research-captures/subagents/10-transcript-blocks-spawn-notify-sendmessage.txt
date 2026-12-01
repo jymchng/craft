@@ -1,0 +1,30 @@
+Transcript blocks seen in the main view of the attached session (assembled from several screens; text
+replaced by placeholders, structure and harness-generated strings verbatim). In order: spawn block,
+SendMessage result, completion notice, resume line, waiting-on-background notice, teammate message
+notice, the waiting line, and spinner lines with a hook status.
+
+● Agent(<task description>) Sonnet 5.5
+  ⎿  Backgrounded agent (↓ to manage · ctrl+o to expand)
+  ⎿  Message queued for delivery to <agent-id> at its next tool round. Sending this moved nothing it is running to the background just now, so the
+     message waits for that round unless something moves sooner. If it finishes first, it is resumed with the message and notifies again, so wait for that
+     notification before resending.
+
+● Agent "<task>" finished · 3h 31m 2s
+
+  Pushed to main, ran 1 shell command
+  ⎿  Resuming agent <short-id>
+  ⎿  Allowed by auto mode
+
+● Agent "Impl: <task>" is waiting on its own background work · 3h 38m 28s
+  ⎿  UserPromptSubmit hook [<hook name>] timed out after 5s
+     Its output was discarded. Raise the hook's "timeout" to allow more time.
+
+› Message from @general-purpose (ctrl+o to expand)
+  ⎿  UserPromptSubmit hook [<hook name>] timed out after 5s
+     Its output was discarded. Raise the hook's "timeout" to allow more time.
+
+  Ran 1 shell command
+
+✻ Waiting for 16 background agents to finish
+· Sprouting… (<hook name>… 0/2 · 1m 42s · ↓ 502 tokens)
+✻ Sprouting… (2m 12s · ↓ 502 tokens)

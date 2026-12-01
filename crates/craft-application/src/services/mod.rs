@@ -11,6 +11,8 @@
 
 pub mod approval;
 pub mod attachment;
+pub mod catalog;
+pub mod compaction;
 pub mod context;
 pub mod control;
 pub mod diagnostics;
@@ -25,10 +27,12 @@ pub mod project;
 pub mod recovery;
 pub mod relay;
 pub mod session;
+pub mod session_controls;
 pub mod snapshot;
 pub mod testing;
 pub mod transitions;
 pub mod turn;
+pub mod workspace_view;
 
 pub use approval::{ApprovalService, ApprovalSweeper, DecisionResult, SweepReport, SweeperHandle};
 pub use attachment::{
@@ -49,7 +53,7 @@ pub use external::{
     ApprovalPolicyEngine, ControlAck, DomainRulesOnly, PolicyVerdict, RuntimeControl, SteerInput,
     TurnScheduler, WorkspaceOps, WorkspaceProvision, WorkspaceSource,
 };
-pub use facade::Services;
+pub use facade::{ServiceExtensions, Services};
 pub use hub::{
     CloseReason, EphemeralEvent, EphemeralStats, ResyncReason, SubscribeRequest, Subscription,
     SubscriptionFilter, SubscriptionFrame, SubscriptionHub,
@@ -64,6 +68,19 @@ pub use project::{
 pub use recovery::{REQUIRES_INTERVENTION_CODE, RecoveryReport, RecoveryService};
 pub use relay::{OutboxRelay, RelayHandle, RelaySink, ShutdownReport};
 pub use session::{CreateSession, ForkRequest, SessionPatch, SessionService};
+pub use catalog::{CatalogService, ModelCatalog, ModelLookup, NoModelCatalog, ProviderEntry};
+pub use compaction::{
+    COMPACTION_REQUEST_MARKER, COMPACTION_SUMMARY_MARKER, CompactionRequest, SummaryFacts,
+};
+pub use session_controls::{
+    CompactionInfo, CompactionStarted, ContextReport, ControlsConfig, ModelChange, ModelSelection,
+    ModelSource, ModelUsageTotals, SessionControlService, UsageReport,
+};
+pub use workspace_view::{
+    DiffQuery, DiffView, FileDiff, FileEntry, FilePage, FileQuery, FileScan, FileStatus,
+    NoWorkspaceInspector, ScanRequest, ScanSource, StatusView, WorkspaceInspector,
+    WorkspaceViewService,
+};
 pub use snapshot::SessionSnapshotView;
 pub use turn::{
     MAX_INPUT_BYTES, StartDisposition, StartTurn, StartedTurn, SteerOutcome, TurnService,

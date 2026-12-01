@@ -1,0 +1,384 @@
+//! Session subscriptions: the bridge from
+//! [`EventService::subscribe`](craft_application::services::EventService::subscribe)
+//! frames to `event.notify` batches.
+//!
+//! One bridge task per subscription, owned by the connection's task set and
+//! stopped by its cancellation token (unsubscribe, connection close, server
+//! shutdown). The bridge never keeps state that is not recoverable from the
+//! durable log: its only memory is the cursor it has written, which is also the
+//! client's resume point.
+//!
+//! Protocol of one subscription (`docs/api/events.md`):
+//!
+//! 1. `session.subscribe` is answered with `replayed_through = H`, the head
+//!    observed when the subscription was registered;
+//! 2. batches with `phase = replay` cover `(after, H]`;
+//! 3. an empty `phase = live` batch marks the switch;
+//! 4. live batches follow with contiguous coverage
+//!    (`next.after_sequence == previous.through_sequence`), also over sequences
+//!    withheld by the filter or by capability gating.
+//!
+//! A subscription whose hub buffer overflows is terminated by the hub
+//! (`ResyncRequired`); the bridge reports it with a `system.notice`
+//! notification (`kind = "resync_required"`, carrying the cursor to resume
+//! from) and ends. If the connection's own outbound queue overflows the whole
+//! connection is closed instead (see [`super::outbound`]).
+//!
+//! Ephemeral (live-only) frames have no representation in the protocol's
+//! sequenced `event.notify`; they are counted and dropped here.
+
+use std::sync::Arc;
+use std::time::Duration;
+
+use craft_application::services::{
+    CloseReason as HubClose, Principal, ResyncReason, SubscribeRequest, Subscription,
+    SubscriptionFilter, SubscriptionFrame,
+};
+use craft_domain::events::EventKind;
+use craft_domain::ids::SessionId as DomainSessionId;
+use craft_domain::sequence::Sequence;
+use craft_protocol::capabilities::CapabilitySet;
+use craft_protocol::events::{EventBatch, EventEnvelope, ServerNotification, SubscribeResult, SubscriptionPhase};
+use craft_protocol::ids::{SessionId, SubscriptionId};
+use craft_protocol::jsonrpc::Notification;
+use craft_protocol::methods::{Response, SessionUnsubscribeResult};
+use serde_json::json;
+use tokio::sync::oneshot;
+use tokio_util::sync::CancellationToken;
+
+use super::ctx::{ConnectionCtx, SubEntry};
+use crate::dispatch::Call;
+use crate::error_map::{rate_limited_error, validation_error};
+use crate::mapping::{HandlerError, HandlerResult, dom, event as event_mapping, wire};
+use crate::state::ServerShared;
+
+/// How long the first notification waits for the subscribe response to be
+/// queued before giving up on ordering (the response may never be delivered
+/// if the connection died).
+const GATE_TIMEOUT: Duration = Duration::from_secs(5);
+/// While replaying, how long an empty wait is tolerated before the bridge
+/// checks whether replay has finished behind filtered-out sequences.
+const REPLAY_IDLE_POLL: Duration = Duration::from_millis(50);
+
+/// `session.subscribe`.
+pub(crate) async fn subscribe(
+    call: &Call<'_>,
+    params: craft_protocol::events::SubscribeParams,
+) -> HandlerResult<Response> {
+    let conn = call.conn;
+    let shared = call.shared;
+    if !conn.is_bidirectional() {
+        return Err(crate::error_map::not_implemented(
+            "session.subscribe",
+            "this transport cannot push; use GET /sse/sessions/{id}/events or poll event.replay",
+        )
+        .into());
+    }
+    let limits = &shared.config.limits;
+    if conn.subscription_count() >= limits.max_subscriptions_per_connection {
+        return Err(rate_limited_error("subscriptions_per_connection", 1000).into());
+    }
+    let session: DomainSessionId = dom(params.session_id.as_str(), "session_id")?;
+    // Head first: it authorizes the caller (`not_found` for invisible
+    // sessions) and fixes the replay/live boundary.
+    let head = call.svc.events.head(&call.principal, &session).await?;
+    let head_seq = head.map_or(0, Sequence::get);
+    let after: Option<Sequence> = match params.after_sequence {
+        None => head,
+        Some(0) => None,
+        Some(n) => Some(
+            Sequence::new(n)
+                .map_err(|_| HandlerError::Rpc(validation_error("after_sequence", "invalid sequence")))?,
+        ),
+    };
+    let mut filter = SubscriptionFilter::default();
+    let mut exclude: Vec<String> = Vec::new();
+    if let Some(f) = &params.filter {
+        for t in &f.types {
+            filter.types.push(
+                EventKind::parse(t)
+                    .map_err(|e| HandlerError::Rpc(validation_error("filter.types", &e.message)))?,
+            );
+        }
+        exclude.clone_from(&f.exclude_types);
+        if let Some(turn) = &f.turn_id {
+            filter.turn_id = Some(dom(turn.as_str(), "filter.turn_id")?);
+        }
+    }
+    let negotiated = conn.capabilities();
+    let mut req = SubscribeRequest::new(session).filter(filter).capabilities(
+        crate::dispatch::handlers::domain_render_capabilities(&negotiated),
+    );
+    if let Some(a) = after {
+        req = req.after(a);
+    }
+    let sub = call.svc.events.subscribe(&call.principal, req).await?;
+
+    let after_seq = after.map_or(0, Sequence::get);
+    let replayed_through = head_seq.max(after_seq);
+    let sub_id = SubscriptionId::new(format!("sub_{}", uuid::Uuid::new_v4().simple()))
+        .map_err(|e| HandlerError::Rpc(crate::error_map::internal_error(&e.to_string(), None)))?;
+    let wire_session: SessionId = wire(&session)?;
+    let cancel = conn.token().child_token();
+    let gate = conn.gate_for(call.request_id);
+    conn.add_subscription(
+        sub_id.clone(),
+        SubEntry {
+            session_id: wire_session.to_string(),
+            cancel: cancel.clone(),
+        },
+    );
+    shared.metrics.subscription_delta(1);
+    let bridge = Bridge {
+        conn: conn.clone(),
+        shared: Arc::clone(shared),
+        sub_id: sub_id.clone(),
+        session: wire_session.clone(),
+        caps: negotiated,
+        exclude,
+        cursor: after_seq,
+        replayed_through,
+        phase: if after_seq >= replayed_through {
+            SubscriptionPhase::Live
+        } else {
+            SubscriptionPhase::Replay
+        },
+        principal: call.principal.clone(),
+    };
+    conn.spawn(run(bridge, sub, gate, cancel));
+    Ok(Response::SessionSubscribe(SubscribeResult {
+        subscription_id: sub_id,
+        session_id: wire_session,
+        after_sequence: after_seq,
+        replayed_through,
+        snapshot_recommended: false,
+        attachment: None,
+    }))
+}
+
+/// `session.unsubscribe`.
+pub(crate) fn unsubscribe(
+    call: &Call<'_>,
+    params: &craft_protocol::methods::SessionUnsubscribeParams,
+) -> Response {
+    let conn = call.conn;
+    let ids = match &params.subscription_id {
+        Some(id) => vec![id.clone()],
+        None => conn.subscriptions_of_session(params.session_id.as_str()),
+    };
+    let mut any = false;
+    for id in ids {
+        // Only subscriptions of the named session may be removed.
+        if conn.subscription_session(&id).as_deref() == Some(params.session_id.as_str()) {
+            any |= conn.remove_subscription(&id);
+        }
+    }
+    Response::SessionUnsubscribe(SessionUnsubscribeResult { unsubscribed: any })
+}
+
+struct Bridge {
+    conn: ConnectionCtx,
+    shared: Arc<ServerShared>,
+    sub_id: SubscriptionId,
+    session: SessionId,
+    caps: CapabilitySet,
+    exclude: Vec<String>,
+    cursor: u64,
+    replayed_through: u64,
+    phase: SubscriptionPhase,
+    #[allow(dead_code)] // used by the interactive-approval hook
+    principal: Principal,
+}
+
+enum End {
+    Closed(HubClose),
+    Resync { from: Option<Sequence>, reason: ResyncReason },
+    StreamEnded,
+}
+
+async fn run(
+    mut b: Bridge,
+    mut sub: Subscription,
+    gate: oneshot::Receiver<()>,
+    cancel: CancellationToken,
+) {
+    tokio::select! {
+        _ = gate => {}
+        () = tokio::time::sleep(GATE_TIMEOUT) => {}
+        () = cancel.cancelled() => { finish(&b, &mut sub); return; }
+    }
+    if b.phase == SubscriptionPhase::Live {
+        b.send_marker();
+    }
+    let max_batch = b.shared.config.limits.max_event_batch;
+    let delay = b.shared.config.limits.batch_delay;
+    let mut end: Option<End> = None;
+    while end.is_none() && !cancel.is_cancelled() {
+        let mut batch: Vec<EventEnvelope> = Vec::new();
+        let first = if b.phase == SubscriptionPhase::Replay {
+            tokio::select! {
+                () = cancel.cancelled() => break,
+                r = tokio::time::timeout(REPLAY_IDLE_POLL, sub.next()) => match r {
+                    Ok(f) => f,
+                    Err(_) => {
+                        // Idle while replaying: replay may have ended behind
+                        // sequences the filter withheld.
+                        let dt = sub.delivered_through().map_or(0, Sequence::get);
+                        if dt >= b.replayed_through {
+                            b.flush(Vec::new(), dt);
+                        }
+                        continue;
+                    }
+                },
+            }
+        } else {
+            tokio::select! {
+                () = cancel.cancelled() => break,
+                f = sub.next() => f,
+            }
+        };
+        b.take(first, &mut batch, &mut end);
+        while end.is_none() && batch.len() < max_batch {
+            match tokio::time::timeout(delay, sub.next()).await {
+                Ok(frame) => b.take(frame, &mut batch, &mut end),
+                Err(_) => break,
+            }
+        }
+        let dt = sub.delivered_through().map_or(0, Sequence::get);
+        b.shared
+            .metrics
+            .subscription_backlog(sub.buffered_len().0);
+        b.flush(batch, dt);
+    }
+    if let Some(end) = end {
+        b.notify_end(&end);
+    }
+    finish(&b, &mut sub);
+}
+
+fn finish(b: &Bridge, sub: &mut Subscription) {
+    sub.close();
+    b.conn.remove_subscription(&b.sub_id);
+    b.shared.metrics.subscription_delta(-1);
+}
+
+impl Bridge {
+    fn take(&mut self, frame: Option<SubscriptionFrame>, batch: &mut Vec<EventEnvelope>, end: &mut Option<End>) {
+        match frame {
+            None => *end = Some(End::StreamEnded),
+            Some(SubscriptionFrame::Event(ev)) => {
+                let Ok(env) = event_mapping::envelope(&ev) else {
+                    tracing::error!(component = "server", "event could not be mapped to the wire");
+                    return;
+                };
+                let wanted = self.caps.accepts_event_type(&env.event_type)
+                    && !self.exclude.iter().any(|t| *t == env.event_type);
+                if wanted {
+                    batch.push(env);
+                }
+            }
+            Some(SubscriptionFrame::Ephemeral(_)) => {
+                self.shared.metrics.rejected_frame("ephemeral_unrepresentable");
+            }
+            Some(SubscriptionFrame::ResyncRequired { from_sequence, reason }) => {
+                *end = Some(End::Resync { from: from_sequence, reason });
+            }
+            Some(SubscriptionFrame::Closed { reason }) => *end = Some(End::Closed(reason)),
+        }
+    }
+
+    fn send_batch(&mut self, phase: SubscriptionPhase, through: u64, events: Vec<EventEnvelope>) {
+        let batch = EventBatch {
+            subscription_id: Some(self.sub_id.clone()),
+            session_id: self.session.clone(),
+            phase,
+            after_sequence: self.cursor,
+            through_sequence: through,
+            events,
+        };
+        self.cursor = through;
+        let label = match phase {
+            SubscriptionPhase::Replay => "replay",
+            _ => "live",
+        };
+        let note = ServerNotification::Event(batch).into_notification();
+        if self.conn.send_notification(&note).is_ok() {
+            self.shared.metrics.event_batch(label);
+        } else {
+            self.shared.metrics.slow_consumer("connection");
+        }
+    }
+
+    fn send_marker(&mut self) {
+        self.send_batch(SubscriptionPhase::Live, self.cursor, Vec::new());
+    }
+
+    /// Writes `events` (ascending) plus whatever coverage `delivered_through`
+    /// adds, switching from replay to live at the high watermark.
+    fn flush(&mut self, events: Vec<EventEnvelope>, delivered_through: u64) {
+        let last = events.last().map_or(0, |e| e.sequence);
+        let through = delivered_through.max(last).max(self.cursor);
+        if events.is_empty() && through == self.cursor {
+            return;
+        }
+        if self.phase == SubscriptionPhase::Replay {
+            let boundary = self.replayed_through;
+            let (replay, live): (Vec<_>, Vec<_>) =
+                events.into_iter().partition(|e| e.sequence <= boundary);
+            if through > boundary {
+                self.send_batch(SubscriptionPhase::Replay, boundary.max(self.cursor), replay);
+                self.phase = SubscriptionPhase::Live;
+                self.send_marker();
+                self.send_batch(SubscriptionPhase::Live, through, live);
+            } else {
+                self.send_batch(SubscriptionPhase::Replay, through, replay);
+                if self.cursor >= boundary {
+                    self.phase = SubscriptionPhase::Live;
+                    self.send_marker();
+                }
+            }
+        } else {
+            self.send_batch(SubscriptionPhase::Live, through, events);
+        }
+    }
+
+    fn notice(&self, kind: &str, extra: serde_json::Value) {
+        let mut params = json!({
+            "kind": kind,
+            "subscription_id": self.sub_id,
+            "session_id": self.session,
+        });
+        if let (Some(p), Some(e)) = (params.as_object_mut(), extra.as_object()) {
+            p.extend(e.clone());
+        }
+        let _ = self
+            .conn
+            .send_notification(&Notification::new("system.notice", Some(params)));
+    }
+
+    fn notify_end(&self, end: &End) {
+        match end {
+            End::Resync { from, reason } => {
+                self.shared.metrics.slow_consumer("subscription");
+                self.notice(
+                    "resync_required",
+                    json!({
+                        "after_sequence": from.map_or(self.cursor, Sequence::get),
+                        "reason": match reason {
+                            ResyncReason::SlowConsumer => "slow_consumer",
+                            ResyncReason::HistoryUnavailable => "history_unavailable",
+                        },
+                    }),
+                );
+            }
+            End::Closed(HubClose::Unsubscribed) | End::StreamEnded => {}
+            End::Closed(HubClose::Resync) => {}
+            End::Closed(HubClose::SessionDeleted) => {
+                self.notice("subscription_closed", json!({ "reason": "session_deleted" }));
+            }
+            End::Closed(HubClose::SessionClosed(why)) => {
+                self.notice("subscription_closed", json!({ "reason": "session_closed", "detail": why }));
+            }
+        }
+    }
+}

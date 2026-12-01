@@ -373,8 +373,14 @@ pub enum StreamEnd {
     Clean,
     /// The body failed with a transport error after the recorded chunks.
     Error(TransportErrorKind),
-    /// The consumer dropped the body before it ended (cancellation). The recording is
-    /// a prefix of what the server would have sent.
+    /// The consumer dropped the body before the server closed it. The recording holds
+    /// everything the consumer read.
+    ///
+    /// This is **not** by itself a sign of cancellation: an SSE adapter stops reading at
+    /// the protocol's terminal event (`message_stop`, `[DONE]`) and drops the body
+    /// without waiting for the transport-level end, so every successful live stream is
+    /// recorded as `Dropped` with a complete event sequence. A cancelled call is
+    /// `Dropped` with a body that lacks the terminal event.
     Dropped,
 }
 

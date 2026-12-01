@@ -20,10 +20,11 @@
 //! # Ownership and lifecycle
 //!
 //! The recorder spawns nothing. A recording body lives inside the response the caller
-//! owns: dropping it (cancellation) closes the wrapped body, hence the connection, and
-//! marks the exchange [`StreamEnd::Dropped`]. [`in_flight`](RecordingTransport::in_flight)
-//! tells whether bodies are still open, so a test can assert that everything ended
-//! before it takes the cassette.
+//! owns: dropping it (a cancellation, or an adapter that has seen the stream's terminal
+//! event) drops the wrapped body, hence releases the connection, and marks the exchange
+//! [`StreamEnd::Dropped`]. [`in_flight`](RecordingTransport::in_flight) tells whether
+//! bodies are still open, so a test can assert that everything ended before it takes
+//! the cassette.
 
 use std::fmt;
 use std::pin::Pin;

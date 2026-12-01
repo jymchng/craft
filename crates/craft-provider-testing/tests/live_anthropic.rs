@@ -795,6 +795,7 @@ async fn i_cancel_mid_stream() {
     // the drop, and dropping a reqwest body mid-response closes the connection.
     assert_eq!(s.recorder.in_flight(), 0);
     assert_eq!(s.recorder.stream_end(0), Some(StreamEnd::Dropped));
+    assert_cut_short(&s);
 
     // 2. The caller's token: the transport reports `Cancelled`.
     let s = Session::open(&live, "cancel_mid_stream");
@@ -822,7 +823,31 @@ async fn i_cancel_mid_stream() {
         "the body did not run to its end: {:?}",
         s.recorder.stream_end(0)
     );
+    assert_cut_short(&s);
     println!("LIVE cancel_mid_stream: passed (stream handle and call-context cancellation)");
+}
+
+/// The recorded body stops before the model's answer did. `StreamEnd::Dropped` alone
+/// does not prove a cancellation: the adapter also stops reading at `message_stop` on a
+/// successful stream, without waiting for the server to close the body.
+fn assert_cut_short(s: &Session) {
+    let cassette = s.recorder.cassette(CassetteMeta::live(
+        "cancel_mid_stream",
+        "anthropic",
+        &s.live.model,
+    ));
+    let body = cassette.exchanges[0]
+        .response
+        .body()
+        .expect("the response head arrived")
+        .concat()
+        .unwrap();
+    let text = String::from_utf8_lossy(&body);
+    assert!(text.contains("message_start"), "the stream had begun");
+    assert!(
+        !text.contains("message_stop") && !text.contains("message_delta"),
+        "the body was read to its end although the call was cancelled"
+    );
 }
 
 // ----- (j) timeouts -----------------------------------------------------------------

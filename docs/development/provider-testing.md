@@ -798,3 +798,63 @@ is sent as a JSON string; the stream carries it verbatim).
    runs against it, and a router fallback test in `tests/server_router.rs`.
 
 <!-- ===================== END SECTION: MockedProviderServer ================= -->
+
+<!-- ====================================================================== -->
+<!-- SECTION: Live recording and replay                                     -->
+<!-- ====================================================================== -->
+
+## Live recording and replay
+
+The three mock layers above are scripted by hand. `craft_provider_testing::recording` closes the loop
+with reality: traffic of a **live** endpoint is recorded once through the production adapter and then
+replayed forever, offline and deterministically, through each mock layer. Full guide, environment
+variables, cassette format and the re-recording procedure: [`live-testing.md`](live-testing.md).
+
+```text
+  live test (#[ignore] + env-gated)              default suite (offline)
+  ---------------------------------              -----------------------
+  AnthropicProvider                              AnthropicProvider
+       |                                              |
+  RecordingTransport --tee--> Cassette --+--> MockedTransport            (no socket)
+       |                      + Golden   +--> MockedProviderServer + ReqwestTransport
+  ReqwestTransport                       +--> MockedProvider             (no HTTP)
+       |
+  live endpoint
+```
+
+| Piece | Role |
+|---|---|
+| `RecordingTransport` | Wraps any `HttpTransport` (live tests wrap `ReqwestTransport`). Passes every result through unchanged and tees it into memory: request, status, headers and each body chunk with its boundaries and timing. Never buffers the stream. Spawns nothing; a dropped body is recorded as `StreamEnd::Dropped`. |
+| `Cassette` | Ordered, sanitised exchanges plus metadata (`scenario`, `provider`, `model`, `endpoint_kind`, `origin: live \| synthetic`, `recorded_at`, `craft_git_rev`, `notes`). Stable JSON (pretty, sorted keys), `format_version` 1; the loader rejects any other version. |
+| `recording::sanitize` | What a cassette may contain: credential header values dropped at capture, response headers through an allow-list, request ids replaced by placeholders, no host, then a `craft_observability::Redactor` content pass and an opaque-token scrub. `sanitize::leaks` is the check run over every committed cassette. |
+| `Cassette::mocked_transport(&opts)` / `into_mocked_transport()` | A strict `MockedTransport` serving the exchanges in order, each once. |
+| `Cassette::mocked_server(&opts).await` / `into_mocked_server().await` | A strict loopback `MockedProviderServer` serving the same exchanges, so `ReqwestTransport` and the adapter run the full production path offline. |
+| `Cassette::to_mocked_provider().await` | A `MockedProvider` whose scenarios are the **normalised** results (`normalized_results()`: every recorded response parsed by the real adapter), for runtime-level tests without HTTP. |
+| `Golden`, `GoldenRecorder` | The normalised `ChatRequest` and outcome of every provider call of a scenario, stored next to the cassette as `<scenario>.expected.json`. A replay must reproduce it exactly. |
+
+`ReplayOptions` controls a replay: `matching` (`Normalized`, the default: method, path and the
+normalised body, that is model, stream flag, system text, message roles and content, tool names;
+`Structure`: the same without text; `MethodAndPath`), `timing` (`Instant`, the default, or
+`Recorded`, which replays the recorded inter-chunk delays and is virtual-time friendly) and
+`rechunk(n)` (re-cut every body into `n`-byte chunks to stress the SSE and JSON parsers).
+**Tool-call ids are never compared by the matcher**: they are values a model invented.
+
+What uses it:
+
+* `crates/craft-provider-testing/tests/live_anthropic.rs`: the live scenarios and the recorder.
+  `#[ignore]` **and** gated on `CRAFT_LIVE_ANTHROPIC_BASE_URL`, so the default suite can neither run
+  nor fail them (PRD 03 §8.7).
+* `crates/craft-provider-testing/tests/recorded_anthropic.rs`: default suite. Every committed cassette
+  under `crates/craft-provider-testing/fixtures/recorded/anthropic/` times {`MockedTransport`,
+  re-chunked at 1, 7 and 64 bytes, recorded timing, `MockedProviderServer`, `MockedProvider`} must
+  reproduce its golden; the adapter must still send the recorded wire requests (same path, same
+  headers, equal JSON body); the built-in Anthropic emulation is compared structurally with the
+  live payloads.
+* `crates/craft-runtime/tests/agent_recorded.rs`: one recorded tool conversation of the real
+  `AgentRunner`, replayed through `MockedProviderServer`.
+
+Only the Anthropic Messages route has live coverage. The endpoint used for the recordings has no
+OpenAI-compatible route, so there are **no OpenAI recordings**; `OpenAiCompatibleProvider` is covered
+by hand-written fixtures and emulation only.
+
+<!-- ===================== END SECTION: Live recording and replay ============ -->

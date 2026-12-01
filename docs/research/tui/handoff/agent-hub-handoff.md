@@ -23,7 +23,7 @@ This file is self-contained: a new researcher can continue from it without the p
   items kept in §11.2 of the research document (each with its reason).
 - Where things are: `docs/tui/agent-hub-research.md` §13 (Observed results, sub-sections 13.1-13.9
   including "Subagents (Observed)" in §13.4), §11 (verification status), §10.15 (design changes);
-  captures `docs/tui/research-captures/70-…` to `96-…` and `research-captures/subagents/01-…`
+  captures `docs/tui/research-captures/70-…` to `96-…` and `research-captures/subagents/isolated-hub/01-…`
   to `11-…`.
 - Branch / worktree of the third pass: `worktree-agent-abd2a915556374949` at
   `/root/rust_projects/craft/.claude/worktrees/agent-abd2a915556374949`.

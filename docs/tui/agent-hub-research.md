@@ -980,7 +980,7 @@ Probe: an agent told to use `AskUserQuestion` before writing a file.
 
 ### 13.4 Subagents (Observed)
 
-Captures: `research-captures/subagents/01…08`. Probe prompts asked for parallel subagents, a
+Captures: `research-captures/subagents/isolated-hub/01…08`. Probe prompts asked for parallel subagents, a
 background subagent and a nested one. Facts come from the screen and from the session's own files
 under the isolated config (`projects/<cwd>/<session>/subagents/agent-<id>.meta.json`, internal and
 not a stable interface).

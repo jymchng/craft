@@ -512,7 +512,7 @@ Documented (read 2026-12-01 through the `.md` mirrors of the pages):
 (Agent tool behavior), `.../interactive-mode`, `.../commands`, `.../hooks` (`SubagentStart`,
 `SubagentStop`, `TaskCreated`), `.../worktrees`, `.../costs`, `.../agent-sdk/subagents`,
 `.../agent-sdk/typescript` (task messages, Agent output).
-Observed: `docs/tui/research-captures/subagents/01` to `13` (owner-authorised view of session `craft`).
+Observed: `docs/tui/research-captures/subagents/live-craft-session/01` to `13` (owner-authorised view of session `craft`).
 Craft: `docs/architecture/orchestration.md`, `docs/api/requests.md`, `docs/api/events.md`,
 `docs/tui/design.md`, `docs/tui/agent-hub-research.md`, `crates/craft-protocol/src/methods/agent.rs`,
 `crates/craft-protocol/src/dto/agent.rs`.

@@ -12,6 +12,28 @@ All notable changes to this project are documented here, following
   hub, `StoreGateway::with_ephemeral_sink`, SSE `event: stream`, SDK `SessionEvent::Stream` and a
   snapshot-aware `ItemTextTracker`.
 
+- Provider compatibility matrix (`docs/development/provider-compatibility.md`, PRD 03 §7/§14.4),
+  checked by `compatibility_matrix::the_matrix_names_only_tests_that_exist`; gap-filling adapter
+  tests at the `MockedTransport` and `MockedProviderServer` layers; connection-reuse tests
+  (`server_connection_reuse.rs`) and `MockedProviderServer::accepted_connections`.
+- Live OpenAI-compatible suite (`live_openai.rs`, env-gated on `CRAFT_LIVE_OPENAI_BASE_URL`) and 13
+  recorded cassettes under `crates/craft-provider-testing/fixtures/recorded/openai/` (a LiteLLM
+  proxy), replayed offline by `recorded_openai.rs` through every mock layer.
+
+### Fixed
+- Providers: a `404` is `ModelNotFound` only when the body identifies the model; any other `404`
+  (unknown route, HTML, unrecognised error type) is a `Configuration` error pointing at `base_url`,
+  without echoing the body.
+- Providers: streamed responses read the HTTP body to its end (bounded: 64 KiB, 250 ms) after
+  `message_stop` / `[DONE]`, so the connection is reused (5 sequential streamed calls: 2-5
+  connections before, 1 after).
+- `ProviderRouter`: streamed responses carry `routed_provider` / `routed_attempt` like buffered ones.
+- Anthropic: the default `max_tokens` is capped at the model's output limit; thinking blocks with an
+  empty signature are never replayed.
+- `Retry-After` accepts the RFC 850 and asctime HTTP-date forms.
+- OpenAI-compatible: prompt-cache writes reported by proxies (LiteLLM) reach
+  `Usage::cache_write_tokens`.
+
 ### Changed
 - `item.delta`, `tool.execution.output`, `process.output` and `agent.progress` are no longer
   appended to the event log by the worker gateway and no longer consume session sequence numbers.

@@ -64,6 +64,7 @@ pub mod state;
 pub mod terminal;
 pub mod testing;
 pub mod themes;
+pub mod tmux;
 
 use std::sync::Arc;
 use std::time::Duration;

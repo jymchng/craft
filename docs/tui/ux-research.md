@@ -1054,3 +1054,23 @@ All **[Recommendation]**.
 Model behaviour note: the configured model cooperated with every request (tools, background
 execution, parallel subagents, plan mode). Thinking time was often 10–70 seconds per step, which
 limited how many interactions could be sampled.
+
+---
+
+## Follow-up: animation and motion
+
+This study recorded static screens. Motion was measured separately from timed recordings of the
+terminal byte stream and is documented in [`animation-research.md`](animation-research.md):
+
+- frame cadence, the working-indicator glyph loop, the shimmer on the activity word, the pulse and
+  colour escalation during long reasoning, counters, and the running-tool blink;
+- how prompts, popups, hints, streaming text, resize and focus changes are painted (each discrete
+  transition is a single frame);
+- the effect of the "Reduce motion" setting;
+- a recommended animation system for Craft: one event-loop clock, reusable primitives with exact
+  timings, glyph sets and colour-depth variants, and a mapping from Craft events to motion.
+
+Two items in §16 above are refined there: streaming text is appended one complete wrapped line per
+frame, and the composer cursor is a non-blinking reverse-video cell that is erased when the
+terminal loses focus. Supporting excerpts: `research-captures/60-animation-spinner-frames.txt` and
+`research-captures/61-animation-raw-frames.txt`.

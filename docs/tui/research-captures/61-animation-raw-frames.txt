@@ -1,0 +1,51 @@
+Raw frames from the timed byte-stream recordings (tmux pipe-pane + timestamping reader).
+Notation: \e = ESC, \r = CR, \n = LF, \a = BEL. Each "frame" below is one write as received.
+Companion file 60-animation-spinner-frames.txt is the same stream replayed through a small
+terminal emulator: one line per frame of the status line, where {N} is the 256-colour foreground
+index in effect, {-} the default colour and +b bold; t is seconds after submit.
+
+=== 1. Start-up: terminal modes requested in the first paint (logo and text omitted) ===
+\e7\e[r\e8\e[?25h                                   (13 bytes, 2.1 s before the first paint)
+\e[?25l\e[?2004h\e[?2031h\e[?1004h\e[<u\e[>5u\e[>4;2m\e]0;<title>\a ...   (start of a 1374-byte paint)
+... \e[?2026$p\e[c                                   (end of the third paint: capability queries)
+
+=== 2. Spinner glyph step: 55 bytes ===
+\e[2D\e[4B\r\e[7A\e[38;5;174m<glyph>\e[39m\r\r\n\r\n\r\n\r\n\r\n\r\n\r\n\e[2C\e[4A
+  move from the composer cursor to a known origin (left 2, down 4, CR), up 7 to the status line,
+  write one coloured cell, walk back down with CR LF, restore the composer cursor (right 2, up 4).
+
+=== 3. Glyph step plus one shimmer step: 72 and 77 bytes ===
+\e[2D\e[4B\r\e[7A\e[38;5;174m<glyph>\e[14G\e[38;5;216mn\e[39m\r\r\n\r\n\r\n\r\n\r\n\r\n\r\n\e[2C\e[4A
+\e[2D\e[4B\r\e[12C\e[7A\e[38;5;216mi\e[16G\e[38;5;174m…\e[39m\r\r\n\r\n\r\n\r\n\r\n\r\n\r\n\e[2C\e[4A
+  only the cells whose style changed are rewritten: the letter entering the highlight (216) and the
+  letter leaving it (back to 174), addressed with CUF / CHA.
+
+=== 4. Colour pulse on the trailing status phrase: 83 bytes ===
+\e[2D\e[3B\r\e[36C\e[7A\e[38;5;250m<26-character phrase>\e[39m\r\r\n\r\n\r\n\r\n\r\n\r\n\r\n\e[2C\e[3A
+  the same text is rewritten with the next grey level (246..250).
+
+=== 5. Running-tool bullet blink: 57 bytes each, about 600 ms apart ===
+\e[2D\e[3B\r\e[9A\e[38;5;246m●\e[39m\r\r\n\r\n\r\n\r\n\r\n\r\n\r\n\r\n\r\n\e[2C\e[3A
+\e[2D\e[3B\r\e[9A\e[38;5;246m \e[39m\r\r\n\r\n\r\n\r\n\r\n\r\n\r\n\r\n\r\n\e[2C\e[3A
+
+=== 6. Extended-thinking colour ramp on the glyph: 64 bytes ===
+\e[2D\e[3B\r\e[7A\e[38;5;220m\e[1m<glyph>\e[22m\e[39m\r\r\n\r\n\r\n\r\n\r\n\r\n\r\n\e[2C\e[3A
+
+=== 7. Footer hint replaced while idle: 82 bytes ===
+\e[2D\e[5B\e[2K\e[G\e[1A\r\e[101C\e[2A\e[38;5;246m<hint text>\r\e[2B\e[39m\e[K\e[2C\e[4A
+
+=== 8. Resize: start of the single 4022-byte repaint ===
+\e[2D\e[3B\e[H\e[2K\e[1B\e[2K\e[1B\e[2K\e[1B\e[2K ... (one "\e[2K\e[1B" per row) ... \e[H <rows repainted>
+
+=== 9. Focus change (tmux focus-events on, client attached) ===
+\e[?2004h\e[<u\e[>5u ... (28 bytes: input modes re-asserted; the same 28 bytes follow many key presses)
+then a 35-byte frame that erases the composer's reverse-video cursor cell (focus lost)
+or a 42-byte frame that draws it again (focus regained).
+
+=== Sequences never seen in any recording ===
+synchronized output  \e[?2026h / \e[?2026l   (only the DECRQM query \e[?2026$p at start-up)
+alternate screen     \e[?1049h
+scroll regions       beyond the single reset \e[r at start-up
+cursor shape         \e[N q   (DECSCUSR)
+truecolour SGR       38;2;R;G;B / 48;2;R;G;B   (all colour was 256-colour indexed)
+progress OSC         \e]9;4;...

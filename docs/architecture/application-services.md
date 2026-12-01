@@ -323,11 +323,12 @@ the store (or `cursor_expired` tells it to fetch a snapshot).
 
 * `SubscriptionFilter { types, categories, turn_id }` applies to replay (pushed down to the store where
   possible) and live delivery. Unknown (opaque) event types match only when `categories` is empty.
-* `required_capability(EventType)`: ephemeral stream types need `Streaming`; `permission.requested`
-  needs `Approvals`; everything else needs nothing. Capability-gated kinds are **skipped** for clients
-  that cannot render them, in replay and live. They remain readable with `EventService::read_range`
-  (graceful degradation: a TUI without `Approvals` still sees `session.status.changed` to
-  `waiting_for_approval`). `capabilities: None` means "renders everything" (SDK, CLI).
+* `required_capability(EventType)`: ephemeral stream types need `Streaming`; every durable event,
+  including `permission.requested`, needs nothing: durable events are session history and reach
+  every subscriber allowed to see the session (deciding is an authorization question, and
+  `Approvals` only governs the server-initiated `permission.request`). Capability-gated kinds are
+  **skipped** for clients that cannot render them, in replay and live. They remain readable with
+  `EventService::read_range`. `capabilities: None` means "renders everything" (SDK, CLI).
 * Skipping durable events makes a filtered or capability-limited stream a **subsequence** of the log;
   the `sequence` on each event identifies its position. `delivered_through()` (the resume cursor) also
   advances past skipped events.

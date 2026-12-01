@@ -47,9 +47,9 @@ pub use diagnostics::{
 pub use error::{ErrorKind, ServiceError, ServiceResult};
 pub use event::{EventPage, EventService};
 pub use external::{
-    ApprovalPolicyEngine, ControlAck, DomainRulesOnly, EffectivePolicy, GrantOutcome,
-    GrantRequest, PolicySource, PolicyVerdict, RuntimeControl, SteerInput, TurnScheduler,
-    WorkspaceOps, WorkspaceProvision, WorkspaceSource,
+    ApprovalPolicyEngine, ControlAck, DomainRulesOnly, EffectivePolicy, GrantOutcome, GrantRequest,
+    PolicySource, PolicyVerdict, RuntimeControl, SteerInput, TurnScheduler, WorkspaceOps,
+    WorkspaceProvision, WorkspaceSource,
 };
 pub use facade::Services;
 pub use hub::{

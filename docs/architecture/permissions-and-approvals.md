@@ -267,6 +267,137 @@ expired and audited like configured policy. Safety rules (`grant.rs`):
 
 A refused grant does not undo the decision; `Resolution::grant_error` says why.
 
+#### Offered scopes
+
+When the broker creates an approval it fills `ApprovalRequest::offered_scopes`
+with exactly the scopes an exact grant would be accepted for
+(`grant::offered_scopes`: a dry run of `build_grant_rules` per scope, empty for
+multi-approver rules, hazardous commands, redacted targets, risk above
+`GrantLimits::max_risk`, and capped by `GrantLimits::max_scope`). The field is
+stored with the approval row (an additive, serde-defaulted field of the JSON
+document; rows written before it read as empty) and reaches clients as
+`ApprovalRequest.offered_scopes` (`["once", ...]`). A client therefore never
+offers an option the broker would then refuse.
+
+#### Grants through the protocol
+
+`permission.approve {scope}` maps `session` / `workspace` / `project` to a
+`GrantRequest` (`expires_at` becomes the grant's TTL; on `once` it is a
+validation error). `ApprovalService::decide_with_grant`:
+
+1. refuses, **before deciding anything**, a grant on a rejection, a scope not
+   in `offered_scopes`, or an `expires_at` in the past (`validation_error`);
+2. decides atomically as before (`ApprovalRepo::decide`);
+3. on `Approved`, calls `ApprovalPolicyEngine::create_grant` **before** the
+   follow-up batch wakes the runtime, so the next identical call already sees
+   the rule;
+4. reports the outcome in `DecisionResult::grant` and, on the wire,
+   `PermissionDecisionResult.grant {scope, created, policy_ids, refused_code,
+   refused_reason}`. A refused grant (or a storage failure, `grant.backend`)
+   never undoes the approval. An idempotent repeat creates nothing.
+
+In the daemon `PolicyAdmin` implements `create_grant` with the broker's own
+rules (`grant::grant_rules_for_approval` over the stored subject: approved,
+single-approver, limits) and persists the rules through the shared
+`StoredPolicyStore`. Grants are exact (`GrantTarget::Exact`); pattern grants
+remain a broker-API feature. A crash between the decision and the grant loses
+only the grant.
+
+## Permission modes
+
+Every session has a durable `permission_mode` (`Session::permission_mode`,
+`session.set_permission_mode`, event `session.permission_mode.changed`). The
+daemon enforces it: the broker reads it from the session row through
+`PolicyStore::permission_mode` on **every** `authorize` (a failed read fails
+closed) and passes it to the engine, which applies it after policy
+resolution. A client never enforces a mode; it only displays it.
+
+| Mode | Effect on evaluation | Who may select it |
+|---|---|---|
+| `default` | none | owner, editor |
+| `plan` | every mutating category (`FilesystemWrite`, `ShellExecution`, `GitMutation`, `PackageInstallation`, `ProcessManagement`, `ContainerManagement`, `RemoteExecution`, `AgentDelegation`) is **denied** with `ReasonKind::PermissionMode` and `DenialCause::PermissionMode`; the tool result tells the model `plan mode: read-only` (code `permission.plan_mode`). Reads, `NetworkAccess` (the built-in `http_fetch` is a GET) and `CredentialAccess` keep their policy. | owner, editor |
+| `accept_edits` | `FilesystemWrite` on a path lexically inside the workspace root whose `Ask` came from the **default policy** becomes `Allow`. Shell, git, network, writes outside the workspace and explicit `ask` rules still ask. | owner (needs `ResolveApproval` as well as `Update`) |
+| `bypass` | every `Ask` becomes `Allow` | owner, and only when `[permissions] allow_bypass_mode = true` |
+
+Invariants (property-tested in `tests/modes.rs`):
+
+* a mode never changes a policy `Deny` (a configured `deny` wins in every
+  mode, including `bypass`);
+* `plan` never yields `Allow` for a mutating category;
+* `accept_edits` only ever turns an `Ask` into an `Allow` for
+  `FilesystemWrite`;
+* `bypass` without the operator switch behaves exactly as `default`, so a
+  stored `bypass` mode is harmless after the switch is turned off.
+
+Separation of duties: `Editor` can steer but cannot approve (`authz`). A mode
+that pre-approves actions (`accept_edits`, `bypass`) is a standing approval,
+so it also requires the right to resolve approvals; an editor can only make a
+session *safer* (`plan`) or return it to `default`.
+
+Why `bypass` is off by default: it removes the human from every decision
+policy marked `ask` (shell, network, git pushes), for every client attached to
+the session, persistently. It is meant for disposable sandboxes. Only the
+daemon owner can enable it (`[permissions]` cannot be set by project or
+workspace configuration layers), the configuration validator warns when it is
+on, and it can never override a `deny` rule.
+
+The mode applies to evaluations **after** the change. Approvals already
+pending are not re-evaluated: a pending approval that is later approved still
+runs (the resumed tool reads the approval, not the mode). Child sessions start
+in `default`; `plan` denies `AgentDelegation`, so a plan-mode session cannot
+escape through a child.
+
+## Who sees `permission.requested`
+
+`permission.*` events are durable session history. The subscription hub
+delivers them to **every** subscriber allowed to see the session, whatever
+capabilities it negotiated; only ephemeral stream frames are
+capability-gated. `interactive_approval` governs only the server-initiated
+`permission.request` call. Observers therefore see that (and why) a session
+waits; whether a subscriber may *decide* is answered by authorization on
+`permission.approve` (owner / approver). The wire payload is the documented
+`PermissionEventPayload { approval }` (projected by the server from the
+approval snapshot the domain event carries), plus the legacy flat fields.
+
+## Policy listing
+
+`permission.list_policies {session_id}` (session observer, read only) returns
+the session's `permission_mode`, whether `bypass` is enabled, and the rules in
+effect: configured rules (`source: config`), workspace / project grants
+(`grant`) and session grants (`session`), each with scope, category, tool or
+exact command, pattern, effect, expiry and reason. Expired rules are omitted
+unless `include_expired`. Nothing secret is listed: configured rules carry
+tool names and categories, grants carry targets that passed the redaction
+check when they were approved.
+
+## Client follow-up (TUI)
+
+The protocol now carries everything the TUI needs; the TUI itself is not
+changed by this work. To adopt it, `craft-tui` should:
+
+1. **Approval prompt options**: read `ApprovalRequest.offered_scopes` (fall
+   back to `request_payload_summary.offered_scopes`, then to `["once"]`) in
+   `screens/conversation/prompt.rs::offered_scopes`; the deprecated summary
+   object is `{"summary", "offered_scopes"}` and goes back to plain text next
+   release, so `subject()` should show `summary` as the body.
+2. **Grant feedback**: after `permission.approve` with a scope, show
+   `PermissionDecisionResult.grant`: "allowed for this session" when
+   `created`, otherwise a notice with `refused_reason` (the approval itself
+   went through).
+3. **Mode indicator**: show `Session.permission_mode` in the status line /
+   header (e.g. `plan`, `accept edits`; `bypass` in the error colour) and
+   update it from `session.permission_mode.changed`.
+4. **Mode switching**: enable `/plan` (toggle `plan` <-> `default`) and a
+   mode cycle (Claude Code's shift+tab: default -> accept_edits -> plan ->
+   default; include `bypass` only when `permission.list_policies` reports
+   `bypass_mode_enabled`) through `session.set_permission_mode`; render
+   `authorization` / `unsupported_capability` errors as notices.
+5. **`/permissions` view**: list `permission.list_policies` items (source,
+   scope, effect, category/tool/command/pattern, expiry) with the mode on top.
+6. **Capabilities**: nothing to add; `permission.requested` now reaches the
+   TUI's capability set (`permission.approve` + `streaming`, no
+   `interactive_approval`).
+
 ## Audit
 
 `AuditRecord` captures time, kind (`evaluation`, `approval_requested`,
@@ -311,6 +442,12 @@ define them; when it does, `profile.rs` becomes `pub use` re-exports.
 | Resource exhaustion | Command length cap, nesting cap, DP glob matching with bounded input, bounded patterns |
 
 ## Testing
+
+`crates/craft-permissions/tests/modes.rs` covers permission modes (including
+the property "no mode overrides a policy deny") and offered scopes;
+`crates/craft-daemon/tests/e2e_permission_modes.rs` drives plan mode,
+accept-edits, a restart and a session grant end to end with the TUI's
+capability set.
 
 `crates/craft-permissions/tests`: `engine.rs` (precedence matrix over all 144
 policy pairs, expiry boundary, scope specificity, adversarial command lines,

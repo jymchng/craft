@@ -60,8 +60,8 @@ use craft_domain::names::ToolId;
 use craft_domain::state::{ApprovalStatus, SessionStatus, TurnStatus};
 use craft_permissions::{
     ApprovalRecord, ApprovalSink, ApprovalSubject, AuditError, AuditRecord, AuditSink,
-    DecisionApplied, DecisionRequest, GrantLimits, GrantSpec, GrantTarget, PolicyRule,
-    PolicyStore, RequestScope, SinkError, StoreError, apply_decision, grant_rules_for_approval,
+    DecisionApplied, DecisionRequest, GrantLimits, GrantSpec, GrantTarget, PolicyRule, PolicyStore,
+    RequestScope, SinkError, StoreError, apply_decision, grant_rules_for_approval,
 };
 
 /// Key prefix of approval subjects in the `ConfigStore`.

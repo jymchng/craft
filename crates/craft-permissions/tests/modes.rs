@@ -26,8 +26,14 @@ use craft_permissions::{
 };
 use proptest::prelude::*;
 
-fn mode_engine(mode: PermissionMode, bypass: bool, rules: Vec<PolicyRule>) -> craft_permissions::PolicyEngine {
-    engine(Effect::Ask).with_rules(rules).with_mode(mode, bypass)
+fn mode_engine(
+    mode: PermissionMode,
+    bypass: bool,
+    rules: Vec<PolicyRule>,
+) -> craft_permissions::PolicyEngine {
+    engine(Effect::Ask)
+        .with_rules(rules)
+        .with_mode(mode, bypass)
 }
 
 fn write(s: &craft_permissions::RequestScope, path: &str) -> PermissionRequest {
@@ -84,7 +90,12 @@ async fn plan_mode_denial_is_reported_as_a_mode_denial() {
     let h = harness(vec![]);
     let s = scope();
     h.policies.set_mode(s.session_id, PermissionMode::Plan);
-    match h.broker.authorize(write(&s, "/ws/a.txt"), &ctx()).await.unwrap() {
+    match h
+        .broker
+        .authorize(write(&s, "/ws/a.txt"), &ctx())
+        .await
+        .unwrap()
+    {
         Authorization::Denied { cause, evaluation } => {
             assert_eq!(cause, DenialCause::PermissionMode(PermissionMode::Plan));
             assert_eq!(evaluation.reason, PLAN_MODE_REASON);
@@ -96,7 +107,10 @@ async fn plan_mode_denial_is_reported_as_a_mode_denial() {
     // Back to default: the same request asks again.
     h.policies.set_mode(s.session_id, PermissionMode::Default);
     assert!(matches!(
-        h.broker.authorize(write(&s, "/ws/a.txt"), &ctx()).await.unwrap(),
+        h.broker
+            .authorize(write(&s, "/ws/a.txt"), &ctx())
+            .await
+            .unwrap(),
         Authorization::Pending { .. }
     ));
 }
@@ -105,7 +119,12 @@ async fn plan_mode_denial_is_reported_as_a_mode_denial() {
 async fn mode_lookup_failure_fails_closed() {
     let h = harness(vec![]);
     h.policies.set_failing(true);
-    assert!(h.broker.authorize(write(&scope(), "/ws/a"), &ctx()).await.is_err());
+    assert!(
+        h.broker
+            .authorize(write(&scope(), "/ws/a"), &ctx())
+            .await
+            .is_err()
+    );
 }
 
 // ---------------------------------------------------------------- accept_edits
@@ -124,7 +143,11 @@ fn accept_edits_approves_in_workspace_writes_only() {
     );
     // Outside the workspace (or escaping it) still asks.
     for p in ["/etc/passwd", "/ws/../etc/passwd", "../outside"] {
-        assert_eq!(e.evaluate(&write(&s, p), now()).decision, Decision::Ask, "{p}");
+        assert_eq!(
+            e.evaluate(&write(&s, p), now()).decision,
+            Decision::Ask,
+            "{p}"
+        );
     }
     // Without a workspace root nothing is pre-approved.
     let no_root = PermissionRequest::new(s.clone(), Cat::FilesystemWrite)
@@ -161,11 +184,17 @@ fn accept_edits_honours_explicit_ask_and_deny_rules() {
         "/ws/.git/**",
     );
     let e = mode_engine(PermissionMode::AcceptEdits, false, vec![ask_env, deny_git]);
-    assert_eq!(e.evaluate(&write(&s, "/ws/.env"), now()).decision, Decision::Ask);
+    assert_eq!(
+        e.evaluate(&write(&s, "/ws/.env"), now()).decision,
+        Decision::Ask
+    );
     let ev = e.evaluate(&write(&s, "/ws/.git/config"), now());
     assert_eq!(ev.decision, Decision::Deny);
     assert_eq!(ev.reason_kind, ReasonKind::ExplicitDeny);
-    assert_eq!(e.evaluate(&write(&s, "/ws/ok.rs"), now()).decision, Decision::Allow);
+    assert_eq!(
+        e.evaluate(&write(&s, "/ws/ok.rs"), now()).decision,
+        Decision::Allow
+    );
 }
 
 #[test]
@@ -195,7 +224,10 @@ fn bypass_needs_the_operator_switch() {
     let s = scope();
     let off = mode_engine(PermissionMode::Bypass, false, vec![]);
     assert_eq!(off.effective_mode(), PermissionMode::Default);
-    assert_eq!(off.evaluate(&shell(&s, "cargo publish"), now()).decision, Decision::Ask);
+    assert_eq!(
+        off.evaluate(&shell(&s, "cargo publish"), now()).decision,
+        Decision::Ask
+    );
     let on = mode_engine(PermissionMode::Bypass, true, vec![]);
     let ev = on.evaluate(&shell(&s, "cargo publish"), now());
     assert_eq!(ev.decision, Decision::Allow);
@@ -212,7 +244,10 @@ fn bypass_needs_the_operator_switch() {
             "rm *",
         )],
     );
-    assert_eq!(on.evaluate(&shell(&s, "rm -rf /"), now()).decision, Decision::Deny);
+    assert_eq!(
+        on.evaluate(&shell(&s, "rm -rf /"), now()).decision,
+        Decision::Deny
+    );
     assert_eq!(
         on.evaluate(&shell(&s, "echo $(rm -rf /)"), now()).decision,
         Decision::Deny
@@ -280,7 +315,10 @@ fn arb_rule() -> impl Strategy<Value = PolicyRule> {
                 TargetFilter::Any
             };
             // A rule needs a filter; fall back to a category.
-            let category = if matches!((category, &target, pattern), (CategoryFilter::Any, TargetFilter::Any, None)) {
+            let category = if matches!(
+                (category, &target, pattern),
+                (CategoryFilter::Any, TargetFilter::Any, None)
+            ) {
                 CategoryFilter::Only(Cat::FilesystemWrite)
             } else {
                 category
@@ -293,7 +331,11 @@ fn arb_request() -> impl Strategy<Value = (Cat, usize)> {
     (arb_category(), 0usize..8)
 }
 
-fn build_request(s: &craft_permissions::RequestScope, cat: Cat, target: usize) -> PermissionRequest {
+fn build_request(
+    s: &craft_permissions::RequestScope,
+    cat: Cat,
+    target: usize,
+) -> PermissionRequest {
     let t = match target {
         0 => Target::Path("/ws/src/main.rs".into()),
         1 => Target::Path("/ws/.env".into()),
@@ -363,18 +405,32 @@ async fn offered_scopes_are_exactly_what_a_grant_accepts() {
     let s = scope();
     let h = harness(vec![]);
     // A clean command: every scope.
-    let Authorization::Pending { request, approval_id } =
-        h.broker.authorize(shell(&s, "cargo test"), &ctx()).await.unwrap()
+    let Authorization::Pending {
+        request,
+        approval_id,
+    } = h
+        .broker
+        .authorize(shell(&s, "cargo test"), &ctx())
+        .await
+        .unwrap()
     else {
         panic!("expected pending")
     };
     assert_eq!(request.offered_scopes, GrantScope::ALL.to_vec());
-    let stored = h.sink.snapshot().into_iter().find(|r| r.request.id == approval_id).unwrap();
+    let stored = h
+        .sink
+        .snapshot()
+        .into_iter()
+        .find(|r| r.request.id == approval_id)
+        .unwrap();
     assert_eq!(stored.request.offered_scopes, GrantScope::ALL.to_vec());
 
     // A command with hazards can never be granted: nothing offered.
-    let Authorization::Pending { request, .. } =
-        h.broker.authorize(shell(&s, "echo $(id)"), &ctx()).await.unwrap()
+    let Authorization::Pending { request, .. } = h
+        .broker
+        .authorize(shell(&s, "echo $(id)"), &ctx())
+        .await
+        .unwrap()
     else {
         panic!("expected pending")
     };
@@ -405,8 +461,11 @@ async fn offered_scopes_are_exactly_what_a_grant_accepts() {
             ..BrokerConfig::default()
         },
     );
-    let Authorization::Pending { request, .. } =
-        h.broker.authorize(shell(&s, "cargo test"), &ctx()).await.unwrap()
+    let Authorization::Pending { request, .. } = h
+        .broker
+        .authorize(shell(&s, "cargo test"), &ctx())
+        .await
+        .unwrap()
     else {
         panic!("expected pending")
     };
@@ -422,38 +481,74 @@ async fn offered_scopes_are_exactly_what_a_grant_accepts() {
         )
         .await
         .unwrap();
-    assert!(matches!(r.grant_error, Some(GrantError::ScopeNotAllowed(_))));
+    assert!(matches!(
+        r.grant_error,
+        Some(GrantError::ScopeNotAllowed(_))
+    ));
 }
 
 #[tokio::test]
 async fn grant_rules_for_approval_requires_an_approved_single_approver_record() {
     let s = scope();
     let h = harness(vec![]);
-    let Authorization::Pending { approval_id, .. } =
-        h.broker.authorize(shell(&s, "cargo test"), &ctx()).await.unwrap()
+    let Authorization::Pending { approval_id, .. } = h
+        .broker
+        .authorize(shell(&s, "cargo test"), &ctx())
+        .await
+        .unwrap()
     else {
         panic!("expected pending")
     };
-    let pending = h.sink.snapshot().into_iter().find(|r| r.request.id == approval_id).unwrap();
+    let pending = h
+        .sink
+        .snapshot()
+        .into_iter()
+        .find(|r| r.request.id == approval_id)
+        .unwrap();
     let spec = GrantSpec::exact(GrantScope::Session);
     assert_eq!(
-        grant_rules_for_approval(&pending, &spec, UserId::new(), now(), &GrantLimits::default())
-            .unwrap_err(),
+        grant_rules_for_approval(
+            &pending,
+            &spec,
+            UserId::new(),
+            now(),
+            &GrantLimits::default()
+        )
+        .unwrap_err(),
         GrantError::NotApproved
     );
     h.broker
-        .resolve(approval_id, approver(AccessLevel::Owner), ApprovalVerdict::approve(), now())
+        .resolve(
+            approval_id,
+            approver(AccessLevel::Owner),
+            ApprovalVerdict::approve(),
+            now(),
+        )
         .await
         .unwrap();
-    let approved = h.sink.snapshot().into_iter().find(|r| r.request.id == approval_id).unwrap();
+    let approved = h
+        .sink
+        .snapshot()
+        .into_iter()
+        .find(|r| r.request.id == approval_id)
+        .unwrap();
     assert_eq!(approved.request.status, ApprovalStatus::Approved);
-    let rules =
-        grant_rules_for_approval(&approved, &spec, UserId::new(), now(), &GrantLimits::default())
-            .unwrap();
+    let rules = grant_rules_for_approval(
+        &approved,
+        &spec,
+        UserId::new(),
+        now(),
+        &GrantLimits::default(),
+    )
+    .unwrap();
     assert_eq!(rules.len(), 1);
     assert_eq!(rules[0].policy.scope, PolicyScope::Session(s.session_id));
     assert_eq!(
-        offered_scopes(&approved.subject, &ApprovalRule::AnyApprover, &GrantLimits::default()),
+        offered_scopes(
+            &approved.subject,
+            &ApprovalRule::AnyApprover,
+            &GrantLimits::default()
+        ),
         GrantScope::ALL.to_vec()
     );
 }

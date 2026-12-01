@@ -7,8 +7,7 @@ use craft_domain::authz::AccessLevel;
 use craft_domain::entities::{
     ApprovalDecision, ApprovalRule, ArtifactRef, DecisionKind, DivergenceKind, ErrorInfo,
     ExecutionKind, ExecutionMode, FinishReason, ItemKind, ItemPayload, PermissionCategory,
-    PermissionMode,
-    PolicyEffect, ProviderUsage, ReplayMode, ResourceUsage, RetryReason, RiskLevel,
+    PermissionMode, PolicyEffect, ProviderUsage, ReplayMode, ResourceUsage, RetryReason, RiskLevel,
     StatusUpdatePayload, TokenUsage, TranscriptEntryKind,
 };
 use craft_domain::events::payloads::*;

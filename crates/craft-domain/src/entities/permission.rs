@@ -142,12 +142,8 @@ pub enum PermissionMode {
 
 impl PermissionMode {
     /// Every mode.
-    pub const ALL: [PermissionMode; 4] = [
-        Self::Default,
-        Self::AcceptEdits,
-        Self::Plan,
-        Self::Bypass,
-    ];
+    pub const ALL: [PermissionMode; 4] =
+        [Self::Default, Self::AcceptEdits, Self::Plan, Self::Bypass];
 
     /// Stable lowercase name (the serde name).
     #[must_use]

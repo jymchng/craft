@@ -18,8 +18,8 @@ use craft_domain::ids::{ApprovalId, SessionId};
 use craft_domain::state::ApprovalStatus;
 use craft_protocol::dto::ApprovalScope;
 use craft_protocol::methods::{
-    PermissionDecisionResult, PermissionListPoliciesResult, PermissionListResult,
-    PermissionResult, Request, Response,
+    PermissionDecisionResult, PermissionListPoliciesResult, PermissionListResult, PermissionResult,
+    Request, Response,
 };
 
 use super::Call;

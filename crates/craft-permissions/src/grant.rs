@@ -22,8 +22,8 @@ use craft_domain::entities::{
     ApprovalRule, CategoryFilter, PermissionPolicy, PolicyEffect, PolicyScope, RiskLevel,
     TargetFilter,
 };
-use craft_domain::state::ApprovalStatus;
 use craft_domain::ids::{ApprovalId, PolicyId, UserId};
+use craft_domain::state::ApprovalStatus;
 use serde::{Deserialize, Serialize};
 
 use crate::engine::PolicyRule;

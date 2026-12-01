@@ -92,7 +92,10 @@ pub const fn method_status(method: Method) -> Status {
         TurnStart | TurnGet | TurnList | TurnInterrupt | TurnCancel | TurnSteer | ItemGet
         | ItemList => Implemented,
         // permission
-        PermissionList | PermissionGet | PermissionApprove | PermissionReject
+        PermissionList
+        | PermissionGet
+        | PermissionApprove
+        | PermissionReject
         | PermissionListPolicies => Implemented,
         PermissionUpdatePolicy => NotYet("no policy store service yet"),
         // runtime

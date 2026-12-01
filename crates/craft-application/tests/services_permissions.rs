@@ -8,9 +8,7 @@ use chrono::Duration;
 use craft_application::ports::{ApprovalRepo, SessionRepo, TurnRepo};
 use craft_application::services::approval::ApprovalService;
 use craft_application::services::testing::Harness;
-use craft_application::services::{
-    ErrorKind, GrantRequest, PermissionService,
-};
+use craft_application::services::{ErrorKind, GrantRequest, PermissionService};
 use craft_domain::authz::AccessLevel;
 use craft_domain::entities::{
     ApprovalRule, DecisionKind, DecisionOutcome, GrantScope, PermissionMode,
@@ -119,7 +117,12 @@ async fn bypass_needs_the_operator_switch() {
     svc.set_permission_mode(&h.owner, &s.id, PermissionMode::Bypass, None)
         .await
         .unwrap();
-    assert!(svc.list_policies(&h.owner, &s.id).await.unwrap().bypass_mode_enabled);
+    assert!(
+        svc.list_policies(&h.owner, &s.id)
+            .await
+            .unwrap()
+            .bypass_mode_enabled
+    );
 }
 
 #[tokio::test]
@@ -168,7 +171,14 @@ async fn approve_with_an_offered_scope_creates_the_grant_before_waking_the_runti
     let h = Harness::new().await;
     let (session, turn) = waiting_fixture(&h).await;
     // An approval that offers no grant scope (one-time only).
-    let a = seed_approval(&h, &session, turn, ApprovalRule::AnyApprover, Duration::hours(1)).await;
+    let a = seed_approval(
+        &h,
+        &session,
+        turn,
+        ApprovalRule::AnyApprover,
+        Duration::hours(1),
+    )
+    .await;
     assert!(a.offered_scopes.is_empty());
     let svc = ApprovalService::new(h.ctx.clone());
 
@@ -241,13 +251,27 @@ async fn grants_never_accompany_rejections_or_past_expiries() {
         })
     };
     let err = svc
-        .decide_with_grant(&h.owner, &session, &a.id, DecisionKind::Reject, None, grant(None))
+        .decide_with_grant(
+            &h.owner,
+            &session,
+            &a.id,
+            DecisionKind::Reject,
+            None,
+            grant(None),
+        )
         .await
         .unwrap_err();
     assert_eq!(err.kind(), ErrorKind::Validation);
     let past = services_ops_support::now(&h) - Duration::minutes(1);
     let err = svc
-        .decide_with_grant(&h.owner, &session, &a.id, DecisionKind::Approve, None, grant(Some(past)))
+        .decide_with_grant(
+            &h.owner,
+            &session,
+            &a.id,
+            DecisionKind::Approve,
+            None,
+            grant(Some(past)),
+        )
         .await
         .unwrap_err();
     assert_eq!(err.kind(), ErrorKind::Validation);

@@ -131,7 +131,12 @@ async fn a_tui_client_receives_the_approval_prompt_with_offered_scopes() {
     // Replay path: the request exists before the client subscribes.
     let first = seed(&fx, &sid, &turn, vec![GrantScope::Session]).await;
     request_event(&fx, &first).await;
-    ok_on(&tui, "session.subscribe", json!({"session_id": sid, "after_sequence": 0})).await;
+    ok_on(
+        &tui,
+        "session.subscribe",
+        json!({"session_id": sid, "after_sequence": 0}),
+    )
+    .await;
     let ev = wait_for(&tui, "permission.requested").await;
     let env: EventEnvelope = serde_json::from_value(ev.clone()).unwrap();
     let payload: PermissionEventPayload = env.payload_as().expect("documented payload shape");
@@ -158,7 +163,10 @@ async fn a_tui_client_receives_the_approval_prompt_with_offered_scopes() {
         }
     };
     assert_eq!(ev["payload"]["approval"]["offered_scopes"], json!(["once"]));
-    assert_eq!(ev["payload"]["approval"]["request_payload_summary"], "cargo test");
+    assert_eq!(
+        ev["payload"]["approval"]["request_payload_summary"],
+        "cargo test"
+    );
     fx.ts.shutdown().await;
 }
 
@@ -178,7 +186,10 @@ async fn approve_with_an_offered_scope_reports_the_grant() {
         .await;
     assert_err(&err, -32003, "validation");
     let got = fx
-        .ok("permission.get", json!({"approval_id": once_only.id.to_string()}))
+        .ok(
+            "permission.get",
+            json!({"approval_id": once_only.id.to_string()}),
+        )
         .await;
     assert_eq!(got["approval"]["status"], "pending");
     assert_eq!(got["approval"]["offered_scopes"], json!(["once"]));
@@ -216,7 +227,10 @@ async fn approve_with_an_offered_scope_reports_the_grant() {
     // A one-time approval has no grant.
     let plain = seed(&fx, &sid, &turn, vec![GrantScope::Session]).await;
     let res = fx
-        .ok("permission.approve", json!({"approval_id": plain.id.to_string()}))
+        .ok(
+            "permission.approve",
+            json!({"approval_id": plain.id.to_string()}),
+        )
         .await;
     assert!(res.get("grant").is_none());
     fx.ts.shutdown().await;

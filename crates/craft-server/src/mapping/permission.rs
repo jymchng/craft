@@ -253,7 +253,10 @@ pub fn grant_result(g: &GrantOutcome) -> HandlerResult<GrantResult> {
 /// # Errors
 ///
 /// An internal error when an identifier is not representable on the wire.
-pub fn effective_policy(p: &EffectivePolicy, now: DateTime<Utc>) -> HandlerResult<EffectivePolicyRule> {
+pub fn effective_policy(
+    p: &EffectivePolicy,
+    now: DateTime<Utc>,
+) -> HandlerResult<EffectivePolicyRule> {
     let (scope, scope_id) = match p.scope {
         PolicyScope::Global => (dto::PolicyScope::Global, None),
         PolicyScope::Project(id) => (dto::PolicyScope::Project, Some(id.to_string())),
@@ -285,9 +288,6 @@ pub fn effective_policy(p: &EffectivePolicy, now: DateTime<Utc>) -> HandlerResul
         expires_at: p.expires_at,
         expired: p.expires_at.is_some_and(|e| e <= now),
         created_at: p.created_at,
-        reason: p
-            .reason
-            .as_deref()
-            .map(crate::error_map::sanitize_message),
+        reason: p.reason.as_deref().map(crate::error_map::sanitize_message),
     })
 }

@@ -48,11 +48,11 @@ use std::time::Duration;
 
 use craft_domain::authz::Operation;
 use craft_domain::entities::{ApprovalRequest, Approver, DecisionKind, DecisionOutcome};
-use craft_domain::ids::UserId;
 use craft_domain::errors::DomainError;
 use craft_domain::events::payloads::{PermissionExpiredPayload, PermissionResolvedPayload};
 use craft_domain::events::{EventKind, EventPayload, EventType, NewEvent};
 use craft_domain::idempotency::IdempotencyKey;
+use craft_domain::ids::UserId;
 use craft_domain::ids::{ApprovalId, SessionId};
 use craft_domain::state::{ApprovalStatus, SessionStatus, TurnStatus};
 use tokio::task::JoinSet;
@@ -264,9 +264,9 @@ impl ApprovalService {
                         // Grant before waking the runtime: the next identical
                         // call must already see it.
                         let grant = match (&grant, outcome) {
-                            (Some(g), DecisionOutcome::Approved) => Some(
-                                self.create_grant(&stored, g, principal.user_id, now).await,
-                            ),
+                            (Some(g), DecisionOutcome::Approved) => {
+                                Some(self.create_grant(&stored, g, principal.user_id, now).await)
+                            }
                             _ => None,
                         };
                         let session_resumed = finalize_resolution(&self.ctx, &cmd, &stored).await?;

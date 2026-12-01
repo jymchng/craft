@@ -1,0 +1,30 @@
+{
+  "permission_mode": "accept_edits",
+  "bypass_mode_enabled": false,
+  "items": [
+    {
+      "id": "pol_01JCONFIG",
+      "scope": "global",
+      "tool": "fs_read",
+      "effect": "allow",
+      "source": "config",
+      "expired": false,
+      "created_at": "2026-12-01T09:00:00Z",
+      "reason": "configured (permissions.rules[0])"
+    },
+    {
+      "id": "pol_01JGRANT",
+      "scope": "session",
+      "scope_id": "ses_01JSESSION",
+      "category": "shell_execution",
+      "command": "cargo test",
+      "effect": "allow",
+      "source": "session",
+      "expires_at": "2026-12-01T18:00:00Z",
+      "expired": false,
+      "created_at": "2026-12-01T10:05:00Z",
+      "reason": "granted via approval apr_01JAPPROVAL"
+    }
+  ],
+  "next_cursor": "o:2"
+}

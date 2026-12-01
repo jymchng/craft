@@ -514,8 +514,7 @@ impl PermissionBroker {
         };
         // Offer exactly the grant scopes `resolve` would accept, so a client
         // never shows an option that the broker then refuses.
-        request.offered_scopes =
-            offered_scopes(&subject, &request.rule, &self.config.grant_limits);
+        request.offered_scopes = offered_scopes(&subject, &request.rule, &self.config.grant_limits);
         let record = ApprovalRecord {
             request: request.clone(),
             subject,

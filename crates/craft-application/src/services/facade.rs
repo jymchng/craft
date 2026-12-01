@@ -65,10 +65,10 @@ use super::diagnostics::DiagnosticsService;
 use super::event::EventService;
 use super::hub::SubscriptionHub;
 use super::orchestration::OrchestrationService;
+use super::permission::PermissionService;
 use super::project::{ProjectService, WorkspaceService};
 use super::recovery::RecoveryService;
 use super::relay::{OutboxRelay, RelayHandle};
-use super::permission::PermissionService;
 use super::session::SessionService;
 use super::turn::TurnService;
 

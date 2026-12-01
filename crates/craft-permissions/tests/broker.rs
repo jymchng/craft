@@ -1442,6 +1442,7 @@ async fn grant_limits_cap_lifetime() {
             grant_limits: GrantLimits {
                 max_risk: RiskLevel::High,
                 max_ttl: Some(ChronoDuration::minutes(10)),
+                ..GrantLimits::default()
             },
             ..BrokerConfig::default()
         },

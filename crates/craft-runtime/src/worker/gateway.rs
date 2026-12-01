@@ -267,9 +267,7 @@ impl StoreGateway {
                 Err(e) if e.is_race() && n < max => {
                     // Re-check the fence between attempts: a lost fence ends
                     // the loop with the typed error.
-                    if let Err(f) = self.authorize(token).await {
-                        return Err(f);
-                    }
+                    self.authorize(token).await?;
                     tokio::task::yield_now().await;
                 }
                 Err(e) => return Err(self.reclassify(token, e).await),

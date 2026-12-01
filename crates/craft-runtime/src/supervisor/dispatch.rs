@@ -49,7 +49,7 @@ enum Work {
 
 enum Plan {
     NewTurn,
-    Resume { runtime: Option<Runtime> },
+    Resume { runtime: Option<Box<Runtime>> },
 }
 
 enum ExecChange {
@@ -231,7 +231,9 @@ impl SupInner {
         let plan = match self.ports.runtimes.current_for_session(session_id).await? {
             None => Plan::Resume { runtime: None },
             Some(rt) if rt.status == craft_domain::state::RuntimeStatus::Recovering => {
-                Plan::Resume { runtime: Some(rt) }
+                Plan::Resume {
+                    runtime: Some(Box::new(rt)),
+                }
             }
             // A live runtime owned by someone else (an out-of-process worker
             // that may still be alive): never steal it; lease expiry decides.
@@ -459,8 +461,7 @@ impl SupInner {
             .await?;
         let execution_id = change.execution().id;
         rt.mark_running(now).map_err(PortError::from)?;
-        let mut events: Vec<NewEvent> = Vec::new();
-        events.push(match previous_generation {
+        let mut events: Vec<NewEvent> = vec![match previous_generation {
             None => self.runtime_event(
                 rt,
                 EventPayload::RuntimeCreated(RuntimeCreatedPayload {
@@ -477,7 +478,7 @@ impl SupInner {
                     checkpoint_id: rt.checkpoint_id,
                 }),
             )?,
-        });
+        }];
         events.push(self.runtime_event(
             rt,
             EventPayload::WorkerAssigned(WorkerAssignedPayload {

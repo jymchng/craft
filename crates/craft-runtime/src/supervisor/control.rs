@@ -79,7 +79,7 @@ impl SupInner {
         }
         if st.queue.len() >= self.config.max_queued
             && !st.queue.iter().any(|q| q.turn == *turn)
-            && !st.active.get(session).is_some_and(|a| a.turn_id == *turn)
+            && st.active.get(session).is_none_or(|a| a.turn_id != *turn)
         {
             return Err(PortError::Unavailable(
                 "the scheduler queue is full".to_owned(),

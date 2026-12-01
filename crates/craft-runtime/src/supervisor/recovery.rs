@@ -331,7 +331,18 @@ impl SupInner {
             }
         }
 
+        // ---- application recovery: classify, mark, keep approvals pending ---
+        report.recovery = self
+            .recovery
+            .recover(&self.operator)
+            .await
+            .map_err(super::inner::svc)?;
+
         // ---- managed processes ---------------------------------------------
+        // Runs *after* the application pass on purpose: that pass classifies a
+        // live process of an active session as `cannot resume` (needs
+        // intervention) and marks it `lost`; reconciling first would erase that
+        // signal. What is still live here belongs to settled sessions.
         if let Some(manager) = &self.process_manager {
             let mut known = Vec::new();
             for id in &sessions {
@@ -356,13 +367,6 @@ impl SupInner {
                 }
             }
         }
-
-        // ---- application recovery: classify, mark, keep approvals pending ---
-        report.recovery = self
-            .recovery
-            .recover(&self.operator)
-            .await
-            .map_err(super::inner::svc)?;
 
         // ---- settle runtimes ------------------------------------------------
         for rt in &runtimes {

@@ -233,6 +233,21 @@ impl RuntimeSupervisor {
     }
 }
 
+impl Drop for RuntimeSupervisor {
+    /// A supervisor dropped without `shutdown` must not leave tasks behind.
+    /// This is the abrupt path: nothing is persisted (use `shutdown` for that).
+    fn drop(&mut self) {
+        self.inner.root.cancel();
+        if let Some(tasks) = lock(&self.tasks).take() {
+            tasks.consumer.abort();
+            if let Some(m) = tasks.monitor {
+                m.abort();
+            }
+        }
+        lock(&self.inner.delayed).abort_all();
+    }
+}
+
 async fn consumer_loop(
     inner: Arc<SupInner>,
     mut events: mpsc::Receiver<HostEvent>,

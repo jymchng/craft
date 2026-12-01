@@ -228,7 +228,7 @@ impl WorkerGateway for FaultyGateway {
             self,
             Method::Heartbeat,
             self.inner
-                .heartbeat(token, usage.clone(), current_operation.clone())
+                .heartbeat(token, usage, current_operation.clone())
         )
     }
 

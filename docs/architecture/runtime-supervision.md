@@ -214,8 +214,12 @@ flowchart TD
 2. Runtimes of workers that did not register with **this** incarnation are fenced when
    `assume_foreign_workers_dead` (true for in-process workers): `worker.lost`, lease released,
    worker row `Offline`. Out-of-process workers set it to `false` and are fenced by lease expiry.
-3. `ProcessManager::reconcile` marks orphaned process records `Lost` (nothing is killed).
-4. `RecoveryService::recover` classifies and marks.
+3. `RecoveryService::recover` classifies and marks. A live process of an active session is
+   `cannot resume`, which makes the session `interrupted` and the process `lost`.
+4. `ProcessManager::reconcile` handles what is still live afterwards (records of settled
+   sessions): marked `lost`, the OS is consulted only to report possible orphans, nothing is
+   killed. It runs *after* step 3 on purpose; reconciling first would erase the signal that
+   makes recovery stop for a human.
 5. Settle `Recovering` runtimes (intervention: failed; pending approval: terminated; resumable:
    queued for resumption); close runtimes of settled sessions.
 6. Re-offer `Queued` turns; schedule `Recovering` sessions; dispatch.
@@ -296,4 +300,27 @@ Found while building the supervisor against the application ports (not changed h
 | Heartbeat, stall, lease and worker-health thresholds | `tests/supervisor_monitor.rs` |
 | Shutdown order, deadline, leaks, resumability | `tests/supervisor_shutdown.rs` |
 | Classification and fencing properties | `tests/supervisor_props.rs` |
+| Fault injection: lost replies, failing store, flaky heartbeats, in-flight checkpoint | `tests/supervisor_faults.rs` |
+| Worker host intake, idempotent stop, bounded inbox | `tests/worker_host.rs` |
+| Dependency direction, metrics, managed processes | `tests/supervisor_infra.rs` |
 | Fakes and fault injection | `tests/support_supervisor/` |
+
+## 14. Security notes
+
+* **Workers have no authority beyond the gateway.** The host holds only a `WorkerGateway`, a
+  `WorkerDirectory` and an event sender; it cannot reach repositories, other sessions or the
+  supervisor's state. A token authorizes exactly one session, one runtime generation and one
+  worker; every method checks all four and the lease.
+* **Stale and impersonating writers** are rejected by generation and worker identity. The
+  in-process transport trusts whoever holds the token; the out-of-process transport must
+  authenticate the worker connection and bind it to its `worker_id` (the gateway already rejects a
+  token whose worker is not the runtime's worker).
+* **Model and tool output is untrusted.** The supervisor never interprets it. A panic message is
+  logged (bounded to 200 characters) but never persisted; the durable error is the fixed
+  `runtime.panic` code.
+* **No secrets in logs or events.** Spans and logs carry identifiers and state names only.
+* **Resource exhaustion.** Queue, capacity, intake, inbox and event channels are bounded and push
+  back. `load_resume_context` returns all events after the latest checkpoint; checkpoints keep
+  that bounded in practice (see the checkpoint cadence of PRD 7.5).
+* **Replay.** A lease token cannot be replayed after release or expiry; events are de-duplicated
+  by event id, so a retried publish after a lost reply never duplicates history.

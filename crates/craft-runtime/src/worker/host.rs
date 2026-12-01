@@ -241,6 +241,20 @@ impl fmt::Debug for WorkerHost {
     }
 }
 
+impl Drop for WorkerHost {
+    /// A host dropped without `shutdown` must not leave tasks behind: cancel
+    /// and abort everything it owns (turn tasks go with the actor's `JoinSet`).
+    fn drop(&mut self) {
+        self.inner.root.cancel();
+        if let Some(tasks) = lock(&self.tasks).take() {
+            tasks.actor.abort();
+            if let Some(hb) = tasks.heartbeat {
+                hb.abort();
+            }
+        }
+    }
+}
+
 /// What a runner future produced.
 enum RunnerOutcome {
     Ended(TurnEnd),
@@ -432,13 +446,12 @@ impl WorkerEndpoint for WorkerHost {
                 report.leaked_tasks += 1;
             }
         }
-        if let Some(hb) = tasks.heartbeat {
-            if tokio::time::timeout(Duration::from_secs(1), hb)
+        if let Some(hb) = tasks.heartbeat
+            && tokio::time::timeout(Duration::from_secs(1), hb)
                 .await
                 .is_err()
-            {
-                report.leaked_tasks += 1;
-            }
+        {
+            report.leaked_tasks += 1;
         }
         if let Err(e) = inner.directory.deregister(&inner.worker_id).await {
             tracing::warn!(component = "worker_host", error = %e, "deregistration failed");

@@ -29,6 +29,9 @@ use craft_runtime::worker::{
     WorkerHost,
 };
 
+pub type GatewayWrap = Box<dyn FnOnce(Arc<dyn WorkerGateway>) -> Arc<dyn WorkerGateway>>;
+pub type PortsWrap = Box<dyn FnOnce(Ports) -> Ports>;
+
 pub struct World {
     pub clock: Arc<ManualClock>,
     pub store: MemoryStore,
@@ -44,19 +47,27 @@ pub struct StackOptions {
     pub host: HostConfig,
     pub runner: Arc<dyn TurnRunner>,
     /// Replace/wrap ports (fault injection on the unit of work).
-    pub ports: Option<Box<dyn FnOnce(Ports) -> Ports>>,
+    pub ports: Option<PortsWrap>,
     /// Wrap the gateway the hosts see.
-    pub gateway: Option<Box<dyn FnOnce(Arc<dyn WorkerGateway>) -> Arc<dyn WorkerGateway>>>,
+    pub gateway: Option<GatewayWrap>,
+    /// Metrics registry for the supervisor.
+    pub metrics: Option<craft_observability::MetricsRegistry>,
+    /// Managed-process supervision.
+    pub process_manager: Option<Arc<craft_execution::ProcessManager>>,
 }
 
 impl StackOptions {
     pub fn new(runner: Arc<dyn TurnRunner>) -> Self {
-        let mut supervisor = SupervisorConfig::default();
-        supervisor.spawn_monitor = false;
-        supervisor.abandon_wait = Duration::from_millis(200);
-        let mut host = HostConfig::default();
-        host.spawn_heartbeat = false;
-        host.cancel_grace = Duration::from_millis(200);
+        let supervisor = SupervisorConfig {
+            spawn_monitor: false,
+            abandon_wait: Duration::from_millis(200),
+            ..SupervisorConfig::default()
+        };
+        let host = HostConfig {
+            spawn_heartbeat: false,
+            cancel_grace: Duration::from_millis(200),
+            ..HostConfig::default()
+        };
         Self {
             workers: 1,
             capacity: 4,
@@ -65,6 +76,8 @@ impl StackOptions {
             runner,
             ports: None,
             gateway: None,
+            metrics: None,
+            process_manager: None,
         }
     }
 
@@ -135,8 +148,11 @@ impl World {
                 ports: ports.clone(),
                 clock: self.clock.clone(),
                 ids: ids.clone(),
-                metrics: SupervisorMetrics::disabled(),
-                process_manager: None,
+                metrics: opts
+                    .metrics
+                    .as_ref()
+                    .map_or_else(SupervisorMetrics::disabled, SupervisorMetrics::new),
+                process_manager: opts.process_manager.clone(),
             },
             opts.supervisor.clone(),
         );

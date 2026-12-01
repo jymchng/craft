@@ -154,8 +154,46 @@ fn event_catalog_matches_prd_section_8_3() {
         "process.terminated",
         "process.failed",
     ];
-    assert_eq!(event_types::ALL.len(), prd.len());
-    for t in prd {
+    // PRD 04 section 4.1 additions (wire names, shared with craft-domain).
+    let prd04 = [
+        "execution.created",
+        "execution.started",
+        "execution.completed",
+        "execution.failed",
+        "execution.interrupted",
+        "execution.retried",
+        "execution.recovered",
+        "execution.branched",
+        "message.created",
+        "message.updated",
+        "message.finalized",
+        "message.redacted",
+        "provider.invocation.started",
+        "provider.invocation.completed",
+        "provider.invocation.failed",
+        "provider.invocation.cancelled",
+        "provider.request.prepared",
+        "provider.request.sent",
+        "provider.first_token",
+        "provider.retry.scheduled",
+        "tool.execution.cancelled",
+        "permission.evaluated",
+        "worker.assigned",
+        "worker.lease.acquired",
+        "worker.lease.renewed",
+        "worker.lease.expired",
+        "worker.lost",
+        "worker.recovered",
+        "checkpoint.created",
+        "checkpoint.restored",
+        "replay.created",
+        "replay.started",
+        "replay.completed",
+        "replay.failed",
+        "replay.diverged",
+    ];
+    assert_eq!(event_types::ALL.len(), prd.len() + prd04.len());
+    for t in prd.iter().chain(prd04.iter()) {
         assert!(event_types::is_known(t), "{t} missing from the catalog");
     }
     let unique: std::collections::BTreeSet<_> = event_types::ALL.iter().collect();

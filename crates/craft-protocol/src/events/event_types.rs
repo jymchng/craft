@@ -1,4 +1,4 @@
-//! Event type name constants (PRD §8.3).
+//! Event type name constants (PRD §8.3 and PRD 04 §4.1).
 //!
 //! Event types are plain dotted strings, not a closed Rust enum: new types are
 //! additive and consumers MUST tolerate (skip) types they do not know.
@@ -129,6 +129,84 @@ event_types! {
     PROCESS_TERMINATED = "process.terminated",
     /// A process failed.
     PROCESS_FAILED = "process.failed",
+    // --- execution (PRD 04 section 4.1) ---
+    /// An execution (logical attempt to perform work) was created.
+    EXECUTION_CREATED = "execution.created",
+    /// An execution started.
+    EXECUTION_STARTED = "execution.started",
+    /// An execution completed.
+    EXECUTION_COMPLETED = "execution.completed",
+    /// An execution failed; it stays inspectable even if a later one succeeds.
+    EXECUTION_FAILED = "execution.failed",
+    /// An execution was interrupted.
+    EXECUTION_INTERRUPTED = "execution.interrupted",
+    /// A new execution was created to retry a failed one.
+    EXECUTION_RETRIED = "execution.retried",
+    /// An execution was recovered after a worker or daemon restart.
+    EXECUTION_RECOVERED = "execution.recovered",
+    /// A new execution branched from a checkpoint or turn.
+    EXECUTION_BRANCHED = "execution.branched",
+    // --- message (transcript lifecycle) ---
+    /// A transcript entry was created.
+    MESSAGE_CREATED = "message.created",
+    /// A transcript entry was updated (for example a streaming checkpoint).
+    MESSAGE_UPDATED = "message.updated",
+    /// A transcript entry reached its final content; authoritative.
+    MESSAGE_FINALIZED = "message.finalized",
+    /// A transcript entry's content was redacted.
+    MESSAGE_REDACTED = "message.redacted",
+    // --- provider invocation observability ---
+    /// A provider invocation (attempt) started.
+    PROVIDER_INVOCATION_STARTED = "provider.invocation.started",
+    /// A provider invocation completed.
+    PROVIDER_INVOCATION_COMPLETED = "provider.invocation.completed",
+    /// A provider invocation failed.
+    PROVIDER_INVOCATION_FAILED = "provider.invocation.failed",
+    /// A provider invocation was cancelled.
+    PROVIDER_INVOCATION_CANCELLED = "provider.invocation.cancelled",
+    /// The provider request was prepared (needs `debug.inspect`).
+    PROVIDER_REQUEST_PREPARED = "provider.request.prepared",
+    /// The provider request was sent (needs `debug.inspect`).
+    PROVIDER_REQUEST_SENT = "provider.request.sent",
+    /// The first response token arrived (needs `debug.inspect`).
+    PROVIDER_FIRST_TOKEN = "provider.first_token",
+    /// A retry of a failed provider invocation was scheduled (needs `debug.inspect`).
+    PROVIDER_RETRY_SCHEDULED = "provider.retry.scheduled",
+    // --- tool (additional) ---
+    /// A tool execution was cancelled.
+    TOOL_EXECUTION_CANCELLED = "tool.execution.cancelled",
+    // --- permission (additional) ---
+    /// A permission policy was evaluated for a tool invocation (needs `debug.inspect`).
+    PERMISSION_EVALUATED = "permission.evaluated",
+    // --- worker ---
+    /// An execution was assigned to a worker (needs `debug.inspect`).
+    WORKER_ASSIGNED = "worker.assigned",
+    /// A worker acquired a lease (needs `debug.inspect`).
+    WORKER_LEASE_ACQUIRED = "worker.lease.acquired",
+    /// A worker renewed a lease (high frequency; needs `debug.inspect`).
+    WORKER_LEASE_RENEWED = "worker.lease.renewed",
+    /// A worker lease expired (needs `debug.inspect`).
+    WORKER_LEASE_EXPIRED = "worker.lease.expired",
+    /// A worker was declared lost (needs `debug.inspect`).
+    WORKER_LOST = "worker.lost",
+    /// A lost worker's work was recovered (needs `debug.inspect`).
+    WORKER_RECOVERED = "worker.recovered",
+    // --- checkpoint ---
+    /// A checkpoint was created (needs `debug.inspect`).
+    CHECKPOINT_CREATED = "checkpoint.created",
+    /// A checkpoint was restored (needs `debug.inspect`).
+    CHECKPOINT_RESTORED = "checkpoint.restored",
+    // --- replay ---
+    /// A replay manifest was created (needs `debug.inspect`).
+    REPLAY_CREATED = "replay.created",
+    /// A replay started (needs `debug.inspect`).
+    REPLAY_STARTED = "replay.started",
+    /// A replay completed (needs `debug.inspect`).
+    REPLAY_COMPLETED = "replay.completed",
+    /// A replay failed (needs `debug.inspect`).
+    REPLAY_FAILED = "replay.failed",
+    /// A replay diverged from the original history (needs `debug.inspect`).
+    REPLAY_DIVERGED = "replay.diverged",
 }
 
 /// Whether `event_type` is defined by this protocol revision.
@@ -156,7 +234,7 @@ pub fn is_partial_content(event_type: &str) -> bool {
 }
 
 /// Whether the type represents a terminal outcome of its subject (turn, item,
-/// process, agent, runtime).
+/// process, agent, runtime, execution, message, provider invocation, replay).
 #[must_use]
 pub fn is_terminal(event_type: &str) -> bool {
     matches!(
@@ -177,5 +255,15 @@ pub fn is_terminal(event_type: &str) -> bool {
             | PROCESS_FAILED
             | AGENT_COMPLETED
             | AGENT_FAILED
+            | EXECUTION_COMPLETED
+            | EXECUTION_FAILED
+            | EXECUTION_INTERRUPTED
+            | MESSAGE_FINALIZED
+            | PROVIDER_INVOCATION_COMPLETED
+            | PROVIDER_INVOCATION_FAILED
+            | PROVIDER_INVOCATION_CANCELLED
+            | TOOL_EXECUTION_CANCELLED
+            | REPLAY_COMPLETED
+            | REPLAY_FAILED
     )
 }

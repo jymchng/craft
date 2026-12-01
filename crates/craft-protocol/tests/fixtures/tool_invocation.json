@@ -1,0 +1,54 @@
+{
+  "schema_version": 1,
+  "id": "tli_01JTLI1",
+  "session_id": "ses_01JSESSION",
+  "execution_id": "exn_01JEXEC",
+  "turn_id": "trn_01JTURN",
+  "agent_id": "agt_01JROOT",
+  "tool_execution_id": "tex_01JTEX1",
+  "tool_name": "run_command",
+  "tool_version": "1.2.0",
+  "status": "failed",
+  "input": {
+    "command": "cargo test -p flaky"
+  },
+  "output_ref": {
+    "artifact_id": "art_01JOUT",
+    "media_type": "text/plain",
+    "size_bytes": 183422,
+    "content_hash": "sha256:2c26b46b68ffc68ff99b453c1d30413413422d706483bfa0f98a5e886266e7ae",
+    "sensitivity": "diagnostic"
+  },
+  "started_at": "2026-12-01T10:00:10Z",
+  "completed_at": "2026-12-01T10:00:51Z",
+  "duration_ms": 41230,
+  "exit_code": 101,
+  "error": {
+    "kind": "tool_failure",
+    "message": "command exited with status 101",
+    "retryable": false
+  },
+  "permission": {
+    "outcome": "approval_required",
+    "policy_id": "pol_01JPOL",
+    "policy_name": "shell commands need approval",
+    "risk": "medium",
+    "reason": "shell_execution is not allowed by default",
+    "evaluated_at": "2026-12-01T10:00:10Z"
+  },
+  "approvals": [
+    {
+      "approval_id": "apr_01JAPR",
+      "status": "approved",
+      "decision": "approve",
+      "decided_by": "usr_01JUSER",
+      "decided_at": "2026-12-01T10:00:12Z"
+    }
+  ],
+  "execution_backend": "local",
+  "side_effect_class": "side_effecting",
+  "replay_policy": "never_reexecute",
+  "capture_level": "diagnostic",
+  "trace_id": "4bf92f3577b34da6a3ce929d0e0e4736",
+  "span_id": "b7ad6b7169203331"
+}

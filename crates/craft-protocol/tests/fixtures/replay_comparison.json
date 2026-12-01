@@ -1,0 +1,73 @@
+{
+  "schema_version": 1,
+  "replay_id": "rpl_01JRPL1",
+  "original_execution_id": "exn_01JEXEC",
+  "replay_execution_id": "exn_01JREPLAYEXEC",
+  "policy": {
+    "text": "normalized_whitespace",
+    "tool_calls": true,
+    "finish_reasons": true,
+    "statuses": true,
+    "token_usage": false
+  },
+  "outcome": "diverged",
+  "summary": {
+    "turns_compared": 2,
+    "provider_invocations_compared": 3,
+    "tool_invocations_compared": 4,
+    "matched": 6,
+    "diverged": 2,
+    "original_status": "completed",
+    "replay_status": "completed",
+    "final_output_matches": false,
+    "token_delta": -120,
+    "latency_delta_ms": -900,
+    "error_delta": -1
+  },
+  "divergences": [
+    {
+      "index": 0,
+      "kind": "tool_arguments",
+      "severity": "warning",
+      "description": "run_command was called with different arguments",
+      "original": {
+        "summary": "cargo test -p flaky",
+        "event_sequence": 205,
+        "entity": {
+          "kind": "tool_invocation",
+          "id": "tli_01JTLI1"
+        },
+        "value": {
+          "command": "cargo test -p flaky"
+        }
+      },
+      "replayed": {
+        "summary": "cargo test -p flaky -- --nocapture",
+        "event_sequence": 312,
+        "entity": {
+          "kind": "tool_invocation",
+          "id": "tli_01JTLI9"
+        }
+      },
+      "links": [
+        {
+          "kind": "span",
+          "id": "b7ad6b7169203331"
+        },
+        {
+          "kind": "message",
+          "id": "msg_01JMSG0042"
+        }
+      ]
+    },
+    {
+      "index": 1,
+      "kind": "final_result",
+      "severity": "info",
+      "description": "final assistant output differs after whitespace normalization"
+    }
+  ],
+  "total_divergences": 2,
+  "truncated": false,
+  "generated_at": "2026-12-01T11:05:00Z"
+}

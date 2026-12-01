@@ -62,6 +62,30 @@ Allowed within a protocol version, without a bump:
   `details` members;
 * new capabilities and new transports.
 
+## Additive revision: debugging, transcript and replay surface
+
+The PRD 04 surface was added **within protocol version 1**: `PROTOCOL_VERSION`
+is unchanged and every existing method, field, event type and error code behaves
+as before. What was added, and why none of it is breaking:
+
+| Addition | Compatibility notes |
+|---|---|
+| 25 methods (`transcript.*`, `execution.*`, `provider_invocation.*`, `tool_invocation.*`, `trace.get`, `span.get`, `checkpoint.*`, `replay.*`, `diagnostics.export`, `artifact.read`, `retention.*`, `redaction.request`) | New methods. A server that lacks them answers `-32601`; a client should consult `system.capabilities` (`methods`, `features`) first. |
+| 35 event types (`execution.*`, `message.*`, `provider.invocation.*`, `provider.request.*`, `provider.first_token`, `provider.retry.scheduled`, `tool.execution.cancelled`, `permission.evaluated`, `worker.*`, `checkpoint.*`, `replay.*`) | New types. Old clients skip unknown types. Fine-grained ones are withheld from clients lacking `debug.inspect` / `transcript.read`; coverage stays contiguous. |
+| `EventEnvelope`: `occurred_at`, `recorded_at`, `execution_id`, `agent_id`, `trace_id`, `span_id` | Optional fields, omitted when absent. `timestamp` stays required and equals `recorded_at`; a producer that does not know the new fields keeps working, and `EventEnvelope::occurred_at()` / `recorded_at()` fall back to `timestamp`. Rust note: `EventEnvelope` gained public fields, so struct-literal construction must name them (`None`). |
+| Capabilities `transcript.read`, `debug.inspect`, `replay.create`, `replay.run`, `artifact.read`, `diagnostics.export`, `trace.read` | New capability names. Unknown ones are ignored by old peers. |
+| Error codes `-32028 replay_not_allowed`, `-32029 raw_payload_access_denied`, `-32030 artifact_unavailable` (kinds `replay_not_allowed`, `raw_payload_access_denied`, `artifact_unavailable`) | New codes inside the reserved range. Old clients map unknown kinds to `unknown` and use `retryable` (false). |
+| New id prefixes `exn_`, `msg_`, `pvi_`, `tli_`, `rpl_`; un-prefixed trace and span tokens | New resource kinds only. |
+| New DTOs (`Execution`, `TranscriptEntry`, `ProviderInvocation`, `ToolInvocation`, `Span`, `TraceSummary`, `Checkpoint`, `ReplayManifest`, `ReplayComparison`, `TimelineEntry`, `CapturePolicy`, `RetentionPolicy`, `DiagnosticBundleInfo`, ...) | Every one carries `schema_version` and is tolerant of unknown fields and enum values (`unknown`). |
+| `MethodSpec::capability` | New public field of a Rust registry type; additive for consumers of the registry. |
+
+Existing golden fixtures are unchanged and still round-trip; new fixtures cover
+each new major message.
+
+Deprecation note for implementers of clients: `item.*` events and `Item` remain the
+conversation view; `message.*` and `transcript.*` are the canonical, durable
+transcript. Neither is deprecated.
+
 ## Obligations on receivers (what makes additions safe)
 
 Every implementation, client or server, MUST:

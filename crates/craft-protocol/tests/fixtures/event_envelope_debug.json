@@ -1,0 +1,31 @@
+{
+  "event_id": "evt_01J0205",
+  "event_type": "provider.retry.scheduled",
+  "schema_version": 1,
+  "sequence": 205,
+  "session_id": "ses_01JSESSION",
+  "turn_id": "trn_01JTURN",
+  "runtime_id": "rtm_01JRUNTIME",
+  "runtime_generation": 2,
+  "execution_id": "exn_01JEXEC",
+  "agent_id": "agt_01JROOT",
+  "timestamp": "2026-12-01T10:00:02.300Z",
+  "occurred_at": "2026-12-01T10:00:02.100Z",
+  "recorded_at": "2026-12-01T10:00:02.300Z",
+  "trace_id": "4bf92f3577b34da6a3ce929d0e0e4736",
+  "span_id": "00f067aa0ba902b7",
+  "correlation_id": "cor-turn-start-1",
+  "causation_id": "evt_01J0204",
+  "payload": {
+    "invocation_id": "pvi_01JPVI1",
+    "next_attempt": 2,
+    "backoff_ms": 1000,
+    "reason": "overloaded",
+    "retry_policy": "exponential_backoff",
+    "error": {
+      "kind": "provider_failure",
+      "message": "provider overloaded",
+      "retryable": true
+    }
+  }
+}

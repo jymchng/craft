@@ -1,0 +1,52 @@
+{
+  "schema_version": 1,
+  "id": "rpl_01JRPL1",
+  "session_id": "ses_01JSESSION",
+  "mode": "provider_reexecution",
+  "status": "running",
+  "source": {
+    "execution_id": "exn_01JEXEC",
+    "event_sequence": 260
+  },
+  "config": {
+    "provider": "openai",
+    "model": "gpt-5",
+    "parameters": {
+      "temperature": 0.0
+    },
+    "tool_policies": {
+      "read_file": "reexecute_read_only",
+      "run_command": "replay_recorded_result"
+    },
+    "allow_side_effects": false,
+    "preserve_timing": false,
+    "comparison": {
+      "text": "normalized_whitespace",
+      "tool_calls": true,
+      "finish_reasons": true,
+      "statuses": true,
+      "token_usage": false,
+      "latency_tolerance_percent": 50
+    }
+  },
+  "provider_calls_possible": true,
+  "side_effects_possible": false,
+  "replay_execution_id": "exn_01JREPLAYEXEC",
+  "runtime_version": "0.1.0",
+  "artifacts": [
+    {
+      "artifact_id": "art_01JREPLAYCFG",
+      "media_type": "application/json",
+      "size_bytes": 3100,
+      "sensitivity": "standard"
+    }
+  ],
+  "missing_dependencies": [
+    "workspace file src/lib.rs (hash only; content not captured at standard level)"
+  ],
+  "divergence_count": 2,
+  "label": "does gpt-5 pick the same tools?",
+  "created_by": "usr_01JUSER",
+  "created_at": "2026-12-01T11:00:00Z",
+  "started_at": "2026-12-01T11:00:05Z"
+}

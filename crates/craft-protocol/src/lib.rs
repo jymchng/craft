@@ -21,9 +21,9 @@
 //! | [`version`] | [`version::PROTOCOL_VERSION`], [`version::negotiate`], compatibility policy |
 //! | [`capabilities`] | [`capabilities::CapabilitySet`], well-known names, render filtering |
 //! | [`ids`] | Opaque prefixed ids (`ses_...`), correlation ids, idempotency keys |
-//! | [`dto`] | Wire DTOs: `Session`, `Turn`, `Item`, `Runtime`, `ApprovalRequest`, `SessionSnapshot`, ... |
-//! | [`methods`] | [`methods::Method`] registry, typed [`methods::Request`] / [`methods::Response`] |
-//! | [`events`] | `EventEnvelope`, event type catalog, subscribe handshake, [`events::GapDetector`], server requests |
+//! | [`dto`] | Wire DTOs: `Session`, `Turn`, `Item`, `Runtime`, `ApprovalRequest`, `SessionSnapshot`, and the debugging surface (`Execution`, `TranscriptEntry`, `ProviderInvocation`, `ToolInvocation`, `Span`, `Checkpoint`, `ReplayManifest`, `TimelineEntry`, `CapturePolicy`, `RetentionPolicy`, ...) |
+//! | [`methods`] | [`methods::Method`] registry, typed [`methods::Request`] / [`methods::Response`]; `transcript.*`, `execution.*`, `provider_invocation.*`, `replay.*`, `artifact.read`, `retention.*`, ... (see `docs/api/debugging-and-replay.md`) |
+//! | [`events`] | `EventEnvelope`, event type catalog, typed payloads, subscribe handshake, [`events::GapDetector`], server requests |
 //! | [`pagination`] | Cursor pagination types |
 //!
 //! ## End-to-end example

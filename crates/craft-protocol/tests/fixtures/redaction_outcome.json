@@ -1,0 +1,22 @@
+{
+  "schema_version": 1,
+  "session_id": "ses_01JSESSION",
+  "mode": "redact",
+  "status": "partial",
+  "applied": 2,
+  "not_applied": [
+    {
+      "target": {
+        "kind": "artifact",
+        "id": "art_01JGONE"
+      },
+      "reason": "not_found"
+    }
+  ],
+  "event_sequence": 300,
+  "caveats": [
+    "Earlier diagnostic exports and backups may still contain this content; craft cannot reach them.",
+    "External telemetry exporters receive no content at the standard capture level."
+  ],
+  "processed_at": "2026-12-01T12:30:00Z"
+}

@@ -20,28 +20,48 @@
 
 mod agent;
 mod approval;
+mod artifact_ref;
 mod catalog;
+mod checkpoint;
 mod client;
 mod diagnostics;
+mod execution;
+mod governance;
 mod item;
 mod process;
 mod project;
+mod provider_invocation;
+mod replay;
 mod runtime;
 mod session;
 mod snapshot;
+mod timeline;
+mod tool_invocation;
+mod trace;
+mod transcript;
 mod turn;
 
 pub use agent::*;
 pub use approval::*;
+pub use artifact_ref::*;
 pub use catalog::*;
+pub use checkpoint::*;
 pub use client::*;
 pub use diagnostics::*;
+pub use execution::*;
+pub use governance::*;
 pub use item::*;
 pub use process::*;
 pub use project::*;
+pub use provider_invocation::*;
+pub use replay::*;
 pub use runtime::*;
 pub use session::*;
 pub use snapshot::*;
+pub use timeline::*;
+pub use tool_invocation::*;
+pub use trace::*;
+pub use transcript::*;
 pub use turn::*;
 
 /// A free-form JSON object used for extensible metadata bags.

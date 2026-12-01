@@ -1,0 +1,20 @@
+{
+  "jsonrpc": "2.0",
+  "id": 11,
+  "method": "transcript.get",
+  "params": {
+    "session_id": "ses_01JSESSION",
+    "around_message_id": "msg_01JMSG0042",
+    "window": 10,
+    "agent_id": "agt_01JROOT",
+    "kinds": [
+      "assistant_message",
+      "tool_call",
+      "tool_result"
+    ],
+    "limit": 50
+  },
+  "meta": {
+    "correlation_id": "cor-transcript-1"
+  }
+}

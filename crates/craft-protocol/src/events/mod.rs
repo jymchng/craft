@@ -54,6 +54,7 @@
 //! assert_eq!(event.sequence, 104);
 //! ```
 
+mod debug_payloads;
 pub mod event_types;
 mod gap;
 mod payloads;
@@ -65,12 +66,16 @@ use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
+pub use debug_payloads::*;
 pub use gap::{BatchOutcome, Gap, GapDetector, Observation};
 pub use payloads::*;
 pub use server::*;
 pub use subscribe::*;
 
-use crate::ids::{CausationId, CorrelationId, EventId, RuntimeId, SessionId, TurnId};
+use crate::ids::{
+    AgentId, CausationId, CorrelationId, EventId, ExecutionId, RuntimeId, SessionId, SpanId,
+    TraceId, TurnId,
+};
 
 /// Method name of the server-to-client event notification.
 pub const METHOD_EVENT_NOTIFY: &str = "event.notify";
@@ -107,8 +112,33 @@ pub struct EventEnvelope {
     /// Generation (fencing token) of the producing runtime.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub runtime_generation: Option<u64>,
-    /// Time the event was committed to the log.
+    /// Execution (logical attempt to perform work) the event belongs to.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub execution_id: Option<ExecutionId>,
+    /// Agent that produced or is the subject of the event.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub agent_id: Option<AgentId>,
+    /// Time the event was committed to the log (equals `recorded_at` when both
+    /// are present). Always sent; kept for compatibility with clients that
+    /// predate `occurred_at` / `recorded_at`.
     pub timestamp: DateTime<Utc>,
+    /// Time the action happened at its source, which may be earlier than
+    /// `recorded_at` for delayed delivery from remote workers. Absent from
+    /// older servers: use [`EventEnvelope::occurred_at`]. Diagnostic only;
+    /// ordering is always by `sequence`, never by timestamps.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub occurred_at: Option<DateTime<Utc>>,
+    /// Time the authoritative event store durably recorded the event. Optional
+    /// on input (older producers send only `timestamp`): use
+    /// [`EventEnvelope::recorded_at`].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub recorded_at: Option<DateTime<Utc>>,
+    /// Distributed trace the event belongs to.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub trace_id: Option<TraceId>,
+    /// Span within the trace that emitted the event.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub span_id: Option<SpanId>,
     /// Correlation id tying the event to the originating request.
     pub correlation_id: CorrelationId,
     /// What caused this event; absent for root events.
@@ -120,6 +150,20 @@ pub struct EventEnvelope {
 }
 
 impl EventEnvelope {
+    /// When the action occurred at its source; falls back to `timestamp` when
+    /// the producer did not report it.
+    #[must_use]
+    pub fn occurred_at(&self) -> DateTime<Utc> {
+        self.occurred_at.unwrap_or(self.timestamp)
+    }
+
+    /// When the event store durably recorded the event; falls back to
+    /// `timestamp` for producers that predate the field.
+    #[must_use]
+    pub fn recorded_at(&self) -> DateTime<Utc> {
+        self.recorded_at.unwrap_or(self.timestamp)
+    }
+
     /// Whether the event type is part of this protocol revision's catalog.
     #[must_use]
     pub fn is_known_type(&self) -> bool {

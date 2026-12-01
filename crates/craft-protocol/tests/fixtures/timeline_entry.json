@@ -1,0 +1,39 @@
+{
+  "schema_version": 1,
+  "sequence": 205,
+  "event_id": "evt_01J0205",
+  "event_type": "tool.execution.failed",
+  "severity": "error",
+  "summary": "run_command failed with exit code 101",
+  "occurred_at": "2026-12-01T10:00:51Z",
+  "recorded_at": "2026-12-01T10:00:51.120Z",
+  "execution_id": "exn_01JEXEC",
+  "agent_id": "agt_01JROOT",
+  "worker_id": "wrk_01JWORKER",
+  "turn_id": "trn_01JTURN",
+  "tool": "run_command",
+  "trace_id": "4bf92f3577b34da6a3ce929d0e0e4736",
+  "span_id": "b7ad6b7169203331",
+  "duration_ms": 41230,
+  "subject": {
+    "kind": "tool_invocation",
+    "id": "tli_01JTLI1"
+  },
+  "links": [
+    {
+      "kind": "span",
+      "id": "b7ad6b7169203331"
+    },
+    {
+      "kind": "message",
+      "id": "msg_01JMSG0043"
+    },
+    {
+      "kind": "execution",
+      "id": "exn_01JEXEC"
+    }
+  ],
+  "detail": {
+    "exit_code": 101
+  }
+}

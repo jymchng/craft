@@ -1,0 +1,11 @@
+{
+  "schema_version": 1,
+  "level": "diagnostic",
+  "raw_provider_payloads": true,
+  "raw_provider_streams": false,
+  "tool_io": true,
+  "redact_fields": [
+    "customer_email"
+  ],
+  "source_scope": "project"
+}

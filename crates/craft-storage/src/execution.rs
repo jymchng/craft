@@ -40,7 +40,9 @@ impl ExecutionRepo for SqliteStore {
                 let p = load_opt::<Execution>(&mut tx, parent)
                     .await?
                     .ok_or_else(|| PortError::not_found("execution", parent))?;
-                if p.value.session_id != execution.session_id {
+                if p.value.session_id != execution.session_id
+                    && !execution.allows_cross_session_parent()
+                {
                     return Err(PortError::Constraint(
                         "parent execution belongs to another session".to_owned(),
                     ));

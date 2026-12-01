@@ -297,6 +297,24 @@ impl ReplayStore for SqliteStore {
         .await?;
         Ok(p.map(|v| v.value))
     }
+
+    async fn list_by_status(
+        &self,
+        status: ReplayStatus,
+        limit: u32,
+    ) -> PortResult<Vec<ReplayManifest>> {
+        let mut c = self.read_conn().await?;
+        let n = PageRequest::first(limit).effective_limit();
+        query_values::<ReplayManifest>(
+            &mut c,
+            format!(
+                "SELECT revision, doc FROM replay_manifests WHERE status = ? \
+                 ORDER BY created_at, id LIMIT {n}"
+            ),
+            &[Val::Text(status.as_str().to_owned())],
+        )
+        .await
+    }
 }
 
 // ---------------------------------------------------------------------------------------------

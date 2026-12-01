@@ -119,6 +119,10 @@ pub(super) struct State {
     pub checkpoints: HashMap<CheckpointId, Checkpoint>,
     pub snapshots: HashMap<SnapshotId, (Snapshot, SessionSnapshot)>,
     pub replays: HashMap<ReplayId, ReplayManifest>,
+    pub spans: HashMap<
+        (craft_domain::trace::TraceId, craft_domain::trace::SpanId),
+        craft_domain::entities::SpanRecord,
+    >,
     pub redactions: Vec<RedactionRecord>,
     pub usage: Vec<UsageRecord>,
     pub usage_invocations: HashSet<ProviderInvocationId>,

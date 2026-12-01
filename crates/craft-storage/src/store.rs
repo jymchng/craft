@@ -37,8 +37,10 @@ const PAGE_SIZE: u64 = 4096;
 /// The migrations shipped with this build, in order. Each file in `migrations/` is embedded with
 /// `include_str!` (so the set is fixed at compile time, versioned and checksummed by sqlx). The
 /// `embedded_set_matches_directory` test fails if a file is added without being listed here.
-const EMBEDDED: &[(i64, &str, &str)] =
-    &[(1, "initial", include_str!("../migrations/0001_initial.sql"))];
+const EMBEDDED: &[(i64, &str, &str)] = &[
+    (1, "initial", include_str!("../migrations/0001_initial.sql")),
+    (3, "spans", include_str!("../migrations/0003_spans.sql")),
+];
 
 /// The migrator for this build's schema.
 #[must_use]

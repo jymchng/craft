@@ -4,7 +4,7 @@
 use async_trait::async_trait;
 use craft_domain::entities::{
     AgentDelegation, Checkpoint, Execution, ProcessRecord, ProviderInvocation, RedactionRecord,
-    ReplayManifest, SessionSnapshot, Snapshot, ToolExecution,
+    ReplayManifest, SessionSnapshot, Snapshot, SpanRecord, ToolExecution,
 };
 use craft_domain::ids::{
     CheckpointId, DelegationId, ExecutionId, ProcessId, ProviderInvocationId, RuntimeId, SessionId,
@@ -14,13 +14,14 @@ use craft_domain::sequence::Sequence;
 use craft_domain::state::{
     DelegationStatus, ProcessStatus, ProviderInvocationStatus, ReplayStatus, ToolExecutionStatus,
 };
+use craft_domain::trace::{SpanId, TraceId};
 
 use super::state::Rec;
 use super::{MemoryStore, paginate, time_key};
 use crate::ports::{
     CheckpointStore, DelegationRepo, ExecutionRepo, Page, PageRequest, PortError, PortResult,
     ProcessRepo, ProviderInvocationRepo, RedactionStore, ReplayStore, Revision, SnapshotStore,
-    SortDirection, ToolExecutionRepo, Versioned,
+    SortDirection, SpanStore, ToolExecutionRepo, Versioned,
 };
 
 fn versioned<T: Clone>(r: &Rec<T>) -> Versioned<T> {
@@ -40,7 +41,9 @@ impl ExecutionRepo for MemoryStore {
                 .executions
                 .get(&parent)
                 .ok_or_else(|| PortError::not_found("execution", parent))?;
-            if p.value.session_id != execution.session_id {
+            if p.value.session_id != execution.session_id
+                && !execution.allows_cross_session_parent()
+            {
                 return Err(PortError::Constraint(
                     "parent execution belongs to another session".to_owned(),
                 ));
@@ -670,6 +673,107 @@ impl ReplayStore for MemoryStore {
             .values()
             .filter(|r| r.source_session_id == *session)
             .map(|r| (time_key(r.created_at), r.id.to_string(), r.clone()))
+            .collect();
+        rows.sort_by(|a, b| (&a.0, &a.1).cmp(&(&b.0, &b.1)));
+        paginate(rows, SortDirection::Ascending, page)
+    }
+
+    async fn list_by_status(
+        &self,
+        status: ReplayStatus,
+        limit: u32,
+    ) -> PortResult<Vec<ReplayManifest>> {
+        let st = self.lock();
+        let mut out: Vec<ReplayManifest> = st
+            .replays
+            .values()
+            .filter(|r| r.status == status)
+            .cloned()
+            .collect();
+        out.sort_by_key(|r| (r.created_at, r.id));
+        out.truncate(PageRequest::first(limit).effective_limit());
+        Ok(out)
+    }
+}
+
+#[async_trait]
+impl SpanStore for MemoryStore {
+    async fn record(&self, span: SpanRecord) -> PortResult<()> {
+        let mut st = self.lock();
+        let key = (span.trace_id, span.span_id);
+        let merged = match st.spans.remove(&key) {
+            Some(existing) => existing.merged_with(span),
+            None => span,
+        };
+        st.spans.insert(key, merged);
+        Ok(())
+    }
+
+    async fn list_trace(
+        &self,
+        trace: &TraceId,
+        page: &PageRequest,
+    ) -> PortResult<Page<SpanRecord>> {
+        let st = self.lock();
+        let mut rows: Vec<_> = st
+            .spans
+            .values()
+            .filter(|s| s.trace_id == *trace)
+            .map(|s| (time_key(s.started_at), s.span_id.to_string(), s.clone()))
+            .collect();
+        rows.sort_by(|a, b| (&a.0, &a.1).cmp(&(&b.0, &b.1)));
+        paginate(rows, SortDirection::Ascending, page)
+    }
+
+    async fn get(&self, span: &SpanId, trace: Option<&TraceId>) -> PortResult<SpanRecord> {
+        let st = self.lock();
+        let mut found: Vec<&SpanRecord> = st
+            .spans
+            .values()
+            .filter(|s| s.span_id == *span && trace.is_none_or(|t| s.trace_id == *t))
+            .collect();
+        found.sort_by_key(|s| (s.started_at, s.trace_id));
+        found
+            .first()
+            .map(|s| (*s).clone())
+            .ok_or_else(|| PortError::not_found("span", span))
+    }
+
+    async fn children(
+        &self,
+        trace: &TraceId,
+        parent: &SpanId,
+        limit: u32,
+    ) -> PortResult<Vec<SpanRecord>> {
+        let st = self.lock();
+        let mut out: Vec<SpanRecord> = st
+            .spans
+            .values()
+            .filter(|s| s.trace_id == *trace && s.parent_span_id == Some(*parent))
+            .cloned()
+            .collect();
+        out.sort_by_key(|s| (s.started_at, s.span_id));
+        out.truncate(PageRequest::first(limit).effective_limit());
+        Ok(out)
+    }
+
+    async fn list_by_session(
+        &self,
+        session: &SessionId,
+        page: &PageRequest,
+    ) -> PortResult<Page<SpanRecord>> {
+        let st = self.lock();
+        let mut rows: Vec<_> = st
+            .spans
+            .values()
+            .filter(|s| s.session_id == Some(*session))
+            .map(|s| {
+                (
+                    time_key(s.started_at),
+                    format!("{}{}", s.trace_id, s.span_id),
+                    s.clone(),
+                )
+            })
             .collect();
         rows.sort_by(|a, b| (&a.0, &a.1).cmp(&(&b.0, &b.1)));
         paginate(rows, SortDirection::Ascending, page)

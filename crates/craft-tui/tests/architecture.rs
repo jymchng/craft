@@ -253,7 +253,7 @@ fn only_the_client_module_talks_to_the_sdk() {
 #[test]
 fn rendering_performs_no_io() {
     assert_absent(
-        &["components", "screens", "layouts", "themes"],
+        &["components", "screens", "layouts", "themes", "animation"],
         &[
             "std::fs",
             "std::net",
@@ -382,6 +382,10 @@ fn the_tui_owns_no_storage_agent_loop_or_policy() {
             "the TUI must not depend on `{forbidden}`"
         );
     }
+    assert!(
+        !manifest_dir().join("src/tmux").exists(),
+        "the tmux integration is out of scope for the TUI"
+    );
     assert!(!files.is_empty());
 }
 

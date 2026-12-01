@@ -1,0 +1,24 @@
+---
+source: crates/craft-tui/src/testing/snapshot_tests.rs
+expression: "h.screen(*width, *height)"
+---
+craft
+
+
+
+
+
+
+
+ No session open. Ctrl+S browses sessions, /new creates one,
+                       F1 shows help.
+
+
+
+
+
+
+
+────────────────────────────────────────────────────────────
+❯ No session open: /sessions to pick one, /new to create one
+no session · connected                               F1 help

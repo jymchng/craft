@@ -19,8 +19,8 @@ pub mod session;
 pub mod ui;
 
 use chrono::{DateTime, Utc};
-use craft_protocol::dto::{ApprovalRequest, Session, SessionStatus};
-use craft_protocol::ids::{ApprovalId, SessionId};
+use craft_protocol::dto::{ApprovalRequest, Session, SessionStatus, SessionTreeNode, Workspace};
+use craft_protocol::ids::{ApprovalId, SessionId, WorkspaceId};
 
 pub use activity::{Activity, ActivityKind, ActivityState};
 pub use client::{
@@ -33,8 +33,9 @@ pub use session::{
     TextPhase,
 };
 pub use ui::{
-    ConversationUi, Dialog, ListUi, Notice, NoticeLevel, NotificationState, OverlayState,
-    QueuedInput, SessionBrowserUi, TerminalUi, UiPrefs, UiState,
+    ApprovalPromptUi, CompletionUi, ConversationUi, Dialog, HistorySearch, InfoTab, InfoUi, ListUi,
+    NewSessionUi, Notice, NoticeLevel, NotificationState, OverlayState, PaletteUi, ParkedSession,
+    QueuedInput, SessionBrowserUi, SessionFilter, TasksTab, TasksUi, TerminalUi, UiPrefs, UiState,
 };
 
 use crate::navigation::{GuardContext, NavigationSnapshot, RouteId};
@@ -43,6 +44,8 @@ use crate::navigation::{GuardContext, NavigationSnapshot, RouteId};
 pub const MAX_SESSIONS: usize = 500;
 /// Pending approvals kept across all sessions.
 pub const MAX_APPROVALS: usize = 256;
+/// Workspaces kept.
+pub const MAX_WORKSPACES: usize = 200;
 /// Text shown when the server lacks a capability or method.
 pub const NOT_AVAILABLE: &str = "not available on this server";
 
@@ -72,6 +75,12 @@ pub struct ApplicationCache {
     pub approvals: Vec<ApprovalRequest>,
     /// The projection of the open session (snapshot + events).
     pub open: Option<SessionView>,
+    /// Workspaces as last reported by the server (`workspace.get`/`list`).
+    pub workspaces: Vec<Workspace>,
+    /// Workspaces the server would not describe (not asked again).
+    pub unknown_workspaces: Vec<WorkspaceId>,
+    /// The open session with its child sessions (`session.tree`).
+    pub tree: Option<SessionTreeNode>,
 }
 
 impl ApplicationCache {
@@ -89,6 +98,19 @@ impl ApplicationCache {
                     || s.tags.iter().any(|t| t.to_lowercase().contains(&needle))
             })
             .collect()
+    }
+
+    /// Replaces or inserts a workspace.
+    pub fn upsert_workspace(&mut self, workspace: Workspace) {
+        match self.workspaces.iter_mut().find(|w| w.id == workspace.id) {
+            Some(slot) => *slot = workspace,
+            None => {
+                self.workspaces.push(workspace);
+                if self.workspaces.len() > MAX_WORKSPACES {
+                    self.workspaces.remove(0);
+                }
+            }
+        }
     }
 
     /// Replaces or inserts a session in the list.
@@ -190,21 +212,6 @@ impl AppState {
             route: self.ui.navigation.current().to_string(),
             session: self.session_id().map(ToString::to_string),
         }
-    }
-
-    /// True when `approval` may be approved "for the session".
-    ///
-    /// The protocol's `ApprovalRequest` has no dedicated field for the scopes
-    /// a server offers, so the option is shown only when the request payload
-    /// summary lists it under `offered_scopes`.
-    #[must_use]
-    pub fn offers_session_scope(approval: &ApprovalRequest) -> bool {
-        approval
-            .request_payload_summary
-            .as_ref()
-            .and_then(|summary| summary.get("offered_scopes"))
-            .and_then(|scopes| scopes.as_array())
-            .is_some_and(|scopes| scopes.iter().any(|s| s.as_str() == Some("session")))
     }
 }
 

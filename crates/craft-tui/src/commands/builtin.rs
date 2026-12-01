@@ -3,30 +3,47 @@
 //! Everything here goes through the public registration API, exactly like an
 //! extension would. Handlers only emit typed actions.
 //!
-//! Slash names required by the product spec (PRD 07 §6.7) are all registered:
-//! those whose behaviour exists in the foundation work, the others are
-//! *reserved* ([`CommandDefinition::reserved`]) so the names cannot be taken
-//! and typing them explains when they arrive.
+//! Every slash name required by the product spec (PRD 07 §6.7) is registered.
+//! Those that map onto protocol methods work. Those that need a Craft
+//! capability that does not exist yet (`/model`, `/permissions`, `/plan`,
+//! `/compact`) are registered as *unavailable*
+//! ([`CommandDefinition::unavailable`]): they stay in the completion list,
+//! the palette and the help, dimmed, and say exactly which capability is
+//! missing. Nothing is faked.
 
 use craft_protocol::dto::ExecutionMode;
 use craft_protocol::ids::SessionId;
 use craft_protocol::methods::SessionCreateParams;
-use crossterm::event::KeyCode;
+use crossterm::event::{KeyCode, KeyModifiers};
 
 use super::keybindings::{KeyChord, KeyScope, KeybindingRegistry};
 use super::{CommandCategory as Cat, CommandContext, CommandDefinition, CommandRegistry};
 use crate::actions::{
-    AppCommand, ClientAction, ComposerAction, NavAction, SystemAction, TuiAction, UiAction,
+    AppCommand, ClientAction, ComposerAction, NavAction, PromptAction, SystemAction, TuiAction,
+    UiAction,
 };
 use crate::navigation::routes;
-use crate::state::{AppState, Dialog, NoticeLevel};
+use crate::screens::conversation::prompt;
+use crate::state::{AppState, Dialog, NOT_AVAILABLE};
 use crate::themes::ThemeId;
+use craft_protocol::dto::ApprovalScope;
+
+/// Options of the approval prompt that have a digit key.
+pub const PROMPT_DIGITS: usize = 5;
 
 fn need_session(state: &AppState) -> Result<(), String> {
     state
         .view()
         .map(|_| ())
         .ok_or_else(|| "open a session first (/sessions)".to_owned())
+}
+
+fn can_create(state: &AppState) -> Result<(), String> {
+    if state.client.caps.create {
+        Ok(())
+    } else {
+        Err(format!("creating sessions is {NOT_AVAILABLE}"))
+    }
 }
 
 fn dialog_approval(ctx: &CommandContext<'_>) -> Result<craft_protocol::ids::ApprovalId, String> {
@@ -36,31 +53,24 @@ fn dialog_approval(ctx: &CommandContext<'_>) -> Result<craft_protocol::ids::Appr
     }
 }
 
-fn status_text(state: &AppState) -> String {
-    let connection = match &state.client.connection {
-        crate::events::ConnectionStatus::Connected => "connected".to_owned(),
-        crate::events::ConnectionStatus::Reconnecting { attempt, .. } => {
-            format!("reconnecting (attempt {attempt})")
-        }
-        crate::events::ConnectionStatus::Closed { reason } => format!("closed: {reason}"),
-    };
-    let session = state.view().map_or_else(
-        || "no session open".to_owned(),
-        |view| {
-            format!(
-                "session \"{}\" is {} ({}), {} client(s) attached",
-                view.session.title,
-                view.session.status.as_str().replace('_', " "),
-                view.session.execution_mode,
-                view.session.attached_clients
-            )
-        },
-    );
-    format!(
-        "{connection}; {session}; {} approval(s) pending; {} request(s) in flight",
-        state.pending_approvals().len(),
-        state.client.pending.len()
+fn comment(ctx: &CommandContext<'_>) -> Option<String> {
+    let text = ctx.state.ui.conversation.prompt.comment.trim();
+    (!text.is_empty()).then(|| text.to_owned())
+}
+
+fn mode_command(id: &str, slash: &str, title: &str, mode: ExecutionMode) -> CommandDefinition {
+    CommandDefinition::simple(
+        id,
+        title,
+        Cat::Session,
+        vec![TuiAction::App(AppCommand::SetMode(mode))],
     )
+    .slash(slash)
+    .describe(match mode {
+        ExecutionMode::Background => "keep the session working while no client is attached",
+        _ => "run the session in the foreground again",
+    })
+    .available(need_session)
 }
 
 #[allow(clippy::too_many_lines)]
@@ -76,7 +86,10 @@ fn definitions() -> Vec<CommandDefinition> {
             vec![TuiAction::Ui(UiAction::Composer(action))],
         )
     };
-    vec![
+    let screen = |id: &str, title: &str, name: &str| {
+        CommandDefinition::simple(id, title, Cat::Interface, vec![TuiAction::screen(name)])
+    };
+    let mut commands = vec![
         // ----- navigation -----
         CommandDefinition::simple(
             "nav.help",
@@ -87,13 +100,20 @@ fn definitions() -> Vec<CommandDefinition> {
         .slash("help")
         .describe("show keys and commands"),
         CommandDefinition::simple(
+            "nav.palette",
+            "Command palette",
+            Cat::Navigation,
+            vec![TuiAction::navigate(routes::PALETTE)],
+        )
+        .describe("search and run any command"),
+        CommandDefinition::simple(
             "nav.sessions",
             "Browse sessions",
             Cat::Navigation,
             vec![TuiAction::navigate(routes::SESSIONS)],
         )
         .slash("sessions")
-        .describe("switch to another session"),
+        .describe("recent, active, waiting and background sessions"),
         CommandDefinition::new("session.resume", "Resume a session", Cat::Session, |ctx| {
             if ctx.args.is_empty() {
                 return Ok(vec![TuiAction::navigate(routes::SESSIONS)]);
@@ -126,6 +146,30 @@ fn definitions() -> Vec<CommandDefinition> {
         .slash("approvals")
         .describe("approvals waiting in any session"),
         CommandDefinition::simple(
+            "nav.executions",
+            "Background tasks",
+            Cat::Navigation,
+            vec![
+                TuiAction::navigate(routes::EXECUTIONS),
+                TuiAction::screen("processes"),
+            ],
+        )
+        .slash("tasks")
+        .describe("processes of this session and its child agents")
+        .available(need_session),
+        CommandDefinition::simple(
+            "nav.agents",
+            "Child agents",
+            Cat::Navigation,
+            vec![
+                TuiAction::navigate(routes::EXECUTIONS),
+                TuiAction::screen("agents"),
+            ],
+        )
+        .slash("agents")
+        .describe("child agents of this session; Enter opens one")
+        .available(need_session),
+        CommandDefinition::simple(
             "nav.conversation",
             "Back to the conversation",
             Cat::Navigation,
@@ -140,25 +184,56 @@ fn definitions() -> Vec<CommandDefinition> {
         ),
         // ----- session lifecycle -----
         CommandDefinition::new("session.new", "New session", Cat::Session, |ctx| {
-            let title = (!ctx.args.is_empty()).then(|| ctx.args.to_owned());
+            if ctx.args.is_empty() {
+                return Ok(vec![TuiAction::navigate(routes::NEW_SESSION)]);
+            }
             Ok(vec![TuiAction::App(AppCommand::CreateSession(Box::new(
                 SessionCreateParams {
-                    title,
+                    title: Some(ctx.args.to_owned()),
                     ..SessionCreateParams::default()
                 },
             )))])
         })
         .slash("new")
         .args("[title]")
-        .describe("create a session and open it")
+        .describe("create a session (no argument: a form with workspace, mode, first message)")
+        .available(can_create),
+        CommandDefinition::new(
+            "nav.new-session",
+            "New session form",
+            Cat::Interface,
+            |_| Ok(vec![TuiAction::navigate(routes::NEW_SESSION)]),
+        )
+        .available(can_create),
+        CommandDefinition::new("session.clear", "Start over", Cat::Session, |ctx| {
+            let view = ctx.state.view().ok_or("no session is open")?;
+            Ok(vec![TuiAction::App(AppCommand::CreateSession(Box::new(
+                SessionCreateParams {
+                    project_id: view.session.project_id.clone(),
+                    workspace_id: view.session.workspace_id.clone(),
+                    execution_mode: Some(view.session.execution_mode),
+                    ..SessionCreateParams::default()
+                },
+            )))])
+        })
+        .slash("clear")
+        .describe(
+            "start a new session in the same workspace (history is durable: this one stays in /sessions)",
+        )
+        .available(|state| need_session(state).and_then(|()| can_create(state))),
+        CommandDefinition::simple(
+            "session.back",
+            "Back to the parent session",
+            Cat::Session,
+            vec![TuiAction::Client(ClientAction::Back)],
+        )
+        .slash("back")
+        .describe("return from a child session to the session it was opened from")
         .available(|state| {
-            if state.client.caps.create {
-                Ok(())
+            if state.ui.conversation.session_stack.is_empty() {
+                Err("no child session was opened from another session".to_owned())
             } else {
-                Err(format!(
-                    "creating sessions is {}",
-                    crate::state::NOT_AVAILABLE
-                ))
+                Ok(())
             }
         }),
         CommandDefinition::simple(
@@ -181,6 +256,7 @@ fn definitions() -> Vec<CommandDefinition> {
             )],
         )
         .slash("cancel")
+        .describe("cancel the running turn and the turns queued on the server")
         .available(need_session),
         CommandDefinition::new(
             "session.steer",
@@ -188,14 +264,17 @@ fn definitions() -> Vec<CommandDefinition> {
             Cat::Conversation,
             |ctx| {
                 if ctx.args.is_empty() {
-                    return Err("guidance text is missing".to_owned());
+                    // Without text: send the oldest queued input now.
+                    return Ok(vec![TuiAction::Ui(UiAction::Composer(
+                        ComposerAction::Steer,
+                    ))]);
                 }
                 Ok(vec![TuiAction::App(AppCommand::Steer(ctx.args.to_owned()))])
             },
         )
         .slash("steer")
-        .args("<text>")
-        .describe("send guidance to the turn that is running")
+        .args("[text]")
+        .describe("send guidance to the running turn now (no text: the oldest queued input)")
         .available(need_session),
         CommandDefinition::new(
             "session.archive",
@@ -214,6 +293,7 @@ fn definitions() -> Vec<CommandDefinition> {
             },
         )
         .slash("archive")
+        .describe("remove this session from the active listings (asks first)")
         .available(need_session),
         CommandDefinition::new("session.fork", "Fork this session", Cat::Session, |ctx| {
             Ok(vec![TuiAction::App(AppCommand::Fork {
@@ -222,6 +302,7 @@ fn definitions() -> Vec<CommandDefinition> {
         })
         .slash("fork")
         .args("[title]")
+        .describe("continue in a copy of this session")
         .available(need_session),
         CommandDefinition::new(
             "session.mode",
@@ -239,8 +320,21 @@ fn definitions() -> Vec<CommandDefinition> {
         )
         .slash("mode")
         .args("<foreground|background>")
+        .describe("change the execution mode of this session")
         .completer(|_, _| vec!["foreground".to_owned(), "background".to_owned()])
         .available(need_session),
+        mode_command(
+            "session.background",
+            "background",
+            "Move to the background",
+            ExecutionMode::Background,
+        ),
+        mode_command(
+            "session.foreground",
+            "foreground",
+            "Move to the foreground",
+            ExecutionMode::Foreground,
+        ),
         CommandDefinition::simple(
             "session.attach",
             "Attach to this session",
@@ -265,6 +359,7 @@ fn definitions() -> Vec<CommandDefinition> {
             vec![TuiAction::Client(ClientAction::LoadHistory)],
         )
         .slash("history")
+        .describe("load one more page of older conversation")
         .available(need_session),
         CommandDefinition::simple(
             "composer.clear_queue",
@@ -276,6 +371,13 @@ fn definitions() -> Vec<CommandDefinition> {
         )
         .slash("unqueue")
         .describe("remove every input that is still queued locally"),
+        CommandDefinition::simple(
+            "transcript.detail",
+            "Toggle the detailed view",
+            Cat::Conversation,
+            vec![TuiAction::screen("detail")],
+        )
+        .describe("expand every item and show hidden ones (reasoning, approvals)"),
         // ----- appearance and system -----
         CommandDefinition::new("theme.set", "Change theme", Cat::Appearance, |ctx| {
             Ok(vec![TuiAction::Ui(if ctx.args.is_empty() {
@@ -297,14 +399,28 @@ fn definitions() -> Vec<CommandDefinition> {
             .map(str::to_owned)
             .to_vec()
         }),
-        CommandDefinition::new("app.status", "Show status", Cat::System, |ctx| {
-            Ok(vec![TuiAction::notify(
-                NoticeLevel::Info,
-                status_text(ctx.state),
-            )])
-        })
+        CommandDefinition::simple(
+            "nav.settings",
+            "Show status",
+            Cat::System,
+            vec![
+                TuiAction::navigate(routes::SETTINGS),
+                TuiAction::screen("status"),
+            ],
+        )
         .slash("status")
-        .describe("connection, session and pending work"),
+        .describe("connection, session, pending work and recent notifications"),
+        CommandDefinition::simple(
+            "app.config",
+            "Show configuration",
+            Cat::System,
+            vec![
+                TuiAction::navigate(routes::SETTINGS),
+                TuiAction::screen("config"),
+            ],
+        )
+        .slash("config")
+        .describe("the TUI configuration in effect (set by the host; read-only here)"),
         CommandDefinition::simple(
             "app.refresh",
             "Refresh",
@@ -341,16 +457,40 @@ fn definitions() -> Vec<CommandDefinition> {
         .alias("quit")
         .alias("q")
         .describe("leave the TUI; sessions keep running"),
-        // ----- reserved by PRD 07 §6.7 -----
-        CommandDefinition::reserved("model", "Select the model", "interactive"),
-        CommandDefinition::reserved("permissions", "Permission mode and rules", "interactive"),
-        CommandDefinition::reserved("plan", "Plan mode", "interactive"),
-        CommandDefinition::reserved("compact", "Compact the conversation", "interactive"),
-        CommandDefinition::reserved("clear", "Clear the conversation", "interactive"),
-        CommandDefinition::reserved("agents", "Agent hierarchy", "interactive"),
-        CommandDefinition::reserved("tasks", "Background tasks", "interactive"),
-        CommandDefinition::reserved("config", "Configuration", "interactive"),
-        CommandDefinition::reserved("tmux", "tmux workspace", "tmux"),
+        CommandDefinition::simple(
+            "app.clear_or_quit",
+            "Clear the draft, then leave",
+            Cat::Interface,
+            vec![TuiAction::Ui(UiAction::ClearOrQuit)],
+        ),
+        // ----- need a Craft capability that does not exist yet -----
+        CommandDefinition::unavailable(
+            "model",
+            "Select the model",
+            "choose the model of this session",
+            "a durable session-level model change: `session.update` accepts only title, \
+             description, tags and metadata",
+        ),
+        CommandDefinition::unavailable(
+            "permissions",
+            "Permission rules",
+            "list and edit permission rules",
+            "a read-only way to list policy rules: the only method returning them is the \
+             mutating `permission.update_policy` (pending requests are under /approvals)",
+        ),
+        CommandDefinition::unavailable(
+            "plan",
+            "Plan mode",
+            "plan first, execute after approval",
+            "a plan mode enforced by the application: a session mode that denies write, shell \
+             and git permissions and gates execution on approval",
+        ),
+        CommandDefinition::unavailable(
+            "compact",
+            "Compact the conversation",
+            "summarise older context",
+            "a protocol method that triggers compaction: the runtime compacts automatically",
+        ),
         // ----- interface primitives (bound to keys) -----
         ui("ui.up", "Up", UiAction::Move(-1)),
         ui("ui.down", "Down", UiAction::Move(1)),
@@ -360,21 +500,28 @@ fn definitions() -> Vec<CommandDefinition> {
         ui("ui.last", "Last / newest", UiAction::Last),
         ui("ui.activate", "Activate", UiAction::Activate),
         ui("ui.cancel", "Cancel / close", UiAction::Cancel),
-        ui("ui.next_tab", "Next tab", UiAction::NextTab),
-        ui("ui.prev_tab", "Previous tab", UiAction::PrevTab),
-        ui("ui.search", "Search", UiAction::Screen("search".to_owned())),
-        ui(
-            "ui.archive",
-            "Archive selected",
-            UiAction::Screen("archive".to_owned()),
-        ),
+        ui("ui.next_tab", "Next tab or choice", UiAction::NextTab),
+        ui("ui.prev_tab", "Previous tab or choice", UiAction::PrevTab),
+        screen("ui.search", "Search", "search"),
+        screen("ui.archive", "Archive selected", "archive"),
         ui("dialog.yes", "Confirm", UiAction::ConfirmYes),
-        composer("composer.submit", "Submit", ComposerAction::Submit),
+        composer("composer.submit", "Send / run", ComposerAction::Submit),
         composer("composer.newline", "New line", ComposerAction::Newline),
         composer(
             "composer.complete",
-            "Complete command",
+            "Complete command or path",
             ComposerAction::Complete,
+        ),
+        composer("composer.up", "Up (popup, focus, text)", ComposerAction::Up),
+        composer(
+            "composer.down",
+            "Down (popup, focus, text)",
+            ComposerAction::Down,
+        ),
+        composer(
+            "composer.escape",
+            "Close popup / interrupt the turn",
+            ComposerAction::Escape,
         ),
         composer(
             "composer.history_prev",
@@ -386,47 +533,105 @@ fn definitions() -> Vec<CommandDefinition> {
             "Next input",
             ComposerAction::HistoryNext,
         ),
+        screen(
+            "composer.history_search",
+            "Search the input history",
+            "history_search",
+        ),
         composer(
             "composer.edit_queued",
-            "Edit queued input",
+            "Edit the newest queued input",
             ComposerAction::EditQueued,
         ),
         composer(
             "composer.steer",
-            "Send to running turn",
+            "Send to the running turn now",
             ComposerAction::Steer,
+        ),
+        screen(
+            "composer.expand_pastes",
+            "Show collapsed pastes",
+            "expand_pastes",
+        ),
+        screen(
+            "transcript.focus_prev",
+            "Focus the previous item",
+            "focus_prev",
+        ),
+        screen("transcript.focus_next", "Focus the next item", "focus_next"),
+        screen(
+            "transcript.toggle",
+            "Expand / collapse the focused item",
+            "toggle",
+        ),
+        screen(
+            "transcript.open_child",
+            "Open the child session",
+            "open_child",
+        ),
+        ui(
+            "prompt.confirm",
+            "Confirm the focused option",
+            UiAction::Prompt(PromptAction::Confirm),
+        ),
+        ui(
+            "prompt.comment",
+            "Add a comment",
+            UiAction::Prompt(PromptAction::Comment),
+        ),
+        ui(
+            "prompt.comment_done",
+            "Keep the comment",
+            UiAction::Prompt(PromptAction::EndComment(true)),
+        ),
+        ui(
+            "prompt.comment_cancel",
+            "Discard the comment",
+            UiAction::Prompt(PromptAction::EndComment(false)),
         ),
         CommandDefinition::new("dialog.approve", "Approve once", Cat::Interface, |ctx| {
             Ok(vec![TuiAction::App(AppCommand::Approve {
                 approval_id: dialog_approval(ctx)?,
-                for_session: false,
+                scope: ApprovalScope::Once,
+                comment: comment(ctx),
             })])
         }),
         CommandDefinition::new(
             "dialog.approve_session",
-            "Allow for session",
+            "Approve for the session",
             Cat::Interface,
             |ctx| {
                 let approval_id = dialog_approval(ctx)?;
-                let offered = ctx
-                    .state
-                    .approval(&approval_id)
-                    .is_some_and(AppState::offers_session_scope);
+                let offered = ctx.state.approval(&approval_id).is_some_and(|approval| {
+                    prompt::offered_scopes(approval).contains(&ApprovalScope::Session)
+                });
                 if !offered {
-                    return Err("the server does not offer \"allow for session\" here".to_owned());
+                    return Err(
+                        "the server does not offer \"approve for this session\" here".to_owned(),
+                    );
                 }
                 Ok(vec![TuiAction::App(AppCommand::Approve {
                     approval_id,
-                    for_session: true,
+                    scope: ApprovalScope::Session,
+                    comment: comment(ctx),
                 })])
             },
         ),
         CommandDefinition::new("dialog.reject", "Reject", Cat::Interface, |ctx| {
             Ok(vec![TuiAction::App(AppCommand::Reject {
                 approval_id: dialog_approval(ctx)?,
+                comment: comment(ctx),
             })])
         }),
-    ]
+    ];
+    for number in 1..=PROMPT_DIGITS {
+        commands.push(ui(
+            &format!("prompt.pick{number}"),
+            &format!("Option {number}"),
+            UiAction::Prompt(PromptAction::Pick(number)),
+        ));
+    }
+    commands
 }
 
 /// Registers the built-in commands. Returns the registration problems (there
@@ -442,39 +647,66 @@ pub fn register_commands(registry: &mut CommandRegistry) -> Vec<String> {
 /// Registers the default keybindings.
 #[allow(clippy::too_many_lines)]
 pub fn register_keybindings(keys: &mut KeybindingRegistry) {
-    use KeyCode::{BackTab, Char, Down, End, Enter, Esc, F, Home, PageDown, PageUp, Tab, Up};
+    use KeyCode::{
+        BackTab, Char, Down, End, Enter, Esc, F, Home, Left, PageDown, PageUp, Right, Tab, Up,
+    };
     let plain = KeyChord::plain;
     let ctrl = KeyChord::ctrl;
     let alt = KeyChord::alt;
+    let shift = |code| KeyChord {
+        code,
+        modifiers: KeyModifiers::SHIFT,
+    };
     let global = || KeyScope::Global;
     let composer = || KeyScope::component("composer");
+    let transcript = || KeyScope::component("transcript");
     let list = || KeyScope::component("list");
     let search = || KeyScope::component("search");
     let dialog = || KeyScope::component("dialog");
+    let approval = || KeyScope::component("approval");
+    let approval_comment = || KeyScope::component("approval-comment");
+    let palette = || KeyScope::component("palette");
+    let form = || KeyScope::component("form");
     let sessions = || KeyScope::screen(routes::SESSIONS);
     let table: Vec<(KeyScope, KeyChord, &str)> = vec![
         // ----- global -----
         (global(), ctrl(Char('q')), "app.exit"),
+        (global(), ctrl(Char('c')), "app.clear_or_quit"),
         (global(), plain(F(1)), "nav.help"),
-        (global(), ctrl(Char('o')), "nav.sessions"),
-        (global(), ctrl(Char('a')), "nav.approvals"),
+        (global(), plain(F(2)), "nav.palette"),
+        (global(), ctrl(Char('g')), "nav.palette"),
+        (global(), ctrl(Char('s')), "nav.sessions"),
+        (global(), ctrl(Char('t')), "nav.executions"),
+        (global(), alt(Char('a')), "nav.approvals"),
         (global(), ctrl(Char('l')), "app.refresh"),
         // ----- composer (conversation) -----
-        (composer(), ctrl(Enter), "composer.submit"),
-        (composer(), alt(Enter), "composer.submit"),
-        (composer(), ctrl(Char('s')), "composer.submit"),
-        (composer(), plain(Enter), "composer.newline"),
+        (composer(), plain(Enter), "composer.submit"),
+        (composer(), ctrl(Char('j')), "composer.newline"),
+        (composer(), alt(Enter), "composer.newline"),
+        (composer(), shift(Enter), "composer.newline"),
+        (composer(), ctrl(Enter), "composer.steer"),
+        (composer(), alt(Char('s')), "composer.steer"),
         (composer(), plain(Tab), "composer.complete"),
+        (composer(), plain(Up), "composer.up"),
+        (composer(), plain(Down), "composer.down"),
         (composer(), ctrl(Char('p')), "composer.history_prev"),
         (composer(), ctrl(Char('n')), "composer.history_next"),
+        (composer(), ctrl(Char('r')), "composer.history_search"),
         (composer(), alt(Up), "composer.edit_queued"),
-        (composer(), alt(Char('s')), "composer.steer"),
-        (composer(), plain(Esc), "ui.cancel"),
-        (composer(), ctrl(Char('c')), "session.interrupt"),
+        (composer(), alt(Char('v')), "composer.expand_pastes"),
+        (composer(), plain(Esc), "composer.escape"),
         (composer(), plain(PageUp), "ui.page_up"),
         (composer(), plain(PageDown), "ui.page_down"),
         (composer(), ctrl(Home), "ui.first"),
         (composer(), ctrl(End), "ui.last"),
+        (composer(), ctrl(Char('o')), "transcript.detail"),
+        (composer(), ctrl(Up), "transcript.focus_prev"),
+        (composer(), ctrl(Down), "transcript.focus_next"),
+        (composer(), alt(Char('k')), "transcript.focus_prev"),
+        (composer(), alt(Char('j')), "transcript.focus_next"),
+        // ----- a focused transcript item -----
+        (transcript(), plain(Enter), "transcript.toggle"),
+        (transcript(), plain(Tab), "transcript.open_child"),
         // ----- lists (overlay screens) -----
         (list(), plain(Char('j')), "ui.down"),
         (list(), plain(Down), "ui.down"),
@@ -493,20 +725,54 @@ pub fn register_keybindings(keys: &mut KeybindingRegistry) {
         (list(), plain(BackTab), "ui.prev_tab"),
         // ----- session browser -----
         (sessions(), plain(Char('/')), "ui.search"),
-        (sessions(), plain(Char('n')), "session.new"),
+        (sessions(), plain(Char('n')), "nav.new-session"),
         (sessions(), plain(Char('x')), "ui.archive"),
         // ----- search field -----
         (search(), plain(Enter), "ui.activate"),
         (search(), plain(Esc), "ui.cancel"),
-        // ----- dialogs -----
+        // ----- command palette -----
+        (palette(), plain(Up), "ui.up"),
+        (palette(), plain(Down), "ui.down"),
+        (palette(), plain(PageUp), "ui.page_up"),
+        (palette(), plain(PageDown), "ui.page_down"),
+        (palette(), plain(Enter), "ui.activate"),
+        (palette(), plain(Esc), "ui.cancel"),
+        // ----- forms -----
+        (form(), plain(Up), "ui.up"),
+        (form(), plain(Down), "ui.down"),
+        (form(), plain(Tab), "ui.down"),
+        (form(), plain(BackTab), "ui.up"),
+        (form(), plain(Left), "ui.prev_tab"),
+        (form(), plain(Right), "ui.next_tab"),
+        (form(), plain(Enter), "ui.activate"),
+        (form(), plain(Esc), "ui.cancel"),
+        // ----- confirmation dialog -----
         (dialog(), plain(Esc), "ui.cancel"),
         (dialog(), plain(Char('n')), "ui.cancel"),
         (dialog(), plain(Char('y')), "dialog.yes"),
-        (dialog(), plain(Char('a')), "dialog.approve"),
-        (dialog(), plain(Char('s')), "dialog.approve_session"),
-        (dialog(), plain(Char('r')), "dialog.reject"),
+        // ----- approval prompt -----
+        (approval(), plain(Up), "ui.up"),
+        (approval(), plain(Char('k')), "ui.up"),
+        (approval(), plain(Down), "ui.down"),
+        (approval(), plain(Char('j')), "ui.down"),
+        (approval(), plain(Enter), "prompt.confirm"),
+        (approval(), plain(Esc), "ui.cancel"),
+        (approval(), plain(Char('c')), "prompt.comment"),
+        (approval(), plain(Char('a')), "dialog.approve"),
+        (approval(), plain(Char('s')), "dialog.approve_session"),
+        (approval(), plain(Char('r')), "dialog.reject"),
+        (approval_comment(), plain(Enter), "prompt.comment_done"),
+        (approval_comment(), plain(Esc), "prompt.comment_cancel"),
     ];
     for (scope, chord, command) in table {
         keys.bind_default(scope, chord, command);
+    }
+    for number in 1..=PROMPT_DIGITS {
+        let digit = char::from_digit(u32::try_from(number).unwrap_or(0), 10).unwrap_or('0');
+        keys.bind_default(
+            approval(),
+            plain(Char(digit)),
+            &format!("prompt.pick{number}"),
+        );
     }
 }

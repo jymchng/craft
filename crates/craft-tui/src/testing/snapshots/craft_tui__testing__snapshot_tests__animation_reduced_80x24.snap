@@ -1,0 +1,28 @@
+---
+source: crates/craft-tui/src/testing/snapshot_tests.rs
+expression: before
+---
+craft · api-server · Fix the flaky login test
+◆ bash(cargo test)  running  0s
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+── turn running: Enter queues, Alt+S steers, Esc interrupts ────────────────────
+❯ Message craft, / for commands, @ for paths
+• running bash · 0s · craft-large · src/api-server (fix/login)           F1 help

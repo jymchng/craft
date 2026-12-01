@@ -1,0 +1,192 @@
+# Craft TUI keyboard shortcuts
+
+Every key goes through the keybinding registry (`commands::keybindings`): a
+key press is resolved against the scopes that are active at that moment, most
+specific first, and yields a command. The help overlay (F1) is generated from
+the same registry, so it shows the bindings in effect, including your
+overrides.
+
+The tables between the `generated` markers are produced from
+`Registries::builtin()` by `crates/craft-tui/tests/docs.rs`; that test fails
+when this file and the code disagree
+(`UPDATE_DOCS=1 cargo test -p craft-tui --test docs` rewrites them).
+
+## The essentials
+
+| You want to | Press |
+|---|---|
+| Send the message | Enter |
+| Start a new line | Ctrl+J, Alt+Enter, or `\` then Enter (Shift+Enter where the terminal reports it; F1 says whether yours does) |
+| Complete a command or path | Tab (Up/Down choose) |
+| Interrupt the running turn | Esc |
+| Send to the running turn now | Alt+S (Ctrl+Enter where the terminal reports it) |
+| Clear the draft | Ctrl+C |
+| Leave (sessions keep running) | Ctrl+C twice, Ctrl+Q, `/exit` |
+| Scroll | PgUp / PgDn, Ctrl+Home / Ctrl+End, the mouse wheel |
+| Expand everything | Ctrl+O |
+| Expand one item | Ctrl+Up / Ctrl+Down to focus it, Enter |
+| Sessions, tasks, approvals | Ctrl+S, Ctrl+T, Alt+A |
+| Any command | F2 or Ctrl+G |
+| Help | F1 |
+
+## Scopes
+
+| Scope | Active when |
+|---|---|
+| `global` | always (lowest priority) |
+| `component:composer` | the conversation has the focus |
+| `component:transcript` | a transcript item is focused (in front of the composer scope) |
+| `component:approval` | the approval prompt is shown (in front of the composer scope) |
+| `component:approval-comment` | a comment is being typed in the prompt |
+| `component:dialog` | a confirmation is shown |
+| `component:list` | an overlay with a list has the focus |
+| `component:search` | the search field of the session browser |
+| `component:palette` | the command palette |
+| `component:form` | the new-session form |
+| `screen:<route>` | that overlay is open |
+
+A key that no binding claims is text for the focused input.
+
+## Default bindings
+
+<!-- generated:keybindings -->
+| Scope | Key | Command | What it does |
+|---|---|---|---|
+| global | Ctrl+c | `app.clear_or_quit` | Clear the draft, then leave |
+| global | Ctrl+q | `app.exit` | Exit |
+| global | Ctrl+l | `app.refresh` | Refresh |
+| global | Alt+a | `nav.approvals` | Pending approvals |
+| global | Ctrl+t | `nav.executions` | Background tasks |
+| global | F1 | `nav.help` | Help and keyboard shortcuts |
+| global | Ctrl+g | `nav.palette` | Command palette |
+| global | F2 | `nav.palette` | Command palette |
+| global | Ctrl+s | `nav.sessions` | Browse sessions |
+| component:approval | a | `dialog.approve` | Approve once |
+| component:approval | s | `dialog.approve_session` | Approve for the session |
+| component:approval | r | `dialog.reject` | Reject |
+| component:approval | c | `prompt.comment` | Add a comment |
+| component:approval | Enter | `prompt.confirm` | Confirm the focused option |
+| component:approval | 1 | `prompt.pick1` | Option 1 |
+| component:approval | 2 | `prompt.pick2` | Option 2 |
+| component:approval | 3 | `prompt.pick3` | Option 3 |
+| component:approval | 4 | `prompt.pick4` | Option 4 |
+| component:approval | 5 | `prompt.pick5` | Option 5 |
+| component:approval | Esc | `ui.cancel` | Cancel / close |
+| component:approval | Down | `ui.down` | Down |
+| component:approval | j | `ui.down` | Down |
+| component:approval | Up | `ui.up` | Up |
+| component:approval | k | `ui.up` | Up |
+| component:approval-comment | Esc | `prompt.comment_cancel` | Discard the comment |
+| component:approval-comment | Enter | `prompt.comment_done` | Keep the comment |
+| component:composer | Tab | `composer.complete` | Complete command or path |
+| component:composer | Down | `composer.down` | Down (popup, focus, text) |
+| component:composer | Alt+Up | `composer.edit_queued` | Edit the newest queued input |
+| component:composer | Esc | `composer.escape` | Close popup / interrupt the turn |
+| component:composer | Alt+v | `composer.expand_pastes` | Show collapsed pastes |
+| component:composer | Ctrl+n | `composer.history_next` | Next input |
+| component:composer | Ctrl+p | `composer.history_prev` | Previous input |
+| component:composer | Ctrl+r | `composer.history_search` | Search the input history |
+| component:composer | Alt+Enter | `composer.newline` | New line |
+| component:composer | Ctrl+j | `composer.newline` | New line |
+| component:composer | Shift+Enter | `composer.newline` | New line |
+| component:composer | Alt+s | `composer.steer` | Send to the running turn now |
+| component:composer | Ctrl+Enter | `composer.steer` | Send to the running turn now |
+| component:composer | Enter | `composer.submit` | Send / run |
+| component:composer | Up | `composer.up` | Up (popup, focus, text) |
+| component:composer | Ctrl+o | `transcript.detail` | Toggle the detailed view |
+| component:composer | Alt+j | `transcript.focus_next` | Focus the next item |
+| component:composer | Ctrl+Down | `transcript.focus_next` | Focus the next item |
+| component:composer | Alt+k | `transcript.focus_prev` | Focus the previous item |
+| component:composer | Ctrl+Up | `transcript.focus_prev` | Focus the previous item |
+| component:composer | Ctrl+Home | `ui.first` | First / oldest |
+| component:composer | Ctrl+End | `ui.last` | Last / newest |
+| component:composer | PageDown | `ui.page_down` | Page down |
+| component:composer | PageUp | `ui.page_up` | Page up |
+| component:dialog | y | `dialog.yes` | Confirm |
+| component:dialog | Esc | `ui.cancel` | Cancel / close |
+| component:dialog | n | `ui.cancel` | Cancel / close |
+| component:form | Enter | `ui.activate` | Activate |
+| component:form | Esc | `ui.cancel` | Cancel / close |
+| component:form | Down | `ui.down` | Down |
+| component:form | Tab | `ui.down` | Down |
+| component:form | Right | `ui.next_tab` | Next tab or choice |
+| component:form | Left | `ui.prev_tab` | Previous tab or choice |
+| component:form | Shift+Tab | `ui.up` | Up |
+| component:form | Up | `ui.up` | Up |
+| component:list | Enter | `ui.activate` | Activate |
+| component:list | Esc | `ui.cancel` | Cancel / close |
+| component:list | q | `ui.cancel` | Cancel / close |
+| component:list | Down | `ui.down` | Down |
+| component:list | j | `ui.down` | Down |
+| component:list | Home | `ui.first` | First / oldest |
+| component:list | g | `ui.first` | First / oldest |
+| component:list | End | `ui.last` | Last / newest |
+| component:list | G | `ui.last` | Last / newest |
+| component:list | Tab | `ui.next_tab` | Next tab or choice |
+| component:list | PageDown | `ui.page_down` | Page down |
+| component:list | PageUp | `ui.page_up` | Page up |
+| component:list | Shift+Tab | `ui.prev_tab` | Previous tab or choice |
+| component:list | Up | `ui.up` | Up |
+| component:list | k | `ui.up` | Up |
+| component:palette | Enter | `ui.activate` | Activate |
+| component:palette | Esc | `ui.cancel` | Cancel / close |
+| component:palette | Down | `ui.down` | Down |
+| component:palette | PageDown | `ui.page_down` | Page down |
+| component:palette | PageUp | `ui.page_up` | Page up |
+| component:palette | Up | `ui.up` | Up |
+| component:search | Enter | `ui.activate` | Activate |
+| component:search | Esc | `ui.cancel` | Cancel / close |
+| component:transcript | Tab | `transcript.open_child` | Open the child session |
+| component:transcript | Enter | `transcript.toggle` | Expand / collapse the focused item |
+| screen:sessions | n | `nav.new-session` | New session form |
+| screen:sessions | x | `ui.archive` | Archive selected |
+| screen:sessions | / | `ui.search` | Search |
+<!-- /generated:keybindings -->
+
+Notes:
+
+* **Shift+Enter** and **Ctrl+Enter** are only distinguishable from Enter on
+  terminals that implement the kitty keyboard protocol. Craft asks the
+  terminal at start-up and enables the protocol when it is there. Elsewhere
+  Shift+Enter arrives as Enter and submits; use Ctrl+J or Alt+Enter.
+* **Esc** in the composer does the first thing that applies: close the
+  completion popup, cancel history search, leave the transcript focus,
+  dismiss an error notification and interrupt the running turn, return to the
+  newest content. It never discards the draft.
+* **Ctrl+C** clears the draft and keeps it in the history (Up brings it
+  back). With an empty draft the first press asks, and a second press within
+  800 ms leaves. Leaving only detaches this client.
+* In the approval prompt a **digit** chooses an option at once, except for a
+  high-risk request, where it moves the focus and Enter confirms. `a`, `s`
+  and `r` approve once, approve for the session (when offered) and reject.
+* Up and Down in the composer move in the completion popup when it is open,
+  between focused transcript items when one is focused, and in the text
+  otherwise (history at the first and last line).
+
+## Editing text in the composer
+
+These keys are the editor's own (`components::editor`); they are not
+commands and cannot be rebound.
+
+<!-- generated:editing -->
+| Keys | Effect |
+|---|---|
+| Left / Right, Ctrl+B / Ctrl+F | move by character |
+| Ctrl+Left / Ctrl+Right, Alt+B / Alt+F | move by word |
+| Home / End, Ctrl+A / Ctrl+E | start / end of the line |
+| Up / Down | move by line; history at the first / last line |
+| Backspace, Ctrl+H / Delete, Ctrl+D | delete backward / forward |
+| Ctrl+W, Alt+Backspace / Alt+D | delete the word before / after the cursor |
+| Ctrl+K / Ctrl+U | delete to the end / start of the line |
+| Ctrl+Y | paste what was last deleted with Ctrl+K, Ctrl+U, Ctrl+W or Alt+D |
+| Ctrl+Z, Ctrl+_ | undo |
+<!-- /generated:editing -->
+
+## Changing bindings
+
+Bindings are part of `TuiConfig::keybindings` (see
+[`configuration.md`](configuration.md)): a list of `{scope, chord, command}`.
+A user binding replaces whatever was bound to that key in that scope;
+`command: "none"` removes a binding. Chords are written like `ctrl+enter`,
+`alt+s`, `shift+tab`, `f2`, `pageup`, `?`. Command ids are the ones in the
+table above. Invalid entries are reported at start-up and skipped.

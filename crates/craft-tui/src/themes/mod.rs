@@ -74,6 +74,11 @@ macro_rules! theme_tokens {
                     _ => None,
                 }
             }
+
+            /// Applies `map` to the style of every token.
+            pub fn map_styles(&mut self, map: impl Fn(Style) -> Style) {
+                $( self.$field = map(self.$field); )+
+            }
         }
     };
 }
@@ -109,6 +114,150 @@ theme_tokens! {
     diff_del,
     /// Diff hunk headers.
     diff_hunk,
+    /// Unchanged diff lines.
+    diff_context,
+    /// Line numbers in diffs and code.
+    line_number,
+    /// The header row (session context).
+    header,
+    /// The status row.
+    status,
+    /// The composer prompt glyph.
+    prompt,
+    /// The band behind a user message.
+    user_band,
+    /// Markdown headings.
+    heading,
+    /// Inline code.
+    code,
+    /// Text of a fenced code block without highlighting.
+    code_block,
+    /// Gutters of code blocks, results and quotes.
+    gutter,
+    /// Link targets.
+    link,
+    /// Block quotes.
+    quote,
+    /// The header line of the focused transcript item.
+    focus_line,
+    /// A count that needs attention (pending approvals).
+    badge,
+    /// Syntax: keywords and storage modifiers.
+    syn_keyword,
+    /// Syntax: string literals.
+    syn_string,
+    /// Syntax: comments.
+    syn_comment,
+    /// Syntax: numbers.
+    syn_number,
+    /// Syntax: type names.
+    syn_type,
+    /// Syntax: function names.
+    syn_function,
+    /// Syntax: constants and language literals.
+    syn_constant,
+}
+
+/// The six tokens every other token of a built-in theme is derived from.
+#[derive(Debug, Clone, Copy)]
+struct CoreTokens {
+    base: Style,
+    dim: Style,
+    accent: Style,
+    ok: Style,
+    warn: Style,
+    error: Style,
+}
+
+/// How many colours the terminal can show.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub enum ColorDepth {
+    /// No colour: attributes only.
+    None,
+    /// The 16 ANSI colours.
+    Ansi16,
+    /// The 256-colour palette.
+    Ansi256,
+    /// 24-bit colour.
+    TrueColor,
+}
+
+const ANSI16: [(Color, (u8, u8, u8)); 16] = [
+    (Color::Black, (0, 0, 0)),
+    (Color::Red, (205, 49, 49)),
+    (Color::Green, (13, 188, 121)),
+    (Color::Yellow, (229, 229, 16)),
+    (Color::Blue, (36, 114, 200)),
+    (Color::Magenta, (188, 63, 188)),
+    (Color::Cyan, (17, 168, 205)),
+    (Color::Gray, (204, 204, 204)),
+    (Color::DarkGray, (102, 102, 102)),
+    (Color::LightRed, (241, 76, 76)),
+    (Color::LightGreen, (35, 209, 139)),
+    (Color::LightYellow, (245, 245, 67)),
+    (Color::LightBlue, (59, 142, 234)),
+    (Color::LightMagenta, (214, 112, 214)),
+    (Color::LightCyan, (41, 184, 219)),
+    (Color::White, (255, 255, 255)),
+];
+
+fn indexed_rgb(index: u8) -> (u8, u8, u8) {
+    match index {
+        0..=15 => ANSI16[usize::from(index)].1,
+        16..=231 => {
+            let n = index - 16;
+            let level = |v: u8| if v == 0 { 0 } else { 55 + 40 * v };
+            (level(n / 36), level((n / 6) % 6), level(n % 6))
+        }
+        _ => {
+            let gray = 8 + 10 * (index - 232);
+            (gray, gray, gray)
+        }
+    }
+}
+
+fn nearest_ansi16(rgb: (u8, u8, u8)) -> Color {
+    let distance = |candidate: (u8, u8, u8)| {
+        let d = |a: u8, b: u8| (i32::from(a) - i32::from(b)).pow(2);
+        d(candidate.0, rgb.0) + d(candidate.1, rgb.1) + d(candidate.2, rgb.2)
+    };
+    ANSI16
+        .iter()
+        .min_by_key(|(_, candidate)| distance(*candidate))
+        .map_or(Color::Reset, |(color, _)| *color)
+}
+
+fn rgb_to_256(r: u8, g: u8, b: u8) -> u8 {
+    if r == g && g == b {
+        return match r {
+            0..=7 => 16,
+            248..=255 => 231,
+            _ => 232 + (r - 8) / 10,
+        };
+    }
+    let level = |v: u8| -> u8 {
+        match v {
+            0..=47 => 0,
+            48..=114 => 1,
+            _ => (v - 35) / 40,
+        }
+    };
+    16 + 36 * level(r) + 6 * level(g) + level(b)
+}
+
+/// Maps a colour onto what a terminal of `depth` supports. Backgrounds that
+/// have no close 16-colour equivalent are dropped (`Color::Reset`) rather
+/// than replaced by a loud one.
+fn downgrade(color: Color, depth: ColorDepth, background: bool) -> Color {
+    match (color, depth) {
+        (Color::Rgb(r, g, b), ColorDepth::Ansi256) => Color::Indexed(rgb_to_256(r, g, b)),
+        (Color::Rgb(..) | Color::Indexed(16..=255), ColorDepth::Ansi16) if background => {
+            Color::Reset
+        }
+        (Color::Rgb(r, g, b), ColorDepth::Ansi16) => nearest_ansi16((r, g, b)),
+        (Color::Indexed(index), ColorDepth::Ansi16) => nearest_ansi16(indexed_rgb(index)),
+        (other, _) => other,
+    }
 }
 
 impl Default for Theme {
@@ -118,52 +267,131 @@ impl Default for Theme {
 }
 
 impl Theme {
-    /// The default dark theme (basic ANSI colours only, so it degrades well).
+    /// Fills the tokens that are derived from the core ones. Built-in themes
+    /// then override the few that differ.
+    fn derived(id: &str, core: CoreTokens) -> Self {
+        let CoreTokens {
+            base,
+            dim,
+            accent,
+            ok,
+            warn,
+            error,
+        } = core;
+        let bold = Modifier::BOLD;
+        Self {
+            id: id.into(),
+            base,
+            dim,
+            accent,
+            ok,
+            warn,
+            error,
+            selection: base.add_modifier(Modifier::REVERSED),
+            focus: accent.remove_modifier(bold),
+            border: dim,
+            user: base.add_modifier(bold),
+            assistant: accent,
+            tool: base.add_modifier(bold),
+            diff_add: ok,
+            diff_del: error.remove_modifier(bold),
+            diff_hunk: accent.remove_modifier(bold),
+            diff_context: base,
+            line_number: dim,
+            header: dim,
+            status: dim,
+            prompt: accent,
+            user_band: base.add_modifier(bold),
+            heading: accent,
+            code: warn,
+            code_block: base,
+            gutter: dim,
+            link: accent
+                .remove_modifier(bold)
+                .add_modifier(Modifier::UNDERLINED),
+            quote: dim.add_modifier(Modifier::ITALIC),
+            focus_line: base.add_modifier(Modifier::REVERSED),
+            badge: warn.add_modifier(bold),
+            syn_keyword: accent.remove_modifier(bold),
+            syn_string: ok,
+            syn_comment: dim.add_modifier(Modifier::ITALIC),
+            syn_number: warn,
+            syn_type: base.add_modifier(bold),
+            syn_function: base.add_modifier(bold),
+            syn_constant: warn,
+        }
+    }
+
+    /// The default theme, friendly to dark terminals. It uses 24-bit colour
+    /// for a few subtle surfaces; [`Theme::adapted`] degrades those to 256 or
+    /// 16 colours.
     #[must_use]
     pub fn dark() -> Self {
         let plain = Style::default();
-        Self {
-            id: ThemeId::DARK.into(),
-            base: plain,
-            dim: plain.fg(Color::DarkGray),
-            accent: plain.fg(Color::Cyan).add_modifier(Modifier::BOLD),
-            ok: plain.fg(Color::Green),
-            warn: plain.fg(Color::Yellow),
-            error: plain.fg(Color::Red).add_modifier(Modifier::BOLD),
-            selection: plain.add_modifier(Modifier::REVERSED),
-            focus: plain.fg(Color::Cyan),
-            border: plain.fg(Color::DarkGray),
-            user: plain.fg(Color::Blue).add_modifier(Modifier::BOLD),
-            assistant: plain.fg(Color::Magenta).add_modifier(Modifier::BOLD),
-            tool: plain.fg(Color::Yellow),
-            diff_add: plain.fg(Color::Green),
-            diff_del: plain.fg(Color::Red),
-            diff_hunk: plain.fg(Color::Cyan),
-        }
+        let teal = Color::Rgb(0x4e, 0xc9, 0xb0);
+        let mut theme = Self::derived(
+            ThemeId::DARK,
+            CoreTokens {
+                base: plain,
+                dim: plain.fg(Color::DarkGray),
+                accent: plain.fg(teal).add_modifier(Modifier::BOLD),
+                ok: plain.fg(Color::Green),
+                warn: plain.fg(Color::Yellow),
+                error: plain.fg(Color::Red).add_modifier(Modifier::BOLD),
+            },
+        );
+        theme.user = plain.fg(Color::White).add_modifier(Modifier::BOLD);
+        theme.user_band = plain
+            .fg(Color::White)
+            .bg(Color::Rgb(0x2a, 0x2d, 0x36))
+            .add_modifier(Modifier::BOLD);
+        theme.assistant = plain.fg(teal);
+        theme.tool = plain.add_modifier(Modifier::BOLD);
+        theme.diff_hunk = plain.fg(Color::Cyan);
+        theme.code = plain.fg(Color::Rgb(0xe5, 0xc0, 0x7b));
+        theme.link = plain.fg(Color::Blue).add_modifier(Modifier::UNDERLINED);
+        theme.syn_keyword = plain.fg(Color::Rgb(0xc5, 0x86, 0xc0));
+        theme.syn_string = plain.fg(Color::Rgb(0xce, 0x91, 0x78));
+        theme.syn_comment = plain
+            .fg(Color::Rgb(0x6a, 0x99, 0x55))
+            .add_modifier(Modifier::ITALIC);
+        theme.syn_number = plain.fg(Color::Rgb(0xb5, 0xce, 0xa8));
+        theme.syn_type = plain.fg(teal);
+        theme.syn_function = plain.fg(Color::Rgb(0xdc, 0xdc, 0xaa));
+        theme.syn_constant = plain.fg(Color::Rgb(0x56, 0x9c, 0xd6));
+        theme
     }
 
     /// A theme for light terminal backgrounds.
     #[must_use]
     pub fn light() -> Self {
         let plain = Style::default().fg(Color::Black);
-        Self {
-            id: ThemeId::LIGHT.into(),
-            base: plain,
-            dim: plain.fg(Color::Gray),
-            accent: plain.fg(Color::Blue).add_modifier(Modifier::BOLD),
-            ok: plain.fg(Color::Green),
-            warn: plain.fg(Color::Magenta),
-            error: plain.fg(Color::Red).add_modifier(Modifier::BOLD),
-            selection: plain.add_modifier(Modifier::REVERSED),
-            focus: plain.fg(Color::Blue),
-            border: plain.fg(Color::Gray),
-            user: plain.fg(Color::Blue).add_modifier(Modifier::BOLD),
-            assistant: plain.fg(Color::Magenta).add_modifier(Modifier::BOLD),
-            tool: plain.fg(Color::Cyan),
-            diff_add: plain.fg(Color::Green),
-            diff_del: plain.fg(Color::Red),
-            diff_hunk: plain.fg(Color::Blue),
-        }
+        let mut theme = Self::derived(
+            ThemeId::LIGHT,
+            CoreTokens {
+                base: plain,
+                dim: plain.fg(Color::Gray),
+                accent: plain.fg(Color::Blue).add_modifier(Modifier::BOLD),
+                ok: plain.fg(Color::Green),
+                warn: plain.fg(Color::Magenta),
+                error: plain.fg(Color::Red).add_modifier(Modifier::BOLD),
+            },
+        );
+        theme.user_band = plain
+            .bg(Color::Rgb(0xe8, 0xea, 0xee))
+            .add_modifier(Modifier::BOLD);
+        theme.assistant = plain.fg(Color::Blue);
+        theme.code = plain.fg(Color::Rgb(0xa3, 0x15, 0x15));
+        theme.syn_keyword = plain.fg(Color::Rgb(0x00, 0x00, 0xff));
+        theme.syn_string = plain.fg(Color::Rgb(0xa3, 0x15, 0x15));
+        theme.syn_comment = plain
+            .fg(Color::Rgb(0x00, 0x80, 0x00))
+            .add_modifier(Modifier::ITALIC);
+        theme.syn_number = plain.fg(Color::Rgb(0x09, 0x86, 0x58));
+        theme.syn_type = plain.fg(Color::Rgb(0x26, 0x7f, 0x99));
+        theme.syn_function = plain.fg(Color::Rgb(0x79, 0x5e, 0x26));
+        theme.syn_constant = plain.fg(Color::Rgb(0x00, 0x70, 0xc1));
+        theme
     }
 
     /// Maximum contrast: bright colours on black, bold emphasis.
@@ -171,27 +399,37 @@ impl Theme {
     pub fn high_contrast() -> Self {
         let plain = Style::default().fg(Color::White).bg(Color::Black);
         let bold = plain.add_modifier(Modifier::BOLD);
-        Self {
-            id: ThemeId::HIGH_CONTRAST.into(),
-            base: plain,
-            dim: plain,
-            accent: bold.fg(Color::LightYellow),
-            ok: bold.fg(Color::LightGreen),
-            warn: bold.fg(Color::LightYellow),
-            error: bold.fg(Color::LightRed),
-            selection: Style::default()
-                .fg(Color::Black)
-                .bg(Color::White)
-                .add_modifier(Modifier::BOLD),
-            focus: bold.fg(Color::LightYellow),
-            border: plain,
-            user: bold.fg(Color::LightCyan),
-            assistant: bold,
-            tool: bold.fg(Color::LightYellow),
-            diff_add: bold.fg(Color::LightGreen),
-            diff_del: bold.fg(Color::LightRed),
-            diff_hunk: bold.fg(Color::LightCyan),
-        }
+        let mut theme = Self::derived(
+            ThemeId::HIGH_CONTRAST,
+            CoreTokens {
+                base: plain,
+                dim: plain,
+                accent: bold.fg(Color::LightYellow),
+                ok: bold.fg(Color::LightGreen),
+                warn: bold.fg(Color::LightYellow),
+                error: bold.fg(Color::LightRed),
+            },
+        );
+        theme.selection = Style::default()
+            .fg(Color::Black)
+            .bg(Color::White)
+            .add_modifier(Modifier::BOLD);
+        theme.focus_line = theme.selection;
+        theme.focus = bold.fg(Color::LightYellow);
+        theme.user = bold.fg(Color::LightCyan);
+        theme.user_band = bold.fg(Color::LightCyan);
+        theme.assistant = bold;
+        theme.tool = bold.fg(Color::LightYellow);
+        theme.diff_add = bold.fg(Color::LightGreen);
+        theme.diff_del = bold.fg(Color::LightRed);
+        theme.diff_hunk = bold.fg(Color::LightCyan);
+        theme.quote = plain.add_modifier(Modifier::ITALIC);
+        theme.syn_comment = plain.add_modifier(Modifier::ITALIC);
+        theme.syn_keyword = bold.fg(Color::LightMagenta);
+        theme.syn_string = plain.fg(Color::LightGreen);
+        theme.syn_number = plain.fg(Color::LightCyan);
+        theme.syn_constant = plain.fg(Color::LightCyan);
+        theme
     }
 
     /// No colours at all (attributes only): `NO_COLOR` and dumb terminals.
@@ -199,24 +437,69 @@ impl Theme {
     pub fn monochrome() -> Self {
         let plain = Style::default();
         let bold = plain.add_modifier(Modifier::BOLD);
-        Self {
-            id: ThemeId::MONOCHROME.into(),
-            base: plain,
-            dim: plain.add_modifier(Modifier::DIM),
-            accent: bold,
-            ok: plain,
-            warn: bold,
-            error: bold.add_modifier(Modifier::UNDERLINED),
-            selection: plain.add_modifier(Modifier::REVERSED),
-            focus: bold,
-            border: plain,
-            user: bold,
-            assistant: bold,
-            tool: plain,
-            diff_add: plain,
-            diff_del: plain.add_modifier(Modifier::DIM),
-            diff_hunk: bold,
+        let mut theme = Self::derived(
+            ThemeId::MONOCHROME,
+            CoreTokens {
+                base: plain,
+                dim: plain.add_modifier(Modifier::DIM),
+                accent: bold,
+                ok: plain,
+                warn: bold,
+                error: bold.add_modifier(Modifier::UNDERLINED),
+            },
+        );
+        theme.focus = bold;
+        theme.border = plain;
+        theme.user = bold;
+        theme.assistant = plain;
+        theme.tool = bold;
+        theme.diff_add = bold;
+        theme.diff_del = plain.add_modifier(Modifier::DIM);
+        theme.diff_hunk = bold;
+        theme.code = plain.add_modifier(Modifier::UNDERLINED);
+        theme.syn_keyword = bold;
+        theme.syn_string = plain;
+        theme.syn_number = plain;
+        theme.syn_constant = plain;
+        theme
+    }
+
+    /// The theme as a terminal of `depth` can show it: 24-bit colours become
+    /// the nearest 256-colour or 16-colour entry, subtle backgrounds are
+    /// dropped below 256 colours, and without colour the monochrome theme is
+    /// used (keeping the id).
+    #[must_use]
+    pub fn adapted(&self, depth: ColorDepth) -> Self {
+        match depth {
+            ColorDepth::TrueColor => self.clone(),
+            ColorDepth::None => {
+                if self.tokens_use_no_colour() {
+                    return self.clone();
+                }
+                let mut mono = Self::monochrome();
+                mono.id = self.id.clone();
+                mono
+            }
+            ColorDepth::Ansi256 | ColorDepth::Ansi16 => {
+                let mut theme = self.clone();
+                theme.map_styles(|mut style| {
+                    style.fg = style.fg.map(|c| downgrade(c, depth, false));
+                    style.bg = style.bg.map(|c| downgrade(c, depth, true));
+                    if style.bg == Some(Color::Reset) {
+                        style.bg = None;
+                    }
+                    style
+                });
+                theme
+            }
         }
+    }
+
+    fn tokens_use_no_colour(&self) -> bool {
+        Self::TOKENS.iter().all(|name| {
+            self.token(name)
+                .is_some_and(|style| style.fg.is_none() && style.bg.is_none())
+        })
     }
 
     /// The four built-in themes.
@@ -502,6 +785,40 @@ pub struct Glyphs {
     pub down: &'static str,
     /// Activity spinner frames.
     pub spinner: &'static [&'static str],
+    /// Composer prompt and user message marker.
+    pub prompt: &'static str,
+    /// Marker of assistant text and of a completed activity.
+    pub dot: &'static str,
+    /// Marker of a pending activity.
+    pub pending: &'static str,
+    /// Marker of a running activity.
+    pub running: &'static str,
+    /// The other state of the running marker while it blinks.
+    pub running_alt: &'static str,
+    /// Marker of a failed activity.
+    pub failed: &'static str,
+    /// Marker of a cancelled activity.
+    pub cancelled: &'static str,
+    /// Marker of an activity waiting for approval.
+    pub waiting: &'static str,
+    /// Success mark.
+    pub check: &'static str,
+    /// Gutter that introduces the result of an activity.
+    pub result: &'static str,
+    /// Horizontal rule character.
+    pub rule: &'static str,
+    /// Bar of block quotes.
+    pub quote: &'static str,
+    /// Gutter of code blocks.
+    pub code: &'static str,
+    /// Marker of a reasoning summary.
+    pub reasoning: &'static str,
+    /// Warning sign.
+    pub warning: &'static str,
+    /// Separator between facts on one line (header, status line).
+    pub middot: &'static str,
+    /// Minus sign of removed lines.
+    pub minus: &'static str,
 }
 
 impl Glyphs {
@@ -516,6 +833,23 @@ impl Glyphs {
         up: "↑",
         down: "↓",
         spinner: &["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"],
+        prompt: "❯",
+        dot: "●",
+        pending: "◇",
+        running: "◆",
+        running_alt: "◇",
+        failed: "✘",
+        cancelled: "⊘",
+        waiting: "▲",
+        check: "✔",
+        result: "⎿",
+        rule: "─",
+        quote: "▎",
+        code: "│",
+        reasoning: "∴",
+        warning: "⚠",
+        middot: " · ",
+        minus: "−",
     };
 
     /// 7-bit ASCII symbols.
@@ -538,12 +872,60 @@ impl Glyphs {
         up: "^",
         down: "v",
         spinner: &["|", "/", "-", "\\"],
+        prompt: ">",
+        dot: "*",
+        pending: "o",
+        running: "*",
+        running_alt: "o",
+        failed: "x",
+        cancelled: "-",
+        waiting: "!",
+        check: "ok",
+        result: "`-",
+        rule: "-",
+        quote: "|",
+        code: "|",
+        reasoning: "~",
+        warning: "!",
+        middot: " - ",
+        minus: "-",
     };
 
     /// Picks the flavour for a terminal.
     #[must_use]
     pub const fn for_unicode(unicode: bool) -> Self {
         if unicode { Self::UNICODE } else { Self::ASCII }
+    }
+
+    /// Every symbol except the border set and the spinner frames.
+    #[must_use]
+    pub const fn symbols(&self) -> [&'static str; 24] {
+        [
+            self.pointer,
+            self.bullet,
+            self.ellipsis,
+            self.separator,
+            self.branch,
+            self.up,
+            self.down,
+            self.prompt,
+            self.dot,
+            self.pending,
+            self.running,
+            self.running_alt,
+            self.failed,
+            self.cancelled,
+            self.waiting,
+            self.check,
+            self.result,
+            self.rule,
+            self.quote,
+            self.code,
+            self.reasoning,
+            self.warning,
+            self.middot,
+            self.minus,
+        ]
     }
 }
 
@@ -641,20 +1023,92 @@ mod tests {
     #[test]
     fn ascii_glyphs_are_ascii() {
         let g = Glyphs::ASCII;
-        let all = [
-            g.pointer,
-            g.bullet,
-            g.ellipsis,
-            g.separator,
-            g.branch,
-            g.up,
-            g.down,
+        let borders = [
             g.border.top_left,
             g.border.horizontal_top,
             g.border.vertical_left,
         ];
-        assert!(all.iter().chain(g.spinner).all(|s| s.is_ascii()));
+        let symbols = g.symbols();
+        assert!(
+            symbols
+                .iter()
+                .chain(&borders)
+                .chain(g.spinner)
+                .all(|s| s.is_ascii())
+        );
+        // Status never depends on colour alone: every state has its own mark.
+        for glyphs in [Glyphs::ASCII, Glyphs::UNICODE] {
+            let states = [
+                glyphs.pending,
+                glyphs.running,
+                glyphs.check,
+                glyphs.failed,
+                glyphs.cancelled,
+                glyphs.waiting,
+            ];
+            for (index, state) in states.iter().enumerate() {
+                assert!(!states[..index].contains(state), "{state} is ambiguous");
+            }
+        }
         assert_eq!(Glyphs::for_unicode(false), Glyphs::ASCII);
         assert_eq!(Glyphs::for_unicode(true), Glyphs::UNICODE);
+    }
+
+    #[test]
+    fn themes_degrade_with_the_colour_depth() {
+        let dark = Theme::dark();
+        assert!(matches!(dark.user_band.bg, Some(Color::Rgb(..))));
+        assert_eq!(dark.adapted(ColorDepth::TrueColor), dark);
+
+        let indexed = dark.adapted(ColorDepth::Ansi256);
+        for name in Theme::TOKENS {
+            let style = indexed.token(name).unwrap();
+            for color in [style.fg, style.bg].into_iter().flatten() {
+                assert!(!matches!(color, Color::Rgb(..)), "{name}: {color:?}");
+            }
+        }
+        assert!(matches!(indexed.user_band.bg, Some(Color::Indexed(_))));
+
+        let basic = dark.adapted(ColorDepth::Ansi16);
+        for name in Theme::TOKENS {
+            let style = basic.token(name).unwrap();
+            for color in [style.fg, style.bg].into_iter().flatten() {
+                assert!(
+                    !matches!(color, Color::Rgb(..) | Color::Indexed(_)),
+                    "{name}: {color:?}"
+                );
+            }
+        }
+        assert_eq!(basic.user_band.bg, None, "subtle bands are dropped");
+        assert!(basic.user_band.add_modifier.contains(Modifier::BOLD));
+
+        let none = dark.adapted(ColorDepth::None);
+        assert_eq!(none.id, dark.id);
+        for name in Theme::TOKENS {
+            let style = none.token(name).unwrap();
+            assert_eq!((style.fg, style.bg), (None, None), "{name}");
+        }
+    }
+
+    #[test]
+    fn colour_conversions_are_sane() {
+        assert_eq!(rgb_to_256(0, 0, 0), 16);
+        assert_eq!(rgb_to_256(255, 255, 255), 231);
+        assert_eq!(rgb_to_256(255, 0, 0), 196);
+        assert_eq!(nearest_ansi16((250, 10, 10)), Color::Red);
+        assert_eq!(nearest_ansi16((245, 80, 80)), Color::LightRed);
+        assert_eq!(nearest_ansi16(indexed_rgb(46)), Color::Green);
+        assert_eq!(
+            downgrade(Color::Yellow, ColorDepth::Ansi16, true),
+            Color::Yellow
+        );
+    }
+
+    #[test]
+    fn every_builtin_keeps_status_styles_distinct_from_plain_text() {
+        for theme in Theme::builtins() {
+            assert_ne!(theme.error, theme.base, "{}", theme.id);
+            assert_ne!(theme.selection, theme.base, "{}", theme.id);
+        }
     }
 }

@@ -1,0 +1,9 @@
+---
+source: crates/craft-tui/src/testing/snapshot_tests.rs
+expression: rows
+---
+160: ⠋ waiting for model · 0s · craft-large · 1 queued · src/api-server (fix/login) · viewing (not attached) · connected                                      F1 help
+120: ⠋ waiting for model · 0s · craft-large · 1 queued · src/api-server (fix/login) · viewing (not attached)          F1 help
+ 80: ⠋ waiting for model · 0s · craft-large · 1 queued                        F1 help
+ 60: ⠋ waiting for model · 0s · craft-large · 1 queued    F1 help
+ 40: ⠋ waiting for model · 0s         F1 help

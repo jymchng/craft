@@ -43,6 +43,35 @@ pub struct TuiConfig {
     pub toast_secs: Option<u32>,
     /// Seconds between background refreshes (1 to 3600).
     pub refresh_secs: Option<u32>,
+    /// Status-line segments, in order of priority (see
+    /// `layouts::status::Segment`). Default: every segment that has data.
+    pub status_line: Option<Vec<String>>,
+    /// Render assistant messages as Markdown (default: on).
+    pub markdown: Option<bool>,
+    /// Highlight fenced code blocks (default: on).
+    pub syntax_highlighting: Option<bool>,
+    /// Show tool output expanded instead of as a preview (default: off).
+    pub expand_tool_output: Option<bool>,
+    /// Output lines of a collapsed tool result (1 to 50, default 3).
+    pub tool_preview_lines: Option<u16>,
+    /// Widest text column of the transcript in cells (40 to 400, default
+    /// 100).
+    pub text_measure: Option<u16>,
+    /// Most rows the composer may take (1 to 50). Default: a third of the
+    /// terminal, at least three.
+    pub composer_max_rows: Option<u16>,
+    /// Pastes with more lines than this are collapsed to a placeholder (1
+    /// to 1000, default 8).
+    pub paste_collapse_lines: Option<u16>,
+    /// Motion: `full` (default), `reduced` or `off`. `reduced_motion` forces
+    /// at most `reduced`; terminals without colour or Unicode get `reduced`
+    /// instead of `full`.
+    pub animations: Option<String>,
+    /// Use the alternate screen (default: when the terminal has one).
+    pub alternate_screen: Option<bool>,
+    /// Ask the terminal to report modified keys distinctly, which makes
+    /// Shift+Enter a new line (default: when the terminal supports it).
+    pub keyboard_enhancement: Option<bool>,
     /// Initial private state of extensions, keyed by extension id.
     pub extensions: BTreeMap<String, serde_json::Value>,
 }

@@ -10,11 +10,13 @@ use std::sync::Arc;
 
 use super::config::{ConfigIssue, TuiConfig};
 use crate::actions::TuiAction;
+use crate::animation::AnimationMode;
 use crate::commands::keybindings::{
     BindingSource, KeyChord, KeyScope, Keybinding, KeybindingRegistry,
 };
 use crate::commands::{CommandCategory, CommandDefinition, CommandId, CommandRegistry, builtin};
 use crate::extensions::{self, ExtensionGrant, RegisteredExtension, TuiExtension};
+use crate::layouts::status::Segment;
 use crate::navigation::{NavigationRegistry, RouteContext, RouteError, RouteId};
 use crate::screens::{self, Screen, ScreenRegistry};
 use crate::themes::{ThemeId, ThemeRegistry};
@@ -30,6 +32,18 @@ pub struct AppliedConfig {
     pub toast_secs: Option<i64>,
     /// Refresh interval in seconds, if valid.
     pub refresh_secs: Option<i64>,
+    /// Status-line segments, if valid ones were configured.
+    pub status_segments: Option<Vec<String>>,
+    /// Output lines of a collapsed tool result, if valid.
+    pub preview_lines: Option<u16>,
+    /// Text measure, if valid.
+    pub measure: Option<u16>,
+    /// Composer row limit, if valid.
+    pub composer_rows: Option<u16>,
+    /// Paste collapse threshold, if valid.
+    pub paste_lines: Option<u16>,
+    /// Animation mode, if a valid one was configured.
+    pub animations: Option<AnimationMode>,
     /// Everything that was rejected (safe defaults are used instead).
     pub issues: Vec<ConfigIssue>,
 }
@@ -279,6 +293,56 @@ impl Registries {
         };
         applied.toast_secs = seconds("toast_secs", config.toast_secs, 60);
         applied.refresh_secs = seconds("refresh_secs", config.refresh_secs, 3600);
+        if let Some(segments) = &config.status_line {
+            let mut valid = Vec::new();
+            for (index, id) in segments.iter().enumerate() {
+                match Segment::parse(id) {
+                    Some(segment) if !valid.contains(&segment.id().to_owned()) => {
+                        valid.push(segment.id().to_owned());
+                    }
+                    Some(_) => {}
+                    None => applied.issues.push(ConfigIssue::new(
+                        format!("status_line[{index}]"),
+                        format!(
+                            "unknown segment `{id}` (known: {}); it is skipped",
+                            Segment::ids().join(", ")
+                        ),
+                    )),
+                }
+            }
+            if valid.is_empty() && !segments.is_empty() {
+                applied.issues.push(ConfigIssue::new(
+                    "status_line",
+                    "no valid segment is left; using the default status line",
+                ));
+            } else if !valid.is_empty() {
+                applied.status_segments = Some(valid);
+            }
+        }
+        let mut ranged = |field: &str, value: Option<u16>, min: u16, max: u16| match value {
+            Some(v) if (min..=max).contains(&v) => Some(v),
+            Some(v) => {
+                applied.issues.push(ConfigIssue::new(
+                    field,
+                    format!("{v} is outside {min}..={max}; using the default"),
+                ));
+                None
+            }
+            None => None,
+        };
+        applied.preview_lines = ranged("tool_preview_lines", config.tool_preview_lines, 1, 50);
+        applied.measure = ranged("text_measure", config.text_measure, 40, 400);
+        applied.composer_rows = ranged("composer_max_rows", config.composer_max_rows, 1, 50);
+        applied.paste_lines = ranged("paste_collapse_lines", config.paste_collapse_lines, 1, 1000);
+        if let Some(mode) = &config.animations {
+            match AnimationMode::parse(mode) {
+                Some(mode) => applied.animations = Some(mode),
+                None => applied.issues.push(ConfigIssue::new(
+                    "animations",
+                    format!("`{mode}` is not full, reduced or off; using full"),
+                )),
+            }
+        }
         for id in config.extensions.keys() {
             if self.extension(id).is_none() {
                 applied.issues.push(ConfigIssue::new(

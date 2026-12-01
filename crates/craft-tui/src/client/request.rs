@@ -8,10 +8,10 @@
 //! dispatcher is tested without a server and the runner without a UI.
 
 use craft_protocol::dto::{
-    ApprovalRequest, ApprovalScope, Attachment, DecisionKind, ExecutionMode, Session,
-    SessionSnapshot, TranscriptEntry, Turn,
+    ApprovalRequest, ApprovalScope, Attachment, DecisionKind, ExecutionMode, Process, Session,
+    SessionSnapshot, SessionTreeNode, TranscriptEntry, Turn, Workspace,
 };
-use craft_protocol::ids::{ApprovalId, SessionId, TurnId};
+use craft_protocol::ids::{ApprovalId, SessionId, TurnId, WorkspaceId};
 use craft_protocol::methods::SessionCreateParams;
 
 use crate::events::TuiFailure;
@@ -124,6 +124,22 @@ pub enum ClientRequest {
         decision: DecisionKind,
         /// Scope of an approval.
         scope: Option<ApprovalScope>,
+        /// Comment for the audit trail.
+        comment: Option<String>,
+    },
+    /// `workspace.get`: the workspace of the open session.
+    GetWorkspace(WorkspaceId),
+    /// `workspace.list`.
+    ListWorkspaces,
+    /// `process.list` of a session.
+    ListProcesses {
+        /// The session.
+        session_id: SessionId,
+    },
+    /// `session.tree`: the session with its child sessions.
+    SessionTree {
+        /// The session.
+        session_id: SessionId,
     },
 }
 
@@ -141,6 +157,10 @@ impl ClientRequest {
             Self::CreateSession(_) => "new session",
             Self::SessionOp { op, .. } => op.label(),
             Self::DecideApproval { .. } => "approval decision",
+            Self::GetWorkspace(_) => "workspace",
+            Self::ListWorkspaces => "workspaces",
+            Self::ListProcesses { .. } => "processes",
+            Self::SessionTree { .. } => "agents",
         }
     }
 
@@ -153,6 +173,10 @@ impl ClientRequest {
                 | Self::ListApprovals
                 | Self::OpenSession { .. }
                 | Self::LoadHistory { .. }
+                | Self::GetWorkspace(_)
+                | Self::ListWorkspaces
+                | Self::ListProcesses { .. }
+                | Self::SessionTree { .. }
         )
     }
 
@@ -160,7 +184,15 @@ impl ClientRequest {
     /// "loading" and whose failures are not turned into toasts every time.
     #[must_use]
     pub const fn is_background(&self) -> bool {
-        matches!(self, Self::ListSessions | Self::ListApprovals)
+        matches!(
+            self,
+            Self::ListSessions
+                | Self::ListApprovals
+                | Self::GetWorkspace(_)
+                | Self::ListWorkspaces
+                | Self::ListProcesses { .. }
+                | Self::SessionTree { .. }
+        )
     }
 }
 
@@ -207,6 +239,14 @@ pub enum ResponseData {
     Attached(Box<Attachment>),
     /// `DecideApproval`.
     Approval(Box<ApprovalRequest>),
+    /// `GetWorkspace`.
+    Workspace(Box<Workspace>),
+    /// `ListWorkspaces`.
+    Workspaces(Vec<Workspace>),
+    /// `ListProcesses`.
+    Processes(Vec<Process>),
+    /// `SessionTree`.
+    Tree(Box<SessionTreeNode>),
 }
 
 /// The answer to a [`ClientRequest`].

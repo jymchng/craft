@@ -1,0 +1,28 @@
+---
+source: crates/craft-tui/src/testing/snapshot_tests.rs
+expression: "h.screen(*width, *height)"
+---
+craft · api-server · Fix the flaky login test
+❯ Deploy it.
+
+✘ Error · provider error
+  The provider returned 529: overloaded.
+
+✘ Error · turn failed: unknown  (retryable)
+  The turn stopped after 3 attempts.
+
+
+
+
+
+
+
+
+
+
+
+
+────────────────────────────────────────────────────────────────────────────────
+❯ Message craft, / for commands, @ for paths
+ error: Turn failed: The turn stopped after 3 attempts.  (Esc dismisses)
+running · craft-large · src/api-server (fix/login)                       F1 help

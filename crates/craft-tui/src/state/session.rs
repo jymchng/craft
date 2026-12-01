@@ -98,6 +98,7 @@ pub struct ItemView {
     /// Streaming progress.
     pub phase: TextPhase,
     stream: TextAccumulator,
+    revision: u64,
 }
 
 impl ItemView {
@@ -110,7 +111,16 @@ impl ItemView {
             item,
             phase: TextPhase::Static,
             stream,
+            revision: 0,
         }
+    }
+
+    /// Changes whenever the item or its streamed text changes. Renderers use
+    /// it to know that a cached presentation is stale; it is local
+    /// bookkeeping, not server state.
+    #[must_use]
+    pub const fn revision(&self) -> u64 {
+        self.revision
     }
 
     /// The best available text: streamed deltas while in progress, the payload
@@ -128,6 +138,7 @@ impl ItemView {
     }
 
     fn replace(&mut self, item: Item) {
+        self.revision = self.revision.wrapping_add(1);
         let final_now = item.status.is_final();
         let payload_text = item.payload.get("text").and_then(|t| t.as_str());
         match payload_text {
@@ -148,6 +159,7 @@ impl ItemView {
         if self.item.status.is_final() {
             return;
         }
+        self.revision = self.revision.wrapping_add(1);
         if self.stream.text().len() + delta.len() > MAX_STREAM_BYTES {
             self.phase = TextPhase::Capped;
             return;
@@ -281,6 +293,8 @@ pub enum Notice {
         approval_id: ApprovalId,
         /// Its final status.
         status: ApprovalStatus,
+        /// Who decided (user id, else client id), when the server said so.
+        decided_by: Option<String>,
     },
     /// A child agent finished.
     ChildFinished {
@@ -367,6 +381,7 @@ pub struct SessionView {
     pub undecodable_events: u64,
     /// Items evicted locally because of [`MAX_ITEMS`].
     pub evicted_items: u64,
+    revision: u64,
 }
 
 fn is_active_process(status: ProcessStatus) -> bool {
@@ -417,6 +432,7 @@ impl SessionView {
             unknown_events: 0,
             undecodable_events: 0,
             evicted_items: 0,
+            revision: 0,
         };
         view.load(snapshot);
         view
@@ -430,7 +446,52 @@ impl SessionView {
         self.load(snapshot);
     }
 
+    /// Changes whenever anything in the view changes. Renderers compare it
+    /// to skip work for an unchanged view; it is local bookkeeping and not
+    /// part of the [`Projection`].
+    #[must_use]
+    pub const fn revision(&self) -> u64 {
+        self.revision
+    }
+
+    /// Marks the view as changed. Call after mutating a public field
+    /// directly.
+    pub fn touch(&mut self) {
+        self.revision = self.revision.wrapping_add(1);
+    }
+
+    /// Replaces the known processes with the answer of `process.list`.
+    pub fn set_processes(&mut self, mut processes: Vec<Process>) {
+        processes.truncate(MAX_ENTITIES);
+        self.processes = processes;
+        self.touch();
+    }
+
+    /// Applies a live text delta that is not part of the durable event log
+    /// (the SDK's unsequenced stream updates). It never advances
+    /// [`Self::last_sequence`]; the durable `item.completed` remains
+    /// authoritative. Returns false when the item is unknown or `field` is
+    /// not `text`.
+    pub fn apply_live_delta(
+        &mut self,
+        item_id: &ItemId,
+        field: &str,
+        offset: u64,
+        delta: &str,
+    ) -> bool {
+        if field != "text" {
+            return false;
+        }
+        let Some(view) = self.items.iter_mut().rev().find(|i| &i.item.id == item_id) else {
+            return false;
+        };
+        view.apply_delta(offset, delta);
+        self.touch();
+        true
+    }
+
     fn load(&mut self, snapshot: SessionSnapshot) {
+        self.touch();
         self.session = snapshot.session;
         self.last_sequence = snapshot.last_event_sequence;
         self.turns = snapshot.turns;
@@ -536,6 +597,7 @@ impl SessionView {
         has_more_before: bool,
         cursor: Option<String>,
     ) -> usize {
+        self.touch();
         entries.sort_by_key(|e| e.sequence);
         entries.retain(|entry| {
             let as_item = entry
@@ -620,6 +682,7 @@ impl SessionView {
         }
         self.last_sequence = event.sequence;
         self.session.last_event_sequence = event.sequence;
+        self.touch();
         let mut notices = Vec::new();
         let known = event.is_known_type();
         if !known {
@@ -770,9 +833,17 @@ impl SessionView {
                     notices.push(Notice::ApprovalRequested(Box::new(approval.clone())));
                     upsert_capped(&mut self.pending_approvals, approval, |a, b| a.id == b.id);
                 } else {
+                    let decided_by = approval.decision.as_ref().and_then(|decision| {
+                        decision
+                            .decided_by
+                            .as_ref()
+                            .map(ToString::to_string)
+                            .or_else(|| decision.client_id.as_ref().map(ToString::to_string))
+                    });
                     notices.push(Notice::ApprovalResolved {
                         approval_id: approval.id,
                         status: approval.status,
+                        decided_by,
                     });
                 }
             }
@@ -858,6 +929,7 @@ impl SessionView {
         if self.turns.iter().any(|t| t.id == turn.id) {
             return;
         }
+        self.touch();
         let at = self.turns.partition_point(|t| t.sequence <= turn.sequence);
         self.turns.insert(at, turn);
         self.trim_turns();

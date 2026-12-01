@@ -27,8 +27,20 @@ tokio-util = { workspace = true }
 tracing = { workspace = true }
 # Append further dependencies below.
 chrono = { workspace = true }
+# Rendering dependencies (ADR 0013).
+ansi-to-tui = { workspace = true }
+pulldown-cmark = { workspace = true }
+syntect = { workspace = true }
+unicode-segmentation = { workspace = true }
+unicode-width = { workspace = true }
 
 [dev-dependencies]
+criterion = { workspace = true }
+insta = { workspace = true }
 proptest = { workspace = true }
 tempfile = { workspace = true }
 tokio = { workspace = true, features = ["test-util"] }
+
+[[bench]]
+name = "render"
+harness = false

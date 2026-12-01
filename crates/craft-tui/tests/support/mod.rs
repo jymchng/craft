@@ -59,6 +59,9 @@ struct SessionModel {
     approvals: Vec<Value>,
     /// Lowest sequence still available for replay.
     earliest: u64,
+    processes: Vec<Value>,
+    /// `(child session id, delegation)`.
+    children: Vec<(String, Value)>,
 }
 
 #[derive(Default)]
@@ -73,6 +76,9 @@ struct State {
     turn_keys: HashMap<String, Value>,
     counter: u64,
     connections: usize,
+    workspaces: Vec<Value>,
+    /// Who the server says decided the next approval (another client).
+    decider: Option<String>,
 }
 
 impl State {
@@ -396,6 +402,124 @@ impl FakeServer {
         format!("apr_{n}")
     }
 
+    /// Registers a workspace and returns its id.
+    pub fn add_workspace(&self, name: &str, directory: &str, branch: Option<&str>) -> String {
+        let mut state = self.state();
+        let n = state.next();
+        let id = format!("wks_{n}");
+        let mut workspace = json!({
+            "id": id, "project_id": "prj_1", "name": name, "kind": "local_directory",
+            "working_directory": directory, "created_at": TS, "updated_at": TS,
+        });
+        if let Some(branch) = branch {
+            workspace["git_branch"] = json!(branch);
+        }
+        state.workspaces.push(workspace);
+        id
+    }
+
+    /// Puts `session` into `workspace`.
+    pub fn set_workspace(&self, session: &str, workspace: &str) {
+        let mut state = self.state();
+        let model = state.sessions.get_mut(session).unwrap();
+        model.session["workspace_id"] = json!(workspace);
+        model.session["project_id"] = json!("prj_1");
+    }
+
+    /// Sets a field of the session resource (model, execution mode, ...).
+    pub fn set_session_field(&self, session: &str, pointer: &str, value: Value) {
+        let mut state = self.state();
+        let model = state.sessions.get_mut(session).unwrap();
+        if let Some(slot) = model.session.pointer_mut(pointer) {
+            *slot = value;
+        } else if let Some((parent, key)) = pointer.rsplit_once('/') {
+            let parent = if parent.is_empty() {
+                Some(&mut model.session)
+            } else {
+                model.session.pointer_mut(parent)
+            };
+            if let Some(Value::Object(map)) = parent {
+                map.insert(key.to_owned(), value);
+            }
+        }
+    }
+
+    /// Adds a managed process to `session` (listed by `process.list`).
+    pub fn add_process(&self, session: &str, command: &str, status: &str) -> String {
+        let mut state = self.state();
+        let n = state.next();
+        let id = format!("prc_{n}");
+        state
+            .sessions
+            .get_mut(session)
+            .unwrap()
+            .processes
+            .push(json!({
+                "id": id, "session_id": session, "command": command, "status": status,
+            }));
+        id
+    }
+
+    /// Creates a child session of `parent` with a running delegation and
+    /// returns the child's id.
+    pub fn add_child(&self, parent: &str, task: &str) -> String {
+        let mut state = self.state();
+        let child = add_session(&mut state, task, "running");
+        let n = state.next();
+        state.sessions.get_mut(&child).unwrap().session["parent_session_id"] = json!(parent);
+        let delegation = json!({
+            "id": format!("dlg_{n}"), "parent_session_id": parent, "child_session_id": child,
+            "task_description": task, "status": "running", "created_at": TS,
+        });
+        state
+            .sessions
+            .get_mut(parent)
+            .unwrap()
+            .children
+            .push((child.clone(), delegation));
+        child
+    }
+
+    /// Makes the server attribute the next approval decision to `who`.
+    pub fn decided_by(&self, who: &str) {
+        self.state().decider = Some(who.to_owned());
+    }
+
+    /// Decides the oldest pending approval of `session` as another client
+    /// would, attributed to `who`.
+    pub fn decide_elsewhere(&self, session: &str, approve: bool, who: &str) {
+        let mut state = self.state();
+        let model = state.sessions.get_mut(session).unwrap();
+        if model.approvals.is_empty() {
+            return;
+        }
+        let mut approval = model.approvals.remove(0);
+        approval["status"] = json!(if approve { "approved" } else { "rejected" });
+        approval["decision"] = json!({
+            "decision": if approve { "approve" } else { "reject" },
+            "scope": "once", "decided_by": who, "decided_at": TS,
+        });
+        let event = if approve {
+            "permission.approved"
+        } else {
+            "permission.rejected"
+        };
+        state.emit(session, event, json!({"approval": approval}));
+        state.set_status(session, "running");
+    }
+
+    /// Expires the oldest pending approval of `session`.
+    pub fn expire_approval(&self, session: &str) {
+        let mut state = self.state();
+        let model = state.sessions.get_mut(session).unwrap();
+        if model.approvals.is_empty() {
+            return;
+        }
+        let mut approval = model.approvals.remove(0);
+        approval["status"] = json!("expired");
+        state.emit(session, "permission.expired", json!({"approval": approval}));
+    }
+
     /// Completes the newest turn and the session.
     pub fn complete_turn(&self, session: &str) {
         let mut state = self.state();
@@ -630,8 +754,21 @@ fn respond(
         "session.create" => {
             let title = params["title"].as_str().unwrap_or("Untitled").to_owned();
             let id = add_session(state, &title, "created");
+            let model = state.sessions.get_mut(&id).unwrap();
+            for field in ["workspace_id", "project_id", "execution_mode"] {
+                if !params[field].is_null() {
+                    model.session[field] = params[field].clone();
+                }
+            }
             Ok(json!({"session": state.sessions[&id].session}))
         }
+        "workspace.list" => Ok(json!({"items": state.workspaces, "page": {}})),
+        "workspace.get" => state
+            .workspaces
+            .iter()
+            .find(|w| w["id"] == params["workspace_id"])
+            .map(|workspace| json!({"workspace": workspace}))
+            .ok_or_else(|| not_found("workspace")),
         _ if !session.is_empty() && !known(state) => Err(not_found("session")),
         "session.attach" => {
             let n = state.next();
@@ -646,6 +783,27 @@ fn respond(
             }))
         }
         "session.detach" => Ok(json!({"detached": true})),
+        "process.list" => Ok(json!({
+            "items": state.sessions[&session].processes, "page": {}
+        })),
+        "session.tree" => {
+            let summary = |state: &State, id: &str| {
+                let s = &state.sessions[id].session;
+                json!({
+                    "id": s["id"], "title": s["title"], "status": s["status"],
+                    "execution_mode": s["execution_mode"], "updated_at": s["updated_at"],
+                    "parent_session_id": s["parent_session_id"],
+                })
+            };
+            let children: Vec<Value> = state.sessions[&session]
+                .children
+                .iter()
+                .map(|(child, delegation)| {
+                    json!({"session": summary(state, child), "delegation": delegation})
+                })
+                .collect();
+            Ok(json!({"root": {"session": summary(state, &session), "children": children}}))
+        }
         "session.archive" => {
             state.sessions.get_mut(&session).unwrap().session["status"] = json!("archived");
             Ok(json!({"session": state.sessions[&session].session}))
@@ -811,6 +969,13 @@ fn respond(
                         .remove(index);
                     let approved = method == "permission.approve";
                     approval["status"] = json!(if approved { "approved" } else { "rejected" });
+                    if let Some(who) = state.decider.take() {
+                        approval["decision"] = json!({
+                            "decision": if approved { "approve" } else { "reject" },
+                            "scope": params["scope"].as_str().unwrap_or("once"),
+                            "decided_by": who, "decided_at": TS,
+                        });
+                    }
                     let event = if approved {
                         "permission.approved"
                     } else {

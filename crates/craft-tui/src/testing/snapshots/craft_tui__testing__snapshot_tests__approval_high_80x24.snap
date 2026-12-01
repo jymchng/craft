@@ -1,0 +1,28 @@
+---
+source: crates/craft-tui/src/testing/snapshot_tests.rs
+expression: "h.screen(*width, *height)"
+---
+craft · api-server · Fix the flaky login test
+❯ Clean the build directory.
+
+
+
+
+
+
+
+
+
+
+
+
+── ▲ Shell command ─────────────────────────────────────────────────────────────
+ ⚠ HIGH RISK: read the request before approving
+ requested by agt_main · expires in 90s
+   Run a shell command in the workspace
+   command: rm -rf target/ build/
+   reason: free disk space
+   1. Approve once
+ ▶ 2. Reject
+ Up/Down select, Enter confirm, 1-2 focus, c comment, Esc decide later
+▲ waiting for approval · 0s · 1 approval(s) · craft-large                F1 help

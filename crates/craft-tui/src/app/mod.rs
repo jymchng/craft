@@ -46,7 +46,11 @@ use tokio_util::sync::CancellationToken;
 pub use config::{ConfigIssue, TuiConfig};
 pub use registries::{AppliedConfig, Registries};
 
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+
 use crate::actions::{Effect, TuiAction};
+use crate::animation::{self, AnimationMode};
 use crate::client::runner::ClientRunner;
 use crate::dispatch;
 use crate::events::{ConnectionStatus, TerminalEvent, TuiEvent};
@@ -63,8 +67,15 @@ pub const EVENT_QUEUE: usize = 1024;
 pub const INPUT_QUEUE: usize = 256;
 /// Events handled between two frames at most.
 pub const MAX_EVENTS_PER_FRAME: usize = 512;
-/// Timer period.
+/// Timer period of the wall clock (refreshes, notification expiry,
+/// connection sampling). A tick redraws only when something on screen
+/// depends on the time.
 pub const TICK: Duration = Duration::from_millis(250);
+/// Consecutive paints slower than the animation tick after which the link is
+/// considered slow (the tick widens and the sweep is dropped).
+const SLOW_PAINTS: u8 = 3;
+/// Code blocks highlighted per worker run.
+const HIGHLIGHT_BATCH: usize = 16;
 
 /// What [`App::shutdown`] found.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -92,6 +103,9 @@ pub struct App {
     audible_bell: bool,
     bells: u64,
     frames: u64,
+    highlighting: Arc<AtomicBool>,
+    synchronized_output: bool,
+    slow_paints: u8,
 }
 
 impl App {
@@ -161,6 +175,23 @@ impl App {
         });
         state.ui.prefs.bell = options.config.bell;
         state.ui.prefs.reduced_motion = options.config.reduced_motion;
+        let config = &options.config;
+        let prefs = &mut state.ui.prefs;
+        prefs.markdown = config.markdown.unwrap_or(prefs.markdown);
+        prefs.highlighting = config.syntax_highlighting.unwrap_or(prefs.highlighting);
+        prefs.expand_tools = config.expand_tool_output.unwrap_or(prefs.expand_tools);
+        prefs.preview_lines = applied.preview_lines.unwrap_or(prefs.preview_lines);
+        prefs.measure = applied.measure.unwrap_or(prefs.measure);
+        prefs.composer_rows = applied.composer_rows.unwrap_or(prefs.composer_rows);
+        prefs.paste_lines = applied.paste_lines.unwrap_or(prefs.paste_lines);
+        prefs.shift_enter = capabilities.keyboard_enhancement;
+        state.ui.status_segments = applied.status_segments.clone().unwrap_or_default();
+        let mut mode = applied.animations.unwrap_or_default();
+        if config.reduced_motion && mode == AnimationMode::Full {
+            mode = AnimationMode::Reduced;
+        }
+        state.ui.animation.mode = mode.for_terminal(capabilities.color, capabilities.unicode);
+        state.ui.config_view = config_view(config, &state);
         if let Some(seconds) = applied.refresh_secs {
             state.ui.prefs.refresh_secs = seconds;
         }
@@ -190,7 +221,58 @@ impl App {
             audible_bell: false,
             bells: 0,
             frames: 0,
+            highlighting: Arc::new(AtomicBool::new(false)),
+            synchronized_output: false,
+            slow_paints: 0,
         }
+    }
+
+    /// Wraps every paint in a synchronized update (terminal mode 2026) so
+    /// that a frame is never shown half drawn. Only for a real terminal that
+    /// supports the mode (see `TerminalCapabilities::synchronized_output`).
+    pub fn set_synchronized_output(&mut self, enabled: bool) {
+        self.synchronized_output = enabled;
+    }
+
+    /// Tells the TUI whether the terminal reports modified keys distinctly
+    /// (asked from the terminal by the host before the loop starts). It
+    /// decides what the help says about Shift+Enter.
+    pub fn set_keyboard_enhancement(&mut self, enabled: bool) {
+        self.state.ui.terminal.capabilities.keyboard_enhancement = enabled;
+        self.state.ui.prefs.shift_enter = enabled;
+    }
+
+    /// Advances the animation clock by `delta`, exactly like a frame of the
+    /// event loop does. Tests and embedding hosts step animations with it;
+    /// nothing in the TUI reads a clock while rendering.
+    pub fn advance(&mut self, delta: Duration) -> bool {
+        self.handle(TuiEvent::Frame(delta))
+    }
+
+    /// The delay until the next animation frame: `None` while nothing on
+    /// screen is animated, which is when the loop schedules no frame.
+    #[must_use]
+    pub fn animation_demand(&self) -> Option<Duration> {
+        animation::demand(&self.state)
+    }
+
+    /// Starts a blocking worker for queued syntax highlighting, if there is
+    /// work and no worker is running. The worker is owned by the app's task
+    /// set; when it is done it asks for a redraw.
+    fn pump_highlights(&mut self) {
+        while self.tasks.try_join_next().is_some() {}
+        let cache = self.state.ui.render.clone();
+        if !cache.highlighter().has_pending() || self.highlighting.swap(true, Ordering::AcqRel) {
+            return;
+        }
+        let busy = Arc::clone(&self.highlighting);
+        let events = self.events_tx.clone();
+        self.tasks.spawn_blocking(move || {
+            cache.highlighter().run_pending(HIGHLIGHT_BATCH);
+            busy.store(false, Ordering::Release);
+            // A full channel means events are flowing and a frame follows.
+            let _ = events.try_send(TuiEvent::Terminal(TerminalEvent::Redraw));
+        });
     }
 
     /// The state, read-only.
@@ -285,8 +367,32 @@ impl App {
     ///
     /// The backend's error.
     pub fn draw<B: Backend>(&mut self, terminal: &mut Terminal<B>) -> Result<(), B::Error> {
-        terminal.draw(|frame| layouts::render(&self.state, &self.registries, frame))?;
+        let started = std::time::Instant::now();
+        if self.synchronized_output {
+            use std::io::Write;
+            let mut out = std::io::stdout();
+            let _ = crossterm::execute!(out, crossterm::terminal::BeginSynchronizedUpdate);
+            let _ = out.flush();
+        }
+        let drawn = terminal.draw(|frame| layouts::render(&self.state, &self.registries, frame));
+        if self.synchronized_output {
+            use std::io::Write;
+            let mut out = std::io::stdout();
+            let _ = crossterm::execute!(out, crossterm::terminal::EndSynchronizedUpdate);
+            let _ = out.flush();
+        }
+        drawn?;
         self.frames += 1;
+        self.state.ui.redraw = false;
+        // A link on which paints take longer than a tick gets fewer of them.
+        let animation = &mut self.state.ui.animation;
+        if started.elapsed() > animation.specs.tick {
+            self.slow_paints = self.slow_paints.saturating_add(1);
+            animation.slow_link |= self.slow_paints >= SLOW_PAINTS;
+        } else {
+            self.slow_paints = 0;
+        }
+        self.pump_highlights();
         Ok(())
     }
 
@@ -372,18 +478,41 @@ impl App {
         }
         self.start();
         self.draw(terminal).map_err(draw_error)?;
+        let mut last_draw = tokio::time::Instant::now();
+        let mut last_frame = last_draw;
         loop {
+            // Two optional deadlines: the next animation frame (only while
+            // an animation is bound to a moving state) and a draw that the
+            // frame-rate cap postponed.
+            let now = tokio::time::Instant::now();
+            let frame_at = match animation::demand(&self.state) {
+                Some(interval) => Some(last_frame + interval),
+                None => {
+                    last_frame = now;
+                    None
+                }
+            };
+            let paint_cap = self.state.ui.animation.specs.paint_cap;
+            let draw_at = self.state.ui.redraw.then(|| last_draw + paint_cap);
+            let far = now + Duration::from_secs(3600);
             let event = tokio::select! {
                 biased;
-                () = &mut shutdown => TuiEvent::Terminal(TerminalEvent::Shutdown),
+                () = &mut shutdown => Some(TuiEvent::Terminal(TerminalEvent::Shutdown)),
                 event = input.recv() => {
-                    event.unwrap_or(TuiEvent::Terminal(TerminalEvent::Shutdown))
+                    Some(event.unwrap_or(TuiEvent::Terminal(TerminalEvent::Shutdown)))
                 }
-                Some(event) = self.events.recv() => event,
-                _ = ticker.tick() => TuiEvent::Timer(Utc::now()),
+                Some(event) = self.events.recv() => Some(event),
+                () = tokio::time::sleep_until(draw_at.unwrap_or(far)), if draw_at.is_some() => None,
+                () = tokio::time::sleep_until(frame_at.unwrap_or(far)), if frame_at.is_some() => {
+                    let now = tokio::time::Instant::now();
+                    let delta = now.duration_since(last_frame).min(Duration::from_secs(1));
+                    last_frame = now;
+                    Some(TuiEvent::Frame(delta))
+                }
+                _ = ticker.tick() => Some(TuiEvent::Timer(Utc::now())),
             };
-            let tick = matches!(event, TuiEvent::Timer(_));
-            let mut quit = self.handle(event);
+            let tick = matches!(event, Some(TuiEvent::Timer(_)));
+            let mut quit = event.is_some_and(|event| self.handle(event));
             // Coalesce: handle what is already queued before drawing, input
             // first, bounded so a flood cannot postpone the frame forever.
             let mut handled = 1;
@@ -404,7 +533,13 @@ impl App {
             if quit {
                 return Ok(());
             }
-            self.draw(terminal).map_err(draw_error)?;
+            // One render per frame interval at most; nothing to render when
+            // nothing visible changed.
+            let now = tokio::time::Instant::now();
+            if self.state.ui.redraw && now.duration_since(last_draw) >= paint_cap {
+                self.draw(terminal).map_err(draw_error)?;
+                last_draw = now;
+            }
         }
     }
 
@@ -438,4 +573,80 @@ impl App {
             client_live_tasks: report.live_tasks,
         }
     }
+}
+
+/// The configuration in effect as rows for `/config`.
+fn config_view(config: &TuiConfig, state: &AppState) -> Vec<(String, String)> {
+    let prefs = &state.ui.prefs;
+    let capabilities = &state.ui.terminal.capabilities;
+    let on = |value: bool| if value { "on" } else { "off" }.to_owned();
+    let segments = if state.ui.status_segments.is_empty() {
+        "default".to_owned()
+    } else {
+        state.ui.status_segments.join(", ")
+    };
+    vec![
+        ("theme".to_owned(), state.ui.theme.to_string()),
+        (
+            "custom_themes".to_owned(),
+            config.custom_themes.len().to_string(),
+        ),
+        (
+            "colors".to_owned(),
+            format!("{:?}", capabilities.color_depth()).to_lowercase(),
+        ),
+        (
+            "glyphs".to_owned(),
+            if capabilities.unicode {
+                "unicode"
+            } else {
+                "ascii"
+            }
+            .to_owned(),
+        ),
+        ("status_line".to_owned(), segments),
+        (
+            "keybindings".to_owned(),
+            format!("{} override(s)", config.keybindings.len()),
+        ),
+        ("mouse".to_owned(), on(capabilities.mouse)),
+        ("markdown".to_owned(), on(prefs.markdown)),
+        ("syntax_highlighting".to_owned(), on(prefs.highlighting)),
+        ("expand_tool_output".to_owned(), on(prefs.expand_tools)),
+        (
+            "tool_preview_lines".to_owned(),
+            prefs.preview_lines.to_string(),
+        ),
+        ("text_measure".to_owned(), prefs.measure.to_string()),
+        (
+            "composer_max_rows".to_owned(),
+            if prefs.composer_rows == 0 {
+                "a third of the terminal".to_owned()
+            } else {
+                prefs.composer_rows.to_string()
+            },
+        ),
+        (
+            "paste_collapse_lines".to_owned(),
+            prefs.paste_lines.to_string(),
+        ),
+        (
+            "animations".to_owned(),
+            state.ui.animation.mode.label().to_owned(),
+        ),
+        ("bell".to_owned(), on(prefs.bell)),
+        (
+            "toast_secs".to_owned(),
+            state.ui.notifications.ttl_secs.to_string(),
+        ),
+        ("refresh_secs".to_owned(), prefs.refresh_secs.to_string()),
+        (
+            "alternate_screen".to_owned(),
+            on(capabilities.alternate_screen),
+        ),
+        (
+            "keyboard_enhancement".to_owned(),
+            on(capabilities.keyboard_enhancement),
+        ),
+    ]
 }

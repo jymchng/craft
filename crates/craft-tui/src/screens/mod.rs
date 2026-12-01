@@ -25,7 +25,11 @@
 pub mod approvals;
 pub mod conversation;
 pub mod help;
+pub mod info;
+pub mod new_session;
+pub mod palette;
 pub mod sessions;
+pub mod tasks;
 
 use std::sync::Arc;
 
@@ -37,7 +41,7 @@ use crate::commands::CommandRegistry;
 use crate::commands::keybindings::{KeyScope, KeybindingRegistry};
 use crate::navigation::{NavigationRegistry, RouteDefinition, RouteId};
 use crate::state::{AppState, ApplicationCache, ClientState, UiState};
-use crate::themes::{Glyphs, Theme};
+use crate::themes::{ColorDepth, Glyphs, Theme};
 
 /// How a screen is placed in the shell.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -57,6 +61,8 @@ pub struct RenderContext<'a> {
     pub theme: &'a Theme,
     /// The active glyph set (Unicode or ASCII).
     pub glyphs: Glyphs,
+    /// How many colours the terminal shows.
+    pub depth: ColorDepth,
     /// Commands (for help and hints).
     pub commands: &'a CommandRegistry,
     /// Keybindings (for help and hints).
@@ -76,6 +82,11 @@ pub struct UpdateContext<'a> {
     pub commands: &'a CommandRegistry,
     /// Keybindings, read-only.
     pub keys: &'a KeybindingRegistry,
+    /// The active theme (layout needs the same styles as rendering to share
+    /// its cache).
+    pub theme: &'a Theme,
+    /// The active glyph set.
+    pub glyphs: Glyphs,
     /// Rows that fit in the screen's area (for paging).
     pub page: usize,
 }
@@ -167,6 +178,10 @@ pub fn builtin() -> Vec<Arc<dyn Screen>> {
         Arc::new(sessions::SessionsScreen),
         Arc::new(approvals::ApprovalsScreen),
         Arc::new(help::HelpScreen),
+        Arc::new(palette::PaletteScreen),
+        Arc::new(tasks::TasksScreen),
+        Arc::new(new_session::NewSessionScreen),
+        Arc::new(info::InfoScreen),
     ]
 }
 

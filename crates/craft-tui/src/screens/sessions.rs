@@ -16,8 +16,8 @@ use crate::actions::{AppCommand, ClientAction, NavAction, TuiAction, UiAction};
 use crate::commands::keybindings::KeyScope;
 use crate::components::{text, widgets};
 use crate::navigation::{RouteDefinition, routes};
-use crate::state::{AppState, UiState};
-use craft_protocol::dto::Session;
+use crate::state::{AppState, ApplicationCache, SessionFilter, UiState, is_active_status};
+use craft_protocol::dto::{ExecutionMode, Session, SessionStatus};
 use crossterm::event::KeyCode;
 
 /// The session browser.
@@ -47,6 +47,27 @@ pub fn describe(session: &Session, open: bool, approvals: usize) -> String {
         row.push_str("  (child agent)");
     }
     row
+}
+
+/// The sessions the browser lists for a filter and a search text.
+#[must_use]
+pub fn visible<'a>(
+    app: &'a ApplicationCache,
+    filter: SessionFilter,
+    search: &str,
+) -> Vec<&'a Session> {
+    app.search_sessions(search)
+        .into_iter()
+        .filter(|session| match filter {
+            SessionFilter::Recent => true,
+            SessionFilter::Active => is_active_status(session.status),
+            SessionFilter::Waiting => matches!(
+                session.status,
+                SessionStatus::WaitingForApproval | SessionStatus::WaitingForInput
+            ),
+            SessionFilter::Background => session.execution_mode != ExecutionMode::Foreground,
+        })
+        .collect()
 }
 
 impl Screen for SessionsScreen {
@@ -81,7 +102,7 @@ impl Screen for SessionsScreen {
         action: &UiAction,
     ) -> Vec<TuiAction> {
         let browser = &mut ui.sessions;
-        let visible = ctx.app.search_sessions(&browser.search);
+        let visible = visible(ctx.app, browser.filter, &browser.search);
         let len = visible.len();
         browser.selected = browser.selected.min(len.saturating_sub(1));
         let page = isize::try_from(ctx.page.max(2) - 1).unwrap_or(isize::MAX);
@@ -96,6 +117,14 @@ impl Screen for SessionsScreen {
             UiAction::First => browser.selected = 0,
             UiAction::Last => browser.selected = len.saturating_sub(1),
             UiAction::Screen(name) if name == "search" => browser.searching = true,
+            UiAction::NextTab if !browser.searching => {
+                browser.filter = browser.filter.cycle(1);
+                browser.selected = 0;
+            }
+            UiAction::PrevTab if !browser.searching => {
+                browser.filter = browser.filter.cycle(-1);
+                browser.selected = 0;
+            }
             UiAction::Screen(name) if name == "archive" => {
                 if let Some(session) = visible.get(browser.selected) {
                     return vec![TuiAction::confirm(
@@ -154,11 +183,21 @@ impl Screen for SessionsScreen {
         let state = ctx.state;
         let browser = &state.ui.sessions;
         let mut list_area = area;
-        if area.height > 2 {
+        if area.height > 3 {
+            let tabs: Vec<String> = SessionFilter::ALL
+                .iter()
+                .map(|filter| {
+                    if *filter == browser.filter {
+                        format!("[{}]", filter.label())
+                    } else {
+                        format!(" {} ", filter.label())
+                    }
+                })
+                .collect();
             let search = if browser.searching {
                 format!("search: {}_", browser.search)
             } else if browser.search.is_empty() {
-                "/ search   Enter open   n new   x archive   Esc close".to_owned()
+                "/ search  Enter open  n new  x archive  Tab filter  Esc close".to_owned()
             } else {
                 format!("search: {}   (/ to edit, Esc clears)", browser.search)
             };
@@ -167,23 +206,31 @@ impl Screen for SessionsScreen {
             } else {
                 ctx.theme.dim
             };
-            let line = text::truncate(&search, usize::from(area.width), ctx.glyphs.ellipsis);
+            let width = usize::from(area.width);
             frame.render_widget(
-                Paragraph::new(Line::styled(line, style)),
-                Rect { height: 1, ..area },
+                Paragraph::new(vec![
+                    Line::styled(
+                        text::truncate(&tabs.join(" "), width, ctx.glyphs.ellipsis),
+                        ctx.theme.accent,
+                    ),
+                    Line::styled(text::truncate(&search, width, ctx.glyphs.ellipsis), style),
+                ]),
+                Rect { height: 2, ..area },
             );
             list_area = Rect {
-                y: area.y + 1,
-                height: area.height - 1,
+                y: area.y + 2,
+                height: area.height - 2,
                 ..area
             };
         }
-        let visible = state.app.search_sessions(&browser.search);
+        let visible = visible(&state.app, browser.filter, &browser.search);
         if visible.is_empty() {
             let message = if !state.app.sessions_loaded {
                 "Loading sessions..."
             } else if state.app.sessions.is_empty() {
                 "No sessions yet. Press n (or type /new) to create one."
+            } else if browser.search.is_empty() {
+                "No session in this filter. Tab shows another one."
             } else {
                 "No session matches the search."
             };

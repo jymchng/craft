@@ -1,9 +1,8 @@
-//! Pending approvals of every session (PRD 06 §7.3) and the approval dialog
-//! content.
+//! Pending approvals of every session (PRD 06 §7.3).
 //!
 //! The list owns `UiState::approvals`. Activating a row asks the dispatcher
-//! to show the approval dialog; deciding is an application command emitted by
-//! the dialog's keybindings, never by this screen.
+//! to show the approval prompt (`screens::conversation::prompt`); deciding
+//! is an application command emitted by the prompt, never by this screen.
 
 use chrono::{DateTime, Utc};
 use craft_protocol::dto::ApprovalRequest;
@@ -32,55 +31,6 @@ pub fn expiry_text(approval: &ApprovalRequest, now: DateTime<Utc>) -> Option<Str
     } else {
         format!("expires in {}m", seconds / 60)
     })
-}
-
-/// The lines of the approval dialog: action, risk, requested permissions,
-/// payload summary, expiry countdown and the available decisions. "Allow for
-/// session" is listed only when the server offers it; the safe default is to
-/// do nothing (Esc keeps the approval pending).
-#[must_use]
-pub fn dialog_lines(
-    approval: &ApprovalRequest,
-    now: DateTime<Utc>,
-    can_decide: bool,
-) -> Vec<String> {
-    let mut lines = vec![
-        approval.action_description.clone(),
-        String::new(),
-        format!("risk: {}", approval.risk_level.as_str().to_uppercase()),
-    ];
-    if !approval.requested_permissions.is_empty() {
-        let permissions: Vec<String> = approval
-            .requested_permissions
-            .iter()
-            .map(|p| p.as_str().replace('_', " "))
-            .collect();
-        lines.push(format!("permissions: {}", permissions.join(", ")));
-    }
-    lines.push(format!("session: {}", approval.session_id));
-    if let Some(agent) = &approval.requesting_agent {
-        lines.push(format!("agent: {agent}"));
-    }
-    if let Some(summary) = &approval.request_payload_summary {
-        let mut text = summary.to_string();
-        if text.chars().count() > 400 {
-            text = text.chars().take(397).collect();
-            text.push_str("...");
-        }
-        lines.push(format!("details: {text}"));
-    }
-    if let Some(expiry) = expiry_text(approval, now) {
-        lines.push(expiry);
-    }
-    lines.push(String::new());
-    lines.push(if !can_decide {
-        "This client may not decide approvals.  Esc close".to_owned()
-    } else if AppState::offers_session_scope(approval) {
-        "a approve once   s allow for session   r reject   Esc decide later".to_owned()
-    } else {
-        "a approve once   r reject   Esc decide later".to_owned()
-    });
-    lines
 }
 
 impl Screen for ApprovalsScreen {

@@ -18,9 +18,13 @@
 
 use std::io::{self, Write};
 
-use crossterm::event::{Event, KeyEventKind};
+use crossterm::event::{Event, KeyEventKind, MouseEventKind};
 
 use crate::events::{InputEvent, TerminalEvent, TuiEvent};
+use crate::themes::ColorDepth;
+
+/// Rows one notch of the mouse wheel scrolls.
+pub const WHEEL_ROWS: i16 = 3;
 
 /// What the terminal supports (§11.1).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -32,6 +36,15 @@ pub struct TerminalCapabilities {
     pub color: bool,
     /// 24-bit colour.
     pub true_color: bool,
+    /// The 256-colour palette.
+    pub color_256: bool,
+    /// Synchronized output (mode 2026). crossterm cannot ask the terminal,
+    /// so this is set only for terminals known to implement it.
+    pub synchronized_output: bool,
+    /// The kitty keyboard protocol: Shift+Enter and Ctrl+Enter are reported
+    /// distinctly from Enter. Never guessed from the environment; set after
+    /// asking the terminal (see [`query_keyboard_enhancement`]).
+    pub keyboard_enhancement: bool,
     /// Mouse reporting (every interaction also has a keyboard path).
     pub mouse: bool,
     /// Alternate screen buffer.
@@ -54,6 +67,9 @@ impl TerminalCapabilities {
         unicode: true,
         color: true,
         true_color: false,
+        color_256: true,
+        synchronized_output: false,
+        keyboard_enhancement: false,
         mouse: true,
         alternate_screen: true,
         images: false,
@@ -68,6 +84,9 @@ impl TerminalCapabilities {
         unicode: false,
         color: false,
         true_color: false,
+        color_256: false,
+        synchronized_output: false,
+        keyboard_enhancement: false,
         mouse: false,
         alternate_screen: true,
         images: false,
@@ -98,10 +117,19 @@ impl TerminalCapabilities {
         let color = !dumb && var("NO_COLOR").is_none();
         let kitty = term.contains("kitty") || var("KITTY_WINDOW_ID").is_some();
         let fancy = kitty || program == "iterm.app" || program == "wezterm";
+        let true_color = color && (colorterm == "truecolor" || colorterm == "24bit");
         Self {
             unicode,
             color,
-            true_color: color && (colorterm == "truecolor" || colorterm == "24bit"),
+            true_color,
+            color_256: color && (true_color || term.contains("256color") || fancy),
+            synchronized_output: !dumb
+                && (fancy
+                    || term.contains("alacritty")
+                    || term.contains("foot")
+                    || term.contains("ghostty")
+                    || term.contains("contour")),
+            keyboard_enhancement: false,
             mouse: !dumb,
             alternate_screen: !dumb,
             images: !dumb && fancy,
@@ -109,6 +137,20 @@ impl TerminalCapabilities {
             clipboard: !dumb && fancy,
             cursor_positioning: !dumb,
             resize: is_tty,
+        }
+    }
+
+    /// How many colours the terminal shows: 24-bit, 256, 16 or none.
+    #[must_use]
+    pub const fn color_depth(&self) -> ColorDepth {
+        if !self.color {
+            ColorDepth::None
+        } else if self.true_color {
+            ColorDepth::TrueColor
+        } else if self.color_256 {
+            ColorDepth::Ansi256
+        } else {
+            ColorDepth::Ansi16
         }
     }
 
@@ -201,6 +243,9 @@ pub struct CrosstermOps {
     pub alternate_screen: bool,
     /// Enable mouse reporting.
     pub mouse: bool,
+    /// Ask the terminal to report modified keys distinctly (kitty keyboard
+    /// protocol), so that Shift+Enter differs from Enter.
+    pub keyboard_enhancement: bool,
 }
 
 impl CrosstermOps {
@@ -210,6 +255,7 @@ impl CrosstermOps {
         Self {
             alternate_screen: capabilities.alternate_screen,
             mouse: mouse && capabilities.mouse,
+            keyboard_enhancement: capabilities.keyboard_enhancement,
         }
     }
 }
@@ -222,7 +268,20 @@ impl TerminalOps for CrosstermOps {
         if self.alternate_screen {
             execute!(out, terminal::EnterAlternateScreen)?;
         }
-        execute!(out, event::EnableBracketedPaste, cursor::Hide)?;
+        execute!(
+            out,
+            event::EnableBracketedPaste,
+            event::EnableFocusChange,
+            cursor::Hide
+        )?;
+        if self.keyboard_enhancement {
+            execute!(
+                out,
+                event::PushKeyboardEnhancementFlags(
+                    event::KeyboardEnhancementFlags::DISAMBIGUATE_ESCAPE_CODES
+                )
+            )?;
+        }
         if self.mouse {
             execute!(out, event::EnableMouseCapture)?;
         }
@@ -230,11 +289,19 @@ impl TerminalOps for CrosstermOps {
     }
 
     fn leave(&mut self) -> io::Result<()> {
-        restore_stdout(self.alternate_screen, self.mouse)
+        restore_stdout(self.alternate_screen, self.mouse, self.keyboard_enhancement)
     }
 }
 
-fn restore_stdout(alternate_screen: bool, mouse: bool) -> io::Result<()> {
+/// Asks the terminal whether it implements the kitty keyboard protocol. This
+/// writes a query and waits briefly for the answer, so it must run before the
+/// input task starts reading; any failure means "no".
+#[must_use]
+pub fn query_keyboard_enhancement() -> bool {
+    crossterm::terminal::supports_keyboard_enhancement().unwrap_or(false)
+}
+
+fn restore_stdout(alternate_screen: bool, mouse: bool, keyboard: bool) -> io::Result<()> {
     use crossterm::{cursor, event, execute, terminal};
     let mut out = io::stdout();
     let mut first_error = None;
@@ -246,7 +313,15 @@ fn restore_stdout(alternate_screen: bool, mouse: bool) -> io::Result<()> {
     if mouse {
         note(execute!(out, event::DisableMouseCapture));
     }
-    note(execute!(out, event::DisableBracketedPaste, cursor::Show));
+    if keyboard {
+        note(execute!(out, event::PopKeyboardEnhancementFlags));
+    }
+    note(execute!(
+        out,
+        event::DisableFocusChange,
+        event::DisableBracketedPaste,
+        cursor::Show
+    ));
     if alternate_screen {
         note(execute!(out, terminal::LeaveAlternateScreen));
     }
@@ -272,14 +347,15 @@ pub fn install_panic_hook() {
             if crate::extensions::isolation_active() {
                 return;
             }
-            let _ = restore_stdout(true, true);
+            let _ = restore_stdout(true, true, true);
             previous(info);
         }));
     });
 }
 
-/// Converts a crossterm event into a typed event. Key releases and mouse
-/// events yield `None` (every interaction has a keyboard path).
+/// Converts a crossterm event into a typed event. Key releases yield `None`;
+/// of the mouse only the wheel is used (every interaction has a keyboard
+/// path).
 #[must_use]
 pub fn convert(event: Event) -> Option<TuiEvent> {
     match event {
@@ -287,6 +363,11 @@ pub fn convert(event: Event) -> Option<TuiEvent> {
             Some(TuiEvent::Input(InputEvent::Key(key)))
         }
         Event::Paste(text) => Some(TuiEvent::Input(InputEvent::Paste(text))),
+        Event::Mouse(mouse) => match mouse.kind {
+            MouseEventKind::ScrollUp => Some(TuiEvent::Input(InputEvent::Scroll(-WHEEL_ROWS))),
+            MouseEventKind::ScrollDown => Some(TuiEvent::Input(InputEvent::Scroll(WHEEL_ROWS))),
+            _ => None,
+        },
         Event::Resize(width, height) => {
             Some(TuiEvent::Terminal(TerminalEvent::Resize(width, height)))
         }

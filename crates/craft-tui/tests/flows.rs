@@ -14,7 +14,7 @@ use craft_tui::actions::TuiAction;
 use craft_tui::events::{TerminalEvent, TuiEvent};
 use craft_tui::navigation::routes;
 use craft_tui::state::{ActivityKind, ActivityState, AppState, Dialog, StreamLink};
-use craft_tui::testing::{alt, buffer_text, char_key, ctrl, key, render_to_string, typed};
+use craft_tui::testing::{buffer_text, char_key, ctrl, key, render_to_string, typed};
 use crossterm::event::KeyCode;
 use ratatui::Terminal;
 use ratatui::backend::TestBackend;
@@ -99,7 +99,7 @@ async fn full_conversation_flow_preserves_state_across_navigation() {
 
     // 3. Send a message (with an idempotency key).
     send(&mut app, typed("please fix the parser"));
-    app.handle(alt(KeyCode::Enter));
+    app.handle(key(KeyCode::Enter));
     until(&mut app, "the turn to start", |s| {
         s.view()
             .is_some_and(|v| v.active_turn().is_some() && v.items.len() == 1)
@@ -125,13 +125,13 @@ async fn full_conversation_flow_preserves_state_across_navigation() {
     .await;
     let text = screen(&app);
     assert!(
-        text.contains("assistant [running]") && text.contains("Looking at the tokenizer…"),
+        text.contains("responding") && text.contains("Looking at the tokenizer…"),
         "{text}"
     );
 
     // Input typed while the agent works is queued, not sent.
     send(&mut app, typed("also add a test"));
-    app.handle(alt(KeyCode::Enter));
+    app.handle(key(KeyCode::Enter));
     assert_eq!(app.state().ui.conversation.queue.len(), 1);
     assert_eq!(server.requests("turn.start").len(), 1);
 
@@ -191,7 +191,7 @@ async fn full_conversation_flow_preserves_state_across_navigation() {
     app.handle(key(KeyCode::PageUp));
     let scroll = app.state().ui.conversation.scroll;
     let before = app.state().view().unwrap().projection();
-    app.handle(ctrl(KeyCode::Char('o')));
+    app.handle(ctrl(KeyCode::Char('s')));
     assert_eq!(
         app.state().ui.navigation.current().as_str(),
         routes::SESSIONS
@@ -259,7 +259,7 @@ async fn two_tuis_converge_and_share_approvals() {
     assert_eq!(server.subscribers(&session), 2);
 
     send(&mut one, typed("go"));
-    one.handle(alt(KeyCode::Enter));
+    one.handle(key(KeyCode::Enter));
     let message = {
         until(&mut one, "the turn", |s| {
             s.view().unwrap().active_turn().is_some()
@@ -285,7 +285,7 @@ async fn two_tuis_converge_and_share_approvals() {
             app.state().ui.overlays.dialog,
             Some(Dialog::Approval(_))
         ));
-        assert!(screen(app).contains("s allow for session"));
+        assert!(screen(app).contains("Approve for this session"));
     }
     assert_eq!(
         one.state().view().unwrap().projection(),
@@ -315,7 +315,11 @@ async fn two_tuis_converge_and_share_approvals() {
         server.requests("permission.approve")[0]["params"]["scope"],
         "session"
     );
-    assert!(notices(&two).iter().any(|n| n == "Approval approved"));
+    assert!(
+        notices(&two)
+            .iter()
+            .any(|n| n.starts_with("Approval approved"))
+    );
     assert_eq!(
         one.state().view().unwrap().projection(),
         two.state().view().unwrap().projection()
@@ -507,7 +511,7 @@ async fn failures_unsupported_methods_and_cancellation() {
     // A rejected message comes back to the composer; a retry works.
     server.fail("turn.start", ErrorKind::Validation, "input too long");
     send(&mut app, typed("hello"));
-    app.handle(alt(KeyCode::Enter));
+    app.handle(key(KeyCode::Enter));
     until(&mut app, "the rejection", |s| {
         s.ui.conversation.sending.is_none()
     })
@@ -515,7 +519,7 @@ async fn failures_unsupported_methods_and_cancellation() {
     assert_eq!(app.state().ui.conversation.composer.text(), "hello");
     assert!(notices(&app).last().unwrap().contains("input too long"));
     server.clear_failure("turn.start");
-    app.handle(alt(KeyCode::Enter));
+    app.handle(key(KeyCode::Enter));
     until(&mut app, "the retry", |s| {
         s.view().unwrap().active_turn().is_some()
     })
@@ -588,6 +592,13 @@ async fn event_loop_runs_headless_and_stops_on_quit_signal_or_closed_input() {
                 .unwrap();
             // Let the loop draw what was typed before asking it to quit.
             tokio::time::sleep(Duration::from_millis(150)).await;
+            // On a starved machine the sleep may end before the loop was
+            // polled again; yielding hands it the turn it needs to paint
+            // (frames are capped, so the quit key must not share a batch
+            // with the keys typed above).
+            for _ in 0..4 {
+                tokio::task::yield_now().await;
+            }
             input.send(ctrl(KeyCode::Char('q'))).await.unwrap();
             input
         }

@@ -9,6 +9,8 @@
 
 #[cfg(test)]
 pub(crate) mod fixtures;
+#[cfg(test)]
+mod snapshot_tests;
 
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use ratatui::Terminal;
@@ -38,6 +40,15 @@ pub fn buffer_text(buffer: &Buffer) -> String {
     out
 }
 
+/// Renders the whole interface at `width` x `height` and returns the buffer
+/// (text and styles).
+#[must_use]
+pub fn render_buffer(state: &AppState, registries: &Registries, width: u16, height: u16) -> Buffer {
+    let Ok(mut terminal) = Terminal::new(TestBackend::new(width, height));
+    let Ok(_) = terminal.draw(|frame| layouts::render(state, registries, frame));
+    terminal.backend().buffer().clone()
+}
+
 /// Renders the whole interface at `width` x `height` and returns it as text.
 #[must_use]
 pub fn render_to_string(
@@ -46,9 +57,7 @@ pub fn render_to_string(
     width: u16,
     height: u16,
 ) -> String {
-    let Ok(mut terminal) = Terminal::new(TestBackend::new(width, height));
-    let Ok(_) = terminal.draw(|frame| layouts::render(state, registries, frame));
-    buffer_text(terminal.backend().buffer())
+    buffer_text(&render_buffer(state, registries, width, height))
 }
 
 /// A key press without modifiers.

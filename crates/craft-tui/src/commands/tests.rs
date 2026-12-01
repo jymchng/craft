@@ -83,9 +83,14 @@ fn errors_are_helpful() {
         unavailable.to_string(),
         "/steer: open a session first (/sessions)"
     );
-    let reserved = registry.run_slash("/tmux", &h.state).unwrap_err();
+    let reserved = registry.run_slash("/plan", &h.state).unwrap_err();
     assert!(matches!(reserved, CommandError::Unavailable { .. }));
-    assert!(reserved.to_string().contains("arrives with the tmux phase"));
+    assert!(
+        reserved
+            .to_string()
+            .contains("not available yet: Craft needs a plan mode")
+    );
+    assert!(registry.by_slash("tmux").is_none(), "tmux is out of scope");
     let invalid = registry
         .run_slash("/resume not-an-id", &h.state)
         .unwrap_err();

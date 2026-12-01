@@ -1,4 +1,4 @@
-//! Terminal UI client for craft: the architectural foundation.
+//! Terminal UI client for craft.
 //!
 //! The TUI is a **client of Craft, not the owner of Craft's application
 //! logic**. It depends on `craft-client` and `craft-protocol` and on no other
@@ -25,6 +25,7 @@
 //! |---|---|
 //! | [`events`] | typed event categories and typed errors |
 //! | [`actions`] | typed actions (six categories) and effects |
+//! | [`animation`] | the animation clock, its spec table and pure primitives |
 //! | [`dispatch`] | the central dispatcher: events and actions to state and effects |
 //! | [`state`] | three state layers; the session projection and activity model |
 //! | [`client`] | the client integration layer (requests, responses, runner) |
@@ -39,10 +40,12 @@
 //! | [`app`] | wiring, configuration, the central event loop |
 //! | [`testing`] | headless helpers |
 //!
-//! This crate is the *foundation*: the presentation is deliberately plain
-//! (conversation first, temporary overlays, no sidebar). The visual design,
-//! Markdown and syntax highlighting and the richer interactive features are
-//! later phases that plug into the contracts defined here; see
+//! The interface is conversation first: one transcript column with
+//! Markdown, syntax highlighting and structured tool activity, a composer
+//! pinned to the bottom, the approval prompt in its place when a decision is
+//! needed, a status line of real data, and temporary overlays (sessions,
+//! tasks, approvals, command palette, help). There is no sidebar. The design
+//! is described in `docs/tui/design.md`, the structure in
 //! `docs/architecture/tui.md`.
 //!
 //! Entry point: [`run`]. A host connects a [`craft_client::Client`]
@@ -50,6 +53,7 @@
 #![warn(missing_docs)]
 
 pub mod actions;
+pub mod animation;
 pub mod app;
 pub mod client;
 pub mod commands;
@@ -185,13 +189,24 @@ pub async fn run(client: Client, options: TuiOptions) -> Result<(), TuiError> {
     let deadline = options.shutdown_deadline.unwrap_or(Duration::from_secs(3));
     let mouse = options.config.mouse;
     let bell = options.config.bell;
+    let alternate_screen = options.config.alternate_screen;
+    let keyboard = options.config.keyboard_enhancement;
     let mut app = App::new(client, options);
     app.set_audible_bell(bell);
 
     terminal::install_panic_hook();
+    // Ask the terminal about the keyboard protocol before anything reads
+    // input: the answer arrives on stdin.
+    let cursor = app.state().ui.terminal.capabilities.cursor_positioning;
+    let enhanced = keyboard != Some(false) && cursor && terminal::query_keyboard_enhancement();
+    app.set_keyboard_enhancement(enhanced);
     let capabilities = app.state().ui.terminal.capabilities;
-    let mut guard = TerminalGuard::enter(CrosstermOps::for_capabilities(&capabilities, mouse))
-        .map_err(io_error)?;
+    app.set_synchronized_output(capabilities.synchronized_output);
+    let mut ops = CrosstermOps::for_capabilities(&capabilities, mouse);
+    if let Some(alternate_screen) = alternate_screen {
+        ops.alternate_screen = alternate_screen && capabilities.alternate_screen;
+    }
+    let mut guard = TerminalGuard::enter(ops).map_err(io_error)?;
     let result = async {
         let mut terminal =
             Terminal::new(CrosstermBackend::new(std::io::stdout())).map_err(io_error)?;

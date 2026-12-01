@@ -1,0 +1,24 @@
+---
+source: crates/craft-tui/src/testing/snapshot_tests.rs
+expression: "h.screen(*width, *height)"
+---
+craft · api-server · Fix the flaky login test › Sessions › …
+
+╭ New session ─────────────────────────────────────────────╮
+│▶ Title          _                                        │
+│  Workspace      (none)  1 known                          │
+│  Project                                                 │
+│  Mode           foreground                               │
+│  First message                                           │
+│  Create         press Enter to create the session        │
+│                                                          │
+│Up/Down or Tab moves, Enter next field / create, Esc canc…│
+│                                                          │
+│                                                          │
+│                                                          │
+│                                                          │
+│                                                          │
+│                                                          │
+╰──────────────────────────────────────────────────────────╯
+❯ Message craft, / for commands, @ for paths
+completed · craft-large                              F1 help

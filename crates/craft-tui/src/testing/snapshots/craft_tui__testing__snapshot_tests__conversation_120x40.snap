@@ -1,0 +1,44 @@
+---
+source: crates/craft-tui/src/testing/snapshot_tests.rs
+expression: "h.screen(*width, *height)"
+---
+craft · api-server · Fix the flaky login test
+❯ Fix the flaky login test and explain what was wrong.
+
+● What was wrong
+
+  The test raced the token refresh: it read session.token before the refresh finished.
+
+  1. Await the refresh
+  2. Assert on the new token
+     • not on the cached one
+
+  rust
+  │ let token = session.refresh().await?;
+  │ assert_eq!(token.user, "ada");
+
+  File           │ Change
+  ───────────────┼───────
+  tests/login.rs │  +3 -1
+
+  See the guide (https://example.com/auth).
+
+  completed in 12s · 1.8k in / 412 out tokens
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+❯ Message craft, / for commands, @ for paths
+completed · craft-large · src/api-server (fix/login) · last turn 1.8k in / 412 out · viewing (not attached)      F1 help

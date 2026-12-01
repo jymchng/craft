@@ -118,6 +118,9 @@ pub struct CommandDefinition {
     pub reserved: bool,
     /// Id of the extension that provides the command, if any.
     pub extension: Option<String>,
+    /// The Craft capability this command waits for. Such a command is listed
+    /// but can never run; this text says exactly what is missing.
+    pub missing: Option<String>,
     available: Option<Availability>,
     completer: Option<Completer>,
     handler: CommandHandler,
@@ -153,10 +156,32 @@ impl CommandDefinition {
             arguments: String::new(),
             reserved: false,
             extension: None,
+            missing: None,
             available: None,
             completer: None,
             handler: Arc::new(handler),
         }
+    }
+
+    /// A command the product needs but Craft cannot do yet. It is listed
+    /// everywhere (completion, palette, help) as unavailable, with `missing`
+    /// naming the capability that has to exist first. It never pretends to
+    /// work.
+    #[must_use]
+    pub fn unavailable(slash: &str, title: &str, description: &str, missing: &str) -> Self {
+        let reason = format!("not available yet: Craft needs {missing}");
+        let refusal = reason.clone();
+        let mut command = Self::new(
+            &format!("unavailable.{slash}"),
+            title,
+            CommandCategory::System,
+            move |_| Err(refusal.clone()),
+        )
+        .slash(slash)
+        .describe(description)
+        .available(move |_| Err(reason.clone()));
+        command.missing = Some(missing.to_owned());
+        command
     }
 
     /// A command that always emits the same actions.
@@ -349,6 +374,15 @@ pub fn fuzzy_score(query: &str, text: &str) -> Option<i32> {
         score -= i32::try_from(found - position).unwrap_or(i32::MAX).min(5);
         previous = Some(found);
         position = found + 1;
+    }
+    // An exact match beats every partial one.
+    let needle: Vec<char> = query
+        .to_lowercase()
+        .chars()
+        .filter(|c| !c.is_whitespace())
+        .collect();
+    if !needle.is_empty() && needle == text {
+        score += 30;
     }
     Some(score)
 }

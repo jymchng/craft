@@ -1,0 +1,8 @@
+---
+source: crates/craft-tui/src/testing/snapshot_tests.rs
+expression: frames
+---
+   0 ms: ⠋ waiting for model · 0s · craft-large · src/api-server (fix/login)      F1 help
+  80 ms: ⠙ waiting for model · 0s · craft-large · src/api-server (fix/login)      F1 help
+ 160 ms: ⠹ waiting for model · 0s · craft-large · src/api-server (fix/login)      F1 help
+ 240 ms: ⠸ waiting for model · 0s · craft-large · src/api-server (fix/login)      F1 help

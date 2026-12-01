@@ -1,18 +1,20 @@
 //! Looking at and signalling operating-system processes, without `unsafe`.
 //!
 //! A pid alone does not identify a process: the kernel reuses pids. The pid
-//! file therefore also records a **start token** (the process start time as
-//! the kernel reports it), and a process is "the daemon" only when both match.
+//! file therefore also records when the daemon started, and a process is
+//! "the daemon" only if it exists and did not start *after* that moment (a
+//! process that reused the pid necessarily started later).
+
+use chrono::{DateTime, Utc};
 
 /// What the manager needs to know about processes. A trait so the pid-reuse
 /// guard can be tested without real processes.
 pub trait ProcessTable: Send + Sync {
     /// True when a process with this pid exists and is not a zombie.
     fn is_alive(&self, pid: u32) -> bool;
-    /// An opaque token that differs between two processes that had the same
-    /// pid at different times (the kernel's start time). `None` when the
-    /// platform cannot tell.
-    fn start_token(&self, pid: u32) -> Option<String>;
+    /// When the process with this pid started, where the platform exposes it
+    /// (Linux). `None` means "cannot tell".
+    fn start_time(&self, pid: u32) -> Option<DateTime<Utc>>;
 }
 
 /// Signals the manager sends.
@@ -28,22 +30,46 @@ pub enum Signal {
 #[derive(Debug, Clone, Copy, Default)]
 pub struct SystemProcesses;
 
-/// Parses `/proc/<pid>/stat`: returns `(state, starttime)`. The command name
-/// (field 2) may contain spaces and parentheses, so fields are counted after
-/// the last `)`.
+/// Parses `/proc/<pid>/stat`: returns `(state, starttime in clock ticks since
+/// boot)`. The command name (field 2) may contain spaces and parentheses, so
+/// fields are counted after the last `)`.
 #[must_use]
-pub fn parse_proc_stat(stat: &str) -> Option<(char, String)> {
+pub fn parse_proc_stat(stat: &str) -> Option<(char, u64)> {
     let rest = &stat[stat.rfind(')')? + 1..];
     let fields: Vec<&str> = rest.split_whitespace().collect();
     // After the command name: field 3 (state) is index 0, field 22
     // (starttime) is index 19.
     let state = fields.first()?.chars().next()?;
-    let start = (*fields.get(19)?).to_owned();
+    let start = fields.get(19)?.parse().ok()?;
     Some((state, start))
 }
 
+/// Extracts the boot time (seconds since the epoch) from `/proc/stat`.
+#[must_use]
+pub fn parse_boot_time(proc_stat: &str) -> Option<i64> {
+    proc_stat
+        .lines()
+        .find_map(|line| line.strip_prefix("btime "))
+        .and_then(|value| value.trim().parse().ok())
+}
+
+/// Converts a start time in clock ticks since boot to wall-clock time.
+#[must_use]
+pub fn start_time_from_ticks(
+    boot_secs: i64,
+    start_ticks: u64,
+    ticks_per_sec: u64,
+) -> Option<DateTime<Utc>> {
+    if ticks_per_sec == 0 {
+        return None;
+    }
+    let secs = i64::try_from(start_ticks / ticks_per_sec).ok()?;
+    let nanos = (start_ticks % ticks_per_sec) * 1_000_000_000 / ticks_per_sec;
+    DateTime::from_timestamp(boot_secs.checked_add(secs)?, u32::try_from(nanos).ok()?)
+}
+
 #[cfg(target_os = "linux")]
-fn proc_stat(pid: u32) -> Option<(char, String)> {
+fn proc_stat(pid: u32) -> Option<(char, u64)> {
     let stat = std::fs::read_to_string(format!("/proc/{pid}/stat")).ok()?;
     parse_proc_stat(&stat)
 }
@@ -83,23 +109,18 @@ impl ProcessTable for SystemProcesses {
         }
     }
 
-    fn start_token(&self, pid: u32) -> Option<String> {
+    fn start_time(&self, pid: u32) -> Option<DateTime<Utc>> {
         #[cfg(target_os = "linux")]
         {
-            proc_stat(pid).map(|(_, start)| start)
+            let (_, ticks) = proc_stat(pid)?;
+            let boot = parse_boot_time(&std::fs::read_to_string("/proc/stat").ok()?)?;
+            let per_sec = nix::unistd::sysconf(nix::unistd::SysconfVar::CLK_TCK)
+                .ok()
+                .flatten()
+                .and_then(|v| u64::try_from(v).ok())?;
+            start_time_from_ticks(boot, ticks, per_sec)
         }
-        #[cfg(all(unix, not(target_os = "linux")))]
-        {
-            // `ps` prints the start time; it is stable for the life of the
-            // process and differs for a later process with the same pid.
-            let output = std::process::Command::new("ps")
-                .args(["-o", "lstart=", "-p", &pid.to_string()])
-                .output()
-                .ok()?;
-            let text = String::from_utf8_lossy(&output.stdout).trim().to_owned();
-            (!text.is_empty()).then_some(text)
-        }
-        #[cfg(not(unix))]
+        #[cfg(not(target_os = "linux"))]
         {
             let _ = pid;
             None
@@ -143,19 +164,34 @@ mod tests {
     fn proc_stat_survives_hostile_command_names() {
         let stat = "4242 (evil) name (x)) S 1 4242 4242 0 -1 4194304 100 0 0 0 1 2 0 0 20 0 1 0 \
                     987654 1000000 200 18446744073709551615";
-        assert_eq!(parse_proc_stat(stat), Some(('S', "987654".to_owned())));
+        assert_eq!(parse_proc_stat(stat), Some(('S', 987_654)));
         assert_eq!(parse_proc_stat("garbage"), None);
+    }
+
+    #[test]
+    fn start_time_is_boot_time_plus_ticks() {
+        let stat = "cpu  1 2 3\nbtime 1800000000\nprocesses 5\n";
+        assert_eq!(parse_boot_time(stat), Some(1_800_000_000));
+        let start = start_time_from_ticks(1_800_000_000, 250, 100).unwrap();
+        assert_eq!(start.timestamp(), 1_800_000_002);
+        assert_eq!(start.timestamp_subsec_millis(), 500);
+        assert_eq!(start_time_from_ticks(0, 1, 0), None);
     }
 
     #[cfg(target_os = "linux")]
     #[test]
-    fn this_process_is_alive_and_has_a_stable_token() {
+    fn this_process_is_alive_and_started_in_the_past() {
         let me = std::process::id();
         let table = SystemProcesses;
         assert!(table.is_alive(me));
-        let token = table.start_token(me);
-        assert!(token.is_some());
-        assert_eq!(token, table.start_token(me));
+        let started = table.start_time(me).unwrap();
+        assert!(started <= Utc::now() + chrono::Duration::seconds(2));
+        assert!(started > Utc::now() - chrono::Duration::days(365));
+        assert_eq!(
+            table.start_time(me),
+            Some(started),
+            "stable for one process"
+        );
         assert!(!table.is_alive(u32::MAX - 7));
     }
 

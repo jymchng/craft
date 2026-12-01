@@ -207,8 +207,8 @@ daemon's `diagnostics.run`.
 | Field | Type | Notes |
 |---|---|---|
 | `state` | string | `running`, `starting`, `stopped`, `stale`. |
-| `managed` | boolean | The pid file identifies the daemon. |
-| `pid` | integer or null | Only a pid whose start time matched the pid file. |
+| `managed` | boolean | The daemon's pid file identifies a live process. |
+| `pid` | integer or null | From the daemon's pid file, only when that process is alive and did not start after the file was written. |
 | `uptime_secs`, `health` | from `system.health` | Null when not running. |
 | `server_version`, `protocol` | from `system.version` | |
 | `active_sessions` | integer or null | Sessions that are queued, running, waiting or recovering. |

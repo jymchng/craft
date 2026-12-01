@@ -6,6 +6,16 @@ use crate::connect::{self, ConnectionKind};
 use crate::context::Ctx;
 use crate::error::{CliError, DAEMON_START_HINT, ExitCode};
 
+/// The options handed to the TUI.
+///
+/// HOOK(tui-config): the TUI crate does not read configuration itself. Once
+/// `craft_tui::TuiOptions` carries a plain `TuiConfig`, build it here from
+/// `ctx.config_or_default()` (craft-config) and set it on the options. The
+/// skeleton has no such field yet, so the defaults are passed.
+fn tui_options(_ctx: &mut Ctx) -> TuiOptions {
+    TuiOptions::default()
+}
+
 /// Connects and runs the TUI. Without a running daemon the exact command to
 /// start one is printed (exit 3); the CLI never starts a daemon implicitly.
 pub async fn run(ctx: &mut Ctx) -> Result<(), CliError> {
@@ -17,7 +27,8 @@ pub async fn run(ctx: &mut Ctx) -> Result<(), CliError> {
             }
             error
         })?;
-    match craft_tui::run(client, TuiOptions::default()).await {
+    let options = tui_options(ctx);
+    match craft_tui::run(client, options).await {
         Ok(()) => Ok(()),
         Err(TuiError::Client(error)) => Err(error.into()),
         Err(error) => Err(CliError::generic(error.to_string())

@@ -108,15 +108,22 @@ fn launch(
     args: &DaemonLaunchArgs,
     foreground: bool,
 ) -> Result<Launch, CliError> {
-    let mut env = path_env(ctx);
-    env.push((
-        "CRAFT_SERVER__UNIX_SOCKET".to_owned(),
+    // The daemon's own flags (see the contract in `crate::daemon`): the
+    // socket this CLI will poll, and the configuration file when the user
+    // selected one. Anything after `--` is passed through unchanged.
+    let mut daemon_args = vec![
+        "--socket".to_owned(),
         manager.files.socket.display().to_string(),
-    ));
+    ];
+    if let Some(config) = &ctx.global.config {
+        daemon_args.push("--config".to_owned());
+        daemon_args.push(config.display().to_string());
+    }
+    daemon_args.extend(args.daemon_args.iter().cloned());
     Ok(Launch {
         bin: daemon_bin(ctx, args.daemon_bin.as_deref())?,
-        args: args.daemon_args.clone(),
-        env,
+        args: daemon_args,
+        env: path_env(ctx),
         foreground,
         ready_timeout: Duration::from_secs(args.wait_timeout.max(1)),
     })

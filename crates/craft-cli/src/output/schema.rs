@@ -266,12 +266,13 @@ pub struct DoctorCounts {
 /// `craft daemon status`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct DaemonStatusOutput {
-    /// `running`, `stopped`, `starting` (process alive, socket not answering)
-    /// or `stale` (leftover files of a dead daemon).
+    /// `running`, `stopped`, `starting` (a daemon process exists but does
+    /// not answer) or `stale` (leftover files of a dead daemon).
     pub state: String,
-    /// True when the pid file written by `craft daemon start` identifies it.
+    /// True when the daemon's pid file identifies a live process.
     pub managed: bool,
-    /// Process id, when known.
+    /// Process id from the daemon's pid file, only when that process is
+    /// alive and did not start after the file was written.
     pub pid: Option<u32>,
     /// Seconds since the daemon started, as reported by `system.health`.
     pub uptime_secs: Option<u64>,

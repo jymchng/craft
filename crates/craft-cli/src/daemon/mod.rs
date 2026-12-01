@@ -7,22 +7,30 @@
 //! the readiness check (`system.health`).
 //!
 //! * [`manager`]: start / stop / inspect, stale-file detection;
-//! * [`pidfile`]: the exclusive pid record with the pid-reuse guard;
-//! * [`lock`]: the control lock that serialises daemon commands;
-//! * [`process`]: liveness, start tokens and signals without `unsafe`;
+//! * [`pidfile`]: reading and validating the daemon's pid record (pid-reuse
+//!   guard);
+//! * [`lock`]: probing the daemon's lock, and the control lock that
+//!   serialises daemon commands;
+//! * [`process`]: liveness, start times and signals without `unsafe`;
 //! * [`logs`]: tail and follow of the log file;
 //! * [`service`]: systemd user unit / launchd agent definitions.
 //!
-//! ## Launch contract
+//! ## Contract with the daemon executable (`craft-daemon`)
 //!
-//! The daemon executable is started with no arguments of its own (extra ones
-//! can be passed after `--`) and with these environment variables, so that it
-//! resolves the same files as the CLI through `craft-config`:
-//! `CRAFT_CONFIG_DIR`, `CRAFT_DATA_DIR`, `CRAFT_STATE_DIR`,
-//! `CRAFT_RUNTIME_DIR`, and `CRAFT_SERVER__UNIX_SOCKET` (the socket the CLI
-//! will poll; an ordinary environment-layer configuration key). It must serve
-//! the protocol on that socket, answer `system.health` when ready, honour
-//! `system.shutdown` and exit on SIGTERM.
+//! The daemon always runs in the foreground of its own process; detaching
+//! it and sending its output to the log file is the CLI's job. It is started
+//! as `craft-daemon --socket <path> [--config <file>] [extra args after --]`
+//! with `CRAFT_CONFIG_DIR`, `CRAFT_DATA_DIR`, `CRAFT_STATE_DIR` and
+//! `CRAFT_RUNTIME_DIR` set to the directories the CLI resolved, so both sides
+//! derive the same files from `craft_config::CraftPaths`.
+//!
+//! The daemon holds an exclusive lock on `CraftPaths::lock_file()` for its
+//! whole lifetime, writes `CraftPaths::pid_file()` (see [`pidfile`]) once it
+//! is listening, and removes the pid file and the socket on graceful
+//! shutdown. It is ready when `system.health` succeeds on the socket; it
+//! stops on `system.shutdown`, and treats SIGTERM as a graceful shutdown.
+//! The CLI never writes the pid file and never takes the daemon lock except
+//! to prove it free before removing leftovers.
 //!
 //! ## Platform limits
 //!

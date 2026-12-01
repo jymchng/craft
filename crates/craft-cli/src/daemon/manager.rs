@@ -1,18 +1,21 @@
 //! Start, stop and inspect the daemon process (PRD 7.7).
 //!
-//! The manager owns four files in the runtime directory:
+//! Who owns which file in the runtime directory:
 //!
-//! | File | Meaning |
-//! |---|---|
-//! | `craft.sock` | the daemon's unix socket (created by the daemon) |
-//! | `craftd.pid` | [`PidRecord`]: pid, start token, executable (created here, exclusively) |
-//! | `craftd.ctl.lock` | [`ControlLock`] held while a start/stop is in progress |
-//! | `craftd.lock` | reserved for the daemon's own single-instance lock; never touched |
+//! | File | Written by | Meaning |
+//! |---|---|---|
+//! | `craft.sock` | daemon | its unix socket; removed on graceful shutdown |
+//! | `craftd.pid` | daemon | [`PidRecord`], written once it listens; removed on graceful shutdown |
+//! | `craftd.lock` | daemon | exclusive lock held for the daemon's whole lifetime |
+//! | `craftd.ctl.lock` | CLI | [`ControlLock`] held while a start/stop is in progress |
 //!
-//! Nothing is assumed from the user's home directory or uid: the runtime
-//! directory, the socket and the pid file are each validated (owner and mode)
-//! before they are believed, and a pid is only signalled after its start
-//! token was matched again.
+//! The CLI reads and validates; it never writes the pid file. It removes a
+//! pid file or socket only after proving both that the recorded process is
+//! dead (or is another process that reused the pid) **and** that the daemon
+//! lock is free. Nothing is assumed from the home directory or the uid: the
+//! runtime directory, the socket and the pid file are each checked (owner and
+//! mode) before they are believed, and a pid is only signalled after it was
+//! matched against the record again.
 
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
@@ -22,7 +25,7 @@ use std::time::{Duration, Instant};
 use craft_client::{ClientError, TransportError};
 use craft_protocol::methods::SystemHealthResult;
 
-use super::lock::{ControlLock, LockError};
+use super::lock::{self, ControlLock, DaemonLock, LockError};
 use super::pidfile::{self, Liveness, PidFile, PidRecord};
 use super::process::{ProcessTable, Signal, SystemProcesses, send_signal};
 use super::{DaemonFiles, logs};
@@ -35,18 +38,23 @@ pub const DAEMON_BIN_NAME: &str = "craft-daemon";
 /// Environment variable naming the daemon executable.
 pub const DAEMON_BIN_ENV: &str = "CRAFT_DAEMON_BIN";
 
-/// How long a just-started daemon that never became ready, or a foreground
-/// daemon that was asked to stop, is given to exit after SIGTERM.
+/// How long a foreground daemon that was asked to stop is given to exit.
 const TERMINATE_GRACE: Duration = Duration::from_secs(45);
+/// How long a daemon that never became ready is given to exit after SIGTERM.
+const FAILED_START_GRACE: Duration = Duration::from_secs(5);
+/// How long the daemon lock may stay held after its process was seen dead
+/// (the kernel releases it when the last thread is gone).
+const LOCK_RELEASE_GRACE: Duration = Duration::from_secs(3);
 
-/// What the daemon is doing, as far as the files, the process table and the
-/// socket can tell.
+/// What the daemon is doing, as far as the files, the process table, the
+/// daemon lock and the socket can tell.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum State {
     /// A daemon answers `system.health` on the socket.
     Running,
-    /// The recorded process is alive (or something holds the socket) but
-    /// nothing answers yet.
+    /// A daemon process exists (it holds the daemon lock, or the recorded
+    /// process is alive, or something accepts on the socket) but nothing
+    /// answers `system.health`.
     Starting,
     /// No daemon and no leftovers.
     Stopped,
@@ -84,14 +92,20 @@ pub struct Inspection {
     /// The pid file's record, when present and valid.
     pub record: Option<PidRecord>,
     /// The daemon's pid, only when the record was matched against the live
-    /// process (pid alive and start token equal).
+    /// process (pid alive and not started after the record was written).
     pub pid: Option<u32>,
     /// The answer to `system.health`, when the daemon answered.
     pub health: Option<SystemHealthResult>,
-    /// Leftovers that can be removed.
+    /// Leftovers that may be removed (the daemon lock was free).
     pub stale: Vec<StaleFile>,
     /// Explanations for the user.
     pub notes: Vec<String>,
+}
+
+impl Inspection {
+    fn live_record(&self) -> Option<&PidRecord> {
+        self.record.as_ref().filter(|_| self.pid.is_some())
+    }
 }
 
 /// How to launch the daemon.
@@ -99,9 +113,9 @@ pub struct Inspection {
 pub struct Launch {
     /// The daemon executable.
     pub bin: PathBuf,
-    /// Extra arguments.
+    /// Its arguments (`--socket <path>`, ...).
     pub args: Vec<String>,
-    /// Environment added to the daemon's (directories, socket).
+    /// Environment added to the daemon's (the resolved directories).
     pub env: Vec<(String, String)>,
     /// Stay attached and stream the daemon's output.
     pub foreground: bool,
@@ -144,7 +158,7 @@ enum Probe {
 
 /// Starts, stops and inspects the daemon.
 pub struct Manager {
-    /// The files it manages.
+    /// The files it works with.
     pub files: DaemonFiles,
     processes: Arc<dyn ProcessTable>,
     /// Deadline of one health probe.
@@ -228,21 +242,23 @@ impl Manager {
         })
     }
 
-    /// Looks at the pid file, the process table and the socket.
+    /// Looks at the pid file, the process table, the socket and, when no
+    /// daemon answers, the daemon lock.
     ///
     /// # Errors
-    /// When the runtime directory, the pid file or the socket is not private
-    /// to the current user: such files are neither believed nor deleted.
+    /// When the runtime directory, the pid file or the socket does not belong
+    /// to the current user or is open to others: such files are neither
+    /// believed nor deleted.
     pub async fn inspect(&self) -> Result<Inspection, CliError> {
         let mut notes = Vec::new();
-        let mut stale = Vec::new();
+        let mut candidates = Vec::new();
         if !self.check_runtime_dir()? {
             return Ok(Inspection {
                 state: State::Stopped,
                 record: None,
                 pid: None,
                 health: None,
-                stale,
+                stale: Vec::new(),
                 notes,
             });
         }
@@ -261,7 +277,7 @@ impl Manager {
                 );
             }
             PidFile::Corrupt(why) => {
-                stale.push(StaleFile {
+                candidates.push(StaleFile {
                     path: pid_path.clone(),
                     reason: why,
                 });
@@ -279,60 +295,105 @@ impl Manager {
         if let (Some(record), Some(live)) = (&record, &live)
             && let Some(reason) = live.stale_reason(record.pid)
         {
-            stale.push(StaleFile {
+            candidates.push(StaleFile {
                 path: pid_path.clone(),
                 reason,
             });
         }
 
-        let stale_socket = || StaleFile {
-            path: self.files.socket.clone(),
-            reason: "nothing is listening on it".to_owned(),
-        };
-        let (state, health) = match self.probe().await? {
-            Probe::Healthy(health) => {
-                if live_pid.is_none() {
-                    notes.push(
-                        "a daemon answers on the socket but was not started by `craft daemon \
-                         start` (no matching pid file); its pid is unknown"
-                            .to_owned(),
-                    );
-                }
-                (State::Running, Some(health))
+        let probe = self.probe().await?;
+        if let Probe::Healthy(health) = &probe {
+            let health = health.clone();
+            if live_pid.is_none() {
+                notes.push(
+                    "a daemon answers on the socket but no valid pid file identifies it; its \
+                     pid is unknown"
+                        .to_owned(),
+                );
             }
+            // A stale pid file next to a healthy daemon is reported but not
+            // removable: the daemon lock is held.
+            for file in candidates {
+                notes.push(format!(
+                    "{} does not describe the running daemon: {}",
+                    file.path.display(),
+                    file.reason
+                ));
+            }
+            return Ok(Inspection {
+                state: State::Running,
+                record,
+                pid: live_pid,
+                health: Some(health),
+                stale: Vec::new(),
+                notes,
+            });
+        }
+
+        // No daemon answers. Is one alive anyway?
+        let lock_free = match lock::daemon_lock(&self.files.daemon_lock) {
+            DaemonLock::Free(_) => true,
+            DaemonLock::Held => {
+                notes.push(format!(
+                    "a daemon process holds {} but does not answer system.health",
+                    self.files.daemon_lock.display()
+                ));
+                false
+            }
+            DaemonLock::Unknown(why) => {
+                notes.push(format!("the daemon lock could not be examined: {why}"));
+                false
+            }
+        };
+        let mut alive = !lock_free;
+        if live_pid.is_some() {
+            notes.push("the recorded daemon process is alive but does not answer".to_owned());
+            alive = true;
+        }
+        match probe {
             Probe::Unresponsive(why) => {
                 notes.push(format!(
-                    "the socket exists but the daemon does not answer system.health: {why}"
+                    "the socket exists but nothing answers system.health on it: {why}"
                 ));
-                (State::Starting, None)
+                alive = true;
             }
-            Probe::Refused if live_pid.is_some() => {
-                notes.push("the daemon process is alive but is not listening yet".to_owned());
-                (State::Starting, None)
-            }
-            Probe::NoSocket if live_pid.is_some() => {
-                notes.push("the daemon process is alive but has not created its socket".to_owned());
-                (State::Starting, None)
-            }
-            Probe::Refused => {
-                stale.push(stale_socket());
-                (State::Stale, None)
-            }
-            Probe::NoSocket if stale.is_empty() => (State::Stopped, None),
-            Probe::NoSocket => (State::Stale, None),
+            Probe::Refused => candidates.push(StaleFile {
+                path: self.files.socket.clone(),
+                reason: "nothing is listening on it".to_owned(),
+            }),
+            Probe::NoSocket | Probe::Healthy(_) => {}
+        }
+        let (state, stale) = if alive {
+            (State::Starting, Vec::new())
+        } else if candidates.is_empty() {
+            (State::Stopped, Vec::new())
+        } else {
+            (State::Stale, candidates)
         };
         Ok(Inspection {
             state,
             record,
             pid: live_pid,
-            health,
+            health: None,
             stale,
             notes,
         })
     }
 
-    /// Removes the leftovers found by [`Manager::inspect`] and says why.
+    /// Removes the leftovers found by [`Manager::inspect`] and says why. The
+    /// daemon lock is taken for the duration, so no daemon can start while
+    /// its files are being removed; if a daemon holds it, nothing is removed.
     pub fn clean(&self, inspection: &Inspection) -> Vec<String> {
+        if inspection.stale.is_empty() {
+            return Vec::new();
+        }
+        let guard = lock::daemon_lock(&self.files.daemon_lock);
+        if !guard.is_free() {
+            return vec![format!(
+                "stale files were left in place: {} is held by a daemon",
+                self.files.daemon_lock.display()
+            )];
+        }
         let mut cleaned = Vec::new();
         for file in &inspection.stale {
             match std::fs::remove_file(&file.path) {
@@ -348,6 +409,7 @@ impl Manager {
                 )),
             }
         }
+        drop(guard);
         cleaned
     }
 
@@ -389,13 +451,15 @@ impl Manager {
         }
     }
 
-    /// Starts the daemon.
+    /// Starts the daemon. The daemon always runs in the foreground of its own
+    /// process; putting it in the background is done here.
     ///
     /// Background mode: spawns it detached (own process group, stdin closed,
-    /// output appended to the log file), records it in the pid file and polls
-    /// `system.health` until it answers or `ready_timeout` elapses.
-    /// Foreground mode: runs it as a child with inherited output and returns
-    /// when it exits; Ctrl-C / SIGTERM is forwarded as SIGTERM.
+    /// output appended to the log file) and polls `system.health` until it
+    /// answers or `ready_timeout` elapses. Foreground mode: runs it as a
+    /// child with inherited output and returns when it exits; Ctrl-C /
+    /// SIGTERM is forwarded as SIGTERM. In both modes the daemon writes its
+    /// own pid file.
     ///
     /// # Errors
     /// `conflict` when a daemon is already running or starting, or another
@@ -407,7 +471,7 @@ impl Manager {
         note: &mut dyn FnMut(&str),
     ) -> Result<Started, CliError> {
         self.prepare_directories()?;
-        let lock = ControlLock::acquire(&self.files.control_lock).map_err(lock_error)?;
+        let control = ControlLock::acquire(&self.files.control_lock).map_err(lock_error)?;
         let inspection = self.inspect().await?;
         match inspection.state {
             State::Running => {
@@ -461,51 +525,37 @@ impl Manager {
             CliError::generic(format!("cannot run {}: {e}", launch.bin.display()))
                 .with_hint(format!("check --daemon-bin / {DAEMON_BIN_ENV}"))
         })?;
-        let pid = child
+        let child_pid = child
             .id()
             .ok_or_else(|| CliError::generic("the daemon exited immediately"))?;
-        let record = PidRecord {
-            pid,
-            start_token: self.processes.start_token(pid),
-            exe: launch.bin.display().to_string(),
-            started_at: chrono::Utc::now(),
-            socket: self.files.socket.display().to_string(),
-            log_file: (!launch.foreground).then(|| self.files.log_file.display().to_string()),
-            foreground: launch.foreground,
-        };
-        if let Err(error) = pidfile::write_new(&self.files.pid_file, &record) {
-            let _ = send_signal(pid, Signal::Terminate);
-            return Err(CliError::io("create", &self.files.pid_file, &error));
-        }
 
         if launch.foreground {
             // The start is complete; other daemon commands may run now.
-            drop(lock);
+            drop(control);
             note(&format!(
-                "daemon running in the foreground (pid {pid}); Ctrl-C stops it"
+                "daemon running in the foreground (pid {child_pid}); Ctrl-C stops it"
             ));
             let status = tokio::select! {
                 status = child.wait() => status,
                 () = crate::commands::interrupted() => {
                     note("stopping the daemon (SIGTERM)");
-                    let _ = send_signal(pid, Signal::Terminate);
+                    let _ = send_signal(child_pid, Signal::Terminate);
                     match tokio::time::timeout(TERMINATE_GRACE, child.wait()).await {
                         Ok(status) => status,
                         Err(_) => {
                             return Err(CliError::new(
                                 ExitCode::Timeout,
-                                format!("the daemon (pid {pid}) ignored SIGTERM"),
+                                format!("the daemon (pid {child_pid}) ignored SIGTERM"),
                             )
                             .with_hint("stop it with `craft daemon stop --force`"));
                         }
                     }
                 }
             };
-            pidfile::remove_if_owned_by(&self.files.pid_file, pid);
             let status = status
                 .map_err(|e| CliError::generic(format!("cannot wait for the daemon: {e}")))?;
             return Ok(Started {
-                pid,
+                pid: child_pid,
                 cleaned,
                 exited: Some(status.code()),
             });
@@ -514,7 +564,6 @@ impl Manager {
         let deadline = Instant::now() + launch.ready_timeout;
         loop {
             if let Ok(Some(status)) = child.try_wait() {
-                pidfile::remove_if_owned_by(&self.files.pid_file, pid);
                 return Err(CliError::generic(format!(
                     "the daemon exited during startup ({status})"
                 ))
@@ -524,20 +573,17 @@ impl Manager {
                 Ok(Probe::Healthy(_)) => break,
                 Ok(_) => {}
                 Err(error) => {
-                    let _ = send_signal(pid, Signal::Terminate);
-                    let _ = tokio::time::timeout(Duration::from_secs(5), child.wait()).await;
-                    pidfile::remove_if_owned_by(&self.files.pid_file, pid);
+                    // The child is ours and never became a daemon: stop it.
+                    let _ = send_signal(child_pid, Signal::Terminate);
+                    let _ = tokio::time::timeout(FAILED_START_GRACE, child.wait()).await;
                     return Err(error);
                 }
             }
             if Instant::now() >= deadline {
-                let _ = send_signal(pid, Signal::Terminate);
-                let exited = tokio::time::timeout(Duration::from_secs(5), child.wait())
+                let _ = send_signal(child_pid, Signal::Terminate);
+                let exited = tokio::time::timeout(FAILED_START_GRACE, child.wait())
                     .await
                     .is_ok();
-                if exited {
-                    pidfile::remove_if_owned_by(&self.files.pid_file, pid);
-                }
                 let mut message = format!(
                     "the daemon did not answer system.health within {}s",
                     launch.ready_timeout.as_secs()
@@ -546,14 +592,26 @@ impl Manager {
                     message.push_str(" and was stopped");
                 } else {
                     message.push_str(&format!(
-                        "; it ignored SIGTERM and is still running as pid {pid}"
+                        "; it ignored SIGTERM and is still running as pid {child_pid}"
                     ));
                 }
                 return Err(CliError::new(ExitCode::Timeout, message).with_hint(self.log_hint()));
             }
             tokio::time::sleep(self.poll_interval).await;
         }
-        drop(lock);
+        // The daemon writes its pid file once it listens; report that pid.
+        let pid = match pidfile::read(&self.files.pid_file) {
+            PidFile::Present(record) => record.pid,
+            _ => {
+                note(&format!(
+                    "the daemon answers but wrote no pid file at {}; `craft daemon stop` can \
+                     only ask it to shut down gracefully",
+                    self.files.pid_file.display()
+                ));
+                child_pid
+            }
+        };
+        drop(control);
         Ok(Started {
             pid,
             cleaned,
@@ -561,24 +619,20 @@ impl Manager {
         })
     }
 
-    /// True once the daemon is gone: the recorded process no longer matches,
-    /// or (pid unknown) nothing answers on the socket.
-    async fn is_gone(&self, pid: Option<u32>) -> bool {
-        match pid {
-            Some(pid) => match pidfile::read(&self.files.pid_file) {
-                PidFile::Present(record) if record.pid == pid => {
-                    pidfile::liveness(&record, self.processes.as_ref()) != Liveness::Running
-                }
-                _ => !self.processes.is_alive(pid),
-            },
+    /// True once the daemon is gone: the recorded process no longer matches
+    /// the record (dead, or the pid now belongs to a later process), or, when
+    /// no record identifies it, nothing answers on the socket.
+    async fn is_gone(&self, record: Option<&PidRecord>) -> bool {
+        match record {
+            Some(record) => pidfile::liveness(record, self.processes.as_ref()) != Liveness::Running,
             None => !matches!(self.probe().await, Ok(Probe::Healthy(_))),
         }
     }
 
-    async fn wait_gone(&self, pid: Option<u32>, timeout: Duration) -> bool {
+    async fn wait_gone(&self, record: Option<&PidRecord>, timeout: Duration) -> bool {
         let deadline = Instant::now() + timeout;
         loop {
-            if self.is_gone(pid).await {
+            if self.is_gone(record).await {
                 return true;
             }
             if Instant::now() >= deadline {
@@ -608,9 +662,10 @@ impl Manager {
     }
 
     /// Stops the daemon: `system.shutdown` over the protocol first; if it is
-    /// still there after `timeout`, SIGTERM (only to a pid whose start token
-    /// still matches); if it is still there after another `timeout`, SIGKILL
-    /// only when `force` is set.
+    /// still there after `timeout`, SIGTERM (only to a pid that still matches
+    /// the pid file's record); if it is still there after another `timeout`,
+    /// SIGKILL only when `force` is set. Whatever a killed daemon left behind
+    /// is removed once its process is gone and its lock is free.
     ///
     /// # Errors
     /// `timeout` when the daemon outlives the allowed escalation; `conflict`
@@ -629,7 +684,7 @@ impl Manager {
                 cleaned: Vec::new(),
             });
         }
-        let _lock = ControlLock::acquire(&self.files.control_lock).map_err(lock_error)?;
+        let _control = ControlLock::acquire(&self.files.control_lock).map_err(lock_error)?;
         let inspection = self.inspect().await?;
         if matches!(inspection.state, State::Stopped | State::Stale) {
             return Ok(Stopped {
@@ -639,6 +694,7 @@ impl Manager {
                 cleaned: self.clean(&inspection),
             });
         }
+        let record = inspection.live_record();
         let pid = inspection.pid;
         let mut method = None;
 
@@ -646,7 +702,7 @@ impl Manager {
             match self.request_shutdown(timeout).await {
                 Ok(()) => {
                     note("asked the daemon to shut down gracefully (system.shutdown)");
-                    if self.wait_gone(pid, timeout).await {
+                    if self.wait_gone(record, timeout).await {
                         method = Some("graceful");
                     } else {
                         note("the daemon is still running after the graceful period");
@@ -660,27 +716,27 @@ impl Manager {
         }
 
         if method.is_none() {
-            let Some(pid) = pid else {
+            let (Some(pid), Some(record)) = (pid, record) else {
                 return Err(CliError::generic(
-                    "the daemon did not stop on request and its pid is unknown (it was not \
-                     started by `craft daemon start`)",
+                    "the daemon did not stop on request and no valid pid file identifies its \
+                     process",
                 )
                 .with_hint("stop it with the service manager or terminal that started it"));
             };
-            // `is_gone` re-reads the pid file and re-matches the start token,
-            // so a recycled pid is never signalled.
-            if !self.is_gone(Some(pid)).await {
+            // `is_gone` matches the pid against the record again, so a
+            // recycled pid is never signalled.
+            if !self.is_gone(Some(record)).await {
                 note(&format!("sending SIGTERM to pid {pid}"));
                 send_signal(pid, Signal::Terminate).map_err(CliError::generic)?;
             }
-            if self.wait_gone(Some(pid), timeout).await {
+            if self.wait_gone(Some(record), timeout).await {
                 method = Some("sigterm");
             } else if force {
                 note(&format!("sending SIGKILL to pid {pid}"));
-                if !self.is_gone(Some(pid)).await {
+                if !self.is_gone(Some(record)).await {
                     send_signal(pid, Signal::Kill).map_err(CliError::generic)?;
                 }
-                if !self.wait_gone(Some(pid), Duration::from_secs(10)).await {
+                if !self.wait_gone(Some(record), Duration::from_secs(10)).await {
                     return Err(CliError::generic(format!(
                         "pid {pid} is still present after SIGKILL"
                     )));
@@ -698,13 +754,22 @@ impl Manager {
             }
         }
 
-        // The daemon is gone: whatever it left behind is stale by definition.
+        // A daemon that shut down gracefully removed its own files. One that
+        // was killed could not: its leftovers are removed once the process is
+        // gone and the kernel has released its lock.
+        let deadline = Instant::now() + LOCK_RELEASE_GRACE;
         let mut cleaned = Vec::new();
-        if let Some(pid) = pid {
-            pidfile::remove_if_owned_by(&self.files.pid_file, pid);
-        }
-        if let Ok(after) = self.inspect().await {
-            cleaned = self.clean(&after);
+        loop {
+            match self.inspect().await {
+                Ok(after) if after.state == State::Starting && Instant::now() < deadline => {
+                    tokio::time::sleep(self.poll_interval).await;
+                }
+                Ok(after) => {
+                    cleaned = self.clean(&after);
+                    break;
+                }
+                Err(_) => break,
+            }
         }
         Ok(Stopped {
             was_running: true,
@@ -790,8 +855,14 @@ pub fn resolve_daemon_bin(
 mod tests {
     use std::os::unix::fs::PermissionsExt;
 
-    use super::super::pidfile::testing::FakeProcesses;
+    use chrono::{DateTime, TimeZone, Utc};
+
+    use super::super::pidfile::testing::{FakeProcesses, write};
     use super::*;
+
+    fn at(secs: i64) -> DateTime<Utc> {
+        Utc.timestamp_opt(1_800_000_000 + secs, 0).unwrap()
+    }
 
     fn files(root: &Path) -> DaemonFiles {
         let runtime_dir = root.join("run");
@@ -807,19 +878,20 @@ mod tests {
         }
     }
 
-    fn record(files: &DaemonFiles, pid: u32, token: &str) -> PidRecord {
-        PidRecord {
+    /// A pid file as the daemon writes it, recorded at `at(0)`.
+    fn record(files: &DaemonFiles, pid: u32) -> PidRecord {
+        let record = PidRecord {
             pid,
-            start_token: Some(token.to_owned()),
-            exe: "/bin/craft-daemon".into(),
-            started_at: chrono::Utc::now(),
-            socket: files.socket.display().to_string(),
-            log_file: None,
-            foreground: false,
-        }
+            started_at: at(0),
+            exe: Some("/bin/craft-daemon".into()),
+            socket: Some(files.socket.display().to_string()),
+            version: Some("0.1.0".into()),
+        };
+        write(&files.pid_file, &record);
+        record
     }
 
-    fn manager(files: DaemonFiles, processes: &[(u32, &str)]) -> Manager {
+    fn manager(files: DaemonFiles, processes: &[(u32, DateTime<Utc>)]) -> Manager {
         let mut manager = Manager::with_processes(files, Arc::new(FakeProcesses::with(processes)));
         manager.probe_timeout = Duration::from_millis(500);
         manager.poll_interval = Duration::from_millis(10);
@@ -839,9 +911,11 @@ mod tests {
     async fn dead_pid_and_dead_socket_are_stale_and_cleaned_with_reasons() {
         let tmp = tempfile::tempdir().unwrap();
         let f = files(tmp.path());
-        pidfile::write_new(&f.pid_file, &record(&f, 4242, "t1")).unwrap();
+        record(&f, 4242);
         // A socket file nobody listens on: bind, then drop the listener.
         drop(std::os::unix::net::UnixListener::bind(&f.socket).unwrap());
+        // The lock file of the dead daemon is there, but nobody holds it.
+        std::fs::write(&f.daemon_lock, "").unwrap();
         let m = manager(f.clone(), &[]);
 
         let inspection = m.inspect().await.unwrap();
@@ -852,16 +926,60 @@ mod tests {
         assert!(cleaned[0].contains("process 4242 is no longer running"));
         assert!(cleaned[1].contains("nothing is listening"));
         assert!(!f.pid_file.exists() && !f.socket.exists());
+        assert!(
+            f.daemon_lock.exists(),
+            "the daemon's lock file is never removed"
+        );
         assert_eq!(m.inspect().await.unwrap().state, State::Stopped);
+    }
+
+    #[tokio::test]
+    async fn a_held_daemon_lock_means_alive_whatever_the_pid_file_says() {
+        let tmp = tempfile::tempdir().unwrap();
+        let f = files(tmp.path());
+        record(&f, 4242);
+        drop(std::os::unix::net::UnixListener::bind(&f.socket).unwrap());
+        // Pid dead and socket refused, but a daemon holds the lock: nothing
+        // is proven stale.
+        let daemon = std::fs::File::create(&f.daemon_lock).unwrap();
+        daemon.lock().unwrap();
+        let m = manager(f.clone(), &[]);
+
+        let inspection = m.inspect().await.unwrap();
+        assert_eq!(inspection.state, State::Starting);
+        assert!(inspection.stale.is_empty(), "nothing may be cleaned");
+        assert!(inspection.notes.join("\n").contains("holds"));
+        assert!(m.clean(&inspection).is_empty());
+        assert!(f.pid_file.exists() && f.socket.exists());
+
+        // A cleanup that raced with a daemon taking the lock removes nothing.
+        let raced = Inspection {
+            state: State::Stale,
+            record: None,
+            pid: None,
+            health: None,
+            stale: vec![StaleFile {
+                path: f.pid_file.clone(),
+                reason: "test".into(),
+            }],
+            notes: Vec::new(),
+        };
+        let refused = m.clean(&raced);
+        assert!(refused[0].contains("left in place"), "{refused:?}");
+        assert!(f.pid_file.exists());
+
+        drop(daemon);
+        assert_eq!(m.inspect().await.unwrap().state, State::Stale);
     }
 
     #[tokio::test]
     async fn reused_pid_is_stale_and_never_treated_as_the_daemon() {
         let tmp = tempfile::tempdir().unwrap();
         let f = files(tmp.path());
-        pidfile::write_new(&f.pid_file, &record(&f, 4242, "old-start")).unwrap();
-        // pid 4242 exists again, but it is another process.
-        let m = manager(f.clone(), &[(4242, "new-start")]);
+        record(&f, 4242);
+        // pid 4242 exists again, but that process started a minute after the
+        // pid file was written: it is not the daemon.
+        let m = manager(f.clone(), &[(4242, at(60))]);
 
         let inspection = m.inspect().await.unwrap();
         assert_eq!(inspection.state, State::Stale);
@@ -878,15 +996,16 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn live_pid_without_socket_is_starting() {
+    async fn live_pid_without_socket_is_starting_and_nothing_is_cleaned() {
         let tmp = tempfile::tempdir().unwrap();
         let f = files(tmp.path());
-        pidfile::write_new(&f.pid_file, &record(&f, 4242, "t1")).unwrap();
-        let m = manager(f, &[(4242, "t1")]);
+        record(&f, 4242);
+        let m = manager(f.clone(), &[(4242, at(-5))]);
         let inspection = m.inspect().await.unwrap();
         assert_eq!(inspection.state, State::Starting);
         assert_eq!(inspection.pid, Some(4242));
         assert!(inspection.stale.is_empty());
+        assert!(f.pid_file.exists());
     }
 
     #[tokio::test]
@@ -904,9 +1023,9 @@ mod tests {
     async fn untrusted_pid_file_is_neither_believed_nor_deleted() {
         let tmp = tempfile::tempdir().unwrap();
         let f = files(tmp.path());
-        pidfile::write_new(&f.pid_file, &record(&f, 4242, "t1")).unwrap();
+        record(&f, 4242);
         std::fs::set_permissions(&f.pid_file, std::fs::Permissions::from_mode(0o666)).unwrap();
-        let m = manager(f.clone(), &[(4242, "t1")]);
+        let m = manager(f.clone(), &[(4242, at(-5))]);
         assert!(m.inspect().await.is_err());
         assert!(f.pid_file.exists());
     }
@@ -915,9 +1034,9 @@ mod tests {
     async fn control_lock_makes_concurrent_commands_conflict() {
         let tmp = tempfile::tempdir().unwrap();
         let f = files(tmp.path());
-        pidfile::write_new(&f.pid_file, &record(&f, 4242, "t1")).unwrap();
+        record(&f, 4242);
         let _held = ControlLock::acquire(&f.control_lock).unwrap();
-        let m = manager(f, &[(4242, "t1")]);
+        let m = manager(f, &[(4242, at(-5))]);
         let error = m
             .stop(Duration::from_millis(50), false, &mut |_| {})
             .await
@@ -939,31 +1058,31 @@ mod tests {
         let (flag, env, sibling, on_path) = (make("flag"), make("env"), make("exe"), make("path"));
         let exe = tmp.path().join("exe").join("craft");
         let path_var = tmp.path().join("path").display().to_string();
-        let resolve =
-            |flag: Option<&Path>, env: Option<&str>, exe: Option<&Path>, path: Option<&str>| {
-                resolve_daemon_bin(flag, env, exe, path)
-            };
         let env_str = env.display().to_string();
         assert_eq!(
-            resolve(Some(&flag), Some(&env_str), Some(&exe), Some(&path_var)).unwrap(),
+            resolve_daemon_bin(Some(&flag), Some(&env_str), Some(&exe), Some(&path_var)).unwrap(),
             flag
         );
         assert_eq!(
-            resolve(None, Some(&env_str), Some(&exe), Some(&path_var)).unwrap(),
+            resolve_daemon_bin(None, Some(&env_str), Some(&exe), Some(&path_var)).unwrap(),
             env
         );
         assert_eq!(
-            resolve(None, None, Some(&exe), Some(&path_var)).unwrap(),
+            resolve_daemon_bin(None, None, Some(&exe), Some(&path_var)).unwrap(),
             sibling
         );
-        assert_eq!(resolve(None, None, None, Some(&path_var)).unwrap(), on_path);
+        assert_eq!(
+            resolve_daemon_bin(None, None, None, Some(&path_var)).unwrap(),
+            on_path
+        );
 
-        let missing = resolve(None, None, None, None).unwrap_err();
+        let missing = resolve_daemon_bin(None, None, None, None).unwrap_err();
         assert_eq!(missing.code, ExitCode::NotFound);
         assert!(missing.hint.unwrap().contains("CRAFT_DAEMON_BIN"));
         // An explicit but wrong choice is an error, not a silent fallback.
         let wrong = tmp.path().join("nope");
-        let error = resolve(Some(&wrong), None, Some(&exe), Some(&path_var)).unwrap_err();
+        let error =
+            resolve_daemon_bin(Some(&wrong), None, Some(&exe), Some(&path_var)).unwrap_err();
         assert_eq!(error.code, ExitCode::NotFound);
     }
 }

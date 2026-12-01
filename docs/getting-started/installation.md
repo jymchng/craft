@@ -39,10 +39,12 @@ craft version        # also shows the daemon's version when one is reachable
 ## The daemon executable
 
 `craft` is a client. The daemon it talks to is a separate executable,
-`craft-daemon`, which is delivered by the server integration wave and is
-**not built by this repository yet**. `craft daemon start` looks for it, in
-order, at `--daemon-bin <path>`, `$CRAFT_DAEMON_BIN`, next to the `craft`
-executable, and on `PATH`. See [../deployment/daemon.md](../deployment/daemon.md).
+`craft-daemon` (package `craft-daemon`), which comes from the server
+integration wave; check whether your checkout already contains it
+(`cargo build --release -p craft-daemon`). `craft daemon start` looks for
+it, in order, at `--daemon-bin <path>`, `$CRAFT_DAEMON_BIN`, next to the
+`craft` executable, and on `PATH`, so installing both executables into the
+same directory is enough. See [../deployment/daemon.md](../deployment/daemon.md).
 
 Until the daemon exists, everything that needs no daemon works:
 `craft init`, `craft config show|validate|migrate`, `craft doctor --local`,

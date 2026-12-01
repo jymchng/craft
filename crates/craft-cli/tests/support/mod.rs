@@ -127,6 +127,7 @@ pub fn event(sequence: u64, event_type: &str, turn_id: Option<&str>, payload: Va
         "sequence": sequence,
         "session_id": SESSION,
         "timestamp": "2026-12-01T10:00:00Z",
+        "correlation_id": format!("cor-{sequence}"),
         "payload": payload,
     });
     if let Some(turn_id) = turn_id {

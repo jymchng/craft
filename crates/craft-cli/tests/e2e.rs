@@ -882,7 +882,7 @@ async fn daemon_status_and_doctor_see_an_unmanaged_daemon_through_the_protocol()
         data["notes"][0]
             .as_str()
             .unwrap()
-            .contains("not started by")
+            .contains("no valid pid file identifies it")
     );
 
     let doctor = run(&server, &["doctor", "--json"]).await;

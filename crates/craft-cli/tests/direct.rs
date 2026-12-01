@@ -255,7 +255,7 @@ host = "127.0.0.1"
 name = "anthropic"
 kind = "anthropic"
 api_key = { env = "ANTHROPIC_API_KEY" }
-base_url = "https://someone:hunter2hunter2@api.example.test/v1?key=query-secret-value"
+base_url = "https://api.example.test/v1"
 "#,
     );
 
@@ -272,13 +272,6 @@ base_url = "https://someone:hunter2hunter2@api.example.test/v1?key=query-secret-
     );
     assert!(human.stdout.contains("# provenance"));
     assert!(human.stdout.contains("CRAFT_SERVER__PORT"));
-    for secret in ["hunter2hunter2", "query-secret-value"] {
-        assert!(
-            !human.stdout.contains(secret),
-            "secret printed: {}",
-            human.stdout
-        );
-    }
 
     let json = craft(tmp.path(), &["config", "show", "--provenance", "--json"]);
     assert_eq!(json.code, 0, "{}", json.stderr);
@@ -298,11 +291,45 @@ base_url = "https://someone:hunter2hunter2@api.example.test/v1?key=query-secret-
     assert_eq!(port.source, "CRAFT_SERVER__PORT");
     let host = provenance.iter().find(|p| p.path == "server.host").unwrap();
     assert_eq!(host.layer, "user");
-    assert!(!json.stdout.contains("hunter2hunter2"));
 
     let plain = craft(tmp.path(), &["config", "show", "--json"]);
     let output: ConfigShowOutput = plain.data();
     assert!(output.provenance.is_none(), "provenance only on request");
+}
+
+#[test]
+fn a_literal_secret_in_the_configuration_is_refused_and_never_echoed() {
+    let tmp = tempfile::tempdir().unwrap();
+    let literal = "literal-credential-value-0123456789";
+    write_config(
+        tmp.path(),
+        &format!(
+            "[[providers]]\nname = \"p\"\nkind = \"openai\"\n\
+             base_url = \"https://user:{literal}@api.example.test/v1\"\n"
+        ),
+    );
+    for args in [
+        &["config", "show"][..],
+        &["config", "show", "--json"][..],
+        &["config", "validate"][..],
+        &["config", "validate", "--json"][..],
+        &["doctor", "--local"][..],
+    ] {
+        let run = craft(tmp.path(), args);
+        assert_eq!(run.code, 1, "{args:?}: {}", run.stdout);
+        assert!(
+            !run.stdout.contains(literal) && !run.stderr.contains(literal),
+            "{args:?} printed a secret: {} {}",
+            run.stdout,
+            run.stderr
+        );
+    }
+    let validate = craft(tmp.path(), &["config", "validate"]);
+    assert!(
+        validate.stdout.contains("providers[0].base_url"),
+        "the finding names the key: {}",
+        validate.stdout
+    );
 }
 
 fn test_ctx(root: &Path, json: bool) -> (Ctx, craft_cli::output::SharedBuffer) {

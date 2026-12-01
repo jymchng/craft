@@ -89,6 +89,38 @@ pub fn check_private_file(path: &Path) -> Result<(), String> {
     }
 }
 
+/// Verifies that `path` is a regular file owned by the current user that
+/// group and others cannot write (they may read it). Used for files another
+/// craft process writes with the default mode, such as the daemon's pid file.
+pub fn check_owned_file(path: &Path) -> Result<(), String> {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        let meta = std::fs::symlink_metadata(path)
+            .map_err(|e| format!("{} cannot be inspected: {e}", path.display()))?;
+        if !meta.is_file() {
+            return Err(format!("{} is not a regular file", path.display()));
+        }
+        check_owner(path, meta.uid())?;
+        let mode = meta.mode() & 0o777;
+        if mode & 0o022 != 0 {
+            return Err(format!(
+                "{} is writable by other users (mode {mode:04o})",
+                path.display()
+            ));
+        }
+        Ok(())
+    }
+    #[cfg(not(unix))]
+    {
+        if path.is_file() {
+            Ok(())
+        } else {
+            Err(format!("{} is not a regular file", path.display()))
+        }
+    }
+}
+
 /// Verifies that `path` is a unix socket owned by the current user that other
 /// users cannot connect to: either the socket itself is owner-only (`0600`),
 /// or its directory is a private directory (see [`check_private_dir`]).
@@ -182,6 +214,22 @@ mod tests {
         assert!(check_private_file(&file).unwrap_err().contains("0644"));
         assert!(
             check_private_file(tmp.path())
+                .unwrap_err()
+                .contains("regular file")
+        );
+    }
+
+    #[test]
+    fn owned_file_may_be_readable_but_not_writable_by_others() {
+        let tmp = tempfile::tempdir().unwrap();
+        let file = tmp.path().join("craftd.pid");
+        std::fs::write(&file, "{}").unwrap();
+        chmod(&file, 0o644);
+        assert!(check_owned_file(&file).is_ok());
+        chmod(&file, 0o664);
+        assert!(check_owned_file(&file).unwrap_err().contains("writable"));
+        assert!(
+            check_owned_file(tmp.path())
                 .unwrap_err()
                 .contains("regular file")
         );

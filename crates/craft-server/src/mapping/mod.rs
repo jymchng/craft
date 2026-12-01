@@ -30,6 +30,7 @@ pub mod process;
 pub mod project;
 pub mod runtime;
 pub mod session;
+pub mod stream;
 pub mod transcript;
 pub mod turn;
 pub mod workspace;

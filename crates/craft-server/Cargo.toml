@@ -33,6 +33,11 @@ uuid = { workspace = true, features = ["v4"] }
 
 [dev-dependencies]
 craft-application = { workspace = true, features = ["memory"] }
+# Test-only: the cross-crate streaming test drives the production worker
+# gateway and consumes through the real SDK. Neither crate depends on
+# craft-server, so there is no cycle, and neither is a normal dependency.
+craft-client = { workspace = true }
+craft-runtime = { workspace = true }
 proptest = { workspace = true }
 reqwest = { workspace = true }
 tempfile = { workspace = true }

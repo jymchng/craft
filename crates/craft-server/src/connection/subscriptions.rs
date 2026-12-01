@@ -24,8 +24,22 @@
 //! from) and ends. If the connection's own outbound queue overflows the whole
 //! connection is closed instead (see [`super::outbound`]).
 //!
-//! Ephemeral (live-only) frames have no representation in the protocol's
-//! sequenced `event.notify`; they are counted and dropped here.
+//! # Ephemeral stream updates (`stream.notify`, ADR 0015)
+//!
+//! A connection that negotiated the `streaming` capability subscribes with
+//! ephemeral frames included. The bridge maps each one to a
+//! [`StreamUpdate`] and sends them in `stream.notify` notifications,
+//! interleaved with the `event.notify` batches in the order the hub delivered
+//! them, and only once the subscription is live (after the switch marker).
+//! They carry no sequence number and never move the cursor.
+//!
+//! Stream updates are **droppable**: they are queued with
+//! [`ConnectionCtx::send_droppable`], which refuses them while the connection
+//! is slow instead of closing it. A refused notification is dropped, counted
+//! (`craft_server_stream_updates_total{outcome="dropped_slow_consumer"}`) and
+//! remembered per entity, so the next update of an entity that lost some is
+//! sent with `gap: true` and the client refetches the durable snapshot.
+//! Durable batches are never refused, delayed or reordered on their account.
 
 use std::sync::Arc;
 use std::time::Duration;
@@ -37,9 +51,10 @@ use craft_application::services::{
 use craft_domain::events::EventKind;
 use craft_domain::ids::SessionId as DomainSessionId;
 use craft_domain::sequence::Sequence;
-use craft_protocol::capabilities::CapabilitySet;
+use craft_protocol::capabilities::{CapabilitySet, names};
 use craft_protocol::events::{
-    EventBatch, EventEnvelope, ServerNotification, SubscribeResult, SubscriptionPhase,
+    EventBatch, EventEnvelope, ServerNotification, StreamNotifyParams, StreamUpdate,
+    SubscribeResult, SubscriptionPhase,
 };
 use craft_protocol::ids::{SessionId, SubscriptionId};
 use craft_protocol::jsonrpc::Notification;
@@ -51,7 +66,9 @@ use tokio_util::sync::CancellationToken;
 use super::ctx::{ConnectionCtx, SubEntry};
 use crate::dispatch::Call;
 use crate::error_map::{rate_limited_error, validation_error};
-use crate::mapping::{HandlerError, HandlerResult, dom, event as event_mapping, wire};
+use crate::mapping::{
+    HandlerError, HandlerResult, dom, event as event_mapping, stream as stream_mapping, wire,
+};
 use crate::state::ServerShared;
 
 /// How long the first notification waits for the subscribe response to be
@@ -61,6 +78,10 @@ const GATE_TIMEOUT: Duration = Duration::from_secs(5);
 /// While replaying, how long an empty wait is tolerated before the bridge
 /// checks whether replay has finished behind filtered-out sequences.
 const REPLAY_IDLE_POLL: Duration = Duration::from_millis(50);
+/// Entities remembered as "lost updates at this hop" per subscription. When
+/// the list is full the oldest marker is forgotten: the client still sees the
+/// hole through `stream_seq`.
+const MAX_STREAM_GAP_MARKERS: usize = 256;
 
 /// `session.subscribe`.
 pub(crate) async fn subscribe(
@@ -114,6 +135,12 @@ pub(crate) async fn subscribe(
     if let Some(a) = after {
         req = req.after(a);
     }
+    // Live-only stream updates are delivered only to connections that
+    // negotiated `streaming`.
+    let streaming = negotiated.contains(names::STREAMING);
+    if streaming {
+        req = req.with_ephemeral();
+    }
     let sub = call.svc.events.subscribe(&call.principal, req).await?;
 
     let after_seq = after.map_or(0, Sequence::get);
@@ -146,6 +173,9 @@ pub(crate) async fn subscribe(
             SubscriptionPhase::Replay
         },
         principal: call.principal.clone(),
+        streaming,
+        stream: Vec::new(),
+        stream_gaps: Vec::new(),
     };
     conn.spawn(run(bridge, sub, gate, cancel));
     Ok(Response::SessionSubscribe(SubscribeResult {
@@ -190,6 +220,12 @@ struct Bridge {
     phase: SubscriptionPhase,
     #[allow(dead_code)] // used by the interactive-approval hook
     principal: Principal,
+    /// The connection negotiated `streaming`.
+    streaming: bool,
+    /// Stream updates taken from the hub and not yet written.
+    stream: Vec<StreamUpdate>,
+    /// Entities whose updates were dropped at this hop (bounded).
+    stream_gaps: Vec<String>,
 }
 
 enum End {
@@ -242,16 +278,26 @@ async fn run(
                 f = sub.next() => f,
             }
         };
-        b.take(first, &mut batch, &mut end);
-        while end.is_none() && batch.len() < max_batch {
+        let dt = sub.delivered_through().map_or(0, Sequence::get);
+        b.take(first, &mut batch, &mut end, dt);
+        // Bounded by frames taken (not by batch size): stream updates do not
+        // grow the batch, and the cancellation check above must stay reachable
+        // under a continuous stream.
+        let mut taken = 1;
+        while end.is_none() && taken < max_batch {
             match tokio::time::timeout(delay, sub.next()).await {
-                Ok(frame) => b.take(frame, &mut batch, &mut end),
+                Ok(frame) => {
+                    let dt = sub.delivered_through().map_or(0, Sequence::get);
+                    b.take(frame, &mut batch, &mut end, dt);
+                    taken += 1;
+                }
                 Err(_) => break,
             }
         }
         let dt = sub.delivered_through().map_or(0, Sequence::get);
         b.shared.metrics.subscription_backlog(sub.buffered_len().0);
         b.flush(batch, dt);
+        b.flush_stream();
     }
     if let Some(end) = end {
         b.notify_end(&end);
@@ -266,11 +312,14 @@ fn finish(b: &Bridge, sub: &mut Subscription) {
 }
 
 impl Bridge {
+    /// Consumes one hub frame. `delivered_through` is the subscription's
+    /// durable position after this frame.
     fn take(
         &mut self,
         frame: Option<SubscriptionFrame>,
         batch: &mut Vec<EventEnvelope>,
         end: &mut Option<End>,
+        delivered_through: u64,
     ) {
         match frame {
             None => *end = Some(End::StreamEnded),
@@ -285,13 +334,42 @@ impl Bridge {
                 let wanted = self.caps.accepts_event_type(&env.event_type)
                     && !self.exclude.contains(&env.event_type);
                 if wanted {
+                    // Stream updates the hub delivered before this event go
+                    // out before the batch that will carry it.
+                    self.flush_stream();
                     batch.push(env);
                 }
             }
-            Some(SubscriptionFrame::Ephemeral(_)) => {
-                self.shared
-                    .metrics
-                    .rejected_frame("ephemeral_unrepresentable");
+            Some(SubscriptionFrame::Ephemeral(frame)) => {
+                if !self.streaming {
+                    // The hub only delivers these to streaming subscriptions.
+                    self.shared.metrics.stream_updates("dropped_filtered", 1);
+                    return;
+                }
+                let Ok(mut update) = stream_mapping::stream_update(&frame) else {
+                    self.shared
+                        .metrics
+                        .stream_updates("dropped_unrepresentable", 1);
+                    return;
+                };
+                if self.exclude.contains(&update.kind) {
+                    self.shared.metrics.stream_updates("dropped_filtered", 1);
+                    return;
+                }
+                // Durable events the hub delivered first are written first,
+                // and nothing ephemeral precedes the live switch marker.
+                self.flush(std::mem::take(batch), delivered_through);
+                if self.phase != SubscriptionPhase::Live {
+                    self.shared.metrics.stream_updates("dropped_filtered", 1);
+                    return;
+                }
+                if let Some(key) = update.entity_key()
+                    && let Some(at) = self.stream_gaps.iter().position(|k| *k == key)
+                {
+                    self.stream_gaps.swap_remove(at);
+                    update.gap = true;
+                }
+                self.stream.push(update);
             }
             Some(SubscriptionFrame::ResyncRequired {
                 from_sequence,
@@ -330,6 +408,40 @@ impl Bridge {
 
     fn send_marker(&mut self) {
         self.send_batch(SubscriptionPhase::Live, self.cursor, Vec::new());
+    }
+
+    /// Writes the pending stream updates as one `stream.notify`. Best effort:
+    /// a slow connection loses them (and learns so through `gap` later), it is
+    /// never closed for it.
+    fn flush_stream(&mut self) {
+        if self.stream.is_empty() {
+            return;
+        }
+        let updates = std::mem::take(&mut self.stream);
+        let count = updates.len();
+        let keys: Vec<Option<String>> = updates.iter().map(StreamUpdate::entity_key).collect();
+        let note = ServerNotification::Stream(StreamNotifyParams {
+            subscription_id: Some(self.sub_id.clone()),
+            session_id: self.session.clone(),
+            updates,
+        })
+        .into_notification();
+        match self.conn.send_droppable(&note) {
+            Ok(()) => self.shared.metrics.stream_updates("sent", count),
+            Err(_) => {
+                self.shared
+                    .metrics
+                    .stream_updates("dropped_slow_consumer", count);
+                for key in keys.into_iter().flatten() {
+                    if !self.stream_gaps.contains(&key) {
+                        if self.stream_gaps.len() >= MAX_STREAM_GAP_MARKERS {
+                            self.stream_gaps.remove(0);
+                        }
+                        self.stream_gaps.push(key);
+                    }
+                }
+            }
+        }
     }
 
     /// Writes `events` (ascending) plus whatever coverage `delivered_through`

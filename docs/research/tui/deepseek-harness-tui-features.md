@@ -120,11 +120,12 @@ sections 4 to 6 note which subject each finding comes from.
 
 ## 3A. Feature inventory — dsh-TUI (terminal UI for the official DeepSeek Harness)
 
-Coverage at hand-off: `DT:README.md` lines 1–200, `DT:docs/interaction.en.md` lines 1–360 and
-804–955, `DT:src/commands.ts` command names. **Not read:** `docs/interaction.en.md` 361–803,
-`docs/user-guide.en.md`, `docs/configuration.en.md`, `docs/themes.en.md`, `docs/cli.en.md`,
-`docs/getting-started.en.md`, `docs/plugins.en.md`, `docs/architecture.en.md`, the React
-components, `src/deepseekPricing.ts`, `src/deepseekBalance.ts`, `src/sessionModes.ts`.
+Coverage: `DT:README.md` 1–200; `DT:docs/interaction.en.md` complete; `DT:docs/user-guide.en.md`,
+`docs/configuration.en.md`, `docs/themes.en.md`, `docs/cli.en.md`, `docs/getting-started.en.md`,
+`docs/plugins.en.md` (read through a delegated reader, rows cite line ranges);
+`src/commands.ts`, `src/sessionModes.ts`, `src/permissionPrefs.ts`, `src/deepseekPricing.ts`,
+`src/deepseekBalance.ts`, `src/screens/StatusLine.tsx` (cache / cost lines) and a few component
+files. **Not read:** `docs/architecture.en.md` beyond quoted lines, most React components.
 
 ### 3A.1 Launch and onboarding
 
@@ -896,7 +897,7 @@ terminal-native selection.
 
 | Feature | What it does | How invoked | Evidence |
 |---|---|---|---|
-| One permission dial | Ask → Accept Edits → Plan → Auto-Review → Full Access; Plan is the Plan mode, every other stop is Work with that posture | `Shift+Tab`; `/mode`; `Alt-P` / `Alt-A`; `--permission-mode`; setting `permission_posture`; Hotbar actions | Documented `CW:docs/MODES.md` |
+| One permission dial | Ask → Accept Edits → Plan → Auto-Review → Full Access; Plan is the Plan mode, every other stop is Work with that posture (cycle order confirmed in source, see §3C.27) | `Shift+Tab`; `/mode`; `Alt-P` / `Alt-A`; `--permission-mode`; setting `permission_posture`; Hotbar actions | Documented `CW:docs/MODES.md` |
 | Ask | Every file edit and every command asks | dial | Documented same |
 | Accept Edits (default) | In-repo file edits run without a card; `.git`, `.codewhale`, `.env*`, credential files and folders without git still ask; commands ask | dial | Documented same |
 | Plan | Read-only: file mutation and shell execution are refused centrally | dial, `/mode plan` | Documented same |
@@ -989,7 +990,7 @@ terminal-native selection.
 | Concurrency cap | Sub-agent cap clamps to 1..=128 | `--max-subagents <N>` | Documented `CW:docs/MODES.md` |
 | Worktree isolation | New agents can launch in an isolated git worktree | Agent Board `w`; `/workspace worktrees` | Documented `CW:docs/KEYBINDINGS.md` |
 | Background advisor | A background advisor for the session | `/advisor [on|off|status]` | Source `groups/core/advisor.rs:19` |
-| Detail | TODO: `CW:docs/SUBAGENTS.md` (1183 lines), `CW:docs/FLEET.md` (961 lines) not read | | |
+| Detail | See §3C.23 (`CW:docs/SUBAGENTS.md`, `CW:docs/FLEET.md` read) | | |
 
 ### 3C.15 MCP, skills, plugins, hooks
 
@@ -1002,7 +1003,7 @@ terminal-native selection.
 | DeepSeek Harness plugins | Static import of DSH bundle packages; experimental TypeScript extension host | `/plugin import dsh`, feature `extension_host` | Documented `CW:docs/INTEGRATIONS_DSH.md`, `CW:docs/DSH_COMPATIBILITY.md` |
 | Hooks | 16 lifecycle events; steering events `message_submit`, `tool_call_before`, `shell_env` | `/hooks [list|events|edit|review|approve <digest>|revoke]` | Source `crates/commands/src/hooks.rs:10`; Documented `CW:docs/HOOKS.md` (headings only) |
 | LSP | Approve, revoke or check language servers | `/lsp …` | Source `groups/project/lsp.rs:15` |
-| Detail | TODO: in-TUI manager screens (`CW:crates/tui/src/tui/views/extensions.rs`) not read | | |
+| Detail | See §3C.25 for the MCP, skills and plugin managers (docs read; the view source `CW:crates/tui/src/tui/views/extensions.rs` was not) | | |
 
 ### 3C.16 Theming, status line, customisation
 
@@ -1034,11 +1035,9 @@ terminal-native selection.
 | Mouse | First-class: wheel, click, drag select, scrollbar drag, right-click context menu, hover highlight | default on (off on legacy Windows consoles); `--no-mouse-capture` | Documented `CW:docs/KEYBINDINGS.md`, `CW:docs/MODES.md` |
 | Clipboard over SSH / tmux | Copy goes through OSC 52, or tmux `load-buffer -w` inside tmux | automatic | Documented `CW:docs/KEYBINDINGS.md` |
 
-### 3C.18 Notifications — TODO
+### 3C.18 Notifications
 
-`CW:docs/CONFIGURATION.md` has a "Notifications" section (line 3360 onward: sound settings, "What
-a notification can contain", macOS banner note) and `CW:crates/tui/src/tui/notifications.rs` is
-2,578 lines; neither was read.
+See §3C.22 (read after the first pass).
 
 ### 3C.19 Non-interactive modes and other front-ends
 
@@ -1084,6 +1083,119 @@ a notification can contain", macOS banner note) and `CW:crates/tui/src/tui/notif
 | Fast path "Fin" | The `deepseek-v4-flash` thinking-off path is used for routing, summaries and cheap child calls | automatic | Documented `CW:docs/MODES.md` |
 | Legacy compatibility | `~/.deepseek/` config and sessions remain a read fallback; `DEEPSEEK_*` environment variables still work | automatic | Documented `CW:docs/REBRAND.md` |
 | Official-harness bridge | Connects an existing `dsh` install through an overlay patch; mirrors permission posture via `DSH_PERMISSION_MODE` | `codewhale integrations dsh status|plan|connect|update|launch|disable|enable|remove|install-bundle|remove-bundle` | Documented `CW:docs/INTEGRATIONS_DSH.md` |
+
+### 3C.22 Notifications (gap fill)
+
+Paths relative to the `CW:` pin; `CC` = `docs/CONFIGURATION.md`.
+
+| Feature | What it does | How invoked | Evidence |
+|---|---|---|---|
+| Delivery methods | `auto` picks a terminal protocol or a macOS native fallback; unknown terminals fail closed to Off (no invented bell). OSC 9 (iTerm2, Ghostty, WezTerm, tmux through DCS passthrough), Kitty OSC 99, Ghostty OSC 777, `bel` as audio-only transport; macOS also has an `osascript` banner | `[notifications].method` = `auto|osc9|kitty|ghostty|bel|off`; `/config notifications …` | **Source** `CW:crates/tui/src/tui/notifications.rs:1-14`; `CC:3084,3414-3420` |
+| Attention gate | Fires only when the terminal is unfocused: `unfocused` (default) needs 2 s of focus loss; `always` also bypasses the duration threshold; `never` suppresses everything | `notifications.condition` | **Source** `notifications.rs:87-122,560-590,765-785`; `CC:3085-3087,3422-3425` |
+| Duration threshold | A turn must run at least N seconds before a completion notice (default 30) | `notifications.threshold_secs` | `CC:3088`; **Source** `notifications.rs:141-230` |
+| Categories | Six booleans, all default on: `turn-complete`, `subagent-terminal`, `approval-needed`, `input-needed`, `elevation-needed`, `model-notify`; `quiet=true` mutes all without losing choices; the gate sits at the emission path so no protocol can leak a suppressed event | `[notifications.events]`, `notifications.quiet` | **Source** `notifications.rs:15-19`; `CC:3101,3398-3406` |
+| Fire sites | Turn done, question waiting, sandbox elevation needed, approval needed; sub-agent terminal labels (completed / failed / interrupted / cancelled / budget exhausted) | automatic | **Source** `CW:crates/tui/src/tui/ui/event_loop.rs:4001-4008,5112,5186-5195,10274-10283`; `notifications.rs:813` |
+| Payload and privacy | Typed, bounded, redaction-aware payload; preview is the last assistant text capped at 200 chars; an approval banner names the tool only (command text stays in the terminal); question text never leaves the terminal; optional elapsed / cost suffix | `notifications.include_summary` (default false) | **Source** `notifications.rs:782-845` |
+| Sub-agent completion | `final-only` (default): one notice when no agent, workflow or durable task is still running (running shells never hold it); `always`; `off` | `notifications.subagent_completion` | `CC:3095-3099` |
+| Sound | Opt-in: `whale` (bundled 1.55 s WAV), `bell`, `beep`, `file`, `off`; background playback worker (`afplay`, `aplay`, `PlaySoundW`); missing player is silent; per-category rate limit `min_interval_ms` default 2000 | `notifications.sound`, `sound_file` | `CC:3090-3106,3427-3436` |
+| Window title and taskbar | OSC 0 title with whale activity animation (animates only when unfocused and motion on); OSC 9;4 taskbar progress; only written when stdout accepts control sequences | automatic | **Source** `notifications.rs:246-310,457-540` |
+
+### 3C.23 Sub-agents, Fleet, Agent Board (gap fill)
+
+Paths relative to the `CW:` pin; `SA` = `docs/SUBAGENTS.md`, `FL` = `docs/FLEET.md`.
+
+| Feature | What it does | How invoked | Evidence |
+|---|---|---|---|
+| Roles | `general` (default), `explore` (read-only scout, `path:line` evidence), `planner`, `reviewer` (read-only), `implement`, `test` (verifier, clamped shell, no writes), `advisor`, `custom` (explicit allowlist); old names accepted as aliases; unknown value gives a typed error | model-facing `agent` tool, `type` | `SA:61-66,431-490` |
+| Tool surface | A single `agent` tool with actions start / status / peek / wait / message / followup / handle_read; `workflow` for dependent phases | model tool call | `SA:8-12,954-1000` |
+| Execution model | The child runs the same `Engine::run_turn`, session and approval inbox as the parent; a private grant narrows tools, shell, workspace, network and depth at the execution boundary; no second model loop | internal | `SA:18-27` |
+| Limits | Concurrent default 64, hard max 128; admission queue 1024; default depth 3 (0 disables delegation); the model cannot choose caps; no default step or wall-clock limit (opt-in); token use tracked, never a kill budget | `[subagents]` | `SA:28-36,493-516,654-692`; **Source** `CW:crates/tui/src/config/subagent_limits.rs:21` |
+| Stale heartbeat | Auto-cancels a child with no progress for 300 s (clamped 30–3600); the record stays inspectable | `[subagents].heartbeat_timeout_secs` | `SA:876-892` |
+| Lifecycle | Pending, Running, then Completed / Failed / Cancelled / Interrupted (checkpoint, continuable) / BudgetExhausted; `wait` never cancels; healthy children keep running after the parent reply and wake it on completion; records in `.codewhale/state/subagents.v1.json` | `agent` actions | `SA:894-952` |
+| Background by default | Parent keeps working; completion returns through the engine inbox; `detached: true` opts a subtree out of parent-turn cancel; headless `exec` defers its final receipt until no live children | `detached`, `wait` | `SA:40-45,905-922` |
+| Context fork | Fresh by default; compat-only `fork_context` keeps the parent prefix byte-identical to preserve the DeepSeek prefix cache; read-only roles auto-fork | internal | `SA:146-197` |
+| Worktree isolation | `worktree: true` makes a fresh git worktree and branch; write scope via `write_roots` / `exact_files`; overlapping claims fail before mutation; children never reset or stash the shared checkout; the parent pushes and merges | `agent` fields | `SA:199-300` |
+| Approvals from children | Ask: a call the role cannot delegate becomes an approval prompt in the parent UI, worker shows `waiting for user`; Auto-Review: same floor and guardian, never a prompt, a child's call list is reviewed once on return; child approval card: `Esc` hides it (request stays pending), `g` opens the child transcript; operator `tool_call_before` hooks do **not** run for child calls | posture / modes | `SA:114-139`; **Source** `CW:crates/tui/src/tui/approval/view.rs:618-626`; `docs/AUTHORIZATION_ORDER.md` row 3 |
+| In-transcript cards | `DelegateCard` (status glyph, role, live tree of the last 3 actions, bounded to-do) and `FanoutCard` (dot grid of worker slots); cards are the primary status surface | automatic | **Source** `CW:crates/tui/src/tui/widgets/agent_card.rs:1-15`; `SA:176-190` |
+| Agent focus | Selecting a worker (rail, card, `/agents`) makes its full conversation take over the transcript area; the composer shows a chip naming the fork; `Esc` on an empty composer returns; follow-ups go live to a running child or continue a finished one from its checkpoint | select worker | **Source** `CW:crates/tui/src/tui/agent_focus.rs:1-16` |
+| Agent Board | Modal dashboard grouping items into Needs you / Working / Completed / Failed / Idle across sessions, sub-agents, fleet runs and workflows; shows model, branch, workspace, tokens | `Ctrl-\`, `/dashboard` | **Source** `CW:crates/tui/src/tui/agent_board.rs:39-120`; `docs/KEYBINDINGS.md:25` |
+| Fleet (durable) | Local-first roster and ledger for multi-worker runs that survive restart; identity is member id / name / role / model only; trust, approval and sandbox are separate runtime policy; ledger `.codewhale/fleet.jsonl`; deterministic member selection (ambiguity is an error) | `codewhale fleet …`, `/fleet`, `workflow run --fleet` | `FL:1-70,94-133,343-360` |
+| Fleet vs session workers | `/fleet workers` shows this session's sub-agents; `/fleet list/status/interrupt/resume` act on the ledger; `fleet resume <run-id>` replays the ledger, reconciles stale leases, idempotent | as listed | `FL:173-198` |
+| Fleet alerts and API | Alerts off by default (stale, restart_exhausted, needs_human, budget_exceeded, verifier_failed, run_completed to Slack / webhook / PagerDuty); runtime API `GET /v1/fleet/runs…`, `POST …/interrupt|restart|stop` | alert config | `FL:677-768` |
+
+### 3C.24 Auto-Review, sandbox, authorisation order (gap fill)
+
+| Feature | What it does | How invoked | Evidence |
+|---|---|---|---|
+| Auto-Review layer 1 (deterministic floor) | Configured block rules plus a built-in floor, never model-reviewed. Allows provably safe calls (routine workspace test / build commands); blocks `publish` commands, destructive work and pushes in unattended runs, hidden Unicode in shell input; holds for the reviewer: interactive pushes, force-push, tag, deploy, discard, infra-destroy, writes to `AGENTS.md` / `CLAUDE.md`, protected paths (`.git`, `.codewhale/`, `.vscode/`, `.claude/`, `.mcp.json`, CI workflows, shell rc, LaunchAgents, systemd user; symlinks included), outbound web, anything unproven | `Shift+Tab`, `/auto`, `--permission-mode auto-review` | `CW:docs/AUTO_REVIEW.md:14-100` |
+| Auto-Review layer 2 (model reviewer) | One-shot model with no tools returns risk, allow / deny and reason; model is `auto_review.reviewer_model` or a capable model on the same provider route; 90 s budget with one retry; a failure is a review failure, not a denial (owner present: normal approval card; otherwise deny, fail closed); high / critical risk needs a person-approved one-use retry; input is untrusted-marked and capped at 64 KiB and never contains file bodies, skill text, tool outputs or assistant prose | automatic | `AUTO_REVIEW.md:101-136` |
+| Blocks, retry, pause | Every block names rule and reason; the owner can approve one exact call bound to `(tool_name, call_digest)`, single use, via `r` on an empty composer, `/permissions blocked` or the runtime API; attended runs fall back to Ask after 3 consecutive blocks, 20 total or 3 consecutive reviewer outages; unattended runs continue past blocks and end interrupted at 20 blocks or 10 outages | as listed | `AUTO_REVIEW.md:127-157` |
+| Attended vs unattended | The engine, not the host, mints the run origin (interactive / headless / background) and `owner_present`; unattended runs never open an approval card; ACP uses deterministic rules only | automatic | `AUTO_REVIEW.md:159-193` |
+| Authorisation order | Nine layers: (1) config and posture (project overlay can only tighten); (2) mode and tool admission; (3) preparation and `tool_call_before` hooks (root agent only; deny > ask > allow; a strict hook with no verdict fails closed); (4) registered-tool baseline approval; (5) typed `permissions.toml` rules; (6) Auto-Review floor and guardian; (7) repository law (protected paths); (8) human approval; (9) tool authority and OS sandbox. After layer 5 later layers only tighten | n/a | `docs/AUTHORIZATION_ORDER.md:15-37` |
+| Typed rule precedence | Hard-denied command prefixes win; then source layer (User > Agent > BuiltinDefault), then deny > ask > allow, then matcher specificity; chained shell commands: any denied segment blocks all; with any deny rule present, commands whose command word cannot be read statically are refused | `permissions.toml`, `/permissions` | `AUTHORIZATION_ORDER.md:75-110` |
+| Project overlay limits | A project `.codewhale/config.toml` may only move approval and sandbox toward safer values and may not add credentials, hooks or permissions. Known gap: path rules, workspace boundary, read deny-list and repository law do not cover shell or MCP tools (open issue #7575) | n/a | `AUTHORIZATION_ORDER.md:36-62,150-165` |
+| Sandbox platforms | macOS Seatbelt (runtime-probed); Linux bubblewrap (default when a wrapped probe run succeeds); Windows: none advertised; an external OpenSandbox HTTP backend (an unsupported backend refuses shell, never silently local); probe failure is reported as `none` | config keys | `docs/SANDBOX.md:14-100,243-290` |
+| Sandbox profiles | `workspace` (no network, blocks `~/.ssh`, `~/.aws`, `.env*`), `read-only`, `strict` (no `/tmp`), `off`; project overlay `.codewhale/sandbox.toml` can only tighten | `sandbox_mode` | `SANDBOX.md:292-340` |
+| Process hardening | On Linux the process sets `PR_SET_DUMPABLE=0`, `NO_NEW_PRIVS`, `RLIMIT_CORE=0` on itself (not a command sandbox) | automatic | `SANDBOX.md:257-273` |
+| Stated limit | Local stdio MCP servers run as ordinary children (scrubbed env, no OS wrapper); approval is not a sandbox grant | n/a | `SANDBOX.md:398-416` |
+
+### 3C.25 Receipts, hooks, MCP / skills / plugin managers, pet view, voice (gap fill)
+
+| Feature | What it does | How invoked | Evidence |
+|---|---|---|---|
+| Receipts | Ordered list of files changed (+/- lines), commands, web and MCP calls, agents, approvals with who decided, failures; counts what ran without asking and the posture that allowed it; a "Not recorded" section; one builder shared by TUI, CLI and runtime API | `/receipts [json] [<turn>]`; `codewhale receipts [ID|--last]`; `GET /v1/threads/{id}/receipt` | `CW:docs/RECEIPTS.md:1-75` |
+| Hooks (16 events) | `session_start`, `session_end`, `turn_end`, `message_submit`*, `tool_call_before`*, `tool_call_after`, `mode_change`, `on_error`, `subagent_spawn`, `subagent_complete`, `shell_env`*, `session_idle`, `session_error`, `waiting_for_user`, `session_busy`, `pre_compact`; only the three starred can steer (replace / block text, allow / deny / ask and rewrite input, add env); timeout kills the process group; fire in the TUI, in `exec` only with `--hooks`, never in app-server / ACP | `[[hooks]]`, `hooks.toml`, `/hooks` | `CW:docs/HOOKS.md:21-40,106-165,240-286` |
+| MCP in-TUI manager | `/mcp` lists servers with enabled state, transport, timeouts, errors, discovered tools / resources / prompts; actions `init`, `import`, `recommendations`, `add recommended`, `add stdio`, `add http`, `login`, `logout`, `enable`, `disable`, `remove`, `validate`, `reload`; recommendations never install on view; an added server starts only after a restart | `/mcp …` | `CW:docs/MCP.md:188-215` |
+| Skills manager | Modal with zero network on open; keys `i` import, `u` update, `r` remove, `t` trust (digest-bound), `s` project / global, `c` owned-only / compatible scan; the view only emits mutation requests, the host runs them and shows a receipt | `/skills manage` | `CW:docs/SKILLS.md:77,104-120` |
+| Plugins | Everything added is a plugin of a kind (Skill, Connector = MCP, Hook, Command); bundles combine them; formats `plugin.json`, `.claude-plugin/plugin.json`, `kimi.plugin.json`, legacy `plugin.toml`; install from a directory, `github:owner/repo` or a marketplace; remote fetches land disabled and untrusted | `/plugin …` | `CW:docs/PLUGINS.md:8-40,81-126,149-172` |
+| Whale view (pet mode) | A dot-whale fills the main view showing idle / working / waiting / done / failed with the composer at the bottom; name and colour are shared across terminals and the desktop app so several terminals show which needs you | `/whale [on|off|full|still|name|color]`; settings `pet_mode`, `whale_name`, `whale_color` | `CW:docs/PET_MODE.md:1-50` |
+| Voice input | Dictation into the composer through a CLI recorder; backend order: override, local Whisper, Groq, configured provider, DeepSeek; stops after 1 s silence or 10 s; auto-send and voice-control toggles | `/voice`, `/voicesend`, `/voicecontrol` | `CW:docs/VOICE_INPUT.md:6-60` |
+
+### 3C.26 Rendering and history cells (gap fill)
+
+Paths relative to the `CW:` pin.
+
+| Feature | What it does | How invoked | Evidence |
+|---|---|---|---|
+| Markdown renderer | Parse / render split: a width-independent block AST, then wrap and style, so a resize is a reflow not a re-parse; an incremental renderer keeps stable-prefix blocks while streaming; headings, rules, lists, blockquotes, fenced code, tables (narrow fallback is stacked), OSC 8 links | automatic | **Source** `crates/tui-kit/src/markdown_render.rs:1-20,62-130,2245-2556` |
+| Syntax highlighting | syntect with theme chosen by palette mode and colour depth adapted; lazily loaded | automatic | **Source** `markdown_render.rs:32-34,134-150,1183-1360` |
+| LaTeX | `$…$` and `$$…$$` as Unicode approximations | automatic | **Source** `crates/tui/src/tui/history/latex_render.rs:1-3` |
+| Diff rendering | Windowed (512 retained rows, 32 KiB row cap), 4-wide line-number gutter, intra-line word emphasis when word similarity is at least 0.5, per-file summaries and `+a -d` totals; unified-diff detection in tool output | automatic | **Source** `crates/tui-kit/src/diff_render.rs:1-30,108-205,602-660`; `history/tool_output.rs:114-128` |
+| Tool output cell | `result:` / `output:` labelled first row; display cap 512 rows and 4 KiB per row; tool ANSI colours honoured in the painted preview only (copy keeps stored text) | automatic | **Source** `history/tool_output.rs:19-67,109-137,723-780` |
+| Tool run | Consecutive tool cells collapse into a run summarised by buckets (files, searches, commands, edits, delegates, metadata) | `tool_collapse` / calm mode | **Source** `history/tool_run.rs:1-30` |
+| File mutation cell | Success-only structured receipts with exact before / after taken from tool execution; failed or cancelled calls never carry a diff; raw diff only via the explicit detail route | automatic; `Alt-V` | **Source** `history/file_mutation.rs:1-35` |
+| Checklist cell | Full list for `todo_write`; one-line change card for `todo_update` with `M/N pct%` | automatic | **Source** `history/checklist.rs:43-46,96-135,236` |
+| Approval receipt cell | One line after an approval: Allowed once / Allowed in this conversation / Always allowed in this repo / Denied, with glyph (ASCII fallback) and subject | automatic | **Source** `history/approval_receipt.rs:1-60` |
+| Tool card vocabulary | One verb glyph per tool family (Read, Patch, Run, Find, Delegate, Fanout, Rlm, Verify, Think, Generic); left rail anchors the card to the timeline | automatic | **Source** `crates/tui/src/tui/widgets/tool_card.rs:1-71` |
+| Turn fold | A finished turn's tool cells fold into "Worked for <duration> · N steps · M failed" plus a changes line "N files +A -D" and an aggregated diff; superseded to-do snapshots elided; sub-agents needing attention are not hidden by the fold | automatic; calm / compact modes | **Source** `history/turn_fold.rs:8-30,149-253,269-340` |
+| Other cells | `show_data` chart / table, archived-context blocks, automation receipts, compact agent rows | automatic | **Source** `history/*.rs` headers |
+
+### 3C.27 Verified claims and corrections (spot checks against source)
+
+| Claim | Verdict | Evidence |
+|---|---|---|
+| Approval accidental-`Enter` guard | **Confirmed with nuance.** `ENTER_ARMING_DELAY` = 750 ms (card must have been the top prompt that long; re-armed each time) and `ENTER_QUIET_GAP` = 200 ms after the previous `Enter` or any character key; only an `Enter` on an option that grants is guarded (deny passes at once); a refused `Enter` shows a status toast; the letter shortcuts `y` / `a` / `1` are **not** guarded | **Source** `crates/tui/src/tui/approval/view.rs:1-15,37-38,363-376,532-541` |
+| Approval keys | `y` / `1` approve once; `a` approve for the conversation; `2` / `3` only while the scope menu is open (`m`); `p` allow exact repo rule; `n` deny; `d` / `Tab` details; `s` save an ask rule (details shown only); `j` / `k` / arrows; `Esc` aborts (or hides a child-owned card); `g` child transcript; mouse click and scroll select rows | **Source** `view.rs:546-640,522-530,644-690` |
+| Steer vs queue | **Confirmed with an extra gesture.** Idle: `Enter` sends. Busy: `Enter` queues. `Ctrl+Enter` / `Cmd+Enter` steers (needs a terminal that reports it distinctly; deliberately not advertised). A second empty `Enter` within 500 ms of queueing also steers and drains all queued messages oldest first. An empty `Enter` outside the window sends the oldest queued message now | **Source** `crates/tui/src/tui/app.rs:7600-7700`; `crates/tui/src/tui/ui/event_loop.rs:7242-7284,7840-7846` |
+| `show_thinking` default | `true` | **Source** `crates/runtime/src/settings.rs:318,659` |
+| `thinking_preview_lines` default | `2` (0 = header only); `thinking_default_expanded` false; `thinking_highlight` true | **Source** `settings.rs:324-330,660-662` |
+| `calm_mode` default | `true` | **Source** `settings.rs:254-255,634` |
+| `Shift+Tab` chord and order | `BackTab` or `Tab`+Shift only. **Correction to §3C.9:** in Work mode the dial runs Ask, Accept Edits, **Plan** (posture stays Accept Edits), Auto-Review, Full Access, then Ask; from Plan the next step goes to Work with Auto-Review (Full Access if Auto-Review is disabled); with `auto_review_disabled` the cycle is Ask, Accept Edits, Full Access. The dial therefore changes the Plan / Work mode as well as the posture | **Source** `crates/tui/src/tui/shell_key_routing.rs:683-691`; `crates/execpolicy/src/approval_mode.rs:37-43,87-98,145-205`; `crates/tui/src/tui/app.rs:3995-4070` |
+| Default posture `accept-edits` | Documented only; not confirmed in code | `CW:docs/CONFIGURATION.md:2331` |
+
+### 3C.28 DeepSeek pricing and cache (gap fill, replaces "price values not read")
+
+| Feature | What it does | Evidence |
+|---|---|---|
+| Rate structure | Per-million-token rows with three rates (cache-hit input, cache-miss input, output) plus a cache-write policy; DeepSeek's policy is "documented as input rate" (cache write is free); rows with no published write rate fail closed if a turn wrote cache; each row has USD and optional CNY | **Source** `CW:crates/models/src/hand_pricing.rs:30-62` |
+| Table (public rates) | V4 Pro: USD off-peak hit 0.022 / miss 0.66 / output 1.98, peak doubled; CNY off-peak 0.15 / 4.5 / 13.5, peak doubled. V4.1 Flash (`deepseek-flash`, `deepseek-v4-flash` from 2026-09-10): USD off-peak 0.003 / 0.15 / 0.60, peak doubled; CNY off-peak 0.02 / 1.0 / 4.0, peak 0.04 / 2.0 / 8.0 (from the vendor's Chinese notice, not converted). Older V4 Flash before 2026-09-10 has its own row | **Source** `hand_pricing.rs:279-306,308-350,352-355,358-380` |
+| Discount windows | Peak / off-peak: off-peak is half price; peak 01:00–04:00 and 06:00–10:00 UTC (Beijing 09–12, 14–18); from 2026-08-23 all Saturday and Sunday (Beijing time) bills off-peak; each turn priced at its own recorded timestamp | **Source** `hand_pricing.rs:225-277`; `crates/engine/src/pricing.rs:754` |
+| Currency | A cost carries both USD and CNY; display currency from `cost_currency` (`usd` default, `cny`) used by footer, context panel, `/cost`, `/tokens` and notifications; no FX conversion (a currency the row does not publish becomes unpriced) | **Source** `crates/engine/src/pricing.rs:1-6,36-96`; `CC:2329-2331` |
+| Cost format | `0` shows `$0.00`; below 0.0001 shows `<$0.0001`; below 0.01 four decimals; else two | **Source** `engine/src/pricing.rs:2253-2273` |
+| Unknown price | Never priced as zero: about 24 typed unpriced reasons (no pricing row, retired alias, unverified live pricing, routing-dependent price, inconsistent usage, missing usage breakdown, request outcome unknown, …); priced and unpriced tracked separately per currency; an inconsistent hit / miss partition fails closed; live-fetched prices expire | **Source** `engine/src/pricing.rs:925-1110,1189-1210,2160-2172` |
+| Cache counters | Usage carries optional hit, miss and write tokens (absence is not zero), reasoning tokens and `reasoning_replay_tokens` (estimate of input spent resending prior `reasoning_content`); savings are computed from hit tokens; the warmup message distinguishes four present / absent combinations ("telemetry unavailable" rather than 0%) | **Source** `crates/models/src/lib.rs:219-246`; `engine/src/pricing.rs:2094-2130`; `crates/tui/src/tui/format_helpers.rs:8-30` |
+| Context window | DeepSeek V4 Pro / Flash and the legacy aliases: 1,000,000 context, 384,000 max output, thinking and cache telemetry supported; unknown DeepSeek names stay unknown | `CW:docs/PROVIDERS.md:1442-1444` |
+| `reasoning_content` replay | Replay is a pure function of the stored message (never of later history) so the byte-hash prefix cache is not busted; tool-call assistant messages with empty thinking get a placeholder; a final sanitiser forces the field on any assistant message with tool calls (restored sessions, sub-agents); a 400 that mentions it triggers a retry; gated by model and effort (off for effort `off`); streaming dialect per provider (`separate_field`, `inline_tags`, `none`) | **Source** `crates/engine/src/client/chat.rs:674-695,982-1000,1475-1495,1612-1616,3110-3141` |
 
 ---
 

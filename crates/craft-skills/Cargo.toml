@@ -1,0 +1,27 @@
+[package]
+name = "craft-skills"
+description = "Agent Skills (SKILL.md) discovery, parsing, lock-file integrity and progressive disclosure for craft"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+# Dependency rule (ADR 0007 §7.2): craft-skills depends on craft-domain only.
+# The runtime (`SkillProvider`) and application (`SkillCatalog`) adapters live
+# in the composition root (`craft-daemon`).
+[dependencies]
+craft-domain = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+serde-saphyr = { workspace = true }
+sha2 = { workspace = true }
+tracing = { workspace = true }
+
+[dev-dependencies]
+proptest = { workspace = true }
+tempfile = { workspace = true }

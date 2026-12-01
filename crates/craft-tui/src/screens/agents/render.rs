@@ -49,8 +49,20 @@ pub(super) fn render(ctx: &RenderContext<'_>, frame: &mut Frame<'_>, area: Rect)
     let state = ctx.state;
     let ui = &state.ui;
     let rows = hub::rows(state);
-    let areas = layout::current(ui, area);
-    let (lines, selected, window) = layout::list_view(ui, &rows, area);
+    let mut areas = layout::current(ui, area);
+    // The approval prompt may use every row but a few (so that a long
+    // request can be read in full); the rows it does not need go back to
+    // the list.
+    if layout::peek_mode(ui) == PeekMode::Prompt
+        && areas.list.height > 0
+        && let Some((wanted, _)) = prompt::wanted_rows(ctx, areas.peek.width)
+    {
+        let spare = areas.peek.height.saturating_sub(wanted);
+        areas.list.height += spare;
+        areas.peek.y += spare;
+        areas.peek.height -= spare;
+    }
+    let (lines, selected, window) = layout::list_view_in(ui, &rows, usize::from(areas.list.height));
     let animated = if ui.navigation.current().as_str() == routes::AGENTS {
         hub::animated_rows(&rows, &lines, window.clone(), state.now)
     } else {
@@ -58,7 +70,9 @@ pub(super) fn render(ctx: &RenderContext<'_>, frame: &mut Frame<'_>, area: Rect)
     };
     render_header(ctx, frame, areas.header, &rows);
     render_banner(ctx, frame, areas.banner, &rows);
-    render_list(ctx, frame, areas.list, &rows, &lines, selected, window, &animated);
+    render_list(
+        ctx, frame, areas.list, &rows, &lines, selected, window, &animated,
+    );
     match layout::peek_mode(ui) {
         PeekMode::Closed => {}
         PeekMode::Panel => render_peek(ctx, frame, areas.peek, &rows),
@@ -299,7 +313,11 @@ fn row_line(
         .min(width * 2 / 5)
         .saturating_sub(text::width(indent))
         .max(4);
-    let mut title_style = if selected { theme.selection } else { theme.base };
+    let mut title_style = if selected {
+        theme.selection
+    } else {
+        theme.base
+    };
     if row.came_from {
         title_style = title_style.add_modifier(Modifier::BOLD);
     }
@@ -358,7 +376,9 @@ fn row_line(
             theme.dim,
         ));
     }
-    let age = hub::age_label(row, state.now).map(|label| label.text).unwrap_or_default();
+    let age = hub::age_label(row, state.now)
+        .map(|label| label.text)
+        .unwrap_or_default();
     right.push(Span::styled(format!("{age:>AGE_WIDTH$}"), theme.dim));
     let right_width = rich::spans_width(&right);
     let room = width.saturating_sub(left + right_width + 1);
@@ -424,7 +444,10 @@ fn render_list(
                 Line::from(rich::truncate(spans, width, glyphs.ellipsis))
             }
             HubLine::Note(group) => Line::from(rich::truncate(
-                vec![Span::styled(format!("    {}", group.description()), theme.dim)],
+                vec![Span::styled(
+                    format!("    {}", group.description()),
+                    theme.dim,
+                )],
                 width,
                 glyphs.ellipsis,
             )),
@@ -559,10 +582,7 @@ fn render_peek(ctx: &RenderContext<'_>, frame: &mut Frame<'_>, area: Rect, rows:
             .count();
         lines.push(Line::styled(
             text::truncate(
-                &format!(
-                    "child sessions: {} ({running} active)",
-                    tree.children.len()
-                ),
+                &format!("child sessions: {} ({running} active)", tree.children.len()),
                 width,
                 glyphs.ellipsis,
             ),
@@ -576,7 +596,11 @@ fn render_peek(ctx: &RenderContext<'_>, frame: &mut Frame<'_>, area: Rect, rows:
     }
     match (ours, &peek.unavailable) {
         (true, Some(reason)) => lines.push(Line::styled(
-            text::truncate(&format!("recent activity unavailable: {reason}"), width, glyphs.ellipsis),
+            text::truncate(
+                &format!("recent activity unavailable: {reason}"),
+                width,
+                glyphs.ellipsis,
+            ),
             theme.dim,
         )),
         (true, None) if peek.fetched_at_sequence.is_some() || !peek.entries.is_empty() => {
@@ -633,7 +657,11 @@ fn render_input(ctx: &RenderContext<'_>, frame: &mut Frame<'_>, area: Rect) {
     {
         ("rename: ".to_owned(), title.clone(), "")
     } else if hub.filtering || hub.filtered() {
-        ("filter: ".to_owned(), hub.filter.clone(), "type to filter by title, id or state")
+        (
+            "filter: ".to_owned(),
+            hub.filter.clone(),
+            "type to filter by title, id or state",
+        )
     } else {
         (
             format!("{} ", glyphs.prompt),
@@ -671,12 +699,16 @@ fn render_input(ctx: &RenderContext<'_>, frame: &mut Frame<'_>, area: Rect) {
     let focused = state.ui.navigation.current().as_str() == routes::AGENTS
         && state.ui.overlays.dialog.is_none();
     if focused && row < area.height {
-        let column = label_width + text::width(&value.chars().skip(skip).take(cursor_chars - skip).collect::<String>());
+        let column = label_width
+            + text::width(
+                &value
+                    .chars()
+                    .skip(skip)
+                    .take(cursor_chars - skip)
+                    .collect::<String>(),
+            );
         let x = area.x + u16::try_from(column.min(width.saturating_sub(1))).unwrap_or(0);
-        frame.set_cursor_position(Position {
-            x,
-            y: area.y + row,
-        });
+        frame.set_cursor_position(Position { x, y: area.y + row });
     }
 }
 

@@ -44,6 +44,10 @@ fn group_of(state: &AppState, session: &str) -> Option<HubGroup> {
         .map(|row| row.group)
 }
 
+fn s_id(session: &str) -> serde_json::Value {
+    serde_json::Value::String(session.to_owned())
+}
+
 fn screen(app: &App) -> String {
     render_to_string(app.state(), app.registries(), 100, 30)
 }
@@ -92,12 +96,17 @@ async fn left_twice_detaches_and_enter_reattaches_with_the_session_untouched() {
     assert!(server.requests("session.interrupt").is_empty());
     assert!(server.requests("session.cancel").is_empty());
     until(&mut app, "the hub rows", |s| {
-        hub::rows(s).iter().any(|r| r.session.id.as_str() == session)
+        hub::rows(s)
+            .iter()
+            .any(|r| r.session.id.as_str() == session)
     })
     .await;
     assert!(screen(&app).contains("still running"));
     app.handle(key(KeyCode::Enter));
-    until(&mut app, "the session to be open again", |s| s.view().is_some()).await;
+    until(&mut app, "the session to be open again", |s| {
+        s.view().is_some()
+    })
+    .await;
     assert_eq!(
         app.state().ui.navigation.current().as_str(),
         routes::CONVERSATION
@@ -113,6 +122,14 @@ async fn dispatch_starts_a_background_session_and_its_row_appears() {
         app.handle(event);
     }
     app.handle(key(KeyCode::Enter));
+    // The first turn follows the answer to session.create.
+    until(&mut app, "the dispatched row", |s| {
+        s.app
+            .sessions
+            .iter()
+            .any(|x| x.title == "Add retries to the uploader")
+    })
+    .await;
     assert!(
         server
             .eventually(|s| !s.requests("turn.start").is_empty())
@@ -123,7 +140,10 @@ async fn dispatch_starts_a_background_session_and_its_row_appears() {
     assert_eq!(create["params"]["execution_mode"], "background");
     assert_eq!(create["params"]["title"], "Add retries to the uploader");
     let turn = &server.requests("turn.start")[0];
-    assert_eq!(turn["params"]["input"]["text"], "Add retries to the uploader");
+    assert_eq!(
+        turn["params"]["input"]["text"],
+        "Add retries to the uploader"
+    );
     assert!(turn["meta"]["idempotency_key"].is_string());
     until(&mut app, "the row to be running", |s| {
         hub::rows(s).iter().any(|r| {
@@ -135,12 +155,14 @@ async fn dispatch_starts_a_background_session_and_its_row_appears() {
     assert!(app.state().ui.hub.input.is_empty());
 }
 
+/// Polls until the waiting row shows its approval and nothing is in flight.
 async fn waiting_row(app: &mut App, session: &str) {
     app.dispatch(TuiAction::Client(ClientAction::HubPoll));
     until(app, "the approval of the waiting row", |s| {
-        hub::rows(s)
-            .iter()
-            .any(|r| r.session.id.as_str() == session && !r.approvals.is_empty())
+        s.client.pending.is_empty()
+            && hub::rows(s)
+                .iter()
+                .any(|r| r.session.id.as_str() == session && !r.approvals.is_empty())
     })
     .await;
 }
@@ -153,11 +175,13 @@ async fn an_approval_is_decided_from_the_peek_with_the_two_step_rule() {
     let mut app = hub_app(&server, "peek").await;
     waiting_row(&mut app, &session).await;
     assert_eq!(group_of(app.state(), &session), Some(HubGroup::NeedsYou));
-    let lists = server.requests("permission.list");
     assert!(
-        lists
-            .iter()
-            .any(|r| r["params"]["session_id"] == session.as_str()),
+        server
+            .eventually(|s| s
+                .requests("permission.list")
+                .iter()
+                .any(|r| r["params"]["session_id"] == s_id(&session)))
+            .await,
         "approvals are listed per session"
     );
     app.dispatch(TuiAction::Client(ClientAction::PeekSession(
@@ -165,7 +189,10 @@ async fn an_approval_is_decided_from_the_peek_with_the_two_step_rule() {
     )));
     app.handle(char_key(' '));
     app.handle(char_key(' '));
-    assert!(app.state().ui.overlays.dialog.is_some(), "the prompt is open");
+    assert!(
+        app.state().ui.overlays.dialog.is_some(),
+        "the prompt is open"
+    );
     // High risk: the digit focuses, Enter confirms.
     app.handle(char_key('1'));
     assert!(server.requests("permission.approve").is_empty());
@@ -238,7 +265,10 @@ async fn rename_goes_through_session_update() {
     }
     app.handle(key(KeyCode::Enter));
     until(&mut app, "the new title", |s| {
-        s.app.sessions.iter().any(|x| x.title == "Billing migration")
+        s.app
+            .sessions
+            .iter()
+            .any(|x| x.title == "Billing migration")
     })
     .await;
     assert_eq!(server.requests("session.update").len(), 1);

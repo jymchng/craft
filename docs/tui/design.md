@@ -273,6 +273,7 @@ synopsis, completer, availability condition and handler.
 | `/approvals` | approvals waiting in any session | available |
 | `/tasks` | processes of this session and its child agents | available |
 | `/agents` | child agents of this session; Enter opens one | available |
+| `/hub` | every session at a glance (Left twice on an empty composer); the open session keeps running | available |
 | `/new [title]` | create a session (no argument: a form with workspace, mode, first message) | available |
 | `/clear` | start a new session in the same workspace (history is durable: this one stays in /sessions) | available |
 | `/back` | return from a child session to the session it was opened from | available |
@@ -358,6 +359,7 @@ from measurements of the reference interface; they live in one table,
 | Spinner frames (ASCII) | `- \ \| /` at 120 ms |
 | Spinner while unfocused | 320 ms |
 | Spinner, reduced motion | `•` / `*` static |
+| Agent hub row spinner | 160 ms Unicode, 240 ms ASCII, 320 ms unfocused; at most 12 rows |
 | Sweep width | 4 cells |
 | Sweep speed, 24-bit colour | 40 ms per cell |
 | Sweep speed, 256 colours | 80 ms per cell |

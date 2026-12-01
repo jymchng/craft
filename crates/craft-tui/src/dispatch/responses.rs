@@ -198,7 +198,10 @@ fn on_failure(cx: &mut Cx<'_>, request: ClientRequest, failure: TuiFailure) {
             if input.is_empty() {
                 input.set_text(text);
             }
-            cx.notify(level, format!("{message}. Your text was kept; press Enter to try again"));
+            cx.notify(
+                level,
+                format!("{message}. Your text was kept; press Enter to try again"),
+            );
         }
         ClientRequest::DispatchTurn {
             session_id, text, ..
@@ -422,6 +425,19 @@ fn close_if_open(cx: &mut Cx<'_>, session_id: &SessionId) {
 fn on_success(cx: &mut Cx<'_>, request: ClientRequest, data: ResponseData) {
     match (request, data) {
         (ClientRequest::ListSessions, ResponseData::Sessions(mut sessions)) => {
+            sessions.truncate(MAX_SESSIONS);
+            // A list asked for before a hub dispatch returned does not know
+            // the new session yet: keep its row until a list does.
+            let starting = &cx.state.ui.hub.starting;
+            let missing: Vec<_> = cx
+                .state
+                .app
+                .sessions
+                .iter()
+                .filter(|s| starting.contains(&s.id) && !sessions.iter().any(|x| x.id == s.id))
+                .cloned()
+                .collect();
+            sessions.splice(0..0, missing);
             sessions.truncate(MAX_SESSIONS);
             let same = cx.state.app.sessions_loaded && cx.state.app.sessions == sessions;
             announce_session_changes(cx, &sessions);

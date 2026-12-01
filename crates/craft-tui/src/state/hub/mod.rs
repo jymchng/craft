@@ -288,6 +288,7 @@ impl HubUi {
             base.max(UNFOCUSED_POLL_SECS)
         };
         let factor = 1_i64 << self.poll_failures.min(5);
-        base.saturating_mul(factor).min(MAX_POLL_BACKOFF_SECS.max(base))
+        base.saturating_mul(factor)
+            .min(MAX_POLL_BACKOFF_SECS.max(base))
     }
 }

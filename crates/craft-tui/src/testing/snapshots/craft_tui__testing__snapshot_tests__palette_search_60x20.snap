@@ -13,12 +13,12 @@ craft · api-server · Fix the flaky login test › Commands
 │  Detach from this session                                │
 │  Fork this session                                       │
 │  Resume a session                                        │
+│  Agent hub                                               │
 │  Exit                                                    │
 │  Move to the background                                  │
 │  Move to the foreground                                  │
 │  Refresh                                                 │
 │  Show status                                             │
-│  Start over                                              │
 ╰──────────────────────────────────────────────────────────╯
 ❯ Message craft, / for commands, @ for paths
 completed · craft-large                              F1 help

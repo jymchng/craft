@@ -33,9 +33,9 @@ use ratatui::widgets::{Block, Paragraph};
 use crate::app::registries::Registries;
 use crate::components::{rich, text, widgets};
 use crate::extensions::isolate;
+use crate::navigation::{RouteId, routes};
 use crate::screens::conversation::{self, prompt};
 use crate::screens::{Presentation, RenderContext};
-use crate::navigation::{RouteId, routes};
 use crate::state::{AppState, Dialog, NoticeLevel};
 use crate::themes::{ColorDepth, Glyphs, Theme};
 

@@ -9,6 +9,27 @@ new sessions: background · the server's default workspace · first line becomes
   Needs you 1
 ▶ ▲ Migrate billing schema               waiting for approval: run psql -f migrate.sql                   approval     0s
   Running 1
+  ◐ Fix flaky checkout test       ● 2    running                                                               bg     4m
+  Failed 1
+  ✘ Bump the toolchain                   failed                                                                       3m
+  Idle 2
+  ○ Empty session                        new, no message yet
+  ○ Release notes draft                  done                                                                         1m
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 ── ▲ Shell command ─────────────────────────────────────────────────────────────────────────────────────────────────────
  ⚠ HIGH RISK: read the request before approving
  session ses_11
@@ -17,28 +38,7 @@ new sessions: background · the server's default workspace · first line becomes
    1. Approve once
  ▶ 2. Reject
  Up/Down select, Enter confirm, 1-2 focus, c comment, Esc decide later
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
 ❯ describe a task; Enter starts it as a new background session
-Enter open  ? help  Space peek  Alt+Down group  Alt+p pin  Alt+r rename  Alt+x stop  Ctrl+f find  Esc quit
+the approval prompt above has the keys  Esc decides later
 no session · 1 approval(s) · connected                                                                           F1 help

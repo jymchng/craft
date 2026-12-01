@@ -26,7 +26,9 @@ use ratatui::Frame;
 use ratatui::layout::Rect;
 
 use super::{Presentation, RenderContext, Screen, UpdateContext};
-use crate::actions::{AppCommand, ClientAction, NavAction, NavTarget, SystemAction, TuiAction, UiAction};
+use crate::actions::{
+    AppCommand, ClientAction, NavAction, NavTarget, SystemAction, TuiAction, UiAction,
+};
 use crate::commands::keybindings::{KeyChord, KeyScope};
 use crate::navigation::{RouteDefinition, routes};
 use crate::screens::conversation::prompt;
@@ -97,7 +99,11 @@ impl<'a> View<'a> {
             .unwrap_or(0);
         // From a line that is skipped, the first step lands on the next row.
         let on_skipped = !selectable.contains(&self.selected);
-        let steps = if on_skipped && steps > 0 { steps - 1 } else { steps };
+        let steps = if on_skipped && steps > 0 {
+            steps - 1
+        } else {
+            steps
+        };
         let target = current
             .saturating_add_signed(steps)
             .min(selectable.len().saturating_sub(1));

@@ -105,11 +105,7 @@ pub fn areas(body: Rect, size: (u16, u16), banner: bool, peek: PeekMode) -> Area
     let list = rest - peek_rows;
     let mut y = body.y;
     let mut next = |height: u16| {
-        let rect = Rect {
-            y,
-            height,
-            ..body
-        };
+        let rect = Rect { y, height, ..body };
         y += height;
         rect
     };
@@ -174,8 +170,16 @@ pub fn list_view(
     rows: &[HubRow<'_>],
     body: Rect,
 ) -> (Vec<HubLine>, usize, std::ops::Range<usize>) {
-    let areas = current(ui, body);
-    let height = usize::from(areas.list.height);
+    list_view_in(ui, rows, usize::from(current(ui, body).list.height))
+}
+
+/// [`list_view`] for a list of `height` rows.
+#[must_use]
+pub fn list_view_in(
+    ui: &UiState,
+    rows: &[HubRow<'_>],
+    height: usize,
+) -> (Vec<HubLine>, usize, std::ops::Range<usize>) {
     let (width, rows_total) = ui.terminal.size;
     let small = SizeClass::of(width, rows_total) == SizeClass::Small;
     let lines = hub::plan(rows, &ui.hub, height, small);
@@ -209,7 +213,14 @@ mod tests {
 
     #[test]
     fn input_and_hints_always_fit_and_regions_do_not_overlap() {
-        for (w, h) in [(60u16, 20u16), (80, 24), (120, 40), (160, 50), (40, 10), (200, 8)] {
+        for (w, h) in [
+            (60u16, 20u16),
+            (80, 24),
+            (120, 40),
+            (160, 50),
+            (40, 10),
+            (200, 8),
+        ] {
             for peek in [PeekMode::Closed, PeekMode::Panel, PeekMode::Prompt] {
                 let body = Rect::new(0, 1, w, h.saturating_sub(2));
                 let a = areas(body, (w, h), true, peek);

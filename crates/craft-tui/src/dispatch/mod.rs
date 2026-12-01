@@ -478,7 +478,10 @@ impl<'a> Cx<'a> {
             .iter()
             .any(|a| a.expires_at.is_some());
         let hub = &mut self.state.ui.hub;
-        let stop_expired = hub.stop_armed.as_ref().is_some_and(|(_, until)| now > *until);
+        let stop_expired = hub
+            .stop_armed
+            .as_ref()
+            .is_some_and(|(_, until)| now > *until);
         if stop_expired {
             hub.stop_armed = None;
         }

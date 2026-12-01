@@ -66,7 +66,12 @@ impl HubRow<'_> {
 /// not list it (archived). Total over every status; pins are applied by
 /// [`rows`].
 #[must_use]
-pub fn group_of(session: &Session, pending: usize, seen: Option<u64>, starting: bool) -> Option<HubGroup> {
+pub fn group_of(
+    session: &Session,
+    pending: usize,
+    seen: Option<u64>,
+    starting: bool,
+) -> Option<HubGroup> {
     let unseen = seen.is_none_or(|sequence| sequence < session.last_event_sequence);
     Some(match session.status {
         SessionStatus::Archived => return None,
@@ -140,7 +145,11 @@ fn make_row<'a>(
     let pinned = hub.is_pinned(&session.id);
     Some(HubRow {
         session,
-        group: if pinned { HubGroup::Pinned } else { state_group },
+        group: if pinned {
+            HubGroup::Pinned
+        } else {
+            state_group
+        },
         state_group,
         approvals: pending,
         depth: 0,
@@ -165,10 +174,17 @@ pub fn rows(state: &AppState) -> Vec<HubRow<'_>> {
 pub fn rows_of<'a>(app: &'a ApplicationCache, hub: &HubUi) -> Vec<HubRow<'a>> {
     let mut approvals: BTreeMap<&SessionId, Vec<&ApprovalRequest>> = BTreeMap::new();
     for approval in app.pending_approvals() {
-        approvals.entry(&approval.session_id).or_default().push(approval);
+        approvals
+            .entry(&approval.session_id)
+            .or_default()
+            .push(approval);
     }
     for list in approvals.values_mut() {
-        list.sort_by(|a, b| a.created_at.cmp(&b.created_at).then_with(|| a.id.cmp(&b.id)));
+        list.sort_by(|a, b| {
+            a.created_at
+                .cmp(&b.created_at)
+                .then_with(|| a.id.cmp(&b.id))
+        });
     }
     let listed: Vec<&Session> = app
         .sessions
@@ -178,7 +194,11 @@ pub fn rows_of<'a>(app: &'a ApplicationCache, hub: &HubUi) -> Vec<HubRow<'a>> {
     let loaded: BTreeSet<&SessionId> = listed.iter().map(|s| &s.id).collect();
     let mut children: BTreeMap<&SessionId, Vec<&Session>> = BTreeMap::new();
     for session in &listed {
-        if let Some(parent) = session.parent_session_id.as_ref().filter(|p| loaded.contains(p)) {
+        if let Some(parent) = session
+            .parent_session_id
+            .as_ref()
+            .filter(|p| loaded.contains(p))
+        {
             children.entry(parent).or_default().push(session);
         }
     }
@@ -218,7 +238,11 @@ pub fn rows_of<'a>(app: &'a ApplicationCache, hub: &HubUi) -> Vec<HubRow<'a>> {
                         .collect()
                 })
                 .unwrap_or_default();
-            kids.sort_by(|a, b| a.created_at.cmp(&b.created_at).then_with(|| a.id.cmp(&b.id)));
+            kids.sort_by(|a, b| {
+                a.created_at
+                    .cmp(&b.created_at)
+                    .then_with(|| a.id.cmp(&b.id))
+            });
             for kid in kids {
                 if let Some(mut child) = row_of(kid) {
                     child.group = group;
@@ -366,11 +390,21 @@ pub fn plan(rows: &[HubRow<'_>], hub: &HubUi, capacity: usize, small: bool) -> V
 /// the `came from` row, else the first row, else the first line.
 #[must_use]
 pub fn selected_line(lines: &[HubLine], rows: &[HubRow<'_>], hub: &HubUi) -> usize {
-    let find = |key: &HubKey| lines.iter().position(|line| line.key(rows).as_ref() == Some(key));
+    let find = |key: &HubKey| {
+        lines
+            .iter()
+            .position(|line| line.key(rows).as_ref() == Some(key))
+    };
     if let Some(index) = hub.selected.as_ref().and_then(find) {
         return index;
     }
-    if let Some(index) = hub.came_from.clone().map(HubKey::Row).as_ref().and_then(find) {
+    if let Some(index) = hub
+        .came_from
+        .clone()
+        .map(HubKey::Row)
+        .as_ref()
+        .and_then(find)
+    {
         return index;
     }
     lines
@@ -403,8 +437,7 @@ pub fn is_fresh(session: &Session, now: DateTime<Utc>) -> bool {
         SessionStatus::Running | SessionStatus::Recovering
     ) && session.last_activity_at.is_some_and(|at| {
         let age = now.signed_duration_since(at);
-        age.num_milliseconds() >= -1_000
-            && age.to_std().unwrap_or_default() < FRESH_ACTIVITY
+        age.num_milliseconds() >= -1_000 && age.to_std().unwrap_or_default() < FRESH_ACTIVITY
     })
 }
 

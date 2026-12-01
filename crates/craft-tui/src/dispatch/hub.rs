@@ -46,7 +46,11 @@ const DISPATCH_TITLE_CHARS: usize = 60;
 /// A session title from the first line of a dispatch text.
 #[must_use]
 pub fn dispatch_title(text: &str) -> String {
-    let line = text.lines().find(|l| !l.trim().is_empty()).unwrap_or("").trim();
+    let line = text
+        .lines()
+        .find(|l| !l.trim().is_empty())
+        .unwrap_or("")
+        .trim();
     if line.chars().count() <= DISPATCH_TITLE_CHARS {
         return line.to_owned();
     }
@@ -67,7 +71,8 @@ impl Cx<'_> {
             .current_screen()
             .is_some_and(|screen| screen.presentation() == Presentation::Overlay);
         overlay
-            && layouts::base_route(self.state, self.reg).is_some_and(|r| r.as_str() == routes::AGENTS)
+            && layouts::base_route(self.state, self.reg)
+                .is_some_and(|r| r.as_str() == routes::AGENTS)
     }
 
     // ----- leaving the conversation -------------------------------------------------------
@@ -91,14 +96,23 @@ impl Cx<'_> {
             self.push(UiAction::Input(KeyChord::plain(KeyCode::Left)));
             return;
         }
-        if self.state.ui.hub.left_armed.is_some_and(|until| now <= until) {
+        if self
+            .state
+            .ui
+            .hub
+            .left_armed
+            .is_some_and(|until| now <= until)
+        {
             self.disarm_left();
             self.push(ClientAction::LeaveToHub);
             return;
         }
         let window = Duration::milliseconds(LEFT_WINDOW_MS);
         self.state.ui.hub.left_armed = Some(now + window);
-        self.state.ui.notifications.push_hint(LEFT_HINT, now, window);
+        self.state
+            .ui
+            .notifications
+            .push_hint(LEFT_HINT, now, window);
     }
 
     /// Forgets a first `Left` press and its hint (any other key cancels it).
@@ -239,8 +253,9 @@ impl Cx<'_> {
             self.state.ui.hub.mark_seen(&session_id, sequence);
         }
         if !self.state.client.caps.transcript_read {
-            self.state.app.hub_peek.unavailable =
-                Some(format!("the transcript is {NOT_AVAILABLE} (transcript.read)"));
+            self.state.app.hub_peek.unavailable = Some(format!(
+                "the transcript is {NOT_AVAILABLE} (transcript.read)"
+            ));
             return;
         }
         self.request(ClientRequest::PeekTranscript {
@@ -283,6 +298,8 @@ impl Cx<'_> {
                 .find(|s| &s.id == id)
                 .is_some_and(|s| s.status == SessionStatus::Created && s.current_turn_id.is_none())
         });
+        // (`responses` keeps a dispatched session the list does not know yet;
+        // it is in `sessions` here, so it stays "starting".)
         hub.poll_failures = 0;
         if !self.hub_visible() {
             return;
@@ -413,7 +430,10 @@ impl Cx<'_> {
         });
         if sent.is_none() {
             restore(self, &text);
-            self.notify(NoticeLevel::Error, "Too many requests are pending; try again");
+            self.notify(
+                NoticeLevel::Error,
+                "Too many requests are pending; try again",
+            );
         }
     }
 
@@ -434,7 +454,12 @@ impl Cx<'_> {
 
     /// The dispatched session's first turn could not start: the row stays
     /// idle and the text goes back to the input.
-    pub(super) fn hub_dispatch_turn_failed(&mut self, session_id: &SessionId, text: &str, message: &str) {
+    pub(super) fn hub_dispatch_turn_failed(
+        &mut self,
+        session_id: &SessionId,
+        text: &str,
+        message: &str,
+    ) {
         self.state.ui.hub.starting.remove(session_id);
         let input = &mut self.state.ui.hub.input;
         if input.is_empty() {
@@ -453,7 +478,10 @@ impl Cx<'_> {
     pub(super) fn hub_rename(&mut self, session_id: SessionId, title: String) {
         let title = title.trim().to_owned();
         if title.is_empty() {
-            self.notify(NoticeLevel::Info, "A title cannot be empty; nothing was renamed");
+            self.notify(
+                NoticeLevel::Info,
+                "A title cannot be empty; nothing was renamed",
+            );
             return;
         }
         let revision = self

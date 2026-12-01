@@ -19,9 +19,7 @@ use crate::events::{ErrorClass, FailureKind, InputEvent, TerminalEvent, TuiEvent
 use crate::navigation::routes;
 use crate::state::Dialog;
 use crate::state::hub::{HubGroup, HubKey, HubOrigin, MAX_ANIMATED_ROWS};
-use crate::testing::fixtures::{
-    Harness, SES, approval_dto, now, session, sid, snapshot, turn_dto,
-};
+use crate::testing::fixtures::{Harness, SES, approval_dto, now, session, sid, snapshot, turn_dto};
 use crate::testing::{alt, char_key, ctrl, key, typed};
 
 fn shift(code: KeyCode) -> TuiEvent {
@@ -74,13 +72,24 @@ fn board() -> Vec<Session> {
     let mut running = row("ses_10", "Fix flaky checkout test", "running", 4);
     running.attached_clients = 2;
     running.execution_mode = ExecutionMode::Background;
-    let mut waiting = row("ses_11", "Migrate billing schema", "waiting_for_approval", 9);
+    let mut waiting = row(
+        "ses_11",
+        "Migrate billing schema",
+        "waiting_for_approval",
+        9,
+    );
     waiting.updated_at = now() - Duration::minutes(2);
     let mut done = row("ses_12", "Release notes draft", "completed", 130);
     done.completed_at = Some(done.created_at + Duration::seconds(95));
     let mut failed = row("ses_13", "Bump the toolchain", "failed", 30);
     failed.completed_at = Some(failed.created_at + Duration::minutes(3));
-    vec![running, waiting, done, failed, row("ses_14", "Empty session", "created", 1)]
+    vec![
+        running,
+        waiting,
+        done,
+        failed,
+        row("ses_14", "Empty session", "created", 1),
+    ]
 }
 
 /// A harness on the hub (entered directly) showing `sessions`.
@@ -154,17 +163,22 @@ fn left_twice_on_an_empty_composer_detaches_and_shows_the_hub() {
             .any(|e| matches!(e, crate::actions::Effect::Unsubscribe(s) if s.as_str() == SES)),
         "the subscription is closed"
     );
-    assert!(h.take_request(|r| matches!(r, ClientRequest::ListSessions)).is_some());
+    assert!(
+        h.take_request(|r| matches!(r, ClientRequest::ListSessions))
+            .is_some()
+    );
     let hub = &h.state.ui.hub;
     assert_eq!(hub.origin, HubOrigin::Conversation);
     assert_eq!(hub.came_from, Some(sid(SES)));
     assert_eq!(hub.selected, Some(HubKey::Row(sid(SES))));
     // Nothing was stopped: no interrupt, cancel or archive.
-    assert!(
-        h.requests()
-            .iter()
-            .all(|(_, r)| !matches!(r, ClientRequest::SessionOp { op: SessionOp::Interrupt | SessionOp::Cancel | SessionOp::Archive, .. }))
-    );
+    assert!(h.requests().iter().all(|(_, r)| !matches!(
+        r,
+        ClientRequest::SessionOp {
+            op: SessionOp::Interrupt | SessionOp::Cancel | SessionOp::Archive,
+            ..
+        }
+    )));
 }
 
 #[test]
@@ -231,7 +245,14 @@ fn a_round_trip_restores_draft_cursor_and_scroll() {
     let (id, request) = h
         .take_request(|r| matches!(r, ClientRequest::OpenSession { .. }))
         .expect("the row is opened");
-    assert!(matches!(request, ClientRequest::OpenSession { attach: true, subscribe: true, .. }));
+    assert!(matches!(
+        request,
+        ClientRequest::OpenSession {
+            attach: true,
+            subscribe: true,
+            ..
+        }
+    ));
     h.respond(
         id,
         ResponseData::Opened(Box::new(Opened {
@@ -283,7 +304,10 @@ fn esc_at_the_root_of_a_direct_hub_leaves() {
 fn selection_moves_over_rows_and_headers_and_jumps_between_groups() {
     let mut h = hub_with(&board());
     // The first row is selected by default (needs you comes first).
-    assert_eq!(h.screen(80, 24).lines().filter(|l| l.contains('▶')).count(), 1);
+    assert_eq!(
+        h.screen(80, 24).lines().filter(|l| l.contains('▶')).count(),
+        1
+    );
     h.event(key(KeyCode::Home));
     assert_eq!(selected(&h), Some(HubKey::Header(HubGroup::NeedsYou)));
     h.event(key(KeyCode::Down));
@@ -400,13 +424,23 @@ fn dispatch_creates_a_background_session_then_starts_its_turn() {
     assert_eq!(text, "Add retries to the uploader");
     assert_eq!(params.title.as_deref(), Some("Add retries to the uploader"));
     assert_eq!(params.execution_mode, Some(ExecutionMode::Background));
-    assert_eq!(params.workspace_id.as_ref().map(ToString::to_string).as_deref(), Some("wks_1"));
+    assert_eq!(
+        params
+            .workspace_id
+            .as_ref()
+            .map(ToString::to_string)
+            .as_deref(),
+        Some("wks_1")
+    );
     assert_eq!(h.route(), routes::AGENTS, "the hub stays");
     let created = row("ses_30", "Add retries to the uploader", "created", 0);
     h.respond(id, ResponseData::Session(Box::new(created)));
     assert_eq!(selected(&h), Some(HubKey::Row(sid("ses_30"))));
     let rows = crate::state::hub::rows(&h.state);
-    let new = rows.iter().find(|r| r.session.id.as_str() == "ses_30").unwrap();
+    let new = rows
+        .iter()
+        .find(|r| r.session.id.as_str() == "ses_30")
+        .unwrap();
     assert_eq!(new.group, HubGroup::Running, "the row appears as starting");
     assert!(h.screen(80, 24).contains("starting"));
     let (turn_id, turn) = h
@@ -414,9 +448,13 @@ fn dispatch_creates_a_background_session_then_starts_its_turn() {
         .expect("turn.start");
     assert!(matches!(turn, ClientRequest::DispatchTurn { key: k, .. } if k == key));
     h.effects.clear();
-    h.respond(turn_id, ResponseData::Turn(Box::new(turn_dto("ses_30", "trn_1", 1, "running"))));
+    h.respond(
+        turn_id,
+        ResponseData::Turn(Box::new(turn_dto("ses_30", "trn_1", 1, "running"))),
+    );
     assert!(
-        h.take_request(|r| matches!(r, ClientRequest::ListSessions)).is_some(),
+        h.take_request(|r| matches!(r, ClientRequest::ListSessions))
+            .is_some(),
         "the row is refreshed at once"
     );
 }
@@ -448,7 +486,10 @@ fn a_failed_first_turn_keeps_the_text() {
 fn short_input_is_not_dispatched() {
     let mut h = hub_with(&board());
     h.events(typed("ok\n"));
-    assert!(h.take_request(|r| matches!(r, ClientRequest::DispatchSession { .. })).is_none());
+    assert!(
+        h.take_request(|r| matches!(r, ClientRequest::DispatchSession { .. }))
+            .is_none()
+    );
     assert_eq!(h.state.ui.hub.input.text(), "ok");
     assert!(h.last_notice().contains("Too short"));
 }
@@ -458,7 +499,10 @@ fn a_slash_line_in_the_hub_runs_the_command() {
     let mut h = hub_with(&board());
     h.events(typed("/help\n"));
     assert_eq!(h.route(), routes::HELP);
-    assert!(h.take_request(|r| matches!(r, ClientRequest::DispatchSession { .. })).is_none());
+    assert!(
+        h.take_request(|r| matches!(r, ClientRequest::DispatchSession { .. }))
+            .is_none()
+    );
 }
 
 #[test]
@@ -493,7 +537,10 @@ fn rename_edits_the_title_in_place() {
     h.event(alt(KeyCode::Char('r')));
     h.event(key(KeyCode::Esc));
     assert!(h.state.ui.hub.rename.is_none());
-    assert!(h.take_request(|r| matches!(r, ClientRequest::RenameSession { .. })).is_none());
+    assert!(
+        h.take_request(|r| matches!(r, ClientRequest::RenameSession { .. }))
+            .is_none()
+    );
 }
 
 #[test]
@@ -507,11 +554,20 @@ fn stop_interrupts_first_and_archives_on_the_second_press_after_confirming() {
     );
     assert!(h.state.ui.overlays.dialog.is_none());
     h.event(alt(KeyCode::Char('x')));
-    assert!(matches!(h.state.ui.overlays.dialog, Some(Dialog::Confirm { .. })));
+    assert!(matches!(
+        h.state.ui.overlays.dialog,
+        Some(Dialog::Confirm { .. })
+    ));
     h.event(char_key('y'));
     assert!(
-        h.take_request(|r| matches!(r, ClientRequest::SessionOp { op: SessionOp::Archive, .. }))
-            .is_some()
+        h.take_request(|r| matches!(
+            r,
+            ClientRequest::SessionOp {
+                op: SessionOp::Archive,
+                ..
+            }
+        ))
+        .is_some()
     );
 }
 
@@ -532,8 +588,14 @@ fn stop_on_an_idle_row_asks_before_archiving() {
     let mut h = hub_with(&board());
     select_row(&mut h, "ses_12");
     h.event(alt(KeyCode::Char('x')));
-    assert!(matches!(h.state.ui.overlays.dialog, Some(Dialog::Confirm { .. })));
-    assert!(h.take_request(|r| matches!(r, ClientRequest::SessionOp { .. })).is_none());
+    assert!(matches!(
+        h.state.ui.overlays.dialog,
+        Some(Dialog::Confirm { .. })
+    ));
+    assert!(
+        h.take_request(|r| matches!(r, ClientRequest::SessionOp { .. }))
+            .is_none()
+    );
     h.event(key(KeyCode::Esc));
     assert!(h.state.ui.overlays.dialog.is_none());
 }
@@ -595,7 +657,10 @@ fn peek_shows_the_transcript_and_follows_the_selection() {
     let screen = screen_at(&mut h, 80, 24);
     assert!(screen.contains("raced the token refresh"), "{screen}");
     h.event(key(KeyCode::Down));
-    assert!(h.take_request(|r| matches!(r, ClientRequest::PeekTranscript { .. })).is_some());
+    assert!(
+        h.take_request(|r| matches!(r, ClientRequest::PeekTranscript { .. }))
+            .is_some()
+    );
 }
 
 #[test]
@@ -603,24 +668,36 @@ fn peek_on_a_waiting_row_opens_the_approval_prompt_and_deciding_refreshes_the_ro
     let mut h = with_approval(&board());
     select_row(&mut h, "ses_11");
     h.event(char_key(' '));
-    assert!(matches!(&h.state.ui.overlays.dialog, Some(Dialog::Approval(id)) if id.as_str() == "apr_1"));
+    assert!(
+        matches!(&h.state.ui.overlays.dialog, Some(Dialog::Approval(id)) if id.as_str() == "apr_1")
+    );
     let screen = screen_at(&mut h, 80, 24);
     assert!(screen.contains("psql -f migrate.sql"), "{screen}");
     assert!(screen.contains("HIGH RISK"));
     // High risk: a digit only moves the focus (the two-step rule).
     h.event(char_key('1'));
-    assert!(h.take_request(|r| matches!(r, ClientRequest::DecideApproval { .. })).is_none());
+    assert!(
+        h.take_request(|r| matches!(r, ClientRequest::DecideApproval { .. }))
+            .is_none()
+    );
     h.event(key(KeyCode::Enter));
     let (id, request) = h
         .take_request(|r| matches!(r, ClientRequest::DecideApproval { .. }))
         .expect("permission.approve");
-    assert!(matches!(request, ClientRequest::DecideApproval { decision: craft_protocol::dto::DecisionKind::Approve, .. }));
+    assert!(matches!(
+        request,
+        ClientRequest::DecideApproval {
+            decision: craft_protocol::dto::DecisionKind::Approve,
+            ..
+        }
+    ));
     let mut decided = approval_dto("ses_11", "apr_1", "run psql -f migrate.sql");
     decided.status = craft_protocol::dto::ApprovalStatus::Approved;
     h.respond(id, ResponseData::Approval(Box::new(decided)));
     assert!(h.state.ui.overlays.dialog.is_none());
     assert!(
-        h.take_request(|r| matches!(r, ClientRequest::ListSessions)).is_some(),
+        h.take_request(|r| matches!(r, ClientRequest::ListSessions))
+            .is_some(),
         "the row is refreshed at once"
     );
 }
@@ -635,19 +712,33 @@ fn approving_a_request_that_does_not_fit_is_refused_but_rejecting_works() {
         .take_request(|r| matches!(r, ClientRequest::ListSessionApprovals { .. }))
         .unwrap();
     let mut approval = approval_dto("ses_11", "apr_1", "run a long migration");
-    let script: Vec<String> = (0..40).map(|n| format!("ALTER TABLE t{n} ADD COLUMN c{n} int;")).collect();
+    let script: Vec<String> = (0..40)
+        .map(|n| format!("ALTER TABLE t{n} ADD COLUMN c{n} int;"))
+        .collect();
     approval.request_payload_summary = Some(json!({"command": script.join("\n")}));
     h.respond(id, ResponseData::Approvals(vec![approval]));
     select_row(&mut h, "ses_11");
     h.event(char_key(' '));
-    assert!(matches!(h.state.ui.overlays.dialog, Some(Dialog::Approval(_))));
+    assert!(matches!(
+        h.state.ui.overlays.dialog,
+        Some(Dialog::Approval(_))
+    ));
     h.event(char_key('a'));
-    assert!(h.take_request(|r| matches!(r, ClientRequest::DecideApproval { .. })).is_none());
+    assert!(
+        h.take_request(|r| matches!(r, ClientRequest::DecideApproval { .. }))
+            .is_none()
+    );
     assert!(h.last_notice().contains("does not fit"));
     h.event(char_key('r'));
     assert!(
-        h.take_request(|r| matches!(r, ClientRequest::DecideApproval { decision: craft_protocol::dto::DecisionKind::Reject, .. }))
-            .is_some()
+        h.take_request(|r| matches!(
+            r,
+            ClientRequest::DecideApproval {
+                decision: craft_protocol::dto::DecisionKind::Reject,
+                ..
+            }
+        ))
+        .is_some()
     );
 }
 
@@ -706,9 +797,17 @@ fn polling_runs_only_while_the_hub_is_visible() {
     h.state.ui.navigation.go(routes::CONVERSATION.into());
     h.effects.clear();
     for step in 1..=80 {
-        h.event(TuiEvent::Timer(start + Duration::seconds(10) + Duration::milliseconds(250 * step)));
+        h.event(TuiEvent::Timer(
+            start + Duration::seconds(10) + Duration::milliseconds(250 * step),
+        ));
     }
-    assert_eq!(count(&h, |r| matches!(r, ClientRequest::ListSessions | ClientRequest::ListSessionApprovals { .. })), 0);
+    assert_eq!(
+        count(&h, |r| matches!(
+            r,
+            ClientRequest::ListSessions | ClientRequest::ListSessionApprovals { .. }
+        )),
+        0
+    );
 }
 
 #[test]
@@ -758,7 +857,12 @@ fn ages_redraw_on_their_coarse_deadline_only() {
 fn fresh_runners(n: usize) -> Vec<Session> {
     (0..n)
         .map(|i| {
-            let mut s = row(&format!("ses_{}", 100 + i), &format!("job {i}"), "running", 1);
+            let mut s = row(
+                &format!("ses_{}", 100 + i),
+                &format!("job {i}"),
+                "running",
+                1,
+            );
             s.last_activity_at = Some(now() - Duration::seconds(1));
             s
         })
@@ -778,7 +882,10 @@ fn running_rows_share_one_phase_and_at_most_twelve_move() {
     let mut h = hub_with(&fresh_runners(30));
     h.event(TuiEvent::Terminal(TerminalEvent::Resize(160, 50)));
     assert_eq!(animation::motions(&h.state), [Motion::HubRows]);
-    assert_eq!(animation::demand(&h.state), Some(StdDuration::from_millis(160)));
+    assert_eq!(
+        animation::demand(&h.state),
+        Some(StdDuration::from_millis(160))
+    );
     let moving = super::layout::animated(&h.state);
     assert_eq!(moving.len(), MAX_ANIMATED_ROWS);
     h.event(TuiEvent::Frame(StdDuration::from_millis(480)));
@@ -800,7 +907,11 @@ fn reduced_and_off_modes_do_not_animate_the_hub() {
         assert_eq!(animation::demand(&h.state), None);
         let before = h.screen(80, 24);
         h.event(TuiEvent::Frame(StdDuration::from_millis(400)));
-        assert_eq!(h.screen(80, 24), before, "{mode:?}: output is independent of the clock");
+        assert_eq!(
+            h.screen(80, 24),
+            before,
+            "{mode:?}: output is independent of the clock"
+        );
         assert!(before.contains(glyph), "{mode:?}\n{before}");
     }
 }
@@ -809,7 +920,10 @@ fn reduced_and_off_modes_do_not_animate_the_hub() {
 fn a_waiting_row_has_a_steady_marker() {
     let h = with_approval(&board());
     let before = h.screen(80, 24);
-    let line = before.lines().find(|l| l.contains("Migrate billing")).unwrap();
+    let line = before
+        .lines()
+        .find(|l| l.contains("Migrate billing"))
+        .unwrap();
     assert!(line.contains('▲'), "{line}");
     assert!(line.contains("approval"));
     assert_eq!(animation::demand(&h.state), None);
@@ -837,7 +951,12 @@ fn snapshot_hub_board() {
     let mut sessions = board();
     let mut many: Vec<Session> = (0..30)
         .map(|n| {
-            let mut s = row(&format!("ses_{}", 200 + n), &format!("Old task {n}"), "completed", 300 + n);
+            let mut s = row(
+                &format!("ses_{}", 200 + n),
+                &format!("Old task {n}"),
+                "completed",
+                300 + n,
+            );
             s.completed_at = Some(s.created_at + Duration::minutes(n));
             s
         })

@@ -65,12 +65,21 @@ fn failures_need_you_until_seen() {
     let mut failed = session("ses_1", "t", "failed");
     failed.last_event_sequence = 9;
     assert_eq!(group_of(&failed, 0, None, false), Some(HubGroup::NeedsYou));
-    assert_eq!(group_of(&failed, 0, Some(4), false), Some(HubGroup::NeedsYou));
+    assert_eq!(
+        group_of(&failed, 0, Some(4), false),
+        Some(HubGroup::NeedsYou)
+    );
     assert_eq!(group_of(&failed, 0, Some(9), false), Some(HubGroup::Failed));
     let mut interrupted = session("ses_2", "t", "interrupted");
     interrupted.last_event_sequence = 3;
-    assert_eq!(group_of(&interrupted, 0, Some(3), false), Some(HubGroup::Idle));
-    assert_eq!(group_of(&interrupted, 0, Some(1), false), Some(HubGroup::NeedsYou));
+    assert_eq!(
+        group_of(&interrupted, 0, Some(3), false),
+        Some(HubGroup::Idle)
+    );
+    assert_eq!(
+        group_of(&interrupted, 0, Some(1), false),
+        Some(HubGroup::NeedsYou)
+    );
 }
 
 #[test]
@@ -155,7 +164,13 @@ fn the_filter_matches_title_id_and_state_words() {
 fn idle_folds_into_more_and_priority_groups_stay_visible() {
     let mut s = state();
     s.app.sessions = (1..=20)
-        .map(|n| with(&format!("ses_{n}"), if n <= 3 { "running" } else { "completed" }, n))
+        .map(|n| {
+            with(
+                &format!("ses_{n}"),
+                if n <= 3 { "running" } else { "completed" },
+                n,
+            )
+        })
         .collect();
     let rows = rows(&s);
     let lines = plan(&rows, &s.ui.hub, 10, false);
@@ -219,12 +234,18 @@ fn ages_tick_coarsely_and_freeze_when_finished() {
     done.completed_at = Some(done.created_at + Duration::seconds(95));
     s.app.sessions = vec![done, with("ses_2", "running", 3)];
     let rows = rows(&s);
-    let finished = rows.iter().find(|r| r.session.id.as_str() == "ses_1").unwrap();
+    let finished = rows
+        .iter()
+        .find(|r| r.session.id.as_str() == "ses_1")
+        .unwrap();
     let label = age_label(finished, now()).unwrap();
     assert_eq!(label.text, "1m");
     assert!(!label.ticking);
     assert_eq!(age_label(finished, now() + Duration::hours(3)), Some(label));
-    let running = rows.iter().find(|r| r.session.id.as_str() == "ses_2").unwrap();
+    let running = rows
+        .iter()
+        .find(|r| r.session.id.as_str() == "ses_2")
+        .unwrap();
     assert_eq!(
         age_label(running, now()),
         Some(AgeLabel {
@@ -266,7 +287,10 @@ fn freshness_and_the_animation_budget() {
     let lines = plan(&rows, &s.ui.hub, 40, false);
     let animated = animated_rows(&rows, &lines, 0..lines.len(), now());
     assert_eq!(animated.len(), MAX_ANIMATED_ROWS);
-    assert!(!animated.contains(&sid("ses_1")), "a silent row does not spin");
+    assert!(
+        !animated.contains(&sid("ses_1")),
+        "a silent row does not spin"
+    );
     // Only visible rows count.
     let animated = animated_rows(&rows, &lines, 0..4, now());
     assert_eq!(animated.len(), 3);

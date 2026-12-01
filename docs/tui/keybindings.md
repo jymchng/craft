@@ -95,6 +95,7 @@ A key that no binding claims is text for the focused input.
 | component:composer | Ctrl+Enter | `composer.steer` | Send to the running turn now |
 | component:composer | Enter | `composer.submit` | Send / run |
 | component:composer | Up | `composer.up` | Up (popup, focus, text) |
+| component:composer | Left | `conversation.leave_to_hub` | Cursor left; twice on an empty composer: the agent hub |
 | component:composer | Ctrl+o | `transcript.detail` | Toggle the detailed view |
 | component:composer | Alt+j | `transcript.focus_next` | Focus the next item |
 | component:composer | Ctrl+Down | `transcript.focus_next` | Focus the next item |
@@ -140,6 +141,24 @@ A key that no binding claims is text for the focused input.
 | component:search | Esc | `ui.cancel` | Cancel / close |
 | component:transcript | Tab | `transcript.open_child` | Open the child session |
 | component:transcript | Enter | `transcript.toggle` | Expand / collapse the focused item |
+| screen:agents | Tab | `agents.children` | List the child sessions under the row |
+| screen:agents | Enter | `agents.enter` | Open the row, fold the group, or start the typed task |
+| screen:agents | Ctrl+f | `agents.find` | Filter the sessions |
+| screen:agents | Alt+Down | `agents.group_next` | Next group |
+| screen:agents | Alt+Up | `agents.group_prev` | Previous group |
+| screen:agents | ? | `agents.help` | Help (input empty) |
+| screen:agents | Right | `agents.open` | Open the selected session |
+| screen:agents | Space | `agents.peek` | Peek at the selected session |
+| screen:agents | Alt+p | `agents.pin` | Pin or unpin the session |
+| screen:agents | Alt+r | `agents.rename` | Rename the session |
+| screen:agents | Alt+x | `agents.stop` | Interrupt the session; again: archive |
+| screen:agents | Esc | `ui.cancel` | Cancel / close |
+| screen:agents | Down | `ui.down` | Down |
+| screen:agents | Home | `ui.first` | First / oldest |
+| screen:agents | End | `ui.last` | Last / newest |
+| screen:agents | PageDown | `ui.page_down` | Page down |
+| screen:agents | PageUp | `ui.page_up` | Page up |
+| screen:agents | Up | `ui.up` | Up |
 | screen:sessions | n | `nav.new-session` | New session form |
 | screen:sessions | x | `ui.archive` | Archive selected |
 | screen:sessions | / | `ui.search` | Search |

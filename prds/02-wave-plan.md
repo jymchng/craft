@@ -210,3 +210,23 @@ Scheduling (§19) stays a separate subsystem: the workflow engine only exposes p
 - Merged & pushed: TUI visual/interactive interface + animation system (350 TUI/CLI tests green on `main`), TUI live-delta intake from `stream.notify`, durable-event wire-payload mapping (83/85 event types were non-conformant; total mapping + per-type conformance tests).
 - **Implementation wave (Opus), in flight:** skills (`craft-skills`, `skill.list`, turn-level activation), MCP client (`craft-mcp`), provider fixes + PRD 03 compatibility matrix, approvals surface + durable permission modes (plan / accept-edits; `permission.requested` gating fix, offered scopes, grant result, policy listing), orchestration (child results to parent, `delegate` tool, `agent.delegate`, steering honoured), server hardening (live tool output to the hub, store rejects ephemeral types, durable hashed token store with migration 0002, two-phase shutdown), session controls (durable model switching, `session.compact`, context usage, `workspace.list_files`, `workspace.diff/status`, `model.list`, `session.usage`), real clients vs real daemon (CLI e2e, TUI in PTY, AC-017 client-kill-and-reattach, two TUIs, TuiConfig wiring).
 - **Queued for the next slots:** out-of-process `craft-worker`, replay engine + trace store (PRD 04), deterministic timing tests (hardening), agent hub screen in the TUI (after the hub design lands), PRD synthesis of the TUI research for owner review, then Wave 7 workflows.
+
+### 2026-12-01 — owner requirements added
+
+- **Subagent parity with Claude Code.** Craft's subagent spawning must match Claude Code's model:
+  - named agent types, including built-ins and custom definitions with a tools allowlist and a model;
+  - foreground and background spawn;
+  - worktree isolation;
+  - continuing a child with a follow-up message;
+  - a single final report returned to the parent;
+  - nesting and concurrency limits;
+  - per-child usage rolled up to the parent;
+  - TUI rendering of running children.
+
+  The research is `docs/research/tui/claude-code-subagents.md` (in progress). It observes the owner's live `craft` session from the Agent Hub, read-only, as the worked example. The isolated-hub verification covers model-backed spawning. Implementation belongs to the orchestration/steering engineer; any remaining gaps go to the capability backlog.
+- **OpenAI chat completions.** Test Craft end to end against an OpenAI-compatible chat-completions endpoint: a local LiteLLM proxy at `http://127.0.0.1:4000/v1`, model `gpt-6-luna`. The provider-fixes engineer covers:
+  - live `#[ignore]` adapter tests and agent-loop tests through `ProviderRouter`;
+  - recorded cassettes replayed offline in the default suite;
+  - the compatibility matrix column.
+
+  The client e2e engineer covers a live daemon smoke test through `openai_compatible`.

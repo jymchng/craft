@@ -1,0 +1,35 @@
+Timed byte-stream measurements (tmux 3.6 pipe-pane into a monotonic-timestamp reader, as in
+docs/tui/animation-research.md section 2). Recordings themselves stay outside the repository.
+Host load average during these runs: 48 to 66 (the earlier studies ran at 12 to 15). 160x50 pane.
+
+A. Hub, one working row (the owner's session), nothing selected, no keys
+   run           span     writes  writes/s  bytes  bytes/s  median write  p90 write  gap median
+   hub-idle      24.9 s   140     5.62      7560   304      45 B          89 B       182 ms
+   hub-row2      32.3 s   187     5.79      9840   305      46 B          91 B       177 ms
+   Glyph set and order (ping-pong): · ✢ * ✶ ✻ ✽ ✻ ✶ * ✢ ·  loop period median 1423 ms (n=21, min 1304, max 1701)
+   and 1414 ms (n=17); about 120-150 ms per step. Same loop as the conversation indicator and as the earlier
+   hub measurement (1402 ms), so the hub glyph cadence did not change with host load.
+   One write = one changed cell: CSI H, CR, CUF 2, CUD 10, SGR 38;5;153, glyph, SGR 39, two CUP to park the
+   cursor (44-46 B). No repaint of the row text.
+   Glyph colour is 256-colour 153 (light blue) for the working row.
+   Selecting the row, opening the peek and closing it: one frame each (not timed again; as in agent-hub-research.md).
+
+B. Attached session, agent panel and detail views (rendering was slow under load: the session process
+   itself was starved, so these gaps are upper bounds, not design targets)
+   main-anim     39.1 s   28 writes   0.72 writes/s   54 B/s   median 85 B   max 201 B   gap median 1294 ms
+                 panel rows: elapsed text `4h 20m 0s` and the `↓ N.Nk tokens` counter change in place; the row
+                 glyph `◯` never changes. Most writes touch 1 to 5 rows (digits only).
+   panel-anim    37.8 s   11 writes   0.29 writes/s   42 B/s   median 132 B   max 308 B   gap median 3449 ms
+                 (agent transcript view open)
+   detail-anim   19.0 s    8 writes   0.42 writes/s   21 B/s   median 48 B    max 110 B   gap median 2513 ms
+                 detail header `1h 0m 5s · 132.6k tokens · 32 tools · Sonnet 5.5`: the elapsed and token cells
+                 were rewritten about every 8 s in this run
+   main-turn     58.7 s   24 writes   0.41 writes/s   181 B/s  median 81 B   max 3413 B
+                 a transcript growth step (new text above the prompt) cost 2.6 to 3.4 KB in one write
+                 a spinner status write: `✶ Sprouting… (2m 12s · ↓ 502 tokens)` plus panel digits = 147 B
+
+C. Idle states
+   While the main session only waited (`✻ Waiting for 13 background agents to finish`) the glyph stayed
+   static `✻`; only panel digits moved. When a turn ran, the main spinner showed `✻ ✢ ✽ ·` glyph steps with a verb
+   (`Sprouting…`, `Scampering…`) and `(<elapsed> · ↓ <tokens> tokens)`; with a hook running the text becomes
+   `(<hook status> 0/2 · <elapsed> · ↓ <tokens> tokens)`.

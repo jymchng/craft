@@ -138,7 +138,15 @@ sentence it relies on.
 | A64 | Limits | One team per session; no nested teams; teammates cannot background their own subagents; no `/resume` of in-process teammates; teammate permission prompts appear in the lead; a new teammate inherits the lead's permission mode | `agent-teams#limitations`, `#permissions` |
 | A65 | Cost | "Significantly more tokens"; 3 to 5 teammates suggested as a start; 5 to 6 tasks per teammate | `agent-teams#best-practices` |
 
-### 1.11 What the documentation does not say
+### 1.11 The Agent tool result as a client sees it
+
+| # | Topic | Finding | Source |
+|---|---|---|---|
+| A66 | Background launch result | `status: "async_launched"` with `agentId`, `description`, `prompt`, `outputFile`, optional `resolvedModel` and `modelsUsed` (models used before backgrounding, present only after a mid-run swap) | `agent-sdk/typescript` (Agent output) |
+| A67 | Completed result | `status: "completed"` with `usage` and `totalTokens` taken from the subagent's **final** request only (not the whole run), `toolStats {readCount, searchCount, bashCount, editFileCount, linesAdded, linesRemoved, otherToolCount}`, `resolvedModel`, and `worktreePath` plus `worktreeBranch` when a worktree was kept | same |
+| A68 | Cloud dispatch | `status: "remote_launched"` with `taskId` and `sessionUrl` for a task dispatched to a cloud session | same |
+
+### 1.12 What the documentation does not say
 
 - No page describes the exact glyphs, colours or one-line layout of a subagent row in the panel
   or of the Agent tool block in the transcript (Part B supplies those).
@@ -147,3 +155,107 @@ sentence it relies on.
 - No page says how the footer counts several running subagents.
 - The hub peek view is documented for "the session's most recent output" only; nothing about
   subagents.
+
+---
+
+## 2. Part B: observed in the owner's live session `craft`
+
+### 2.1 Method, scope, footprint
+
+The owner authorised viewing their session named `craft` (the Claude Code session orchestrating this
+project, running about 16 background agents, many with git worktrees) from the Agent Hub as the worked
+example. Everything below was seen there; nothing was spawned by this study.
+
+- Launch: dedicated tmux server `tmux -L craft-sub` (160x50), shell started with `env -i` so the
+  harness variables did not leak, then the exact gateway environment from the brief and
+  `claude agents --cwd <project>`, user's normal configuration (not the isolated one). The permission
+  system allowed the launch.
+- Recording: `tmux pipe-pane` into the timestamping reader used by `animation-research.md`; screens
+  by `tmux capture-pane`. Raw recordings stay in `/root/.cache/craft-sub-research/` (not repository
+  content); trimmed, scrubbed captures are in `docs/tui/research-captures/subagents/` (cited as
+  `sub/NN`). Scrubbing replaces conversation text, task names and activity lines by placeholders and
+  keeps harness-generated strings verbatim.
+- Other rows: `--cwd` scoped the hub to this project and the hub listed exactly one row (`craft`).
+  0 other rows appeared, so none had to be skipped; `claude agents --json --cwd` confirmed one entry.
+- Keys sent to the `craft` session while attached (all navigation, verified non-mutating before
+  sending; no text typed, no `Enter` in the composer, no `Esc`, no `Ctrl+C`, no slash command, no `x`,
+  no `f`):
+  - Hub: `Down`, `Space` (peek), `Space` (close), `Enter` (attach); later `Enter` again to re-attach.
+  - Attach 1: `Down`, `Enter` (open the background-tasks dialog), `Down` x20, `Enter` (agent detail),
+    `Left` (back), `Down` x15, `Enter` (expand the Earlier group), `Enter` (open a finished agent's
+    transcript), `Left` (detach).
+  - Attach 2: `Down`, `Down`, `Enter` (view `main`), `PageUp` x19, `Ctrl+End`, `Down`, `Enter` (open
+    an agent transcript), `Left` (no effect: focus was on the panel), `Up` x3 (back to the prompt),
+    `Left` (detach).
+  - One `Ctrl+Z` (documented detach) was **denied by the permission classifier** ("Destructive or
+    Unwanted Actions") and was never sent; detaching was done with `Left` instead. The denial is
+    recorded, not worked around.
+  - Hub exit: `Ctrl+C` presses in the hub only (the pane then closed), then `kill-server`.
+- Footprint on the owner's session: each attach made Claude post a recap line (`※ recap: ...`) into
+  the session transcript (two recaps). The first attached frame was laid out at 65 columns (the
+  size the session's pty was created with) and was repainted at 160 columns about a second later, so
+  attaching resizes the pty to the attaching client; the pty was not restored on detach (the daemon
+  keeps the last size).
+  While attached the prompt of `main` showed text that was **not typed by this study** (it changed
+  between screens; it came from another surface of the owner). No keys other than the list above
+  reached the session.
+- `~/.claude/settings.json` sha256 before and after: `3634f3e22bbe8a00c83bedebb5ad16ca7355aa1b8bbcd4a046212c45c57e1f41`
+  (identical). `~/.claude.json` top-level keys added or removed: none. Nothing was toggled.
+- Host load average was 48 to 66 during Part B (many agents running). The attached session itself
+  was slow to repaint (a key often took 5 to 25 seconds to show); all waits below were extended
+  accordingly. Timing numbers from the attached session are therefore upper bounds.
+
+### 2.2 Findings
+
+Each row is **Observed** unless marked.
+
+| # | Finding | Capture |
+|---|---|---|
+| B1 | **The hub shows the session as one row.** About 16 running background agents produced no child rows, no badge, no counter and no glyph. The row is the usual `<glyph> <name> <activity> <age>`. The `claude agents --json` entry has no field for subagents or children (`pid`, `id`, `cwd`, `kind`, `startedAt`, `sessionId`, `name`, `status`, `state`). Matches A49 | `sub/01`, `sub/12` |
+| B2 | **The only hint of subagents in the hub is free text.** The activity cell is the model-written row summary, which sometimes mentions agents in prose (`<N> agents running: <three task names>`, `waiting on <name> subagent; will merge its work`). It is not structured and changed from sentence to sentence | `sub/12` |
+| B3 | **State and animation.** The session counted as `1 working` in the header and sat under `Working` for the whole time the agents ran, even while the main turn was idle waiting (A50 confirmed). The row glyph animated continuously (`· ✢ * ✶ ✻ ✽ ✻ ✶ * ✢ ·`, loop 1.4 s) in every recording (three, about 2 minutes in total) because the row kept producing output; the earlier study's rule (only rows with recent output animate) is not contradicted | `sub/01`, `sub/13` |
+| B4 | **Peek shows nothing about subagents.** `Space` opens a bordered panel with the same one-sentence summary and a `reply` input; it stayed identical for 30+ seconds. Footer `enter to open · space to close · ctrl+x to remove`. Selected-row footer `enter to open · space to reply · ctrl+x to remove · ? for shortcuts` | `sub/02` |
+| B5 | **Attach (`Enter`) is non-destructive here.** The hub's only link to the pty was the daemon (no `claude attach` client existed); the session opened as a full-screen view, posted a `※ recap:` line, and `Left` on an empty prompt returned to the hub (it works from the main view and from an agent transcript view; it does nothing while the agent panel has focus). Re-attaching reopened the **last viewed agent transcript**, not `main` | `sub/09` |
+| B6 | **The agent panel is the main surface.** Under the prompt: a footer line, a blank line, then one row per agent. Row 1 is `● main` (the viewed or selected row is `●` or `❯ ●`, others `◯`). Agent rows: `◯ <type> [(+N)] <activity text> ... <elapsed> · ↓ <tokens> tokens`. At most 5 rows are visible and the rest collapse to `↓ N more` (and `↑ N more` beside `main` when scrolled). The type column is the subagent type (`general-purpose`); the width is padded to the longest type plus the `(+N)` marker. `(+N)` = N descendants (A26 confirmed) | `sub/03`, `sub/09` |
+| B7 | **Row content.** The activity text is a short model-written progress line in the present participle (`Reading <file>`, `Waiting for <thing>`, `Running <command>`); it changes every few seconds. A subagent blocked on a shell shows a different, structured form: `waiting on 1 shell · <task description> · since 4:23 PM` and `waiting on 2 shells · ... · since 10:26 PM` with **no elapsed or token cells**. Elapsed uses `Xh Ym Zs` (`3h 31m 17s`), tokens `↓ 496.6k tokens` (one decimal, `k`). The viewed finished row shows only `0s` at the right. Descriptions and model names are **not** in the panel row (the tasks dialog and detail have them) | `sub/03`, `sub/09`, `sub/11` |
+| B8 | **Row styling.** Rows are dim grey (colour 246); the `main` row and the viewed agent are bold, the viewed agent's `●` is green (114). With the panel focused, the selected row has a `❯` marker in light blue (153) and the footer hint becomes `↑/↓ to select · enter to view` (on an agent row `enter to view · x to stop · ctrl+x ctrl+k to stop all agents`). No per-agent `color` frontmatter tint was visible (all rows used the same agent type) | `sub/04`, ANSI seen live |
+| B9 | **Footer segment.** `⏵⏵ auto mode on · ← 2 agents · 32 background tasks · ↓ to manage`. `N background tasks` counts **shells plus agents** (32 to 42 while about 16 agents ran). `← 2 agents` is the hub hint (sessions needing attention), unrelated to subagents. `Down` from the empty prompt first selects the `N background tasks` pill (reverse video, hint `enter to view tasks`); a running main turn adds `esc to interrupt` (or `esc to stop` in an agent transcript). `Up` from the top panel row goes to the pill, one more `Up` to the prompt | `sub/03`, `sub/04` |
+| B10 | **Tasks dialog.** Opened from the pill. Title `Background`, subtitle `N background tasks`, two groups: `Shells` and `Background agents`, then a collapsed `Earlier in this session (78)`. Rows `● <description>` cut with `…` at 50 columns, then `running · <model>` for agents (`Opus 5.5`, `Sonnet 5.5`) and `running · general-purpose subagent` or `running · fork subagent` for shells (the shell names its **owner**: a fork shows as `fork subagent`). Order inside a group is spawn order, not activity. The list is taller than the screen: `↑/↓ N more` rows at the edges | `sub/05`, `sub/06` |
+| B11 | **Dialog keys.** `↑/↓` move, `Enter` view, `x` stop, `Esc` close; on an agent row also `f to foreground` and `ctrl+x ctrl+k to stop all agents`; on a finished row only `↑/↓`, `Enter`, `Esc`. `f to foreground` is **not in the documentation read for A24** (moves a background agent to the foreground; not exercised). Expanding `Earlier in this session` lists finished agents as `<description>  general-purpose · started 15h ago` (no state word, no result) | `sub/06`, `sub/08` |
+| B12 | **Agent detail view.** Title (description); stats line `general-purpose · 58m 25s · 128.3k tokens · 30 tools · Sonnet 5.5` (type, elapsed, tokens, tool-use count, model: **all five at once**); `Progress` = the last five tool calls as `Bash(<command>…`, `›` on the newest (cut at the width); `Prompt` = the delegation prompt, cut after two lines; footer `← to go back · x to stop · f to foreground · Enter/Space to close · ctrl+x ctrl+k to stop all agents · Esc to close`. It overlays the bottom of the main view; the main transcript stays visible above. The elapsed text moved about every 8 s under load (about 1 s expected) | `sub/07` |
+| B13 | **Agent transcript view** (`Enter` on a panel row). The main area becomes that agent's transcript; the prompt rule is titled with the agent description; the composer reads `Message @general-purpose…`; the panel stays and the viewed row is the bold green `●`. A completed agent can still be opened and messaged. Typing would go to that agent (documented A24); not tried | `sub/09` |
+| B14 | **Spawn block in the transcript.** `● Agent(<description>) Sonnet 5.5` then `  ⎿  Backgrounded agent (↓ to manage · ctrl+o to expand)`. The **model is shown at the end of the tool line** (every block seen set a model, `Sonnet 5.5`; how a call without a model renders is Unverified). No `isolation`, `name` or `run_in_background` marker appears in the line. The call returned immediately (background by default, A14) | `sub/10` |
+| B15 | **SendMessage result.** A message to a running agent returns inside the Agent line group: `⎿  Message queued for delivery to <agent-id> at its next tool round. Sending this moved nothing it is running to the background just now, so the message waits for that round unless something moves sooner. If it finishes first, it is resumed with the message and notifies again, so wait for that notification before resending.` To a finished agent the line is `⎿  Resuming agent <short-id>` | `sub/10` |
+| B16 | **Completion and wait notices.** `● Agent "<description>" finished · 3h 31m 2s` (elapsed total, no token or tool counts, no result text); `● Agent "<description>" is waiting on its own background work · 3h 38m 28s` (an agent that ended its turn but owns a running shell or nested agent; it repeats with a new elapsed value later); `● Background command "<description>" completed (exit code 0)`; `› Message from @general-purpose (ctrl+o to expand)` (a subagent-to-parent message, collapsed by default). The parent's own reply follows as a normal `● <text>` paragraph. Hook failures inside the turn appear as `⎿  UserPromptSubmit hook [<name>] timed out after 5s` under the notice | `sub/10` |
+| B17 | **Main-turn status while agents run.** `✻ Waiting for 16 background agents to finish` is a static line (no animation) that counts down as agents finish (16 to 13 observed). While a turn runs the normal spinner shows (`✽ Scampering… (8m 23s · ↓ 2.2k tokens)`; with a hook running `· Sprouting… (<hook status>… 0/2 · 1m 42s · ↓ 502 tokens)`); its tip line sits under it. Groups of tools collapse to `Ran 2 shell commands`, `Pushed to main, ran 1 shell command`, `Read 1 file`; `· summary` marks a model-written collapsed summary | `sub/10` |
+| B18 | **Scroll state.** `PageUp` in the attached view scrolls the transcript; a right-aligned `Jump to bottom (ctrl+End) ↓` appears on the last transcript row; `Ctrl+End` returns. The panel and prompt stay fixed | `sub/11` |
+| B19 | **What the parent sees of children.** Only: spawn block, completion or wait notices, collapsed `Message from @agent`, and the parent's own prose. Child tool calls never enter the main transcript (A2 confirmed). The agent's own output is reachable only through the panel, dialog or transcript view | `sub/03`, `sub/10` |
+| B20 | **Many agents scale by collapsing, not paging.** 16 agents + about 24 shells: panel shows 5, the dialog shows everything in one scroll list, the footer carries only a total. There is no per-state sub-count (running, waiting, done) anywhere except the `Waiting for N background agents` line | `sub/03`, `sub/05` |
+| B21 | **Ordering.** The panel is ordered by start time, oldest first (elapsed values fall down the list; rows of agents blocked on a shell keep their place, with `since <clock time>` instead of an elapsed cell). It did not reorder by activity; rows left only when an agent finished. The hub, in contrast, reorders by recent activity (`agent-hub-research.md` §8) | `sub/03`, `sub/05` |
+| B22 | **Worktree-isolated agents.** Several of the listed agents used git worktrees (their activity text and prompts name a worktree path). Neither the panel row, the dialog row, the detail header nor the spawn block carries a worktree marker or branch name. **Documented** only: `worktreePath` and `worktreeBranch` on the completed result (A67) | `sub/05`, `sub/07` |
+| B23 | **Agents the session itself resumed.** `⎿  Resuming agent <short-id>` is printed by the SendMessage call (B15). The resumed agent reappears as running in the dialog (A42 consistent) | `sub/10` |
+
+### 2.3 Animation and update cadence (summary)
+
+Full numbers and caveats in `sub/13`. Host load 48 to 66.
+
+| Element | Measurement |
+|---|---|
+| Hub row glyph, one working row | 5.6 to 5.8 writes/s, 305 B/s, median write 45 to 46 B, one changed cell per write; loop 1.41 to 1.42 s (n=38 cycles); identical to the conversation indicator and to the earlier hub measurement, so it did not change with load |
+| Hub row text | Replaced when the summary changes (every tens of seconds); age `15h` / `16h` |
+| Panel rows (attached) | `◯` is static. Elapsed and token cells change in place, digits only; 0.3 to 0.7 writes/s, 42 to 54 B/s under load |
+| Agent detail header | 21 B/s; elapsed and token cells repainted every 2.5 to 8 s here (under load; the expected target is 1 Hz) |
+| Main status line while only waiting for agents | Static `✻`, no writes of its own; count text changes only when an agent finishes |
+| Main spinner during a turn | Glyph and `(<elapsed> · ↓ <tokens>)` update in a 147 B write alongside panel digits; a transcript growth step costs 2.6 to 3.4 KB |
+| Selection, dialog open, view switches | One frame each; the dialog took up to 5 s to appear under load, so latency is not characterised |
+
+### 2.4 Items Part B could not show
+
+Not observed, labelled **Documented/Unverified**: foreground subagent rendering (every agent in `craft`
+ran in the background), nested subagent tree opened from a `(+N)` row (the nested child had finished
+before it could be selected), failed or stopped agent rows and their 30-second retention, the
+`/tasks to see subagents` footer hint after a success, `f to foreground`, `x` to stop,
+`ctrl+x ctrl+k`, typing into an agent transcript, the agent colour tint, a per-agent permission
+prompt, team/teammate rows, the hub notification when an agent finishes, `isolation: "worktree"` on
+the call, and token or cost totals per agent beyond the `↓ N.Nk tokens` counter. A separate
+researcher is verifying these in an isolated hub with a model behind it.

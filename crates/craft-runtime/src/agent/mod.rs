@@ -1,1 +1,30 @@
-//! Placeholder; owned by a runtime workstream (see prds/02-wave-plan.md).
+//! The agent loop (PRD 01 §11): [`AgentRunner`] implements
+//! [`TurnRunner`](crate::seam::TurnRunner).
+//!
+//! The loop is provider-agnostic (`dyn Provider`), tool-agnostic
+//! (`dyn ToolHost`) and client-agnostic: it reads the durable session through
+//! a [`ConversationSource`](crate::context::ConversationSource) and writes
+//! **only** through the fenced
+//! [`WorkerGateway`](craft_application::ports::WorkerGateway). It never owns
+//! durable state and spawns no tasks of its own.
+//!
+//! See `docs/architecture/agent-runtime.md` for the design: loop, resume
+//! matrix, attempt records, checkpoints, cancellation and fencing.
+
+mod assistant;
+mod checkpoint;
+mod config;
+mod hooks;
+mod io;
+mod model;
+mod profile;
+mod resume;
+mod runner;
+mod stop;
+mod tools;
+mod turn;
+
+pub use config::{CheckpointPolicy, FlushPolicy, RunnerConfig};
+pub use hooks::{CaptureKind, CostEstimator, PayloadCapture};
+pub use profile::{AgentProfile, AgentRegistry};
+pub use runner::{AgentRunner, AgentRunnerBuilder, BuildError};

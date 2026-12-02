@@ -59,8 +59,18 @@ exclude-files = [
   "crates/*/examples/*",
   # Fake provider servers and recorded fixtures (test-support crate).
   "crates/craft-provider-testing/*",
-  # Fake MCP stdio server binary used by craft-mcp tests.
+  # Fake MCP stdio server binary and its scriptable server (feature
+  # `testing`, never enabled in production builds).
   "crates/craft-mcp/src/bin/fake_server.rs",
+  "crates/craft-mcp/src/testing/*",
+  # craft-application test doubles: the in-memory port implementations
+  # (feature `memory`, "never by production wiring"), the backend-
+  # independent contract suites (feature `contract-tests`) and the
+  # recording fakes in services/testing.rs. They are harnesses that other
+  # crates' tests run; they are not production code paths.
+  "crates/craft-application/src/memory/*",
+  "crates/craft-application/src/contract/*",
+  "crates/craft-application/src/services/testing.rs",
   # Build scripts.
   "crates/*/build.rs",
 ]

@@ -19,6 +19,7 @@ Only the standard library is used (Python 3.11+ for ``tomllib``).
 from __future__ import annotations
 
 import argparse
+import fnmatch
 import json
 import sys
 import tomllib
@@ -27,6 +28,25 @@ from pathlib import Path
 
 DEFAULT_REPORT = Path("target/coverage/tarpaulin-report.json")
 DEFAULT_FLOORS = Path(__file__).resolve().parent / "coverage-floors.toml"
+DEFAULT_CONFIG = Path(__file__).resolve().parent.parent / "tarpaulin.toml"
+
+
+def load_excludes(config: Path) -> list[str]:
+    """``exclude-files`` globs of every table in ``tarpaulin.toml``.
+
+    Tarpaulin already drops these files from the reports it writes; applying
+    them again here keeps summaries of older reports (made before a glob was
+    added) consistent with the current configuration.
+    """
+    try:
+        data = tomllib.loads(config.read_text())
+    except FileNotFoundError:
+        return []
+    globs: list[str] = []
+    for table in data.values():
+        if isinstance(table, dict):
+            globs.extend(table.get("exclude-files", []))
+    return globs
 
 
 @dataclass
@@ -67,7 +87,7 @@ def relative_path(components: list[str]) -> str:
     return "/".join(parts)
 
 
-def load_report(path: Path) -> dict[str, CrateCov]:
+def load_report(path: Path, excludes: list[str] | None = None) -> dict[str, CrateCov]:
     try:
         data = json.loads(path.read_text())
     except FileNotFoundError:
@@ -78,6 +98,9 @@ def load_report(path: Path) -> dict[str, CrateCov]:
     crates: dict[str, CrateCov] = {}
     for entry in data.get("files", []):
         rel = relative_path(entry["path"])
+        # fnmatch's `*` also matches `/`, like tarpaulin's glob matching.
+        if any(fnmatch.fnmatchcase(rel, g) for g in excludes or []):
+            continue
         parts = rel.split("/")
         if len(parts) < 2 or parts[0] != "crates":
             # Not a workspace crate file (should not happen with the
@@ -92,7 +115,7 @@ def load_report(path: Path) -> dict[str, CrateCov]:
 
 
 def cmd_summary(args: argparse.Namespace) -> int:
-    crates = load_report(args.report)
+    crates = load_report(args.report, load_excludes(args.config))
     total_cov = total_all = 0
     print(f"{'crate':<28} {'covered':>8} {'total':>8} {'%':>7}")
     for name in sorted(crates):
@@ -106,7 +129,7 @@ def cmd_summary(args: argparse.Namespace) -> int:
 
 
 def cmd_worst(args: argparse.Namespace) -> int:
-    crates = load_report(args.report)
+    crates = load_report(args.report, load_excludes(args.config))
     names = [args.crate] if args.crate else sorted(crates)
     for name in names:
         if name not in crates:
@@ -121,7 +144,7 @@ def cmd_worst(args: argparse.Namespace) -> int:
 
 
 def cmd_check(args: argparse.Namespace) -> int:
-    crates = load_report(args.report)
+    crates = load_report(args.report, load_excludes(args.config))
     try:
         floors: dict[str, float] = tomllib.loads(args.floors.read_text())["floors"]
     except (FileNotFoundError, KeyError, tomllib.TOMLDecodeError) as err:
@@ -151,6 +174,9 @@ def cmd_check(args: argparse.Namespace) -> int:
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--report", type=Path, default=DEFAULT_REPORT, help="tarpaulin JSON report")
+    parser.add_argument(
+        "--config", type=Path, default=DEFAULT_CONFIG, help="tarpaulin.toml whose exclude-files to apply"
+    )
     sub = parser.add_subparsers(dest="command", required=True)
 
     sub.add_parser("summary", help="per-crate coverage table").set_defaults(func=cmd_summary)

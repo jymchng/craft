@@ -34,7 +34,8 @@ use std::sync::Arc;
 
 use craft_application::ports::{IdGenerator, RandomIdGenerator, UsageRepo};
 use craft_application::services::{
-    Collaborators, ControlsConfig, ServiceContext, ServiceExtensions, ServiceLimits, Services,
+    Collaborators, ControlsConfig, MessagingLimits, ServiceContext, ServiceExtensions,
+    ServiceLimits, Services,
 };
 use craft_config::{CraftConfig, CraftPaths, WorkerMode};
 use craft_domain::clock::{Clock, SystemClock};
@@ -191,7 +192,10 @@ pub async fn build(
         },
         Arc::clone(&clock),
         Arc::clone(&ids),
-        ServiceLimits::default(),
+        ServiceLimits {
+            messaging: messaging_limits(&config.messaging),
+            ..ServiceLimits::default()
+        },
     ));
     let checkpoints = checkpoints::build(&config.checkpoints, paths, &ctx, &storage)?;
     let providers = providers::build(config, &redactor, Some(&metrics)).await?;
@@ -315,4 +319,24 @@ pub async fn build(
         skills,
         rewind: checkpoints.service,
     })
+}
+
+/// The `[messaging]` guards as the application's limits (WP11).
+fn messaging_limits(c: &craft_config::MessagingConfig) -> MessagingLimits {
+    let d = MessagingLimits::default();
+    MessagingLimits {
+        max_body_bytes: usize::try_from(c.max_body_bytes).unwrap_or(d.max_body_bytes),
+        rate_limit: c.rate_limit,
+        rate_window: std::time::Duration::from_secs(c.rate_window_secs.max(1)),
+        duplicate_window: std::time::Duration::from_secs(c.duplicate_window_secs),
+        max_hops: c.max_hops,
+        queue_cap: c.queue_cap,
+        idle_watch_ttl: chrono::Duration::seconds(
+            i64::try_from(c.idle_watch_ttl_secs)
+                .unwrap_or(i64::MAX / 1000)
+                .max(1),
+        ),
+        max_idle_watches: usize::try_from(c.max_idle_watches).unwrap_or(d.max_idle_watches),
+        ..d
+    }
 }

@@ -800,7 +800,7 @@ impl OrchestrationService {
 }
 
 /// Idempotency key of a delegation attempt's child turn.
-pub(super) fn delegation_turn_key(d: &DelegationId, attempt: u32) -> String {
+pub(crate) fn delegation_turn_key(d: &DelegationId, attempt: u32) -> String {
     format!("delegation-turn:{d}:{attempt}")
 }
 

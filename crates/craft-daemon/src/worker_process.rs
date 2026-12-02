@@ -44,9 +44,10 @@ use craft_observability::{MetricsRegistry, Redactor};
 use craft_runtime::worker::remote::{
     ControlLink, Hello, PeerConfig, RemoteApprovalSink, RemoteArtifacts, RemoteConversationSource,
     RemoteDelegationBackend, RemoteDirectory, RemoteEventPublisher, RemoteFileMutationHook,
-    RemoteGateway, RemotePolicyStore, RemoteReplayRecords, RemoteSpanStore, RemoteToolCommits,
-    RemoteToolExecutions, RemoteUsageSink, RemoteWorkspaces, ReportForwarder, RpcPeer, Secret,
-    SwitchableLink, VersionRange, Welcome, WorkerAgent, WorkerSettings, worker_handshake,
+    RemoteGateway, RemoteMessagingBackend, RemotePolicyStore, RemoteReplayRecords, RemoteSpanStore,
+    RemoteToolCommits, RemoteToolExecutions, RemoteUsageSink, RemoteWorkspaces, ReportForwarder,
+    RpcPeer, Secret, SwitchableLink, VersionRange, Welcome, WorkerAgent, WorkerSettings,
+    worker_handshake,
 };
 use craft_runtime::worker::{EventFactory, HostConfig, HostDeps, WorkerEndpoint, WorkerHost};
 use tokio::net::UnixStream;
@@ -300,6 +301,7 @@ async fn start(
             Arc::clone(&control),
             stack::delegation_agent_types().map_err(|e| e.to_string())?,
         )),
+        messaging: Arc::new(RemoteMessagingBackend::new(Arc::clone(&control))),
         // Checkpoints: the daemon records pre-images (unless it disabled
         // them, then the calls record nothing).
         file_hook: Some(Arc::new(RemoteFileMutationHook::new(Arc::clone(&control)))),

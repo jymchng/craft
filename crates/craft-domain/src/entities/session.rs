@@ -327,6 +327,11 @@ pub struct Session {
     /// Set when archived. Archival is **not** a status.
     #[serde(default)]
     pub archived_at: Option<DateTime<Utc>>,
+    /// Pending one-shot `notify_when_idle` subscriptions **on** this session
+    /// (WP11). Fired and removed by the settlement reactor when the session
+    /// next goes idle; bounded by the messaging configuration.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub idle_watches: Vec<super::message::IdleWatch>,
 }
 
 impl Session {
@@ -425,6 +430,7 @@ impl Session {
             updated_at: now,
             completed_at: None,
             archived_at: None,
+            idle_watches: Vec::new(),
         })
     }
 

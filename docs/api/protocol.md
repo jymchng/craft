@@ -237,7 +237,9 @@ optional `raw` `{media_type, content}` serialized fallback. Kinds: `user_message
 `assistant_message`, `reasoning_summary`, `tool_call`, `tool_result`,
 `command_execution`, `file_read`, `file_change`, `approval_request`,
 `approval_response`, `agent_delegation`, `agent_result`, `search_result`,
-`image_input`, `attachment`, `error`, `status_update`. Typed payload structs live
+`image_input`, `attachment`, `error`, `status_update`, `message` (a message from
+another session, an agent or the daemon; never the user speaking, see
+`docs/architecture/messaging.md`). Typed payload structs live
 in `craft_protocol::dto` (`ItemPayload::decode`). A client that cannot render a
 kind shows `item.raw` (or `Item::fallback_text`).
 

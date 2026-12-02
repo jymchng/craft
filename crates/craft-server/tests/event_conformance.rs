@@ -202,6 +202,10 @@ fn documented(t: EventType) -> Documented {
         T::SessionRewound => doc!(we::SessionRewoundPayload, Event),
         T::FilesRestored => doc!(we::FilesRestoredPayload, Event),
         T::SnapshotPruned => doc!(we::SnapshotPrunedPayload, Event),
+        T::MessageSent => doc!(we::MessageSentPayload, Event),
+        T::MessageDelivered => doc!(we::MessageDeliveredPayload, Event),
+        T::MessageIdleWatchSubscribed => doc!(we::IdleWatchSubscribedPayload, Event),
+        T::MessageIdleWatchFired => doc!(we::IdleWatchFiredPayload, Event),
     }
 }
 

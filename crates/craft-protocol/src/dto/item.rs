@@ -49,13 +49,16 @@ pub enum ItemKind {
     Error,
     /// A status update.
     StatusUpdate,
+    /// A message from another session, an agent or the daemon (WP11);
+    /// never the user speaking.
+    Message,
     /// A kind this client version does not know. Holds the wire string.
     Other(String),
 }
 
 impl ItemKind {
     /// All kinds defined by this protocol revision.
-    pub const KNOWN: [Self; 17] = [
+    pub const KNOWN: [Self; 18] = [
         Self::UserMessage,
         Self::AssistantMessage,
         Self::ReasoningSummary,
@@ -73,6 +76,7 @@ impl ItemKind {
         Self::Attachment,
         Self::Error,
         Self::StatusUpdate,
+        Self::Message,
     ];
 
     /// The wire string (`snake_case`).
@@ -96,6 +100,7 @@ impl ItemKind {
             Self::Attachment => "attachment",
             Self::Error => "error",
             Self::StatusUpdate => "status_update",
+            Self::Message => "message",
             Self::Other(s) => s,
         }
     }
@@ -497,6 +502,82 @@ pub struct StatusUpdatePayload {
     pub phase: Option<String>,
 }
 
+wire_enum!(
+    /// Who wrote a [`MessagePayload`].
+    MessageSenderKind {
+        /// A person through a client, not acting for a session.
+        User => "user",
+        /// A client acting for a session.
+        Session => "session",
+        /// A session's model (the `send_message` tool).
+        Agent => "agent",
+        /// The daemon (idle notices).
+        System => "system",
+    }
+);
+
+wire_enum!(
+    /// What a [`MessagePayload`] carries.
+    MessageType {
+        /// Text a session or agent wrote.
+        Message => "message",
+        /// A one-shot notice that a watched session went idle.
+        IdleNotice => "idle_notice",
+    }
+);
+
+fn default_message_type() -> MessageType {
+    MessageType::Message
+}
+
+fn is_plain_message(t: &MessageType) -> bool {
+    *t == MessageType::Message
+}
+
+/// Sender of a [`MessagePayload`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MessageSender {
+    /// What kind of sender.
+    pub kind: MessageSenderKind,
+    /// The sending session (replies go here); absent for `user` senders.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub session_id: Option<SessionId>,
+    /// Display name at send time (untrusted text).
+    pub name: String,
+}
+
+/// Payload of [`ItemKind::Message`]: a message in the recipient's
+/// transcript. The item id is the message id.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MessagePayload {
+    /// Who wrote it.
+    pub from: MessageSender,
+    /// Recipient session.
+    pub to: SessionId,
+    /// Plain text (untrusted).
+    pub body: String,
+    /// The message (item id in the sender's transcript) this one answers.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reply_to: Option<ItemId>,
+    /// When the recipient's model first had it in context; absent while it
+    /// waits to be delivered.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub delivered_at: Option<DateTime<Utc>>,
+    /// Sender relation to the recipient (`parent`, `child`, `sibling`,
+    /// `peer`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub relation: Option<String>,
+    /// Agent-to-agent chain depth since the last user input.
+    #[serde(default)]
+    pub hops: u32,
+    /// `message` (default) or `idle_notice`.
+    #[serde(
+        default = "default_message_type",
+        skip_serializing_if = "is_plain_message"
+    )]
+    pub message_type: MessageType,
+}
+
 /// Typed view of an item payload, one variant per [`ItemKind`].
 #[derive(Debug, Clone, PartialEq)]
 #[non_exhaustive]
@@ -535,6 +616,8 @@ pub enum ItemPayload {
     Error(ErrorItemPayload),
     /// See [`StatusUpdatePayload`].
     StatusUpdate(StatusUpdatePayload),
+    /// See [`MessagePayload`].
+    Message(MessagePayload),
     /// Payload of a kind this version does not know: the raw JSON.
     Other(Value),
 }
@@ -565,6 +648,7 @@ impl ItemPayload {
             ItemKind::Attachment => Self::Attachment(serde_json::from_value(v)?),
             ItemKind::Error => Self::Error(serde_json::from_value(v)?),
             ItemKind::StatusUpdate => Self::StatusUpdate(serde_json::from_value(v)?),
+            ItemKind::Message => Self::Message(serde_json::from_value(v)?),
             ItemKind::Other(_) => Self::Other(v),
         })
     }
@@ -590,6 +674,7 @@ impl ItemPayload {
             Self::Attachment(_) => ItemKind::Attachment,
             Self::Error(_) => ItemKind::Error,
             Self::StatusUpdate(_) => ItemKind::StatusUpdate,
+            Self::Message(_) => ItemKind::Message,
             Self::Other(_) => return None,
         })
     }
@@ -618,6 +703,7 @@ impl ItemPayload {
             Self::Attachment(p) => serde_json::to_value(p),
             Self::Error(p) => serde_json::to_value(p),
             Self::StatusUpdate(p) => serde_json::to_value(p),
+            Self::Message(p) => serde_json::to_value(p),
             Self::Other(v) => Ok(v.clone()),
         }
     }

@@ -315,6 +315,10 @@ impl Needs {
             | P::SessionRewound(_)
             | P::FilesRestored(_)
             | P::SnapshotPruned(_)
+            | P::MessageSent(_)
+            | P::MessageDelivered(_)
+            | P::MessageIdleWatchSubscribed(_)
+            | P::MessageIdleWatchFired(_)
             | P::Unknown(_) => {}
             P::ReplayCreated(p) => {
                 self.replays.insert(p.replay_id);

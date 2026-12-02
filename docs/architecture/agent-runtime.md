@@ -90,7 +90,14 @@ end loop
 * **Reasoning.** Raw model reasoning is never persisted (domain rule). Providers that require
   signed thinking blocks to be echoed back during tool use are a known gap (§10).
 
-### 3.1 Steering (`turn.steer`)
+### 3.1 Steering (`turn.steer`) and messages
+
+Messages from other sessions and agents (`message` items, WP11, `messaging.md`) join the
+executing turn and are delivered at exactly the same boundaries as steering input: the
+merge below takes `user_message` **and** `message` items of the turn, the follow-up turn
+covers both, and before every model call the loop marks the `message` items in its context
+delivered (`delivered_at` through the gateway, `message.delivered`), once. The model sees a
+message in the `session-message` envelope (never as the user speaking).
 
 Steering is user input for the turn that is **already running**. It is durable before it is
 delivered, and delivery is only a wake-up hint:

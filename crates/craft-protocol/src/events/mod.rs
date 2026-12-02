@@ -59,6 +59,7 @@
 mod debug_payloads;
 pub mod event_types;
 mod gap;
+mod messaging_payloads;
 mod payloads;
 mod rewind_payloads;
 mod server;
@@ -72,6 +73,7 @@ use serde_json::Value;
 
 pub use debug_payloads::*;
 pub use gap::{BatchOutcome, Gap, GapDetector, Observation};
+pub use messaging_payloads::*;
 pub use payloads::*;
 pub use rewind_payloads::*;
 pub use server::*;

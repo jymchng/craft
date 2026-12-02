@@ -52,6 +52,7 @@ mod execution;
 mod governance;
 mod invocation;
 mod item;
+mod messaging;
 mod permission;
 mod process;
 mod project;
@@ -78,6 +79,7 @@ pub use execution::*;
 pub use governance::*;
 pub use invocation::*;
 pub use item::*;
+pub use messaging::*;
 pub use permission::*;
 pub use process::*;
 pub use project::*;
@@ -480,6 +482,12 @@ define_methods! {
     SessionCheckpointsList => "session.checkpoints.list", SessionCheckpointsListParams, SessionCheckpointsListResult, A::Observer, I::ReadOnly;
     /// `files.changed`: files changed by a session or one turn.
     FilesChanged => "files.changed", FilesChangedParams, FilesChangedResult, A::Observer, I::ReadOnly;
+    /// `session.peers`: sessions the asking session can message (WP11).
+    SessionPeers => "session.peers", SessionPeersParams, SessionPeersResult, A::Observer, I::ReadOnly;
+    /// `session.message.send`: a message to another session, queued at its next tool round or starting a turn (WP11).
+    SessionMessageSend => "session.message.send", SessionMessageSendParams, SessionMessageSendResult, A::Authenticated, I::Keyed;
+    /// `session.notify_when_idle`: one notice when another session is next idle (WP11).
+    SessionNotifyWhenIdle => "session.notify_when_idle", SessionNotifyWhenIdleParams, SessionNotifyWhenIdleResult, A::Editor, I::Natural;
     // ---- turn ----
     /// `turn.start`
     TurnStart => "turn.start", TurnStartParams, TurnStartResult, A::Editor, I::Keyed;

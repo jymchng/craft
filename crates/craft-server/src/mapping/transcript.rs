@@ -217,6 +217,9 @@ fn shape(p: &ItemPayload) -> HandlerResult<Shape> {
             Some(R::System),
             vec![text_part(&u.message)],
         ),
+        // Never the user role: another session, an agent or the daemon wrote
+        // it (WP11).
+        ItemPayload::Message(m) => s(K::SessionMessage, None, vec![text_part(&m.body)]),
     })
 }
 

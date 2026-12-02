@@ -163,6 +163,8 @@ pub fn payload(p: &DPayload) -> HandlerResult<Value> {
             message: s.message.clone(),
             phase: None,
         }),
+        // Same JSON shape as `craft_protocol::dto::MessagePayload`.
+        DPayload::Message(m) => to_value(m),
     }
 }
 

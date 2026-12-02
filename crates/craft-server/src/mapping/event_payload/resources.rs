@@ -1154,6 +1154,11 @@ pub(super) fn payload(ev: &Event, l: &Loaded) -> HandlerResult<Value> {
         P::SessionRewound(p) => to_value(p),
         P::FilesRestored(p) => to_value(p),
         P::SnapshotPruned(p) => to_value(p),
+        // ---- messaging (WP11): self-contained ------------------------------
+        P::MessageSent(p) => to_value(p),
+        P::MessageDelivered(p) => to_value(p),
+        P::MessageIdleWatchSubscribed(p) => to_value(p),
+        P::MessageIdleWatchFired(p) => to_value(p),
         // ---- forward compatibility ---------------------------------------
         P::Unknown(raw) => Ok(raw.clone()),
     }

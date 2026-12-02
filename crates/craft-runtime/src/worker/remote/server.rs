@@ -42,6 +42,7 @@ use craft_domain::entities::FencingToken;
 use craft_domain::ids::{SessionId, WorkerId};
 use craft_permissions::{ApprovalSink, PolicyStore};
 use craft_tools::delegation::{DelegationBackend, DelegationCaller};
+use craft_tools::messaging::MessagingBackend;
 use serde_json::Value;
 use tokio::io::{AsyncRead, AsyncWrite};
 use tokio::sync::mpsc;
@@ -83,6 +84,8 @@ pub struct ControlServices {
     pub replay: Option<Arc<dyn ReplayRecords>>,
     /// The delegation tools' control-plane operations (`None`: refused).
     pub delegation: Option<Arc<dyn DelegationBackend>>,
+    /// The messaging tools' control-plane operations (`None`: refused).
+    pub messaging: Option<Arc<dyn MessagingBackend>>,
     /// Checkpoints: the file-mutation recorder (`None`: snapshots are
     /// disabled; the calls succeed and record nothing).
     pub file_hook: Option<Arc<dyn FileMutationHook>>,
@@ -800,6 +803,20 @@ impl ConnectionHandler {
                         .map_err(WireToolError::from),
                 )
             }
+            // -- messaging tools --
+            WorkerRequest::MessageSend { caller, message } => {
+                let backend = self.messaging_caller(&caller).await?;
+                to_value(
+                    &backend
+                        .send(&caller, message)
+                        .await
+                        .map_err(WireToolError::from),
+                )
+            }
+            WorkerRequest::MessageListAgents { caller } => {
+                let backend = self.messaging_caller(&caller).await?;
+                to_value(&backend.list(&caller).await.map_err(WireToolError::from))
+            }
             // -- usage --
             WorkerRequest::UsageRecord { record, invocation } => {
                 b.check_session(&record.session_id)?;
@@ -870,6 +887,35 @@ impl ConnectionHandler {
             WireError::new(
                 WireErrorCode::Unsupported,
                 "delegation is not available to workers",
+            )
+        })?;
+        b.check_session(&caller.session_id)?;
+        let record = s
+            .ports
+            .tool_executions
+            .get(&caller.tool_execution_id)
+            .await
+            .map_err(WireError::from)?;
+        if record.session_id != caller.session_id || record.turn_id != caller.turn_id {
+            return Err(WireError::fenced(
+                "the calling tool invocation does not belong to the named session and turn",
+            ));
+        }
+        Ok(backend)
+    }
+
+    /// The messaging backend, for a call made by `caller` (the same checks
+    /// as [`delegation_caller`](Self::delegation_caller)).
+    async fn messaging_caller(
+        &self,
+        caller: &DelegationCaller,
+    ) -> Result<&Arc<dyn MessagingBackend>, WireError> {
+        let b = &self.binding;
+        let s = &b.services;
+        let backend = s.messaging.as_ref().ok_or_else(|| {
+            WireError::new(
+                WireErrorCode::Unsupported,
+                "messaging is not available to workers",
             )
         })?;
         b.check_session(&caller.session_id)?;

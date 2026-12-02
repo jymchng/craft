@@ -31,6 +31,7 @@ use craft_runtime::context::{
 use craft_runtime::seam::TurnRunner;
 use craft_runtime::spans::SpanRecordingToolHost;
 use craft_tools::delegation::{AgentType, DelegationBackend};
+use craft_tools::messaging::{MessagingBackend, register_messaging_tools};
 use craft_tools::{
     BuiltinConfig, ToolRegistry, ToolRuntime, ToolRuntimeDeps, register_builtins,
     register_delegation_tools,
@@ -72,6 +73,8 @@ pub struct StackPorts {
     pub replay: Arc<dyn ReplayRecords>,
     /// The control-plane operations behind the delegation tools.
     pub delegation: Arc<dyn DelegationBackend>,
+    /// The control-plane operations behind the messaging tools (WP11).
+    pub messaging: Arc<dyn MessagingBackend>,
     /// Checkpoints: pre-images recorded around file-mutating tool calls
     /// (`None`: `[checkpoints] enabled = false`).
     pub file_hook: Option<Arc<dyn FileMutationHook>>,
@@ -201,6 +204,8 @@ pub fn tools(
         .map_err(|e| DaemonError::compose("the built-in tools", e))?;
     register_delegation_tools(&registry, Arc::clone(&ports.delegation))
         .map_err(|e| DaemonError::compose("the delegation tools", e))?;
+    register_messaging_tools(&registry, Arc::clone(&ports.messaging))
+        .map_err(|e| DaemonError::compose("the messaging tools", e))?;
 
     let mut builder = ToolRuntime::builder(ToolRuntimeDeps {
         registry: Arc::clone(&registry),

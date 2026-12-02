@@ -67,6 +67,7 @@ use super::debug::{DebugService, ReplayService};
 use super::diagnostics::DiagnosticsService;
 use super::event::EventService;
 use super::hub::SubscriptionHub;
+use super::messaging::MessagingService;
 use super::orchestration::OrchestrationService;
 use super::permission::PermissionService;
 use super::project::{ProjectService, WorkspaceService};
@@ -104,6 +105,8 @@ pub struct Services {
     pub permissions: PermissionService,
     /// Parent / child sessions.
     pub orchestration: OrchestrationService,
+    /// Messages between sessions and agents, discovery and idle notices.
+    pub messaging: MessagingService,
     /// Startup recovery.
     pub recovery: RecoveryService,
     /// Health checks and inspection.
@@ -186,6 +189,7 @@ impl Services {
             approvals: ApprovalService::new(Arc::clone(&ctx)),
             permissions: PermissionService::new(Arc::clone(&ctx)),
             orchestration: OrchestrationService::new(Arc::clone(&ctx)),
+            messaging: MessagingService::new(Arc::clone(&ctx)),
             recovery: RecoveryService::new(Arc::clone(&ctx)),
             diagnostics: DiagnosticsService::new(Arc::clone(&ctx)),
             replay: ReplayService::new(Arc::clone(&ctx)),
@@ -231,6 +235,7 @@ impl Services {
     #[must_use]
     pub fn settlement_reactor(&self) -> SettlementReactor {
         SettlementReactor::new(self.orchestration.clone(), self.turns.clone())
+            .with_messaging(self.messaging.clone())
     }
 
     /// Install the debugging collaborators: the execution plane's replay

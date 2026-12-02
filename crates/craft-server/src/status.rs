@@ -88,6 +88,7 @@ pub const fn method_status(method: Method) -> Status {
         | SessionContext
         | SessionUsage
         | SessionSetPermissionMode => Implemented,
+        SessionPeers | SessionMessageSend | SessionNotifyWhenIdle => Implemented,
         SessionRewind | SessionCheckpointsList | FilesChanged => {
             Partial("needs a file snapshot store attached (the daemon attaches one)")
         }

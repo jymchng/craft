@@ -636,6 +636,19 @@ Self-contained payloads (the domain payload as stored); none needs a capability.
 | `files.restored` | `FilesRestoredPayload` | On the source session after a code rewind: restored paths with their action (`rewritten`, `deleted`, `recreated`; at most 200 listed, `omitted` counts the rest), `not_restorable`, `forced_conflicts`, `shell_caveat`. |
 | `snapshot.pruned` | `SnapshotPrunedPayload` | Retention dropped the file snapshots of the oldest turns (`turn_ids`, `snapshots`, `bytes`, `reason`: `turn_limit` or `byte_limit`); those turns are no longer restorable. |
 
+### Agent and session messaging (WP11)
+
+Self-contained payloads; none needs a capability. Message bodies are not repeated in
+events: the body is on the `message` item (`item.created` in the recipient's log).
+See `docs/architecture/messaging.md`.
+
+| Event type | Payload type | Meaning |
+|---|---|---|
+| `message.sent` | `MessageSentPayload` | A message was committed to the recipient's transcript (`message_id`, `from` {`kind`, `session_id`, `name`}, `to_session_id`, `turn_id`, `outcome`: `queued` or `resumed`, `reply_to`). Appended to the recipient's log after its `item.created`, and to the sending session's log. |
+| `message.delivered` | `MessageDeliveredPayload` | The recipient's model had the message in its context for the first time (`message_id`, `from_session_id`, `delivered_at`). Appended by the recipient's runtime; at most once per message; the item's `delivered_at` is set too. |
+| `message.idle_watch.subscribed` | `IdleWatchSubscribedPayload` | A session asked for one notice when another is next idle (`watch_id`, `subscriber_session_id`, `target_session_id`, `expires_at`). In the watched session's log and the subscriber's. |
+| `message.idle_watch.fired` | `IdleWatchFiredPayload` | An idle watch ended (`reason`: `idle`, `exited`, `expired`, `subscriber_gone`; `notice_message_id` when a notice was sent). In the watched session's log. |
+
 ### `replay.*`
 
 All need `debug.inspect`. A replay never rewrites the original history; its events

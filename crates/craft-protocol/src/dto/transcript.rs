@@ -45,6 +45,9 @@ wire_enum!(
         Checkpoint => "checkpoint",
         /// An annotation added by a replay.
         ReplayAnnotation => "replay_annotation",
+        /// A message from another session, an agent or the daemon (WP11);
+        /// never the user speaking.
+        SessionMessage => "session_message",
     }
 );
 

@@ -35,6 +35,7 @@ mod common;
 mod execution;
 mod item;
 mod lease;
+mod message;
 mod permission;
 mod process;
 mod provider;
@@ -80,6 +81,11 @@ pub use item::{
     UserMessage,
 };
 pub use lease::{ExecutionLease, FencingToken};
+pub use message::{
+    DeliveryOutcome, IdleWatch, MAX_MESSAGE_BODY_BYTES, MAX_SENDER_NAME_CHARS, MessagePayload,
+    MessageRelation, MessageSender, MessageType, SHORT_ID_LEN, SenderKind, clean_sender_name,
+    short_session_id,
+};
 pub use permission::{
     CategoryFilter, GrantScope, PermissionCategory, PermissionContext, PermissionMode,
     PermissionPolicy, PolicyEffect, PolicyResolution, PolicyScope, RiskLevel, TargetFilter,

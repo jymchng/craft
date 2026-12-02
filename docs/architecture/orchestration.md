@@ -91,7 +91,8 @@ deliveries, a new turn; its status, turns and items are otherwise untouched.
 | Inspect | `agent.get`, `agent.inspect` (recent items, events, pending approvals), `delegation_status` tool |
 | List children with status | `agent.list` (`status` filter, `recursive`), `session.tree` |
 | Subscribe | `session.subscribe` on the child (ids come from `agent.list` / `session.tree`); the parent log carries `agent.delegated` / `agent.completed` / `agent.failed` |
-| Send instructions | `turn.steer` on the child; the `delegation_message` tool steers a working child or continues an idle one with a new delegation |
+| Send instructions | a `message` (`session.message.send` / the `send_message` tool, `messaging.md`): queued for a working child, a new `wake_parent` delegation on an idle one; the `delegation_message` tool does the same by delegation id. A client typing into the child uses `turn.start` / `turn.steer` (user input) |
+| Child to parent | the child's `send_message` with `to: "parent"`: queued in a working parent, a new turn for an idle one (it wakes it) |
 | Interrupt | `turn.interrupt` on the child (an interrupted child keeps its delegation running) |
 | Cancel | `agent.cancel`; **cascade**: cancelling the parent session cancels all its active delegations (each child's cancellation cascades further); cancelling the parent *turn* cancels the delegations that turn created; interrupting it does not |
 | Collect results | `AgentDelegation.result`, the parent's events, wake turns, the foreground tool result |
@@ -103,7 +104,8 @@ deliveries, a new turn; its status, turns and items are otherwise untouched.
 |---|---|---|
 | `delegate` | `prompt` (required), `description` (3-5 word label = child title), `subagent_type`, `model`, `isolation: "worktree"` (+ `branch`), `budget`, `output_schema`, `expected_output`, `run_in_background`, `wait_timeout_secs` | background by default (Claude Code parity): returns the ids at once and the report arrives as a wake turn; `run_in_background: false` waits (<= 1500 s) and returns the final report |
 | `delegation_status` | `delegation_id?` | status, usage (tokens, cost) and final report of one or all children |
-| `delegation_message` | `delegation_id`, `message` | two explicit outcomes: `queued` (working child: durable steer, read at its next tool round) or `resumed` (finished child: a new `wake_parent` delegation on the same child). A cancelled child is refused |
+| `delegation_message` | `delegation_id`, `message` | two explicit outcomes: `queued` (working child: a durable `message` item, read at its next tool round) or `resumed` (finished child: a new `wake_parent` delegation whose input is the message). A cancelled child, or one a person stopped, is refused. Never recorded as a user message of the child (WP11) |
+| `send_message`, `list_agents` | see `messaging.md` | messages to any visible session (parent, children, siblings, peers) and discovery |
 
 Agent types: `default` plus the built-ins `general-purpose`, `explore` and `plan`
 (read-only tool allow-lists) from `AgentRegistry::builtin_agent_types`; unknown types
@@ -123,13 +125,17 @@ A repeated `delegate` call (same tool execution) returns the existing delegation
 * `AgentDelegation.status` is reported as `needs_input` while the delegation runs and
   the child session waits for an approval or input (the stored status stays `running`;
   the `agent.list` status filter matches stored statuses). Older clients read `unknown`.
+* A message never approves anything (MSG-15): approvals are decided only by client
+  principals (`permission.approve` / `permission.reject`, ADR 0014); a message saying
+  "approve" leaves a pending approval pending (`services_messaging.rs`).
 * Child reports are **scanned** before any model reads them: text imitating harness
   tags (`<system-reminder>`, `<system>`, `<instructions>`) or conversation turns
   (`Human:`, `Assistant:`, `User:`, `System:` at a line start) gets a backslash and a
   `[harness: delegated agent output matched instruction-shaped pattern(s): ...]` line
   is prepended. The wake turn's input is an `agent_result` **item** (system origin, not
-  a user message), rendered to the model under a header that says the report is data
-  without authority.
+  a user message), rendered to the model in the `session-message` envelope
+  (`type="result"`, `relation="child"`) under a header that says the report is data
+  without authority; forged envelope tags in it are neutralised too.
 
 ### 0.8 Known gaps (remaining work)
 

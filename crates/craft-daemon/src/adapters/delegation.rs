@@ -1,5 +1,5 @@
 //! [`OrchestrationBackend`]: the delegation tools over the application's
-//! `OrchestrationService` and `TurnService`.
+//! `OrchestrationService` and `MessagingService`.
 //!
 //! The tools run in the execution plane; this adapter is the only way they
 //! reach delegation state, and it goes through the same services (and the
@@ -13,21 +13,23 @@
 //!   **left** (its configured budget minus its recorded usage); an unlimited
 //!   request inherits that remainder. `OrchestrationService` then clamps to
 //!   the parent's configured budgets once more.
-//! * Follow-up messages steer a working child (`turn.steer` semantics) or
-//!   start a new delegation on an idle one (`agent.delegate` semantics).
+//! * Follow-up messages are `message` items from the parent's agent (WP11,
+//!   `MessagingService`): queued for a working child, a new delegation on an
+//!   idle one (`agent.delegate` semantics, the report reaches the parent
+//!   again), refused for a child a person stopped.
 
 use std::sync::Arc;
 
 use async_trait::async_trait;
 use craft_application::ports::UsageRepo;
 use craft_application::services::{
-    ChildOutcome, ChildView, ChildWorktree, DelegateTask, ErrorKind, InTurnResult,
-    OrchestrationService, Principal, ServiceContext, ServiceError, ServiceResult, SpawnChild,
-    TurnService,
+    ChildOutcome, ChildView, ChildWorktree, ErrorKind, InTurnResult, MessageOrigin,
+    MessagingService, OrchestrationService, Principal, SendMessage, ServiceContext, ServiceError,
+    ServiceResult, SpawnChild,
 };
-use craft_domain::entities::{
-    Budgets, DelegationContext, DelegationOrigin, OutputContract, ResultDelivery, Session,
-};
+use craft_domain::entities::DeliveryOutcome;
+use craft_domain::entities::{Budgets, DelegationOrigin, OutputContract, ResultDelivery, Session};
+use craft_domain::idempotency::IdempotencyKey;
 use craft_domain::ids::DelegationId;
 use craft_domain::names::{AgentId, ModelId};
 use craft_tools::ToolError;
@@ -44,7 +46,7 @@ const DEFAULT_AGENT: &str = "default";
 pub struct OrchestrationBackend {
     ctx: Arc<ServiceContext>,
     orchestration: OrchestrationService,
-    turns: TurnService,
+    messaging: MessagingService,
     usage: Arc<dyn UsageRepo>,
     agent_types: Vec<AgentType>,
 }
@@ -69,11 +71,19 @@ impl OrchestrationBackend {
     ) -> Self {
         Self {
             orchestration: OrchestrationService::new(Arc::clone(&ctx)),
-            turns: TurnService::new(Arc::clone(&ctx)),
+            messaging: MessagingService::new(Arc::clone(&ctx)),
             ctx,
             usage,
             agent_types,
         }
+    }
+
+    /// Route follow-up messages through `messaging` (shares its guard
+    /// windows with the messaging tools).
+    #[must_use]
+    pub fn with_messaging(mut self, messaging: MessagingService) -> Self {
+        self.messaging = messaging;
+        self
     }
 
     async fn parent(&self, caller: &DelegationCaller) -> Result<(Session, Principal), ToolError> {
@@ -344,45 +354,51 @@ impl DelegationBackend for OrchestrationBackend {
             .await
             .map_err(|e| tool_error(&e))?;
         let child = view.delegation.child_session_id;
-        if view.delegation.is_active() {
-            let steered = self
-                .turns
-                .steer(&principal, &child, message)
-                .await
-                .map_err(|e| {
-                    if e.kind() == ErrorKind::SessionConflict {
-                        ToolError::failed(
-                            "delegation.not_running",
-                            "the child has not started working yet; try again shortly",
-                        )
-                    } else {
-                        tool_error(&e)
-                    }
-                })?;
-            return Ok(MessageOutcome::Queued {
-                delivered: steered.delivered,
-            });
-        }
-        let next = self
-            .orchestration
-            .delegate_existing(
+        // A follow-up is a `message` from the parent's agent (never a user
+        // message of the child, WP11): queued for a working child, a new
+        // delegation on an idle one (its report reaches the parent again).
+        let key = IdempotencyKey::new(format!("tool:{}", caller.tool_execution_id))
+            .map_err(|e| ToolError::invalid(e.to_string()))?;
+        let sent = self
+            .messaging
+            .send(
                 &principal,
-                parent,
-                &child,
-                DelegateTask {
-                    task_description: message,
-                    input_context: DelegationContext::default(),
-                    output_contract: view.delegation.output_contract.clone(),
-                    delivery: ResultDelivery::WakeParent,
+                SendMessage {
+                    origin: MessageOrigin::Agent {
+                        session_id: caller.session_id,
+                        turn_id: caller.turn_id,
+                    },
+                    to: Some(child.to_string()),
+                    body: message,
+                    reply_to: None,
+                    idempotency_key: Some(key),
+                    notify_when_idle: false,
                 },
             )
             .await
-            .map_err(|e| tool_error(&e))?;
-        Ok(MessageOutcome::Resumed(DelegationTicket {
-            delegation_id: next.delegation.id,
-            child_session_id: child,
-            worktree: None,
-        }))
+            .map_err(|e| super::messaging::tool_error(&e))?;
+        match sent.outcome {
+            // Delivery is acknowledged later (`message.delivered`), not by
+            // the send.
+            DeliveryOutcome::Queued => Ok(MessageOutcome::Queued { delivered: false }),
+            DeliveryOutcome::Resumed => {
+                let next = self
+                    .ctx
+                    .ports
+                    .delegations
+                    .list_active_by_parent(parent)
+                    .await
+                    .map_err(|e| tool_error(&e.into()))?
+                    .into_iter()
+                    .filter(|d| d.child_session_id == child)
+                    .max_by_key(|d| d.created_at);
+                Ok(MessageOutcome::Resumed(DelegationTicket {
+                    delegation_id: next.map_or(*delegation, |d| d.id),
+                    child_session_id: child,
+                    worktree: None,
+                }))
+            }
+        }
     }
 }
 

@@ -378,6 +378,13 @@ define_events! {
     SessionRewound => ("session.rewound", SessionRewoundPayload, Session),
     FilesRestored => ("files.restored", FilesRestoredPayload, Files),
     SnapshotPruned => ("snapshot.pruned", SnapshotPrunedPayload, Snapshot),
+    // Agent and session messaging (WP11, docs/architecture/messaging.md)
+    MessageSent => ("message.sent", MessageSentPayload, Message),
+    MessageDelivered => ("message.delivered", MessageDeliveredPayload, Message),
+    MessageIdleWatchSubscribed => (
+        "message.idle_watch.subscribed", IdleWatchSubscribedPayload, Message
+    ),
+    MessageIdleWatchFired => ("message.idle_watch.fired", IdleWatchFiredPayload, Message),
 }
 
 impl EventType {
@@ -514,6 +521,13 @@ mod tests {
     const CRAFT_EVENT_NAMES: &[&str] = &["session.permission_mode.changed"];
     /// The checkpoint-and-rewind additions (ADR 0021), after the PRD 04 set.
     const REWIND_EVENT_NAMES: &[&str] = &["session.rewound", "files.restored", "snapshot.pruned"];
+    /// The messaging additions (WP11), after the rewind set.
+    const MESSAGING_EVENT_NAMES: &[&str] = &[
+        "message.sent",
+        "message.delivered",
+        "message.idle_watch.subscribed",
+        "message.idle_watch.fired",
+    ];
 
     #[test]
     fn catalog_matches_prd_exactly() {
@@ -523,6 +537,7 @@ mod tests {
             .chain(PRD04_EVENT_NAMES)
             .chain(CRAFT_EVENT_NAMES)
             .chain(REWIND_EVENT_NAMES)
+            .chain(MESSAGING_EVENT_NAMES)
             .copied()
             .collect();
         assert_eq!(catalog, expected);
@@ -530,7 +545,7 @@ mod tests {
         assert_eq!(PRD04_EVENT_NAMES.len(), 35);
         assert_eq!(
             EventType::ALL.len(),
-            85 + CRAFT_EVENT_NAMES.len() + REWIND_EVENT_NAMES.len()
+            85 + CRAFT_EVENT_NAMES.len() + REWIND_EVENT_NAMES.len() + MESSAGING_EVENT_NAMES.len()
         );
     }
 

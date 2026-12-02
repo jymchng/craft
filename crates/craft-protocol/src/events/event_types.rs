@@ -217,6 +217,15 @@ event_types! {
     FILES_RESTORED = "files.restored",
     /// File snapshots of the oldest turns were pruned by retention.
     SNAPSHOT_PRUNED = "snapshot.pruned",
+    // --- agent and session messaging (WP11) ---
+    /// A message was accepted into a recipient's transcript.
+    MESSAGE_SENT = "message.sent",
+    /// A message reached the recipient's model.
+    MESSAGE_DELIVERED = "message.delivered",
+    /// A session asked for one notice when another is next idle.
+    MESSAGE_IDLE_WATCH_SUBSCRIBED = "message.idle_watch.subscribed",
+    /// An idle watch fired, lapsed or was dropped.
+    MESSAGE_IDLE_WATCH_FIRED = "message.idle_watch.fired",
 }
 
 /// Whether `event_type` is defined by this protocol revision.

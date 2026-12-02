@@ -51,6 +51,9 @@ pub enum TranscriptEntryKind {
     Checkpoint,
     /// A replay annotation. Reserved for projections.
     ReplayAnnotation,
+    /// A message from another session, an agent or the daemon (WP11);
+    /// never the user speaking.
+    SessionMessage,
 }
 
 impl TranscriptEntryKind {
@@ -88,6 +91,7 @@ impl ItemKind {
             Self::AgentResult => TranscriptEntryKind::SubagentActivity,
             Self::Error => TranscriptEntryKind::Error,
             Self::StatusUpdate => TranscriptEntryKind::ExecutionStatus,
+            Self::Message => TranscriptEntryKind::SessionMessage,
         }
     }
 }

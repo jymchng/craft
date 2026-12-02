@@ -486,7 +486,12 @@ fn display_text_never_fails_for_any_modality() {
 
 #[test]
 fn message_lifecycle_states_and_entry_kinds_are_complete() {
-    assert_eq!(TranscriptEntryKind::KNOWN.len(), 15, "PRD 04 section 5.2");
+    // 15 from PRD 04 section 5.2, plus `session_message` (WP11).
+    assert_eq!(
+        TranscriptEntryKind::KNOWN.len(),
+        16,
+        "PRD 04 section 5.2 + WP11"
+    );
     for k in [
         "user_message",
         "assistant_message",

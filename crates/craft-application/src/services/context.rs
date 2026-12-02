@@ -150,6 +150,8 @@ pub struct ServiceLimits {
     pub diagnostics: DiagnosticsConfig,
     /// Attempts for optimistic read-modify-write loops.
     pub max_conflict_retries: u32,
+    /// Messaging guards (`[messaging]`, WP11).
+    pub messaging: super::messaging::MessagingLimits,
 }
 
 impl Default for ServiceLimits {
@@ -163,6 +165,7 @@ impl Default for ServiceLimits {
             approvals: ApprovalConfig::default(),
             diagnostics: DiagnosticsConfig::default(),
             max_conflict_retries: 8,
+            messaging: super::messaging::MessagingLimits::default(),
         }
     }
 }

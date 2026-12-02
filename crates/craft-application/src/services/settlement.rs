@@ -9,6 +9,7 @@
 //! | any session's turn ends | wake the parent for `await_in_turn` results the turn did not consume; cancel the children of a cancelled turn ([`OrchestrationService::parent_turn_ended`]) |
 //! | `turn.completed` | start a follow-up turn for steering input that arrived too late ([`TurnService::follow_up_steers`]) |
 //! | `session.status.changed` to `cancelled` | settle the child's delegation; cancel the session's own children (cascade) |
+//! | a turn ends with nothing queued, or the session is cancelled | fire its `notify_when_idle` subscriptions ([`MessagingService::session_settled`]) |
 //!
 //! # Delivery guarantee
 //!
@@ -35,6 +36,7 @@ use craft_domain::state::{SessionStatus, TurnStatus};
 
 use super::error::{ErrorKind, ServiceError, ServiceResult};
 use super::hub::SubscriptionHub;
+use super::messaging::MessagingService;
 use super::orchestration::OrchestrationService;
 use super::relay::{RelaySink, RelaySinkError};
 use super::turn::TurnService;
@@ -44,6 +46,7 @@ use super::turn::TurnService;
 pub struct SettlementReactor {
     orchestration: OrchestrationService,
     turns: TurnService,
+    messaging: Option<MessagingService>,
 }
 
 /// One follow-up derived from an event.
@@ -64,7 +67,15 @@ impl SettlementReactor {
         Self {
             orchestration,
             turns,
+            messaging: None,
         }
+    }
+
+    /// Also fire idle notices (`notify_when_idle`) when sessions settle.
+    #[must_use]
+    pub fn with_messaging(mut self, messaging: MessagingService) -> Self {
+        self.messaging = Some(messaging);
+        self
     }
 
     /// Apply the follow-ups of `events` (commit order). Transient failures
@@ -105,12 +116,20 @@ impl SettlementReactor {
                 if status == TurnStatus::Completed {
                     self.turns.follow_up_steers(&turn).await?;
                 }
+                if status != TurnStatus::Interrupted
+                    && let Some(m) = &self.messaging
+                {
+                    m.session_settled(&session).await?;
+                }
             }
             Trigger::SessionCancelled(session) => {
                 self.orchestration.report_child(&session).await?;
                 self.orchestration
                     .parent_session_cancelled(&session)
                     .await?;
+                if let Some(m) = &self.messaging {
+                    m.session_settled(&session).await?;
+                }
             }
         }
         Ok(())

@@ -337,3 +337,14 @@ No recommendation from the agenthicc study is adopted, and the study document wa
 The owner set the top priority: Craft must reach feature parity with Claude Code.
 
 Parity work packages run first, taken from the P0/P1 rows of `docs/tui/claude-code-parity.md`. The final gate is the visual tmux comparison. Wave 7 (workflows) is deferred until parity is reached.
+
+### 2026-12-02: protocol gaps found by the TUI session-controls wiring (parity backlog)
+
+The TUI work for `/model`, `/compact`, `/context`, `/usage`, `@` and `/diff` is done; it is merge 12 of the integration. It needs these daemon/protocol follow-ups to reach full parity:
+1. A file-reference input kind on `turn.start`. Today `@path` is sent as plain text.
+2. The auto-compact budget in tokens on `session.context`, so the TUI can show "context left until auto-compact".
+3. A per-category context breakdown for `/context`.
+4. An explicit "unpriced" usage state. Today a zero cost is ambiguous.
+5. A case-insensitive glob in `workspace.list_files`.
+6. Typed items for compaction requests and summaries, replacing the markers inside `status_update`.
+7. A durable record of a skipped compaction. Today `context.compaction_skipped` is event-only.

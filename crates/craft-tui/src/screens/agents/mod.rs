@@ -314,7 +314,10 @@ impl AgentsScreen {
                 let session_id = session.clone();
                 let title = title.clone();
                 ui.hub.rename = None;
-                return vec![TuiAction::App(AppCommand::Rename { session_id, title })];
+                return vec![TuiAction::App(AppCommand::RenameSession {
+                    session_id,
+                    title,
+                })];
             }
             UiAction::Cancel => ui.hub.rename = None,
             _ => {}

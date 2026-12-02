@@ -474,7 +474,7 @@ impl Cx<'_> {
         );
     }
 
-    /// `AppCommand::Rename`.
+    /// `AppCommand::RenameSession`.
     pub(super) fn hub_rename(&mut self, session_id: SessionId, title: String) {
         let title = title.trim().to_owned();
         if title.is_empty() {

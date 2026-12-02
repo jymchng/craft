@@ -266,7 +266,7 @@ fn agent_registry(
 /// executions run by the replay-aware runner, everything wrapped in workspace
 /// admission and the optional decorator. `skills` reads Agent Skills from
 /// this host's file system (catalog and activated skills in the turn
-/// context, tool narrowing).
+/// context, the tools a skill declares).
 ///
 /// # Errors
 ///

@@ -240,6 +240,10 @@ mod tests {
             paste_collapse_lines: Some(20),
             alternate_screen: Some(false),
             keyboard_enhancement: Some(false),
+            editor_mode: Some("vim".into()),
+            left_opens_hub: Some(false),
+            hub_refresh_secs: Some(5),
+            hub_pins: vec!["ses_00000000-0000-7000-8000-000000000000".into()],
             keybindings: vec![TuiKeybinding {
                 scope: "component:composer".into(),
                 chord: "ctrl+enter".into(),
@@ -254,7 +258,14 @@ mod tests {
         let mapped = tui_config(&settings, false);
         assert_eq!(mapped.theme.as_deref(), Some("light"));
         assert_eq!(mapped.animations.as_deref(), Some("reduced"));
-        assert!(mapped.reduced_motion && mapped.mouse && mapped.bell);
+        assert!(mapped.reduced_motion && mapped.bell);
+        assert_eq!(mapped.mouse, Some(true));
+        assert_eq!(mapped.editor_mode.as_deref(), Some("vim"));
+        assert_eq!(
+            (mapped.left_opens_hub, mapped.hub_refresh_secs),
+            (Some(false), Some(5))
+        );
+        assert_eq!(mapped.hub_pins.len(), 1);
         assert_eq!(
             mapped.status_line,
             Some(vec!["state".to_owned(), "model".to_owned()])

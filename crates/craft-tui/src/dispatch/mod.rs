@@ -54,7 +54,7 @@ use crate::layouts;
 use crate::navigation::routes;
 use crate::screens::conversation::completion::{self, Completion, CompletionKind};
 use crate::screens::conversation::prompt::{self, Decision};
-use crate::screens::{Presentation, Screen, UpdateContext};
+use crate::screens::{Screen, UpdateContext};
 use crate::state::ui::StashedDraft;
 use crate::state::ui::{MAX_FIELD_CHARS, MAX_QUEUED_INPUTS, MAX_SESSION_STACK};
 use crate::state::{
@@ -1499,7 +1499,9 @@ impl<'a> Cx<'a> {
         }
         match command {
             AppCommand::Dispatch(text) => return self.hub_dispatch(text),
-            AppCommand::Rename { session_id, title } => return self.hub_rename(session_id, title),
+            AppCommand::RenameSession { session_id, title } => {
+                return self.hub_rename(session_id, title);
+            }
             AppCommand::Stop(session_id) => return self.hub_stop(session_id),
             _ => {}
         }
@@ -1536,7 +1538,7 @@ impl<'a> Cx<'a> {
             | AppCommand::Approve { .. }
             | AppCommand::Reject { .. }
             | AppCommand::Dispatch(_)
-            | AppCommand::Rename { .. }
+            | AppCommand::RenameSession { .. }
             | AppCommand::Stop(_) => return,
         };
         self.request(ClientRequest::SessionOp { session_id, op });

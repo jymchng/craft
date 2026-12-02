@@ -279,6 +279,7 @@ async fn perform(client: &Client, request: ClientRequest) -> Result<ResponseData
                 },
                 configuration: None,
                 queue_if_busy: true,
+                skills: Vec::new(),
             };
             let result = client
                 .turns()

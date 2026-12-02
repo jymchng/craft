@@ -291,8 +291,9 @@ pub enum AppCommand {
     /// Start a new background session with `text` as its first turn (the
     /// hub's dispatch input). A line starting with `/` runs that command.
     Dispatch(String),
-    /// Rename a session (`session.update`, guarded by its revision).
-    Rename {
+    /// Rename any session from the agent hub (`session.update`, guarded by
+    /// its revision). [`AppCommand::Rename`] renames the open session.
+    RenameSession {
         /// The session.
         session_id: SessionId,
         /// The new title.

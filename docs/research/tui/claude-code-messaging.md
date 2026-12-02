@@ -372,3 +372,29 @@ Build them in that order after WP11 phases 1–3; rows `MSG-09`/`MSG-10` stay P3
 Risks: the steer inbox work touches the model runner loop (WP9 and WP5 also edit it: sequence them); `AgentMessage` is a new item kind, so the compatibility fixture must land with it; delivery boundary depends on the runner exposing a clean tool-round hook; a hub peek that shows queued counts needs `queue_depth` on `SessionSummary` or a cheap `message.list` count.
 
 ---
+
+## 5. Verification status, probes, sources
+
+### 5.1 Counts and what is Unverified
+
+- **Documented:** 45 findings (`D1`–`D45`), each with a page and anchor.
+- **Observed:** 19 findings (`O1`–`O19`). Three are model-reported framing or envelope text (`O10`, `O12`, `O13`) and one is the owner-session record (`O17`, structural lines only).
+- **Unverified** (documented but not observable in this setup, or not tested):
+
+| # | Item | Reason | To unblock |
+|---|---|---|---|
+| U1 | Everything between two **separate sessions**: `ListAgents` rows for other local sessions, `SendMessage` by name, how a received message reads to the model (the exact "not from you" text, D28), the `Waiting to be delivered` list, `@name` typeahead, `notify_when_idle`, `crossSessionInbound` hold dialog, burst and loop refusals (D24–D37) | Sessions in the isolated hub start without an inbox: `/tmp` is owned by another user (O16) | Owner: add `CLAUDE_CODE_TMPDIR=<private root-owned directory>` to the isolated hub's launch (the `launch-iso` helper) and restart the isolated supervisor (not done here: forbidden). Then two `craft-ux-probe:` sessions can message each other |
+| U2 | Agent teams: mailbox files, shared task list, idle notification, shutdown and plan approval, teammate panel (D14–D23) | Teams are experimental and the isolated configuration does not set `CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS=1` | Owner: set it in the isolated settings; supervisor restart as above |
+| U3 | Remote Control and cloud sessions as message targets (D33) | Needs a claude.ai login; the gateway is API-key style | none planned |
+| U4 | Whether the collapsed `Message from @name` line should carry the first line (D29) | Observed without it for subagent-to-parent messages (O8); the documented preview is for cross-session messages | U1 |
+| U5 | Exact wire text of the model-visible framing (O10, O12) | Quoted by the model, which also redacted ids | U1 plus a debug log of the request |
+| U6 | Messaging a *foreground* subagent; a subagent stopped at `maxTurns` (D2); `Ctrl+Enter` send-now into a viewed agent (D12); delivery when the parent is waiting on an approval prompt | Not exercised | a later pass |
+| U7 | Ordering between two concurrent senders to one recipient | Only the sequential case was seen (O10) | a later pass |
+
+### 5.2 Probes created and removed
+
+One hub session dispatched as `craft-ux-probe: msgorder. Reply with exactly the word ready…` (hub-assigned name `msgorder exact response`), attached once, switched to manual mode with `Shift+Tab`. It spawned four background subagents (`recv A`, `sender B`, `pinger`, `failprobe`, the last resumed once). Sandbox-only, no file written. Removed with two `Ctrl+X` in the hub (the count line read `nothing running` afterwards). The hub and `craft-ux` were left running. The previous pass's probe rows were already gone when this pass started.
+
+### 5.3 Sources
+
+Official pages (fetched 2026-12-02): `https://code.claude.com/docs/en/cross-session-messaging`, `…/agent-teams`, `…/sub-agents`, `…/agent-view`, `…/tools-reference`, `…/remote-control`, `…/interactive-mode`, `…/settings-reference` (`crossSessionInbound`, `isolatePeerMachines`, `dialogExpiry`), `…/plugins/mods/api`, `…/channels`, `…/changelog` (2.1.224 first release of cross-session messaging; 2.1.228, 2.1.232, 2.1.236, 2.1.238, 2.1.247, 2.1.248, 2.1.260, 2.1.261, 2.1.271, 2.1.277, 2.1.317, 2.1.333 cited above). Earlier digests: [`claude-code-subagents.md`](claude-code-subagents.md), [`../../tui/agent-hub-research.md`](../../tui/agent-hub-research.md). Craft code: see §3.

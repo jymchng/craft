@@ -23,6 +23,7 @@ craft-execution = { path = "crates/craft-execution" }
 craft-git = { path = "crates/craft-git" }
 craft-permissions = { path = "crates/craft-permissions" }
 craft-artifacts = { path = "crates/craft-artifacts" }
+craft-instructions = { path = "crates/craft-instructions" }
 craft-tools = { path = "crates/craft-tools" }
 craft-runtime = { path = "crates/craft-runtime" }
 craft-replay = { path = "crates/craft-replay" }

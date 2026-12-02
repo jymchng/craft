@@ -345,7 +345,11 @@ impl Daemon {
             .await
             .map_err(|e| DaemonError::compose("background work recovery", e))?;
         if lost > 0 {
-            tracing::info!(component = "daemon", background_tasks_lost = lost, "background tasks of the previous run marked lost");
+            tracing::info!(
+                component = "daemon",
+                background_tasks_lost = lost,
+                "background tasks of the previous run marked lost"
+            );
         }
         let startup = composition
             .supervisor
@@ -372,7 +376,11 @@ impl Daemon {
         composition.background.start();
         let swept = composition.background.sweep_logs().await;
         if swept > 0 {
-            tracing::info!(component = "daemon", process_logs_removed = swept, "expired process logs removed");
+            tracing::info!(
+                component = "daemon",
+                process_logs_removed = swept,
+                "expired process logs removed"
+            );
         }
 
         // 8. serve.

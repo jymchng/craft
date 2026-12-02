@@ -19,9 +19,9 @@
 //! `Arc<dyn Port>`. Every fallible method returns [`PortResult`].
 
 mod approval;
-mod background;
 mod artifact;
 mod attachment;
+mod background;
 mod ephemeral;
 mod error;
 mod event_store;
@@ -41,12 +41,12 @@ mod turn;
 mod uow;
 
 pub use approval::{ApprovalRepo, DelegationRepo, PolicyRepo};
+pub use artifact::{ArtifactStore, BlobInfo, ByteStream, ContentHash, PutOutcome};
+pub use attachment::{AttachmentRepo, ClientRepo};
 pub use background::{
     BackgroundNotice, BackgroundStore, BackgroundTask, BackgroundTaskKind, BackgroundTaskStatus,
     NoticeKind, NoticeState,
 };
-pub use artifact::{ArtifactStore, BlobInfo, ByteStream, ContentHash, PutOutcome};
-pub use attachment::{AttachmentRepo, ClientRepo};
 pub use ephemeral::{
     DroppingEphemeralSink, EphemeralEvent, EphemeralReceipt, EphemeralRejected, EphemeralSink,
     StreamKey,

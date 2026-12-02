@@ -33,7 +33,7 @@ mod control;
 mod notice;
 mod watch;
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
@@ -72,6 +72,8 @@ const MAX_FILTER_CHARS: usize = 512;
 const FILTER_SIZE_LIMIT: usize = 256 * 1024;
 /// Dispatcher poll interval (wake-ups on new notices cut the latency).
 const DISPATCH_POLL: Duration = Duration::from_millis(500);
+/// Rolling window of the notice rate limit.
+const NOTICE_WINDOW: Duration = Duration::from_secs(60);
 /// Sessions handled per dispatcher pass.
 const DISPATCH_BATCH: u32 = 64;
 
@@ -103,6 +105,10 @@ pub(crate) struct Inner {
     stopping: Mutex<HashSet<ProcessId>>,
     /// Serializes admission checks with task creation (limits).
     admission: tokio::sync::Mutex<()>,
+    /// Recent monitor batches per session (the notice rate limit). In memory
+    /// on purpose: monitors never outlive the daemon (they are reported lost
+    /// after a restart), so neither does their rate window.
+    batches: Mutex<HashMap<SessionId, VecDeque<tokio::time::Instant>>>,
 }
 
 impl Inner {
@@ -118,6 +124,26 @@ impl Inner {
         // Reap finished watchers so the set does not grow without bound.
         while tasks.try_join_next().is_some() {}
         tasks.spawn(fut);
+    }
+
+    /// Take a slot in `session`'s notice rate window (at most
+    /// `max_notices_per_minute` monitor batches per rolling minute, whether
+    /// they wake the session or not). `false`: hold the batch for now.
+    fn take_batch_slot(&self, session: SessionId, now: tokio::time::Instant) -> bool {
+        let max = self.config.max_notices_per_minute.max(1) as usize;
+        let mut all = self.batches.lock().unwrap_or_else(PoisonError::into_inner);
+        let window = all.entry(session).or_default();
+        while window
+            .front()
+            .is_some_and(|t| now.saturating_duration_since(*t) >= NOTICE_WINDOW)
+        {
+            window.pop_front();
+        }
+        if window.len() >= max {
+            return false;
+        }
+        window.push_back(now);
+        true
     }
 
     fn redact(&self, text: &str) -> String {
@@ -145,29 +171,28 @@ impl Inner {
         Ok(())
     }
 
-    async fn notice(&self, notice: BackgroundNotice) {
-        match self.store.add_notice(notice).await {
-            Ok(true) => self.notify.notify_one(),
-            Ok(false) => {}
-            Err(e) => tracing::warn!(
-                component = "daemon",
-                operation = "background.notice",
-                error = %e,
-                "a background notice could not be recorded"
-            ),
-        }
-    }
-
-    /// Move a running task to its final state (compare-and-set; a task that
-    /// already ended keeps its state).
-    async fn finish_task(&self, mut task: BackgroundTask) -> Option<BackgroundTask> {
+    /// Settle a running task: its final state and, when given, the notice
+    /// that wakes its session, in one atomic store write (compare-and-set on
+    /// `running`; a task that already ended keeps its state and gets no
+    /// notice). A crash can therefore never leave a finished task whose
+    /// session is not told.
+    async fn finish_task(
+        &self,
+        mut task: BackgroundTask,
+        notice: Option<BackgroundNotice>,
+    ) -> Option<BackgroundTask> {
         task.ended_at = Some(self.ctx.now());
         match self
             .store
-            .update_task(task.clone(), BackgroundTaskStatus::Running)
+            .settle_task(task.clone(), BackgroundTaskStatus::Running, notice)
             .await
         {
-            Ok(()) => Some(task),
+            Ok(recorded) => {
+                if recorded {
+                    self.notify.notify_one();
+                }
+                Some(task)
+            }
             Err(e) if e.is_race() => None,
             Err(e) => {
                 tracing::warn!(
@@ -233,6 +258,7 @@ impl BackgroundWork {
                 notify: Arc::new(Notify::new()),
                 stopping: Mutex::new(HashSet::new()),
                 admission: tokio::sync::Mutex::new(()),
+                batches: Mutex::new(HashMap::new()),
             }),
         }
     }
@@ -287,22 +313,21 @@ impl BackgroundWork {
             let mut next = task.clone();
             next.status = BackgroundTaskStatus::Lost;
             next.end_message = Some(notice::lost(&task));
-            let Some(done) = inner.finish_task(next).await else {
-                continue;
-            };
-            lost += 1;
-            self.mark_process_lost(&done).await;
-            let payload = match done.kind {
+            let message = next.end_message.clone().unwrap_or_default();
+            // Every step is idempotent and the task is settled last, so a
+            // crash part-way repeats the whole pass at the next start.
+            self.mark_process_lost(&task).await;
+            let payload = match task.kind {
                 BackgroundTaskKind::Monitor => EventPayload::MonitorEnded(MonitorEndedPayload {
-                    process_id: done.process_id,
+                    process_id: task.process_id,
                     reason: MonitorEndReason::Lost,
                     exit_code: None,
-                    events_delivered: done.events_delivered,
-                    message: done.end_message.clone().unwrap_or_default(),
+                    events_delivered: task.events_delivered,
+                    message: message.clone(),
                 }),
                 BackgroundTaskKind::Shell => EventPayload::ProcessFailed(
                     craft_domain::events::payloads::ProcessFailedPayload {
-                        process_id: done.process_id,
+                        process_id: task.process_id,
                         error: craft_domain::entities::ErrorInfo::new(
                             "process.lost",
                             "the daemon restarted while the background process was running",
@@ -310,30 +335,35 @@ impl BackgroundWork {
                     },
                 ),
             };
-            let kind = match done.kind {
+            let kind = match task.kind {
                 BackgroundTaskKind::Monitor => "monitor_ended",
                 BackgroundTaskKind::Shell => "failed",
             };
-            if let Err(e) = inner
+            inner
                 .append(
-                    done.session_id,
-                    format!("process:{}:{kind}", done.process_id),
+                    task.session_id,
+                    format!("process:{}:{kind}", task.process_id),
                     payload,
                 )
+                .await?;
+            let lost_notice = BackgroundNotice::pending(
+                format!("lost:{}", task.process_id),
+                task.session_id,
+                task.process_id,
+                NoticeKind::Lost,
+                message,
+                inner.ctx.now(),
+            );
+            next.ended_at = Some(inner.ctx.now());
+            match inner
+                .store
+                .settle_task(next, BackgroundTaskStatus::Running, Some(lost_notice))
                 .await
             {
-                tracing::warn!(component = "daemon", process_id = %done.process_id, error = %e, "lost event could not be appended");
+                Ok(_) => lost += 1,
+                Err(e) if e.is_race() => {}
+                Err(e) => return Err(e.into()),
             }
-            inner
-                .notice(BackgroundNotice::pending(
-                    format!("lost:{}", done.process_id),
-                    done.session_id,
-                    done.process_id,
-                    NoticeKind::Lost,
-                    done.end_message.clone().unwrap_or_default(),
-                    inner.ctx.now(),
-                ))
-                .await;
         }
         Ok(lost)
     }
@@ -510,7 +540,8 @@ impl BackgroundWork {
         }
         let watched = Arc::clone(&self.inner);
         let t = task.clone();
-        self.inner.spawn(async move { watch::shell(watched, t).await });
+        self.inner
+            .spawn(async move { watch::shell(watched, t).await });
         Ok(task)
     }
 
@@ -592,7 +623,8 @@ impl BackgroundWork {
         }
         let watched = Arc::clone(&self.inner);
         let t = task.clone();
-        self.inner.spawn(async move { watch::monitor(watched, t).await });
+        self.inner
+            .spawn(async move { watch::monitor(watched, t).await });
         Ok(task)
     }
 
@@ -667,10 +699,28 @@ impl BackgroundWork {
                 tokio::time::sleep(Duration::from_millis(20)).await;
             }
         }
-        Ok(self
-            .record(process)
-            .await
-            .map_or_else(|| format!("process {process} stopped"), |r| describe_record(&r)))
+        Ok(self.record(process).await.map_or_else(
+            || format!("process {process} stopped"),
+            |r| describe_record(&r),
+        ))
+    }
+
+    /// A client asked to stop `process` through another path (`process.stop`):
+    /// if it is a background task, it ends as `stopped` and does not wake its
+    /// session. Other processes are not remembered (the set only holds
+    /// running tasks, which their watcher removes when they end).
+    pub async fn note_stop_requested(&self, process: &ProcessId) {
+        if let Ok(t) = self.inner.store.get_task(process).await
+            && t.status.is_live()
+        {
+            self.inner.stopping().insert(*process);
+        }
+    }
+
+    /// Undo [`note_stop_requested`](Self::note_stop_requested) after a stop
+    /// that failed.
+    pub fn clear_stop_requested(&self, process: &ProcessId) {
+        self.inner.stopping().remove(process);
     }
 
     /// Read output of a process of `read.session_id`.
@@ -781,7 +831,8 @@ pub(crate) fn describe_record(r: &ProcessRecord) -> String {
 async fn sweep(dir: &Path, cutoff: std::time::SystemTime, keep: &HashSet<ProcessId>) -> usize {
     let dir: PathBuf = dir.to_path_buf();
     let keep = keep.clone();
-    match tokio::task::spawn_blocking(move || craft_execution::sweep_logs(&dir, cutoff, &keep)).await
+    match tokio::task::spawn_blocking(move || craft_execution::sweep_logs(&dir, cutoff, &keep))
+        .await
     {
         Ok(Ok(n)) => n,
         Ok(Err(e)) => {

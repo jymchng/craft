@@ -129,9 +129,7 @@ impl BackgroundWork {
                 process_id,
                 already_backgrounded: false,
             }),
-            Err(PromoteError::WrongSession) => {
-                Err(ServiceError::not_found("tool_execution", call))
-            }
+            Err(PromoteError::WrongSession) => Err(ServiceError::not_found("tool_execution", call)),
             Err(PromoteError::NotPromotable) => Err(ServiceError::conflict(
                 "the tool call is not waiting for a command this daemon can move to the background",
             )

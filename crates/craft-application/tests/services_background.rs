@@ -9,8 +9,8 @@ use async_trait::async_trait;
 use chrono::{DateTime, Utc};
 use craft_application::memory::MemoryBackgroundStore;
 use craft_application::ports::{
-    BackgroundNotice, BackgroundStore, BackgroundTask, BackgroundTaskStatus, ItemRepo,
-    NoticeKind, NoticeState, PageRequest, PortError, PortResult, TurnRepo,
+    BackgroundNotice, BackgroundStore, BackgroundTask, BackgroundTaskStatus, ItemRepo, NoticeKind,
+    NoticeState, PageRequest, PortError, PortResult, TurnRepo,
 };
 use craft_application::services::testing::Harness;
 use craft_application::services::{
@@ -45,6 +45,14 @@ impl BackgroundStore for Flaky {
     }
     async fn update_task(&self, t: BackgroundTask, e: BackgroundTaskStatus) -> PortResult<()> {
         self.inner.update_task(t, e).await
+    }
+    async fn settle_task(
+        &self,
+        t: BackgroundTask,
+        e: BackgroundTaskStatus,
+        n: Option<BackgroundNotice>,
+    ) -> PortResult<bool> {
+        self.inner.settle_task(t, e, n).await
     }
     async fn list_tasks(&self, s: &SessionId) -> PortResult<Vec<BackgroundTask>> {
         self.inner.list_tasks(s).await
@@ -82,9 +90,6 @@ impl BackgroundStore for Flaky {
     }
     async fn count_wakes_since(&self, s: &SessionId, since: DateTime<Utc>) -> PortResult<u64> {
         self.inner.count_wakes_since(s, since).await
-    }
-    async fn count_notices_since(&self, s: &SessionId, since: DateTime<Utc>) -> PortResult<u64> {
-        self.inner.count_notices_since(s, since).await
     }
 }
 
@@ -128,11 +133,21 @@ async fn pending_notices_wake_an_idle_session_once() {
     assert_eq!(d.dispatch(&s.id).await.unwrap(), DispatchOutcome::Nothing);
 
     store
-        .add_notice(notice(&h, "exit:a", s.id, "Background command \"a\" completed (exit code 0)."))
+        .add_notice(notice(
+            &h,
+            "exit:a",
+            s.id,
+            "Background command \"a\" completed (exit code 0).",
+        ))
         .await
         .unwrap();
     store
-        .add_notice(notice(&h, "exit:b", s.id, "Background command \"b\" completed (exit code 1)."))
+        .add_notice(notice(
+            &h,
+            "exit:b",
+            s.id,
+            "Background command \"b\" completed (exit code 1).",
+        ))
         .await
         .unwrap();
     let DispatchOutcome::Woke {
@@ -181,7 +196,12 @@ async fn a_busy_session_waits_and_gets_one_turn_for_everything_that_arrived() {
         .unwrap();
     for i in 0..3 {
         store
-            .add_notice(notice(&h, &format!("mon:p:{i}"), s.id, &format!("tick {i}")))
+            .add_notice(notice(
+                &h,
+                &format!("mon:p:{i}"),
+                s.id,
+                &format!("tick {i}"),
+            ))
             .await
             .unwrap();
     }
@@ -239,7 +259,14 @@ async fn a_crash_after_claiming_or_after_creating_the_turn_never_duplicates_it()
     // `exit:y` waits for the session to be idle again.
     assert_eq!(d.dispatch(&s.id).await.unwrap(), DispatchOutcome::Busy);
     assert_eq!(store.pending_notices(&s.id).await.unwrap().len(), 1);
-    assert_eq!(h.scheduler.enqueued().len(), 1, "scheduled once");
+    // Handed to the scheduler (again after the failure; the scheduler
+    // ignores duplicates of a queued turn), and only ever that one turn.
+    let enqueued = h.scheduler.enqueued();
+    assert!(!enqueued.is_empty(), "the wake turn was scheduled");
+    assert!(
+        enqueued.iter().all(|(_, t)| *t == all[0].id),
+        "{enqueued:?}"
+    );
 }
 
 #[tokio::test]
@@ -255,7 +282,10 @@ async fn wake_rate_and_cancelled_sessions() {
             ..NoticeConfig::default()
         },
     );
-    store.add_notice(notice(&h, "n1", s.id, "one")).await.unwrap();
+    store
+        .add_notice(notice(&h, "n1", s.id, "one"))
+        .await
+        .unwrap();
     let DispatchOutcome::Woke { turn_id, .. } = d.dispatch(&s.id).await.unwrap() else {
         panic!("first wake");
     };
@@ -265,8 +295,14 @@ async fn wake_rate_and_cancelled_sessions() {
     TurnRepo::update(&h.store, t.value, t.revision)
         .await
         .unwrap();
-    store.add_notice(notice(&h, "n2", s.id, "two")).await.unwrap();
-    assert_eq!(d.dispatch(&s.id).await.unwrap(), DispatchOutcome::RateLimited);
+    store
+        .add_notice(notice(&h, "n2", s.id, "two"))
+        .await
+        .unwrap();
+    assert_eq!(
+        d.dispatch(&s.id).await.unwrap(),
+        DispatchOutcome::RateLimited
+    );
     h.clock.advance(chrono::Duration::seconds(61));
     assert!(matches!(
         d.dispatch(&s.id).await.unwrap(),
@@ -275,11 +311,17 @@ async fn wake_rate_and_cancelled_sessions() {
 
     // A cancelled session drops what is pending.
     let other = h.seed_session("gone").await;
-    store.add_notice(notice(&h, "n3", other.id, "three")).await.unwrap();
+    store
+        .add_notice(notice(&h, "n3", other.id, "three"))
+        .await
+        .unwrap();
     craft_application::services::SessionService::new(h.ctx.clone())
         .cancel(&h.owner, &other.id, None)
         .await
         .unwrap();
-    assert_eq!(d.dispatch(&other.id).await.unwrap(), DispatchOutcome::Dropped(1));
+    assert_eq!(
+        d.dispatch(&other.id).await.unwrap(),
+        DispatchOutcome::Dropped(1)
+    );
     assert!(turns(&h, &other.id).await.is_empty());
 }

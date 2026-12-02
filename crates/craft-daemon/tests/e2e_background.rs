@@ -21,10 +21,16 @@ use support::{
 };
 
 fn rules() -> Vec<craft_config::PermissionRuleConfig> {
-    ["shell_run", "monitor", "process_output", "process_stop", "fs_read"]
-        .into_iter()
-        .map(|t| rule(t, PermissionPolicy::Allow))
-        .collect()
+    [
+        "shell_run",
+        "monitor",
+        "process_output",
+        "process_stop",
+        "fs_read",
+    ]
+    .into_iter()
+    .map(|t| rule(t, PermissionPolicy::Allow))
+    .collect()
 }
 
 /// Every turn of the session with its input text.
@@ -52,7 +58,10 @@ fn payload(e: &EventEnvelope) -> Value {
 }
 
 /// Wait until `turn.completed` has been seen `n` times in total.
-async fn completed_turns(sub: &mut craft_client::SessionSubscription, n: usize) -> Vec<EventEnvelope> {
+async fn completed_turns(
+    sub: &mut craft_client::SessionSubscription,
+    n: usize,
+) -> Vec<EventEnvelope> {
     let mut seen = 0;
     events_until_matching(sub, "turn.completed", |e| {
         if e.event_type == "turn.completed" {
@@ -68,7 +77,7 @@ async fn a_background_shell_outlives_its_turn_and_wakes_the_session_once() {
     let provider = mock()
         // Turn 1: start a background command and end the turn.
         .stream_tool_calls([ToolCall::new("call_bg", "shell_run").arguments(json!({
-            "argv": ["sh", "-c", "sleep 1; echo first-line; echo done-marker; exit 0"],
+            "argv": ["sh", "job.sh"],
             "run_in_background": true,
             "description": "slow job",
         }))])
@@ -79,7 +88,12 @@ async fn a_background_shell_outlives_its_turn_and_wakes_the_session_once() {
         .await
         .unwrap();
     let root = tempfile::tempdir().unwrap();
-    let repo = git_repo(&[]);
+    // Scripts live in the workspace: `sh -c` is a nested shell, which the
+    // shell risk classifier always sends to approval.
+    let repo = git_repo(&[(
+        "job.sh",
+        "while [ ! -f go ]; do sleep 0.05; done; echo first-line; echo done-marker; exit 0\n",
+    )]);
     let daemon = start(
         root.path(),
         support::config(root.path(), &provider.openai_base_url(), rules()),
@@ -89,7 +103,12 @@ async fn a_background_shell_outlives_its_turn_and_wakes_the_session_once() {
     let s = scenario(&client, repo.path(), "bg-shell").await;
     let mut sub = subscribe(&client, &s.session_id, 0).await;
 
-    start_turn(&client, &s.session_id, "Run the slow job in the background.").await;
+    start_turn(
+        &client,
+        &s.session_id,
+        "Run the slow job in the background.",
+    )
+    .await;
     let first = completed_turns(&mut sub, 1).await;
     let backgrounded = first
         .iter()
@@ -100,20 +119,30 @@ async fn a_background_shell_outlives_its_turn_and_wakes_the_session_once() {
         .unwrap()
         .to_owned();
     assert_eq!(payload(backgrounded)["description"], "slow job");
-    // The turn ended while the process still runs.
-    let process = client
-        .processes()
-        .get(params(json!({ "process_id": process_id })))
-        .await
-        .expect("process.get")
-        .process;
-    assert_eq!(support::wire_name(&process.status), "running");
+    // The job waits for `go`: the turn ended while it still ran.
+    std::fs::write(repo.path().join("go"), "").unwrap();
+    assert!(
+        !first.iter().any(|e| e.event_type.starts_with("process.")
+            && e.event_type != "process.started"
+            && e.event_type != "process.backgrounded"),
+        "the process ended inside its turn: {:?}",
+        first
+            .iter()
+            .map(|e| format!("{}:{}", e.sequence, e.event_type))
+            .collect::<Vec<_>>()
+    );
 
     // Completion: a durable process.exited, then exactly one wake turn.
     let rest = completed_turns(&mut sub, 1).await;
     let types: Vec<&str> = rest.iter().map(|e| e.event_type.as_str()).collect();
-    let exited = types.iter().position(|t| *t == "process.exited").expect("process.exited");
-    let created = types.iter().position(|t| *t == "turn.created").expect("wake turn");
+    let exited = types
+        .iter()
+        .position(|t| *t == "process.exited")
+        .expect("process.exited");
+    let created = types
+        .iter()
+        .position(|t| *t == "turn.created")
+        .expect("wake turn");
     assert!(exited < created, "{types:?}");
 
     let inputs = turn_inputs(&client, &s.session_id).await;
@@ -159,10 +188,9 @@ async fn a_background_shell_outlives_its_turn_and_wakes_the_session_once() {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_monitor_batches_a_burst_ignores_stderr_and_reports_a_failed_exit() {
-    let script = "for i in $(seq 1 300); do echo burst line $i; done; echo oops >&2; sleep 1; exit 3";
     let provider = mock()
         .stream_tool_calls([ToolCall::new("call_mon", "monitor").arguments(json!({
-            "argv": ["sh", "-c", script],
+            "argv": ["sh", "burst.sh"],
             "description": "burst",
             "timeout_ms": 60000,
         }))])
@@ -173,7 +201,10 @@ async fn a_monitor_batches_a_burst_ignores_stderr_and_reports_a_failed_exit() {
         .await
         .unwrap();
     let root = tempfile::tempdir().unwrap();
-    let repo = git_repo(&[]);
+    let repo = git_repo(&[(
+        "burst.sh",
+        "for i in $(seq 1 300); do echo burst line $i; done; echo oops >&2; sleep 1; exit 3\n",
+    )]);
     let daemon = start(
         root.path(),
         support::config(root.path(), &provider.openai_base_url(), rules()),
@@ -194,13 +225,22 @@ async fn a_monitor_batches_a_burst_ignores_stderr_and_reports_a_failed_exit() {
     let first = &outputs[0];
     assert_eq!(first["line_count"], 200, "{first}");
     assert_eq!(first["truncated_lines"], 100, "{first}");
-    let all: String = outputs.iter().map(|o| o["text"].as_str().unwrap()).collect();
+    let all: String = outputs
+        .iter()
+        .map(|o| o["text"].as_str().unwrap())
+        .collect();
     assert!(!all.contains("oops"), "stderr is never delivered");
-    let ended = events.iter().find(|e| e.event_type == "monitor.ended").unwrap();
+    let ended = events
+        .iter()
+        .find(|e| e.event_type == "monitor.ended")
+        .unwrap();
     let ended = payload(ended);
     assert_eq!(ended["monitor"]["status"], "failed", "{ended}");
     assert!(
-        ended["message"].as_str().unwrap().contains("script failed (exit 3)"),
+        ended["message"]
+            .as_str()
+            .unwrap()
+            .contains("script failed (exit 3)"),
         "{ended}"
     );
 
@@ -244,7 +284,7 @@ async fn a_monitor_batches_a_burst_ignores_stderr_and_reports_a_failed_exit() {
 async fn a_monitor_expires_at_its_deadline() {
     let provider = mock()
         .stream_tool_calls([ToolCall::new("call_mon", "monitor").arguments(json!({
-            "argv": ["sh", "-c", "echo tick; sleep 30"],
+            "argv": ["sh", "tick.sh"],
             "description": "ticker",
             "timeout_ms": 1500,
         }))])
@@ -255,7 +295,7 @@ async fn a_monitor_expires_at_its_deadline() {
         .await
         .unwrap();
     let root = tempfile::tempdir().unwrap();
-    let repo = git_repo(&[]);
+    let repo = git_repo(&[("tick.sh", "echo tick; sleep 30\n")]);
     let daemon = start(
         root.path(),
         support::config(root.path(), &provider.openai_base_url(), rules()),
@@ -282,7 +322,7 @@ async fn a_running_foreground_command_moves_to_the_background_once() {
             ToolCall::new("call_read", "fs_read").arguments(json!({ "path": "notes.txt" }))
         ])
         .stream_tool_calls([ToolCall::new("call_fg", "shell_run").arguments(json!({
-            "argv": ["sh", "-c", "echo started; sleep 2; echo finished"],
+            "argv": ["sh", "build.sh"],
             "description": "long build",
         }))])
         .stream_text("Moved on while it runs.")
@@ -291,7 +331,13 @@ async fn a_running_foreground_command_moves_to_the_background_once() {
         .await
         .unwrap();
     let root = tempfile::tempdir().unwrap();
-    let repo = git_repo(&[("notes.txt", "x\n")]);
+    let repo = git_repo(&[
+        ("notes.txt", "x\n"),
+        (
+            "build.sh",
+            "echo started; while [ ! -f go ]; do sleep 0.05; done; echo finished\n",
+        ),
+    ]);
     let daemon = start(
         root.path(),
         support::config(root.path(), &provider.openai_base_url(), rules()),
@@ -308,7 +354,10 @@ async fn a_running_foreground_command_moves_to_the_background_once() {
         if e.event_type == "tool.execution.started" {
             let p = payload(e);
             calls.push((
-                p["tool_execution_id"].as_str().unwrap_or_default().to_owned(),
+                p["tool_execution_id"]
+                    .as_str()
+                    .unwrap_or_default()
+                    .to_owned(),
                 p["tool_name"].as_str().unwrap_or_default().to_owned(),
             ));
             return p["tool_name"] == "shell_run";
@@ -316,8 +365,18 @@ async fn a_running_foreground_command_moves_to_the_background_once() {
         false
     })
     .await;
-    let read_call = calls.iter().find(|(_, n)| n == "fs_read").unwrap().0.clone();
-    let shell_call = calls.iter().find(|(_, n)| n == "shell_run").unwrap().0.clone();
+    let read_call = calls
+        .iter()
+        .find(|(_, n)| n == "fs_read")
+        .unwrap()
+        .0
+        .clone();
+    let shell_call = calls
+        .iter()
+        .find(|(_, n)| n == "shell_run")
+        .unwrap()
+        .0
+        .clone();
 
     let refused = client
         .tools()
@@ -359,6 +418,8 @@ async fn a_running_foreground_command_moves_to_the_background_once() {
 
     // The turn finishes (the call returned "moved to background") while the
     // process continues; its completion wakes the session.
+    // Let the moved command finish.
+    std::fs::write(repo.path().join("go"), "").unwrap();
     completed_turns(&mut sub, 2).await;
     let chats = support::chat_requests(&provider);
     assert!(
@@ -439,7 +500,11 @@ async fn a_restart_marks_background_work_lost_and_notifies_the_session() {
     start_turn(&client, &s.session_id, "Start the dev server.").await;
     let events = completed_turns(&mut sub, 1).await;
     let last = events.last().unwrap().sequence;
-    assert!(events.iter().any(|e| e.event_type == "process.backgrounded"));
+    let pid = events
+        .iter()
+        .find(|e| e.event_type == "process.backgrounded")
+        .map(|e| payload(e)["process_id"].as_str().unwrap().to_owned())
+        .expect("process.backgrounded");
     drop(sub);
     drop(client);
     stop(&daemon).await;
@@ -453,11 +518,118 @@ async fn a_restart_marks_background_work_lost_and_notifies_the_session() {
         .iter()
         .find(|e| e.event_type == "process.failed")
         .expect("a durable lost event");
-    assert!(payload(failed).to_string().contains("failed"), "{failed:?}");
+    // The wire payload carries the process record (terminated by the
+    // shutdown); the task itself is `lost` (checked through the notice below).
+    assert_eq!(
+        payload(failed)["process"]["id"],
+        json!(pid),
+        "{}",
+        payload(failed)
+    );
     assert!(!events.iter().any(|e| e.event_type == "process.exited"));
     let inputs = turn_inputs(&client, &s.session_id).await;
     assert_eq!(inputs.len(), 2, "{inputs:?}");
     assert!(inputs[1].contains("did not finish before the daemon restarted"));
     assert!(inputs[1].contains("dev server"));
+    stop(&daemon).await;
+}
+
+/// The model's `process_output` and `process_stop` tools only reach
+/// processes of their own session, and the durable log outlives the daemon.
+/// (The process id is only known after the first daemon ran, so the second
+/// daemon gets a model scripted with it.)
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn process_tools_read_the_durable_log_only_from_the_owning_session() {
+    let first = mock()
+        .stream_tool_calls([ToolCall::new("call_bg", "shell_run").arguments(json!({
+            "argv": ["sh", "logger.sh"],
+            "run_in_background": true,
+            "description": "logger",
+        }))])
+        .stream_text("Started.")
+        .build()
+        .await
+        .unwrap();
+    let root = tempfile::tempdir().unwrap();
+    let repo = git_repo(&[("logger.sh", "echo hello-log; sleep 60\n")]);
+    let daemon = start(
+        root.path(),
+        support::config(root.path(), &first.openai_base_url(), rules()),
+    )
+    .await;
+    let client = connect(daemon.socket_path()).await;
+    let a = scenario(&client, repo.path(), "owner").await;
+    let mut sub = subscribe(&client, &a.session_id, 0).await;
+    start_turn(&client, &a.session_id, "Start the logger.").await;
+    let events = completed_turns(&mut sub, 1).await;
+    let backgrounded = events
+        .iter()
+        .find(|e| e.event_type == "process.backgrounded")
+        .unwrap();
+    let pid = payload(backgrounded)["process_id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    // Wait until the line is in the durable log, then restart.
+    within("the log line", async {
+        loop {
+            let page = client
+                .processes()
+                .logs(params(json!({ "process_id": pid })))
+                .await
+                .expect("process.logs");
+            if page.chunks.iter().any(|c| c.text.contains("hello-log")) {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+    })
+    .await;
+    let last = events.last().unwrap().sequence;
+    drop(sub);
+    drop(client);
+    stop(&daemon).await;
+
+    let second = mock()
+        // Session A is woken by the "lost" notice.
+        .stream_text("The logger was lost.")
+        // Session B tries to read A's process.
+        .stream_tool_calls([
+            ToolCall::new("call_peek", "process_output").arguments(json!({ "process_id": pid }))
+        ])
+        .stream_text("I cannot see it.")
+        // Session A reads its own log and stops the (already lost) task.
+        .stream_tool_calls([
+            ToolCall::new("call_read", "process_output").arguments(json!({ "process_id": pid })),
+            ToolCall::new("call_stop", "process_stop").arguments(json!({ "process_id": pid })),
+        ])
+        .stream_text("Read it.")
+        .build()
+        .await
+        .unwrap();
+    let daemon = start(
+        root.path(),
+        support::config(root.path(), &second.openai_base_url(), rules()),
+    )
+    .await;
+    let client = connect(daemon.socket_path()).await;
+    let mut sub_a = subscribe(&client, &a.session_id, last).await;
+    completed_turns(&mut sub_a, 1).await; // the wake turn
+
+    let b = scenario(&client, repo.path(), "intruder").await;
+    let mut sub_b = subscribe(&client, &b.session_id, 0).await;
+    start_turn(&client, &b.session_id, "Read the other session's logger.").await;
+    completed_turns(&mut sub_b, 1).await;
+    let chats = support::chat_requests(&second);
+    let peek = chats[2].to_string();
+    assert!(peek.contains("no such process in this session"), "{peek}");
+    assert!(!peek.contains("hello-log"), "{peek}");
+
+    start_turn(&client, &a.session_id, "Read your logger.").await;
+    completed_turns(&mut sub_a, 1).await;
+    let chats = support::chat_requests(&second);
+    let read = chats[4].to_string();
+    assert!(read.contains("hello-log"), "{read}");
+    assert!(read.contains("lost"), "{read}");
     stop(&daemon).await;
 }

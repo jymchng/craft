@@ -41,7 +41,8 @@ pub use attachment::{
     Presence, Registration, ServerCapabilities,
 };
 pub use background::{
-    BACKGROUND_NOTICES_CLOSE, BACKGROUND_NOTICES_OPEN, DispatchOutcome, NoticeConfig, NoticeDispatcher,
+    BACKGROUND_NOTICES_CLOSE, BACKGROUND_NOTICES_OPEN, DispatchOutcome, NoticeConfig,
+    NoticeDispatcher,
 };
 pub use catalog::{CatalogService, ModelCatalog, ModelLookup, NoModelCatalog, ProviderEntry};
 pub use compaction::{

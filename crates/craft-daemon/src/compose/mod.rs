@@ -191,7 +191,9 @@ pub async fn build(
     // Background work (WP5): one hook, see `crate::background::compose`.
     let background = crate::background::compose(config, &ctx, &storage, &execution, &redactor);
     let tools = tools::build(config, &ctx, &storage, &execution, &redactor, &metrics)?;
-    tools.runtime.register_background(background.host(), background.promotions());
+    tools
+        .runtime
+        .register_background(background.host(), background.promotions());
     let mcp = mcp::build(config, &tools.registry, &redactor)?;
 
     let worker = runtime::worker(runtime::WorkerParts {
@@ -213,11 +215,14 @@ pub async fn build(
     })
     .await?;
 
-    let process_control: Arc<dyn ProcessControl> = Arc::new(ManagedProcessControl::new(
-        Arc::clone(&ctx),
-        Arc::clone(&execution.process_manager),
-        execution.admission.clone(),
-    ));
+    let process_control: Arc<dyn ProcessControl> = Arc::new(
+        ManagedProcessControl::new(
+            Arc::clone(&ctx),
+            Arc::clone(&execution.process_manager),
+            execution.admission.clone(),
+        )
+        .with_background(background.clone()),
+    );
     let process_recorder = ProcessEventRecorder::start(Arc::clone(&ctx), execution.process_events);
 
     Ok(Composition {

@@ -130,6 +130,10 @@ const PRD_NAMESPACES: &[&str] = &[
     "event",
 ];
 
+/// Namespaces added for background work (WP5): `monitor.list`,
+/// `monitor.stop` (`tool.background` lives in the PRD `tool` namespace).
+const BACKGROUND_NAMESPACES: &[&str] = &["monitor"];
+
 /// Namespaces added by the PRD 04 debugging, replay and governance surface.
 const DEBUGGING_NAMESPACES: &[&str] = &[
     "transcript",
@@ -190,7 +194,7 @@ fn registry_covers_every_prd_method() {
 
 #[test]
 fn every_prd_namespace_has_methods() {
-    for ns in PRD_NAMESPACES {
+    for ns in PRD_NAMESPACES.iter().chain(BACKGROUND_NAMESPACES) {
         assert!(
             Method::in_namespace(ns).next().is_some(),
             "namespace `{ns}` has no methods"
@@ -203,7 +207,8 @@ fn every_prd_namespace_has_methods() {
         assert!(
             PRD_NAMESPACES.contains(&ns)
                 || ns == "diagnostics"
-                || DEBUGGING_NAMESPACES.contains(&ns),
+                || DEBUGGING_NAMESPACES.contains(&ns)
+                || BACKGROUND_NAMESPACES.contains(&ns),
             "method {m} uses undocumented namespace {ns}"
         );
     }

@@ -1,12 +1,12 @@
-# ADR 0020: Background work, monitors and wake-up turns
+# ADR 0022: Background work, monitors and wake-up turns
 
 * Status: accepted
 * Date: 2026-12-02
 * Context: WP5 of `docs/tui/claude-code-parity.md`; PRD 01 §7.6 (managed
   processes), §34.8 (durability); ADR 0004 (execution supervision), ADR 0011
   (unit of work), ADR 0015 (ephemeral stream delivery).
-* Numbering: 0016, 0018 and 0019 are taken on the integration branch; this ADR
-  uses 0020 to avoid a collision.
+* Numbering: 0016 to 0021 are taken on `main` or on in-flight branches
+  (checked at merge time); this ADR uses 0022 to avoid a collision.
 
 ## Context
 
@@ -34,8 +34,10 @@ lived only in a 256 KiB memory ring, and `process.logs` was not implemented.
    `max_log_bytes / 2`), read by offset for `process.logs` and the
    `process_output` tool, retained `log_retention_hours`. Output is never
    persisted as events or rows.
-3. **Notices are an outbox; wake-up turns are its reactor.** Watchers record
-   notices with deterministic ids. A dispatcher claims every pending notice of
+3. **Notices are an outbox; wake-up turns are its reactor.** Watchers settle a
+   task's end (or a monitor batch's progress) and its notice in **one atomic
+   store write** (`BackgroundStore::settle_task`), so a finished task always
+   has the notice that tells its session; notices have deterministic ids. A dispatcher claims every pending notice of
    an *idle* session as one batch and creates one turn whose input quotes them,
    with the idempotency key `bg-wake:<batch>`. Claim, turn and delivery are
    separate writes made convergent by the batch id: a crash or a concurrent
@@ -61,7 +63,9 @@ lived only in a 256 KiB memory ring, and `process.logs` was not implemented.
    a task's end.
 7. **Limits are configuration** (`[execution.background]`): tasks per session
    and global, log size and retention, notice and wake rates, monitor caps and
-   deadlines.
+   deadlines. The notice rate counts every monitor batch of a session (also
+   those that do not wake it) in an in-memory rolling minute: monitors never
+   outlive the daemon, so neither does their window.
 8. **Migration 0010** creates the two tables; the number leaves room for
    0002/0003 landing from other branches.
 

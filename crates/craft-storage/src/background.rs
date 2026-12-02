@@ -2,8 +2,9 @@
 //!
 //! Both records are plain typed rows (no `doc`): the port defines them field by field and every
 //! field is queried or compared. Every write is one short `BEGIN IMMEDIATE` transaction on the
-//! single writer, which is what makes the compare-and-set of [`BackgroundStore::update_task`]
-//! and the claim of [`BackgroundStore::claim_notices`] atomic. Neither record joins a
+//! single writer, which is what makes the compare-and-set of [`BackgroundStore::update_task`],
+//! the task-plus-notice settlement of [`BackgroundStore::settle_task`] and the claim of
+//! [`BackgroundStore::claim_notices`] atomic. Neither record joins a
 //! `WriteBatch` (see the port documentation for the crash windows).
 //!
 //! Ordering: tasks are "oldest first" by `(created_at, seq)`, where `seq` is the explicit
@@ -23,7 +24,7 @@ use sqlx::sqlite::SqliteRow;
 
 use crate::codec::{DbId, Val, bind, from_ts, opt_id, opt_ts, ts};
 use crate::error::{corrupt, db};
-use crate::store::SqliteStore;
+use crate::store::{SqliteStore, WriteTx};
 
 const TASK: &str = "background_task";
 
@@ -176,6 +177,47 @@ fn task_values(task: &BackgroundTask, max: usize) -> PortResult<Vec<Val>> {
     ])
 }
 
+/// The column values of a notice, in [`NOTICE_COLUMNS`] order, validated before any
+/// transaction starts.
+fn notice_values(notice: &BackgroundNotice, max: usize) -> PortResult<Vec<Val>> {
+    if notice.id.is_empty() {
+        return Err(PortError::Constraint(
+            "a notice id must not be empty".to_owned(),
+        ));
+    }
+    bounded("background notice id", &notice.id, max)?;
+    bounded("background notice text", &notice.text, max)?;
+    if let Some(b) = &notice.batch_id {
+        bounded("background notice batch", b, max)?;
+    }
+    Ok(vec![
+        Val::Text(notice.id.clone()),
+        Val::Blob(notice.session_id.to_db()),
+        Val::Blob(notice.process_id.to_db()),
+        Val::from(notice.kind.as_str()),
+        Val::Text(notice.text.clone()),
+        Val::Int(ts(notice.created_at)?),
+        Val::from(notice.state.as_str()),
+        opt_text(notice.batch_id.as_ref()),
+        opt_id(notice.delivered_turn_id),
+        opt_ts(notice.delivered_at)?,
+    ])
+}
+
+/// Insert a notice inside an open write transaction unless its id exists; whether it was
+/// inserted.
+async fn insert_notice(tx: &mut WriteTx, values: &[Val]) -> PortResult<bool> {
+    let sql = format!(
+        "INSERT INTO background_notices ({NOTICE_COLUMNS}) \
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (id) DO NOTHING"
+    );
+    let mut q = sqlx::query(sqlx::AssertSqlSafe(sql));
+    for v in values {
+        q = bind(q, v);
+    }
+    Ok(q.execute(&mut **tx).await.map_err(db)?.rows_affected() == 1)
+}
+
 fn not_found(process: &ProcessId) -> PortError {
     PortError::NotFound {
         entity: TASK,
@@ -254,7 +296,20 @@ impl BackgroundStore for SqliteStore {
         task: BackgroundTask,
         expected: BackgroundTaskStatus,
     ) -> PortResult<()> {
+        self.settle_task(task, expected, None).await.map(|_| ())
+    }
+
+    async fn settle_task(
+        &self,
+        task: BackgroundTask,
+        expected: BackgroundTaskStatus,
+        notice: Option<BackgroundNotice>,
+    ) -> PortResult<bool> {
         let values = task_values(&task, self.env().max_doc)?;
+        let notice_values = notice
+            .as_ref()
+            .map(|n| notice_values(n, self.env().max_doc))
+            .transpose()?;
         let assignments = TASK_COLUMNS
             .split(", ")
             .skip(1) // process_id is the key
@@ -291,18 +346,21 @@ impl BackgroundStore for SqliteStore {
                     "a background task cannot change its session".to_owned(),
                 ));
             }
-            if stored == task {
-                return Ok(());
+            if stored != task {
+                let mut q = sqlx::query(sqlx::AssertSqlSafe(update));
+                for v in values.iter().skip(1) {
+                    q = bind(q, v);
+                }
+                q.bind(task.process_id.to_db())
+                    .execute(&mut *tx)
+                    .await
+                    .map_err(db)?;
             }
-            let mut q = sqlx::query(sqlx::AssertSqlSafe(update));
-            for v in values.iter().skip(1) {
-                q = bind(q, v);
+            // The notice joins the same transaction: a settled task always has its notice.
+            match notice_values {
+                Some(values) => insert_notice(&mut tx, &values).await,
+                None => Ok(false),
             }
-            q.bind(task.process_id.to_db())
-                .execute(&mut *tx)
-                .await
-                .map_err(db)?;
-            Ok(())
         }
         .await;
         tx.finish(r).await
@@ -338,37 +396,9 @@ impl BackgroundStore for SqliteStore {
     }
 
     async fn add_notice(&self, notice: BackgroundNotice) -> PortResult<bool> {
-        let max = self.env().max_doc;
-        bounded("background notice id", &notice.id, max)?;
-        bounded("background notice text", &notice.text, max)?;
-        if let Some(b) = &notice.batch_id {
-            bounded("background notice batch", b, max)?;
-        }
-        let values = vec![
-            Val::Text(notice.id.clone()),
-            Val::Blob(notice.session_id.to_db()),
-            Val::Blob(notice.process_id.to_db()),
-            Val::from(notice.kind.as_str()),
-            Val::Text(notice.text.clone()),
-            Val::Int(ts(notice.created_at)?),
-            Val::from(notice.state.as_str()),
-            opt_text(notice.batch_id.as_ref()),
-            opt_id(notice.delivered_turn_id),
-            opt_ts(notice.delivered_at)?,
-        ];
-        let sql = format!(
-            "INSERT INTO background_notices ({NOTICE_COLUMNS}) \
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (id) DO NOTHING"
-        );
+        let values = notice_values(&notice, self.env().max_doc)?;
         let mut tx = self.begin_write().await?;
-        let r = async {
-            let mut q = sqlx::query(sqlx::AssertSqlSafe(sql));
-            for v in &values {
-                q = bind(q, v);
-            }
-            Ok(q.execute(&mut *tx).await.map_err(db)?.rows_affected() == 1)
-        }
-        .await;
+        let r = insert_notice(&mut tx, &values).await;
         tx.finish(r).await
     }
 
@@ -494,24 +524,6 @@ impl BackgroundStore for SqliteStore {
         let n: i64 = sqlx::query_scalar(
             "SELECT COUNT(DISTINCT batch_id) FROM background_notices \
              WHERE session_id = ? AND state = 'delivered' AND delivered_at >= ?",
-        )
-        .bind(session.to_db())
-        .bind(since)
-        .fetch_one(&mut *c)
-        .await
-        .map_err(db)?;
-        Ok(count_of(n))
-    }
-
-    async fn count_notices_since(
-        &self,
-        session: &SessionId,
-        since: DateTime<Utc>,
-    ) -> PortResult<u64> {
-        let since = ts(since)?;
-        let mut c = self.read_conn().await?;
-        let n: i64 = sqlx::query_scalar(
-            "SELECT COUNT(*) FROM background_notices WHERE session_id = ? AND created_at >= ?",
         )
         .bind(session.to_db())
         .bind(since)

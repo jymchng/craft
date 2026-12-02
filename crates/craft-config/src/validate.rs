@@ -361,7 +361,10 @@ impl CraftConfig {
         for (name, v) in [
             ("max_tasks_per_session", u64::from(b.max_tasks_per_session)),
             ("max_tasks_global", u64::from(b.max_tasks_global)),
-            ("max_notices_per_minute", u64::from(b.max_notices_per_minute)),
+            (
+                "max_notices_per_minute",
+                u64::from(b.max_notices_per_minute),
+            ),
             ("max_wakes_per_minute", u64::from(b.max_wakes_per_minute)),
             (
                 "monitor_max_lines_per_event",

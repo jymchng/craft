@@ -9,8 +9,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::dto::{
     AgentDelegation, ApprovalRequest, Attachment, ExecutionMode, Item, LogChunk, Monitor, Process,
-    Runtime,
-    Session, SessionStatus, Turn,
+    Runtime, Session, SessionStatus, Turn,
 };
 use crate::ids::{ProcessId, ToolExecutionId};
 

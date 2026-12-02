@@ -52,7 +52,9 @@ fn parse_pid(raw: &str) -> Result<ProcessId, ToolError> {
 pub(crate) fn description(raw: Option<String>, fallback: &str) -> Result<String, ToolError> {
     let d = raw.unwrap_or_else(|| fallback.chars().take(80).collect());
     if d.chars().count() > MAX_DESCRIPTION_CHARS || d.contains('\0') {
-        return Err(ToolError::invalid("description is too long or contains a NUL byte"));
+        return Err(ToolError::invalid(
+            "description is too long or contains a NUL byte",
+        ));
     }
     Ok(d.trim().to_owned())
 }
@@ -159,7 +161,9 @@ impl Tool for MonitorTool {
         if let Some(f) = &a.filter
             && (f.chars().count() > MAX_FILTER_CHARS || f.contains('\0'))
         {
-            return Err(ToolError::invalid("filter is too long or contains a NUL byte"));
+            return Err(ToolError::invalid(
+                "filter is too long or contains a NUL byte",
+            ));
         }
         let host = host(ctx)?;
         let cwd = match &a.cwd {
@@ -284,7 +288,10 @@ impl Tool for ProcessOutputTool {
                 process_id: id,
                 offset: a.offset,
                 tail_bytes: a.tail_bytes.unwrap_or(8192).min(MAX_OUTPUT_READ_BYTES),
-                max_bytes: a.max_bytes.unwrap_or(MAX_OUTPUT_READ_BYTES).min(MAX_OUTPUT_READ_BYTES),
+                max_bytes: a
+                    .max_bytes
+                    .unwrap_or(MAX_OUTPUT_READ_BYTES)
+                    .min(MAX_OUTPUT_READ_BYTES),
                 stream,
             })
             .await?;

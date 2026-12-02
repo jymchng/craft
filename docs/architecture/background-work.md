@@ -6,7 +6,7 @@
 > `monitor`, `process_output`, `process_stop`), `craft-execution`
 > (`ProcessManager`, durable output log), `craft-storage` (migration 0010),
 > `craft-server` (`monitor.*`, `tool.background`, `process.logs`).
-> Related: ADR 0020, `tool-execution.md`, `daemon.md`, `orchestration.md`,
+> Related: ADR 0022, `tool-execution.md`, `daemon.md`, `orchestration.md`,
 > `docs/tui/claude-code-parity.md` (WP5), `docs/tui/claude-code-hands-on-journal.md`
 > (T-BG-*, T-MON-*).
 
@@ -121,8 +121,12 @@ completion (`UserPromptSubmit` fires; T-MON-07, T-BG-01), and answers events
 that arrive while the model is busy together in the next turn (T-MON-01).
 Craft does the same, durably:
 
-1. A watcher records a **notice** (deterministic id, so recording twice is a
-   no-op) and wakes the dispatcher.
+1. A watcher **settles** what happened together with its **notice** in one
+   atomic store write (`BackgroundStore::settle_task`: the compare-and-set of
+   the task's status or progress plus the notice insert, one SQLite
+   transaction). A finished task therefore always has the notice that tells
+   its session, even if the daemon dies right after; the notice id is
+   deterministic, so settling twice is a no-op. Then it wakes the dispatcher.
 2. The dispatcher (`NoticeDispatcher::dispatch`, one daemon task, polling every
    500 ms and on every new notice) handles one session at a time:
    * a batch left `claimed` by a crash is finished first;
@@ -159,6 +163,10 @@ Notice texts follow Claude Code's wording:
 
 An explicit stop (`process_stop`, `monitor.stop`, `process.stop`) records the
 end (`stopped`) but does **not** wake the session: the caller already knows.
+`process.stop` reaches the background bookkeeping through
+`ManagedProcessControl::with_background`; a stop that fails leaves the task
+as it was. A signal sent with `process.signal` is not a stop: a task killed
+that way ends `failed` ("was killed by signal S") and wakes the session.
 `wake: false` on a monitor (or `wake_on_exit = false` for shells) keeps the
 durable events and suppresses the notices.
 
@@ -181,9 +189,13 @@ durable events and suppresses the notices.
   bounded); only matching stdout lines are delivered.
 * **Stderr is never delivered** to the model (Claude Code, T-MON-05); it stays
   in the process log (`process.logs` with `stream: "stderr"`).
-* Notice rate: at most `max_notices_per_minute` notices per session; a batch
-  over the limit is held and merged with the next one (lines beyond the cap
-  are counted as truncated).
+* Notice rate: at most `max_notices_per_minute` monitor batches per session
+  in a rolling minute, counted whether or not they wake the session (so a
+  `wake: false` monitor cannot flood the event log either). A batch over the
+  limit is held and merged with the next one (lines beyond the cap are counted
+  as truncated); the batch drained when the monitor ends is always delivered.
+  The window is in memory: monitors never survive a restart (they are
+  reported lost), so neither does their rate window.
 
 ## 7. Promotion (`tool.background`, Ctrl+B)
 
@@ -222,13 +234,21 @@ The PRD rule applies: Craft does not promise to recover arbitrary OS processes.
   detached) by the shutdown is never reported as finished. Its task stays
   `running`.
 * **Startup** (`BackgroundWork::recover`, before the supervisor's recovery):
-  every `running` task is marked `lost` with its end message, its process
-  record is moved to `lost` if still live (so the recovery pass does not treat
-  it as in-flight work of a turn and does not mark the session as needing
-  intervention), a durable event is appended (`monitor.ended` reason `lost`;
-  `process.failed` with code `process.lost` for a shell) and a `lost:<id>`
-  notice wakes the session. A lost task is never reported as completed. The
-  output up to the restart stays readable.
+  for every `running` task, in this order: its process record is moved to
+  `lost` if still live (so the recovery pass does not treat it as in-flight
+  work of a turn and does not mark the session as needing intervention), a
+  durable event is appended (`monitor.ended` reason `lost`; `process.failed`
+  with code `process.lost` for a shell; idempotency key
+  `process:<id>:monitor_ended` / `process:<id>:failed`), and finally the task
+  is settled `lost` together with its `lost:<id>` notice. Every step is
+  idempotent and the settlement comes last, so a crash during recovery
+  repeats the pass at the next start; store failures stop the daemon from
+  starting. A lost task is never reported as completed. The output up to the
+  restart stays readable.
+* A monitor's `monitor.ended` event is appended **before** its settlement: if
+  the daemon dies in between, the next start reports the task lost, and the
+  `monitor.ended` key is already taken by the event that recorded the real
+  end (the event log keeps the truth, the task record says `lost`).
 * Notices and claimed batches are rows, so a crash between a notice and its
   wake turn delivers it after the restart; exactly once as in section 5.
 
@@ -240,7 +260,7 @@ The PRD rule applies: Craft does not promise to recover arbitrary OS processes.
 | `max_tasks_global` | 32 | same; the process manager's live limit is this + 32 for foreground calls |
 | `max_log_bytes` | 8 MiB | durable log ring |
 | `log_retention_hours` | 72 | startup sweep |
-| `max_notices_per_minute` | 30 | monitor watchers |
+| `max_notices_per_minute` | 30 | monitor watchers (every batch of the session, in memory) |
 | `max_wakes_per_minute` | 6 | `NoticeDispatcher` |
 | `notice_tail_lines` | 20 | exit notices |
 | `monitor_max_lines_per_event` | 200 | monitor batching |

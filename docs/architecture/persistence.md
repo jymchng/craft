@@ -182,6 +182,9 @@ No transaction spans an unrelated `.await`; no I/O other than SQLite happens bet
   delivered (turn, time)` or to `dropped`, each by a conditional `UPDATE` that only touches rows
   still in the source state, so a repeated claim or delivery changes nothing. Open notices are
   ordered by `(created_at, id)` (byte order of the id).
+* `settle_task` runs the `update_task` compare-and-set and the notice insert in the **same**
+  `BEGIN IMMEDIATE` transaction: a lost compare-and-set or an invalid notice rolls both back,
+  so a task never ends without the notice that wakes its session.
 
 Rows have no `doc`/`revision`: both records are defined field by field by the port and every
 field is queried or compared. Text fields are bounded by `max_document_bytes`. References to

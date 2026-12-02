@@ -56,13 +56,58 @@ fn open(n: &BackgroundNotice) -> bool {
     matches!(n.state, NoticeState::Pending | NoticeState::Claimed)
 }
 
+/// The compare-and-set of `update_task` on locked state.
+fn cas_task(
+    st: &mut Inner,
+    task: BackgroundTask,
+    expected: BackgroundTaskStatus,
+) -> PortResult<()> {
+    let Some(slot) = st
+        .tasks
+        .iter_mut()
+        .find(|t| t.process_id == task.process_id)
+    else {
+        return Err(PortError::NotFound {
+            entity: "background_task",
+            id: task.process_id.to_string(),
+        });
+    };
+    // A terminal record never changes again (an identical rewrite is a
+    // no-op, so retried writes converge).
+    let frozen = !slot.status.is_live() && *slot != task;
+    if slot.status != expected || frozen {
+        return Err(PortError::Conflict {
+            entity: "background_task",
+            expected: expected.as_str().to_owned(),
+            actual: slot.status.as_str().to_owned(),
+        });
+    }
+    if slot.session_id != task.session_id {
+        return Err(PortError::Constraint(
+            "a background task cannot change its session".to_owned(),
+        ));
+    }
+    *slot = task;
+    Ok(())
+}
+
+/// Insert a notice unless one with its id exists; whether it was inserted.
+fn insert_notice(st: &mut Inner, notice: BackgroundNotice) -> bool {
+    if st.notices.contains_key(&notice.id) {
+        return false;
+    }
+    st.notices.insert(notice.id.clone(), notice);
+    true
+}
+
 #[async_trait]
 impl BackgroundStore for MemoryBackgroundStore {
     async fn create_task(&self, task: BackgroundTask) -> PortResult<()> {
         let mut st = self.lock();
         if st.tasks.iter().any(|t| {
             t.process_id == task.process_id
-                || (task.tool_execution_id.is_some() && t.tool_execution_id == task.tool_execution_id)
+                || (task.tool_execution_id.is_some()
+                    && t.tool_execution_id == task.tool_execution_id)
         }) {
             return Err(PortError::AlreadyExists {
                 entity: "background_task",
@@ -102,30 +147,24 @@ impl BackgroundStore for MemoryBackgroundStore {
         task: BackgroundTask,
         expected: BackgroundTaskStatus,
     ) -> PortResult<()> {
-        let mut st = self.lock();
-        let Some(slot) = st.tasks.iter_mut().find(|t| t.process_id == task.process_id) else {
-            return Err(PortError::NotFound {
-                entity: "background_task",
-                id: task.process_id.to_string(),
-            });
-        };
-        // A terminal record never changes again (an identical rewrite is a
-        // no-op, so retried writes converge).
-        let frozen = !slot.status.is_live() && *slot != task;
-        if slot.status != expected || frozen {
-            return Err(PortError::Conflict {
-                entity: "background_task",
-                expected: expected.as_str().to_owned(),
-                actual: slot.status.as_str().to_owned(),
-            });
-        }
-        if slot.session_id != task.session_id {
+        cas_task(&mut self.lock(), task, expected)
+    }
+
+    async fn settle_task(
+        &self,
+        task: BackgroundTask,
+        expected: BackgroundTaskStatus,
+        notice: Option<BackgroundNotice>,
+    ) -> PortResult<bool> {
+        if notice.as_ref().is_some_and(|n| n.id.is_empty()) {
             return Err(PortError::Constraint(
-                "a background task cannot change its session".to_owned(),
+                "a notice id must not be empty".to_owned(),
             ));
         }
-        *slot = task;
-        Ok(())
+        // One critical section: both changes or neither.
+        let mut st = self.lock();
+        cas_task(&mut st, task, expected)?;
+        Ok(notice.is_some_and(|n| insert_notice(&mut st, n)))
     }
 
     async fn list_tasks(&self, session: &SessionId) -> PortResult<Vec<BackgroundTask>> {
@@ -161,14 +200,11 @@ impl BackgroundStore for MemoryBackgroundStore {
 
     async fn add_notice(&self, notice: BackgroundNotice) -> PortResult<bool> {
         if notice.id.is_empty() {
-            return Err(PortError::Constraint("a notice id must not be empty".to_owned()));
+            return Err(PortError::Constraint(
+                "a notice id must not be empty".to_owned(),
+            ));
         }
-        let mut st = self.lock();
-        if st.notices.contains_key(&notice.id) {
-            return Ok(false);
-        }
-        st.notices.insert(notice.id.clone(), notice);
-        Ok(true)
+        Ok(insert_notice(&mut self.lock(), notice))
     }
 
     async fn sessions_with_pending_notices(&self, limit: u32) -> PortResult<Vec<SessionId>> {
@@ -268,18 +304,5 @@ impl BackgroundStore for MemoryBackgroundStore {
             .filter_map(|n| n.batch_id.as_deref())
             .collect();
         Ok(batches.len() as u64)
-    }
-
-    async fn count_notices_since(
-        &self,
-        session: &SessionId,
-        since: DateTime<Utc>,
-    ) -> PortResult<u64> {
-        Ok(self
-            .lock()
-            .notices
-            .values()
-            .filter(|n| n.session_id == *session && n.created_at >= since)
-            .count() as u64)
     }
 }

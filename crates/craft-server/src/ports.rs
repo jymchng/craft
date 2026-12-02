@@ -157,7 +157,9 @@ pub trait ProcessControl: Send + Sync + std::fmt::Debug {
         _id: &ProcessId,
         _query: LogsQuery,
     ) -> ServiceResult<ProcessLogsResult> {
-        Err(ServiceError::unsupported("process logs need a log store, none is attached"))
+        Err(ServiceError::unsupported(
+            "process logs need a log store, none is attached",
+        ))
     }
 }
 

@@ -7,8 +7,7 @@ use craft_application::services::{Ports, WorkspaceOps};
 use craft_config::{CraftConfig, CraftPaths};
 use craft_domain::ids::ExecutorId;
 use craft_execution::{
-    ChannelProcessEventSink, Executor, ExecutorRegistry, ProcessEvent,
-    ProcessManager,
+    ChannelProcessEventSink, Executor, ExecutorRegistry, ProcessEvent, ProcessManager,
 };
 use craft_git::{
     GitClient, GitOptions, RunnerConfig, UrlPolicy, WorkspaceManager, WorkspaceManagerConfig,

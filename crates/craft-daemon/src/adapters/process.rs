@@ -41,10 +41,10 @@ use craft_domain::events::payloads::{
 };
 use craft_domain::idempotency::IdempotencyKey;
 use craft_domain::ids::{ProcessId, RuntimeId, SessionId};
+use craft_execution::StreamKind;
 use craft_execution::{
     Actor, ExecutionError, ProcessEvent, ProcessManager, ProcessSpec, Signal, StartRequest,
 };
-use craft_execution::StreamKind;
 use craft_protocol::dto::{LogChunk, LogStream};
 use craft_protocol::methods::ProcessLogsResult;
 use craft_server::ProcessControl;
@@ -233,6 +233,9 @@ pub struct ManagedProcessControl {
     ctx: Arc<ServiceContext>,
     manager: Arc<ProcessManager>,
     admission: WorkspaceAdmission,
+    /// Told about `process.stop` so a stopped background task ends as
+    /// `stopped` (no wake-up), not as killed by a signal.
+    background: Option<crate::background::BackgroundWork>,
 }
 
 impl std::fmt::Debug for ManagedProcessControl {
@@ -256,7 +259,16 @@ impl ManagedProcessControl {
             ctx,
             manager,
             admission,
+            background: None,
         }
+    }
+
+    /// Route `process.stop` of background tasks through `background`'s stop
+    /// bookkeeping (see `BackgroundWork::note_stop_requested`).
+    #[must_use]
+    pub fn with_background(mut self, background: crate::background::BackgroundWork) -> Self {
+        self.background = Some(background);
+        self
     }
 
     /// Load a process the caller may act on with `op`.
@@ -415,7 +427,18 @@ impl ProcessControl for ManagedProcessControl {
         } else {
             timeout_ms.map(Duration::from_millis)
         };
-        let record = self.manager.stop(*id, grace).await.map_err(map_exec)?;
+        if let Some(bg) = &self.background {
+            bg.note_stop_requested(id).await;
+        }
+        let record = match self.manager.stop(*id, grace).await {
+            Ok(r) => r,
+            Err(e) => {
+                if let Some(bg) = &self.background {
+                    bg.clear_stop_requested(id);
+                }
+                return Err(map_exec(e));
+            }
+        };
         self.remember(&record).await;
         Ok(record)
     }
@@ -453,7 +476,10 @@ impl ProcessControl for ManagedProcessControl {
             .read_logs(*id, query.offset, query.limit_bytes.max(1), stream)
             .await
             .map_err(map_exec)?;
-        let status = self.manager.inspect(*id).map_or(record.status, |r| r.status);
+        let status = self
+            .manager
+            .inspect(*id)
+            .map_or(record.status, |r| r.status);
         let chunks = read
             .slice
             .chunks

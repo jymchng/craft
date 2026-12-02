@@ -25,6 +25,7 @@ use crate::state::ServerShared;
 
 mod agent;
 mod auth;
+mod background;
 mod checkpoint;
 mod client;
 mod controls;
@@ -35,7 +36,6 @@ mod invocation;
 mod item;
 mod permission;
 mod process;
-mod background;
 mod project;
 mod runtime;
 mod session;

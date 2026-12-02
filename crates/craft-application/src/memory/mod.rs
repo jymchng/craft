@@ -41,8 +41,8 @@ use craft_domain::entities::PartialStreamPolicy;
 use crate::ports::{BlobInfo, ContentHash, PageCursor, PageRequest, SortDirection};
 
 mod approvals;
-mod background;
 mod artifacts;
+mod background;
 mod events;
 mod misc;
 mod records;

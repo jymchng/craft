@@ -114,7 +114,11 @@ pub struct NoticeDispatcher {
 impl NoticeDispatcher {
     /// A dispatcher over `store`.
     #[must_use]
-    pub fn new(ctx: Arc<ServiceContext>, store: Arc<dyn BackgroundStore>, config: NoticeConfig) -> Self {
+    pub fn new(
+        ctx: Arc<ServiceContext>,
+        store: Arc<dyn BackgroundStore>,
+        config: NoticeConfig,
+    ) -> Self {
         Self { ctx, store, config }
     }
 
@@ -127,7 +131,10 @@ impl NoticeDispatcher {
     /// Dispatch every session with pending notices (at most `limit`
     /// sessions). Per-session failures are logged and skipped; they are
     /// retried on the next call.
-    pub async fn dispatch_all(&self, limit: u32) -> ServiceResult<Vec<(SessionId, DispatchOutcome)>> {
+    pub async fn dispatch_all(
+        &self,
+        limit: u32,
+    ) -> ServiceResult<Vec<(SessionId, DispatchOutcome)>> {
         let sessions = self.store.sessions_with_pending_notices(limit).await?;
         let mut out = Vec::with_capacity(sessions.len());
         for session in sessions {
@@ -209,15 +216,28 @@ impl NoticeDispatcher {
         let text = wake_input(members, self.config.max_input_bytes);
         let key = IdempotencyKey::new(format!("bg-wake:{batch}"))?;
         let (turn_id, created) = self.wake_turn(cmd, session, &text, key).await?;
+        // Hand off before marking delivered: a replay after a failure in
+        // between finds the turn again and hands it off again (the scheduler
+        // ignores turns that are no longer queued or already enqueued).
+        let still_queued = created
+            || self
+                .ctx
+                .ports
+                .turns
+                .get(&turn_id)
+                .await
+                .is_ok_and(|t| t.value.status == TurnStatus::Queued);
+        if still_queued && let Err(e) = self.ctx.collab.scheduler.enqueue(session, &turn_id).await {
+            warn(
+                cmd,
+                "scheduler hand-off of a wake turn failed; it stays queued",
+                &e,
+            );
+        }
         let delivered = self
             .store
             .mark_delivered(batch, &turn_id, self.ctx.now())
             .await?;
-        if created
-            && let Err(e) = self.ctx.collab.scheduler.enqueue(session, &turn_id).await
-        {
-            warn(cmd, "scheduler hand-off of a wake turn failed; it stays queued", &e);
-        }
         Ok(DispatchOutcome::Woke {
             turn_id,
             notices: delivered.max(members.len() as u64),

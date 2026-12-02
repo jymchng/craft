@@ -56,6 +56,7 @@ where
 {
     tasks_round_trip_and_compare_and_set(make().await).await;
     terminal_tasks_are_frozen(make().await).await;
+    settling_is_atomic_and_idempotent(make().await).await;
     running_counts_and_listing(make().await).await;
     notices_are_idempotent_and_ordered(make().await).await;
     claim_deliver_and_drop(make().await).await;
@@ -151,6 +152,82 @@ async fn terminal_tasks_are_frozen(store: Arc<dyn BackgroundStore>) {
     assert_eq!(store.get_task(&t.process_id).await.unwrap(), lost);
 }
 
+async fn settling_is_atomic_and_idempotent(store: Arc<dyn BackgroundStore>) {
+    let s = SessionId::new();
+    let t = task(s);
+    store.create_task(t.clone()).await.unwrap();
+    let mut done = t.clone();
+    done.status = BackgroundTaskStatus::Exited;
+    done.exit_code = Some(0);
+    done.ended_at = Some(at(3));
+    let exit = BackgroundNotice::pending(
+        format!("exit:{}", t.process_id),
+        s,
+        t.process_id,
+        NoticeKind::Exit,
+        "done",
+        at(3),
+    );
+
+    // A lost compare-and-set records neither the task change nor the notice.
+    assert!(matches!(
+        store
+            .settle_task(
+                done.clone(),
+                BackgroundTaskStatus::Stopped,
+                Some(exit.clone())
+            )
+            .await,
+        Err(PortError::Conflict { .. })
+    ));
+    assert!(store.pending_notices(&s).await.unwrap().is_empty());
+    assert_eq!(store.get_task(&t.process_id).await.unwrap(), t);
+    // An invalid notice refuses the whole settlement.
+    let mut empty = exit.clone();
+    empty.id = String::new();
+    assert!(matches!(
+        store
+            .settle_task(done.clone(), BackgroundTaskStatus::Running, Some(empty))
+            .await,
+        Err(PortError::Constraint(_))
+    ));
+    assert_eq!(store.get_task(&t.process_id).await.unwrap(), t);
+
+    // Both, together.
+    assert!(
+        store
+            .settle_task(
+                done.clone(),
+                BackgroundTaskStatus::Running,
+                Some(exit.clone())
+            )
+            .await
+            .unwrap()
+    );
+    assert_eq!(store.get_task(&t.process_id).await.unwrap(), done);
+    assert_eq!(store.pending_notices(&s).await.unwrap(), vec![exit.clone()]);
+    // A retry converges: same task, the notice is not duplicated.
+    assert!(
+        !store
+            .settle_task(done.clone(), BackgroundTaskStatus::Exited, Some(exit))
+            .await
+            .unwrap()
+    );
+    assert_eq!(store.pending_notices(&s).await.unwrap().len(), 1);
+    // Without a notice it is `update_task`.
+    let other = task(s);
+    store.create_task(other.clone()).await.unwrap();
+    let mut stopped = other.clone();
+    stopped.status = BackgroundTaskStatus::Stopped;
+    assert!(
+        !store
+            .settle_task(stopped.clone(), BackgroundTaskStatus::Running, None)
+            .await
+            .unwrap()
+    );
+    assert_eq!(store.get_task(&other.process_id).await.unwrap(), stopped);
+}
+
 async fn running_counts_and_listing(store: Arc<dyn BackgroundStore>) {
     let a = SessionId::new();
     let b = SessionId::new();
@@ -220,8 +297,17 @@ async fn notices_are_idempotent_and_ordered(store: Arc<dyn BackgroundStore>) {
         store.sessions_with_pending_notices(10).await.unwrap(),
         vec![b, a]
     );
-    assert_eq!(store.sessions_with_pending_notices(1).await.unwrap(), vec![b]);
-    assert!(store.sessions_with_pending_notices(0).await.unwrap().is_empty());
+    assert_eq!(
+        store.sessions_with_pending_notices(1).await.unwrap(),
+        vec![b]
+    );
+    assert!(
+        store
+            .sessions_with_pending_notices(0)
+            .await
+            .unwrap()
+            .is_empty()
+    );
     assert!(matches!(
         store.add_notice(notice("", a, 3)).await,
         Err(PortError::Constraint(_))
@@ -261,11 +347,17 @@ async fn claim_deliver_and_drop(store: Arc<dyn BackgroundStore>) {
 
     let turn = TurnId::new();
     assert_eq!(
-        store.mark_delivered("batch-1", &turn, at(10)).await.unwrap(),
+        store
+            .mark_delivered("batch-1", &turn, at(10))
+            .await
+            .unwrap(),
         2
     );
     assert_eq!(
-        store.mark_delivered("batch-1", &turn, at(11)).await.unwrap(),
+        store
+            .mark_delivered("batch-1", &turn, at(11))
+            .await
+            .unwrap(),
         0,
         "delivery is idempotent"
     );
@@ -275,7 +367,13 @@ async fn claim_deliver_and_drop(store: Arc<dyn BackgroundStore>) {
 
     assert_eq!(store.drop_notices(&a, at(12)).await.unwrap(), 1);
     assert!(store.pending_notices(&a).await.unwrap().is_empty());
-    assert!(store.sessions_with_pending_notices(10).await.unwrap().is_empty());
+    assert!(
+        store
+            .sessions_with_pending_notices(10)
+            .await
+            .unwrap()
+            .is_empty()
+    );
 }
 
 async fn rate_counters(store: Arc<dyn BackgroundStore>) {
@@ -283,15 +381,19 @@ async fn rate_counters(store: Arc<dyn BackgroundStore>) {
     for (id, secs) in [("r1", 0), ("r2", 30), ("r3", 61)] {
         store.add_notice(notice(id, a, secs)).await.unwrap();
     }
-    store.add_notice(notice("other", SessionId::new(), 61)).await.unwrap();
-    assert_eq!(store.count_notices_since(&a, at(30)).await.unwrap(), 2);
-    assert_eq!(store.count_notices_since(&a, at(0)).await.unwrap(), 3);
+    store
+        .add_notice(notice("other", SessionId::new(), 61))
+        .await
+        .unwrap();
 
     store
         .claim_notices(&a, &["r1".to_owned()], "w1")
         .await
         .unwrap();
-    store.mark_delivered("w1", &TurnId::new(), at(5)).await.unwrap();
+    store
+        .mark_delivered("w1", &TurnId::new(), at(5))
+        .await
+        .unwrap();
     store
         .claim_notices(&a, &["r2".to_owned(), "r3".to_owned()], "w2")
         .await

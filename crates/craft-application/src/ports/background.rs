@@ -15,9 +15,11 @@
 //!   batch delivered. Notice ids are deterministic (`exit:<process>`,
 //!   `mon:<process>:<n>`, ...), so recording the same notice twice is a no-op.
 //!
-//! Neither record is part of a `WriteBatch`; every write is a single-row
-//! compare-and-set or an idempotent insert, and the crash windows are covered
-//! by the claim / deliver protocol (see `docs/architecture/background-work.md`).
+//! Neither record is part of a `WriteBatch`; every write is a compare-and-set,
+//! an idempotent insert, or [`BackgroundStore::settle_task`], which records a
+//! task's end and its notice in one atomic step. The remaining crash windows
+//! are covered by the claim / deliver protocol (see
+//! `docs/architecture/background-work.md`).
 
 use async_trait::async_trait;
 use chrono::{DateTime, Utc};
@@ -311,6 +313,20 @@ pub trait BackgroundStore: Send + Sync + std::fmt::Debug {
         expected: BackgroundTaskStatus,
     ) -> PortResult<()>;
 
+    /// Settle a task: the compare-and-set of [`update_task`](Self::update_task)
+    /// and, when given, the insert of [`add_notice`](Self::add_notice), in one
+    /// atomic step. Either both happen or neither does, so a crash can never
+    /// leave a finished task without the notice that wakes its session (the
+    /// settlement pattern of the notice outbox). Returns whether the notice
+    /// was newly recorded (`false` without a notice, or when one with the
+    /// same id already exists). Errors as `update_task` and `add_notice`.
+    async fn settle_task(
+        &self,
+        task: BackgroundTask,
+        expected: BackgroundTaskStatus,
+        notice: Option<BackgroundNotice>,
+    ) -> PortResult<bool>;
+
     /// Tasks of a session, by `created_at`, ties in creation order.
     async fn list_tasks(&self, session: &SessionId) -> PortResult<Vec<BackgroundTask>>;
 
@@ -355,17 +371,6 @@ pub trait BackgroundStore: Send + Sync + std::fmt::Debug {
 
     /// Distinct wake batches of `session` delivered at or after `since`
     /// (the wake rate limit).
-    async fn count_wakes_since(
-        &self,
-        session: &SessionId,
-        since: DateTime<Utc>,
-    ) -> PortResult<u64>;
-
-    /// Notices recorded for `session` at or after `since` (the notice rate
-    /// limit).
-    async fn count_notices_since(
-        &self,
-        session: &SessionId,
-        since: DateTime<Utc>,
-    ) -> PortResult<u64>;
+    async fn count_wakes_since(&self, session: &SessionId, since: DateTime<Utc>)
+    -> PortResult<u64>;
 }

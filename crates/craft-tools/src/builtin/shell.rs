@@ -398,7 +398,8 @@ async fn run_in_background(
     })?;
     host.admit(&ctx.session_id).await?;
     let mut request = StartRequest::new(ctx.runtime_id, ctx.session_id, process_spec(input, cwd));
-    request.actor = Actor::labelled("shell_run.background").in_session(ctx.session_id, ctx.runtime_id);
+    request.actor =
+        Actor::labelled("shell_run.background").in_session(ctx.session_id, ctx.runtime_id);
     let rec = mgr.start(request).await?;
     let task = match host
         .adopt_shell(AdoptShell {

@@ -70,7 +70,10 @@ pub(crate) async fn handle(call: &Call<'_>, request: Request) -> HandlerResult<R
             let (page, next) =
                 offset_page(tasks, p.page.cursor.as_deref(), p.page.effective_limit())?;
             Response::MonitorList(MonitorListResult {
-                items: page.iter().map(monitor).collect::<HandlerResult<Vec<_>>>()?,
+                items: page
+                    .iter()
+                    .map(monitor)
+                    .collect::<HandlerResult<Vec<_>>>()?,
                 page: craft_protocol::pagination::PageInfo { next_cursor: next },
             })
         }
@@ -96,7 +99,9 @@ pub(crate) async fn handle(call: &Call<'_>, request: Request) -> HandlerResult<R
             })
         }
         other => {
-            return Err(not_implemented(other.method().as_str(), "not a background-work method").into());
+            return Err(
+                not_implemented(other.method().as_str(), "not a background-work method").into(),
+            );
         }
     })
 }

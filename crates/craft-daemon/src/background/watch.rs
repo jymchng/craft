@@ -73,7 +73,8 @@ pub(super) async fn shell(inner: Arc<Inner>, task: BackgroundTask) {
             BackgroundTaskStatus::Exited,
             Some(format!(
                 "completed (exit code {})",
-                r.exit_code.map_or_else(|| "unknown".to_owned(), |c| c.to_string())
+                r.exit_code
+                    .map_or_else(|| "unknown".to_owned(), |c| c.to_string())
             )),
         ),
         Some(r) if r.status == ProcessStatus::Terminated => (
@@ -104,22 +105,19 @@ pub(super) async fn shell(inner: Arc<Inner>, task: BackgroundTask) {
         None => notice::stopped(&task),
     };
     next.end_message = Some(text.clone());
-    let Some(done) = inner.finish_task(next).await else {
-        return;
-    };
     // Stops are the caller's own decision: no wake-up.
-    if outcome.is_some() && done.wake {
-        inner
-            .notice(BackgroundNotice::pending(
-                format!("exit:{}", done.process_id),
-                done.session_id,
-                done.process_id,
-                NoticeKind::Exit,
-                text,
-                inner.ctx.now(),
-            ))
-            .await;
-    }
+    let wake = (outcome.is_some() && task.wake).then(|| {
+        BackgroundNotice::pending(
+            format!("exit:{}", task.process_id),
+            task.session_id,
+            task.process_id,
+            NoticeKind::Exit,
+            text,
+            inner.ctx.now(),
+        )
+    });
+    // The end and its notice settle together (one store write).
+    let _ = inner.finish_task(next, wake).await;
 }
 
 /// Line batching state of one monitor.
@@ -153,7 +151,8 @@ impl Batcher {
     fn ready(&self, now: Instant) -> bool {
         match (self.first_at, self.last_at) {
             (Some(first), Some(last)) => {
-                now.duration_since(last) >= self.window || now.duration_since(first) >= self.max_delay
+                now.duration_since(last) >= self.window
+                    || now.duration_since(first) >= self.max_delay
             }
             _ => false,
         }
@@ -240,7 +239,7 @@ pub(super) async fn monitor(inner: Arc<Inner>, task: BackgroundTask) {
             _ = ticker.tick() => {
                 offset = poll(&inner, &task, offset, &mut lines, filter.as_ref(), &mut batcher).await;
                 let now = Instant::now();
-                if batcher.ready(now) && notice_allowed(&inner, &task).await {
+                if batcher.ready(now) && inner.take_batch_slot(task.session_id, now) {
                     current = flush(&inner, current, &mut batcher).await;
                 }
             }
@@ -250,7 +249,15 @@ pub(super) async fn monitor(inner: Arc<Inner>, task: BackgroundTask) {
         return; // detached at shutdown
     }
     // Drain what is left and deliver it before the end notice.
-    offset = poll(&inner, &task, offset, &mut lines, filter.as_ref(), &mut batcher).await;
+    offset = poll(
+        &inner,
+        &task,
+        offset,
+        &mut lines,
+        filter.as_ref(),
+        &mut batcher,
+    )
+    .await;
     let _ = offset;
     let mut tail = Vec::new();
     lines.finish(&mut tail);
@@ -284,7 +291,8 @@ pub(super) async fn monitor(inner: Arc<Inner>, task: BackgroundTask) {
                     &current,
                     &format!(
                         "exit {}",
-                        r.exit_code.map_or_else(|| "unknown".to_owned(), |c| c.to_string())
+                        r.exit_code
+                            .map_or_else(|| "unknown".to_owned(), |c| c.to_string())
                     ),
                 ),
             ),
@@ -314,37 +322,38 @@ pub(super) async fn monitor(inner: Arc<Inner>, task: BackgroundTask) {
     };
     next.exit_code = record.as_ref().and_then(|r| r.exit_code);
     next.end_message = Some(message.clone());
-    let Some(done) = inner.finish_task(next).await else {
-        return;
-    };
+    next.ended_at = Some(inner.ctx.now());
+    // The durable event first (idempotent key), then the task and its notice
+    // in one store write: a crash in between leaves the task `running`, so the
+    // next start reports it lost (the event key is then already taken and the
+    // event keeps the real end), and the session is always told.
     if let Err(e) = inner
         .append(
-            done.session_id,
-            format!("process:{}:monitor_ended", done.process_id),
+            next.session_id,
+            format!("process:{}:monitor_ended", next.process_id),
             EventPayload::MonitorEnded(MonitorEndedPayload {
-                process_id: done.process_id,
+                process_id: next.process_id,
                 reason,
-                exit_code: done.exit_code,
-                events_delivered: done.events_delivered,
+                exit_code: next.exit_code,
+                events_delivered: next.events_delivered,
                 message: message.clone(),
             }),
         )
         .await
     {
-        tracing::warn!(component = "daemon", process_id = %done.process_id, error = %e, "monitor.ended could not be appended");
+        tracing::warn!(component = "daemon", process_id = %next.process_id, error = %e, "monitor.ended could not be appended");
     }
-    if done.wake && reason != MonitorEndReason::Stopped {
-        inner
-            .notice(BackgroundNotice::pending(
-                format!("monend:{}", done.process_id),
-                done.session_id,
-                done.process_id,
-                NoticeKind::MonitorEnded,
-                message,
-                inner.ctx.now(),
-            ))
-            .await;
-    }
+    let wake = (next.wake && reason != MonitorEndReason::Stopped).then(|| {
+        BackgroundNotice::pending(
+            format!("monend:{}", next.process_id),
+            next.session_id,
+            next.process_id,
+            NoticeKind::MonitorEnded,
+            message,
+            inner.ctx.now(),
+        )
+    });
+    let _ = inner.finish_task(next, wake).await;
 }
 
 /// Read new output since `offset`; feed stdout lines through the filter
@@ -386,19 +395,6 @@ async fn poll(
     read.slice.next_offset.max(offset)
 }
 
-/// Whether the session's notice rate allows another batch now.
-async fn notice_allowed(inner: &Inner, task: &BackgroundTask) -> bool {
-    let since = inner.ctx.now() - chrono::Duration::seconds(60);
-    match inner
-        .store
-        .count_notices_since(&task.session_id, since)
-        .await
-    {
-        Ok(n) => n < u64::from(inner.config.max_notices_per_minute.max(1)),
-        Err(_) => false,
-    }
-}
-
 /// Deliver one batch: `monitor.output` event, notice, progress on the task.
 async fn flush(inner: &Inner, task: BackgroundTask, batcher: &mut Batcher) -> BackgroundTask {
     let (lines, truncated) = batcher.take();
@@ -425,31 +421,34 @@ async fn flush(inner: &Inner, task: BackgroundTask, batcher: &mut Batcher) -> Ba
         tracing::warn!(component = "daemon", process_id = %task.process_id, error = %e, "monitor.output could not be appended");
     }
     let redacted: Vec<String> = lines.iter().map(|l| inner.redact(l)).collect();
-    if task.wake {
-        inner
-            .notice(BackgroundNotice::pending(
-                format!("mon:{}:{index}", task.process_id),
-                task.session_id,
-                task.process_id,
-                NoticeKind::MonitorOutput,
-                notice::monitor_event(&task, &redacted, truncated),
-                inner.ctx.now(),
-            ))
-            .await;
-    }
+    let wake = task.wake.then(|| {
+        BackgroundNotice::pending(
+            format!("mon:{}:{index}", task.process_id),
+            task.session_id,
+            task.process_id,
+            NoticeKind::MonitorOutput,
+            notice::monitor_event(&task, &redacted, truncated),
+            inner.ctx.now(),
+        )
+    });
     let mut next = task.clone();
     next.events_delivered = index;
+    // Progress and notice in one store write.
     match inner
         .store
-        .update_task(next.clone(), BackgroundTaskStatus::Running)
+        .settle_task(next.clone(), BackgroundTaskStatus::Running, wake)
         .await
     {
-        Ok(()) => next,
+        Ok(recorded) => {
+            if recorded {
+                inner.notify.notify_one();
+            }
+        }
         Err(e) => {
             tracing::warn!(component = "daemon", process_id = %task.process_id, error = %e, "monitor progress could not be recorded");
-            next
         }
     }
+    next
 }
 
 #[cfg(test)]

@@ -55,6 +55,21 @@ impl KeyChord {
         }
     }
 
+    /// The chord in the lower-case style of inline hints, as in
+    /// `(ctrl+o to expand)` or `esc to interrupt`.
+    #[must_use]
+    pub fn hint(&self) -> String {
+        let text = self.to_string();
+        match self.code {
+            // Keep the character's case: `G` is not `g`.
+            KeyCode::Char(c) if c != ' ' => {
+                let (modifiers, _) = text.split_at(text.len() - c.len_utf8());
+                format!("{}{c}", modifiers.to_lowercase())
+            }
+            _ => text.to_lowercase(),
+        }
+    }
+
     /// The printable character of an unmodified (or Shift-only) key.
     #[must_use]
     pub fn text_char(&self) -> Option<char> {
@@ -463,6 +478,10 @@ mod tests {
             assert_eq!(KeyChord::parse(text), Some(chord), "{text}");
             assert_eq!(chord.to_string(), shown);
         }
+        assert_eq!(KeyChord::ctrl(KeyCode::Char('o')).hint(), "ctrl+o");
+        assert_eq!(KeyChord::plain(KeyCode::Esc).hint(), "esc");
+        assert_eq!(KeyChord::plain(KeyCode::Char('G')).hint(), "G");
+        assert_eq!(KeyChord::alt(KeyCode::Char('S')).hint(), "alt+S");
         assert_eq!(KeyChord::parse("f99"), None);
         assert_eq!(KeyChord::parse("nonsense"), None);
         assert_eq!(KeyChord::parse(""), None);

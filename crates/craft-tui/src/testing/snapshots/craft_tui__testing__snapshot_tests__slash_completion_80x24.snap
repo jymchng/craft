@@ -1,5 +1,6 @@
 ---
 source: crates/craft-tui/src/testing/snapshot_tests.rs
+assertion_line: 30
 expression: "h.screen(*width, *height)"
 ---
 craft · api-server · Fix the flaky login test
@@ -22,7 +23,8 @@ craft · api-server · Fix the flaky login test
   /agents                        child agents of this session; Enter opens one
   /hub                           every session at a glance (Left twice on an em…
   /new [title]                   create a session (no argument: a form with wor…
-  ↓ 25 more
+  /clear                         start a new session in the same workspace (his…
+  ↓ 26 more
 ────────────────────────────────────────────────────────────────────────────────
 ❯ /
 completed · craft-large · src/api-server (fix/login)                     F1 help

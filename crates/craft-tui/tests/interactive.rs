@@ -173,7 +173,8 @@ async fn queued_input_steering_and_interrupting() {
     assert_eq!(server.requests("turn.steer")[0]["params"]["text"], "second");
     assert_eq!(app.state().ui.conversation.queue.len(), 1);
 
-    // Esc interrupts the running turn and nothing else.
+    // Esc interrupts the running turn; the queued input comes back into the
+    // composer to be edited (Claude Code's behaviour), nothing is lost.
     app.handle(key(KeyCode::Esc));
     assert!(
         server
@@ -181,13 +182,8 @@ async fn queued_input_steering_and_interrupting() {
             .await
     );
     assert!(!app.state().should_quit);
-    assert_eq!(
-        app.state().ui.conversation.queue.len(),
-        1,
-        "interrupting does not drop the queue"
-    );
-    command(&mut app, "/unqueue");
     assert!(app.state().ui.conversation.queue.is_empty());
+    assert_eq!(app.state().ui.conversation.composer.text(), "third");
     app.shutdown(Duration::from_secs(3)).await;
 }
 

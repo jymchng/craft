@@ -59,6 +59,8 @@ pub struct BlockMeta {
     pub started_at: Option<DateTime<Utc>>,
     /// Incremental Markdown state of a streaming message.
     pub stream: Option<Box<StreamState>>,
+    /// A prompt of the user (a target of the prompt jumps).
+    pub prompt: bool,
 }
 
 /// One entry of the transcript, rendered.

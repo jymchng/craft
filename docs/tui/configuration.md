@@ -1,6 +1,8 @@
 # Craft TUI configuration
 
-The TUI reads no files and no environment variables for its configuration.
+The TUI reads no files and no environment variables for its configuration
+(the external editor's `$VISUAL`/`$EDITOR` are read when Ctrl+G is pressed,
+see below).
 The host that starts it (the `craft` CLI) loads the user's configuration and
 maps it into `craft_tui::TuiConfig`, which is passed through
 `TuiOptions::with_config`. This document describes that struct.
@@ -20,7 +22,8 @@ notifications. `/config` shows the configuration in effect.
 | `default_screen` | string | `conversation` | route shown at start-up | must exist and need no session |
 | `ascii` | bool | detected from the locale | force ASCII (`true`) or Unicode glyphs | |
 | `color` | bool | detected (`NO_COLOR`, `TERM`) | force colour on or off | |
-| `mouse` | bool | `false` | enable mouse reporting (wheel scrolling) | ignored when the terminal has no mouse support |
+| `mouse` | bool | `true` | mouse reporting: wheel scrolling, click to expand an entry; while it is on, the terminal's own selection usually needs Shift held while dragging | ignored when the terminal has no mouse support |
+| `editor_mode` | `normal` \| `vim` | `normal` | composer editing: readline keys, or vim modes (Claude Code's `editorMode`) | other values are reported; `normal` is used |
 | `bell` | bool | `false` | ring the bell on warnings and errors | |
 | `reduced_motion` | bool | `false` | at most `animations = reduced` | |
 | `animations` | `full` \| `reduced` \| `off` | `full` | motion (see below) | other values are reported |
@@ -117,5 +120,34 @@ without colour or Unicode. The timings are listed in
   enabled on entry and restored on every exit path (normal exit, error,
   panic, SIGINT/SIGTERM/SIGHUP).
 * The kitty keyboard protocol is enabled only when the terminal answers the
-  query; mouse reporting only when `mouse` is set.
-* Nothing but the renderer writes to the terminal while the TUI is active.
+  query; mouse reporting unless `mouse` is `false`.
+* Nothing but the renderer writes to the terminal while the TUI is active,
+  with two deliberate exceptions, both run by the event loop for an effect:
+  `/copy` writes one OSC 52 sequence (the terminal puts the text on the
+  clipboard; over SSH and in tmux with `set-clipboard on` too), and Ctrl+G
+  hands the terminal to the external editor.
+
+## External editor
+
+Ctrl+G in the composer opens the draft (collapsed pastes expanded) in
+`$VISUAL`, else `$EDITOR`, else `vi`. These two variables are the only
+environment the TUI reads, and only when the key is pressed. The command is
+split on whitespace (`code --wait` works) and started directly, never
+through a shell. The draft is written to a new file in the temporary
+directory (created exclusively, mode 0600, removed afterwards); while the
+editor runs the TUI stops reading the keyboard and leaves the alternate
+screen. When the editor exits successfully the file's text replaces the
+draft (one undo step); otherwise the draft is unchanged and a warning says
+why.
+
+## Prompt history
+
+Submitted inputs are remembered (500 entries) with the workspace and the
+session they were sent to. Up and Down browse the inputs of the open
+session's workspace; Ctrl+R searches them and Ctrl+S in the search switches
+between this workspace, this session and all sessions.
+
+The history lives in memory unless the host passes a store:
+`TuiOptions::with_prompt_history(Arc<dyn PromptHistoryStore>)`. The TUI calls
+`load()` once at start-up and `append(&entry)` on a blocking worker for each
+new input; the store owns the file format and its location.

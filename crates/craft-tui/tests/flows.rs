@@ -191,7 +191,8 @@ async fn full_conversation_flow_preserves_state_across_navigation() {
     app.handle(key(KeyCode::PageUp));
     let scroll = app.state().ui.conversation.scroll;
     let before = app.state().view().unwrap().projection();
-    app.handle(ctrl(KeyCode::Char('s')));
+    // With a draft, Ctrl+S would stash it: open the browser directly.
+    app.dispatch(TuiAction::navigate(routes::SESSIONS));
     assert_eq!(
         app.state().ui.navigation.current().as_str(),
         routes::SESSIONS

@@ -518,7 +518,8 @@ fn overlays_open_close_and_preserve_conversation_context() {
     h.open_default();
     h.events(typed("half written"));
     h.state.ui.conversation.scroll = 3;
-    h.event(ctrl(KeyCode::Char('s')));
+    // Ctrl+S with a draft stashes it; F-keys and commands open overlays.
+    h.action(TuiAction::navigate(routes::SESSIONS));
     assert_eq!(h.route(), routes::SESSIONS);
     assert!(
         h.take_request(|r| matches!(r, ClientRequest::ListSessions))
@@ -1673,7 +1674,9 @@ fn renders_at_every_required_size_without_overlap() {
                 "{name} {width}x{height}: status line\n{screen}"
             );
             assert!(
-                status.ends_with("F1 help"),
+                status.ends_with("F1 help")
+                    || status.ends_with("? for shortcuts")
+                    || status.ends_with("? help"),
                 "{name} {width}x{height}: {status}"
             );
             if *name == "approval" {
@@ -1851,7 +1854,10 @@ fn history_search_finds_older_inputs_and_can_be_cancelled() {
     h.event(ctrl(KeyCode::Char('r')));
     h.events(typed("run"));
     assert_eq!(h.composer(), "run clippy", "the newest match");
-    assert!(h.screen(100, 30).contains("history search: run_"));
+    assert!(
+        h.screen(120, 30)
+            .contains("search prompts (this workspace): run_")
+    );
     h.event(ctrl(KeyCode::Char('r')));
     assert_eq!(
         h.composer(),
@@ -1881,8 +1887,8 @@ fn large_pastes_collapse_to_a_placeholder_and_expand_on_send() {
         .join("\n");
     h.events(typed("see: "));
     h.event(TuiEvent::Input(InputEvent::Paste(pasted.clone())));
-    assert_eq!(h.composer(), "see: [paste #1: 20 lines]");
-    assert!(h.last_notice().contains("Pasted 20 lines"));
+    assert_eq!(h.composer(), "see: [Pasted text #1 +20 lines]");
+    assert!(h.last_notice().contains("is sent in full"));
     h.event(key(KeyCode::Enter));
     assert_eq!(
         start_turn(&h).map(|(_, text)| text),
@@ -1957,7 +1963,7 @@ fn the_palette_searches_runs_and_remembers_commands() {
     );
     h.event(key(KeyCode::Esc));
     // Recently used commands come first for an empty query.
-    h.event(ctrl(KeyCode::Char('g')));
+    h.event(key(KeyCode::F(2)));
     let rows =
         crate::screens::palette::rows(&h.registries.commands, &h.registries.keys, &h.state, "");
     assert_eq!(rows[0].id.0, "nav.approvals");

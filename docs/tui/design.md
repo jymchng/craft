@@ -92,9 +92,25 @@ Tool states map one to one onto PRD 07 §6.3:
 
 ### 3.2 Progressive disclosure
 
-* A result shows **three** lines (configurable) and `… +N lines`.
+* A result shows **three** lines (configurable) and Claude Code's
+  `… +N lines (ctrl+o to expand)`; a collapsed group says
+  `Read 3 files (ctrl+o to expand)`. The key in the hint is the one bound to
+  `transcript.detail`, so a user override shows up there.
 * **Ctrl+O** toggles the detailed view: everything expanded, hidden entries
-  shown.
+  shown, each response stamped with its time (UTC) and model; the rule says
+  `Showing detailed transcript · ctrl+o to toggle`.
+* A **click** on an entry (mouse reporting is on by default) expands or
+  collapses it, like Enter on a focused entry.
+* **Ctrl+F** searches the rendered transcript (case-insensitive, newest
+  match first, at most 1 000 matches): typing edits the query, Enter or
+  Ctrl+F goes to the next older match and wraps, the match line is
+  highlighted and scrolled into view, Esc closes. **Alt+{** and **Alt+}**
+  jump to the previous and next prompt of the user (Claude Code's `{`/`}`
+  of transcript mode; plain braces stay text because the composer keeps the
+  focus).
+* **`/copy [N]`** puts the latest (or Nth latest) response on the clipboard
+  as its Markdown source, so copied text has no gutters or box drawing. The
+  event loop writes one OSC 52 sequence (cut at 100 KB).
 * **Ctrl+Up / Ctrl+Down** (or Alt+K / Alt+J) move a focus over the entries
   that can be expanded; **Enter** expands only the focused one; **Tab** opens
   the child session of a delegation; **Esc** leaves the focus.
@@ -169,11 +185,37 @@ scroll.
   This replaces the foundation's "Enter is a new line".
 * Soft wrap; height grows to `max(3, rows / 3)` (configurable), then the
   field scrolls and keeps the cursor row visible.
-* Readline/emacs editing keys, kill and yank, undo, history at the first and
-  last line, Ctrl+R history search. See [`keybindings.md`](keybindings.md).
+* Readline/emacs editing keys, a kill ring (Ctrl+Y yanks, Alt+Y right after
+  it cycles to older kills), undo. See [`keybindings.md`](keybindings.md).
+* **History** remembers 500 inputs with the workspace and session they were
+  sent to. Up at the first line and Down at the last browse the inputs of the
+  open session's workspace; the draft being typed is kept and comes back
+  after the newest entry (property tested). **Ctrl+R** searches backwards;
+  the rule shows `search prompts (this workspace): <query>_` and **Ctrl+S**
+  in the search cycles the scope: this workspace, this session, all
+  sessions. The history is in memory unless the host passes a
+  `PromptHistoryStore` ([`configuration.md`](configuration.md#prompt-history)).
+* **Stash** (Ctrl+S, Claude Code's key): puts the draft aside with its
+  cursor and collapsed pastes; Ctrl+S on an empty composer brings it back;
+  with both a draft and a stash the two swap. With nothing to stash or
+  restore, Ctrl+S opens the session browser as it does everywhere else.
+* **External editor** (Ctrl+G in the composer, Claude Code's key; the
+  palette keeps F2, and Ctrl+G everywhere else): the draft goes to `$VISUAL`
+  or `$EDITOR` through an effect run by the event loop, which hands the
+  terminal over and takes it back; the result replaces the draft as one undo
+  step ([`configuration.md`](configuration.md#external-editor)).
+* **Vim mode** (`editor_mode = "vim"`): insert, normal and visual modes;
+  the rule above the composer ends with `-- INSERT --`, `-- NORMAL --` or
+  `-- VISUAL --` (Claude Code leaves NORMAL blank; Craft names it). Esc
+  leaves insert mode instead of interrupting; in normal mode it interrupts
+  as usual.
+* **`?`** on an empty composer shows a panel of the most used keys, generated
+  from the keybinding registry; the status line says `? for shortcuts` while
+  the composer is empty and `F1 help` otherwise.
 * **Paste** is bracketed and sanitised; a paste longer than eight lines
-  (configurable) becomes a placeholder `[paste #n: N lines]` that is expanded
-  when the message is sent, or in place with Alt+V.
+  (configurable) or 800 bytes becomes Claude Code's placeholder
+  `[Pasted text #N +L lines]`, expanded when the message is sent, or in place
+  with Alt+V. A 10 000-line paste is one linear pass (tested).
 * **`/` completion**: two columns (name with arguments, description), the
   selected row always shows its description, `↓ N more`. Unavailable commands
   are listed dimmed with the reason. Enter runs an exact or prefix match;
@@ -182,12 +224,16 @@ scroll.
   file reads and changes. The popup says so: the protocol has no method that
   lists workspace files, and the TUI may run on another machine.
 * **Queue**: input submitted while a turn runs is queued, shown above the
-  composer, editable (Alt+Up), removable (`/unqueue`) and sent one by one
-  when the turn ends. Alt+S or Ctrl+Enter (or `/steer`) sends the composer
-  text, or the oldest queued input, to the running turn *now* with
-  `turn.steer`.
-* **Esc** closes the popup, leaves history search or the focus, then
-  interrupts the running turn; it never discards the draft. **Ctrl+C** clears
+  composer, editable (Up on an empty composer, or Alt+Up, takes the newest
+  back), removable (`/unqueue`) and sent one by one when the turn ends.
+  Alt+S or Ctrl+Enter (or `/steer`) sends the composer text, or the oldest
+  queued input, to the running turn *now* with `turn.steer`.
+* **Esc** closes the popup, leaves vim insert mode, the transcript or
+  history search, the focus or the shortcuts panel, then interrupts the
+  running turn and moves queued inputs back into the composer for editing
+  (Claude Code's behaviour); it never discards the draft. While a turn runs
+  the rule says `esc to interrupt · enter queues · alt+s sends now`.
+  **Ctrl+C** clears
   the draft (Up brings it back) and, with nothing to clear, asks for a second
   press within 800 ms to leave. Leaving detaches: it never stops a session.
 * Draft, cursor, scroll position, expansions and collapsed pastes are parked
@@ -281,6 +327,7 @@ synopsis, completer, availability condition and handler.
 | `/cancel` | cancel the running turn and the turns queued on the server | available |
 | `/steer [text]` | send guidance to the running turn now (no text: the oldest queued input) | available |
 | `/archive` | remove this session from the active listings (asks first) | available |
+| `/rename <name>` | give this session a new title (all clients see it) | available |
 | `/fork [title]` | continue in a copy of this session | available |
 | `/mode <foreground\|background>` | change the execution mode of this session | available |
 | `/background` | keep the session working while no client is attached | available |
@@ -289,6 +336,7 @@ synopsis, completer, availability condition and handler.
 | `/detach` | detach and close the session locally (it keeps running) | available |
 | `/history` | load one more page of older conversation | available |
 | `/unqueue` | remove every input that is still queued locally | available |
+| `/copy [N]` | copy the latest response (or the Nth latest) to the clipboard as Markdown | available |
 | `/theme [theme id]` | switch theme (no argument: next theme) | available |
 | `/status` | connection, session, pending work and recent notifications | available |
 | `/config` | the TUI configuration in effect (set by the host; read-only here) | available |

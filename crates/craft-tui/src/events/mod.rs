@@ -51,6 +51,12 @@ pub enum InputEvent {
     /// The mouse wheel: rows to scroll, negative is up. Only delivered when
     /// mouse reporting is enabled; every scroll also has a key.
     Scroll(i16),
+    /// A left click at `(column, row)` of the terminal. Only delivered when
+    /// mouse reporting is enabled; every click target also has a key.
+    Click(u16, u16),
+    /// The text the user wrote in the external editor, or why editing
+    /// failed (the draft is then unchanged).
+    Edited(Result<String, String>),
 }
 
 /// A piece of text that is being produced right now, outside the durable

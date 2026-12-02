@@ -18,6 +18,7 @@ use ratatui::style::{Modifier, Style};
 use ratatui::text::{Line, Span};
 use serde_json::Value;
 
+use crate::commands::keybindings::KeyChord;
 use crate::components::markdown::{self, RenderOptions, StreamState};
 use crate::components::transcript::{BlockMeta, Pulse};
 use crate::components::{ansi, diff, rich};
@@ -56,6 +57,8 @@ pub struct BlockContext<'a> {
     pub preview: usize,
     /// Detailed view: hidden entries are shown.
     pub detailed: bool,
+    /// The key of the detailed view, for `(ctrl+o to expand)` hints.
+    pub expand_key: Option<KeyChord>,
 }
 
 /// The lines of one block and what the screen needs to know about it.
@@ -255,6 +258,19 @@ impl BlockContext<'_> {
             .max(1)
     }
 
+    /// `… +N lines (ctrl+o to expand)`, Claude Code's wording, naming the
+    /// key that is really bound.
+    fn more_lines(&self, hidden: usize) -> String {
+        match self.expand_key {
+            Some(key) => format!(
+                "{} +{hidden} lines ({} to expand)",
+                self.glyphs.ellipsis,
+                key.hint()
+            ),
+            None => format!("{} +{hidden} lines", self.glyphs.ellipsis),
+        }
+    }
+
     fn note(&self, text: String) -> Line<'static> {
         Line::from(rich::truncate(
             vec![Span::styled(text, self.theme.dim)],
@@ -310,7 +326,7 @@ impl BlockContext<'_> {
                     self.glyphs.ellipsis
                 )
             } else {
-                format!("{} +{hidden} lines", self.glyphs.ellipsis)
+                self.more_lines(hidden)
             }));
         }
         if clipped {
@@ -356,7 +372,13 @@ impl BlockContext<'_> {
                 Span::styled(format!("sent by {}", one_line(author)), theme.dim),
             ]));
         }
-        Rendered::lines(lines)
+        Rendered {
+            lines,
+            meta: BlockMeta {
+                prompt: true,
+                ..BlockMeta::default()
+            },
+        }
     }
 
     /// Assistant text: a dot and Markdown. While the item is still being
@@ -401,6 +423,25 @@ impl BlockContext<'_> {
             body.push(Vec::new());
         }
         let mut lines = self.marked(self.glyphs.dot, theme.assistant, body);
+        if self.detailed {
+            // Claude Code's detailed transcript stamps each message with its
+            // time and model (server time, UTC).
+            let model = item
+                .item
+                .payload
+                .get("model")
+                .and_then(Value::as_str)
+                .map(one_line);
+            let mut stamp = item.item.created_at.format("%H:%M:%SZ").to_string();
+            if let Some(model) = model.filter(|m| !m.is_empty()) {
+                stamp.push_str(self.glyphs.middot);
+                stamp.push_str(&model);
+            }
+            lines.push(Line::from(vec![
+                Span::raw("  "),
+                Span::styled(stamp, theme.dim),
+            ]));
+        }
         if matches!(item.phase, TextPhase::NeedsRefetch | TextPhase::Capped) {
             lines.push(Line::from(vec![
                 Span::raw("  "),
@@ -694,7 +735,14 @@ impl BlockContext<'_> {
                 format!("ran {searches} {noun}")
             });
         }
-        let mut lines = vec![self.header(state, &parts.join(", "), "", Vec::new())];
+        let facts = match (expanded, self.expand_key) {
+            (false, Some(key)) => vec![Span::styled(
+                format!("({} to expand)", key.hint()),
+                self.theme.dim,
+            )],
+            _ => Vec::new(),
+        };
+        let mut lines = vec![self.header(state, &parts.join(", "), "", facts)];
         if expanded {
             let mut body: Vec<Line<'static>> = rows
                 .iter()
@@ -773,7 +821,11 @@ impl BlockContext<'_> {
             rendered.truncate(limit);
             body.extend(rendered);
             if hidden > 0 {
-                body.push(self.note(format!("{} +{hidden} lines", self.glyphs.ellipsis)));
+                body.push(self.note(if expanded {
+                    format!("{} +{hidden} lines", self.glyphs.ellipsis)
+                } else {
+                    self.more_lines(hidden)
+                }));
             }
         }
         let expandable = body.len() > 1;

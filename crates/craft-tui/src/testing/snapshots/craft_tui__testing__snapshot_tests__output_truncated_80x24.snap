@@ -1,0 +1,29 @@
+---
+source: crates/craft-tui/src/testing/snapshot_tests.rs
+assertion_line: 30
+expression: "h.screen(*width, *height)"
+---
+craft · api-server · Fix the flaky login test
+❯ Show the build log.
+
+✔ bash(make)
+  ⎿ cc -c src/unit_1.c
+    cc -c src/unit_2.c
+    cc -c src/unit_3.c
+    … +117 lines (ctrl+o to expand)
+
+  completed in 12s · 1.8k in / 412 out tokens
+
+
+
+
+
+
+
+
+
+
+
+────────────────────────────────────────────────────────────────────────────────
+❯ Message craft, / for commands, @ for paths
+completed · craft-large · src/api-server (fix/login)                      ? help

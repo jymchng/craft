@@ -39,9 +39,12 @@ use super::{Presentation, RenderContext, Screen, UpdateContext};
 use crate::actions::{ClientAction, TuiAction, UiAction};
 use crate::animation::{self, Level};
 use crate::commands::keybindings::KeyScope;
+use crate::components::editor::HistoryScope;
 use crate::components::transcript::{Block, Pulse};
+use crate::components::vim::VimOutcome;
 use crate::components::{rich, text, widgets};
 use crate::navigation::{RouteDefinition, routes};
+use crate::state::ui::TranscriptSearch;
 use crate::state::ui::{MAX_PASTES, paste_placeholder};
 use crate::state::{
     AppState, ClientState, ConversationUi, Dialog, HistorySearch, NoticeLevel, StreamLink, UiState,
@@ -49,6 +52,11 @@ use crate::state::{
 use crossterm::event::KeyCode;
 
 pub use self::composer::MAX_QUEUE_ROWS;
+
+/// Matches the transcript search collects at most.
+pub const MAX_SEARCH_MATCHES: usize = 1_000;
+/// Pastes longer than this (bytes) are collapsed whatever their line count.
+pub const PASTE_COLLAPSE_BYTES: usize = 800;
 
 /// The conversation screen.
 #[derive(Debug, Clone, Copy, Default)]
@@ -180,6 +188,20 @@ fn decorate(
     let focused = state.ui.conversation.focus.as_deref() == Some(block.id.as_str());
     let caret_line = block.meta.streaming && index + 2 == block.lines.len();
     let animated = index == 0 && (block.meta.pulse.is_some() || focused);
+    let matched = state
+        .ui
+        .conversation
+        .transcript_search
+        .as_ref()
+        .and_then(|search| search.hit.as_ref())
+        .is_some_and(|(id, line)| *id == block.id && *line == index);
+    if matched {
+        let mut line = line.clone();
+        for span in &mut line.spans {
+            span.style = span.style.patch(theme.focus_line);
+        }
+        return line;
+    }
     if !animated && !caret_line {
         return line.clone();
     }
@@ -318,11 +340,14 @@ fn apply_search(conversation: &mut ConversationUi) {
         return;
     };
     let query = search.query.to_lowercase();
+    let context = conversation.composer.history_context();
     let found = conversation
         .composer
-        .history()
+        .history_entries()
         .rev()
-        .filter(|entry| entry.to_lowercase().contains(&query))
+        .filter(|entry| search.scope.admits(entry, context))
+        .map(|entry| &entry.text)
+        .filter(|text| text.to_lowercase().contains(&query))
         .nth(search.skip)
         .cloned();
     match found {
@@ -455,11 +480,182 @@ impl ConversationScreen {
         }
     }
 
+    fn params<'a>(ui: &'a UiState, ctx: &'a UpdateContext<'_>) -> LayoutParams<'a> {
+        LayoutParams {
+            width: ui.terminal.size.0,
+            theme: ctx.theme,
+            glyphs: ctx.glyphs,
+            color: ui.terminal.capabilities.color,
+            prefs: ui.prefs,
+            conversation: &ui.conversation,
+            clock: ui.animation.elapsed,
+            live: is_live(ctx.client),
+        }
+    }
+
+    /// Finds the query of the transcript search, newest match first, and
+    /// scrolls the match into view. `next` moves to the next older match
+    /// (wrapping to the newest).
+    fn search_transcript(ui: &mut UiState, ctx: &UpdateContext<'_>, next: bool) -> Vec<TuiAction> {
+        let Some(search) = ui.conversation.transcript_search.clone() else {
+            return Vec::new();
+        };
+        let Some(session) = ctx.app.open.as_ref() else {
+            return Vec::new();
+        };
+        if search.query.is_empty() {
+            ui.conversation.transcript_search = Some(TranscriptSearch {
+                query: search.query,
+                ..TranscriptSearch::default()
+            });
+            return Vec::new();
+        }
+        let view = Self::viewport(ui, ctx);
+        let query = search.query.to_lowercase();
+        let (found, count) = {
+            let params = Self::params(ui, ctx);
+            let transcript = transcript::ensure(&ui.render, session, &params);
+            let mut matches: Vec<(String, usize, usize)> = Vec::new();
+            'blocks: for (index, block) in transcript.blocks().iter().enumerate().rev() {
+                let Some((start, _)) = transcript.span(index) else {
+                    continue;
+                };
+                for (line, content) in block.lines.iter().enumerate().rev() {
+                    let text: String = content.spans.iter().map(|s| s.content.as_ref()).collect();
+                    if text.to_lowercase().contains(&query) {
+                        matches.push((block.id.clone(), line, start + line));
+                        if matches.len() >= MAX_SEARCH_MATCHES {
+                            break 'blocks;
+                        }
+                    }
+                }
+            }
+            let current = search.hit.as_ref().and_then(|(id, line)| {
+                matches
+                    .iter()
+                    .position(|(m_id, m_line, _)| m_id == id && m_line == line)
+            });
+            let pick = match current {
+                Some(at) if next => (at + 1) % matches.len().max(1),
+                Some(at) => at,
+                None => 0,
+            };
+            (matches.get(pick).cloned(), matches.len())
+        };
+        let conversation = &mut ui.conversation;
+        let Some((id, line, absolute)) = found else {
+            conversation.transcript_search = Some(TranscriptSearch {
+                query: search.query,
+                hit: None,
+                matches: 0,
+            });
+            return Vec::new();
+        };
+        conversation.transcript_search = Some(TranscriptSearch {
+            query: search.query,
+            hit: Some((id, line)),
+            matches: count,
+        });
+        // Keep the match a few lines above the bottom edge.
+        let scroll = effective_scroll(conversation, view.total, view.height);
+        let bottom = view.total - scroll;
+        let top = bottom.saturating_sub(view.height);
+        if absolute < top || absolute >= bottom {
+            let new_bottom = (absolute + view.height / 2 + 1).min(view.total);
+            Self::set_scroll(conversation, &view, view.total - new_bottom);
+        }
+        Vec::new()
+    }
+
+    /// Scrolls the previous (`back`) or next user prompt to the top of the
+    /// view (Claude Code's `{` and `}`).
+    fn jump_prompt(ui: &mut UiState, ctx: &UpdateContext<'_>, back: bool) {
+        let Some(session) = ctx.app.open.as_ref() else {
+            return;
+        };
+        let view = Self::viewport(ui, ctx);
+        let target = {
+            let params = Self::params(ui, ctx);
+            let transcript = transcript::ensure(&ui.render, session, &params);
+            let scroll = effective_scroll(&ui.conversation, view.total, view.height);
+            let top = (view.total - scroll).saturating_sub(view.height);
+            let starts: Vec<usize> = transcript
+                .blocks()
+                .iter()
+                .enumerate()
+                .filter(|(_, block)| block.meta.prompt)
+                .filter_map(|(index, _)| transcript.span(index).map(|(start, _)| start))
+                .collect();
+            if back {
+                starts.iter().rev().find(|start| **start < top).copied()
+            } else {
+                starts.iter().find(|start| **start > top).copied()
+            }
+        };
+        let scroll = match target {
+            Some(start) => view.total - (start + view.height).min(view.total),
+            None if back => usize::MAX,
+            None => 0,
+        };
+        Self::set_scroll(&mut ui.conversation, &view, scroll);
+    }
+
+    /// A click in the transcript expands or collapses the entry under it.
+    fn click(ui: &mut UiState, ctx: &UpdateContext<'_>, column: u16, row: u16) -> Vec<TuiAction> {
+        let Some(session) = ctx.app.open.as_ref() else {
+            return Vec::new();
+        };
+        let (width, height) = ui.terminal.size;
+        if column >= width {
+            return Vec::new();
+        }
+        // Same geometry as rendering: header row, then the timeline (with a
+        // banner row while the connection has something to say).
+        let chrome = u16::from(height >= 3);
+        let banner = u16::from(banner(ctx.client).is_some());
+        let view = Self::viewport(ui, ctx);
+        let rows = view.height.saturating_sub(usize::from(banner));
+        let first_row = chrome + banner;
+        let Some(offset) = row
+            .checked_sub(first_row)
+            .map(usize::from)
+            .filter(|offset| *offset < rows)
+        else {
+            return Vec::new();
+        };
+        let target = {
+            let params = Self::params(ui, ctx);
+            let transcript = transcript::ensure(&ui.render, session, &params);
+            let total = transcript.total();
+            let scroll = effective_scroll(&ui.conversation, total, rows);
+            let end = total - scroll;
+            let top = end.saturating_sub(rows);
+            let line = top + offset;
+            (line < end)
+                .then(|| {
+                    (0..transcript.blocks().len()).find(|index| {
+                        transcript
+                            .span(*index)
+                            .is_some_and(|(start, len)| line >= start && line < start + len)
+                    })
+                })
+                .flatten()
+                .map(|index| &transcript.blocks()[index])
+                .filter(|block| block.meta.expandable)
+                .map(|block| block.id.clone())
+        };
+        if let Some(id) = target {
+            ui.conversation.toggle_expanded(&id);
+        }
+        Vec::new()
+    }
+
     fn paste(ui: &mut UiState, pasted: &str) -> Vec<TuiAction> {
         let limit = usize::from(ui.prefs.paste_lines.max(1));
         let conversation = &mut ui.conversation;
         let lines = pasted.lines().count();
-        let large = lines > limit || pasted.chars().count() > limit * 200;
+        // Claude Code collapses above 800 characters or the line limit.
+        let large = lines > limit || pasted.len() > PASTE_COLLAPSE_BYTES;
         if large && conversation.pastes.len() < MAX_PASTES {
             conversation.next_paste += 1;
             let number = conversation.next_paste;
@@ -472,7 +668,7 @@ impl ConversationScreen {
             conversation.composer.insert_str(&placeholder);
             let mut notes = vec![TuiAction::notify(
                 NoticeLevel::Info,
-                format!("Pasted {lines} lines as {placeholder}; Alt+V shows the text"),
+                format!("{placeholder} is sent in full; Alt+V expands it here"),
             )];
             if !complete {
                 notes.push(TuiAction::notify(
@@ -507,14 +703,23 @@ impl Screen for ConversationScreen {
 
     fn key_scopes(&self, state: &AppState) -> Vec<KeyScope> {
         let mut scopes = Vec::new();
-        if matches!(state.ui.overlays.dialog, Some(Dialog::Approval(_))) {
-            if state.ui.conversation.prompt.commenting {
+        let conversation = &state.ui.conversation;
+        let approval = matches!(state.ui.overlays.dialog, Some(Dialog::Approval(_)));
+        if approval {
+            if conversation.prompt.commenting {
                 scopes.push(KeyScope::component("approval-comment"));
             } else {
                 scopes.push(KeyScope::component("approval"));
             }
         }
-        if state.ui.conversation.focus.is_some() {
+        if conversation.transcript_search.is_some() {
+            scopes.push(KeyScope::component("transcript-search"));
+        } else if conversation.search.is_some() {
+            scopes.push(KeyScope::component("history-search"));
+        } else if !approval && conversation.composer.is_empty() {
+            scopes.push(KeyScope::component("composer-empty"));
+        }
+        if conversation.focus.is_some() {
             scopes.push(KeyScope::component("transcript"));
         }
         scopes.push(KeyScope::component("composer"));
@@ -531,6 +736,31 @@ impl Screen for ConversationScreen {
     ) -> Vec<TuiAction> {
         match action {
             UiAction::Input(chord) => {
+                let conversation = &mut ui.conversation;
+                conversation.shortcuts = false;
+                if conversation.transcript_search.is_some() {
+                    let plain = chord.modifiers.is_empty();
+                    match chord.code {
+                        KeyCode::Char(c) if plain => {
+                            if let Some(search) = conversation.transcript_search.as_mut()
+                                && search.query.chars().count() < 80
+                            {
+                                search.query.push(c);
+                                search.hit = None;
+                            }
+                            return Self::search_transcript(ui, ctx, false);
+                        }
+                        KeyCode::Backspace => {
+                            if let Some(search) = conversation.transcript_search.as_mut() {
+                                search.query.pop();
+                                search.hit = None;
+                            }
+                            return Self::search_transcript(ui, ctx, false);
+                        }
+                        // Any other key leaves the search where it is.
+                        _ => conversation.transcript_search = None,
+                    }
+                }
                 let conversation = &mut ui.conversation;
                 if conversation.search.is_some() {
                     let plain = chord.modifiers.is_empty();
@@ -572,8 +802,15 @@ impl Screen for ConversationScreen {
                     Self::set_scroll(&mut ui.conversation, &view, target);
                     return Vec::new();
                 }
-                conversation.composer.handle_key(*chord);
+                let vim = conversation
+                    .vim
+                    .as_mut()
+                    .map(|vim| vim.handle_key(&mut conversation.composer, *chord));
+                if vim != Some(VimOutcome::Handled) {
+                    conversation.composer.handle_key(*chord);
+                }
             }
+            UiAction::Click(column, row) => return Self::click(ui, ctx, *column, *row),
             UiAction::Paste(pasted) => return Self::paste(ui, pasted),
             UiAction::Move(delta) => {
                 let view = Self::viewport(ui, ctx);
@@ -604,13 +841,8 @@ impl Screen for ConversationScreen {
                 "detail" => {
                     let conversation = &mut ui.conversation;
                     conversation.detailed = !conversation.detailed;
+                    // The rule above the composer says which view is shown.
                     conversation.view_revision = conversation.view_revision.wrapping_add(1);
-                    let text = if conversation.detailed {
-                        "Detailed view: every item expanded (Ctrl+O returns)"
-                    } else {
-                        "Compact view"
-                    };
-                    return vec![TuiAction::notify(NoticeLevel::Info, text)];
                 }
                 "open_child" => {
                     let Some(view) = ctx.app.open.as_ref() else {
@@ -641,6 +873,7 @@ impl Screen for ConversationScreen {
                 }
                 "history_search" => {
                     let conversation = &mut ui.conversation;
+                    conversation.transcript_search = None;
                     match conversation.search.as_mut() {
                         Some(search) => search.skip += 1,
                         None => {
@@ -648,11 +881,31 @@ impl Screen for ConversationScreen {
                                 query: String::new(),
                                 skip: 0,
                                 saved: conversation.composer.text(),
+                                scope: HistoryScope::default(),
                             });
                         }
                     }
                     apply_search(conversation);
                 }
+                "history_scope" => {
+                    let conversation = &mut ui.conversation;
+                    if let Some(search) = conversation.search.as_mut() {
+                        search.scope = search.scope.next();
+                        search.skip = 0;
+                    }
+                    apply_search(conversation);
+                }
+                "transcript_search" => {
+                    let conversation = &mut ui.conversation;
+                    conversation.search = None;
+                    if conversation.transcript_search.is_some() {
+                        return Self::search_transcript(ui, ctx, true);
+                    }
+                    conversation.transcript_search = Some(TranscriptSearch::default());
+                }
+                "transcript_search_next" => return Self::search_transcript(ui, ctx, true),
+                "prev_prompt" => Self::jump_prompt(ui, ctx, true),
+                "next_prompt" => Self::jump_prompt(ui, ctx, false),
                 "expand_pastes" => {
                     let conversation = &mut ui.conversation;
                     if conversation.pastes.is_empty() {
@@ -698,7 +951,21 @@ impl Screen for ConversationScreen {
             prompt::render(ctx, frame, regions.bottom);
         } else {
             composer::render(ctx, frame, regions.bottom, focused);
-            if focused && let Some(completion) = completion::completion(ctx.state, ctx.commands) {
+            let panel = composer::shortcut_panel_rows(ctx, area.width);
+            if focused && panel > 0 {
+                // The panel floats over the end of the transcript.
+                let above = regions.timeline.height + regions.queue.height;
+                let height = panel.min(above);
+                let target = Rect {
+                    y: regions.bottom.y - height,
+                    height,
+                    ..regions.bottom
+                };
+                frame.render_widget(ratatui::widgets::Clear, target);
+                composer::render_shortcuts(ctx, frame, target);
+            } else if focused
+                && let Some(completion) = completion::completion(ctx.state, ctx.commands)
+            {
                 // The popup floats over the end of the transcript.
                 let above = Rect {
                     height: regions.timeline.height + regions.queue.height,

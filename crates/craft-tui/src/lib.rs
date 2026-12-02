@@ -74,7 +74,9 @@ use std::time::Duration;
 
 use craft_client::Client;
 
-pub use app::{App, ConfigIssue, Registries, ShutdownReport, TuiConfig};
+pub use app::{
+    App, ConfigIssue, HistoryEntry, PromptHistoryStore, Registries, ShutdownReport, TuiConfig,
+};
 pub use extensions::{ExtensionGrant, RegisteredExtension, TuiExtension};
 pub use navigation::NavigationSnapshot;
 pub use state::recommended_capabilities;
@@ -115,6 +117,8 @@ pub struct TuiOptions {
     /// How long shutdown may take before remaining tasks are aborted
     /// (default 3 seconds).
     pub shutdown_deadline: Option<Duration>,
+    /// Keeps the prompt history between runs (in memory only when `None`).
+    pub prompt_history: Option<Arc<dyn PromptHistoryStore>>,
 }
 
 impl TuiOptions {
@@ -178,6 +182,13 @@ impl TuiOptions {
         self.shutdown_deadline = Some(deadline);
         self
     }
+
+    /// Keeps the prompt history in `store` between runs.
+    #[must_use]
+    pub fn with_prompt_history(mut self, store: Arc<dyn PromptHistoryStore>) -> Self {
+        self.prompt_history = Some(store);
+        self
+    }
 }
 
 /// TUI failure.
@@ -208,7 +219,7 @@ pub async fn run(client: Client, options: TuiOptions) -> Result<(), TuiError> {
 
     let io_error = |error: std::io::Error| TuiError::Terminal(error.to_string());
     let deadline = options.shutdown_deadline.unwrap_or(Duration::from_secs(3));
-    let mouse = options.config.mouse;
+    let mouse = options.config.mouse.unwrap_or(true);
     let bell = options.config.bell;
     let alternate_screen = options.config.alternate_screen;
     let keyboard = options.config.keyboard_enhancement;
@@ -227,6 +238,7 @@ pub async fn run(client: Client, options: TuiOptions) -> Result<(), TuiError> {
     if let Some(alternate_screen) = alternate_screen {
         ops.alternate_screen = alternate_screen && capabilities.alternate_screen;
     }
+    app.set_terminal_ops(ops);
     let mut guard = TerminalGuard::enter(ops).map_err(io_error)?;
     let result = async {
         let mut terminal =

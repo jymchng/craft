@@ -381,6 +381,36 @@ pub fn parts(ctx: &RenderContext<'_>) -> Vec<(Segment, String, Style)> {
     parts
 }
 
+/// The help hint at the right end of the status row: Claude Code's
+/// `? for shortcuts` while the composer is empty, else the help key.
+fn help_hint(ctx: &RenderContext<'_>) -> String {
+    use crate::commands::CommandId;
+    use crate::commands::keybindings::KeyScope;
+    let state = ctx.state;
+    let conversation = &state.ui.conversation;
+    let composing = state.ui.navigation.current().as_str()
+        == crate::navigation::routes::CONVERSATION
+        && state.ui.overlays.dialog.is_none()
+        && conversation.composer.is_empty()
+        && conversation.search.is_none()
+        && conversation.transcript_search.is_none();
+    let shortcuts = composing
+        .then(|| {
+            ctx.keys.chord_for(
+                &CommandId::from("composer.shortcuts"),
+                &[KeyScope::component("composer-empty")],
+            )
+        })
+        .flatten();
+    match shortcuts {
+        Some(chord) => format!("{} for shortcuts", chord.hint()),
+        None => ctx
+            .keys
+            .chord_for(&CommandId::from("nav.help"), &[KeyScope::Global])
+            .map_or_else(|| "/help".to_owned(), |chord| format!("{chord} help")),
+    }
+}
+
 /// The status row at `width` cells: as many segments as fit, dropped from
 /// the right, then a help hint when there is room for it.
 #[must_use]
@@ -395,7 +425,16 @@ pub fn line(ctx: &RenderContext<'_>, width: usize) -> Line<'static> {
             .sum::<usize>()
             + separator_width * parts.len().saturating_sub(1)
     };
-    let hint = "F1 help";
+    let mut hint = help_hint(ctx);
+    // Data wins over the hint's wording: when the long form would push a
+    // segment out, `? for shortcuts` shortens to `? help`.
+    if let Some(short) = hint
+        .strip_suffix(" for shortcuts")
+        .map(|key| format!("{key} help"))
+        && total(&parts) + hint.len() + 2 > width
+    {
+        hint = short;
+    }
     // The hint keeps its place at the right edge; the segments share the rest.
     let room = if width >= 30 {
         width - hint.len() - 2

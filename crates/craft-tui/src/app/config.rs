@@ -33,8 +33,13 @@ pub struct TuiConfig {
     pub ascii: Option<bool>,
     /// Force colour off (`Some(false)`) or on instead of detecting.
     pub color: Option<bool>,
-    /// Enable mouse reporting when the terminal supports it.
-    pub mouse: bool,
+    /// Mouse reporting (wheel scrolling, click to expand) when the terminal
+    /// supports it. Default: on. While it is on, the terminal's own text
+    /// selection usually needs Shift held while dragging.
+    pub mouse: Option<bool>,
+    /// Composer editing: `normal` (default, readline keys) or `vim`
+    /// (Claude Code's `editorMode`).
+    pub editor_mode: Option<String>,
     /// Ring the terminal bell on warnings and errors.
     pub bell: bool,
     /// Avoid animation.

@@ -24,6 +24,8 @@
 //! pure state transition.
 
 mod hub;
+#[cfg(test)]
+mod ergonomics_tests;
 mod responses;
 
 pub use hub::{LEFT_HINT, dispatch_title};
@@ -43,6 +45,7 @@ use crate::app::registries::Registries;
 use crate::client::{ClientRequest, RequestId, SessionOp};
 use crate::commands::keybindings::{KeyChord, KeyScope};
 use crate::commands::{CommandError, CommandId, is_command_line};
+use crate::components::editor::HistoryContext;
 use crate::events::{
     ConnectionStatus, ErrorClass, ExtensionEvent, InputEvent, TerminalEvent, TuiEvent,
 };
@@ -51,7 +54,8 @@ use crate::layouts;
 use crate::navigation::routes;
 use crate::screens::conversation::completion::{self, Completion, CompletionKind};
 use crate::screens::conversation::prompt::{self, Decision};
-use crate::screens::{Screen, UpdateContext};
+use crate::screens::{Presentation, Screen, UpdateContext};
+use crate::state::ui::StashedDraft;
 use crate::state::ui::{MAX_FIELD_CHARS, MAX_QUEUED_INPUTS, MAX_SESSION_STACK};
 use crate::state::{
     AppState, ApprovalPromptUi, Dialog, NOT_AVAILABLE, NoticeLevel, QueuedInput, StreamLink,
@@ -80,6 +84,8 @@ pub fn handle_event(state: &mut AppState, registries: &Registries, event: TuiEve
         }
         TuiEvent::Input(InputEvent::Paste(text)) => cx.push(UiAction::Paste(text)),
         TuiEvent::Input(InputEvent::Scroll(rows)) => cx.push(UiAction::Move(isize::from(rows))),
+        TuiEvent::Input(InputEvent::Click(column, row)) => cx.push(UiAction::Click(column, row)),
+        TuiEvent::Input(InputEvent::Edited(result)) => cx.edited(result),
         TuiEvent::Application(event) => responses::on_app_event(&mut cx, event),
         TuiEvent::Connection(status) => cx.on_connection(status),
         TuiEvent::Background(response) => responses::on_response(&mut cx, response),
@@ -675,6 +681,22 @@ impl<'a> Cx<'a> {
                 }
             }
             UiAction::ClearOrQuit => self.clear_or_quit(),
+            UiAction::Copy(text) => {
+                let lines = text.lines().count().max(1);
+                let cut = text.len() > crate::terminal::external::MAX_CLIPBOARD_BYTES;
+                let note = if !self.state.ui.terminal.capabilities.clipboard {
+                    " (sent with OSC 52; this terminal may not support it)"
+                } else if cut {
+                    " (cut to the first 100 KB)"
+                } else {
+                    ""
+                };
+                self.fx.push(Effect::Clipboard(text));
+                self.notify(
+                    NoticeLevel::Success,
+                    format!("Copied {lines} line(s) to the clipboard{note}"),
+                );
+            }
             generic => self.focused(&generic),
         }
     }
@@ -905,7 +927,101 @@ impl<'a> Cx<'a> {
                     self.notify(NoticeLevel::Info, "Nothing to send to the running turn");
                 }
             }
+            ComposerAction::Stash => self.stash(),
+            ComposerAction::ExternalEditor => {
+                let conversation = &mut self.state.ui.conversation;
+                conversation.search = None;
+                conversation.shortcuts = false;
+                // The editor sees the whole text, pastes included.
+                let text = conversation.expand_pastes(&conversation.composer.text());
+                self.fx.push(Effect::ExternalEditor(text));
+            }
+            ComposerAction::Shortcuts => {
+                let conversation = &mut self.state.ui.conversation;
+                conversation.shortcuts = !conversation.shortcuts;
+            }
         }
+    }
+
+    /// Ctrl+S: stash the draft, restore the stash, or swap the two; with
+    /// neither, open the session browser (the key's meaning elsewhere).
+    fn stash(&mut self) {
+        let conversation = &mut self.state.ui.conversation;
+        let draft = (!conversation.composer.is_empty()).then(|| StashedDraft {
+            text: conversation.composer.text(),
+            cursor: conversation.composer.cursor(),
+            pastes: std::mem::take(&mut conversation.pastes),
+        });
+        let previous = conversation.stash.take();
+        let restore = |conversation: &mut crate::state::ConversationUi, stashed: StashedDraft| {
+            conversation.composer.set_text(&stashed.text);
+            conversation
+                .composer
+                .set_cursor(stashed.cursor.0, stashed.cursor.1);
+            conversation.pastes = stashed.pastes;
+        };
+        conversation.search = None;
+        let text = match (draft, previous) {
+            (None, None) => {
+                self.push(TuiAction::navigate(routes::SESSIONS));
+                return;
+            }
+            (Some(draft), previous) => {
+                conversation.composer.clear();
+                conversation.stash = Some(draft);
+                match previous {
+                    Some(stashed) => {
+                        restore(conversation, stashed);
+                        "Draft stashed; the earlier stash is back in the composer"
+                    }
+                    None => "Draft stashed (Ctrl+S restores it)",
+                }
+            }
+            (None, Some(stashed)) => {
+                restore(conversation, stashed);
+                "Draft restored"
+            }
+        };
+        if let Some(vim) = conversation.vim.as_mut() {
+            vim.reset();
+        }
+        self.notify(NoticeLevel::Info, text);
+    }
+
+    /// The external editor returned.
+    fn edited(&mut self, result: Result<String, String>) {
+        match result {
+            Ok(text) => {
+                let conversation = &mut self.state.ui.conversation;
+                conversation.composer.begin_change();
+                conversation.pastes.clear();
+                conversation.composer.set_text(&text);
+                if let Some(vim) = conversation.vim.as_mut() {
+                    vim.reset();
+                }
+            }
+            Err(problem) => self.notify(NoticeLevel::Warn, format!("External editor: {problem}")),
+        }
+    }
+
+    /// Moves every queued input back into the composer for editing (after
+    /// the draft, if there is one). Returns how many there were.
+    fn unqueue_into_composer(&mut self) -> usize {
+        let conversation = &mut self.state.ui.conversation;
+        let queued: Vec<String> = conversation.queue.drain(..).map(|q| q.text).collect();
+        conversation.queue_paused = false;
+        if queued.is_empty() {
+            return 0;
+        }
+        let mut text = conversation.composer.text();
+        for item in &queued {
+            if !text.is_empty() {
+                text.push('\n');
+            }
+            text.push_str(item);
+        }
+        conversation.composer.set_text(&text);
+        queued.len()
     }
 
     /// Enter in the composer.
@@ -1055,6 +1171,17 @@ impl<'a> Cx<'a> {
             }));
             return;
         }
+        // Up on an empty composer takes queued input back first (Claude
+        // Code's behaviour), then browses the history.
+        let conversation = &self.state.ui.conversation;
+        if up
+            && conversation.composer.is_empty()
+            && !conversation.composer.browsing_history()
+            && !conversation.queue.is_empty()
+        {
+            self.push(UiAction::Composer(ComposerAction::EditQueued));
+            return;
+        }
         let code = if up { KeyCode::Up } else { KeyCode::Down };
         self.push(UiAction::Input(KeyChord::plain(code)));
     }
@@ -1067,6 +1194,15 @@ impl<'a> Cx<'a> {
             return;
         }
         let conversation = &mut self.state.ui.conversation;
+        // Vim: leave insert or visual mode first.
+        if let Some(vim) = conversation.vim.as_mut()
+            && vim.escape(&mut conversation.composer)
+        {
+            return;
+        }
+        if conversation.transcript_search.take().is_some() {
+            return;
+        }
         if let Some(search) = conversation.search.take() {
             conversation.composer.set_text(&search.saved);
             return;
@@ -1074,13 +1210,30 @@ impl<'a> Cx<'a> {
         if conversation.focus.take().is_some() {
             return;
         }
+        if std::mem::take(&mut conversation.shortcuts) {
+            return;
+        }
         // Errors stay until they are dismissed; Esc does that too.
         let dismissed = self.state.ui.notifications.dismiss_errors();
-        if self.state.view().is_some_and(|v| v.active_turn().is_some()) {
+        let busy = self.state.view().is_some_and(|v| v.active_turn().is_some());
+        // Queued input comes back into the composer to be edited instead of
+        // being sent after the interrupted turn.
+        let returned = if busy || self.state.ui.conversation.queue_paused {
+            self.unqueue_into_composer()
+        } else {
+            0
+        };
+        if returned > 0 {
+            self.notify(
+                NoticeLevel::Info,
+                format!("{returned} queued input(s) moved back to the composer"),
+            );
+        }
+        if busy {
             self.push(AppCommand::Interrupt);
             return;
         }
-        if !dismissed {
+        if !dismissed && returned == 0 {
             self.push(UiAction::Cancel);
         }
     }
@@ -1108,6 +1261,9 @@ impl<'a> Cx<'a> {
             conversation.pastes.clear();
             conversation.search = None;
             conversation.quit_armed = None;
+            if let Some(vim) = conversation.vim.as_mut() {
+                vim.reset();
+            }
             self.notify(NoticeLevel::Info, "Draft cleared (Up brings it back)");
             return;
         }
@@ -1128,6 +1284,13 @@ impl<'a> Cx<'a> {
     }
 
     fn submit(&mut self, text: &str) {
+        let conversation = &mut self.state.ui.conversation;
+        conversation.shortcuts = false;
+        if let Some(vim) = conversation.vim.as_mut()
+            && !text.trim().is_empty()
+        {
+            vim.reset();
+        }
         if is_command_line(text) {
             let conversation = &mut self.state.ui.conversation;
             conversation.composer.remember(text);
@@ -1367,6 +1530,7 @@ impl<'a> Cx<'a> {
             AppCommand::SetMode(mode) => SessionOp::SetMode(mode),
             AppCommand::Attach => SessionOp::Attach,
             AppCommand::Detach => SessionOp::Detach,
+            AppCommand::Rename(title) => SessionOp::Rename { title },
             AppCommand::CreateSession(_)
             | AppCommand::Archive(_)
             | AppCommand::Approve { .. }
@@ -1629,6 +1793,32 @@ impl<'a> Cx<'a> {
         self.sync_approval_dialog();
         self.sync_prompt();
         self.flush_queue();
+        self.sync_history();
+    }
+
+    /// Tags the composer history with the open session and its workspace,
+    /// and hands newly remembered inputs to the host's store.
+    fn sync_history(&mut self) {
+        let context = self
+            .state
+            .view()
+            .map(|view| HistoryContext {
+                workspace: view
+                    .session
+                    .workspace_id
+                    .as_ref()
+                    .map(ToString::to_string)
+                    .or_else(|| view.session.project_id.as_ref().map(ToString::to_string)),
+                session: Some(view.session.id.to_string()),
+            })
+            .unwrap_or_default();
+        let composer = &mut self.state.ui.conversation.composer;
+        composer.set_history_context(context);
+        let unsaved = composer.take_unsaved();
+        if self.state.ui.prefs.persist_history {
+            self.fx
+                .extend(unsaved.into_iter().map(Effect::RememberPrompt));
+        }
     }
 
     /// The prompt's selection and comment belong to one approval: when

@@ -512,6 +512,20 @@ async fn session_op(
                 .await?
                 .session
         }
+        SessionOp::Rename { title } => {
+            sessions
+                .update(SessionUpdateParams {
+                    session_id,
+                    expected_revision: None,
+                    title: Some(title),
+                    description: None,
+                    tags: None,
+                    metadata: craft_protocol::dto::JsonObject::default(),
+                    configuration: None,
+                })
+                .await?
+                .session
+        }
     };
     Ok(ResponseData::Session(Box::new(session)))
 }

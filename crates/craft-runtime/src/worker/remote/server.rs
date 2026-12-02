@@ -718,10 +718,35 @@ impl ConnectionHandler {
     ) -> Result<Value, WireError> {
         let b = &self.binding;
         let s = &b.services;
-        let Some(token) = options.fencing else {
-            return Err(WireError::fenced(
-                "a worker commit must carry a fencing token",
-            ));
+        let token = match options.fencing {
+            Some(t) => t,
+            // A record-only commit carries no append options (the tool
+            // runtime only adds them with events): the authority is the
+            // session's live lease, which must be this worker's and name the
+            // records' runtime.
+            None if events.is_empty() => {
+                let lease = s
+                    .ports
+                    .leases
+                    .get(&session_id)
+                    .await
+                    .map_err(WireError::from)?
+                    .ok_or_else(|| WireError::fenced("no execution lease"))?;
+                if records
+                    .iter()
+                    .any(|r| r.runtime_id.is_some_and(|id| id != lease.token.runtime_id))
+                {
+                    return Err(WireError::fenced(
+                        "the records belong to another runtime than the live lease",
+                    ));
+                }
+                lease.token
+            }
+            None => {
+                return Err(WireError::fenced(
+                    "a worker commit with events must carry a fencing token",
+                ));
+            }
         };
         b.check_token(&token)?;
         if token.session_id != session_id

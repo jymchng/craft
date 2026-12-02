@@ -34,12 +34,17 @@ use support::{
     subscribe, transcript, wait_for_status, within,
 };
 
+/// The process-mode tests each start a daemon plus worker processes with
+/// tight liveness settings; run them one at a time so a loaded machine does
+/// not starve their heartbeats.
+static SERIAL: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
 /// Appends one line to `marker.txt`, records its pid, then blocks.
 const BLOCK_SCRIPT: &str =
     "#!/bin/sh\necho started >> marker.txt\necho $$ > tool.pid\nexec sleep 600\n";
 
 /// A daemon configuration with `count` worker processes and fast liveness
-/// settings (heartbeat 1 s, lease 3 s, restart after 100 ms).
+/// settings (heartbeat 2 s, lease 8 s, restart after 100 ms).
 fn process_config(
     root: &Path,
     base_url: &str,
@@ -53,8 +58,8 @@ fn process_config(
     config.execution.workers.restart_backoff_ms = 100;
     config.execution.workers.reconnect_window_seconds = 2;
     config.execution.workers.binary = Some(PathBuf::from(env!("CARGO_BIN_EXE_craft-worker")));
-    config.server.background.heartbeat_interval_seconds = 1;
-    config.server.background.lease_ttl_seconds = 3;
+    config.server.background.heartbeat_interval_seconds = 2;
+    config.server.background.lease_ttl_seconds = 8;
     config.server.background.missed_heartbeat_threshold = 2;
     config
 }
@@ -134,6 +139,18 @@ fn pid_of_worker(root: &Path, worker_id: &str) -> Option<u32> {
     None
 }
 
+/// Every worker log (for failure messages).
+fn worker_logs(root: &Path) -> String {
+    let mut out = String::new();
+    if let Ok(dir) = std::fs::read_dir(paths(root).log_dir()) {
+        for entry in dir.flatten() {
+            out.push_str(&format!("== {}\n", entry.path().display()));
+            out.push_str(&std::fs::read_to_string(entry.path()).unwrap_or_default());
+        }
+    }
+    out
+}
+
 fn signal(pid: u32, sig: &str) {
     let status = Command::new("kill")
         .arg(format!("-{sig}"))
@@ -182,6 +199,7 @@ fn assistant_texts(entries: &[serde_json::Value]) -> Vec<String> {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_turn_runs_in_a_worker_process() {
+    let _serial = SERIAL.lock().await;
     let provider = mock()
         .stream_text("Hello from a worker process.")
         .build()
@@ -225,17 +243,17 @@ async fn a_turn_runs_in_a_worker_process() {
     );
     // The turn ran in the worker process: the daemon never built an
     // in-process worker, and the worker logged its registration.
-    let runtimes = client
-        .runtimes()
-        .list(params(json!({ "session_id": s.session_id })))
-        .await
-        .unwrap();
-    let worker_id = runtimes
-        .items
+    let worker_id = history
         .iter()
-        .find_map(|r| r.worker_id.as_ref().map(ToString::to_string))
-        .expect("the runtime names its worker");
-    assert_eq!(pid_of_worker(root.path(), &worker_id), Some(pids[0]));
+        .find(|e| e.event_type == "worker.assigned")
+        .and_then(|e| e.payload["worker_id"].as_str().map(str::to_owned))
+        .expect("the turn was assigned to a worker");
+    assert_eq!(
+        pid_of_worker(root.path(), &worker_id),
+        Some(pids[0]),
+        "{}",
+        worker_logs(root.path())
+    );
 
     drop(sub);
     within("close", client.close()).await;
@@ -246,6 +264,7 @@ async fn a_turn_runs_in_a_worker_process() {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn kill_dash_nine_of_a_worker_during_a_side_effecting_tool_needs_intervention() {
+    let _serial = SERIAL.lock().await;
     let provider = mock()
         .stream_tool_calls([ToolCall::new("call_block", "shell_run")
             .arguments(json!({ "argv": ["sh", "block.sh"] }))])
@@ -286,12 +305,22 @@ async fn kill_dash_nine_of_a_worker_during_a_side_effecting_tool_needs_intervent
         .approve(params(json!({ "approval_id": approval.id })))
         .await
         .expect("permission.approve");
-    within("the tool to start", async {
+    let started = tokio::time::timeout(support::WAIT, async {
         while marker_lines(repo.path()) == 0 || !repo.path().join("tool.pid").exists() {
             tokio::time::sleep(Duration::from_millis(25)).await;
         }
     })
     .await;
+    if started.is_err() {
+        let mut sub = subscribe(&client, &s.session_id, 0).await;
+        let seen = tokio::time::timeout(Duration::from_secs(3), events_until(&mut sub, "never"))
+            .await
+            .ok();
+        panic!(
+            "the tool did not start; events {seen:?}; worker logs:\n{}",
+            worker_logs(root.path())
+        );
+    }
     events_until(&mut sub, "tool.execution.started").await;
 
     signal(first, "KILL");
@@ -336,6 +365,7 @@ async fn kill_dash_nine_of_a_worker_during_a_side_effecting_tool_needs_intervent
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn kill_dash_nine_during_a_provider_call_completes_on_the_replacement_worker() {
+    let _serial = SERIAL.lock().await;
     // The first answer streams for far longer than the test lets it.
     let slow = "This answer is never finished by the first worker. ".repeat(40);
     let provider = mock()
@@ -393,6 +423,7 @@ async fn kill_dash_nine_during_a_provider_call_completes_on_the_replacement_work
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_stopped_worker_that_wakes_up_after_losing_its_lease_is_fenced() {
+    let _serial = SERIAL.lock().await;
     let slow = "The stalled worker never gets to write this. ".repeat(40);
     let provider = mock()
         .stream_reply_with(
@@ -484,6 +515,7 @@ async fn a_stopped_worker_that_wakes_up_after_losing_its_lease_is_fenced() {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn daemon_shutdown_stops_every_worker_process_within_the_deadline() {
+    let _serial = SERIAL.lock().await;
     let slow = "Still streaming when the daemon stops. ".repeat(40);
     let provider = mock()
         .stream_reply_with(

@@ -104,6 +104,79 @@ async fn a_token_of_another_worker_is_fenced_by_the_connection_binding() {
 }
 
 #[tokio::test]
+async fn tool_commits_are_fenced_by_token_or_by_the_live_lease() {
+    use craft_application::ports::{AppendOptions, UnitOfWork, WriteBatch};
+    use craft_domain::entities::ToolExecution;
+    use craft_domain::names::ToolId;
+    use craft_runtime::worker::remote::RemoteToolCommits;
+
+    let world = World::new().await;
+    let (stack, _runner, token) = live(&world, 1).await;
+    let commits =
+        RemoteToolCommits::new(stack.remote_workers[0].peer.clone() as Arc<dyn ControlLink>);
+    let turn = stack.turns_of(token.session_id).await[0];
+    let record = |runtime| {
+        let mut t = ToolExecution::request(
+            token.session_id,
+            turn,
+            ToolId::new("shell.exec").unwrap(),
+            serde_json::json!({}),
+            world.clock.now(),
+        );
+        t.runtime_id = Some(runtime);
+        t
+    };
+    // Record-only (no append options): authorised by this worker's lease.
+    let rec = record(token.runtime_id);
+    commits
+        .commit(WriteBatch::new().tool_execution(rec.clone()))
+        .await
+        .unwrap();
+    assert_eq!(
+        stack.ports.tool_executions.get(&rec.id).await.unwrap().id,
+        rec.id
+    );
+    // A record of another runtime is fenced.
+    let e = commits
+        .commit(WriteBatch::new().tool_execution(record(craft_domain::ids::RuntimeId::new())))
+        .await
+        .unwrap_err();
+    assert!(is_fenced(&e), "{e}");
+    // Events require the token; a forged token is fenced.
+    let forged = FencingToken {
+        worker_id: WorkerId::new(),
+        ..token
+    };
+    let e = commits
+        .commit(
+            WriteBatch::new()
+                .tool_execution(record(token.runtime_id))
+                .append_events(
+                    token.session_id,
+                    vec![support_supervisor::helpers::plain_event(
+                        &world.clock,
+                        token.session_id,
+                    )],
+                    AppendOptions::fenced(forged),
+                ),
+        )
+        .await
+        .unwrap_err();
+    assert!(is_fenced(&e), "{e}");
+    // Anything but tool records and their events is refused locally.
+    let e = commits
+        .commit(
+            WriteBatch::new()
+                .append_events(SessionId::new(), vec![], AppendOptions::fenced(token))
+                .tool_execution(record(token.runtime_id)),
+        )
+        .await
+        .unwrap_err();
+    assert!(matches!(e, PortError::Constraint(_)), "{e}");
+    stack.shutdown_all().await;
+}
+
+#[tokio::test]
 async fn reads_are_limited_to_sessions_assigned_to_the_worker() {
     let world = World::new().await;
     let (stack, _runner, token) = live(&world, 1).await;

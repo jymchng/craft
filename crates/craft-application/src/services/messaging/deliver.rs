@@ -51,7 +51,7 @@ pub(crate) struct Delivered {
 
 enum Placement {
     Joined(Delivered),
-    Idle(Versioned<Session>),
+    Idle(Box<Versioned<Session>>),
 }
 
 /// Refuse a recipient that cannot take messages.
@@ -148,7 +148,7 @@ async fn place(
         .find(|t| t.value.status.is_executing())
         .or_else(|| all.iter().find(|t| t.value.status == TurnStatus::Queued));
     let Some(turn) = target else {
-        return Ok(Placement::Idle(session));
+        return Ok(Placement::Idle(Box::new(session)));
     };
     let now = ctx.now();
     let ordinal = ctx.ports.items.next_ordinal(&payload.to).await?;

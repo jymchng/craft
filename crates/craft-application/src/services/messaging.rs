@@ -306,7 +306,7 @@ impl MessagingService {
         body: String,
     ) -> ServiceResult<SentMessage> {
         deliver::check_reachable(recipient)?;
-        let limits = self.limits().clone();
+        let limits = *self.limits();
         let pending = deliver::pending_count(&self.ctx, &recipient.id).await?;
         if pending >= limits.queue_cap {
             return Err(refused(
@@ -524,7 +524,7 @@ impl MessagingService {
             .iter()
             .map(|v| &v.value)
             .filter(|s| s.id != me.id)
-            .map(|s| PeerEntry::of(s, Some(relation_of(&me, s)).map(invert)))
+            .map(|s| PeerEntry::of(s, Some(invert(relation_of(&me, s)))))
             .collect();
         Ok(PeerDirectory {
             own: PeerEntry::of(&me, None),
@@ -575,73 +575,70 @@ impl MessagingService {
         watched: &Session,
     ) -> ServiceResult<IdleWatchView> {
         let ctx = &self.ctx;
-        let limits = self.limits().clone();
-        ctx.retry_races(|| {
-            let limits = limits.clone();
-            async move {
-                let current = ctx.ports.sessions.get(&watched.id).await?;
-                let mut s = current.value;
-                if s.status == craft_domain::state::SessionStatus::Cancelled || s.is_archived() {
-                    return Err(refused(
-                        "target_cancelled",
-                        format!("`{}` has exited; there is nothing to wait for", s.title),
-                    ));
-                }
-                let now = ctx.now();
-                s.idle_watches.retain(|w| w.expires_at > now);
-                if let Some(w) = s.idle_watches.iter().find(|w| w.subscriber == *subscriber) {
-                    return Ok(IdleWatchView {
-                        watch_id: w.id.clone(),
-                        subscriber_session_id: *subscriber,
-                        target: PeerEntry::of(&s, None),
-                        expires_at: w.expires_at,
-                        created: false,
-                    });
-                }
-                if s.idle_watches.len() >= limits.max_idle_watches {
-                    return Err(refused(
-                        "queue_full",
-                        format!("`{}` already has too many idle subscriptions", s.title),
-                    ));
-                }
-                let watch = IdleWatch {
-                    id: ctx.ids.correlation_id().to_string(),
-                    subscriber: *subscriber,
-                    created_at: now,
-                    expires_at: now + limits.idle_watch_ttl,
-                };
-                s.idle_watches.push(watch.clone());
-                let payload = IdleWatchSubscribedPayload {
-                    watch_id: watch.id.clone(),
-                    subscriber_session_id: *subscriber,
-                    target_session_id: s.id,
-                    expires_at: watch.expires_at,
-                };
-                let target_ev = ctx.event(
-                    cmd,
-                    s.id,
-                    EventPayload::MessageIdleWatchSubscribed(payload.clone()),
-                )?;
-                let sub_ev = ctx.event(
-                    cmd,
-                    *subscriber,
-                    EventPayload::MessageIdleWatchSubscribed(payload),
-                )?;
-                let view = IdleWatchView {
-                    watch_id: watch.id.clone(),
+        let limits = *self.limits();
+        ctx.retry_races(|| async move {
+            let current = ctx.ports.sessions.get(&watched.id).await?;
+            let mut s = current.value;
+            if s.status == craft_domain::state::SessionStatus::Cancelled || s.is_archived() {
+                return Err(refused(
+                    "target_cancelled",
+                    format!("`{}` has exited; there is nothing to wait for", s.title),
+                ));
+            }
+            let now = ctx.now();
+            s.idle_watches.retain(|w| w.expires_at > now);
+            if let Some(w) = s.idle_watches.iter().find(|w| w.subscriber == *subscriber) {
+                return Ok(IdleWatchView {
+                    watch_id: w.id.clone(),
                     subscriber_session_id: *subscriber,
                     target: PeerEntry::of(&s, None),
-                    expires_at: watch.expires_at,
-                    created: true,
-                };
-                let sid = s.id;
-                let batch = WriteBatch::new()
-                    .session(s, Precondition::Revision(current.revision))
-                    .append_events(sid, vec![target_ev], AppendOptions::default())
-                    .append_events(*subscriber, vec![sub_ev], AppendOptions::default());
-                ctx.ports.uow.commit(batch).await?;
-                Ok(view)
+                    expires_at: w.expires_at,
+                    created: false,
+                });
             }
+            if s.idle_watches.len() >= limits.max_idle_watches {
+                return Err(refused(
+                    "queue_full",
+                    format!("`{}` already has too many idle subscriptions", s.title),
+                ));
+            }
+            let watch = IdleWatch {
+                id: ctx.ids.correlation_id().to_string(),
+                subscriber: *subscriber,
+                created_at: now,
+                expires_at: now + limits.idle_watch_ttl,
+            };
+            s.idle_watches.push(watch.clone());
+            let payload = IdleWatchSubscribedPayload {
+                watch_id: watch.id.clone(),
+                subscriber_session_id: *subscriber,
+                target_session_id: s.id,
+                expires_at: watch.expires_at,
+            };
+            let target_ev = ctx.event(
+                cmd,
+                s.id,
+                EventPayload::MessageIdleWatchSubscribed(payload.clone()),
+            )?;
+            let sub_ev = ctx.event(
+                cmd,
+                *subscriber,
+                EventPayload::MessageIdleWatchSubscribed(payload),
+            )?;
+            let view = IdleWatchView {
+                watch_id: watch.id.clone(),
+                subscriber_session_id: *subscriber,
+                target: PeerEntry::of(&s, None),
+                expires_at: watch.expires_at,
+                created: true,
+            };
+            let sid = s.id;
+            let batch = WriteBatch::new()
+                .session(s, Precondition::Revision(current.revision))
+                .append_events(sid, vec![target_ev], AppendOptions::default())
+                .append_events(*subscriber, vec![sub_ev], AppendOptions::default());
+            ctx.ports.uow.commit(batch).await?;
+            Ok(view)
         })
         .await
     }

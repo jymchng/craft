@@ -109,12 +109,11 @@ impl WorkerGateway for TestGateway {
         self.validate(token).await?;
         // Like the production gateway: ephemeral stream updates (ADR 0015)
         // go to the live path, never to the event log (which refuses them).
-        let (durable, live): (Vec<NewEvent>, Vec<NewEvent>) =
-            events.into_iter().partition(|e| {
-                e.event_type.known().is_none_or(|t| {
-                    t.durability() == craft_domain::events::EventDurability::Durable
-                })
-            });
+        let (durable, live): (Vec<NewEvent>, Vec<NewEvent>) = events.into_iter().partition(|e| {
+            e.event_type
+                .known()
+                .is_none_or(|t| t.durability() == craft_domain::events::EventDurability::Durable)
+        });
         self.live.lock().unwrap().extend(live);
         if durable.is_empty() {
             return Ok(Vec::new());

@@ -123,6 +123,57 @@ impl ToolPermissions {
     pub fn permits(&self, tool: &ToolId) -> bool {
         !self.deny.contains(tool) && (self.allow.is_empty() || self.allow.contains(tool))
     }
+
+    /// The lists of a session derived from `parent` (a child or a fork) that
+    /// asked for `self`: **attenuation only**, the result never permits a
+    /// tool `parent` does not.
+    ///
+    /// * allow = `parent.allow ∩ self.allow` (an empty list on either side
+    ///   means "no restriction from that side", so an empty child list
+    ///   inherits the parent's);
+    /// * deny = `parent.deny ∪ self.deny`; denied tools leave the allow list
+    ///   (deny wins).
+    ///
+    /// # Errors
+    ///
+    /// When both sides restrict the tools and nothing is left: an empty
+    /// allow list would mean *every* tool, so the request is refused instead
+    /// of silently widened.
+    pub fn attenuate(&self, parent: &ToolPermissions) -> DomainResult<ToolPermissions> {
+        let mut deny: Vec<ToolId> = parent.deny.clone();
+        for t in &self.deny {
+            if !deny.contains(t) {
+                deny.push(t.clone());
+            }
+        }
+        let restricted = !parent.allow.is_empty() || !self.allow.is_empty();
+        let mut allow: Vec<ToolId> = match (parent.allow.is_empty(), self.allow.is_empty()) {
+            (true, _) => self.allow.clone(),
+            (false, true) => parent.allow.clone(),
+            (false, false) => self
+                .allow
+                .iter()
+                .filter(|t| parent.allow.contains(t))
+                .cloned()
+                .collect(),
+        };
+        let mut seen: Vec<ToolId> = Vec::with_capacity(allow.len());
+        allow.retain(|t| {
+            let keep = !deny.contains(t) && !seen.contains(t);
+            if keep {
+                seen.push(t.clone());
+            }
+            keep
+        });
+        if restricted && allow.is_empty() {
+            return Err(ValidationError::new(
+                "tool_permissions",
+                "the requested tools do not overlap the tools the parent session allows",
+            )
+            .into());
+        }
+        Ok(ToolPermissions { allow, deny })
+    }
 }
 
 /// Per-session configuration overrides. Every field is optional; unset fields
@@ -191,28 +242,37 @@ impl SessionConfig {
         Ok(())
     }
 
-    /// Fill unset fields from `base` (fields set on `self` win).
-    #[must_use]
-    pub fn overlay_on(self, base: &SessionConfig) -> SessionConfig {
-        SessionConfig {
+    /// The configuration of a session derived from `base` (a child session or
+    /// a fork) that asked for `self`. Preferences (model, provider, effort,
+    /// temperature, context, agent profile) set on `self` win; everything
+    /// that bounds what the session may **do** is attenuated, never widened:
+    ///
+    /// * tool lists: [`ToolPermissions::attenuate`] (allow ∩, deny ∪);
+    /// * budgets: clamped to `base`'s;
+    /// * executor: a `base` pinned to an executor keeps it (a child cannot
+    ///   move from a container back to the host); an unpinned `base` lets
+    ///   `self` choose.
+    ///
+    /// # Errors
+    ///
+    /// Tool lists that leave nothing allowed (see
+    /// [`ToolPermissions::attenuate`]).
+    pub fn overlay_on(self, base: &SessionConfig) -> DomainResult<SessionConfig> {
+        Ok(SessionConfig {
             model: self.model.or_else(|| base.model.clone()),
             provider: self.provider.or_else(|| base.provider.clone()),
             reasoning_effort: self.reasoning_effort.or(base.reasoning_effort),
             agent_profile: self.agent_profile.or_else(|| base.agent_profile.clone()),
             temperature: self.temperature.or(base.temperature),
-            tool_permissions: if self.tool_permissions == ToolPermissions::default() {
-                base.tool_permissions.clone()
-            } else {
-                self.tool_permissions
-            },
-            executor: self.executor.or(base.executor),
+            tool_permissions: self.tool_permissions.attenuate(&base.tool_permissions)?,
+            executor: base.executor.or(self.executor),
             budgets: self.budgets.clamp_to(&base.budgets),
             context: if self.context == ContextSettings::default() {
                 base.context
             } else {
                 self.context
             },
-        }
+        })
     }
 }
 
@@ -756,6 +816,110 @@ mod tests {
         assert!(!tp.permits(&b));
     }
 
+    fn tools(names: &[&str]) -> Vec<ToolId> {
+        names.iter().map(|n| ToolId::new(*n).unwrap()).collect()
+    }
+
+    fn perms(allow: &[&str], deny: &[&str]) -> SessionConfig {
+        SessionConfig {
+            tool_permissions: ToolPermissions {
+                allow: tools(allow),
+                deny: tools(deny),
+            },
+            ..SessionConfig::default()
+        }
+    }
+
+    #[test]
+    fn child_cannot_gain_a_tool_the_parent_does_not_allow() {
+        let parent = perms(&["fs_read", "fs_grep"], &[]);
+        let child = perms(&["fs_read", "shell_run"], &[]);
+        let eff = child.overlay_on(&parent).unwrap();
+        let shell = ToolId::new("shell_run").unwrap();
+        assert!(!eff.tool_permissions.permits(&shell));
+        assert!(eff.tool_permissions.permits(&ToolId::new("fs_read").unwrap()));
+        assert!(!eff.tool_permissions.permits(&ToolId::new("fs_grep").unwrap()));
+    }
+
+    #[test]
+    fn child_cannot_remove_a_parent_deny() {
+        let parent = perms(&[], &["shell_run"]);
+        let child = perms(&["shell_run", "fs_read"], &[]);
+        let eff = child.overlay_on(&parent).unwrap();
+        assert!(!eff.tool_permissions.permits(&ToolId::new("shell_run").unwrap()));
+        assert!(eff.tool_permissions.permits(&ToolId::new("fs_read").unwrap()));
+        assert!(eff.validate().is_ok());
+    }
+
+    #[test]
+    fn child_with_empty_lists_inherits_the_parent() {
+        let parent = perms(&["fs_read"], &["shell_run"]);
+        let eff = SessionConfig::default().overlay_on(&parent).unwrap();
+        assert_eq!(eff.tool_permissions, parent.tool_permissions);
+        // A child narrowing an unrestricted parent keeps its own list.
+        let eff = perms(&["fs_read"], &[])
+            .overlay_on(&SessionConfig::default())
+            .unwrap();
+        assert_eq!(eff.tool_permissions.allow, tools(&["fs_read"]));
+    }
+
+    #[test]
+    fn disjoint_allow_lists_are_refused_rather_than_widened() {
+        // An empty intersection must never become "every tool".
+        let parent = perms(&["fs_read"], &[]);
+        let child = perms(&["shell_run"], &[]);
+        assert!(child.overlay_on(&parent).is_err());
+    }
+
+    #[test]
+    fn child_cannot_move_off_the_parents_executor() {
+        let pinned = ExecutorId::new();
+        let parent = SessionConfig {
+            executor: Some(pinned),
+            ..SessionConfig::default()
+        };
+        let child = SessionConfig {
+            executor: Some(ExecutorId::new()),
+            ..SessionConfig::default()
+        };
+        assert_eq!(child.overlay_on(&parent).unwrap().executor, Some(pinned));
+    }
+
+    proptest::proptest! {
+        #[test]
+        fn effective_child_tools_are_a_subset_of_the_parents(
+            p_allow in proptest::collection::btree_set(0u8..12, 0..8),
+            p_deny in proptest::collection::btree_set(0u8..12, 0..4),
+            c_allow in proptest::collection::btree_set(0u8..12, 0..8),
+            c_deny in proptest::collection::btree_set(0u8..12, 0..4),
+        ) {
+            let ids = |s: &std::collections::BTreeSet<u8>| -> Vec<ToolId> {
+                s.iter().map(|n| ToolId::new(format!("t{n}")).unwrap()).collect()
+            };
+            let mut p_allow_v = ids(&p_allow);
+            p_allow_v.retain(|t| !ids(&p_deny).contains(t));
+            let parent = SessionConfig {
+                tool_permissions: ToolPermissions { allow: p_allow_v, deny: ids(&p_deny) },
+                ..SessionConfig::default()
+            };
+            let mut c_allow_v = ids(&c_allow);
+            c_allow_v.retain(|t| !ids(&c_deny).contains(t));
+            let child = SessionConfig {
+                tool_permissions: ToolPermissions { allow: c_allow_v, deny: ids(&c_deny) },
+                ..SessionConfig::default()
+            };
+            if let Ok(eff) = child.overlay_on(&parent) {
+                proptest::prop_assert!(eff.validate().is_ok());
+                for n in 0u8..12 {
+                    let t = ToolId::new(format!("t{n}")).unwrap();
+                    if eff.tool_permissions.permits(&t) {
+                        proptest::prop_assert!(parent.tool_permissions.permits(&t));
+                    }
+                }
+            }
+        }
+    }
+
     #[test]
     fn overlay_prefers_self() {
         let base = SessionConfig {
@@ -767,7 +931,7 @@ mod tests {
             temperature: Some(1.0),
             ..SessionConfig::default()
         };
-        let eff = over.overlay_on(&base);
+        let eff = over.overlay_on(&base).unwrap();
         assert_eq!(eff.model, base.model);
         assert_eq!(eff.temperature, Some(1.0));
     }

@@ -559,7 +559,7 @@ impl SessionService {
                     .await?;
                 }
                 let config = match req.config {
-                    Some(c) => c.overlay_on(&src.config),
+                    Some(c) => c.overlay_on(&src.config)?,
                     None => src.config.clone(),
                 };
                 let head = self.ctx.ports.events.last_sequence(source).await?;

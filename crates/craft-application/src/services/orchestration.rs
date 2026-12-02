@@ -297,7 +297,7 @@ impl OrchestrationService {
         }
         let ancestors = ctx.ports.sessions.ancestors(parent_id).await?;
         let active = ctx.ports.sessions.count_active_children(parent_id).await?;
-        let mut config = req.config.clone().overlay_on(&parent.value.config);
+        let mut config = req.config.clone().overlay_on(&parent.value.config)?;
         config.agent_profile = Some(req.agent_id.clone());
         let title = req.title.clone().unwrap_or_else(|| {
             let t: String = req

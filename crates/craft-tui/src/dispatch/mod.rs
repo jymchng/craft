@@ -27,6 +27,9 @@ mod controls;
 #[cfg(test)]
 mod ergonomics_tests;
 mod hub;
+mod hub_feed;
+#[cfg(test)]
+mod hub_feed_tests;
 mod responses;
 
 pub use hub::{LEFT_HINT, dispatch_title};
@@ -529,6 +532,10 @@ impl<'a> Cx<'a> {
             (ConnectionStatus::Reconnecting { .. }, ConnectionStatus::Connected) => {
                 self.notify(NoticeLevel::Success, "Reconnected");
                 self.push(ClientAction::Refresh);
+                // The server forgot this connection's feed subscription.
+                self.state.client.connection = status;
+                self.hub_feed_reconnected();
+                return;
             }
             (_, ConnectionStatus::Closed { reason }) => {
                 let text = format!("Connection closed: {reason}. Restart the TUI to reconnect");
@@ -746,7 +753,11 @@ impl<'a> Cx<'a> {
                 self.state.ui.conversation.prompt.selected = number - 1;
                 // A digit decides at once, except for a dangerous request:
                 // there it only moves the focus and Enter has to confirm.
-                if !prompt::is_dangerous(approval.risk_level) {
+                // In the agent hub's peek every answer is number-then-Enter
+                // (agent-hub-research §10.15 item 1): the row under the
+                // cursor may have changed since the user last read it.
+                let in_hub = self.state.ui.navigation.current().as_str() == routes::AGENTS;
+                if !prompt::is_dangerous(approval.risk_level) && !in_hub {
                     self.prompt(PromptAction::Confirm);
                 }
             }
@@ -1368,14 +1379,19 @@ impl<'a> Cx<'a> {
         match action {
             ClientAction::Refresh => {
                 self.state.ui.last_refresh = Some(self.state.now);
-                self.request(ClientRequest::ListSessions);
-                self.request(ClientRequest::ListApprovals);
+                // While the hub's feed is live it keeps both lists current.
+                let fed = self.hub_visible() && self.state.ui.hub.feed.keeps_current();
+                if !fed {
+                    self.request(ClientRequest::ListSessions);
+                    self.request(ClientRequest::ListApprovals);
+                }
                 if self.hub_visible() {
                     self.state.ui.hub.last_poll = Some(self.state.now);
                     self.refresh_peek(false);
                 }
             }
             ClientAction::HubPoll => self.hub_poll(),
+            ClientAction::SaveHubPreferences => self.hub_prefs_save(),
             ClientAction::LeaveToHub => self.leave_to_hub(),
             ClientAction::PeekSession(session) => self.peek_session(session),
             ClientAction::OpenSession(session) => self.open_session(session),
@@ -1876,6 +1892,7 @@ impl<'a> Cx<'a> {
 
     /// Re-establishes the cross-cutting invariants after an event.
     fn settle(&mut self) {
+        self.hub_feed_follow();
         self.sync_approval_dialog();
         self.sync_prompt();
         self.flush_queue();

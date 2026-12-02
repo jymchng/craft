@@ -59,6 +59,33 @@ pub struct Shell {
     pub status: Rect,
 }
 
+/// The terminal title once the agent hub was shown: `N awaiting input ·
+/// craft agents` on the hub (the number of its counts line), `N awaiting
+/// input · craft` elsewhere (sessions other than the open one), without the
+/// number when nothing waits. `None` before the hub was shown: the title
+/// is left alone.
+#[must_use]
+pub fn terminal_title(state: &AppState) -> Option<String> {
+    use crate::state::hub;
+    if !state.ui.hub.shown {
+        return None;
+    }
+    let on_hub = state.ui.navigation.current().as_str() == routes::AGENTS;
+    let (waiting, base) = if on_hub {
+        (hub::counts(&hub::rows(state)).needs_you, "craft agents")
+    } else {
+        (
+            hub::attention_count(&state.app, &state.ui.hub, state.session_id()),
+            "craft",
+        )
+    };
+    Some(if waiting > 0 {
+        format!("{waiting} awaiting input \u{b7} {base}")
+    } else {
+        base.to_owned()
+    })
+}
+
 /// True when the terminal is too small for the interface.
 #[must_use]
 pub const fn too_small(area: Rect) -> bool {

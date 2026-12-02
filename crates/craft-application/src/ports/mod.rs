@@ -31,6 +31,7 @@ mod event_store;
 mod execution;
 mod file_snapshot;
 mod gateway;
+mod hub_state;
 mod ids;
 mod misc;
 mod page;
@@ -69,6 +70,11 @@ pub use file_snapshot::{
 };
 pub use gateway::{
     ApprovalSink, EventPublisher, ProviderUsageSink, ResumeContext, TurnOutcome, WorkerGateway,
+};
+pub use hub_state::{
+    ActivityKind, Attention, FEED_CURSOR_ENTITY, FeedBounds, FeedData, FeedEntry, FeedKind,
+    FeedScope, HubStateStore, NewFeedEntry, SeenMarker, SessionActivity, SessionHubState,
+    SessionUsage, StoredPreferences, feed_cursor_expired,
 };
 pub use ids::{IdGenerator, RandomIdGenerator};
 pub use misc::{

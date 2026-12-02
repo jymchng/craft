@@ -169,6 +169,8 @@ A key that no binding claims is text for the focused input.
 | screen:agents | Alt+Down | `agents.group_next` | Next group |
 | screen:agents | Alt+Up | `agents.group_prev` | Previous group |
 | screen:agents | ? | `agents.help` | Help (input empty) |
+| screen:agents | Shift+Down | `agents.move_down` | Move the row down in its group (saved for every client) |
+| screen:agents | Shift+Up | `agents.move_up` | Move the row up in its group (saved for every client) |
 | screen:agents | Right | `agents.open` | Open the selected session |
 | screen:agents | Space | `agents.peek` | Peek at the selected session |
 | screen:agents | Alt+p | `agents.pin` | Pin or unpin the session |

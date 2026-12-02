@@ -6,12 +6,15 @@
 //!   final acknowledgement), parks the draft, scroll and expansions in
 //!   `ConversationUi::drafts`, and shows the hub. Opening a row uses the
 //!   ordinary open path, which restores what was parked.
-//! * **Polling, only while the hub is visible.** `session.list` on a bounded
+//! * **Live data, only while the hub is visible.** The daemon-wide feed
+//!   (`dispatch::hub_feed`) keeps the rows current without polling. Against
+//!   a transport that cannot push, `feed.replay` is pulled on the hub
 //!   cadence (2 s by default, 10 s unfocused, doubling up to 30 s after
-//!   failures), then `permission.list` for each waiting session (the server
-//!   lists approvals per session only), then the peeked transcript when its
-//!   sequence moved. Nothing is polled while the hub is hidden or the
-//!   terminal is below the minimum size.
+//!   failures); against a server without the feed the phase 0 polling stays:
+//!   `session.list`, then `permission.list` for each waiting session, then
+//!   the peeked transcript when its sequence moved. Nothing is polled and no
+//!   feed runs while the hub is hidden or the terminal is below the minimum
+//!   size.
 //! * **Actions.** Dispatch (`session.create` then `turn.start`), rename
 //!   (`session.update`), stop (`session.interrupt`), archive (existing).
 //!   Every answer is followed by an immediate poll so the row reflects it.
@@ -33,7 +36,7 @@ use crate::navigation::routes;
 use crate::screens::agents::layout as hub_layout;
 use crate::screens::{Presentation, RenderContext};
 use crate::state::hub::{
-    self, HubKey, HubOrigin, LEFT_WINDOW_MS, MAX_APPROVAL_LISTS, MAX_PEEK_ENTRIES,
+    self, FeedMode, HubKey, HubOrigin, LEFT_WINDOW_MS, MAX_APPROVAL_LISTS, MAX_PEEK_ENTRIES,
     MIN_DISPATCH_CHARS,
 };
 use crate::state::{Dialog, MAX_APPROVALS, NOT_AVAILABLE, NoticeLevel};
@@ -147,8 +150,8 @@ impl Cx<'_> {
                     op: SessionOp::Detach,
                 });
             }
+            self.hub_mark_seen(&session.id, session.last_event_sequence);
             let hub = &mut self.state.ui.hub;
-            hub.mark_seen(&session.id, session.last_event_sequence);
             hub.workspace.clone_from(&session.workspace_id);
             hub.project.clone_from(&session.project_id);
             self.state.app.upsert_session(session.clone());
@@ -166,21 +169,40 @@ impl Cx<'_> {
 
     // ----- polling ----------------------------------------------------------------------------
 
-    /// One poll: the session list (the approvals of waiting sessions follow
-    /// its answer) and the peeked transcript.
+    /// One refresh, by the mode the server allows: with the feed nothing is
+    /// polled (a missing subscription is opened); pulling reads the next
+    /// `feed.replay` page; legacy polling reads the session list (the
+    /// approvals of waiting sessions follow its answer). The peeked
+    /// transcript is refreshed when it moved.
     pub(super) fn hub_poll(&mut self) {
         let (width, height) = self.state.ui.terminal.size;
         if layouts::too_small(Rect::new(0, 0, width, height)) {
             return;
         }
-        self.state.ui.hub.last_poll = Some(self.state.now);
-        self.request(ClientRequest::ListSessions);
+        match self.state.ui.hub.feed.mode {
+            FeedMode::Unknown | FeedMode::Push => {
+                if !self.state.ui.hub.feed.subscribed() && self.hub_feed_wanted() {
+                    self.hub_subscribe();
+                }
+            }
+            FeedMode::Pull => self.hub_pull(),
+            FeedMode::Legacy => {
+                self.state.ui.hub.last_poll = Some(self.state.now);
+                self.request(ClientRequest::ListSessions);
+            }
+        }
         self.refresh_peek(false);
     }
 
-    /// Polls when the hub is visible and the interval has passed.
+    /// Polls when the hub is visible and the interval has passed. With a
+    /// live feed nothing is due: only a subscription that failed is retried
+    /// on this cadence.
     pub(super) fn hub_tick(&mut self, now: DateTime<Utc>) {
         if !self.hub_visible() {
+            return;
+        }
+        let feed = &self.state.ui.hub.feed;
+        if matches!(feed.mode, FeedMode::Unknown | FeedMode::Push) && feed.subscribed() {
             return;
         }
         let hub = &self.state.ui.hub;
@@ -301,8 +323,12 @@ impl Cx<'_> {
         });
         // (`responses` keeps a dispatched session the list does not know yet;
         // it is in `sessions` here, so it stays "starting".)
-        hub.poll_failures = 0;
-        if !self.hub_visible() {
+        if hub.feed.mode == FeedMode::Legacy {
+            hub.poll_failures = 0;
+        }
+        // With the feed, approvals come from the cross-session list and
+        // decisions from the feed: nothing to poll per session.
+        if !self.hub_visible() || self.state.ui.hub.feed.mode != FeedMode::Legacy {
             return;
         }
         // Approvals of sessions that stopped waiting were decided (here or
@@ -508,10 +534,13 @@ impl Cx<'_> {
         });
     }
 
-    /// After an action of this client: poll now so the row reflects it.
+    /// After an action of this client: poll now so the row reflects it
+    /// (with a live feed the change arrives by itself).
     pub(super) fn hub_after_action(&mut self) {
-        if self.hub_visible() {
+        if self.hub_visible() && !self.state.ui.hub.feed.keeps_current() {
             self.hub_poll();
+        } else if self.hub_visible() && self.state.ui.hub.feed.mode == FeedMode::Pull {
+            self.hub_pull();
         }
     }
 

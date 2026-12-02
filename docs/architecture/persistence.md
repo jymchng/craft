@@ -274,6 +274,26 @@ down-migrations are not promised. Tests: fresh database, upgrade from a frozen v
 with rows, checksum tampering, interrupted migration, newer database, a lower-numbered migration
 shipped after a higher one.
 
+Versions may have holes and may land out of order: `0002`..`0010` are reserved for parallel
+branches and `0011_hub` shipped first. The runner applies **every embedded version that is not
+recorded**, in ascending order (not only versions above the highest applied one); the read-only
+open reports a missing lower version; the backup is then named
+`<db>.pre-migration-v<applied>-m<first pending>.bak` so it never collides with an older one.
+Test: `a_lower_numbered_migration_is_applied_after_a_higher_one`.
+
+### `0011_hub` (agent hub, ADR 0022)
+
+Additive: `hub_feed` (store-wide `feed_sequence AUTOINCREMENT`, unique `(session_id,
+event_sequence)`), `hub_session_state` (projection guard, status sequence, activity line, usage
+aggregate), `hub_seen` (per-principal monotonic seen markers, `WITHOUT ROWID`),
+`hub_preferences` (per-principal JSON document with a revision) and
+`idx_approvals_status_created` for cross-session approval listings. Existing sessions get a
+`hub_session_state` row with usage backfilled from their retained `turn.completed` events and the
+projection guard at their head (the relay never counts those turns again); their status sequence
+stays `NULL`, so an upgrade flags no old session for attention. Tests: fresh database has the hub
+tables; upgrade of a version-1 database with rows backfills usage; the `HubStateStore` contract
+runs on file and in-memory databases.
+
 ## SQLite-specific constructs and their PostgreSQL equivalents
 
 | SQLite construct | Where | PostgreSQL |

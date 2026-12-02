@@ -86,6 +86,12 @@ pub fn alt(code: KeyCode) -> TuiEvent {
     TuiEvent::Input(InputEvent::Key(KeyEvent::new(code, KeyModifiers::ALT)))
 }
 
+/// A key press with Shift.
+#[must_use]
+pub fn shift(code: KeyCode) -> TuiEvent {
+    TuiEvent::Input(InputEvent::Key(KeyEvent::new(code, KeyModifiers::SHIFT)))
+}
+
 /// One key event per character of `text` (`\n` becomes Enter).
 #[must_use]
 pub fn typed(text: &str) -> Vec<TuiEvent> {

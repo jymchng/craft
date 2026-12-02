@@ -100,7 +100,20 @@ impl Default for Harness {
 }
 
 impl Harness {
+    /// A harness against a server with every capability except the agent
+    /// hub's feed, seen markers and preferences (the phase 0 polling path);
+    /// [`Harness::with_hub`] adds them.
     pub fn new() -> Self {
+        let caps = Caps {
+            hub: crate::state::HubCaps::default(),
+            ..Caps::all()
+        };
+        Self::with_registries(Registries::builtin(), caps)
+    }
+
+    /// A harness against a server with every capability, the agent hub's
+    /// feed, seen markers and preferences included.
+    pub fn with_hub() -> Self {
         Self::with_registries(Registries::builtin(), Caps::all())
     }
 

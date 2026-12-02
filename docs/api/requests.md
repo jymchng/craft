@@ -157,7 +157,7 @@ request never undoes persisted effects; to stop agent work use `session.interrup
 |---|---|---|---|---|---|
 | `session.create` | `SessionCreateParams` | `SessionResult` | authenticated | `keyed` | The session is persisted before its first turn can start. |
 | `session.get` | `SessionGetParams` | `SessionResult` | session observer | `read_only` |  |
-| `session.list` | `SessionListParams` | `SessionListResult` | authenticated | `read_only` | Filters per PRD 6.3 (project, workspace, status, mode, agent, parent, dates, owner, tags, archived); sort by `last_activity` (default), `created_at`, `name`, `status`. |
+| `session.list` | `SessionListParams` | `SessionListResult` | authenticated | `read_only` | Filters per PRD 6.3 (project, workspace, status, mode, agent, parent, dates, owner, tags, archived); sort by `last_activity` (default), `created_at`, `name`, `status`. With the agent-hub store (the daemon always has one) each item also carries the **calling principal's** `attention` and `seen_sequence`, the daemon-kept `activity` line and the `usage` aggregate (see [`feed.*` and `hub.*`](#feed-and-hub-agent-hub)); `title_source` is always present. |
 | `session.update` | `SessionUpdateParams` | `SessionResult` | session editor | `natural` | Patch semantics and `expected_revision`, as `project.update`. |
 | `session.archive` | `SessionIdParams` | `SessionResult` | session editor | `natural` | Removes from active listings; history is kept. |
 | `session.unarchive` | `SessionIdParams` | `SessionResult` | session editor | `natural` |  |
@@ -181,6 +181,7 @@ request never undoes persisted effects; to stop agent work use `session.interrup
 | `session.set_permission_mode` | `SessionSetPermissionModeParams` | `SessionResult` | session editor | `natural` | Durable, daemon-enforced permission mode (`default`, `accept_edits`, `plan`, `bypass`) for subsequent tool permission evaluations; pending approvals are unaffected. `accept_edits`/`bypass` also need approval rights (owner); `bypass` needs `permissions.allow_bypass_mode` (else `unsupported_capability`). Emits `session.permission_mode.changed`; repeating the current mode changes nothing. |
 | `session.rewind` | `SessionRewindParams` | `SessionRewindResult` | session editor | `keyed` | Restore files (`mode: code`), the conversation (`conversation`, a non-destructive fork) or both to a turn boundary (`boundary: after` keeps the target turn, `before` undoes it too). Refused with `session_conflict` while a turn runs unless `interrupt: true`. Files changed outside Craft since the snapshot are reported as conflicts and nothing is applied (`applied: false`) unless `force: true`; a symlink or directory at a path is never written. `dry_run: true` returns the plan only. Emits `session.rewound` and, for code, `files.restored`. See `docs/architecture/checkpoints-and-rewind.md`. |
 | `session.checkpoints.list` | `SessionCheckpointsListParams` | `SessionCheckpointsListResult` | session observer | `read_only` | User turns, oldest first, with prompt preview, per-turn file change counts, not-restorable counts and the shell caveat (the rewind picker). |
+| `session.mark_seen` | `SessionMarkSeenParams` | `SessionMarkSeenResult` | session observer | `natural` | Records that the caller has seen the session up to `sequence` (default: the head; ahead of the head is `-32003`). Per principal, monotonic (never moves back). Clears `failed` / `completed_unseen` attention for this principal in every client and appends an `attention` feed entry visible only to the caller. Needs the hub store, else `-32009`. |
 
 ### `files.*`
 
@@ -197,7 +198,7 @@ request never undoes persisted effects; to stop agent work use `session.interrup
 | `turn.list` | `TurnListParams` | `TurnListResult` | session observer | `read_only` |  |
 | `turn.interrupt` | `TurnInterruptParams` | `TurnResult` | session editor | `natural` |  |
 | `turn.cancel` | `TurnCancelParams` | `TurnResult` | session editor | `natural` |  |
-| `turn.steer` | `TurnSteerParams` | `TurnSteerResult` | session editor | `keyed` | Injects guidance into the active turn. |
+| `turn.steer` | `TurnSteerParams` | `TurnSteerResult` | session editor | `keyed` | Injects guidance into the active turn. **Reply to `waiting_for_input`:** a session waiting for input still has its turn active, so `turn.steer` is the defined answer from any editor client on any transport: the text is recorded as a durable `user_message` item of that turn (`item.created`) before it is delivered to the runtime (`delivered: false` when no runtime holds the turn; the item stays durable). Send an idempotency key; `turn.start` is not the reply. |
 
 ### `item.*`
 
@@ -210,7 +211,7 @@ request never undoes persisted effects; to stop agent work use `session.interrup
 
 | Method | Params | Result | Auth / access | Idempotency | Notes |
 |---|---|---|---|---|---|
-| `permission.list` | `PermissionListParams` | `PermissionListResult` | session observer | `read_only` |  |
+| `permission.list` | `PermissionListParams` | `PermissionListResult` | session observer | `read_only` | Access is checked on the session when `session_id` is given; without it the call only needs authentication and filters per session. With `session_id`: that session's approvals. **Without `session_id`**: approvals of every session the caller can observe, `status` default `[pending]`, ordered by `(created_at, id)` ascending, keyset-paginated (`limit` at most 500, opaque `cursor`; a malformed cursor is `-32003`). Invisible sessions' approvals are never listed. Needs the hub store; without it the call is `-32003` as before. |
 | `permission.get` | `PermissionGetParams` | `PermissionResult` | session observer | `read_only` |  |
 | `permission.approve` | `PermissionApproveParams` | `PermissionDecisionResult` | session approver | `natural` | Atomic: exactly one decision is ever applied; identical repeat returns `applied: false`; conflicting or late decisions fail with `session_conflict`. `scope` other than `once` must be one of the approval's `offered_scopes` (else `validation_error`, nothing decided) and creates an "allow for ..." grant; `expires_at` bounds that grant. The result's `grant` says whether it was created or why it was refused; a refused grant never undoes the approval. |
 | `permission.reject` | `PermissionRejectParams` | `PermissionDecisionResult` | session approver | `natural` | Same atomicity rules as approve. |
@@ -296,6 +297,20 @@ request never undoes persisted effects; to stop agent work use `session.interrup
 | `event.list` | `EventListParams` | `EventListResult` | session observer | `read_only` | Filtered, opaque-cursor query of the durable log. |
 | `event.ack` | `AckParams` | `AckResult` | session observer | `natural` | Monotonic; may be sent as a notification. |
 | `event.snapshot` | `EventSnapshotParams` | `EventSnapshotResult` | session observer | `read_only` | Bootstrap and recovery from `cursor_expired`: subscribe with `after_sequence = snapshot.last_event_sequence`. |
+
+### `feed.*` and `hub.*` (agent hub)
+
+The daemon-wide feed and the per-principal hub state (ADR 0022). All are authorized per caller:
+the feed shows only sessions the caller can observe and the caller's own principal entries;
+preferences are keyed by the authenticated user. Without the hub store they answer `-32009`.
+
+| Method | Params | Result | Auth / access | Idempotency | Notes |
+|---|---|---|---|---|---|
+| `feed.subscribe` | `FeedSubscribeParams` | `FeedSubscribeResult` | authenticated | `natural` | Replay-to-live subscription to the daemon-wide feed: `feed.notify` batches with `phase = replay` up to `replayed_through`, an empty `live` marker, then live batches with contiguous coverage. `after_feed_sequence` absent: live from the head; `0`: the whole retained feed. Filters: `workspace_path_prefix` (component-wise), `kinds`, `session_ids` (at most 256). `cursor_invalid` (`-32007`) when ahead of the head, `cursor_expired` (`-32008`) below the retained floor. Bidirectional transports only. |
+| `feed.unsubscribe` | `FeedUnsubscribeParams` | `FeedUnsubscribeResult` | authenticated | `natural` | Only feed subscriptions of this connection; `unsubscribed: false` otherwise. |
+| `feed.replay` | `FeedReplayParams` | `FeedReplayResult` | authenticated | `read_only` | Pull model for every transport: visible entries after the cursor (`limit` default 100, at most 500), the resume cursor `through_feed_sequence` (advances over entries the caller cannot see) and `has_more`. Same cursor errors as `feed.subscribe`. |
+| `hub.preferences.get` | `{}` | `HubPreferencesResult` | authenticated | `read_only` | The caller's pins, manual order, grouping and collapsed groups; defaults with `revision: 0` when never set. |
+| `hub.preferences.set` | `HubPreferencesSetParams` | `HubPreferencesResult` | authenticated | `natural` | Replaces the document. `expected_revision` is a compare-and-set (`0`: never set; stale: `-32005`). Bounds: `pinned` at most 100 and `order` at most 1000 unique session ids; `collapsed_groups` at most 32 unique keys of 1-64 `[a-z0-9_:.-]` (`-32003` otherwise). Appends a `preferences` feed entry for the caller's other clients. |
 
 ### `diagnostics.*`
 
@@ -418,6 +433,7 @@ them. They are conveniences over durable state, never the source of truth
 | `event.notify` | notification | `EventBatch` | n/a | `session.subscribe` |
 | `stream.notify` | notification | `StreamNotifyParams` | n/a | `streaming` (and a subscription to the session). Live-only, best effort, never replayed ([events.md](events.md#ephemeral-stream-updates)). |
 | `presence.notify` | notification | `PresenceNotifyParams` | n/a | none |
+| `feed.notify` | notification | `FeedBatch` | n/a | none (only after `feed.subscribe`). Durable: replayable with `feed.replay` ([events.md](events.md#daemon-wide-feed)). |
 | `permission.request` | request | `PermissionRequestParams` | `PermissionRequestResult` | `interactive_approval` |
 | `input.request` | request | `InputRequestParams` | `InputRequestResult` | `message.input` |
 | `client.ping` | request | `{}` | `{}` | none |

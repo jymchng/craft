@@ -296,7 +296,7 @@ completion, then close. A client that stays subscribed receives the events that 
 | worker actor, heartbeat, one task per turn | `WorkerHost` | step 2 (the supervisor signals its workers) |
 | managed process supervisors | `ProcessManager` | step 2, per `[shutdown] process_policy` |
 | process event recorder | `ProcessEventRecorder` | step 3 |
-| outbox relay | `RelayHandle` | flushed in step 4, stopped in step 6 |
+| outbox relay (session hub, then the agent-hub projection; ADR 0022) | `RelayHandle` | flushed in step 4, stopped in step 6 |
 | approval sweeper | `SweeperHandle` | step 6 |
 | replay reconciler (finishes replays whose turn ended; `docs/architecture/replay.md`) | `ReconcilerHandle` | step 6 |
 | `system.shutdown` watcher, signal listener | `DaemonHandle` | step 9 |

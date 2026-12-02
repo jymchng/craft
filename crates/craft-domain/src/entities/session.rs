@@ -252,6 +252,35 @@ impl SessionStatusView {
     }
 }
 
+/// Where a session's title came from.
+///
+/// A title a person chose is never replaced by the daemon. Records written
+/// before this field existed deserialize as [`TitleSource::User`], so an
+/// upgrade can never make an existing title eligible for replacement.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TitleSource {
+    /// Set by a person (at creation or through `session.update`), or unknown.
+    #[default]
+    User,
+    /// The creator gave no title; the session carries the placeholder.
+    Placeholder,
+    /// Suggested by the daemon from the first user message.
+    Suggested,
+}
+
+impl TitleSource {
+    /// Stable wire name.
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::User => "user",
+            Self::Placeholder => "placeholder",
+            Self::Suggested => "suggested",
+        }
+    }
+}
+
 /// Parameters for creating a session.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct NewSession {
@@ -286,6 +315,9 @@ pub struct Session {
     pub owner_id: UserId,
     /// Human-readable title.
     pub title: String,
+    /// Where `title` came from (user, placeholder or daemon suggestion).
+    #[serde(default)]
+    pub title_source: TitleSource,
     /// Description.
     #[serde(default)]
     pub description: String,
@@ -395,6 +427,11 @@ impl Session {
         params: NewSession,
         now: DateTime<Utc>,
     ) -> DomainResult<Self> {
+        let title_source = if params.title.is_some() {
+            TitleSource::User
+        } else {
+            TitleSource::Placeholder
+        };
         let title = params
             .title
             .unwrap_or_else(|| "Untitled session".to_owned());
@@ -411,6 +448,7 @@ impl Session {
             depth,
             owner_id,
             title,
+            title_source,
             description: params.description,
             status: SessionStatus::INITIAL,
             execution_mode: params.execution_mode,
@@ -519,13 +557,34 @@ impl Session {
         Ok(())
     }
 
-    /// Rename the session.
+    /// Rename the session. This is a person's choice: the title is never
+    /// replaced by a daemon suggestion afterwards.
     pub fn set_title(&mut self, title: impl Into<String>, now: DateTime<Utc>) -> DomainResult<()> {
         let title = title.into();
         validate_label("title", &title, 256)?;
         self.title = title;
+        self.title_source = TitleSource::User;
         self.updated_at = now;
         Ok(())
+    }
+
+    /// Apply a daemon-suggested title. Only a session that still carries its
+    /// placeholder title accepts one: returns `Ok(false)` and changes nothing
+    /// when the title was set by a person or was already suggested.
+    pub fn apply_suggested_title(
+        &mut self,
+        title: impl Into<String>,
+        now: DateTime<Utc>,
+    ) -> DomainResult<bool> {
+        if self.title_source != TitleSource::Placeholder {
+            return Ok(false);
+        }
+        let title = title.into();
+        validate_label("title", &title, 256)?;
+        self.title = title;
+        self.title_source = TitleSource::Suggested;
+        self.updated_at = now;
+        Ok(true)
     }
 
     /// Mark `turn` as the single active turn. Fails if another turn is active.

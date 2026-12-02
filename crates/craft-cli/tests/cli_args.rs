@@ -407,8 +407,20 @@ fn a_token_can_never_be_passed_as_an_argument() {
 #[test]
 fn agents_opens_the_terminal_ui_on_the_hub() {
     let cli = parse(&["agents"]).unwrap();
-    assert!(matches!(cli.command, Some(Command::Agents)));
+    assert!(matches!(
+        cli.command,
+        Some(Command::Agents(ref args)) if args.workspace.is_none()
+    ));
     assert!(parse(&["agents", "extra"]).is_err());
+    let scoped = parse(&["agents", "--workspace", "/src/app"]).unwrap();
+    match scoped.command {
+        Some(Command::Agents(args)) => assert_eq!(
+            args.workspace.as_deref(),
+            Some(std::path::Path::new("/src/app"))
+        ),
+        other => panic!("expected agents, got {other:?}"),
+    }
+    assert!(parse(&["agents", "--workspace"]).is_err());
 }
 
 #[test]

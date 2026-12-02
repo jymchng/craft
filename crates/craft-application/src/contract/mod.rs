@@ -49,6 +49,7 @@ use crate::ports::{
 pub mod api_token;
 pub mod approval;
 pub mod event_store;
+pub mod hub_state;
 pub mod idempotency;
 pub mod session;
 pub mod turn;

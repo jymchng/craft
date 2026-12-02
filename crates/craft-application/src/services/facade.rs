@@ -68,16 +68,17 @@ use super::diagnostics::DiagnosticsService;
 use super::event::EventService;
 use super::hub::SubscriptionHub;
 use super::orchestration::OrchestrationService;
+use super::overview::{FanoutSink, OverviewService};
 use super::permission::PermissionService;
 use super::project::{ProjectService, WorkspaceService};
 use super::recovery::RecoveryService;
-use super::relay::{OutboxRelay, RelayHandle};
+use super::relay::{OutboxRelay, RelayHandle, RelaySink};
 use super::session::SessionService;
 use super::session_controls::{ControlsConfig, SessionControlService};
 use super::settlement::{ReactingSink, SettlementReactor};
 use super::turn::TurnService;
 use super::workspace_view::{NoWorkspaceInspector, WorkspaceInspector, WorkspaceViewService};
-use crate::ports::UsageRepo;
+use crate::ports::{HubStateStore, UsageRepo};
 
 /// Every service, wired over one context and one subscription hub.
 #[derive(Debug, Clone)]
@@ -118,6 +119,10 @@ pub struct Services {
     pub replay: ReplayService,
     /// Timelines, traces, explicit checkpoints and diagnostic export.
     pub debug: DebugService,
+    /// Agent-hub capabilities: feed, attention, preferences, activity and
+    /// usage, cross-session approvals. Disabled until
+    /// [`with_hub_state`](Self::with_hub_state) provides a store.
+    pub overview: OverviewService,
 }
 
 /// The out-call ports of the session controls, wired by the composition root.
@@ -190,9 +195,19 @@ impl Services {
             diagnostics: DiagnosticsService::new(Arc::clone(&ctx)),
             replay: ReplayService::new(Arc::clone(&ctx)),
             debug: DebugService::new(Arc::clone(&ctx)),
+            overview: OverviewService::disabled(Arc::clone(&ctx)),
             hub,
             ctx,
         }
+    }
+
+    /// Enable the agent-hub capabilities over `store` (the daemon passes its
+    /// SQLite store). Must be called before [`start_relay`](Self::start_relay)
+    /// so the relay also drives the hub projection.
+    #[must_use]
+    pub fn with_hub_state(mut self, store: Arc<dyn HubStateStore>) -> Self {
+        self.overview = OverviewService::new(Arc::clone(&self.ctx), store);
+        self
     }
 
     /// Replace the session-control ports (catalog, usage, inspector).
@@ -216,21 +231,34 @@ impl Services {
     ///
     /// The caller owns the handle: call
     /// [`RelayHandle::shutdown`] (bounded by a deadline) during daemon shutdown.
+    ///
+    /// With a hub store ([`with_hub_state`](Self::with_hub_state)) the relay
+    /// delivers each batch to the hub first and then to the hub projection
+    /// ([`FanoutSink`]).
     #[must_use]
     pub fn start_relay(&self) -> RelayHandle {
-        OutboxRelay::start_with_sink(
-            Arc::clone(&self.ctx),
-            Arc::new(ReactingSink::new(
-                Arc::clone(&self.hub),
-                self.settlement_reactor(),
-            )),
-        )
+        OutboxRelay::start_with_sink(Arc::clone(&self.ctx), self.relay_sink())
     }
 
     /// The reactor applied by [`start_relay`](Self::start_relay).
     #[must_use]
     pub fn settlement_reactor(&self) -> SettlementReactor {
         SettlementReactor::new(self.orchestration.clone(), self.turns.clone())
+    }
+
+    /// The sink [`start_relay`](Self::start_relay) delivers into (also for
+    /// manual relays in tests): the session hub plus the settlement reactor,
+    /// then (with a hub store) the agent-hub projection.
+    #[must_use]
+    pub fn relay_sink(&self) -> Arc<dyn RelaySink> {
+        let primary: Arc<dyn RelaySink> = Arc::new(ReactingSink::new(
+            Arc::clone(&self.hub),
+            self.settlement_reactor(),
+        ));
+        match self.overview.projector() {
+            Some(projector) => Arc::new(FanoutSink { primary, projector }),
+            None => primary,
+        }
     }
 
     /// Install the debugging collaborators: the execution plane's replay

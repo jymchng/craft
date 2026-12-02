@@ -23,6 +23,7 @@ pub mod external;
 pub mod facade;
 pub mod hub;
 pub mod orchestration;
+pub mod overview;
 pub mod permission;
 pub mod principal;
 pub mod project;
@@ -74,6 +75,10 @@ pub use hub::{
 pub use orchestration::{
     ChildInspection, ChildOutcome, ChildStop, ChildView, ChildWorktree, CollectedResult,
     DelegateTask, InTurnResult, OrchestrationService, SpawnChild,
+};
+pub use overview::{
+    ApprovalPage, FeedFilter, FeedFrame, FeedPage, FeedSubscription, GroupMode, HubPreferences,
+    OverviewService, PreferencesView, SeenResult, SessionOverview,
 };
 pub use permission::{MAX_MODE_REASON_CHARS, PermissionService, PolicyListing};
 pub use principal::{Grant, Principal, SessionAccess};

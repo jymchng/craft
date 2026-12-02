@@ -18,6 +18,11 @@
 //!   subscription. The task that opens a session delivers the snapshot
 //!   first and then forwards the stream, so the dispatcher always sees
 //!   "snapshot, then events after it" in order.
+//! * **One feed**: the agent hub's `feed.subscribe` runs on its own task
+//!   ([`ClientRunner::stop_feed`] ends it; a new `FeedSubscribe` replaces
+//!   it). It listens before subscribing, answers the request, then forwards
+//!   the batches of its own subscription id; on stop it unsubscribes within
+//!   a short deadline.
 //!
 //! Closing or crashing never touches a session: the runner only reads,
 //! subscribes and forwards explicit user commands.
@@ -25,18 +30,19 @@
 use std::collections::HashMap;
 use std::time::Duration;
 
-use craft_client::{Client, ClientError, SubscribeOptions};
+use craft_client::{Client, ClientError, FeedStreamItem, SubscribeOptions};
 use craft_protocol::dto::{DecisionKind, SessionConfig};
 use craft_protocol::error::ErrorKind;
 use craft_protocol::ids::{IdempotencyKey, SessionId};
 use craft_protocol::methods::{
-    EventSnapshotParams, ForkPoint, PermissionApproveParams, PermissionListParams,
+    EventSnapshotParams, FeedFilter, FeedReplayParams, FeedSubscribeParams, FeedUnsubscribeParams,
+    ForkPoint, HubPreferencesSetParams, PermissionApproveParams, PermissionListParams,
     PermissionRejectParams, ProcessListParams, RewindBoundary, SessionAttachParams,
     SessionCancelParams, SessionCheckpointsListParams, SessionDetachParams, SessionForkParams,
-    SessionIdParams, SessionInterruptParams, SessionListParams, SessionResumeParams,
-    SessionRewindParams, SessionSetExecutionModeParams, SessionTreeParams, SessionUpdateParams,
-    TranscriptGetParams, TurnInput, TurnStartParams, TurnSteerParams, WorkspaceGetParams,
-    WorkspaceListParams,
+    SessionIdParams, SessionInterruptParams, SessionListParams, SessionMarkSeenParams,
+    SessionResumeParams, SessionRewindParams, SessionSetExecutionModeParams, SessionTreeParams,
+    SessionUpdateParams, TranscriptGetParams, TurnInput, TurnStartParams, TurnSteerParams,
+    WorkspaceGetParams, WorkspaceListParams,
 };
 use craft_protocol::pagination::PageRequest;
 use craft_protocol::{ErrorCode, dto::ApprovalStatus};
@@ -50,7 +56,8 @@ use super::request::{
 };
 use super::{controls, intake};
 use crate::events::{
-    AppEvent, ConnectionStatus, ErrorClass, FailureKind, StreamEvent, TuiEvent, TuiFailure,
+    AppEvent, ConnectionStatus, ErrorClass, FailureKind, FeedEvent, StreamEvent, TuiEvent,
+    TuiFailure,
 };
 
 /// Rows requested per list call.
@@ -60,6 +67,8 @@ const LIST_LIMIT: u32 = 200;
 const SESSION_PAGES: usize = 3;
 /// Transcript entries fetched for the hub's peek.
 const PEEK_ENTRIES: u32 = 8;
+/// How long a stopped feed waits for `feed.unsubscribe` to be answered.
+const FEED_UNSUBSCRIBE: Duration = Duration::from_millis(500);
 
 /// Executes client requests and owns the session subscription.
 #[derive(Debug)]
@@ -70,6 +79,7 @@ pub struct ClientRunner {
     cancel: CancellationToken,
     requests: HashMap<RequestId, AbortHandle>,
     subscription: Option<(SessionId, CancellationToken)>,
+    feed: Option<CancellationToken>,
 }
 
 impl ClientRunner {
@@ -83,6 +93,7 @@ impl ClientRunner {
             cancel: CancellationToken::new(),
             requests: HashMap::new(),
             subscription: None,
+            feed: None,
         }
     }
 
@@ -97,6 +108,12 @@ impl ClientRunner {
                 self.unsubscribe_all();
                 let token = self.cancel.child_token();
                 self.subscription = Some((session_id.clone(), token.clone()));
+                Some(token)
+            }
+            ClientRequest::FeedSubscribe { .. } => {
+                self.stop_feed();
+                let token = self.cancel.child_token();
+                self.feed = Some(token.clone());
                 Some(token)
             }
             _ => None,
@@ -114,6 +131,15 @@ impl ClientRunner {
                     // Cancellation of this task goes through the stream
                     // token, so that the subscription is closed gracefully.
                     open_session(&client, id, session_id, attach, subscribe, &events, token).await;
+                }
+                (
+                    ClientRequest::FeedSubscribe {
+                        after,
+                        workspace_prefix,
+                    },
+                    Some(token),
+                ) => {
+                    feed(&client, id, after, workspace_prefix, &events, token).await;
                 }
                 (request, _) => {
                     tokio::select! {
@@ -151,6 +177,14 @@ impl ClientRunner {
         }
     }
 
+    /// Ends the agent hub's feed subscription (it unsubscribes within a
+    /// short deadline). Nothing happens without one.
+    pub fn stop_feed(&mut self) {
+        if let Some(token) = self.feed.take() {
+            token.cancel();
+        }
+    }
+
     /// Collects finished tasks. Called on every use; cheap.
     pub fn reap(&mut self) {
         while let Some(result) = self.tasks.try_join_next() {
@@ -172,7 +206,13 @@ impl ClientRunner {
     /// The connection state of the underlying client.
     #[must_use]
     pub fn connection(&self) -> ConnectionStatus {
-        match self.client.connection_state() {
+        Self::status_of(self.client.connection_state())
+    }
+
+    /// The TUI's view of an SDK connection state.
+    #[must_use]
+    pub fn status_of(state: craft_client::ConnectionState) -> ConnectionStatus {
+        match state {
             craft_client::ConnectionState::Connected => ConnectionStatus::Connected,
             craft_client::ConnectionState::Reconnecting { attempt, cause } => {
                 ConnectionStatus::Reconnecting { attempt, cause }
@@ -187,6 +227,7 @@ impl ClientRunner {
     /// chance to unsubscribe cleanly within the deadline.
     pub async fn shutdown(&mut self, deadline: Duration) -> usize {
         self.unsubscribe_all();
+        self.stop_feed();
         self.cancel.cancel();
         let joined = tokio::time::timeout(deadline, async {
             while self.tasks.join_next().await.is_some() {}
@@ -313,8 +354,46 @@ async fn perform(client: &Client, request: ClientRequest) -> Result<ResponseData
             };
             ResponseData::Approvals(client.permissions().list(params).await?.items)
         }
-        ClientRequest::OpenSession { .. } => {
-            return Err(ClientError::Config("open is handled separately".to_owned()));
+        ClientRequest::OpenSession { .. } | ClientRequest::FeedSubscribe { .. } => {
+            return Err(ClientError::Config(
+                "streams are handled separately".to_owned(),
+            ));
+        }
+        ClientRequest::FeedReplay {
+            after,
+            limit,
+            workspace_prefix,
+        } => {
+            let params = FeedReplayParams {
+                after_feed_sequence: after,
+                limit: Some(limit),
+                filter: feed_filter(workspace_prefix),
+            };
+            ResponseData::FeedPage(Box::new(client.feed().replay(params).await?))
+        }
+        ClientRequest::MarkSeen {
+            session_id,
+            sequence,
+        } => {
+            let params = SessionMarkSeenParams {
+                session_id,
+                sequence,
+            };
+            ResponseData::Seen(Box::new(client.sessions().mark_seen(params).await?))
+        }
+        ClientRequest::GetHubPreferences => {
+            ResponseData::HubPreferences(Box::new(client.hub().preferences_get().await?))
+        }
+        ClientRequest::SetHubPreferences {
+            preferences,
+            expected_revision,
+            ..
+        } => {
+            let params = HubPreferencesSetParams {
+                preferences,
+                expected_revision: Some(expected_revision),
+            };
+            ResponseData::HubPreferences(Box::new(client.hub().preferences_set(params).await?))
         }
         request @ (ClientRequest::ListModels
         | ClientRequest::SetModel { .. }
@@ -675,6 +754,107 @@ async fn open_session(
     }
     // Flushes the final acknowledgement and unsubscribes (bounded by the SDK).
     subscription.close().await;
+}
+
+fn feed_filter(workspace_prefix: Option<String>) -> FeedFilter {
+    FeedFilter {
+        workspace_path_prefix: workspace_prefix,
+        ..FeedFilter::default()
+    }
+}
+
+/// Subscribes to the daemon-wide feed, answers the request, then forwards
+/// the batches of this subscription until `token` is cancelled, the server
+/// ends it (`resync_required`) or this listener lags. Listens before
+/// subscribing so no replay batch is missed.
+async fn feed(
+    client: &Client,
+    id: RequestId,
+    after: Option<u64>,
+    workspace_prefix: Option<String>,
+    events: &mpsc::Sender<TuiEvent>,
+    token: CancellationToken,
+) {
+    let mut stream = client.feed_notifications();
+    let params = FeedSubscribeParams {
+        after_feed_sequence: after,
+        filter: feed_filter(workspace_prefix),
+    };
+    let subscribed = tokio::select! {
+        biased;
+        () = token.cancelled() => return,
+        result = client.feed().subscribe(params) => result,
+    };
+    let (result, subscription) = match subscribed {
+        Ok(result) => (
+            Ok(ResponseData::FeedSubscribed {
+                subscription_id: result.subscription_id.clone(),
+                after: result.after_feed_sequence,
+                replayed_through: result.replayed_through,
+            }),
+            Some(result.subscription_id),
+        ),
+        Err(error) => (Err(failure(error)), None),
+    };
+    if events
+        .send(TuiEvent::Background(ClientResponse { id, result }))
+        .await
+        .is_err()
+    {
+        return;
+    }
+    let Some(subscription) = subscription else {
+        return;
+    };
+    let forward = |event: FeedEvent| events.send(TuiEvent::Application(AppEvent::Feed(event)));
+    let mut ended_by_server = false;
+    loop {
+        let item = tokio::select! {
+            biased;
+            () = token.cancelled() => break,
+            item = stream.next() => item,
+        };
+        let event = match item {
+            Some(FeedStreamItem::Batch(batch)) if batch.subscription_id == subscription => {
+                FeedEvent::Batch {
+                    generation: id,
+                    batch: Box::new(batch),
+                }
+            }
+            Some(FeedStreamItem::ResyncRequired {
+                subscription_id,
+                after_feed_sequence,
+            }) if subscription_id.as_ref().is_none_or(|s| s == &subscription) => {
+                ended_by_server = true;
+                let _ = forward(FeedEvent::Resync {
+                    generation: id,
+                    after: after_feed_sequence,
+                })
+                .await;
+                break;
+            }
+            Some(FeedStreamItem::Lagged { .. }) => {
+                let _ = forward(FeedEvent::Lagged { generation: id }).await;
+                break;
+            }
+            // Another subscription's batch, or something newer than this
+            // version knows.
+            Some(_) => continue,
+            None => {
+                let _ = forward(FeedEvent::Ended { generation: id }).await;
+                break;
+            }
+        };
+        if forward(event).await.is_err() {
+            break;
+        }
+    }
+    if !ended_by_server {
+        let params = FeedUnsubscribeParams {
+            subscription_id: subscription,
+        };
+        let _ = tokio::time::timeout(FEED_UNSUBSCRIBE, client.feed().unsubscribe(params)).await;
+    }
 }
 
 fn failure(error: ClientError) -> TuiFailure {

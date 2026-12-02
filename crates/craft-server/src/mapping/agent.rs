@@ -47,6 +47,9 @@ pub(crate) fn session_summary(s: &d::Session) -> HandlerResult<w::SessionSummary
         current_turn_id: s.current_turn_id.as_ref().map(wire).transpose()?,
         last_event_sequence: s.last_event_sequence.map_or(0, |q| q.get()),
         updated_at: s.updated_at,
+        attention: None,
+        activity: None,
+        usage: None,
     })
 }
 

@@ -79,6 +79,32 @@ macro_rules! contract_tests {
     };
 }
 
+/// The hub store contract (migration `0011_hub`) on a temp file and in memory.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn hub_state_suite() {
+    use craft_application::ports::HubStateStore;
+    let dir = Arc::new(tempfile::tempdir().expect("tempdir"));
+    contract::hub_state::run(&|clock: Arc<ManualClock>| {
+        let dir = Arc::clone(&dir);
+        async move {
+            let n = COUNTER.fetch_add(1, Ordering::SeqCst);
+            let path = dir.path().join(format!("hub-{n}.db"));
+            let store = SqliteStore::open_with_clock(StorageConfig::file(path), clock)
+                .await
+                .expect("open file store");
+            Arc::new(store) as Arc<dyn HubStateStore>
+        }
+    })
+    .await;
+    contract::hub_state::run(&|clock: Arc<ManualClock>| async move {
+        let store = SqliteStore::in_memory(clock)
+            .await
+            .expect("open in-memory store");
+        Arc::new(store) as Arc<dyn HubStateStore>
+    })
+    .await;
+}
+
 contract_tests! {
     event_store_suite => event_store,
     session_suite => session,

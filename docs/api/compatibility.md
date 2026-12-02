@@ -147,6 +147,22 @@ Added **within protocol version 1**: `PROTOCOL_VERSION` is unchanged.
 | Wire enums `RewindMode`, `RewindBoundary`, `FileRestoreAction`, `FileRestoreStatus`, `FileChangeKind` | Each has an `unknown` catch-all, so values added later decode. |
 | `session.fork` lineage | A fork's model context now includes the source's items up to the fork point (the documented intent of `session.fork`; previously forks started with an empty context). |
 
+## Additive revision: agent hub (feed, attention, preferences)
+
+Added **within protocol version 1** (ADR 0022); every change is additive and old clients keep
+working unchanged.
+
+| Addition | Compatibility notes |
+|---|---|
+| Methods `feed.subscribe`, `feed.unsubscribe`, `feed.replay`, `session.mark_seen`, `hub.preferences.get`, `hub.preferences.set` | New methods. Older servers answer `-32601`; a server without the hub store answers `-32009`. Check `system.capabilities` (`methods`) before relying on them, and keep the polling path as the fallback. |
+| Notification `feed.notify` | Sent only to connections that called `feed.subscribe`; receivers ignore unknown notifications anyway. |
+| `permission.list` without `session_id` | Previously `-32003 validation`; now lists approvals across every session the caller can observe (default `status: [pending]`, keyset cursor). Calls **with** `session_id` are unchanged. A server without the hub store keeps the old validation error. |
+| `Session` fields `title_source`, `attention`, `seen_sequence`, `activity`, `usage`; `SessionSummary` fields `attention`, `activity`, `usage` | Optional, omitted when unknown (older server, or no hub store). `attention` is per calling principal. Clients that do not know them ignore them. |
+| Daemon-suggested titles | A session created **without** a title (`title_source: placeholder`) may be renamed by the daemon after its first turn completes, through an ordinary `session.updated` event (`title_source: suggested`). A title given at creation or through `session.update` is never replaced. |
+| Enums `Attention`, `ActivityKind`, `TitleSource`, `FeedEntryKind`, `HubGroupMode` | Forward-compatible (`unknown` catch-all). |
+| SDK `Client::feed_notifications`, `Client::connection_states` | New SDK surface (feed batches; awaitable connection-state changes). `ServerNotification` gains the `Feed` variant: exhaustive matches in Rust consumers need an arm. |
+| Storage migration `0011_hub` | Additive tables and one index; existing rows untouched. See `docs/architecture/persistence.md`. |
+
 ## Server conformance fix: durable event payloads
 
 A **server bug fix towards the documented contract**, not a protocol change.

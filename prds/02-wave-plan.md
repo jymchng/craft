@@ -330,4 +330,4 @@ The same safety rules as the earlier Claude Code studies apply:
 
 ### 2026-12-02: owner decision on agenthicc
 
-No recommendation from the agenthicc study is adopted. The study (`docs/research/workflows/agenthicc-study.md`) is kept as a descriptive record only. PRD 05's "Lessons from agenthicc" section and its agenthicc references were removed, and the Wave 7 design will be decided independently.
+No recommendation from the agenthicc study is adopted, and the study document was deleted at the owner's request. PRD 05's "Lessons from agenthicc" section and its agenthicc references were removed, and the Wave 7 design will be decided independently.

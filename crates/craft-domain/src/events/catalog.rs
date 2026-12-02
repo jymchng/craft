@@ -574,6 +574,12 @@ mod tests {
                     && seg.bytes().all(|b| b.is_ascii_lowercase() || b == b'_')),
                 "{t}"
             );
+            // Monitors are background processes: `monitor.*` is in the
+            // process category (WP5).
+            if t.as_str().starts_with("monitor.") {
+                assert_eq!(t.category(), EventCategory::Process, "{t}");
+                continue;
+            }
             assert!(t.as_str().starts_with(match t.category() {
                 EventCategory::Session => "session.",
                 EventCategory::Turn => "turn.",

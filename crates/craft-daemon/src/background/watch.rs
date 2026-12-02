@@ -36,7 +36,7 @@ enum End {
     /// Shutting down: record nothing.
     Shutdown,
     /// The manager reported the final record.
-    Record(craft_domain::entities::ProcessRecord),
+    Record(Box<craft_domain::entities::ProcessRecord>),
     /// The manager no longer knows the process.
     Unknown,
 }
@@ -47,7 +47,7 @@ async fn wait_end(inner: &Inner, task: &BackgroundTask) -> End {
         () = inner.cancel.cancelled() => End::Shutdown,
         r = inner.manager.wait(task.process_id) => match r {
             Ok(rec) if inner.cancel.is_cancelled() => { let _ = rec; End::Shutdown }
-            Ok(rec) => End::Record(rec),
+            Ok(rec) => End::Record(Box::new(rec)),
             Err(_) => End::Unknown,
         },
     }
@@ -57,7 +57,7 @@ async fn wait_end(inner: &Inner, task: &BackgroundTask) -> End {
 pub(super) async fn shell(inner: Arc<Inner>, task: BackgroundTask) {
     let record = match wait_end(&inner, &task).await {
         End::Shutdown => return,
-        End::Record(r) => Some(r),
+        End::Record(r) => Some(*r),
         End::Unknown => None,
     };
     // A detached process (shutdown policy `detach`) is still live: leave it

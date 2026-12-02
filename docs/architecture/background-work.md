@@ -292,3 +292,10 @@ A refused start is a model-visible tool error `background.limit_exceeded`
   reported lost; T-MON-06 parity, honestly reported).
 * `process.list` still lists only the session's current runtime's processes;
   `monitor.list` lists monitors; there is no combined `task.list` yet.
+* Open investigation: two `run_in_background` calls of one model reply that
+  both pass admission race; the loser stops its process and returns
+  `background.limit_exceeded`. On a heavily loaded host its result commit
+  was seen to wait for the single SQLite writer until `acquire_timeout`
+  while the pool reported the writer idle (sqlx 0.9 pool). The turn then
+  ends with "tool call did not complete" and recovers; the daemon stays
+  consistent. Not yet root-caused (storage layer, not background work).

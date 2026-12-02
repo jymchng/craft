@@ -170,6 +170,14 @@ request never undoes persisted effects; to stop agent work use `session.interrup
 | `session.unsubscribe` | `SessionUnsubscribeParams` | `SessionUnsubscribeResult` | session observer | `natural` |  |
 | `session.set_execution_mode` | `SessionSetExecutionModeParams` | `SessionResult` | session editor | `natural` | Foreground/background/scheduled is a policy, not a session type. |
 | `session.tree` | `SessionTreeParams` | `SessionTreeResult` | session observer | `read_only` | Parent/child hierarchy for tree rendering (PRD 14.5). |
+| `session.rewind` | `SessionRewindParams` | `SessionRewindResult` | session editor | `keyed` | Restore files (`mode: code`), the conversation (`conversation`, a non-destructive fork) or both to a turn boundary (`boundary: after` keeps the target turn, `before` undoes it too). Refused with `session_conflict` while a turn runs unless `interrupt: true`. Files changed outside Craft since the snapshot are reported as conflicts and nothing is applied (`applied: false`) unless `force: true`; a symlink or directory at a path is never written. `dry_run: true` returns the plan only. Emits `session.rewound` and, for code, `files.restored`. See `docs/architecture/checkpoints-and-rewind.md`. |
+| `session.checkpoints.list` | `SessionCheckpointsListParams` | `SessionCheckpointsListResult` | session observer | `read_only` | User turns, oldest first, with prompt preview, per-turn file change counts, not-restorable counts and the shell caveat (the rewind picker). |
+
+### `files.*`
+
+| Method | Params | Result | Auth / access | Idempotency | Notes |
+|---|---|---|---|---|---|
+| `files.changed` | `FilesChangedParams` | `FilesChangedResult` | session observer | `read_only` | Net file changes (created, modified, deleted) recorded by file tools for the session or one `turn_id`, sorted by path; `shell_caveat` when a reported turn ran a shell command (its changes are not tracked). |
 
 ### `turn.*`
 

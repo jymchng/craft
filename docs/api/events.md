@@ -619,6 +619,16 @@ plane grants, renews and revokes leases. All need `debug.inspect`.
 | `checkpoint.created` | `CheckpointEventPayload` | Checkpoint created (needs `debug.inspect`). |
 | `checkpoint.restored` | `CheckpointEventPayload` | Checkpoint restored (needs `debug.inspect`). |
 
+### Checkpoints and rewind (ADR 0018)
+
+Self-contained payloads (the domain payload as stored); none needs a capability.
+
+| Event type | Payload type | Meaning |
+|---|---|---|
+| `session.rewound` | `SessionRewoundPayload` | On the source session: a rewind was applied (`rewind_id`, `to_turn_id`, `boundary`, `mode`, `forked_session_id`, `files_restored`, `conflicts`, `forced`). |
+| `files.restored` | `FilesRestoredPayload` | On the source session after a code rewind: restored paths with their action (`rewritten`, `deleted`, `recreated`; at most 200 listed, `omitted` counts the rest), `not_restorable`, `forced_conflicts`, `shell_caveat`. |
+| `snapshot.pruned` | `SnapshotPrunedPayload` | Retention dropped the file snapshots of the oldest turns (`turn_ids`, `snapshots`, `bytes`, `reason`: `turn_limit` or `byte_limit`); those turns are no longer restorable. |
+
 ### `replay.*`
 
 All need `debug.inspect`. A replay never rewrites the original history; its events
@@ -752,5 +762,8 @@ conformance tests decode every row's payload from a real server.
 | `replay.completed` | `ReplayEventPayload` | the event | **did not conform** (stored payload sent verbatim) | conforms |
 | `replay.failed` | `ReplayEventPayload` | the event | **did not conform** (stored payload sent verbatim) | conforms |
 | `replay.diverged` | `ReplayDivergedPayload` | the event | **did not conform** (stored payload sent verbatim) | conforms |
+| `session.rewound` | `SessionRewoundPayload` | the event | new (ADR 0018) | conforms |
+| `files.restored` | `FilesRestoredPayload` | the event | new (ADR 0018) | conforms |
+| `snapshot.pruned` | `SnapshotPrunedPayload` | the event | new (ADR 0018) | conforms |
 
 <!-- END EVENT PAYLOAD INVENTORY -->

@@ -57,6 +57,7 @@ the owning crate. All entries are **planned**.
 | Workspace manager and git | execution | `craft-git` | Workspaces, branches, worktrees, status, diff, commits | `workspaces` (via gateway) |
 | Skill registry | execution | `craft-skills` (planned, wave 6) | Skill discovery and loading | none |
 | Workflow engine | execution | `craft-workflows` (planned, wave 6) | Persistable workflow definitions and stepping | workflow runs (via gateway) |
+| Checkpoints and rewind | control | `craft-application::services::rewind` (service, ports), `craft-storage` (migration 0004), `craft-daemon` (local file and blob adapters); ADR 0018, `checkpoints-and-rewind.md` | pre-image snapshots of file tools, retention, `session.rewind` / `session.checkpoints.list` / `files.changed` | `file_snapshots`, `file_snapshot_caveats`, `file_rewinds`; blobs under `<data>/snapshots/blobs` |
 | MCP client | execution | `craft-mcp` (implemented; see `docs/extensions/mcp.md`, ADR 0017) | MCP protocol client (stdio, Streamable HTTP), supervised server connections, MCP tools through the `Tool` trait | none (tool calls persist through `ToolRuntime`) |
 | Session DB, event store, checkpoint store | persistence | `craft-storage` | SQLx implementations of application ports | all relational data |
 | Artifact store | persistence | `craft-storage` initially | Blobs and large outputs by reference | `artifacts` |

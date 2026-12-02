@@ -16,6 +16,12 @@ table of PRD 01 section 20.2 plus the tables the ports need (`leases`, `executio
 `provider_invocations`, `replay_manifests`, `redactions`, `outbox`, `idempotency_keys`,
 `retention`, `event_streams`, `events_archive`, `event_batches`, `session_tags`).
 
+Version 4 (`0004_file_snapshots.sql`, ADR 0018) adds `file_snapshots`, `file_snapshot_caveats`
+and `file_rewinds` for checkpoints and rewind. It is purely additive and independent of versions
+2 and 3 (other work streams reserved those numbers); SQLx applies every missing version in
+order, so the gap is harmless. Pre-image bytes are not stored in SQLite but as content-addressed
+blobs under `<data>/snapshots/blobs` (see `docs/architecture/checkpoints-and-rewind.md`).
+
 ```mermaid
 erDiagram
     projects ||--o{ workspaces : "FK"
@@ -328,4 +334,5 @@ sort B-trees.
 | `tests/parity.rs` | differential tests: tenancy, runtimes, workers, leases, clients, attachments, executions, provider invocations, tools, processes, policies, delegations, items, transcript anchors, usage, configuration, checkpoints, snapshots, replays give the same observable results on `MemoryStore` and `SqliteStore` |
 | `tests/migrations.rs` | fresh database has every table; upgrade from the frozen version-1 schema (`tests/fixtures/v0`) preserves rows and writes the pre-migration backup; checksum tampering; interrupted migration; newer-than-binary database; frozen baseline equals the embedded migration |
 | `tests/storage.rs` | restart persistence (graceful and not), rollback atomicity under injected failure (failing precondition, trigger-injected SQL error), 64-appender stress, 32-way turn-lease / approval / idempotency races, recovery-generation and worker-slot races, readers vs writer, read-only and quota ("disk full") behaviour, corruption detection, backup, opaque future events, archive + dedupe + outbox, redaction, streaming snapshots, error hygiene, id encoding, session delete cascade |
+| `tests/file_snapshots.rs` | migration 0004: the `FileSnapshotRepo` on a fresh database (first pre-image wins, post-images, idempotent caveats, pruning and blob references, rewind records), persistence across a reopen, upgrade from the frozen version-1 schema with rows kept |
 | `tests/plans.rs` | `EXPLAIN QUERY PLAN` of the hot queries on 50k events / 5k items |

@@ -30,7 +30,8 @@ use craft_protocol::dto::{DecisionKind, SessionConfig};
 use craft_protocol::error::ErrorKind;
 use craft_protocol::ids::{IdempotencyKey, SessionId};
 use craft_protocol::methods::{
-    EventSnapshotParams, ForkPoint, PermissionApproveParams, PermissionListParams,
+    EventSnapshotParams, ForkPoint, RewindBoundary, SessionCheckpointsListParams,
+    SessionRewindParams, PermissionApproveParams, PermissionListParams,
     PermissionRejectParams, ProcessListParams, SessionAttachParams, SessionCancelParams,
     SessionDetachParams, SessionForkParams, SessionIdParams, SessionInterruptParams,
     SessionListParams, SessionResumeParams, SessionSetExecutionModeParams, SessionTreeParams,
@@ -350,6 +351,27 @@ async fn perform(client: &Client, request: ClientRequest) -> Result<ResponseData
                 max_depth: Some(4),
             };
             ResponseData::Tree(Box::new(client.sessions().tree(params).await?.root))
+        }
+        ClientRequest::ListCheckpoints { session_id } => {
+            let params = SessionCheckpointsListParams { session_id };
+            ResponseData::Checkpoints(client.sessions().checkpoints_list(params).await?.items)
+        }
+        ClientRequest::Rewind {
+            session_id,
+            to_turn_id,
+            mode,
+            force,
+        } => {
+            let params = SessionRewindParams {
+                session_id,
+                to_turn_id,
+                mode,
+                boundary: RewindBoundary::Before,
+                force,
+                interrupt: false,
+                dry_run: false,
+            };
+            ResponseData::Rewound(Box::new(client.sessions().rewind(params).await?))
         }
     })
 }

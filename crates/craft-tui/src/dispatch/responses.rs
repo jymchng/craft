@@ -12,7 +12,7 @@ use craft_protocol::events::event_types as et;
 use craft_protocol::ids::SessionId;
 
 use super::Cx;
-use crate::actions::{AppCommand, ClientAction, NavAction, NavTarget};
+use crate::actions::{AppCommand, ClientAction, NavAction, NavTarget, TuiAction, UiAction};
 use crate::client::{ClientRequest, ClientResponse, Opened, ResponseData, SessionOp};
 use crate::events::{AppEvent, ErrorClass, FailureKind, StreamEvent, TuiFailure};
 use crate::navigation::routes;
@@ -485,6 +485,19 @@ fn on_success(cx: &mut Cx<'_>, request: ClientRequest, data: ResponseData) {
                 view.set_processes(processes);
             }
         }
+        (ClientRequest::ListCheckpoints { session_id }, ResponseData::Checkpoints(list)) => {
+            if let Some(Dialog::Rewind(picker)) = cx.state.ui.overlays.dialog.as_mut()
+                && picker.session_id == session_id
+            {
+                picker.loaded(list);
+            }
+        }
+        (
+            ClientRequest::Rewind {
+                to_turn_id, mode, ..
+            },
+            ResponseData::Rewound(result),
+        ) => on_rewound(cx, to_turn_id, mode, *result),
         (ClientRequest::SessionTree { session_id }, ResponseData::Tree(tree)) => {
             if cx.state.session_id() == Some(&session_id) {
                 cx.state.app.tree = Some(*tree);
@@ -532,6 +545,81 @@ fn on_success(cx: &mut Cx<'_>, request: ClientRequest, data: ResponseData) {
                 format!("internal error: unexpected response to {}", request.label()),
             );
         }
+    }
+}
+
+/// After `session.rewind`: report, refill the composer, follow the fork,
+/// or ask before overwriting files changed outside Craft.
+fn on_rewound(
+    cx: &mut Cx<'_>,
+    to_turn_id: craft_protocol::ids::TurnId,
+    mode: craft_protocol::methods::RewindMode,
+    result: craft_protocol::methods::SessionRewindResult,
+) {
+    use craft_protocol::methods::FileRestoreStatus as S;
+    if !result.applied {
+        if result.conflicts > 0 {
+            let paths: Vec<&str> = result
+                .files
+                .iter()
+                .filter(|f| f.status == S::Conflict)
+                .map(|f| f.path.as_str())
+                .take(5)
+                .collect();
+            cx.push(UiAction::Confirm {
+                title: "Files changed outside Craft".to_owned(),
+                message: format!(
+                    "{} file(s) changed since Craft wrote them ({}). Overwrite them with the \
+                     earlier content?",
+                    result.conflicts,
+                    paths.join(", ")
+                ),
+                action: Box::new(TuiAction::App(AppCommand::Rewind {
+                    to_turn_id,
+                    mode,
+                    force: true,
+                })),
+            });
+        } else {
+            cx.notify(NoticeLevel::Info, "Nothing was rewound");
+        }
+        return;
+    }
+    let restored = result
+        .files
+        .iter()
+        .filter(|f| f.status == S::Restored)
+        .count();
+    let skipped = result
+        .files
+        .iter()
+        .filter(|f| matches!(f.status, S::NotRestorable | S::Blocked | S::Failed))
+        .count();
+    let mut message = match (&result.forked_session_id, restored) {
+        (Some(_), 0) => "Conversation rewound into a new session".to_owned(),
+        (Some(_), n) => format!("Restored {n} file(s); conversation rewound into a new session"),
+        (None, n) => format!("Restored {n} file(s)"),
+    };
+    if skipped > 0 {
+        message.push_str(&format!("; {skipped} could not be restored"));
+    }
+    if result.shell_caveat {
+        message.push_str("; shell changes are not undone");
+    }
+    let level = if skipped > 0 {
+        NoticeLevel::Warn
+    } else {
+        NoticeLevel::Success
+    };
+    cx.notify(level, message);
+    if let Some(prompt) = &result.prompt
+        && cx.state.ui.conversation.composer.is_empty()
+    {
+        cx.state.ui.conversation.composer.set_text(prompt);
+    }
+    if let Some(fork) = result.forked_session_id {
+        cx.push(NavAction::To(NavTarget::session(routes::CONVERSATION, fork)));
+        cx.push(ClientAction::Refresh);
     }
 }
 

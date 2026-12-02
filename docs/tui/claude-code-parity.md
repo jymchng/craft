@@ -124,7 +124,7 @@ Craft's commands on `main` (design §7): `/help /sessions /resume /approvals /ta
 | `/autocompact` | Doc(commands) | missing | Daemon: compaction threshold setting | P2 |
 | `/context [all]` | T-MEM-01 | missing — no context segment (model window not exposed) | Daemon: context accounting (in flight: `session.usage`, context usage) | P1 |
 | `/usage` (`/cost`, `/stats`) | T-MISC-01 | partial — per-turn tokens and a status-line segment exist; cost is empty because no pricing is wired; no `session.usage` | Daemon: `session.usage`, pricing (in flight); TUI dialog | P1 · cost visibility |
-| `/rewind` (`/checkpoint`, `/undo`) | T-EDIT-01 | missing — runtime recovery checkpoints exist (`checkpoint.list/get`); `checkpoint.create` and `workspace.snapshot/restore` are not yet; no file restore | Daemon: file snapshots and restore (`craft-git` snapshot code exists unwired); TUI menu | P1 |
+| `/rewind` (`/checkpoint`, `/undo`) | T-EDIT-01 | has — `/rewind` with aliases `/checkpoint`, `/undo` opens the rewind picker over `session.checkpoints.list`; restore runs `session.rewind` (ADR 0018; `crates/craft-tui/src/screens/rewind.rs`, `crates/craft-daemon/tests/e2e_rewind.rs`) | — | P1 |
 | `/branch [name]` | T-EDIT-01 | partial — `/fork` exists | alias and naming | P1 |
 | `/fork [prompt]` (copy to a background session) | Doc(agent-view) | partial — `/fork` + `/background` | combine | P2 |
 | `/background` (`/bg`) | T-BG-01 | has — `/background`, `/mode` | — | P1 |
@@ -249,10 +249,10 @@ Craft's commands on `main` (design §7): `/help /sessions /resume /approvals /ta
 | Session picker: search, preview, rename, filters by branch/worktree/all projects | UX §13.1 | partial — tabs recent/active/waiting/background, search, open, new, archive; no preview or rename | TUI | P0 |
 | New-session form | (Craft design) | has | — | P1 |
 | Fork / branch | T-EDIT-01 | partial — see §2.3 | TUI | P1 |
-| Rewind conversation to a prompt | T-EDIT-01 | missing | Daemon: truncate or branch from an item; TUI menu | P1 |
-| Rewind file changes | T-EDIT-01 | missing | Daemon: file snapshots and restore | P1 |
-| Rewind menu actions incl. "summarize from/up to here" | T-EDIT-01 | missing | Daemon: ranged compaction | P2 |
-| Esc Esc opens the rewind menu | UX §13.1 | missing | TUI | P1 |
+| Rewind conversation to a prompt | T-EDIT-01 | has — `session.rewind` mode `conversation` forks at the turn boundary (non-destructive; the source keeps its history), the fork's model context ends at the boundary (lineage resolution in the daemon), the prompt returns to the composer (`e2e_rewind.rs`) | the fork's transcript view does not show the inherited prefix yet | P1 |
+| Rewind file changes | T-EDIT-01 | has — pre-image snapshots of `fs_write`/`fs_edit` (content-addressed, git-free, size cap and per-session retention), restore with conflict detection (`force` to overwrite), symlink-safe writes; shell turns flagged as not restorable like Claude Code's warning (ADR 0018, `services_rewind.rs`, `e2e_rewind.rs`) | — | P1 |
+| Rewind menu actions incl. "summarize from/up to here" | T-EDIT-01 | partial — restore code and conversation / conversation / code / never mind; the two summarize actions are not offered | Daemon: ranged compaction | P2 |
+| Esc Esc opens the rewind menu | UX §13.1 | has — Esc Esc on an empty composer with no active turn (within 0.8 s) opens the picker | — | P1 |
 | Automatic compaction, never deletes history | UX §14.10 | has — runtime summariser, `context.compacted` event | TUI marker | P1 |
 | Manual compaction with focus text | UX §1.6 | partial — listed, unavailable | Daemon: `session.compact` (in flight) | P1 |
 | Context usage grid and breakdown | T-MEM-01 | missing | Daemon: model window + accounting (in flight) | P1 |
@@ -387,13 +387,13 @@ Rows in §2 (a row may stand for several commands or keys; the bundled-skill and
 
 | Craft today | Rows | of which P0 | P1 | P2 | P3 |
 |---|---|---|---|---|---|
-| has | 65 | 35 | 23 | 6 | 1 |
-| partial | 77 | 11 | 42 | 16 | 8 |
-| missing | 118 | 4 | 38 | 44 | 32 |
+| has | 69 | 35 | 27 | 6 | 1 |
+| partial | 78 | 11 | 42 | 17 | 8 |
+| missing | 113 | 4 | 34 | 43 | 32 |
 | n.a. | 18 | 0 | 0 | 0 | 18 |
 | **Total** | **278** | **50** | **103** | **66** | **59** |
 
-Reading: of 50 P0 rows Craft has 35, and 15 are open (11 partial, 4 missing). Of 103 P1 rows Craft has 23 and 80 are open. The strongest areas are transcript rendering, approval prompt, queue and steer, palette, themes, animation and durable detach and reattach. The weakest are approval modes and plan mode, context and model control, rewind, Monitor-style triggers, customisation (nothing reaches the TUI from a config file) and the whole extension family.
+Reading: of 50 P0 rows Craft has 35, and 15 are open (11 partial, 4 missing). Of 103 P1 rows Craft has 27 and 76 are open (WP4 rewind rows flipped by ADR 0018). The strongest areas are transcript rendering, approval prompt, queue and steer, palette, themes, animation and durable detach and reattach. The weakest are approval modes and plan mode, context and model control, Monitor-style triggers, customisation (nothing reaches the TUI from a config file) and the whole extension family.
 
 ### 4.2 The 15 open P0 rows
 
@@ -419,7 +419,7 @@ Order is by dependency and user value. "Daemon first" means the TUI row stays `u
 | **WP1 Approval modes, plan mode, grants** | permission modes; Shift+Tab cycle and footer indicator; "approve and switch mode"; plan mode enforced in the application with a plan item and approval dialog; plan file editable externally; `AskUserQuestion`-style question dialog; grant scopes on approve (`session`, `workspace`, `project`) and refusal reason; "don't ask again" persisted as a rule; read-only rule listing (`/permissions`); protected-path defaults; workspace trust record and dialog | Daemon first, then TUI | P0 |
 | **WP2 Workspace services** | `workspace.list_files` for `@`; `workspace.diff/status` for `/diff` and a review panel (include untracked files); `!` user shell command whose output enters context; instruction-file chain (parent walk, user file, path rules, imports) with `/memory` listing and `/init` | Daemon + TUI | P0 (`@`), P1 |
 | **WP3 Model, context, usage** | durable model and effort switch (`/model`, `/effort`); manual `session.compact` with focus text; context accounting (model window, categories) and `/context`; `session.usage`, pricing for cost, cache stats and `/usage` | Daemon + TUI | P0 (`/model`), P1 |
-| **WP4 Rewind and branching** | file snapshots and restore (`checkpoint.create`, `workspace.snapshot/restore`); conversation rewind; Esc Esc menu with the six actions; ranged compaction for "summarize from/up to"; `/branch` with fork point; `/rename`; `/export` | Daemon + TUI | P1 |
+| **WP4 Rewind and branching** | ~~file snapshots and restore; conversation rewind; Esc Esc menu~~ (done, ADR 0018: `session.rewind`, four of the six actions); ranged compaction for "summarize from/up to"; `/branch` with fork point; `/rename`; `/export` | Daemon + TUI | P1 |
 | **WP5 Background work and Monitor** | `process.logs` and stop wiring; tasks overlay with live output, stop and signal keys; footer focus; process-exit and output-line triggers that start or queue a turn; durable monitor record with deadline, expiry event, end states; batching with per-event cap; line filter; Monitor permission = shell permission; promote a running tool to the background (Ctrl+B) | Daemon + TUI | P0 (list, output, stop), P1 |
 | **WP6 Transcript and composer ergonomics (TUI only)** | live tool-output tail; click to expand; selection, copy and OSC 52 clipboard; transcript search and prompt jumps; reverse-search scope cycling; external editor on a free key; `?` alias for help; mouse on by default; session picker preview and rename; resume dialogs; todo checklist panel once a todo item exists | TUI | P0 (tail, wheel, picker), P1 |
 | **WP7 Customisation wiring** | pass `TuiConfig` from the config file to the TUI (`HOOK(tui-config)`); theme picker and theme files; keybindings file with hot reload and warnings; `/keybindings`; read-write `/config`; custom command files shared through the daemon; user status command | CLI + TUI (+ daemon for commands) | P1 |
@@ -441,7 +441,7 @@ Order is by dependency and user value. "Daemon first" means the TUI row stays `u
 | Durable model and effort switch, `model.list` | WP3 | missing (in flight) |
 | `session.compact` and context accounting | WP3 | missing (in flight) |
 | `session.usage`, pricing | WP3 | missing (in flight); no `CostEstimator` wired |
-| File snapshots and restore; conversation rewind | WP4 | missing; `craft-git` snapshot code unwired |
+| File snapshots and restore; conversation rewind | WP4 | has — `session.rewind`, `session.checkpoints.list`, `files.changed` (ADR 0018); `checkpoint.create` and `workspace.snapshot/restore` stay not yet |
 | `process.logs`, `ProcessControl` backend for stop and signal | WP5 | not yet / partial |
 | Event-triggered turns (process exit, output line) with batching | WP5 | missing |
 | Durable monitor record with deadline | WP5 | missing |

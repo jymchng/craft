@@ -122,6 +122,17 @@ events inside `event.notify`. They are now delivered **only** live, in
 A golden fixture (`rpc_notification_stream_notify.json`) and forward-compatibility
 tests (`crates/craft-protocol/tests/stream.rs`) cover the new message.
 
+## Additive revision: checkpoints and rewind (ADR 0018)
+
+Added **within protocol version 1**: `PROTOCOL_VERSION` is unchanged.
+
+| Addition | Compatibility notes |
+|---|---|
+| Methods `session.rewind`, `session.checkpoints.list`, `files.changed` (new namespace `files`) | New methods; older servers answer `method_not_found`, and a server without a snapshot store answers `unsupported_capability`. Clients check `system.capabilities.methods`. |
+| Events `session.rewound`, `files.restored`, `snapshot.pruned` | New durable event types; receivers skip types they do not know. |
+| Wire enums `RewindMode`, `RewindBoundary`, `FileRestoreAction`, `FileRestoreStatus`, `FileChangeKind` | Each has an `unknown` catch-all, so values added later decode. |
+| `session.fork` lineage | A fork's model context now includes the source's items up to the fork point (the documented intent of `session.fork`; previously forks started with an empty context). |
+
 ## Server conformance fix: durable event payloads
 
 A **server bug fix towards the documented contract**, not a protocol change.

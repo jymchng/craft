@@ -295,6 +295,19 @@ See [`docs/extensions/mcp.md`](../extensions/mcp.md) for behaviour, permissions 
 | `connection_drain_seconds` | integer | `10` | Time for connections and subscriptions to drain. Must be <= the deadline. |
 | `process_policy` | `"terminate"` \| `"detach"` | `"terminate"` | What happens to processes still running at the deadline. |
 
+### `[checkpoints]`
+
+File snapshots for `session.rewind` (`docs/architecture/checkpoints-and-rewind.md`, ADR 0018).
+
+| Key | Type | Default | Description |
+|-----|------|---------|-------------|
+| `enabled` | boolean | `true` | Record pre-images before file-mutating tool calls. |
+| `max_file_bytes` | integer | `4194304` | Larger files are recorded as not restorable (>= 1). |
+| `keep_turns` | integer | `100` | Turns with snapshots kept per session; older turns are pruned (>= 1). |
+| `max_session_bytes` | integer | `268435456` | Pre-image bytes kept per session; the newest turn is always kept (>= 1). |
+| `skip_binary` | boolean | `false` | Record binary files as not restorable instead of storing them. |
+| `ignored_dirs` | list of strings | `[".git"]` | Paths below a directory with one of these names are never snapshotted. |
+
 ## Example
 
 ```toml

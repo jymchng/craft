@@ -215,6 +215,14 @@ pins the list to the two PRDs.
 | `checkpoint.created` | `CheckpointCreatedPayload` |
 | `checkpoint.restored` | `CheckpointRestoredPayload` |
 
+### Checkpoint-and-rewind events (ADR 0018)
+
+| Wire name | Payload |
+|---|---|
+| `session.rewound` | `SessionRewoundPayload` |
+| `files.restored` | `FilesRestoredPayload` |
+| `snapshot.pruned` | `SnapshotPrunedPayload` |
+
 ### Replay events (PRD 04)
 
 | Event type | Payload struct |

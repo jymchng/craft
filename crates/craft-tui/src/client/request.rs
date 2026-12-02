@@ -12,7 +12,9 @@ use craft_protocol::dto::{
     SessionSnapshot, SessionTreeNode, TranscriptEntry, Turn, Workspace,
 };
 use craft_protocol::ids::{ApprovalId, SessionId, TurnId, WorkspaceId};
-use craft_protocol::methods::SessionCreateParams;
+use craft_protocol::methods::{
+    RewindMode, SessionCreateParams, SessionRewindResult, TurnCheckpoint,
+};
 
 use crate::events::TuiFailure;
 
@@ -141,6 +143,22 @@ pub enum ClientRequest {
         /// The session.
         session_id: SessionId,
     },
+    /// `session.checkpoints.list`: rewind points.
+    ListCheckpoints {
+        /// The session.
+        session_id: SessionId,
+    },
+    /// `session.rewind` with boundary `before` (Claude Code's semantics).
+    Rewind {
+        /// The session.
+        session_id: SessionId,
+        /// The picked turn.
+        to_turn_id: TurnId,
+        /// What to restore.
+        mode: RewindMode,
+        /// Overwrite files changed outside Craft.
+        force: bool,
+    },
 }
 
 impl ClientRequest {
@@ -161,6 +179,8 @@ impl ClientRequest {
             Self::ListWorkspaces => "workspaces",
             Self::ListProcesses { .. } => "processes",
             Self::SessionTree { .. } => "agents",
+            Self::ListCheckpoints { .. } => "checkpoints",
+            Self::Rewind { .. } => "rewind",
         }
     }
 
@@ -177,6 +197,7 @@ impl ClientRequest {
                 | Self::ListWorkspaces
                 | Self::ListProcesses { .. }
                 | Self::SessionTree { .. }
+                | Self::ListCheckpoints { .. }
         )
     }
 
@@ -247,6 +268,10 @@ pub enum ResponseData {
     Processes(Vec<Process>),
     /// `SessionTree`.
     Tree(Box<SessionTreeNode>),
+    /// `ListCheckpoints`.
+    Checkpoints(Vec<TurnCheckpoint>),
+    /// `Rewind`.
+    Rewound(Box<SessionRewindResult>),
 }
 
 /// The answer to a [`ClientRequest`].

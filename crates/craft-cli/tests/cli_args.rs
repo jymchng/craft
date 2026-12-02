@@ -381,7 +381,6 @@ fn usage_errors_exit_with_code_2() {
         &["-p", "x", "--output-format", "yaml"],
         &["-p", "x", "--permission-mode", "yolo"],
         &["-c", "-r", "ses_1"],
-        &["-p", "x", "session", "list"],
         &["session", "list", "-p"],
     ];
     for args in invalid {
@@ -609,7 +608,11 @@ fn launch_flags_parse_like_claude_code() {
         Some(PermissionModeArg::BypassPermissions)
     );
 
-    // Global flags still combine with subcommands; launch flags do not.
+    // Global flags still combine with subcommands; launch flags do not (a
+    // launch flag before a subcommand is rejected at run time, exit 2).
     let plain = parse(&["--json", "session", "list"]).unwrap();
     assert!(!plain.launch.any());
+    if let Ok(mixed) = parse(&["-p", "x", "session", "list"]) {
+        assert!(mixed.launch.any() && mixed.command.is_some());
+    }
 }

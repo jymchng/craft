@@ -225,11 +225,11 @@ pub(crate) async fn autostart(ctx: &mut Ctx) -> Result<(), CliError> {
         wait_timeout: 30,
         ..DaemonLaunchArgs::default()
     };
-    let launch = launch(ctx, &manager, &args, false)?;
     ctx.out.note(&format!(
         "starting the craft daemon ({})",
         manager.files.socket.display()
     ));
+    let launch = launch(ctx, &manager, &args, false)?;
     let mut notes = Vec::new();
     let started = manager
         .start(&launch, &mut |line| notes.push(line.to_owned()))

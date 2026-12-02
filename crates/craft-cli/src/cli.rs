@@ -21,8 +21,7 @@ use clap::{Args, Parser, Subcommand, ValueEnum};
                   5 not found, 6 conflict, 7 unsupported, 8 timeout, 10 turn failed, \
                   11 approval required, 12 max turns reached, 130 interrupted.",
     propagate_version = true,
-    arg_required_else_help = false,
-    args_conflicts_with_subcommands = true
+    arg_required_else_help = false
 )]
 pub struct Cli {
     /// Flags accepted by every command.

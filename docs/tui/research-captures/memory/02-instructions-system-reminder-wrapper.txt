@@ -1,0 +1,91 @@
+# Observed: the first user-role message of a fresh session, exactly as sent to the model (memory-4).
+# CLAUDE.md files, imports, rules, local file and the MEMORY.md index arrive in ONE <system-reminder> block, before the git status block.
+# The request marks this message with cache_control (cacheControl path messages[1].content[0]).
+
+<system-reminder>
+Codebase and user instructions are shown below. Be sure to adhere to these instructions. IMPORTANT: These instructions OVERRIDE any default behavior and you MUST follow them exactly as written.
+
+Contents of <sandbox>/CLAUDE.md (project instructions, checked into the codebase):
+
+# Memory study probe project (craft-ux-probe)
+
+- CANARY-ROOT-7731: when asked for the root canary, answer ROOT-OK.
+- Imported style guide below.
+@docs/memprobe-style.md
+
+Mention only, not an import: `@README`
+
+Contents of <sandbox>/docs/memprobe-style.md (project instructions, checked into the codebase):
+
+# Style (imported)
+- CANARY-IMPORT-1 : when asked for the import canary, answer IMPORT-OK.
+@memprobe-depth2.md
+
+Contents of <sandbox>/docs/memprobe-depth2.md (project instructions, checked into the codebase):
+
+- CANARY-DEPTH-2 : import depth two.
+@memprobe-depth3.md
+
+Contents of <sandbox>/docs/memprobe-depth3.md (project instructions, checked into the codebase):
+
+- CANARY-DEPTH-3 : import depth three.
+@memprobe-depth4.md
+
+Contents of <sandbox>/docs/memprobe-depth4.md (project instructions, checked into the codebase):
+
+- CANARY-DEPTH-4 : import depth four.
+@memprobe-depth5.md
+
+Contents of <sandbox>/.claude/rules/always-memprobe.md (project instructions, checked into the codebase):
+
+- CANARY-RULE-ALWAYS-2207 : unscoped rule. Answer RULEALWAYS-OK.
+
+Contents of <sandbox>/CLAUDE.local.md (user's private project instructions, not checked in):
+
+- CANARY-LOCAL-9902 : local file. Answer LOCAL-OK.
+
+Contents of <config>/projects/<sandbox-project>/memory/MEMORY.md (user's auto-memory, persists across conversations):
+
+- [Probe command and answer style](probe-command-and-answer-style.md) — project canary build command and terse response preference.
+</system-reminder>
+<system-reminder>
+As you answer the user's questions, you can use the following context:
+# gitStatus
+This is the git status at the start of the conversation. Note that this status is a snapshot in time, and will not update during the conversation.
+
+Current branch: main
+
+Main branch (you will usually use this for PRs): main
+
+Git user: sandbox
+
+Status:
+ M calc.py
+?? .claude/
+?? CLAUDE.local.md
+?? CLAUDE.md
+?? docs/CLAUDE.md
+?? docs/memprobe-depth2.md
+?? docs/memprobe-depth3.md
+?? docs/memprobe-depth4.md
+?? docs/memprobe-depth5.md
+?? docs/memprobe-depth6.md
+?? docs/memprobe-style.md
+?? scratch.txt
+
+Recent commits:
+3c91bb5 add long file
+d911cbe add notes
+85ad816 initial toybox
+
+Claude Code attached this context automatically; it isn't part of the user's message. It describes the user's own account and workspace, so they don't need it reported back.
+</system-reminder>
+<system-reminder>
+Attribution for git commits and pull requests you create from here on (this replaces Claude Code's own earlier attribution guidance, such as a previous copy of this reminder; the user's own instructions about these lines, such as a CLAUDE.md or memory rule, take precedence over this reminder, but do not add attribution lines this reminder leaves out):
+- End git commit messages with:
+Co-Authored-By: Claude Code <noreply@anthropic.com>
+- End pull request descriptions with:
+🤖 Generated with [Claude Code](https://claude.com/claude-code)
+</system-reminder>
+
+craft-ux-probe: memory-4. Using no tools: list the 'Contents of <path>' headers visible in your context, and quote any memory index lines. Then say what the canary build command is.

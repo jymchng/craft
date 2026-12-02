@@ -1,0 +1,38 @@
+# Observed: the `instructions` transcript attachment written at session start (Claude Code 2.1.334, isolated hub, background sessions).
+# Source: session JSONL under the isolated config. Paths scrubbed.
+# Note the order: Project (CLAUDE.md, then each @import in depth order, then unscoped .claude/rules), Local, then AutoMem last.
+# The depth-5 import (docs/memprobe-depth5.md) is absent: four hops max. HTML comment in CLAUDE.md is already stripped. `@README` in backticks was not imported.
+
+## memory-1: started before any MEMORY.md existed
+  type=Project  path=<sandbox>/CLAUDE.md
+    content=# Memory study probe project (craft-ux-probe)\n\n- CANARY-ROOT-7731: when asked for the root canary, answer ROOT-OK.\n- Imported style guide below.\n@docs/memprobe-style.md\n\nMention only, not an imp
+  type=Project  path=<sandbox>/docs/memprobe-style.md
+    content=# Style (imported)\n- CANARY-IMPORT-1 : when asked for the import canary, answer IMPORT-OK.\n@memprobe-depth2.md
+  type=Project  path=<sandbox>/docs/memprobe-depth2.md
+    content=- CANARY-DEPTH-2 : import depth two.\n@memprobe-depth3.md
+  type=Project  path=<sandbox>/docs/memprobe-depth3.md
+    content=- CANARY-DEPTH-3 : import depth three.\n@memprobe-depth4.md
+  type=Project  path=<sandbox>/docs/memprobe-depth4.md
+    content=- CANARY-DEPTH-4 : import depth four.\n@memprobe-depth5.md
+  type=Project  path=<sandbox>/.claude/rules/always-memprobe.md
+    content=- CANARY-RULE-ALWAYS-2207 : unscoped rule. Answer RULEALWAYS-OK.
+  type=Local    path=<sandbox>/CLAUDE.local.md
+    content=- CANARY-LOCAL-9902 : local file. Answer LOCAL-OK.
+
+## memory-4: started after the index existed (memory-3, started 2 minutes after the first memory write, did NOT get it)
+  type=Project  path=<sandbox>/CLAUDE.md
+    content=# Memory study probe project (craft-ux-probe)\n\n- CANARY-ROOT-7731: when asked for the root canary, answer ROOT-OK.\n- Imported style guide below.\n@docs/memprobe-style.md\n\nMention only, not an imp
+  type=Project  path=<sandbox>/docs/memprobe-style.md
+    content=# Style (imported)\n- CANARY-IMPORT-1 : when asked for the import canary, answer IMPORT-OK.\n@memprobe-depth2.md
+  type=Project  path=<sandbox>/docs/memprobe-depth2.md
+    content=- CANARY-DEPTH-2 : import depth two.\n@memprobe-depth3.md
+  type=Project  path=<sandbox>/docs/memprobe-depth3.md
+    content=- CANARY-DEPTH-3 : import depth three.\n@memprobe-depth4.md
+  type=Project  path=<sandbox>/docs/memprobe-depth4.md
+    content=- CANARY-DEPTH-4 : import depth four.\n@memprobe-depth5.md
+  type=Project  path=<sandbox>/.claude/rules/always-memprobe.md
+    content=- CANARY-RULE-ALWAYS-2207 : unscoped rule. Answer RULEALWAYS-OK.
+  type=Local    path=<sandbox>/CLAUDE.local.md
+    content=- CANARY-LOCAL-9902 : local file. Answer LOCAL-OK.
+  type=AutoMem  path=<config>/projects/<sandbox-project>/memory/MEMORY.md
+    content=- [Probe command and answer style](probe-command-and-answer-style.md) — project canary build command and terse response preference.

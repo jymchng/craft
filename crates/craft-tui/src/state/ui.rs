@@ -718,6 +718,10 @@ pub struct UiState {
     pub hub: HubUi,
     /// Model picker, diff, context and usage overlays, `@` listing debounce.
     pub controls: super::controls::ControlsUi,
+    /// `/memory`.
+    pub memory: super::memory::MemoryUi,
+    /// The `/remember` form.
+    pub remember: super::memory::RememberUi,
     /// Dialogs.
     pub overlays: OverlayState,
     /// Toasts and the notification log.
@@ -781,6 +785,8 @@ impl UiState {
             info: InfoUi::default(),
             hub: HubUi::default(),
             controls: super::controls::ControlsUi::default(),
+            memory: super::memory::MemoryUi::default(),
+            remember: super::memory::RememberUi::default(),
             status_segments: Vec::new(),
             recent_commands: Vec::new(),
             config_view: Vec::new(),

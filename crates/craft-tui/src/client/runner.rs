@@ -48,7 +48,7 @@ use tokio_util::sync::CancellationToken;
 use super::request::{
     ClientRequest, ClientResponse, HistoryPage, Opened, RequestId, ResponseData, SessionOp,
 };
-use super::{controls, intake};
+use super::{controls, intake, memory};
 use crate::events::{
     AppEvent, ConnectionStatus, ErrorClass, FailureKind, StreamEvent, TuiEvent, TuiFailure,
 };
@@ -324,6 +324,15 @@ async fn perform(client: &Client, request: ClientRequest) -> Result<ResponseData
         | ClientRequest::ListFiles { .. }
         | ClientRequest::WorkspaceStatus { .. }
         | ClientRequest::WorkspaceDiff { .. }) => return controls::perform(client, request).await,
+        request @ (ClientRequest::ResolveInstructions { .. }
+        | ClientRequest::ListMemories { .. }
+        | ClientRequest::GetMemory { .. }
+        | ClientRequest::MemoryRevisions { .. }
+        | ClientRequest::MemoryChanges { .. }
+        | ClientRequest::SaveMemory { .. }
+        | ClientRequest::UpdateMemory { .. }
+        | ClientRequest::DeleteMemory { .. }
+        | ClientRequest::RestoreMemory { .. }) => return memory::perform(client, request).await,
         ClientRequest::LoadHistory {
             session_id,
             cursor,

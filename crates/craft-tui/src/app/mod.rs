@@ -113,14 +113,43 @@ pub struct App {
     hands_on: HandsOn,
 }
 
+/// What the external editor is handed.
+#[derive(Debug, Clone)]
+enum EditJob {
+    /// The composer draft.
+    Draft(String),
+    /// A memory body.
+    Memory(crate::actions::MemoryEdit),
+    /// A file of this machine, edited in place.
+    File(String),
+}
+
+impl EditJob {
+    /// The answer when no terminal can be handed over.
+    fn refused(self, problem: &str) -> TuiEvent {
+        let problem = problem.to_owned();
+        TuiEvent::Input(match self {
+            Self::Draft(_) => InputEvent::Edited(Err(problem)),
+            Self::Memory(edit) => InputEvent::MemoryEdited {
+                edit,
+                result: Err(problem),
+            },
+            Self::File(path) => InputEvent::FileEdited {
+                path,
+                result: Err(problem),
+            },
+        })
+    }
+}
+
 /// What the loop needs for the effects that take over or write to the
 /// terminal: the external editor and the clipboard.
 #[derive(Debug, Default)]
 struct HandsOn {
     /// The real terminal's mode switches (`None` when headless).
     ops: Option<CrosstermOps>,
-    /// A draft waiting to be opened in the external editor.
-    editor: Option<String>,
+    /// Text or a file waiting to be opened in the external editor.
+    editor: Option<EditJob>,
     /// Stops the terminal input reader (so the editor gets the keyboard).
     input_cancel: Option<CancellationToken>,
     /// Resolves when the input reader has let go of the terminal.
@@ -452,16 +481,9 @@ impl App {
                 }
                 Effect::Quit => quit = true,
                 // Runs from the loop, which owns the terminal.
-                Effect::ExternalEditor(text) => {
-                    if self.hands_on.ops.is_some() {
-                        self.hands_on.editor = Some(text);
-                    } else {
-                        let refused = TuiEvent::Input(InputEvent::Edited(Err(
-                            "no terminal to hand to an editor".to_owned(),
-                        )));
-                        let _ = self.events_tx.try_send(refused);
-                    }
-                }
+                Effect::ExternalEditor(text) => self.hand_to_editor(EditJob::Draft(text)),
+                Effect::EditMemory(edit) => self.hand_to_editor(EditJob::Memory(edit)),
+                Effect::OpenFile(path) => self.hand_to_editor(EditJob::File(path)),
                 Effect::Clipboard(text) => self.copy(text),
                 Effect::RememberPrompt(entry) => {
                     if let Some(store) = self.hands_on.history.clone() {
@@ -471,6 +493,21 @@ impl App {
             }
         }
         quit || self.state.should_quit
+    }
+
+    /// Queues `job` for the loop (which owns the terminal), or answers at
+    /// once that there is no terminal to hand over (headless).
+    fn hand_to_editor(&mut self, job: EditJob) {
+        if self.hands_on.ops.is_some() && self.hands_on.editor.is_none() {
+            self.hands_on.editor = Some(job);
+        } else {
+            let problem = if self.hands_on.ops.is_some() {
+                "the editor is already open"
+            } else {
+                "no terminal to hand to an editor"
+            };
+            let _ = self.events_tx.try_send(job.refused(problem));
+        }
     }
 
     fn copy(&mut self, text: String) {
@@ -488,15 +525,16 @@ impl App {
         self.hands_on.copied.push(text);
     }
 
-    /// Runs the external editor on `text` with the terminal handed over:
+    /// Runs the external editor on `job` with the terminal handed over:
     /// the input reader stops, the terminal leaves TUI mode, the editor runs
     /// on a blocking worker, then everything is restored and the result is
-    /// dispatched as [`InputEvent::Edited`].
+    /// dispatched as [`InputEvent::Edited`], [`InputEvent::MemoryEdited`] or
+    /// [`InputEvent::FileEdited`].
     async fn edit_externally<B: Backend>(
         &mut self,
         terminal: &mut Terminal<B>,
         input: &mut mpsc::Receiver<TuiEvent>,
-        text: String,
+        job: EditJob,
     ) -> bool {
         let Some(mut ops) = self.hands_on.ops else {
             return false;
@@ -511,9 +549,14 @@ impl App {
         }
         let left = ops.leave();
         let (program, args) = external::editor_from_environment();
+        let worker = job.clone();
         let result = match left {
-            Ok(()) => tokio::task::spawn_blocking(move || {
-                external::edit_in_editor(&text, &program, &args)
+            Ok(()) => tokio::task::spawn_blocking(move || match worker {
+                EditJob::Draft(text) => external::edit_in_editor(&text, &program, &args),
+                EditJob::Memory(edit) => external::edit_in_editor(&edit.body, &program, &args),
+                EditJob::File(path) => {
+                    external::open_in_editor(&path, &program, &args).map(|()| String::new())
+                }
             })
             .await
             .unwrap_or_else(|e| Err(format!("the editor task failed: {e}"))),
@@ -529,7 +572,15 @@ impl App {
             Err(e) => Err(format!("cannot restore the TUI screen: {e}")),
         };
         self.state.ui.redraw = true;
-        self.handle(TuiEvent::Input(InputEvent::Edited(result)))
+        let event = match job {
+            EditJob::Draft(_) => InputEvent::Edited(result),
+            EditJob::Memory(edit) => InputEvent::MemoryEdited { edit, result },
+            EditJob::File(path) => InputEvent::FileEdited {
+                path,
+                result: result.map(|_| ()),
+            },
+        };
+        self.handle(TuiEvent::Input(event))
     }
 
     /// Samples the connection state and feeds a change to the dispatcher.
@@ -716,8 +767,8 @@ impl App {
             if tick {
                 quit |= self.poll_connection();
             }
-            if !quit && let Some(text) = self.hands_on.editor.take() {
-                quit = self.edit_externally(terminal, &mut input, text).await;
+            if !quit && let Some(job) = self.hands_on.editor.take() {
+                quit = self.edit_externally(terminal, &mut input, job).await;
             }
             if quit {
                 return Ok(());

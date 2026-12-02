@@ -15,6 +15,10 @@
     clippy::missing_panics_doc
 )]
 
+mod memory;
+
+pub use memory::MEMORY_METHODS;
+
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration;
@@ -91,6 +95,8 @@ struct State {
     files: Vec<Value>,
     /// `workspace.status` and `workspace.diff`; `None`: not a git repository.
     git: Option<(Value, Value)>,
+    /// Memory entries, their history and change feed; instruction files.
+    memory: memory::FakeMemory,
 }
 
 /// The session-control methods this fake implements.
@@ -270,7 +276,11 @@ impl FakeServer {
         let (connector, acceptor) = memory_pair();
         let state = Arc::new(Mutex::new(State {
             features,
-            methods: CONTROL_METHODS.iter().map(ToString::to_string).collect(),
+            methods: CONTROL_METHODS
+                .iter()
+                .chain(MEMORY_METHODS.iter())
+                .map(ToString::to_string)
+                .collect(),
             context: json!({"compaction_strategy": "summarize", "summary_active": false}),
             usage: json!({"tokens": {"input_tokens": 0, "output_tokens": 0}, "cost_micros": 0, "requests": 0}),
             ..State::default()
@@ -603,6 +613,37 @@ impl FakeServer {
     /// other session-control methods).
     pub fn set_methods(&self, methods: &[&str]) {
         self.state().methods = methods.iter().map(ToString::to_string).collect();
+    }
+
+    // ----- scripting: memory -------------------------------------------------------------
+
+    /// What `instructions.resolve` answers.
+    pub fn set_instructions(&self, result: Value) {
+        self.state().memory.instructions = result;
+    }
+
+    /// A memory written by another client (no event in any session).
+    pub fn add_memory(
+        &self,
+        name: &str,
+        kind: &str,
+        scope: &str,
+        description: &str,
+        body: &str,
+    ) -> String {
+        self.state()
+            .memory
+            .add(name, kind, scope, description, body)
+    }
+
+    /// Prunes the memory change feed up to its head.
+    pub fn prune_memory_feed(&self) {
+        self.state().memory.prune();
+    }
+
+    /// `(revision, body, status)` of the memory called `name`.
+    pub fn memory(&self, name: &str) -> Option<(u64, String, String)> {
+        self.state().memory.current(name)
     }
 
     /// Lists a model: `(provider, id, context window, capabilities)`.
@@ -1156,6 +1197,22 @@ fn respond(
                     Ok(json!({"approval": approval, "applied": true}))
                 }
             }
+        }
+        method if MEMORY_METHODS.contains(&method) => {
+            if !state.methods.iter().any(|m| m == method) {
+                return Some(Err(RpcError::method_not_found(method)));
+            }
+            state
+                .memory
+                .handle(method, &session, params)
+                .map(|(result, written)| {
+                    if let Some(written) = written
+                        && state.sessions.contains_key(&session)
+                    {
+                        state.emit(&session, written.event_type, written.payload);
+                    }
+                    result
+                })
         }
         method if CONTROL_METHODS.contains(&method) => {
             if !state.methods.iter().any(|m| m == method) {

@@ -12,6 +12,10 @@ mod controls_snapshots;
 #[cfg(test)]
 pub(crate) mod fixtures;
 #[cfg(test)]
+pub(crate) mod memory_fixtures;
+#[cfg(test)]
+mod memory_snapshots;
+#[cfg(test)]
 mod snapshot_tests;
 
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};

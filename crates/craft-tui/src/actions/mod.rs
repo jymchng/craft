@@ -12,10 +12,10 @@
 //! when it was granted that capability.
 
 use craft_protocol::dto::{ApprovalScope, ExecutionMode};
-use craft_protocol::ids::{ApprovalId, SessionId};
+use craft_protocol::ids::{ApprovalId, MemoryId, SessionId};
 use craft_protocol::methods::SessionCreateParams;
 
-use crate::client::{ClientRequest, RequestId};
+use crate::client::{ClientRequest, MemoryDraft, RequestId};
 use crate::commands::CommandId;
 use crate::commands::keybindings::KeyChord;
 use crate::components::editor::HistoryEntry;
@@ -165,6 +165,10 @@ pub enum UiAction {
     Click(u16, u16),
     /// Put text on the clipboard (`/copy`).
     Copy(String),
+    /// Open a file of this machine in the external editor (an instruction
+    /// file the user owns, from `/memory`). The absolute path as the server
+    /// reported it; the event loop checks it exists here.
+    OpenFile(String),
     /// A presentation command defined by the current screen (by name), such
     /// as `"search"`, `"follow"` or `"filter"`.
     Screen(String),
@@ -249,6 +253,20 @@ pub enum ClientAction {
     LoadWorkspaceDiff,
     /// Load the diff of one file that the whole-tree diff left out.
     LoadFileDiff(String),
+    /// Resolve the instruction files of the open session
+    /// (`instructions.resolve`).
+    LoadInstructions,
+    /// List the memories the open session reaches (`memory.list`).
+    LoadMemories,
+    /// Load one memory with its history (`memory.get`, `memory.revisions`).
+    LoadMemory {
+        /// The entry.
+        memory_id: MemoryId,
+        /// A past revision (`None`: the current one).
+        revision: Option<u32>,
+    },
+    /// Ask the memory change feed for news (`memory.changes`).
+    PollMemory,
 }
 
 /// A model change for `session.set_model`. Patch semantics: `None` leaves
@@ -349,6 +367,39 @@ pub enum AppCommand {
     /// Summarise older conversation of the open session, with optional
     /// guidance for the summary.
     Compact(Option<String>),
+    /// Save a new memory through the open session (`/remember`).
+    SaveMemory(Box<MemoryDraft>),
+    /// Change a memory's description or body (`memory.update`), guarded by
+    /// the revision the change was made against.
+    UpdateMemory {
+        /// The entry.
+        memory_id: MemoryId,
+        /// Precondition.
+        expected_revision: u32,
+        /// New description.
+        description: Option<String>,
+        /// New body.
+        body: Option<String>,
+    },
+    /// Delete a memory (a tombstone; restorable).
+    DeleteMemory {
+        /// The entry.
+        memory_id: MemoryId,
+        /// Precondition.
+        expected_revision: u32,
+    },
+    /// Make an older revision of a memory current again.
+    RestoreMemory {
+        /// The entry.
+        memory_id: MemoryId,
+        /// The revision to copy.
+        from_revision: u32,
+        /// Precondition.
+        expected_revision: u32,
+    },
+    /// Edit a memory's body in the external editor; the result is sent with
+    /// `memory.update`.
+    EditMemory(MemoryId),
 }
 
 /// An action addressed to an extension's own handler.
@@ -371,6 +422,19 @@ pub enum SystemAction {
     ForceQuit,
     /// Ring the terminal bell.
     Bell,
+}
+
+/// A memory body handed to the external editor.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct MemoryEdit {
+    /// The entry.
+    pub memory_id: MemoryId,
+    /// Its name (for messages).
+    pub name: String,
+    /// The revision the body is from (the update's precondition).
+    pub revision: u32,
+    /// The body.
+    pub body: String,
 }
 
 /// Every intent the dispatcher understands.
@@ -495,6 +559,14 @@ pub enum Effect {
     /// Hand the terminal to the user's editor (`$VISUAL`, `$EDITOR`) to edit
     /// this text; the result comes back as [`InputEvent::Edited`](crate::events::InputEvent::Edited).
     ExternalEditor(String),
+    /// Hand the terminal to the user's editor to edit a memory body; the
+    /// result comes back as
+    /// [`InputEvent::MemoryEdited`](crate::events::InputEvent::MemoryEdited).
+    EditMemory(MemoryEdit),
+    /// Hand the terminal to the user's editor on a file of this machine; the
+    /// outcome comes back as
+    /// [`InputEvent::FileEdited`](crate::events::InputEvent::FileEdited).
+    OpenFile(String),
     /// Put the text on the system clipboard (OSC 52).
     Clipboard(String),
     /// Give a remembered input to the host's prompt history store.

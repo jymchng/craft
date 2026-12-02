@@ -12,7 +12,10 @@
 //! * a tool call and its result are one entry (matched by `tool_call_id`), as
 //!   are a delegation and the child agent's answer (`delegation_id`);
 //! * consecutive file reads and searches fold into one entry;
-//! * the end of a turn adds an entry with its duration, usage or failure.
+//! * the end of a turn adds an entry with its duration, usage or failure;
+//! * `instructions.loaded` and `memory.*` events add a dim line
+//!   (`Loaded docs/CLAUDE.md`, `Saved memory: deploy (project)`) after the
+//!   item they followed.
 
 use std::collections::{HashMap, HashSet};
 use std::hash::{Hash, Hasher};
@@ -26,6 +29,7 @@ use ratatui::text::Line;
 use super::blocks::{BlockContext, Rendered};
 use crate::components::transcript::{Block, Pulse, RenderCache, Transcript};
 use crate::state::controls::{compaction_marker, strip_markers};
+use crate::state::memory::TranscriptNote;
 use crate::state::{ConversationUi, ItemView, LogKey, SessionView, UiPrefs};
 use crate::themes::{Glyphs, Theme};
 
@@ -68,6 +72,8 @@ pub enum Entry<'v> {
     Lookups(Vec<&'v ItemView>),
     /// The end of a turn.
     TurnEnd(&'v Turn),
+    /// A memory or instruction line.
+    Note(&'v TranscriptNote),
 }
 
 fn text_field<'v>(item: &'v ItemView, field: &str) -> Option<&'v str> {
@@ -131,12 +137,19 @@ pub fn entries(view: &SessionView) -> Vec<(String, Entry<'_>)> {
     let turns: HashMap<&TurnId, &Turn> = view.turns.iter().map(|turn| (&turn.id, turn)).collect();
     let mut current_turn: Option<&TurnId> = None;
     let mut lookups: Vec<&ItemView> = Vec::new();
+    // Notes in item order: each goes before the first item after the one it
+    // followed.
+    let mut notes: Vec<&TranscriptNote> = view.notes.iter().collect();
+    notes.sort_by_key(|note| (note.after_item, note.sequence));
+    let mut notes = notes.into_iter().peekable();
     for (index, item) in view.items.iter().enumerate() {
         if item.item.turn_id.as_ref() != current_turn {
             flush(&mut out, &mut lookups);
+            place_notes(&mut out, &mut lookups, &mut notes, Some(item.item.sequence));
             close_turn(&mut out, &turns, current_turn);
             current_turn = item.item.turn_id.as_ref();
         }
+        place_notes(&mut out, &mut lookups, &mut notes, Some(item.item.sequence));
         if is_lookup(&item.item.kind) {
             lookups.push(item);
             continue;
@@ -165,8 +178,29 @@ pub fn entries(view: &SessionView) -> Vec<(String, Entry<'_>)> {
         out.push((id, entry));
     }
     flush(&mut out, &mut lookups);
+    place_notes(&mut out, &mut lookups, &mut notes, None);
     close_turn(&mut out, &turns, current_turn);
     out
+}
+
+/// Emits the notes that come before the item with sequence `before`
+/// (`None`: every remaining note).
+fn place_notes<'v>(
+    out: &mut Vec<(String, Entry<'v>)>,
+    lookups: &mut Vec<&'v ItemView>,
+    notes: &mut std::iter::Peekable<std::vec::IntoIter<&'v TranscriptNote>>,
+    before: Option<u64>,
+) {
+    let due = |note: &&TranscriptNote| match (note.after_item, before) {
+        (Some(after), Some(next)) => after < next,
+        _ => true,
+    };
+    if notes.peek().is_some_and(due) {
+        flush(out, lookups);
+    }
+    while let Some(note) = notes.next_if(due) {
+        out.push((format!("note:{}", note.sequence), Entry::Note(note)));
+    }
 }
 
 fn close_turn<'v>(
@@ -273,6 +307,11 @@ fn signature(view: &SessionView, entry: &Entry<'_>, expanded: bool, extra: u64) 
                 item(&mut h, view_item);
             }
         }
+        Entry::Note(note) => {
+            7u8.hash(&mut h);
+            note.sequence.hash(&mut h);
+            note.text.hash(&mut h);
+        }
         Entry::TurnEnd(turn) => {
             6u8.hash(&mut h);
             turn.status.as_str().hash(&mut h);
@@ -299,6 +338,7 @@ fn render_entry(
         Entry::Delegation(call, answer) => context.delegation(call, answer, expanded),
         Entry::Lookups(items) => context.lookups(&items, expanded),
         Entry::TurnEnd(turn) => context.turn_end(turn),
+        Entry::Note(note) => context.system("", &note.text),
         Entry::Item(item) => match item.item.kind {
             ItemKind::UserMessage => {
                 let author = match item.item.typed_payload() {

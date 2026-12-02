@@ -754,6 +754,7 @@ fn definitions() -> Vec<CommandDefinition> {
         }),
     ];
     commands.extend(super::controls::definitions());
+    commands.extend(super::memory::definitions());
     for number in 1..=PROMPT_DIGITS {
         commands.push(ui(
             &format!("prompt.pick{number}"),
@@ -937,6 +938,7 @@ pub fn register_keybindings(keys: &mut KeybindingRegistry) {
         keys.bind_default(scope, chord, command);
     }
     super::controls::register_keybindings(keys);
+    super::memory::register_keybindings(keys);
     for number in 1..=PROMPT_DIGITS {
         let digit = char::from_digit(u32::try_from(number).unwrap_or(0), 10).unwrap_or('0');
         keys.bind_default(

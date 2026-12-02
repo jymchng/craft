@@ -28,9 +28,11 @@ pub mod conversation;
 pub mod diff;
 pub mod help;
 pub mod info;
+pub mod memory;
 pub mod model;
 pub mod new_session;
 pub mod palette;
+pub mod remember;
 pub mod rewind;
 pub mod sessions;
 pub mod tasks;
@@ -193,6 +195,8 @@ pub fn builtin() -> Vec<Arc<dyn Screen>> {
         Arc::new(model::ModelScreen),
         Arc::new(diff::DiffScreen),
         Arc::new(usage::UsageScreen),
+        Arc::new(memory::MemoryScreen),
+        Arc::new(remember::RememberScreen),
     ]
 }
 

@@ -119,6 +119,57 @@ pub fn edit_in_editor(text: &str, program: &str, args: &[String]) -> Result<Stri
     })
 }
 
+/// Checks that `path` names a regular file of this machine that may be
+/// handed to an editor: absolute (so it can never be read as an option),
+/// free of `..` and NUL, and existing. The path comes from the server, which
+/// may run elsewhere: a file that is not here is refused, never created.
+///
+/// # Errors
+///
+/// A message for the user saying why the file is not opened.
+pub fn check_local_file(path: &str) -> Result<PathBuf, String> {
+    let candidate = PathBuf::from(path);
+    if path.contains('\0') || !candidate.is_absolute() {
+        return Err(format!("`{path}` is not an absolute path"));
+    }
+    if candidate
+        .components()
+        .any(|c| matches!(c, std::path::Component::ParentDir))
+    {
+        return Err(format!("`{path}` leaves its directory"));
+    }
+    match std::fs::metadata(&candidate) {
+        Ok(meta) if meta.is_file() => Ok(candidate),
+        Ok(_) => Err(format!("`{path}` is not a regular file")),
+        Err(_) => Err(format!(
+            "`{path}` is not on this machine (the daemon may run elsewhere)"
+        )),
+    }
+}
+
+/// Runs the external editor on a file of this machine, in place. The
+/// terminal must already be handed over. Blocking: call it from a blocking
+/// task. The command is executed directly, never through a shell.
+///
+/// # Errors
+///
+/// A message for the user when the file is refused by
+/// [`check_local_file`], the editor cannot be started, or it exits
+/// unsuccessfully.
+pub fn open_in_editor(path: &str, program: &str, args: &[String]) -> Result<(), String> {
+    let file = check_local_file(path)?;
+    let status = Command::new(program)
+        .args(args)
+        .arg(&file)
+        .status()
+        .map_err(|e| format!("cannot start `{program}`: {e}"))?;
+    if status.success() {
+        Ok(())
+    } else {
+        Err(format!("`{program}` exited with {status}"))
+    }
+}
+
 const BASE64: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
 
 /// Standard Base64 with padding.
@@ -160,6 +211,8 @@ pub fn osc52(text: &str) -> (String, bool) {
 
 #[cfg(test)]
 mod tests {
+    #![allow(clippy::unwrap_used)]
+
     use super::*;
 
     #[test]
@@ -195,6 +248,33 @@ mod tests {
         );
         assert_eq!(editor_command(Some("  "), Some("nano")).0, "nano");
         assert_eq!(editor_command(None, None).0, "vi");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn only_existing_absolute_files_are_opened_in_place() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("CLAUDE.md");
+        std::fs::write(&file, "be terse").unwrap();
+        let path = file.to_str().unwrap();
+        assert!(check_local_file(path).is_ok());
+        assert!(check_local_file("CLAUDE.md").unwrap_err().contains("absolute"));
+        assert!(check_local_file("-rf").unwrap_err().contains("absolute"));
+        let dotted = format!("{}/../CLAUDE.md", dir.path().display());
+        assert!(check_local_file(&dotted).unwrap_err().contains("leaves"));
+        let missing = format!("{}/missing.md", dir.path().display());
+        assert!(check_local_file(&missing).unwrap_err().contains("not on this machine"));
+        assert!(
+            check_local_file(dir.path().to_str().unwrap())
+                .unwrap_err()
+                .contains("regular file")
+        );
+        // `sh -c 'printf x >> "$0"'` stands in for an editor.
+        let args = vec!["-c".to_owned(), "printf ' and kind' >> \"$0\"".to_owned()];
+        open_in_editor(path, "sh", &args).unwrap();
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), "be terse and kind");
+        assert!(open_in_editor(&missing, "sh", &args).is_err());
+        assert!(!std::path::Path::new(&missing).exists(), "never created");
     }
 
     #[cfg(unix)]

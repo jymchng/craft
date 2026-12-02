@@ -9,9 +9,11 @@
 
 mod controls;
 pub mod intake;
+mod memory;
 mod request;
 pub mod runner;
 
 pub use request::{
-    ClientRequest, ClientResponse, HistoryPage, Opened, RequestId, ResponseData, SessionOp,
+    ClientRequest, ClientResponse, HistoryPage, MemoryDraft, Opened, RequestId, ResponseData,
+    SessionOp,
 };

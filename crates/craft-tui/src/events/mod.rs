@@ -57,6 +57,21 @@ pub enum InputEvent {
     /// The text the user wrote in the external editor, or why editing
     /// failed (the draft is then unchanged).
     Edited(Result<String, String>),
+    /// A memory body came back from the external editor (or why editing
+    /// failed; nothing is sent then).
+    MemoryEdited {
+        /// What was edited, with the original body.
+        edit: crate::actions::MemoryEdit,
+        /// The edited body.
+        result: Result<String, String>,
+    },
+    /// The external editor closed on a file (or could not open it).
+    FileEdited {
+        /// The file.
+        path: String,
+        /// The outcome.
+        result: Result<(), String>,
+    },
 }
 
 /// A piece of text that is being produced right now, outside the durable

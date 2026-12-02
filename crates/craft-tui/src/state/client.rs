@@ -41,6 +41,8 @@ pub struct Caps {
     pub debug_inspect: bool,
     /// Session controls the server implements (from its method list).
     pub controls: ControlCaps,
+    /// Memory and instruction methods the server implements.
+    pub memory: super::memory::MemoryCaps,
 }
 
 /// Session-control methods the server lists in `ServerCapabilities::methods`
@@ -115,13 +117,16 @@ impl Caps {
             transcript_read: set.contains(names::TRANSCRIPT_READ),
             debug_inspect: set.contains(names::DEBUG_INSPECT),
             controls: ControlCaps::default(),
+            memory: super::memory::MemoryCaps::default(),
         }
     }
 
-    /// Adds the session controls the server's method list names.
+    /// Adds the session controls and memory methods the server's method
+    /// list names.
     #[must_use]
     pub fn with_methods<S: AsRef<str>>(mut self, methods: &[S]) -> Self {
         self.controls = ControlCaps::from_methods(methods);
+        self.memory = super::memory::MemoryCaps::from_methods(methods);
         self
     }
 
@@ -139,6 +144,7 @@ impl Caps {
             transcript_read: true,
             debug_inspect: true,
             controls: ControlCaps::all(),
+            memory: super::memory::MemoryCaps::all(),
         }
     }
 }

@@ -80,6 +80,9 @@ colour alone.
 | `StatusUpdate` with a compaction summary marker | `✻ Conversation compacted · 45.2k → 3.1k tokens · N items summarised` (tokens from `context.compacted`, else from the summary); `· automatic` for an automatic compaction |
 | `StatusUpdate`, older transcript entries, unknown kinds | dim line with the raw kind and the fallback text (machine markers `<!-- … -->` are never shown) |
 | end of a turn | dim summary: duration, tokens and cost when the turn reports them; `turn interrupted` / `turn cancelled` |
+| `instructions.loaded` | dim system line `• Loaded docs/CLAUDE.md` after the item its `activated_at_item` names (Claude Code's `Loaded <path>`) |
+| `memory.saved` / `updated` / `deleted` / `restored` | dim system line `• Saved memory: <name> (<scope>)`, with `after untrusted output of <tools>` when `tainted_by` is set and `to revision N` for a restore; never a body |
+| `memory.recalled`, `memory.claim_failed` | `• Recalled N memories`; `• Memory <name> may be stale: a path it names is missing` |
 
 Tool states map one to one onto PRD 07 §6.3:
 
@@ -403,6 +406,8 @@ a new session in the same project and workspace and says so.
 | Select model | `/model`, Alt+P | rows from `model.list`: `provider/id`, name, context window, capability tags, `✔` on the current model; ←/→ choose the effort for a `reasoning` model (`default` clears it); Enter sends `session.set_model` with only what changed and says "applies from the next turn"; Esc says "Kept model as …". `/model [provider/]model [effort]` and `/model default` skip the picker |
 | Uncommitted changes | `/diff` | `workspace.status` (branch, ↑ahead ↓behind, one row per file: `M`/`A`/`D`/`R`/`?` code, `untracked` badge, `+a -d` or `binary` from `workspace.diff`); Enter or → opens a file's numbered, coloured diff; ← or Esc goes back, Esc again closes. A file cut at the size cap says `diff truncated at the daemon's size cap`; one the whole-tree budget left out is fetched alone. `-32009` shows the daemon's reason (`No diff: …`) |
 | Context and usage | `/context`, `/usage`, `/cost` | tab **Context** (`session.context`: model and where it comes from, window, max output, last request size and share of the window, cache, compaction strategy and threshold, last summary) and tab **Usage** (`session.usage`: cost, requests, tokens with cache share, per provider and model). Unknown values read `unknown`; a zero cost with requests says no price was reported |
+| Instructions and memory | `/memory [instructions\|memories]` | tab **Instructions** (`instructions.resolve`: one row per file in injection order with scope, `└ @` import tree, injected size and flags `rule` / `on demand` / `untrusted` / `truncated`; the selected file's label, trust, size on disk, activation trigger and globs; skipped or cut files with their diagnostic code). Enter opens a user, project or local file in `$EDITOR` on this machine (managed files are read-only; the daemon never writes them). Tab **Memories** (`memory.list`, active and deleted): `!` tainted marker, name, type, scope, revision, age, description; `s` scope and `t` type filters, `h` deleted; Enter opens the body, links, claims and history (`memory.get`, `memory.revisions`); in the history Enter views a revision and `r` restores it; `e` edits the body in `$EDITOR` (`memory.update` with `expected_revision`); `d` deletes after a confirmation. Kept live with `memory.changes` (see §14.1) |
+| Remember | `/remember [type] <text>` | text, type (Left/Right, `project` by default), scope (`project` by default), name (derived from the text); Enter on Save sends `memory.save` with an idempotency key. An `already_exists` refusal lists the daemon's near-duplicates under the form; Enter on one sends `memory.update` with its revision instead |
 | Help | F1, `/help` | keys and commands, generated from the registries |
 
 The **agent hub** is not an overlay: it is a second primary screen that
@@ -586,6 +591,9 @@ Reading the numbers:
 | `ToolExecutionId` to `ToolInvocationId` lookup (or the full output on the item) | no "fetch full output" |
 | Unsequenced stream updates (`SessionEvent::Stream`) | deltas arrive as durable `item.delta` events; the intake adapter (`client::intake`) and `StreamEvent::Delta` are ready for the live channel |
 | Awaitable connection state, server-wide notification stream | a 250 ms housekeeping tick and a periodic refresh |
+| A push channel for memory changes of other sessions | `/memory` polls `memory.changes` every 3 s while it is shown |
+| Memory settings (`memory.settings.*`) and search (`memory.search`) | `/memory` has no Settings part and no search field; filters are by scope and type |
+| Instruction and memory-index rows in `session.context` | `/context` does not list per-file token estimates |
 
 ### 14.1 Provided by the daemon and wired in the TUI
 
@@ -607,6 +615,9 @@ segment) and §8 (model picker, diff, context and usage overlays).
 | `/diff` | `workspace.status`, `workspace.diff` | Summary from `files[].additions/deletions`, per-file unified text from `diff` (already redacted; may be `truncated`). `-32009` with `details.reason` for a non-git workspace. |
 | Agent hub usage column, `/cost` | `session.usage` | Totals and per-model rows from durable usage records (`cost_micros` in micro-USD). |
 | Session rename | `session.update` (`title`) | Already available; no new method. |
+| `/memory` Instructions tab | `instructions.resolve` | Metadata only (`include_content: false`). Re-resolved after `instructions.loaded` while the tab has been loaded, and after the external editor closes on a file. `Caps::memory.instructions`. |
+| `/memory` Memories tab, `/remember` | `memory.list` (status `any`, every page up to 4,000 entries), `memory.get`, `memory.revisions`, `memory.save` (`keyed`), `memory.update` / `delete` / `restore` (each with `expected_revision`) | The session is the context of every call. `session_conflict` with `details.reason`: `already_exists` lists `near_duplicates` (offered as "update instead"), `revision_conflict` reloads the entry. `Caps::memory.*` gates each action. |
+| Live memory list | `memory.changes` | The cursor starts at the newest `change_seq` the list showed. Polled after a live `memory.*` event of the open session and every 3 s while `/memory` is shown; changes apply idempotently by `(memory_id, revision)`; a change the list cannot describe (new entry, content change) re-lists. `cursor_expired` (`-32008`) or `cursor_invalid` (`-32007`): re-list, then continue from `details.resync_from`. |
 
 The agent hub has its own list in §15.8.
 

@@ -24,6 +24,7 @@
 //! pure state transition.
 
 mod controls;
+mod memory;
 #[cfg(test)]
 mod ergonomics_tests;
 mod hub;
@@ -88,6 +89,10 @@ pub fn handle_event(state: &mut AppState, registries: &Registries, event: TuiEve
         TuiEvent::Input(InputEvent::Scroll(rows)) => cx.push(UiAction::Move(isize::from(rows))),
         TuiEvent::Input(InputEvent::Click(column, row)) => cx.push(UiAction::Click(column, row)),
         TuiEvent::Input(InputEvent::Edited(result)) => cx.edited(result),
+        TuiEvent::Input(InputEvent::MemoryEdited { edit, result }) => {
+            cx.memory_edited(edit, result);
+        }
+        TuiEvent::Input(InputEvent::FileEdited { path, result }) => cx.file_edited(&path, result),
         TuiEvent::Application(event) => responses::on_app_event(&mut cx, event),
         TuiEvent::Connection(status) => cx.on_connection(status),
         TuiEvent::Background(response) => responses::on_response(&mut cx, response),
@@ -503,6 +508,7 @@ impl<'a> Cx<'a> {
             self.state.ui.redraw = true;
         }
         self.hub_tick(now);
+        memory::on_tick(self, now);
         let interval = Duration::seconds(self.state.ui.prefs.refresh_secs.max(1));
         let due = self
             .state
@@ -684,6 +690,7 @@ impl<'a> Cx<'a> {
                 }
             }
             UiAction::ClearOrQuit => self.clear_or_quit(),
+            UiAction::OpenFile(path) => self.fx.push(Effect::OpenFile(path)),
             UiAction::Copy(text) => {
                 let lines = text.lines().count().max(1);
                 let cut = text.len() > crate::terminal::external::MAX_CLIPBOARD_BYTES;
@@ -1443,6 +1450,10 @@ impl<'a> Cx<'a> {
             | ClientAction::LoadUsage
             | ClientAction::LoadWorkspaceDiff
             | ClientAction::LoadFileDiff(_)) => self.control_read(action),
+            action @ (ClientAction::LoadInstructions
+            | ClientAction::LoadMemories
+            | ClientAction::LoadMemory { .. }
+            | ClientAction::PollMemory) => self.memory_read(action),
             ClientAction::RetryLast => match self.state.client.last_failure.take() {
                 Some(failed) => {
                     let label = failed.request.label();
@@ -1490,6 +1501,7 @@ impl<'a> Cx<'a> {
         };
         let session_id = view.session.id;
         controls::session_changed(self, None);
+        memory::session_changed(self, None);
         let lost = self.state.ui.conversation.unsent();
         self.state.ui.conversation.park(&session_id);
         self.state.client.subscription = None;
@@ -1578,6 +1590,9 @@ impl<'a> Cx<'a> {
             );
             return;
         };
+        if memory::is_memory_command(&command) {
+            return self.memory_command(session_id, command);
+        }
         let op = match command {
             AppCommand::OpenRewind => {
                 self.state.ui.overlays.dialog = Some(Dialog::Rewind(Box::new(
@@ -1623,7 +1638,12 @@ impl<'a> Cx<'a> {
             | AppCommand::Reject { .. }
             | AppCommand::Dispatch(_)
             | AppCommand::RenameSession { .. }
-            | AppCommand::Stop(_) => return,
+            | AppCommand::Stop(_)
+            | AppCommand::SaveMemory(_)
+            | AppCommand::UpdateMemory { .. }
+            | AppCommand::DeleteMemory { .. }
+            | AppCommand::RestoreMemory { .. }
+            | AppCommand::EditMemory(_) => return,
         };
         self.request(ClientRequest::SessionOp { session_id, op });
     }

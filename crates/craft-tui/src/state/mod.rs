@@ -16,6 +16,7 @@ pub mod activity;
 pub mod client;
 pub mod controls;
 pub mod hub;
+pub mod memory;
 pub mod ring;
 pub mod session;
 pub mod ui;
@@ -30,6 +31,7 @@ pub use client::{
     recommended_capabilities,
 };
 pub use controls::{ControlsCache, ControlsUi};
+pub use memory::{MemoryCache, MemoryCaps, MemoryUi, RememberUi};
 pub use ring::RingBuffer;
 pub use session::{
     ItemView, LogBuffer, LogKey, Notice as SessionNotice, Projection, SessionView, StreamLink,
@@ -88,6 +90,8 @@ pub struct ApplicationCache {
     pub hub_peek: hub::HubPeekData,
     /// Model catalog, context, usage and workspace views (session controls).
     pub controls: controls::ControlsCache,
+    /// Instruction files and agentic memory seen through the open session.
+    pub memory: memory::MemoryCache,
 }
 
 impl ApplicationCache {

@@ -55,6 +55,10 @@ pub mod routes {
     pub const DIFF: &str = "diff";
     /// Context and usage of the open session.
     pub const USAGE: &str = "usage";
+    /// Instruction files and memories of the open session (`/memory`).
+    pub const MEMORY: &str = "memory";
+    /// The `/remember` form.
+    pub const REMEMBER: &str = "remember";
 }
 
 /// Unique identifier of a route.

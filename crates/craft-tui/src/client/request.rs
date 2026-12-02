@@ -11,9 +11,10 @@ use craft_protocol::dto::{
     ApprovalRequest, ApprovalScope, Attachment, DecisionKind, ExecutionMode, ModelInfo, Process,
     Session, SessionSnapshot, SessionTreeNode, TranscriptEntry, Turn, Workspace,
 };
-use craft_protocol::ids::{ApprovalId, SessionId, TurnId, WorkspaceId};
+use craft_protocol::dto::{Memory, MemoryRevisionInfo, MemorySummary};
+use craft_protocol::ids::{ApprovalId, MemoryId, SessionId, TurnId, WorkspaceId};
 use craft_protocol::methods::{
-    RewindMode, SessionCompactResult, SessionContextResult, SessionCreateParams,
+    InstructionsResolveResult, MemoryChangesResult, MemorySaveResult, RewindMode, SessionCompactResult, SessionContextResult, SessionCreateParams,
     SessionRewindResult, SessionSetModelResult, SessionUsageResult, TurnCheckpoint,
     WorkspaceDiffResult, WorkspaceListFilesResult, WorkspaceStatusResult,
 };
@@ -266,6 +267,97 @@ pub enum ClientRequest {
         /// Restrict to these paths.
         paths: Vec<String>,
     },
+    /// `instructions.resolve` (metadata only).
+    ResolveInstructions {
+        /// The session.
+        session_id: SessionId,
+    },
+    /// `memory.list` of every scope the session reaches, active and
+    /// deleted, every page (bounded).
+    ListMemories {
+        /// The context.
+        session_id: SessionId,
+    },
+    /// `memory.get`.
+    GetMemory {
+        /// The context.
+        session_id: SessionId,
+        /// The entry.
+        memory_id: MemoryId,
+        /// A past revision (`None`: the current one).
+        revision: Option<u32>,
+    },
+    /// `memory.revisions`.
+    MemoryRevisions {
+        /// The context.
+        session_id: SessionId,
+        /// The entry.
+        memory_id: MemoryId,
+    },
+    /// `memory.changes` after `since`.
+    MemoryChanges {
+        /// The context.
+        session_id: SessionId,
+        /// The cursor.
+        since: u64,
+    },
+    /// `memory.save` with an idempotency key (actor `user`).
+    SaveMemory {
+        /// The context.
+        session_id: SessionId,
+        /// Idempotency key.
+        key: String,
+        /// What to save.
+        draft: Box<MemoryDraft>,
+    },
+    /// `memory.update` guarded by the revision it was made against.
+    UpdateMemory {
+        /// The context.
+        session_id: SessionId,
+        /// The entry.
+        memory_id: MemoryId,
+        /// Precondition.
+        expected_revision: u32,
+        /// New description.
+        description: Option<String>,
+        /// New body (replaces it whole).
+        body: Option<String>,
+    },
+    /// `memory.delete` (a tombstone; restorable).
+    DeleteMemory {
+        /// The context.
+        session_id: SessionId,
+        /// The entry.
+        memory_id: MemoryId,
+        /// Precondition.
+        expected_revision: u32,
+    },
+    /// `memory.restore` of an older revision (also un-deletes).
+    RestoreMemory {
+        /// The context.
+        session_id: SessionId,
+        /// The entry.
+        memory_id: MemoryId,
+        /// The revision whose content becomes current again.
+        from_revision: u32,
+        /// Precondition.
+        expected_revision: u32,
+    },
+}
+
+/// A new memory entry, as `/remember` builds it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct MemoryDraft {
+    /// Slug name.
+    pub name: String,
+    /// Type.
+    pub memory_type: craft_protocol::dto::MemoryType,
+    /// Scope kind.
+    pub scope: craft_protocol::dto::MemoryScopeKind,
+    /// One-line hook.
+    pub description: String,
+    /// Body.
+    pub body: String,
 }
 
 impl ClientRequest {
@@ -302,6 +394,15 @@ impl ClientRequest {
             Self::ListFiles { .. } => "files",
             Self::WorkspaceStatus { .. } => "workspace status",
             Self::WorkspaceDiff { .. } => "diff",
+            Self::ResolveInstructions { .. } => "instructions",
+            Self::ListMemories { .. } => "memories",
+            Self::GetMemory { .. } => "memory",
+            Self::MemoryRevisions { .. } => "memory history",
+            Self::MemoryChanges { .. } => "memory changes",
+            Self::SaveMemory { .. } => "memory save",
+            Self::UpdateMemory { .. } => "memory edit",
+            Self::DeleteMemory { .. } => "memory delete",
+            Self::RestoreMemory { .. } => "memory restore",
         }
     }
 
@@ -328,6 +429,11 @@ impl ClientRequest {
                 | Self::ListFiles { .. }
                 | Self::WorkspaceStatus { .. }
                 | Self::WorkspaceDiff { .. }
+                | Self::ResolveInstructions { .. }
+                | Self::ListMemories { .. }
+                | Self::GetMemory { .. }
+                | Self::MemoryRevisions { .. }
+                | Self::MemoryChanges { .. }
         )
     }
 
@@ -349,6 +455,7 @@ impl ClientRequest {
                 | Self::SessionContext { .. }
                 | Self::SessionUsage { .. }
                 | Self::ListFiles { .. }
+                | Self::MemoryChanges { .. }
         )
     }
 }
@@ -431,6 +538,24 @@ pub enum ResponseData {
     GitStatus(Box<WorkspaceStatusResult>),
     /// `WorkspaceDiff`.
     Diff(Box<WorkspaceDiffResult>),
+    /// `ResolveInstructions`.
+    Instructions(Box<InstructionsResolveResult>),
+    /// `ListMemories`.
+    Memories {
+        /// The entries (no bodies).
+        items: Vec<MemorySummary>,
+        /// More exist than were loaded.
+        truncated: bool,
+    },
+    /// `GetMemory`, and the writes that return the entry (`UpdateMemory`,
+    /// `DeleteMemory`, `RestoreMemory`).
+    Memory(Box<Memory>),
+    /// `MemoryRevisions`.
+    MemoryRevisions(Vec<MemoryRevisionInfo>),
+    /// `MemoryChanges`.
+    MemoryChanges(Box<MemoryChangesResult>),
+    /// `SaveMemory`.
+    MemorySaved(Box<MemorySaveResult>),
 }
 
 /// The answer to a [`ClientRequest`].

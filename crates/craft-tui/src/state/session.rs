@@ -384,6 +384,9 @@ pub struct SessionView {
     /// `context.compacted` / `context.compaction_skipped` events seen while
     /// the view was open, oldest first (bounded).
     pub compactions: Vec<super::controls::CompactionNote>,
+    /// `instructions.loaded` and `memory.*` lines seen while the view was
+    /// open, oldest first (bounded; never a body).
+    pub notes: Vec<super::memory::TranscriptNote>,
     revision: u64,
 }
 
@@ -436,6 +439,7 @@ impl SessionView {
             undecodable_events: 0,
             evicted_items: 0,
             compactions: Vec::new(),
+            notes: Vec::new(),
             revision: 0,
         };
         view.load(snapshot);
@@ -963,6 +967,18 @@ impl SessionView {
                         self.compactions.remove(0);
                     }
                     self.compactions.push(note);
+                }
+            }
+            event_type
+                if event_type == super::memory::INSTRUCTIONS_LOADED
+                    || event_type.starts_with("memory.") =>
+            {
+                let last_item = self.items.last().map(|i| i.item.sequence);
+                if let Some(note) = super::memory::TranscriptNote::from_event(event, last_item) {
+                    if self.notes.len() >= super::memory::MAX_NOTES {
+                        self.notes.remove(0);
+                    }
+                    self.notes.push(note);
                 }
             }
             // Everything else (tool/execution/provider/worker/checkpoint/replay

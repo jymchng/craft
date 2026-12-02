@@ -172,6 +172,20 @@ impl State {
         options: &AppendOptions,
         now: DateTime<Utc>,
     ) -> PortResult<AppendPlan> {
+        self.plan_append_checked(session, events, options, now, true)
+    }
+
+    /// [`State::plan_append`]; `durable_only = false` skips only the
+    /// durability-class rule (contract point 5), to seed logs written before
+    /// ADR 0015 in tests.
+    fn plan_append_checked(
+        &self,
+        session: &SessionId,
+        events: &[NewEvent],
+        options: &AppendOptions,
+        now: DateTime<Utc>,
+        durable_only: bool,
+    ) -> PortResult<AppendPlan> {
         if events.is_empty() {
             return Ok(AppendPlan::Empty);
         }
@@ -184,7 +198,7 @@ impl State {
                 )));
             }
             e.validate().map_err(PortError::from)?;
-            if let Some(rejected) = not_appendable(e) {
+            if durable_only && let Some(rejected) = not_appendable(e) {
                 return Err(rejected);
             }
             if !seen.insert(e.event_id) {
@@ -341,6 +355,19 @@ impl State {
     ) -> PortResult<Vec<Event>> {
         let plan = self.plan_append(session, &events, options, now)?;
         Ok(self.apply_append(session, events, options, plan, now))
+    }
+
+    /// [`State::append`] without the durability-class rule: what a version
+    /// before ADR 0015 wrote (test seeding only).
+    pub(super) fn append_historical(
+        &mut self,
+        session: &SessionId,
+        events: Vec<NewEvent>,
+        now: DateTime<Utc>,
+    ) -> PortResult<Vec<Event>> {
+        let options = AppendOptions::default();
+        let plan = self.plan_append_checked(session, &events, &options, now, false)?;
+        Ok(self.apply_append(session, events, &options, plan, now))
     }
 
     /// Reject reads of history that is gone or not there yet.

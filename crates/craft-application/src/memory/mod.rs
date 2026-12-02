@@ -32,13 +32,13 @@ use std::sync::{Arc, Mutex, MutexGuard};
 use bytes::Bytes;
 use chrono::{DateTime, Utc};
 use craft_domain::clock::{Clock, SystemClock};
-use craft_domain::events::Event;
+use craft_domain::events::{Event, NewEvent};
 use craft_domain::ids::SessionId;
 use craft_domain::sequence::Sequence;
 
 use craft_domain::entities::PartialStreamPolicy;
 
-use crate::ports::{BlobInfo, ContentHash, PageCursor, PageRequest, SortDirection};
+use crate::ports::{BlobInfo, ContentHash, PageCursor, PageRequest, PortResult, SortDirection};
 
 mod api_tokens;
 mod approvals;
@@ -160,6 +160,24 @@ impl MemoryStore {
             .get(session)
             .map(|l| l.hot.clone())
             .unwrap_or_default()
+    }
+
+    /// Appends `events` the way a version before ADR 0015 did: every rule of
+    /// [`EventStore::append`](crate::ports::EventStore::append) applies except
+    /// the durability-class rule, so ephemeral stream types are stored as
+    /// sequenced rows. Lets tests build logs that hold such historical rows
+    /// (test seeding; production code never calls it).
+    ///
+    /// # Errors
+    ///
+    /// Every error of `EventStore::append` except the durability-class one.
+    pub fn append_historical(
+        &self,
+        session: &SessionId,
+        events: Vec<NewEvent>,
+    ) -> PortResult<Vec<Event>> {
+        let now = self.now();
+        self.lock().append_historical(session, events, now)
     }
 
     /// Highest sequence of the session (test inspection).

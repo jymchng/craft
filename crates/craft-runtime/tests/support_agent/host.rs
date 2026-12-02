@@ -1,5 +1,5 @@
 use std::collections::{BTreeMap, BTreeSet};
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use async_trait::async_trait;
@@ -27,6 +27,10 @@ pub enum Behavior {
     Hang,
     /// Sleep (virtual time friendly) then return text.
     Slow(Duration, String),
+    /// Take the store's single writer (see [`ScriptedToolHost::writer`]),
+    /// keep it while sleeping, then return text: a call suspended inside a
+    /// store transaction.
+    HoldsWriter(Duration, String),
 }
 
 pub fn tool_spec(name: &str) -> ToolSpec {
@@ -77,6 +81,10 @@ pub struct ScriptedToolHost {
     state: Mutex<State>,
     hook: Mutex<Option<RunHook>>,
     fail_with: Mutex<Option<ToolHostError>>,
+    /// Models a store with one writer connection (the SQLite store): the
+    /// test gateway takes it for every write, [`Behavior::HoldsWriter`]
+    /// holds it across a suspension point.
+    pub writer: Arc<tokio::sync::Mutex<()>>,
 }
 
 impl std::fmt::Debug for ScriptedToolHost {
@@ -236,6 +244,12 @@ impl ScriptedToolHost {
                 unreachable!()
             }
             Behavior::Slow(d, t) => {
+                tokio::time::sleep(d).await;
+                ToolOutcome::text(ToolOutcomeStatus::Succeeded, t)
+            }
+            Behavior::HoldsWriter(d, t) => {
+                let writer = Arc::clone(&self.writer);
+                let _held = writer.lock().await;
                 tokio::time::sleep(d).await;
                 ToolOutcome::text(ToolOutcomeStatus::Succeeded, t)
             }

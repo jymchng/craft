@@ -748,9 +748,11 @@ async fn sequenced_stream_chunks_of_older_logs_get_byte_offsets() {
         .unwrap()
     };
     // What a server before ADR 0015 wrote: sequenced chunks, interleaved.
-    ctx.ports
-        .events
-        .append(
+    // The event log refuses new appends of these types, so they are seeded
+    // as historical rows.
+    ts.harness
+        .store
+        .append_historical(
             &session,
             vec![
                 delta(1, "Hé"),
@@ -760,9 +762,7 @@ async fn sequenced_stream_chunks_of_older_logs_get_byte_offsets() {
                 out(3, OutputStream::Stdout, "two\n"),
                 delta(3, "!"),
             ],
-            AppendOptions::default(),
         )
-        .await
         .unwrap();
     let conn = ts.unix_client(ALL_CAPS).await;
     // Read in two pages: offsets must not restart at a page boundary.

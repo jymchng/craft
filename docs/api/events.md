@@ -534,11 +534,11 @@ embedded resources). Payload schemas are versioned per event type through
 | `permission.expired` | `PermissionEventPayload` | Expired; never implies approval. The waiting tool call resumes with a model-visible denial. |
 | `permission.evaluated` | `PermissionEvaluatedPayload` | A policy was evaluated for a tool invocation: outcome, applicable policy, reason (needs `debug.inspect`). `tool_invocation_id` and `tool_name` are optional (absent when no tool execution is recorded). Never contains credentials. |
 
-`permission.*` payloads also carry the server's flat legacy fields
-(`approval_id`, `action_description`, ...) next to `approval`; read
-`approval`. Events written by servers before approval snapshots existed carry
-`approval` only for `permission.requested`; for the others, fetch the request
-with `permission.get`.
+`permission.*` payloads carry `approval` only: the stored domain payload's
+flat fields (`approval_id`, `action_description`, ...) are not on the wire.
+For events stored before approval snapshots existed, the server rebuilds
+`approval` from the approval record, or from the event when the record is
+gone; fetch the full request with `permission.get`.
 
 ### `agent.*`
 

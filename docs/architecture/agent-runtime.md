@@ -193,7 +193,10 @@ outcome.
 ## 6. Tool batches, approvals, intervention
 
 Calls of one response run concurrently (bounded by `max_parallel_tools`), each with a child
-cancellation token. Dispositions:
+cancellation token. While the runner appends the results that are in order, it keeps driving
+the calls still running: a call may be suspended inside a store transaction (the SQLite store
+has one writer connection), and an append that waits for that writer while the call is not
+polled would never finish. Dispositions:
 
 | `ToolDisposition` | Loop |
 |---|---|

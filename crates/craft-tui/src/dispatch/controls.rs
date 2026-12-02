@@ -90,8 +90,30 @@ impl Cx<'_> {
                     );
                     return;
                 }
+                // Answers of an earlier load are stale: drop them, so that a
+                // late failure cannot overwrite the fresh view.
+                let stale: Vec<_> = self
+                    .state
+                    .client
+                    .pending
+                    .iter()
+                    .filter(|p| {
+                        matches!(
+                            p.request,
+                            ClientRequest::WorkspaceStatus { .. }
+                                | ClientRequest::WorkspaceDiff { .. }
+                        )
+                    })
+                    .map(|p| p.id)
+                    .collect();
+                for id in stale {
+                    self.state.client.finish(id);
+                    self.fx.push(crate::actions::Effect::Cancel(id));
+                }
                 let controls = &mut self.state.app.controls;
                 controls.diff_error = None;
+                controls.status = None;
+                controls.diff = None;
                 controls.file_diffs.clear();
                 self.request(ClientRequest::WorkspaceStatus {
                     session_id: session_id.clone(),

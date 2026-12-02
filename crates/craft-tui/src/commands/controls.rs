@@ -100,7 +100,7 @@ pub fn definitions() -> Vec<CommandDefinition> {
             Ok(vec![TuiAction::App(AppCommand::SetModel(change))])
         })
         .slash("model")
-        .args("[[provider/]model [effort] | default]")
+        .args("[model [effort]]")
         .describe("choose the model of this session (applies from the next turn)")
         .completer(|state, _| {
             let mut names: Vec<String> = state

@@ -320,7 +320,7 @@ synopsis, completer, availability condition and handler.
 | `/exit, /quit, /q` | leave the TUI; sessions keep running | available |
 | `/permissions` | list and edit permission rules | **not available**: Craft needs a read-only way to list policy rules: the only method returning them is the mutating `permission.update_policy` (pending requests are under /approvals) |
 | `/plan` | plan first, execute after approval | **not available**: Craft needs a plan mode enforced by the application: a session mode that denies write, shell and git permissions and gates execution on approval |
-| `/model [[provider/]model [effort] \| default]` | choose the model of this session (applies from the next turn) | available |
+| `/model [model [effort]]` | choose the model of this session (applies from the next turn) | available |
 | `/compact [instructions]` | summarise older conversation to free context (history is kept) | available |
 | `/context` | context window, last request size and compaction of this session | available |
 | `/usage, /cost` | tokens, requests and cost of this session, per model | available |

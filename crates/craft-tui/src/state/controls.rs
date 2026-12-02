@@ -243,11 +243,11 @@ pub const CONTEXT_COMPACTION_SKIPPED: &str = "context.compaction_skipped";
 pub const MAX_COMPACTION_NOTES: usize = 32;
 
 /// Marker that the runtime writes into the `status_update` input item of a
-/// compaction turn (`craft_application::services::COMPACTION_REQUEST_MARKER`).
+/// compaction turn (the daemon's `COMPACTION_REQUEST_MARKER`).
 /// The protocol has no typed item for it, so the marker text is the contract.
 pub const COMPACTION_REQUEST_MARKER: &str = "craft.context.compact_request/v1";
 /// Marker of the `status_update` item that holds a compaction summary
-/// (`craft_application::services::COMPACTION_SUMMARY_MARKER`).
+/// (the daemon's `COMPACTION_SUMMARY_MARKER`).
 pub const COMPACTION_SUMMARY_MARKER: &str = "craft.context.summary/v1";
 
 /// A `context.compacted` or `context.compaction_skipped` event, as the

@@ -11,8 +11,8 @@
 //! navigation and presentation actions freely but application commands only
 //! when it was granted that capability.
 
-use craft_protocol::dto::{ApprovalScope, ExecutionMode};
-use craft_protocol::ids::{ApprovalId, SessionId};
+use craft_protocol::dto::{ApprovalScope, ExecutionMode, PermissionMode};
+use craft_protocol::ids::{ApprovalId, PolicyId, SessionId};
 use craft_protocol::methods::SessionCreateParams;
 
 use crate::client::{ClientRequest, RequestId};
@@ -249,6 +249,10 @@ pub enum ClientAction {
     LoadWorkspaceDiff,
     /// Load the diff of one file that the whole-tree diff left out.
     LoadFileDiff(String),
+    /// Load the rules in effect for the open session (`/permissions`).
+    LoadPolicies,
+    /// Load the skill catalog with the open session's workspace.
+    LoadSkills,
 }
 
 /// A model change for `session.set_model`. Patch semantics: `None` leaves
@@ -349,6 +353,24 @@ pub enum AppCommand {
     /// Summarise older conversation of the open session, with optional
     /// guidance for the summary.
     Compact(Option<String>),
+    /// Move the open session to the next permission mode (Shift+Tab).
+    CyclePermissionMode,
+    /// Set the permission mode of the open session.
+    SetPermissionMode(PermissionMode),
+    /// `/plan [text]`: toggle plan mode; with a text, enter plan mode and
+    /// send the text once it is on.
+    Plan(Option<String>),
+    /// Revoke a grant listed by `/permissions`.
+    RevokeGrant(PolicyId),
+    /// `/<skill-name> [arguments]`: send a turn that activates the skill.
+    ActivateSkill {
+        /// The skill, as `skill.list` names it.
+        name: String,
+        /// The rest of the line.
+        arguments: Option<String>,
+        /// The line as typed (the turn's text).
+        line: String,
+    },
 }
 
 /// An action addressed to an extension's own handler.

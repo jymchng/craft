@@ -47,7 +47,8 @@ use crate::navigation::{RouteDefinition, routes};
 use crate::state::ui::TranscriptSearch;
 use crate::state::ui::{MAX_PASTES, paste_placeholder};
 use crate::state::{
-    AppState, ClientState, ConversationUi, Dialog, HistorySearch, NoticeLevel, StreamLink, UiState,
+    AppState, ApplicationCache, ClientState, ConversationUi, Dialog, HistorySearch, NoticeLevel,
+    StreamLink, UiState,
 };
 use crossterm::event::KeyCode;
 
@@ -130,8 +131,13 @@ pub fn effective_scroll(conversation: &ConversationUi, total: usize, height: usi
     (conversation.scroll + grown).min(total.saturating_sub(height))
 }
 
-fn banner(client: &ClientState) -> Option<(String, bool)> {
-    match client.link()? {
+/// The row above the transcript: a connection problem, else the plan-mode
+/// banner while the session is in plan mode.
+fn banner(client: &ClientState, app: &ApplicationCache) -> Option<(String, bool)> {
+    let Some(link) = client.link() else {
+        return crate::screens::permissions::plan_banner(app).map(|text| (text, false));
+    };
+    match link {
         StreamLink::Reconnecting { attempt, cause } => Some((
             format!("connection lost ({cause}); reconnecting, attempt {attempt}"),
             true,
@@ -145,7 +151,9 @@ fn banner(client: &ClientState) -> Option<(String, bool)> {
             "live updates are not available on this server (Ctrl+L reloads)".to_owned(),
             false,
         )),
-        StreamLink::Connecting | StreamLink::Live => None,
+        StreamLink::Connecting | StreamLink::Live => {
+            crate::screens::permissions::plan_banner(app).map(|text| (text, false))
+        }
     }
 }
 
@@ -277,7 +285,7 @@ fn render_timeline(ctx: &RenderContext<'_>, frame: &mut Frame<'_>, area: Rect) {
         return;
     };
     let mut area = area;
-    if let Some((message, urgent)) = banner(&state.client) {
+    if let Some((message, urgent)) = banner(&state.client, &state.app) {
         let style = if urgent { theme.warn } else { theme.dim };
         let line = text::truncate(&message, usize::from(area.width), glyphs.ellipsis);
         frame.render_widget(
@@ -612,7 +620,7 @@ impl ConversationScreen {
         // Same geometry as rendering: header row, then the timeline (with a
         // banner row while the connection has something to say).
         let chrome = u16::from(height >= 3);
-        let banner = u16::from(banner(ctx.client).is_some());
+        let banner = u16::from(banner(ctx.client, ctx.app).is_some());
         let view = Self::viewport(ui, ctx);
         let rows = view.height.saturating_sub(usize::from(banner));
         let first_row = chrome + banner;

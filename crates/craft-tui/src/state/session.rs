@@ -23,8 +23,8 @@ use craft_protocol::dto::{
 use craft_protocol::events::streaming::{ApplyOutcome, TextAccumulator};
 use craft_protocol::events::{
     AgentEventPayload, EventEnvelope, ExecutionModeChangedPayload, ItemDeltaPayload,
-    ItemEventPayload, PermissionEventPayload, ProcessEventPayload, ProcessOutputPayload,
-    RuntimeEventPayload, SessionAttachmentPayload, SessionEventPayload,
+    ItemEventPayload, PermissionEventPayload, PermissionModeChangedPayload, ProcessEventPayload,
+    ProcessOutputPayload, RuntimeEventPayload, SessionAttachmentPayload, SessionEventPayload,
     SessionStatusChangedPayload, ToolExecutionPayload, ToolOutputPayload, TurnEventPayload,
     event_types as et,
 };
@@ -805,6 +805,12 @@ impl SessionView {
                 };
                 self.session.execution_mode = payload.to;
             }
+            et::SESSION_PERMISSION_MODE_CHANGED => {
+                let Ok(payload) = event.payload_as::<PermissionModeChangedPayload>() else {
+                    return false;
+                };
+                self.session.permission_mode = Some(payload.to);
+            }
             et::SESSION_ATTACHED | et::SESSION_DETACHED => {
                 let Ok(payload) = event.payload_as::<SessionAttachmentPayload>() else {
                     return false;
@@ -1078,6 +1084,10 @@ pub fn summarize(event: &EventEnvelope) -> String {
         et::SESSION_EXECUTION_MODE_CHANGED => {
             format!("Execution mode: {}", text("/to").unwrap_or_default())
         }
+        et::SESSION_PERMISSION_MODE_CHANGED => format!(
+            "Permission mode: {}",
+            text("/to").unwrap_or_default().replace('_', " ")
+        ),
         et::SESSION_ATTACHED => "Client attached".to_owned(),
         et::SESSION_DETACHED => "Client detached".to_owned(),
         et::ITEM_CREATED | et::ITEM_COMPLETED | et::ITEM_FAILED => {

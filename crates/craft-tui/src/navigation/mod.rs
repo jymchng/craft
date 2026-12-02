@@ -55,6 +55,10 @@ pub mod routes {
     pub const DIFF: &str = "diff";
     /// Context and usage of the open session.
     pub const USAGE: &str = "usage";
+    /// Rules in effect for the open session (`/permissions`).
+    pub const PERMISSIONS: &str = "permissions";
+    /// The skill catalog (`/skills`).
+    pub const SKILLS: &str = "skills";
 }
 
 /// Unique identifier of a route.

@@ -9,6 +9,7 @@
 
 mod controls;
 pub mod intake;
+mod permissions;
 mod request;
 pub mod runner;
 

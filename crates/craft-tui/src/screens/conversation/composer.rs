@@ -398,7 +398,9 @@ pub fn render(ctx: &RenderContext<'_>, frame: &mut Frame<'_>, area: Rect, focuse
         })
         .collect();
     if placeholder && let Some(line) = lines.first_mut() {
-        let hint = if state.view().is_some() {
+        let hint = if state.ui.permissions.feedback.is_some() {
+            "Tell craft what to do differently"
+        } else if state.view().is_some() {
             "Message craft, / for commands, @ for paths"
         } else {
             "No session open: /sessions to pick one, /new to create one"

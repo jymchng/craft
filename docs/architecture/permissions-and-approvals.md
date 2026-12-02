@@ -372,8 +372,12 @@ check when they were approved.
 
 ## Client follow-up (TUI)
 
-The protocol now carries everything the TUI needs; the TUI itself is not
-changed by this work. To adopt it, `craft-tui` should:
+**Status: done in `craft-tui`** (`docs/tui/design.md` §5, §6.1, §7.1, §8;
+tests in `crates/craft-tui/src/dispatch/permissions/tests.rs` and
+`crates/craft-tui/tests/permissions.rs`). Revoking a grant from
+`/permissions` uses `permission.update_policy`, which the daemon does not
+implement yet, so the TUI offers it only when the server lists the method.
+The list below is what the adoption covers:
 
 1. **Approval prompt options**: read `ApprovalRequest.offered_scopes` (fall
    back to `request_payload_summary.offered_scopes`, then to `["once"]`) in

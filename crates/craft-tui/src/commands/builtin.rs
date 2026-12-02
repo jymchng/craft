@@ -6,12 +6,10 @@
 //! Every slash name required by the product spec (PRD 07 §6.7) is registered.
 //! Those that map onto protocol methods work; the session controls
 //! (`/model`, `/compact`, `/context`, `/usage`, `/diff`) live in
-//! [`super::controls`] and are offered when the server lists their methods.
-//! Those that need a Craft capability that does not exist yet
-//! (`/permissions`, `/plan`) are registered as *unavailable*
-//! ([`CommandDefinition::unavailable`]): they stay in the completion list,
-//! the palette and the help, dimmed, and say exactly which capability is
-//! missing. Nothing is faked.
+//! [`super::controls`], permission modes, rules and skills (Shift+Tab,
+//! `/plan`, `/permissions`, `/skills`) in [`super::permissions`]; both are
+//! offered when the server lists their methods and otherwise stay listed,
+//! dimmed, naming the missing method. Nothing is faked.
 
 use craft_protocol::dto::ExecutionMode;
 use craft_protocol::ids::SessionId;
@@ -533,21 +531,6 @@ fn definitions() -> Vec<CommandDefinition> {
             Cat::Interface,
             vec![TuiAction::Ui(UiAction::ClearOrQuit)],
         ),
-        // ----- need a Craft capability that does not exist yet -----
-        CommandDefinition::unavailable(
-            "permissions",
-            "Permission rules",
-            "list and edit permission rules",
-            "a read-only way to list policy rules: the only method returning them is the \
-             mutating `permission.update_policy` (pending requests are under /approvals)",
-        ),
-        CommandDefinition::unavailable(
-            "plan",
-            "Plan mode",
-            "plan first, execute after approval",
-            "a plan mode enforced by the application: a session mode that denies write, shell \
-             and git permissions and gates execution on approval",
-        ),
         // ----- interface primitives (bound to keys) -----
         ui("ui.up", "Up", UiAction::Move(-1)),
         ui("ui.down", "Down", UiAction::Move(1)),
@@ -754,6 +737,7 @@ fn definitions() -> Vec<CommandDefinition> {
         }),
     ];
     commands.extend(super::controls::definitions());
+    commands.extend(super::permissions::definitions());
     for number in 1..=PROMPT_DIGITS {
         commands.push(ui(
             &format!("prompt.pick{number}"),
@@ -937,6 +921,7 @@ pub fn register_keybindings(keys: &mut KeybindingRegistry) {
         keys.bind_default(scope, chord, command);
     }
     super::controls::register_keybindings(keys);
+    super::permissions::register_keybindings(keys);
     for number in 1..=PROMPT_DIGITS {
         let digit = char::from_digit(u32::try_from(number).unwrap_or(0), 10).unwrap_or('0');
         keys.bind_default(

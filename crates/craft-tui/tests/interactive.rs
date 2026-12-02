@@ -209,8 +209,8 @@ async fn an_approval_decided_or_expired_elsewhere_closes_the_prompt_and_says_who
         "Shell command",
         "HIGH RISK",
         "command: rm -rf build",
-        "1. Approve once",
-        "2. Reject",
+        "1. Yes",
+        "2. No, and tell craft what to do differently",
     ] {
         assert!(text.contains(needed), "`{needed}` missing\n{text}");
     }

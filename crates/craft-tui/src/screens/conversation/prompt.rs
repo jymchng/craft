@@ -7,9 +7,11 @@
 //! * the title from `requested_permissions`, the requester from
 //!   `requesting_agent`, the subject from `action_description` and
 //!   `request_payload_summary`, the countdown from `expires_at`;
-//! * the options from what the request offers ([`options`]): approving once
-//!   is always possible, a wider scope only when the server lists it under
-//!   `offered_scopes`, and rejecting;
+//! * the options from what the request offers ([`options`]), in Claude
+//!   Code's words: `Yes` (once) always, `Yes, and don't ask again ...` for
+//!   each wider scope the server lists under `offered_scopes`, and `No, and
+//!   tell craft what to do differently`, which rejects and makes the next
+//!   composer message the feedback;
 //! * the default focus from `risk_level` ([`default_option`]): approve once
 //!   for low and medium risk, **reject** for high, critical and unknown risk,
 //!   which also get a warning row.
@@ -51,22 +53,35 @@ pub struct PromptOption {
     /// What choosing it does.
     pub decision: Decision,
     /// How it is labelled.
-    pub label: &'static str,
+    pub label: String,
 }
+
+/// The label of the option that rejects (Claude Code's wording, with the
+/// product's name).
+pub const REJECT_LABEL: &str = "No, and tell craft what to do differently";
+
+/// Characters of the request's target quoted in a "don't ask again" option.
+const TARGET_CHARS: usize = 48;
 
 /// The scopes the server offers for `approval` beyond "once".
 ///
-/// `ApprovalRequest` has no dedicated field for this, so the scopes are read
-/// from `request_payload_summary.offered_scopes`.
+/// Read from `ApprovalRequest::offered_scopes`; servers of the previous
+/// release put them under `request_payload_summary.offered_scopes`, which is
+/// read when the field is empty. Neither: only "once".
 #[must_use]
 pub fn offered_scopes(approval: &ApprovalRequest) -> Vec<ApprovalScope> {
-    let listed: Vec<&str> = approval
+    let legacy: Vec<&str> = approval
         .request_payload_summary
         .as_ref()
         .and_then(|summary| summary.get("offered_scopes"))
         .and_then(|scopes| scopes.as_array())
         .map(|scopes| scopes.iter().filter_map(|s| s.as_str()).collect())
         .unwrap_or_default();
+    let listed: Vec<&str> = if approval.offered_scopes.is_empty() {
+        legacy
+    } else {
+        approval.offered_scopes.iter().map(|s| s.as_str()).collect()
+    };
     [
         ApprovalScope::Session,
         ApprovalScope::Workspace,
@@ -77,28 +92,60 @@ pub fn offered_scopes(approval: &ApprovalRequest) -> Vec<ApprovalScope> {
     .collect()
 }
 
+/// What the request acts on, for the "don't ask again" options: the
+/// command, path or URL of the payload summary (grants are exact: they
+/// cover this target only).
+#[must_use]
+pub fn target(approval: &ApprovalRequest) -> Option<String> {
+    let summary = approval.request_payload_summary.as_ref()?;
+    let text = ["command", "path", "url"]
+        .into_iter()
+        .find_map(|key| summary.get(key).and_then(|v| v.as_str()))?;
+    let text = text.split_whitespace().collect::<Vec<_>>().join(" ");
+    if text.is_empty() {
+        return None;
+    }
+    if text.chars().count() > TARGET_CHARS {
+        let cut: String = text.chars().take(TARGET_CHARS - 3).collect();
+        return Some(format!("{cut}..."));
+    }
+    Some(text)
+}
+
+/// The label of the "don't ask again" option for `scope`.
+#[must_use]
+pub fn scope_label(scope: ApprovalScope, target: Option<&str>) -> Option<String> {
+    let place = match scope {
+        ApprovalScope::Session => "this session",
+        ApprovalScope::Workspace => "in this workspace",
+        ApprovalScope::Project => "in this project",
+        _ => return None,
+    };
+    Some(match target {
+        Some(target) => format!("Yes, and don't ask again for: {target} ({place})"),
+        None => format!("Yes, and don't ask again {place}"),
+    })
+}
+
 /// The options of the prompt for `approval`, in display order.
 #[must_use]
 pub fn options(approval: &ApprovalRequest) -> Vec<PromptOption> {
     let mut options = vec![PromptOption {
         decision: Decision::Approve(ApprovalScope::Once),
-        label: "Approve once",
+        label: "Yes".to_owned(),
     }];
+    let target = target(approval);
     for scope in offered_scopes(approval) {
-        let label = match scope {
-            ApprovalScope::Session => "Approve for this session",
-            ApprovalScope::Workspace => "Approve for this workspace",
-            ApprovalScope::Project => "Approve for this project",
-            _ => continue,
-        };
-        options.push(PromptOption {
-            decision: Decision::Approve(scope),
-            label,
-        });
+        if let Some(label) = scope_label(scope, target.as_deref()) {
+            options.push(PromptOption {
+                decision: Decision::Approve(scope),
+                label,
+            });
+        }
     }
     options.push(PromptOption {
         decision: Decision::Reject,
-        label: "Reject",
+        label: REJECT_LABEL.to_owned(),
     });
     options
 }
@@ -191,6 +238,11 @@ pub fn subject(approval: &ApprovalRequest) -> Vec<(String, String)> {
         serde_json::Value::String(text) => text.clone(),
         other => other.to_string(),
     };
+    // The summary object of the previous release (`{"summary",
+    // "offered_scopes"}`) carries the text as `summary`: shown as the body.
+    if let Some(summary) = map.get("summary") {
+        rows.push((String::new(), show(summary)));
+    }
     let known = ["command", "path", "url", "reason"];
     for key in known {
         if let Some(value) = map.get(key) {
@@ -198,7 +250,7 @@ pub fn subject(approval: &ApprovalRequest) -> Vec<(String, String)> {
         }
     }
     for (key, value) in map {
-        if key != "offered_scopes" && !known.contains(&key.as_str()) {
+        if key != "offered_scopes" && key != "summary" && !known.contains(&key.as_str()) {
             let mut text = show(value);
             if text.chars().count() > 400 {
                 text = text.chars().take(400).collect::<String>() + "...";

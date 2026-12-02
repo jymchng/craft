@@ -106,7 +106,7 @@ Craft architecture facts that shape many rows: sessions, turns, approvals, proce
 
 ### 2.3 Slash commands
 
-Craft's commands on `main` (design §7): `/help /sessions /resume /approvals /tasks /agents /new /clear /back /interrupt /cancel /steer /archive /fork /mode /background /foreground /attach /detach /history /unqueue /theme /status /config /refresh /stop /retry /exit`; `/permissions /plan` are registered but unavailable with the missing capability named; `/model /compact /context /usage /cost /diff` work when the server lists their methods. Rows below give Claude Code's command first.
+Craft's commands on `main` (design §7): `/help /sessions /resume /approvals /tasks /agents /new /clear /back /interrupt /cancel /steer /archive /fork /mode /background /foreground /attach /detach /history /unqueue /theme /status /config /refresh /stop /retry /exit`; `/model /compact /context /usage /cost /diff /plan /permissions /skills` and `/<skill-name>` work when the server lists their methods. Rows below give Claude Code's command first.
 
 | Command | Evidence | Craft today | What Craft needs | Pri · reason |
 |---|---|---|---|---|
@@ -118,8 +118,8 @@ Craft's commands on `main` (design §7): `/help /sessions /resume /approvals /ta
 | `/model [name]` | T-MISC-01 | has — picker from `model.list` (provider, window, tags, current marked, effort ←/→), `/model [provider/]model [effort]`, `session.set_model` with structured errors, "applies from the next turn" (tests: `src/dispatch/controls/tests.rs`, `tests/controls.rs`, snapshot `model_picker`) | — | P0 · model choice is basic |
 | `/effort [level]` | T-MISC-01 | partial — effort is chosen in the `/model` picker (←/→) or `/model <model> <effort>`; no separate `/effort` command or slider | TUI: `/effort` command | P1 |
 | `/fast` | Doc(fast-mode) | n.a. — Anthropic pricing mode | — | P3 |
-| `/permissions` | T-PERM-01 | partial — listed, unavailable | Daemon: read-only policy listing (in flight) | P1 |
-| `/plan [text]` | T-PLAN-01 | partial — listed, unavailable | Daemon: plan mode enforced by the application (in flight: durable permission modes) | P0 · core workflow |
+| `/permissions` | T-PERM-01 | has — overlay on `permission.list_policies`: mode and bypass availability on top, rules grouped by source (configured, workspace/project grants, session grants) with effect, target, scope, expiry and reason; `d` revokes a grant through `permission.update_policy` when the server lists it (today's daemon does not) (tests: `src/dispatch/permissions/tests.rs`, `tests/permissions.rs` `slash_permissions_groups_rules_by_source_and_revokes_grants`, `a_session_grant_is_created_listed_and_revoked`; snapshot `permissions_overlay`) | — | P1 |
+| `/plan [text]` | T-PLAN-01 | has — toggles `plan` and `default` through `session.set_permission_mode`; with a text, enters plan mode and sends the text once the server confirms; banner while planning (tests: `src/dispatch/permissions/tests.rs`, `tests/permissions.rs` `slash_plan_toggles_and_sends_its_description_once_planning`, `a_refused_plan_puts_the_description_back`, `the_plan_banner_and_indicator_follow_the_event_stream`) | — | P0 · core workflow |
 | `/compact [focus]` | UX §1.6 | has — `session.compact` with an idempotency key and focus text; busy (`-32005`) explained; request and `✻ Conversation compacted · before → after` lines (tests: `src/dispatch/controls/tests.rs`, `tests/controls.rs`, snapshot `compaction_lines`) | — | P1 |
 | `/autocompact` | Doc(commands) | missing | Daemon: compaction threshold setting | P2 |
 | `/context [all]` | T-MEM-01 | partial — `/context` tab from `session.context` (window, last request share, cache, threshold, last summary) and a context-left status segment; no per-category grid (tests: `src/dispatch/controls/tests.rs`, `tests/controls.rs`, snapshot `context_indicator`) | Daemon: per-category accounting | P1 |
@@ -146,7 +146,7 @@ Craft's commands on `main` (design §7): `/help /sessions /resume /approvals /ta
 | `/output-style [style]` | T-STYLE-01 | missing | Daemon: session prompt profile | P2 |
 | `/memory`, `/init` | T-MEM-01 | partial — daemon loads `AGENTS.md`, `CLAUDE.md`, `.craft/instructions.md` from the workspace root with byte caps; no parent walk, user file, imports, listing or generator | Daemon: instruction-file discovery and listing; TUI `/memory` | P1 |
 | `/hooks` | T-HOOK-02 | missing | Daemon: hook mechanism + listing | P2 |
-| `/skills`, `/reload-skills` | T-MEM-01 | partial — `SkillProvider` trait and `AgentProfile.skills` only; `skill.list` not yet (`craft-skills` in flight) | Daemon: skill registry; TUI listing | P1 |
+| `/skills`, `/reload-skills` | T-MEM-01 | has — overlay on `skill.list` (rescans on every call; `r` reloads): scope, available/untrusted/unavailable, integrity, argument hint, pre-approved tools, path; tabs Shadowed, Missing, Problems; Enter writes `/name ` into the composer; no token estimates or visibility toggle (tests: `src/dispatch/permissions/tests.rs`, `tests/permissions.rs` `slash_skills_shows_state_integrity_pre_approved_tools_and_the_other_lists`, `skills_are_listed_and_activated_for_a_turn`; snapshots `skills_overlay`, `skills_problems`) | — | P1 |
 | `/plugin`, `/reload-plugins` | T-PLUG-06 | missing | Daemon: extension packaging | P2 |
 | `/mcp` | T-MCP-05 | missing (`craft-mcp` in flight) | Daemon: MCP client; TUI panel | P1 |
 | `/sandbox` | T-MISC-01 | missing | Daemon: execution-backend and sandbox policy listing | P2 |
@@ -168,7 +168,7 @@ Craft's commands on `main` (design §7): `/help /sessions /resume /approvals /ta
 | Feature | Evidence | Craft today | What Craft needs | Pri · reason |
 |---|---|---|---|---|
 | Submit / newline / editing / history / interrupt / quit defaults | UX §7 | has | — | P0 |
-| Mode cycle (Shift+Tab) and footer indicator | T-MODE-02 | missing — no approval modes yet | Daemon: modes; TUI key | P0 · tied to modes |
+| Mode cycle (Shift+Tab) and footer indicator | T-MODE-02 | has — Shift+Tab cycles default, accept edits, plan (then bypass when the operator enabled it); `⏵⏵ accept edits on (shift+tab to cycle)`, `⏸ plan mode on`, `⏵⏵ bypass permissions on`; rapid presses are coalesced (tests: `src/dispatch/permissions/tests.rs`, `tests/permissions.rs` `shift_tab_cycles_default_accept_edits_plan_and_coalesces_presses`, `bypass_is_in_the_cycle_only_when_the_operator_enabled_it`, `shift_tab_cycles_modes_through_the_daemon`; snapshots `mode_*`) | — | P0 · tied to modes |
 | Detail view toggle (Ctrl+O) | UX §7 | has | — | P0 |
 | Task list (Ctrl+T) | UX §7 | has — Ctrl+T opens background tasks (Claude Code: checklist) | todo checklist surface | P1 |
 | Model picker key (Alt+P), thinking toggle (Alt+T), fast (Alt+O) | Doc(keybindings) | partial — Alt+P opens the model picker; no thinking or fast toggles | Daemon: thinking/fast settings | P2 |
@@ -219,18 +219,18 @@ Craft's commands on `main` (design §7): `/help /sessions /resume /approvals /ta
 |---|---|---|---|---|
 | Approval prompt: title, requester, subject, options, comment | UX §10, T-EDIT-01 | has — replaces the composer, risk-based default focus, countdown | — | P0 |
 | Approve once | UX §10 | has | — | P0 |
-| Approve for session / workspace / project ("don't ask again") | T-BG-01 | partial — buttons exist; **the server rejects every scope except `once`** (`handlers/permission.rs:119`) | Daemon: grant scopes on `permission.approve`; refusal reason | P0 · prompt fatigue |
+| Approve for session / workspace / project ("don't ask again") | T-BG-01 | has — options from `ApprovalRequest.offered_scopes` in Claude Code's words (`Yes, and don't ask again for: <target> (this session)`); the grant outcome is reported, a refused grant with its reason while the approval stands (tests: `src/dispatch/permissions/tests.rs`, `tests/permissions.rs` `options_follow_the_offered_scopes_in_claude_code_words`, `a_created_grant_is_reported_and_refreshes_the_rules`, `a_refused_grant_says_why_and_that_the_approval_stands`, `a_refused_grant_keeps_the_approval`; snapshot `approval_scopes`) | — | P0 · prompt fatigue |
 | Edit-before-approve, amend with Tab | UX §10.3 | partial — comment (`c`) exists; no amend of the command | TUI | P2 |
 | Approval decided by another client | (Craft design) | has — auto-close | — | P0 |
-| Permission modes: manual, accept edits, plan, auto, dontAsk, bypass | T-MODE-02 | missing — no `PermissionMode` in code; wave plan lists durable modes in flight | Daemon: session approval mode (`default`, `accept_edits`, `plan` first) | P0 · core |
-| Mode cycle key and footer indicator | T-MODE-02 | missing — status line has a `mode` segment but no source | TUI after daemon | P0 |
+| Permission modes: manual, accept edits, plan, auto, dontAsk, bypass | T-MODE-02 | partial — durable `default`, `accept_edits`, `plan`, `bypass` (operator switch) enforced by the daemon and switchable from the TUI; no `auto` or `dontAsk` | Daemon: `auto`, `dontAsk` | P0 · core |
+| Mode cycle key and footer indicator | T-MODE-02 | has — `permission` status segment from `Session.permission_mode` and `session.permission_mode.changed`; refusals explained (tests: `src/dispatch/permissions/tests.rs`, `tests/permissions.rs` `a_refused_mode_change_is_explained_and_the_indicator_falls_back`, `a_refused_mode_is_reported_and_bypass_needs_the_operator`) | — | P0 |
 | "Approve and switch mode" option in prompts | T-BG-01, T-EDIT-01 | missing | Daemon + TUI | P1 |
-| Plan mode: read-only exploration, plan file, approval dialog | T-PLAN-01, UX §10.4 | missing — `/plan` listed, unavailable | Daemon: plan mode enforced by the application (deny write/shell/git); plan approval item; TUI dialog | P0 · core workflow |
+| Plan mode: read-only exploration, plan file, approval dialog | T-PLAN-01, UX §10.4 | partial — plan mode is enforced by the daemon (writes, shell, git denied) and entered with Shift+Tab or `/plan`, with a banner; no plan file and no plan approval dialog | Daemon: plan approval item; TUI dialog | P0 · core workflow |
 | Plan stored as a file, editable in `$EDITOR` | T-PLAN-01 | missing | Daemon: plan artifact; TUI | P1 |
 | Auto mode with a classifier | Doc(permission-modes) | missing | Daemon: policy evaluator with a model check; large | P3 · gateway-hostile, risky |
 | Rules allow / ask / deny, shell-aware matching, project scope | T-PERM-01 | partial — `[[permissions.rules]]` in the config file, deny > ask > allow, strong shell matcher; no project-level rules file, no runtime listing | Daemon: read-only rule listing (`/permissions`), project rule source | P1 |
-| "Don't ask again" writes a rule to project local settings | T-BG-01 | missing | Daemon: grant becomes a durable rule | P1 |
-| `/permissions` dialog with tabs and search | T-PERM-01 | partial — listed, unavailable | Daemon: listing (in flight) | P1 |
+| "Don't ask again" writes a rule to project local settings | T-BG-01 | partial — a session, workspace or project grant is a durable daemon rule, listed in `/permissions`; no project settings file | Daemon: project rule source | P1 |
+| `/permissions` dialog with tabs and search | T-PERM-01 | partial — one grouped list with details and revoke; no tabs, search, recently blocked or "add a new rule" | TUI: tabs and search; Daemon: rule creation | P1 |
 | Recently blocked list with retry | Doc(permission-modes) | missing | Daemon | P3 |
 | Hook-based deny with message | T-HOOK-02 | missing | with hooks | P2 |
 | Protected paths and critical-path removal prompts | Doc(permission-modes) | partial — `risk_level` and path matcher exist | Daemon policy defaults | P1 · safety |
@@ -310,7 +310,7 @@ Craft's commands on `main` (design §7): `/help /sessions /resume /approvals /ta
 | User-level `~/.craft` instructions | Doc(memory) | missing | Daemon | P1 |
 | Hooks: lifecycle events with command handlers that can block or add context | T-HOOK-01, T-HOOK-02 | missing — only internal runtime collaborators | Daemon: hook runner at session, prompt, tool, permission, stop, compaction points; listing; JSON stdin/stdout; exit-2 blocking | P2 · power users, security surface |
 | Hook handler types `http`, `prompt`, `agent`, `mcp_tool` | Doc(hooks) | missing | later | P3 |
-| Skills: `SKILL.md`, model-loaded by description, `/name` | T-SKILL-01 | partial — trait and profile field; `craft-skills` in flight (reads `.agents/skills/`) | Daemon: registry, activation tool, listing | P1 |
+| Skills: `SKILL.md`, model-loaded by description, `/name` | T-SKILL-01 | has — `craft-skills` registry and catalog; `/<skill-name> [arguments]` sends a turn with `turn.start` `skills` (queued with the activation while a turn runs), completion lists skills (tests: `src/dispatch/permissions/tests.rs`, `tests/permissions.rs` `a_skill_line_starts_a_turn_that_activates_the_skill`, `a_skill_typed_while_a_turn_runs_is_queued_with_its_activation`, `slash_completion_lists_installed_skills`) | — | P1 |
 | Custom slash commands / prompt templates with `$ARGUMENTS` | T-CMD-02 | missing — only compile-time `TuiExtension` | Daemon: template registry shared by every client | P1 |
 | Custom subagents (frontmatter files) | T-AGENT-01 | partial | see §2.8 | P1 |
 | MCP servers: tools, prompts, resources, approval, scopes, OAuth | T-MCP-01…05 | missing — config schema only; `craft-mcp` in flight | Daemon: MCP client, `mcp` tool category in permissions, approval per server; TUI `/mcp` | P1 · ecosystem |
@@ -387,15 +387,15 @@ Rows in §2 (a row may stand for several commands or keys; the bundled-skill and
 
 | Craft today | Rows | of which P0 | P1 | P2 | P3 |
 |---|---|---|---|---|---|
-| has | 86 | 39 | 37 | 8 | 2 |
-| partial | 73 | 7 | 40 | 19 | 7 |
-| missing | 101 | 4 | 26 | 39 | 32 |
+| has | 93 | 43 | 40 | 8 | 2 |
+| partial | 71 | 7 | 38 | 19 | 7 |
+| missing | 96 | 0 | 25 | 39 | 32 |
 | n.a. | 18 | 0 | 0 | 0 | 18 |
 | **Total** | **278** | **50** | **103** | **66** | **59** |
 
-The counts are recomputed from §2 after WP8 (`craft -p` and the launch flags), WP4 (the rewind rows of ADR 0021) and the WP2/WP3 TUI wiring (2026-12-02), which flipped `@`, `/model`, `/compact`, `/diff`, busy-time commands and the compaction rows to `has` and several others to `partial`; the one P2–P3 row is counted under P2. Reading: of 50 P0 rows Craft has 39, and 11 are open (7 partial, 4 missing). Of 103 P1 rows Craft has 37 and 66 are open. The strongest areas are transcript rendering, approval prompt, queue and steer, palette, themes, animation and durable detach and reattach. The weakest are approval modes and plan mode, context and model control, Monitor-style triggers, customisation (nothing reaches the TUI from a config file) and the whole extension family.
+The counts are recomputed from §2 after WP8 (`craft -p` and the launch flags), WP4 (the rewind rows of ADR 0021) the WP2/WP3 TUI wiring (2026-12-02), which flipped `@`, `/model`, `/compact`, `/diff`, busy-time commands and the compaction rows to `has` and several others to `partial`, and the WP1/WP10 TUI wiring (2026-12-02: mode cycle and indicator, `/plan`, grant scopes and feedback, `/permissions`, `/skills`, `/<skill-name>`); the one P2–P3 row is counted under P2. Reading: of 50 P0 rows Craft has 43, and 7 are open (all partial). Of 103 P1 rows Craft has 40 and 63 are open. The strongest areas are transcript rendering, approval prompt, queue and steer, palette, themes, animation and durable detach and reattach. The weakest are approval modes and plan mode, context and model control, Monitor-style triggers, customisation (nothing reaches the TUI from a config file) and the whole extension family.
 
-### 4.2 The 11 open P0 rows
+### 4.2 The 7 open P0 rows
 
 | Row | Needed |
 |---|---|
@@ -403,8 +403,9 @@ The counts are recomputed from §2 after WP8 (`craft -p` and the launch flags), 
 | Mouse wheel (opt-in today) | on by default or auto-detected |
 | ~~`@` file mention (session paths only)~~ | done: `workspace.list_files` wired in the TUI |
 | ~~`/model`~~ | done: `session.set_model`, `model.list` wired in the TUI |
-| `/plan`, plan mode, permission modes, mode cycle key and indicator (5 rows) | approval modes and plan mode in the application |
-| Approve for session or project | grant scopes on `permission.approve` |
+| ~~`/plan`, mode cycle key and indicator~~ | done: `session.set_permission_mode` wired in the TUI |
+| Permission modes (no `auto`, `dontAsk`), plan mode (no plan file or approval dialog) | daemon: the missing modes and the plan approval item |
+| ~~Approve for session or project~~ | done: grant scopes and feedback wired in the TUI |
 | `/tasks` view, list with live output and stop | `process.logs`, stop wiring, TUI keys |
 | Live tail of a running command | render `tool.execution.output` frames |
 | Session picker preview and rename | TUI |
@@ -430,8 +431,8 @@ Order is by dependency and user value. "Daemon first" means the TUI row stays `u
 
 | Capability | Needed by | Status on main |
 |---|---|---|
-| Session approval mode and plan mode enforcement | WP1 | missing (in flight) |
-| Grant scopes and refusal reason on `permission.approve`; rule listing | WP1 | missing; server rejects non-`once` |
+| Session approval mode and plan mode enforcement | WP1 | has (daemon and TUI); no `auto`, `dontAsk` |
+| Grant scopes and refusal reason on `permission.approve`; rule listing | WP1 | has (daemon and TUI); revoking needs `permission.update_policy` (not yet on the daemon) |
 | Question request and answer (`AskUserQuestion`) | WP1 | missing |
 | Workspace trust record | WP1 | missing |
 | `workspace.list_files`, `workspace.diff/status` | WP2 | has (daemon and TUI) |
@@ -449,7 +450,7 @@ Order is by dependency and user value. "Daemon first" means the TUI row stays `u
 | Todo item kind and tool | WP6 | missing |
 | Prompt-template (custom command) registry | WP7 | missing |
 | `agent.delegate`, delegate tool, child result reporting | WP9 | not yet (in flight) |
-| Skills registry, `skill.list`; MCP client | WP10 | missing (in flight) |
+| Skills registry, `skill.list`; MCP client | WP10 | skills has (daemon and TUI); MCP client missing (in flight) |
 | Hook runner; scheduler (`/loop`); goal evaluator; output-style profile | P2 items | missing |
 | Image input | P2 | server rejects |
 

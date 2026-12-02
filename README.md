@@ -86,7 +86,7 @@ cargo clippy --workspace --all-targets --all-features -- -D warnings
 cargo test --workspace --all-features
 ```
 
-Rust stable 1.90 or newer, edition 2024, `unsafe` forbidden workspace-wide.
+Rust stable 1.94 or newer, edition 2024, `unsafe` forbidden workspace-wide.
 
 ## License
 

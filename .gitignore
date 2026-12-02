@@ -4,3 +4,4 @@
 *.db-shm
 .craft-wt/
 .claude/worktrees/
+/dist

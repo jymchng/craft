@@ -356,6 +356,7 @@ mod tests {
                     session_id: session.clone(),
                     key: format!("k{n}"),
                     text: "x".into(),
+                    references: Vec::new(),
                 },
                 now(),
             );

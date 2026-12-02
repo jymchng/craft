@@ -20,5 +20,54 @@
     "trigger": "manual",
     "tokens_before": 151230,
     "tokens_after": 9120
+  },
+  "auto_compact_at_tokens": 150000,
+  "breakdown": {
+    "context_window": 200000,
+    "categories": [
+      {
+        "category": "system",
+        "tokens": 1000,
+        "estimated": true
+      },
+      {
+        "category": "tools",
+        "tokens": 2000,
+        "estimated": true
+      },
+      {
+        "category": "skills",
+        "tokens": 300,
+        "estimated": true
+      },
+      {
+        "category": "memory",
+        "tokens": 400,
+        "estimated": true
+      },
+      {
+        "category": "messages",
+        "tokens": 5000,
+        "estimated": true
+      },
+      {
+        "category": "summary",
+        "tokens": 0,
+        "estimated": true
+      },
+      {
+        "category": "reserved",
+        "tokens": 12192,
+        "estimated": true
+      },
+      {
+        "category": "free",
+        "tokens": 179108,
+        "estimated": true
+      }
+    ],
+    "estimated": true,
+    "model_id": "claude-sonnet-x",
+    "measured_at": "2026-12-01T10:00:00Z"
   }
 }

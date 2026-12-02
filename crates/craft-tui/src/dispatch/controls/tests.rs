@@ -400,7 +400,10 @@ fn typed_compaction_items_and_a_durable_skip_render_as_system_lines() {
         screen.contains("✻ Conversation compacted · 45.2k → 3.1k tokens · 4 items summarised"),
         "{screen}"
     );
-    assert!(!screen.contains("compaction request"), "no raw fallback\n{screen}");
+    assert!(
+        !screen.contains("compaction request"),
+        "no raw fallback\n{screen}"
+    );
 
     // A skipped compaction read back from the store (no event seen): the
     // durable record says why, once, even when the live event also arrives.

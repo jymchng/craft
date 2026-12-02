@@ -868,7 +868,7 @@ mod tests {
 
     #[tokio::test]
     async fn auto_compact_at_is_the_engines_own_threshold() {
-        let items = long_items(12, 300);
+        let items = long_items(12, 2_000);
         let eng = no_prune_engine();
         let cancel = CancellationToken::new();
         let untouched = eng
@@ -885,7 +885,7 @@ mod tests {
         let full = untouched.input_tokens;
         let mut compacted = 0;
         let mut kept = 0;
-        for w in (2_000..20_000).step_by(500) {
+        for w in (6_000..40_000).step_by(1_000) {
             let limits = window(w);
             let threshold = eng.auto_compact_at(limits, overhead);
             let summarizer = FakeSummarizer::default();

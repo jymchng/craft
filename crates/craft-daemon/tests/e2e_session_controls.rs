@@ -383,7 +383,10 @@ async fn compaction_items_are_typed_and_a_skip_survives_a_snapshot_reopen() {
     )
     .await;
     let events = events_until(&mut sub, "turn.completed").await;
-    assert!(has_type(&events, "context.compaction_skipped"), "{events:?}");
+    assert!(
+        has_type(&events, "context.compaction_skipped"),
+        "{events:?}"
+    );
     wait_for_status(&client, &sid, "completed").await;
     drop(sub);
 
@@ -413,7 +416,10 @@ async fn compaction_items_are_typed_and_a_skip_survives_a_snapshot_reopen() {
         "{skip:#}"
     );
     // No marker text is written any more.
-    assert!(!snapshot.to_string().contains("craft.context."), "{snapshot:#}");
+    assert!(
+        !snapshot.to_string().contains("craft.context."),
+        "{snapshot:#}"
+    );
     stop(&daemon).await;
 }
 

@@ -19,7 +19,11 @@
         "reasoning_tokens": 1200
       },
       "cost_micros": 734000,
-      "requests": 17
+      "requests": 17,
+      "priced": true,
+      "price_source": "cost_estimator"
     }
-  ]
+  ],
+  "priced": true,
+  "price_source": "cost_estimator"
 }

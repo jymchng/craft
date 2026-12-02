@@ -37,7 +37,18 @@ fn every_payload() -> Vec<ItemPayload> {
     vec![
         ItemPayload::UserMessage(UserMessage {
             text: secret.into(),
-            file_references: Vec::new(),
+            file_references: vec![craft_domain::entities::FileReference {
+                path: "src/lib.rs".into(),
+                kind: craft_domain::entities::FileReferenceKind::File,
+                range: None,
+                content: secret.into(),
+                first_line: Some(1),
+                last_line: Some(1),
+                total: Some(1),
+                size_bytes: Some(6),
+                truncated: false,
+                note: None,
+            }],
         }),
         ItemPayload::AssistantMessage(AssistantMessage {
             content: StreamingText::finalized(secret).unwrap(),
@@ -123,6 +134,23 @@ fn every_payload() -> Vec<ItemPayload> {
         ItemPayload::StatusUpdate(StatusUpdatePayload {
             message: secret.into(),
             phase: None,
+        }),
+        ItemPayload::CompactionRequest(craft_domain::entities::CompactionRequestPayload {
+            instructions: Some(secret.into()),
+        }),
+        ItemPayload::CompactionSummary(craft_domain::entities::CompactionSummaryPayload {
+            covers_from: Ordinal::FIRST,
+            covers_through: Ordinal::FIRST,
+            covered_items: 1,
+            summary: secret.into(),
+            pinned: craft_domain::entities::CompactionPinnedFacts {
+                user_constraints: vec![secret.into()],
+                ..Default::default()
+            },
+            model: None,
+            trigger: Some("manual".into()),
+            tokens_before: Some(10),
+            tokens_after: Some(2),
         }),
     ]
 }

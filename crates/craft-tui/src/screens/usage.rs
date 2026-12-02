@@ -154,7 +154,8 @@ pub fn context_lines(context: Option<&SessionContextResult>, unicode: bool) -> V
     }
     lines.push(String::new());
     lines.push(
-        "A breakdown by category (system prompt, tools, messages) is not shown here yet.".to_owned(),
+        "A breakdown by category (system prompt, tools, messages) is not shown here yet."
+            .to_owned(),
     );
     lines
 }

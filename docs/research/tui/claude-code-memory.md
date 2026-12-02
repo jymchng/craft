@@ -31,19 +31,19 @@ weak evidence), **Unverified**, **Recommendation**. Base URL for Claude Code pag
 3. The harness adds the infrastructure around those plain files: it loads the index into the first user
    message in the same block as `CLAUDE.md` (O2), rewrites frontmatter with `node_type`, `originSessionId`
    and `modified` (O8), measures the index against 200 lines or 25 KB at write time (D16), shows
-   "recalled N memories / wrote N memory" (O12), and re-injects everything after compaction (O18).
+   "recalled N memories / wrote N memory" (O10), and re-injects everything after compaction (O17).
 4. The model-facing rules are precise and portable (O6, O7): four types (`user`, `feedback`, `project`,
    `reference`), one fact per file, `[[name]]` links, update instead of duplicate, delete wrong memories,
    do not save what the repo already records, and **verify a recalled file, function or flag still exists
    before recommending it**. Staleness is handled by instruction and by a `modified` timestamp, not by code.
-   Observed: the probe model did grep before recommending a stale memory (O17).
+   Observed: the probe model did grep before recommending a stale memory (O16).
 5. Weaknesses worth designing against: the memory lives in files under the user's home, keyed by the git
    repository path (not shareable between machines, invisible to other clients); a bug class around stale
    caches (the observed session started with a snapshot of the instruction files that was minutes old, O13,
-   and the changelog lists several "stale MEMORY.md / CLAUDE.md" and cache-miss fixes, D29); a subagent's
+   and the changelog lists "stale MEMORY.md / CLAUDE.md" and cache-miss fixes, D18 and D32); a subagent's
    own memory directory sits inside the repository checkout and was **refused by the worktree-isolation guard**
-   (O20); the index only carries a one-line hook, so recall quality is only as good as the descriptions
-   (O14); memory writes are open to prompt injection (D28 states it for the API product).
+   (O19); the index only carries a one-line hook, so recall quality is only as good as the descriptions
+   (O14); memory writes are open to prompt injection (D29 states it for the managed product).
 6. Craft already has the right seam: a deterministic, size-capped, "untrusted" context-contributor block
    (`craft-runtime::context::contributors`). It lacks the parent-directory walk, user and managed files,
    imports, rules, a durable memory store, a model-facing tool, an index contributor, and every client
@@ -107,7 +107,7 @@ the row says otherwise.
 | # | Topic | Finding | Page |
 |---|---|---|---|
 | D27 | `memory` tool | Tool entry `{"type":"memory_20250818","name":"memory"}`, **client-side**: Claude emits `view` (with optional `view_range`), `create`, `str_replace`, `insert`, `delete`, `rename`; the application executes them on a `/memories` prefix it maps to its own storage. Reference result strings are given for every command; `view /memories` lists two levels with sizes; `create` on an existing file errors in the reference (overwrite is also valid); `delete` and `rename` refuse the root. The API injects a system-prompt text ("ALWAYS VIEW YOUR MEMORY DIRECTORY BEFORE DOING ANYTHING ELSE ... ASSUME INTERRUPTION"). Security section: path traversal (canonicalise, reject `../` and `%2e%2e%2f`), strip sensitive data, cap file sizes, expire old files. Zero-data-retention eligible because storage is the application's | `platform: agents-and-tools/tool-use/memory-tool` |
-| D28 | Context editing and compaction pairing | Context editing `clear_tool_uses_20250919` (trigger, keep, `clear_at_least`, `exclude_tools`) and `clear_thinking_20251015` clear old tool results or thinking on the server view; compaction summarizes on the server. The memory page recommends both together: "compaction keeps the active context small ... memory preserves the information that must survive summarization". Claude Code's own requests carry `context_management` with `clear_thinking_20251015` (Observed, O23) | `platform: build-with-claude/context-editing`, `compaction`, `memory-tool` |
+| D28 | Context editing and compaction pairing | Context editing `clear_tool_uses_20250919` (trigger, keep, `clear_at_least`, `exclude_tools`) and `clear_thinking_20251015` clear old tool results or thinking on the server view; compaction summarizes on the server. The memory page recommends both together: "compaction keeps the active context small ... memory preserves the information that must survive summarization". Claude Code's own requests carry `context_management` with `clear_thinking_20251015` (Observed, O21) | `platform: build-with-claude/context-editing`, `compaction`, `memory-tool` |
 | D29 | Managed Agents memory stores | A workspace-scoped collection of text documents mounted as a directory (`/mnt/memory/<slug>`); `access` `read_only` or `read_write` (enforced at the filesystem); at most 8 stores per session and 10,000 memories per store; **every change creates an immutable memory version** (list, retrieve, **redact**); `content_sha256` precondition for concurrent updates. Warning: with `read_write`, "a successful prompt injection could write malicious content into the store. Later sessions then read that content as trusted memory" | `platform: managed-agents/memory` |
 | D30 | Claude Code and the API tool | No Claude Code page says it sends `memory_20250818`. The SDK page (D26) and the system prompt (O6) show it uses plain file tools. Treat the API tool as a design reference only | `agent-sdk/claude-code-features`, Observed O6 |
 

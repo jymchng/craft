@@ -124,6 +124,11 @@ pub const fn method_status(method: Method) -> Status {
         }
         // events
         EventReplay | EventList | EventAck | EventSnapshot => Implemented,
+        // agent hub (feed, attention, preferences): needs the daemon's hub store
+        SessionMarkSeen | FeedReplay | HubPreferencesGet | HubPreferencesSet => Implemented,
+        FeedSubscribe | FeedUnsubscribe => Partial(
+            "bidirectional transports only (WebSocket, unix socket); poll feed.replay over HTTP",
+        ),
         // diagnostics
         DiagnosticsRun | DiagnosticsSession => Implemented,
         DiagnosticsExport => NotYet("no export service yet"),

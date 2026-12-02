@@ -270,7 +270,60 @@ If a deployment needs multi-node fan-out, replace the in-process hub with Postgr
 `LISTEN/NOTIFY` or another notifier **behind the same notifier trait**. Correctness still comes
 from the store; the notifier only wakes subscribers (ADR 0003, ADR 0008 section 8.3).
 
-## 12. Required tests
+## 12. Daemon-wide feed (implemented, ADR 0020)
+
+Session ordering stays per session (principle 3). Multi-session views (the TUI agent hub, web and
+mobile dashboards) use a **separate durable projection** with its own store-wide order instead of
+polling every session:
+
+```mermaid
+flowchart LR
+    OB["Outbox (commit order)"] -->|"OutboxRelay, at-least-once"| FAN["FanoutSink"]
+    FAN -->|"1. live fan-out"| HUB["SubscriptionHub (session.subscribe)"]
+    FAN -->|"2. project"| PRJ["Projector"]
+    PRJ -->|"one transaction: state + rows, guarded by projected_sequence"| HS["hub_session_state + hub_feed"]
+    PRJ -->|"after commit"| FH["FeedHub (bounded per subscriber)"]
+    SVC["session.mark_seen / hub.preferences.set"] -->|"principal rows"| HS
+    SVC --> FH
+    FH --> FB["feed bridge -> feed.notify"]
+    HS -->|"replay (after, H]"| FB
+```
+
+- **Order.** `hub_feed.feed_sequence` is `INTEGER PRIMARY KEY AUTOINCREMENT`: assigned in commit
+  order by the single SQLite writer, never reused (the high-water mark survives retention). It may
+  have holes; readers never rely on contiguity.
+- **What is projected.** Only hub-relevant facts, summarised: session created / status / title /
+  archived, turn started / ended (with the usage aggregate), permission requested / decided, child
+  agent spawned / ended, activity-line changes (tool start / finish, recovery). Principal entries
+  (`attention`, `preferences`) are written by the service. Deltas, items and tool output never
+  reach the feed.
+- **Idempotence.** The relay is at-least-once; the projector skips events at or below
+  `hub_session_state.projected_sequence` and the store applies the state and appends the rows in
+  one transaction, so a redelivered batch changes nothing (a unique `(session_id,
+  event_sequence)` index backs this up). Transient store failures fail the relay pass and are
+  retried; permanent ones are logged and that batch's projection is skipped.
+- **Handoff.** Same register → high-watermark → replay → live algorithm as section 4, keyed by
+  `feed_sequence`. A live entry that is not `cursor + 1` triggers a store re-read of
+  `(cursor, entry]` before it is delivered, which also covers two writers publishing out of commit
+  order.
+- **Visibility.** Per entry at delivery: session entries for the owner, operators and session /
+  project grant holders; principal entries for that principal only. Coverage advances over
+  invisible entries. Workspace scoping uses the denormalised working directory with a
+  component-wise prefix match.
+- **Cursors.** `after > head`: `cursor_invalid`; below the retained floor: `cursor_expired`
+  (reload with `session.list`, resubscribe from the head). Retention is explicit
+  (`OverviewService::prune_feed`, operator only).
+- **Backpressure.** 1024 queued entries per subscriber (overflow: `resync_required` notice with the
+  cursor, subscription ends); 1024 feed subscriptions per daemon; slow connections are closed as
+  for `event.notify`.
+- **Per-session hub state.** `hub_session_state` also holds the activity line (bounded, single
+  line, no model call), the usage aggregate of completed turns and `status_sequence` (the event that
+  set the current status), from which per-principal attention is derived together with
+  `hub_seen` markers. Attention is computed on read, never stored.
+- **Consistency.** The projection follows commits by the relay latency; `session.list` /
+  `session.get` annotations read the same projection.
+
+## 13. Required tests
 
 | Test | Kind | Acceptance |
 |---|---|---|
@@ -280,5 +333,6 @@ from the store; the notifier only wakes subscribers (ADR 0003, ADR 0008 section 
 | Sequence gaplessness under concurrent appends from many sessions | Property | AC-005 |
 | Crash between commit and publish loses nothing | Fault injection | AC-008, AC-022 |
 | Compaction marker keeps client gap detection quiet | Integration | AC-004 |
+| Feed: replay then live without gap or duplicate under concurrent appends; redelivery idempotent; visibility per principal; workspace filter; cursor invalid / expired | Integration (`craft-application/tests/services_overview.rs`, `craft-server/tests/ns_hub.rs`, `craft-daemon/tests/e2e_hub.rs`) | AC-004 |
 | Ephemeral updates never reach the store or the sequence space; stalled subscriber bounded; durable frames never delayed | Integration and concurrency (`services_events_stream.rs`, `worker_gateway_stream.rs`) | AC-004, AC-005 |
 | `stream.notify` only with `streaming`, session isolation, slow consumer keeps its connection, SDK reconstructs text end to end | Integration over real sockets (`craft-server/tests/stream.rs`, `stream_e2e.rs`) | AC-003, AC-004 |

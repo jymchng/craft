@@ -136,14 +136,11 @@ impl HubStateStore for MemoryStore {
         at: DateTime<Utc>,
     ) -> PortResult<SeenMarker> {
         let mut hub = self.lock_hub();
-        let marker = hub
-            .seen
-            .entry((*user, *session))
-            .or_insert(SeenMarker {
-                session_id: *session,
-                sequence,
-                at,
-            });
+        let marker = hub.seen.entry((*user, *session)).or_insert(SeenMarker {
+            session_id: *session,
+            sequence,
+            at,
+        });
         if sequence > marker.sequence {
             marker.sequence = sequence;
             marker.at = at;

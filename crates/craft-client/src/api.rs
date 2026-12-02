@@ -263,6 +263,7 @@ api_namespaces! {
         compact => "session.compact", SessionCompact(m::SessionCompactParams) -> m::SessionCompactResult;
         context => "session.context", SessionContext(m::SessionIdParams) -> m::SessionContextResult;
         usage => "session.usage", SessionUsage(m::SessionIdParams) -> m::SessionUsageResult;
+        mark_seen => "session.mark_seen", SessionMarkSeen(m::SessionMarkSeenParams) -> m::SessionMarkSeenResult;
     }
     turns => TurnsApi, "turn" {
         start => "turn.start", TurnStart(m::TurnStartParams) -> m::TurnStartResult;
@@ -332,6 +333,15 @@ api_namespaces! {
         list => "event.list", EventList(m::EventListParams) -> m::EventListResult;
         ack => "event.ack", EventAck(AckParams) -> AckResult;
         snapshot => "event.snapshot", EventSnapshot(m::EventSnapshotParams) -> m::EventSnapshotResult;
+    }
+    feed => FeedApi, "feed" {
+        subscribe => "feed.subscribe", FeedSubscribe(m::FeedSubscribeParams) -> m::FeedSubscribeResult;
+        unsubscribe => "feed.unsubscribe", FeedUnsubscribe(m::FeedUnsubscribeParams) -> m::FeedUnsubscribeResult;
+        replay => "feed.replay", FeedReplay(m::FeedReplayParams) -> m::FeedReplayResult;
+    }
+    hub => HubApi, "hub" {
+        preferences_get => "hub.preferences.get", HubPreferencesGet() -> m::HubPreferencesResult;
+        preferences_set => "hub.preferences.set", HubPreferencesSet(m::HubPreferencesSetParams) -> m::HubPreferencesResult;
     }
     diagnostics => DiagnosticsApi, "diagnostics" {
         run => "diagnostics.run", DiagnosticsRun(m::DiagnosticsRunParams) -> m::DiagnosticsResult;

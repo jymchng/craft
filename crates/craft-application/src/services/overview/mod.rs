@@ -3,7 +3,7 @@
 //!
 //! * a **daemon-wide durable feed** of hub-relevant facts, with the same
 //!   replay → high-watermark → live handoff as `session.subscribe`
-//!   ([`feed`], ADR 0018);
+//!   ([`feed`], ADR 0020);
 //! * per-principal **attention** and **seen markers** (`session.mark_seen`);
 //! * per-principal **hub preferences** (pins, manual order, grouping);
 //! * per-session **activity line** and **usage aggregate**, kept by the

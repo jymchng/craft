@@ -1,7 +1,10 @@
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 
-use super::{JsonObject, default_schema_version, is_empty_object};
+use super::{
+    Attention, JsonObject, SessionActivity, SessionUsageSummary, TitleSource,
+    default_schema_version, is_empty_object,
+};
 use crate::ids::{
     AgentId, AttachmentId, ClientId, ConnectionId, ProjectId, RuntimeId, SessionId, TurnId, UserId,
     WorkspaceId,
@@ -167,6 +170,22 @@ pub struct Session {
     /// Archival time.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub archived_at: Option<DateTime<Utc>>,
+    /// Where `title` came from. Absent from servers without this field.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub title_source: Option<TitleSource>,
+    /// Attention for the **calling principal**. Absent when the daemon has no
+    /// hub store; clients then derive it from `status`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub attention: Option<Attention>,
+    /// The calling principal's seen marker (`session.mark_seen`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub seen_sequence: Option<u64>,
+    /// Daemon-kept activity line.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub activity: Option<SessionActivity>,
+    /// Token and cost aggregate of completed turns.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub usage: Option<SessionUsageSummary>,
 }
 
 /// Lightweight session reference for trees and lists of related sessions.
@@ -191,6 +210,15 @@ pub struct SessionSummary {
     pub last_event_sequence: u64,
     /// Last modification time.
     pub updated_at: DateTime<Utc>,
+    /// Attention for the calling principal (when the daemon keeps hub state).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub attention: Option<Attention>,
+    /// Daemon-kept activity line.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub activity: Option<SessionActivity>,
+    /// Token and cost aggregate of completed turns.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub usage: Option<SessionUsageSummary>,
 }
 
 /// A client's attachment to a session (PRD §5.9).

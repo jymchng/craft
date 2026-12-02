@@ -27,6 +27,9 @@ pub struct Options {
     pub tune: fn(&mut ServerConfig),
     /// Session-control ports (catalog, usage, inspector) for the services.
     pub extensions: fn(&Harness) -> ServiceExtensions,
+    /// Enable the agent-hub store (feed, attention, preferences) over the
+    /// harness's memory backend.
+    pub hub: bool,
 }
 
 impl Default for Options {
@@ -36,6 +39,7 @@ impl Default for Options {
             unix: true,
             tune: |_| {},
             extensions: |_| ServiceExtensions::default(),
+            hub: false,
         }
     }
 }
@@ -67,8 +71,11 @@ impl TestServer {
         dir: TempDir,
         tokens: Arc<dyn TokenStore>,
     ) -> Self {
-        let services =
+        let mut services =
             Services::new(Arc::clone(&harness.ctx)).with_extensions((opts.extensions)(&harness));
+        if opts.hub {
+            services = services.with_hub_state(Arc::new(harness.store.clone()));
+        }
         let relay: RelayHandle = services.start_relay();
         let mut config = ServerConfig::loopback_ephemeral().with_auth(opts.auth);
         config.limits.auth_failure_delay = Duration::from_millis(20);

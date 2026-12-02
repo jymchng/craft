@@ -58,6 +58,7 @@
 
 mod debug_payloads;
 pub mod event_types;
+mod feed;
 mod gap;
 mod payloads;
 mod server;
@@ -70,6 +71,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 pub use debug_payloads::*;
+pub use feed::{FeedBatch, METHOD_FEED_NOTIFY};
 pub use gap::{BatchOutcome, Gap, GapDetector, Observation};
 pub use payloads::*;
 pub use server::*;

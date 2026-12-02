@@ -1,5 +1,5 @@
 //! The daemon-wide feed: live fan-out of committed feed entries and the
-//! replay-to-live subscription over the durable feed (ADR 0018).
+//! replay-to-live subscription over the durable feed (ADR 0020).
 //!
 //! # Replay-to-live handoff
 //!
@@ -310,11 +310,12 @@ pub fn check_cursor(after: Option<u64>, bounds: crate::ports::FeedBounds) -> Ser
     if let Some(a) = after
         && a > head
     {
-        return Err(
-            ServiceError::new(ErrorKind::CursorInvalid, "feed cursor is ahead of the feed head")
-                .with_detail("reason", "cursor is ahead of the feed head")
-                .with_detail("head_feed_sequence", head),
-        );
+        return Err(ServiceError::new(
+            ErrorKind::CursorInvalid,
+            "feed cursor is ahead of the feed head",
+        )
+        .with_detail("reason", "cursor is ahead of the feed head")
+        .with_detail("head_feed_sequence", head));
     }
     let a = after.unwrap_or(0);
     // Entries `(a, earliest)` were pruned: the cursor can no longer be served
@@ -669,4 +670,3 @@ mod tests {
         );
     }
 }
-

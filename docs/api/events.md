@@ -415,6 +415,84 @@ sequenceDiagram
     S--)C: event.notify {after: 106, through: 107, [item.completed]} (final text)
 ```
 
+## Daemon-wide feed
+
+`feed.subscribe` / `feed.replay` (ADR 0020) give one stream of **hub-relevant facts across every
+session the caller can observe**, so an overview client (the TUI agent hub, a web or mobile
+dashboard) needs no per-session subscription and no polling. The feed is a durable projection of
+the session logs, not a copy: details stay in `session.subscribe` / `event.replay`.
+
+### Ordering and cursor
+
+- Every entry has a store-wide `feed_sequence`, strictly increasing in commit order and never
+  reused. It may have **holes** (retention, entries the caller cannot see, a rolled-back write):
+  never treat a jump as loss. Cross-session order is the daemon's commit order.
+- `feed.notify` batches carry `after_feed_sequence` / `through_feed_sequence` coverage, contiguous
+  from one batch to the next (`next.after == previous.through`), including over entries withheld
+  from the caller. Store the last `through_feed_sequence` you applied and resubscribe (or call
+  `feed.replay`) with it after a reconnect: nothing is missed, entries at or below the cursor are
+  duplicates to ignore.
+- Handshake: `feed.subscribe` answers `replayed_through` (the head when the receiver was
+  registered); replay batches cover `(after, replayed_through]`, an empty `phase = live` batch
+  marks the switch, live batches follow. The server registers the live receiver **before** reading
+  the head and re-reads the store whenever a live entry is not `cursor + 1`, so there is no gap and
+  no duplicate at the boundary.
+- `after_feed_sequence` absent: live only from the head; `0`: the whole retained feed.
+- `cursor_invalid` (`-32007`): the cursor is ahead of the head (another database, a forged
+  cursor). `cursor_expired` (`-32008`): entries after the cursor were removed by retention
+  (`details.earliest_available_feed_sequence`); reload state with `session.list` and subscribe
+  from the head.
+- A subscriber whose bounded queue (1024 entries) overflows gets a `system.notice`
+  `{kind: "resync_required", feed: true, after_feed_sequence, reason}` and the subscription ends;
+  resubscribe from that cursor. A connection whose outbound queue fills is closed as a slow
+  consumer.
+
+### Visibility and filters
+
+A session entry is delivered to the session owner, operators and holders of a session or project
+grant (any access level). `attention` and `preferences` entries are delivered **only** to the
+principal they belong to. Filters: `workspace_path_prefix` (component-wise: `/a/b` matches
+`/a/b/c`, not `/a/bc`; principal entries without a session always pass), `kinds`, `session_ids`.
+
+### Entry kinds
+
+| Kind | From | Fields set |
+|---|---|---|
+| `session_created` | `session.created` | `status` (`created`), `title` |
+| `session_status` | `session.status.changed` | `status`, `from_status`, `attention` (implied by the new status for a principal that has not seen it), `activity` |
+| `session_updated` | `session.updated` changing the title (also a daemon-suggested title) | `title` |
+| `session_archived` | `session.archived` | none |
+| `turn_started` | `turn.started` | `turn_id`, `activity` |
+| `turn_ended` | `turn.completed` / `failed` / `interrupted` / `cancelled` | `turn_id`, `outcome`, `activity`, `usage` (aggregate after the turn) |
+| `permission_requested` | `permission.requested` | `approval_id`, `turn_id`, `attention` (`needs_approval`), `activity` |
+| `permission_decided` | `permission.approved` / `rejected` / `expired` | `approval_id`, `outcome`, `activity` |
+| `agent_spawned` | `agent.spawned` | `child_session_id`, `turn_id` |
+| `agent_completed` | `agent.completed` / `agent.failed` | `child_session_id`, `outcome` |
+| `activity` | tool start / finish, `runtime.recovering` | `activity` |
+| `attention` | `session.mark_seen` (principal entry) | `attention`, `seen_sequence`, `status` |
+| `preferences` | `hub.preferences.set` (principal entry, no session) | `revision` (re-read `hub.preferences.get`) |
+
+Every entry carries `feed_sequence`, `kind`, `occurred_at` and, except `preferences`, `session_id`;
+projected entries also carry the `event_sequence` they summarise. Unknown kinds decode as
+`unknown` and must be skipped.
+
+### Attention, activity, usage
+
+- **Attention** (`Session.attention`, per principal): `needs_approval` / `needs_input` while the
+  session waits; `failed` / `completed_unseen` until the principal marks the session seen at or
+  after the event where it entered that status; otherwise `none`. Sessions that existed before the
+  hub store count as seen. An approval decided from any client moves the session on, and every
+  client sees the same value.
+- **Activity** (`Session.activity`): one literal, lower-case line of at most 120 characters kept by
+  the daemon from event payloads, no model call: `responding`, `running <tool>: <input summary>`,
+  `waiting for approval: <action>`, `waiting for input`, `recovering runtime`, `done`,
+  `failed: <message>`, `interrupted`, `cancelled`, `approval rejected`, `approval expired`. Tool
+  input summaries are untrusted: control characters are removed.
+- **Usage** (`Session.usage`): input, output, cached and reasoning tokens, cost and turn count of
+  the session's completed turns (`turn.completed`). `session.usage` stays the per-model report.
+- The projection follows commits by the relay latency (milliseconds), so a `session.list` right
+  after a transition may briefly show the previous activity or attention.
+
 ## Capability filtering (PRD 10.6, 19.3)
 
 The server must not send what a client cannot use. `CapabilitySet::accepts_event_type`

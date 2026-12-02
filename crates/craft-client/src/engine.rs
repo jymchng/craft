@@ -124,6 +124,7 @@ pub(crate) struct Core {
     identity: Mutex<Identity>,
     info: RwLock<Option<Arc<ServerInfo>>>,
     presence: broadcast::Sender<PresenceNotifyParams>,
+    feed: broadcast::Sender<craft_protocol::events::FeedBatch>,
     pub(crate) tasks: TaskCounter,
     pub(crate) closing: AtomicBool,
 }
@@ -164,6 +165,7 @@ impl Core {
             cause: "connecting".to_owned(),
         });
         let (presence, _) = broadcast::channel(64);
+        let (feed, _) = broadcast::channel(FEED_CHANNEL);
         Ok(Arc::new(Self {
             cfg: Config {
                 client_info: options.client_info,
@@ -192,6 +194,7 @@ impl Core {
             identity: Mutex::new(Identity::default()),
             info: RwLock::new(None),
             presence,
+            feed,
             tasks: TaskCounter::default(),
             closing: AtomicBool::new(false),
         }))
@@ -230,6 +233,10 @@ impl Core {
 
     pub(crate) fn presence_receiver(&self) -> broadcast::Receiver<PresenceNotifyParams> {
         self.presence.subscribe()
+    }
+
+    pub(crate) fn feed_receiver(&self) -> broadcast::Receiver<craft_protocol::events::FeedBatch> {
+        self.feed.subscribe()
     }
 
     pub(crate) fn current_link_now(&self) -> Option<Arc<Link>> {
@@ -621,6 +628,11 @@ impl Core {
                 // Presence is informational; with no listener it is dropped.
                 let _ = self.presence.send(presence);
             }
+            Ok(Some(ServerNotification::Feed(batch))) => {
+                // Durable on the server: a listener that lags resumes with
+                // `feed.replay` / `feed.subscribe` from its cursor.
+                let _ = self.feed.send(batch);
+            }
             Ok(Some(ServerNotification::CancelRequest(cancel))) => {
                 link.cancel_server_call(&cancel.id);
             }
@@ -715,6 +727,9 @@ impl Core {
 
 /// How long a cancelled handler may keep running to clean up before it is dropped.
 const HANDLER_CANCEL_GRACE: Duration = Duration::from_millis(200);
+
+/// `feed.notify` batches buffered per listener before it lags.
+const FEED_CHANNEL: usize = 1024;
 
 fn to_value<T: serde::Serialize>(value: &T) -> Result<Value, RpcError> {
     serde_json::to_value(value).map_err(|e| RpcError::internal(e.to_string()))

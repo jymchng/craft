@@ -31,6 +31,7 @@ mod controls;
 mod diagnostics;
 mod event;
 mod execution;
+mod hub;
 mod invocation;
 mod item;
 mod permission;
@@ -73,6 +74,10 @@ pub(crate) async fn route(call: &Call<'_>, request: Request) -> HandlerResult<Re
     // the `session`, `workspace`, `provider` and `model` namespaces.
     if controls::handles(&request) {
         return controls::handle(call, request).await;
+    }
+    // Agent-hub capabilities span the `feed`, `hub` and `session` namespaces.
+    if hub::handles(&request) {
+        return hub::handle(call, request).await;
     }
     match request.method().namespace() {
         "system" => system::handle(call, request).await,

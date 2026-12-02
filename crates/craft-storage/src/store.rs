@@ -37,8 +37,13 @@ const PAGE_SIZE: u64 = 4096;
 /// The migrations shipped with this build, in order. Each file in `migrations/` is embedded with
 /// `include_str!` (so the set is fixed at compile time, versioned and checksummed by sqlx). The
 /// `embedded_set_matches_directory` test fails if a file is added without being listed here.
-const EMBEDDED: &[(i64, &str, &str)] =
-    &[(1, "initial", include_str!("../migrations/0001_initial.sql"))];
+///
+/// Versions may have holes (`0002..0010` are reserved for parallel branches); the runner applies
+/// every listed version that is not yet recorded, in ascending order.
+const EMBEDDED: &[(i64, &str, &str)] = &[
+    (1, "initial", include_str!("../migrations/0001_initial.sql")),
+    (11, "hub", include_str!("../migrations/0011_hub.sql")),
+];
 
 /// The migrator for this build's schema.
 #[must_use]
@@ -302,13 +307,41 @@ impl SqliteStore {
             .map_err(|e| open_err(&e))
     }
 
+    /// Versions recorded as successfully applied (`None`: never migrated).
+    async fn applied_versions(pool: &SqlitePool) -> Result<Option<Vec<i64>>, StorageError> {
+        if Self::applied_max_version(pool).await?.is_none() {
+            return Ok(None);
+        }
+        sqlx::query_scalar("SELECT version FROM _sqlx_migrations WHERE success = 1")
+            .fetch_all(pool)
+            .await
+            .map(Some)
+            .map_err(|e| open_err(&e))
+    }
+
+    /// Embedded versions not yet applied, ascending. Migrations are applied
+    /// **by version, not by "newer than the highest applied"**: branches may
+    /// land a lower-numbered migration after a higher one (`0011_hub` before
+    /// `0003_*`), and such a database must still receive it.
+    pub(crate) fn unapplied_versions(migrator: &Migrator, applied: &[i64]) -> Vec<i64> {
+        let mut pending: Vec<i64> = migrator
+            .iter()
+            .map(|m| m.version)
+            .filter(|v| !applied.contains(v))
+            .collect();
+        pending.sort_unstable();
+        pending
+    }
+
     async fn ensure_up_to_date(pool: &SqlitePool, migrator: &Migrator) -> Result<(), StorageError> {
-        let applied = Self::applied_max_version(pool).await?.unwrap_or(0);
-        let latest = migrator.iter().map(|m| m.version).max().unwrap_or(0);
-        if applied < latest {
+        let applied = Self::applied_versions(pool).await?.unwrap_or_default();
+        let pending = Self::unapplied_versions(migrator, &applied);
+        if let Some(first) = pending.first() {
+            let current = applied.iter().max().copied().unwrap_or(0);
             return Err(StorageError::Migration(format!(
-                "database is at schema version {applied} but this build needs {latest}; \
-                 open it read-write once to migrate"
+                "database is at schema version {current} but this build needs migration {first} \
+                 ({} pending); open it read-write once to migrate",
+                pending.len()
             )));
         }
         Ok(())
@@ -321,11 +354,20 @@ impl SqliteStore {
     ) -> Result<(), StorageError> {
         if config.backup_before_migration
             && let Some(path) = config.path()
-            && let Some(applied) = Self::applied_max_version(pool).await?
-            && migrator.iter().any(|m| m.version > applied)
+            && let Some(applied_set) = Self::applied_versions(pool).await?
+            && let Some(first_pending) = Self::unapplied_versions(migrator, &applied_set)
+                .first()
+                .copied()
         {
+            let applied = applied_set.iter().max().copied().unwrap_or(0);
             let mut name = path.as_os_str().to_owned();
-            name.push(format!(".pre-migration-v{applied}.bak"));
+            if first_pending > applied {
+                name.push(format!(".pre-migration-v{applied}.bak"));
+            } else {
+                // A lower-numbered migration arrives after a higher one: name
+                // the backup after it so it never collides with an older one.
+                name.push(format!(".pre-migration-v{applied}-m{first_pending}.bak"));
+            }
             let backup = PathBuf::from(name);
             let exists = tokio::fs::try_exists(&backup).await.map_err(|e| {
                 StorageError::Io(format!("cannot inspect backup path: {}", e.kind()))

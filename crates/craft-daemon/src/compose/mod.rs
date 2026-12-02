@@ -174,17 +174,20 @@ pub async fn build(
     let providers = providers::build(config, &redactor, Some(&metrics)).await?;
     let usage: Arc<dyn UsageRepo> = Arc::new(storage.store.clone());
     // Session controls: model catalog, usage records and workspace views.
-    let services = Services::new(Arc::clone(&ctx)).with_extensions(ServiceExtensions {
-        catalog: Arc::new(RegistryModelCatalog::new(&providers)),
-        usage: Some(Arc::clone(&usage)),
-        inspector: Arc::new(ExecutorWorkspaceInspector::new(
-            Arc::clone(&execution.executor),
-            Arc::clone(&redactor),
-        )),
-        controls: ControlsConfig {
-            compaction_threshold: Some(runtime::context_config().compaction_threshold),
-        },
-    });
+    let services = Services::new(Arc::clone(&ctx))
+        .with_extensions(ServiceExtensions {
+            catalog: Arc::new(RegistryModelCatalog::new(&providers)),
+            usage: Some(Arc::clone(&usage)),
+            inspector: Arc::new(ExecutorWorkspaceInspector::new(
+                Arc::clone(&execution.executor),
+                Arc::clone(&redactor),
+            )),
+            controls: ControlsConfig {
+                compaction_threshold: Some(runtime::context_config().compaction_threshold),
+            },
+        })
+        // Agent hub: feed, attention, preferences, activity and usage (ADR 0020).
+        .with_hub_state(Arc::new(storage.store.clone()));
 
     let tools = tools::build(config, &ctx, &storage, &execution, &redactor, &metrics)?;
     let mcp = mcp::build(config, &tools.registry, &redactor)?;

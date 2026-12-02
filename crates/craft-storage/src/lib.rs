@@ -57,6 +57,7 @@ mod entities;
 mod error;
 mod events;
 mod execution;
+mod hub;
 mod misc;
 mod recovery;
 mod runtime;

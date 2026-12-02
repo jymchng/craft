@@ -7,7 +7,7 @@
 //! session state, and workers never use it. The composition root hands it to
 //! [`Services::with_hub_state`](crate::services::Services::with_hub_state).
 //!
-//! # Feed ordering (ADR 0018)
+//! # Feed ordering (ADR 0020)
 //!
 //! Every feed entry receives a **store-wide** `feed_sequence` when it is
 //! committed: strictly increasing in commit order, never reused, never
@@ -342,7 +342,7 @@ pub struct NewFeedEntry {
 /// A committed feed entry.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct FeedEntry {
-    /// Store-wide position (ADR 0018).
+    /// Store-wide position (ADR 0020).
     pub feed_sequence: u64,
     /// The entry.
     pub entry: NewFeedEntry,

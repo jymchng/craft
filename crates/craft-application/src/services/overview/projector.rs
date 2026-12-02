@@ -32,8 +32,8 @@ use super::super::session::SessionService;
 use super::feed::FeedHub;
 use super::text;
 use crate::ports::{
-    ActivityKind, Attention, FeedData, FeedKind, FeedScope, HubStateStore, NewFeedEntry,
-    PortError, SessionActivity, SessionHubState,
+    ActivityKind, Attention, FeedData, FeedKind, FeedScope, HubStateStore, NewFeedEntry, PortError,
+    SessionActivity, SessionHubState,
 };
 
 /// Cached sessions (owner, project, workspace path) before the cache resets.
@@ -74,7 +74,11 @@ struct Step {
 impl Projector {
     /// A projector over `store`, publishing to `feed`.
     #[must_use]
-    pub fn new(ctx: Arc<ServiceContext>, store: Arc<dyn HubStateStore>, feed: Arc<FeedHub>) -> Self {
+    pub fn new(
+        ctx: Arc<ServiceContext>,
+        store: Arc<dyn HubStateStore>,
+        feed: Arc<FeedHub>,
+    ) -> Self {
         Self {
             sessions: SessionService::new(Arc::clone(&ctx)),
             ctx,
@@ -237,7 +241,12 @@ impl Projector {
             EventPayload::SessionStatusChanged(p) => {
                 state.status_sequence = Some(ev.sequence);
                 if p.to == SessionStatus::WaitingForInput {
-                    Self::set_activity(state, ev, ActivityKind::WaitingForInput, "waiting for input");
+                    Self::set_activity(
+                        state,
+                        ev,
+                        ActivityKind::WaitingForInput,
+                        "waiting for input",
+                    );
                 }
                 step.entry = Some((
                     FeedKind::SessionStatus,

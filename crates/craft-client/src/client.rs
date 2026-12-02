@@ -24,6 +24,19 @@ use crate::pending::PendingCall;
 use crate::server_requests::ServerRequestHandler;
 use crate::util::{join_with_deadline, reap};
 
+/// One item of [`Client::feed_notifications`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum FeedStreamItem {
+    /// A `feed.notify` batch.
+    Batch(craft_protocol::events::FeedBatch),
+    /// This listener fell behind and lost `skipped` batches: resume from the
+    /// last applied `through_feed_sequence` with `feed.replay`.
+    Lagged {
+        /// Batches lost locally.
+        skipped: u64,
+    },
+}
+
 /// Where the connection currently stands.
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[non_exhaustive]
@@ -176,7 +189,13 @@ impl Client {
     /// The current connection state.
     #[must_use]
     pub fn connection_state(&self) -> ConnectionState {
-        match &*self.inner.core.watch().borrow() {
+        state_of(&self.inner.core.watch().borrow())
+    }
+}
+
+fn state_of(state: &LinkState) -> ConnectionState {
+    {
+        match state {
             LinkState::Connected(link) if !link.is_dead() => ConnectionState::Connected,
             LinkState::Connected(_) => ConnectionState::Reconnecting {
                 attempt: 0,
@@ -191,7 +210,9 @@ impl Client {
             },
         }
     }
+}
 
+impl Client {
     /// Operational counters.
     #[must_use]
     pub fn stats(&self) -> ClientStats {
@@ -229,6 +250,49 @@ impl Client {
                         Err(RecvError::Closed) => return None,
                     }
                 }
+            },
+        ))
+    }
+
+    /// Daemon-wide feed batches (`feed.notify`) of every `feed.subscribe` made
+    /// through this client (agent hub; ADR 0020).
+    ///
+    /// The feed is durable on the server, the local fan-out is not: the stream
+    /// buffers 1024 batches per listener, and a listener that falls behind
+    /// receives [`FeedStreamItem::Lagged`] and must resume with `feed.replay` or
+    /// a new `feed.subscribe` from the last `through_feed_sequence` it applied.
+    /// After a reconnect, subscribe again with that cursor.
+    #[must_use]
+    pub fn feed_notifications(&self) -> BoxStream<'static, FeedStreamItem> {
+        let receiver = self.inner.core.feed_receiver();
+        Box::pin(futures::stream::unfold(
+            receiver,
+            |mut receiver| async move {
+                match receiver.recv().await {
+                    Ok(batch) => Some((FeedStreamItem::Batch(batch), receiver)),
+                    Err(RecvError::Lagged(skipped)) => {
+                        Some((FeedStreamItem::Lagged { skipped }, receiver))
+                    }
+                    Err(RecvError::Closed) => None,
+                }
+            },
+        ))
+    }
+
+    /// Connection state changes, awaitable (agent hub §10.12 item 15): yields
+    /// the current state first, then every change, so an idle UI needs no
+    /// polling tick. Ends when the client is dropped.
+    #[must_use]
+    pub fn connection_states(&self) -> BoxStream<'static, ConnectionState> {
+        let receiver = self.inner.core.watch();
+        Box::pin(futures::stream::unfold(
+            (receiver, true),
+            |(mut receiver, first)| async move {
+                if !first && receiver.changed().await.is_err() {
+                    return None;
+                }
+                let state = state_of(&receiver.borrow_and_update());
+                Some((state, (receiver, false)))
             },
         ))
     }

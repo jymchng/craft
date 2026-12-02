@@ -81,9 +81,7 @@ pub fn suggested_title(message: &str) -> Option<String> {
             Some(i) if i >= head.len() / 2 => head[..i].to_owned(),
             _ => head,
         };
-        let mut cut = cut
-            .trim_end_matches(['.', ':', ';', ',', ' '])
-            .to_owned();
+        let mut cut = cut.trim_end_matches(['.', ':', ';', ',', ' ']).to_owned();
         cut.push('…');
         cut
     };

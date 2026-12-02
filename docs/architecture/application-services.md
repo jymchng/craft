@@ -45,6 +45,7 @@ flowchart LR
 | `CatalogService` | `catalog.rs` | `provider.list` / `model.list` over the `ModelCatalog` port; validation of model selections (`unknown_provider`, `unknown_model`, `reasoning_unsupported`) |
 | `SessionControlService` | `session_controls.rs`, `compaction.rs` | `set_model` (validated, durable, from the next turn), `compact` (queues a compaction turn), `context` (window usage report), `usage` (totals from usage records) ([section 6a](#6a-session-controls)) |
 | `WorkspaceViewService` | `workspace_view.rs` | `list_files` / `status` / `diff` of a session's workspace over the `WorkspaceInspector` port; filtering, glob, sorting and keyset pagination |
+| `OverviewService`, `FeedHub`, `Projector` | `overview/` | agent-hub capabilities over the optional `HubStateStore` port: daemon-wide feed (`feed.*`), per-principal attention and `mark_seen`, hub preferences, activity line and usage aggregate, cross-session approvals ([section 6b](#6b-agent-hub-overview-service)) |
 | `ServiceContext`, `Principal`, `ServiceError` | `context.rs`, `principal.rs`, `error.rs` | shared environment, caller identity, error taxonomy |
 
 `Services` (in `services/mod.rs`) is a thin facade that builds every service over one
@@ -211,6 +212,38 @@ and model selections are refused.
   items, newest first, bounded) for `last_compaction`. Unknown values stay `None`.
 * **Usage** (`usage`): pages the session's `UsageRecord`s and sums them overall and per provider /
   model (`UsageTotals`).
+
+## 6b. Agent hub (overview service)
+
+`OverviewService` (ADR 0020) serves multi-session views without polling. Its store,
+`HubStateStore`, is **not** part of `Ports`: it is a projection plus per-principal state, never a
+source of truth, and workers never touch it. `Services::with_hub_state(store)` enables it (the
+daemon passes its SQLite store); without it every method answers `unsupported` and
+`annotate` returns nothing, so embeddings and tests that do not opt in are unchanged.
+
+* **Projection.** `Services::start_relay` delivers each outbox batch to the `SubscriptionHub`, then
+  to the `Projector` (`FanoutSink`). The projector maps hub-relevant events to feed entries,
+  keeps the activity line (bounded, single line, untrusted text stripped of control characters),
+  the usage aggregate (`turn.completed`) and `status_sequence`, and commits them per session in one
+  `HubStateStore::project` call guarded by `projected_sequence` (idempotent under the
+  at-least-once relay). Transient store errors fail the relay pass; permanent ones are logged.
+* **Feed.** `FeedHub` is the live fan-out (bounded per subscriber, resync on overflow);
+  `FeedSubscription` runs register → head → cursor check → replay → `Live` → live, re-reading the
+  store on any hole. Visibility is checked per entry with the principal's ownership and grants;
+  principal entries (`attention`, `preferences`) go only to their principal.
+* **Attention** is derived per principal on read: waiting statuses need someone; `failed` /
+  `completed` need attention until the principal's `hub_seen` marker reaches `status_sequence`.
+  `mark_seen` authorizes `Operation::Get`, is monotonic and appends an `attention` entry.
+* **Preferences** are validated (`HubPreferences::validate`) and stored with a compare-and-set on
+  the revision; a `preferences` entry tells the principal's other clients to re-read them.
+* **Suggested titles.** After a `turn.completed` is projected, `SessionService::suggest_title`
+  derives a short title from the first turn's user message (deterministic, no model call) and
+  applies it only while `Session.title_source` is `placeholder`, as one compare-and-set on the
+  session revision with an ordinary `session.updated` event. A rename by a person sets
+  `title_source = user` and is never replaced.
+* **Cross-session approvals.** `list_approvals` pages `(created_at, id)` over every session
+  (`HubStateStore::list_approvals`) and keeps those the principal may observe
+  (`authorize_session(Get)`, cached per page).
 
 ## 7. Known port limitations (reported, worked around)
 

@@ -370,7 +370,8 @@ impl SessionService {
                 self.ctx
                     .retry_races(|| async {
                         let current = self.ctx.ports.sessions.get(id).await?;
-                        if current.value.title_source != craft_domain::entities::TitleSource::Placeholder
+                        if current.value.title_source
+                            != craft_domain::entities::TitleSource::Placeholder
                         {
                             return Ok(None);
                         }

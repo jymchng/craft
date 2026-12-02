@@ -235,3 +235,89 @@ pub(crate) fn bind<'q>(
         Val::Null => q.bind(Option::<i64>::None),
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use chrono::TimeZone;
+    use craft_domain::state::SessionStatus;
+
+    use super::*;
+
+    #[test]
+    fn ids_round_trip_as_16_bytes_and_reject_other_lengths() {
+        let id = SessionId::new();
+        let bytes = id.to_db();
+        assert_eq!(bytes.len(), 16);
+        assert_eq!(SessionId::from_db(&bytes).unwrap(), id);
+        assert_eq!(
+            SessionId::from_db(&bytes[..15]).unwrap_err(),
+            PortError::Corrupt("stored identifier cannot be decoded".to_owned())
+        );
+        assert!(matches!(opt_id::<SessionId>(None), Val::Null));
+        assert!(matches!(opt_id(Some(id)), Val::Blob(b) if b == bytes));
+    }
+
+    #[test]
+    fn timestamps_round_trip_exactly_and_reject_out_of_range_values() {
+        let t = Utc
+            .with_ymd_and_hms(2026, 12, 1, 10, 0, 0)
+            .unwrap()
+            .checked_add_signed(chrono::Duration::nanoseconds(123_456_789))
+            .unwrap();
+        assert_eq!(from_ts(ts(t).unwrap()), t, "nanosecond precision is kept");
+        assert!(matches!(opt_ts(None).unwrap(), Val::Null));
+        assert!(matches!(opt_ts(Some(t)).unwrap(), Val::Int(_)));
+
+        let far = Utc.with_ymd_and_hms(2300, 1, 1, 0, 0, 0).unwrap();
+        let err = ts(far).unwrap_err();
+        assert!(matches!(err, PortError::Constraint(_)), "{err:?}");
+        assert!(opt_ts(Some(far)).is_err());
+        assert!(Cols::new().time("at", far).is_err());
+        assert!(Cols::new().opt_time("at", Some(far)).is_err());
+    }
+
+    #[test]
+    fn enum_names_use_the_serde_wire_form() {
+        assert_eq!(enum_name(&SessionStatus::Running).unwrap(), "running");
+        // Non-string serde forms fall back to their JSON text.
+        assert_eq!(enum_name(&7u8).unwrap(), "7");
+    }
+
+    #[test]
+    fn documents_enforce_the_size_bound_and_never_echo_content() {
+        let small = serde_json::json!({ "k": "v" });
+        assert_eq!(to_doc("session", &small, 64).unwrap(), r#"{"k":"v"}"#);
+
+        let big = serde_json::json!({ "k": "x".repeat(100) });
+        let err = to_doc("session", &big, 64).unwrap_err();
+        assert!(
+            matches!(&err, PortError::Constraint(m) if m.contains("limit is 64")),
+            "{err:?}"
+        );
+
+        let err = from_doc::<SessionStatus>("session", r#""hunter2-not-a-status""#).unwrap_err();
+        assert_eq!(
+            err,
+            PortError::Corrupt("stored session cannot be decoded".to_owned())
+        );
+        assert!(!err.to_string().contains("hunter2"));
+    }
+
+    #[test]
+    fn column_values_convert_from_rust_types() {
+        assert!(matches!(Val::from(true), Val::Int(1)));
+        assert!(matches!(Val::from(3u32), Val::Int(3)));
+        assert!(matches!(Val::from(Some("a".to_owned())), Val::Text(s) if s == "a"));
+        assert!(matches!(Val::from(Option::<String>::None), Val::Null));
+        assert!(matches!(Val::from(vec![1u8, 2]), Val::Blob(b) if b == [1, 2]));
+        assert!(matches!(int_u64(u64::MAX), Val::Int(i64::MAX)), "saturates");
+        assert!(matches!(int_u64(5), Val::Int(5)));
+
+        let cols = Cols::new()
+            .push("a", "x")
+            .id("id", SessionId::new())
+            .opt_id::<SessionId>("parent", None);
+        let names: Vec<&str> = cols.0.iter().map(|(n, _)| *n).collect();
+        assert_eq!(names, ["a", "id", "parent"], "insertion order is kept");
+    }
+}

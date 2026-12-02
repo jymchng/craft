@@ -51,9 +51,7 @@ The workflow engine must support:
 - Extensible workflow registration.
 - Built-in and user-defined workflows.
 
-The implementation must learn from the mature workflow architecture in agenthicc, particularly its separation between workflow definitions, runners, phase lifecycle, execution handles, checkpoints, recovery coordination, and nested workflow stacks.
-
-However, Craft must implement these concepts using Rust-native abstractions and its own durable session architecture.
+Craft must implement the workflow engine using Rust-native abstractions and its own durable session architecture.
 
 The workflow engine must remain independent of the TUI. A workflow started through the TUI must be inspectable, controllable, and resumable through any other authorized Craft client.
 
@@ -104,104 +102,9 @@ The workflow engine is not intended to:
 
 ---
 
-# 3. Lessons from agenthicc
+# 3. (Removed)
 
-The following architectural ideas from agenthicc should influence Craft's design.
-
-## 3.1 A Workflow Is an Orchestration Layer
-
-A workflow defines how an agent should progress through a task.
-
-It does not independently implement:
-
-- Provider communication.
-- Agent turn execution.
-- Tool invocation.
-- Conversation management.
-- Permission enforcement.
-- Event persistence.
-- Worker supervision.
-
-These remain responsibilities of the corresponding Craft subsystems.
-
-A workflow phase requests an agent turn using the existing runtime interfaces.
-
-This ensures that direct turns and workflow turns share:
-
-- Provider routing.
-- Conversation history.
-- Tool execution.
-- Permission checks.
-- Approval handling.
-- Telemetry.
-- Event persistence.
-- Cancellation.
-- Resource accounting.
-
-## 3.2 Declarative and Custom Workflows
-
-agenthicc supports two execution styles:
-
-1. Declarative workflows whose phases are interpreted by a generic runner.
-2. Custom workflows whose specialized runner implements a state machine.
-
-Craft should preserve this flexibility.
-
-A simple workflow should require only a definition.
-
-A complicated workflow should be able to provide a custom Rust implementation without forcing the generic engine to understand its internal business logic.
-
-## 3.3 Workflow Stack
-
-A workflow may invoke another workflow.
-
-The parent workflow suspends while the child executes. When the child returns, the parent receives a structured result and continues.
-
-This is preferable to implementing workflow composition by manually copying messages between unrelated sessions.
-
-## 3.4 Durable Checkpoints
-
-Workflow state must survive:
-
-- Client disconnection.
-- TUI exit.
-- Daemon restart.
-- Worker restart.
-- Provider failure.
-- Tool failure.
-- Explicit pause.
-
-A checkpoint must preserve typed workflow state and its execution position.
-
-The workflow must resume from its saved state rather than silently starting again.
-
-## 3.5 Explicit Recovery and Ownership
-
-A workflow execution must have a durable identity and a clear execution owner.
-
-Two workers must not resume the same workflow execution concurrently.
-
-A workflow checkpoint alone does not guarantee exclusive ownership.
-
-Use the existing Craft worker supervision and lease architecture to enforce execution ownership.
-
-## 3.6 Every Session Is Equivalent
-
-Every session is equivalent to every other session. A workflow run, its phases and its child workflows are no exception.
-
-A phase or child workflow inherits every setting it does not set (tool permissions, permission mode, budgets) and keeps what it sets itself. Its settings are never intersected with, narrowed by or clamped to its parent's.
-
-Every phase turn goes through Craft's central permission engine and approval flow, like any other turn.
-
-## 3.7 Workflow Is Not Subagent Orchestration
-
-A workflow coordinates phases and state transitions.
-
-A subagent pool delegates independent tasks to concurrent agents.
-
-These concepts can be composed, but they must remain separate.
-
----
+This section listed lessons from agenthicc. Owner decision (2026-12-02): no agenthicc recommendation is adopted.
 
 # 4. Terminology
 
@@ -919,8 +822,6 @@ retry:
 
 ## 10.3 Progress-Aware Retry
 
-Learn from agenthicc's distinction between an agent that is not completing the phase because it is merely talking and one that is actively making progress.
-
 A workflow may define different budgets for:
 
 - No observable progress.
@@ -1005,7 +906,7 @@ Headless execution must use an explicit non-interactive policy rather than waiti
 
 ## 11.1 Permission Inheritance
 
-Every session is equivalent to every other session (§3.6).
+Every session is equivalent to every other session. A workflow run, its phases and its child workflows are no exception: a phase or child workflow inherits every setting it does not set (tool permissions, permission mode, budgets) and keeps what it sets itself.
 
 A phase's permission settings are resolved by inheritance, not by intersection:
 
@@ -1188,7 +1089,7 @@ The parent explicitly consumes and validates the return packet.
 
 A child workflow inherits every permission setting it does not set from its parent and keeps the settings it sets itself.
 
-Its settings are never intersected with, narrowed by or clamped to the parent's (§3.6).
+Its settings are never intersected with, narrowed by or clamped to the parent's (§11.1).
 
 The parent must be able to inspect the child's declared capability requirements before invocation.
 
@@ -1611,7 +1512,7 @@ At minimum:
 
 A workflow's limits must be bounded by system resource limits (nesting depth, concurrency, fan-out).
 
-A child workflow inherits every budget it does not set from its parent and keeps the budgets it sets itself. Its budgets are not clamped to the parent's remaining budget (§3.6).
+A child workflow inherits every budget it does not set from its parent and keeps the budgets it sets itself. Its budgets are not clamped to the parent's remaining budget (§11.1).
 
 Each run's budget consumption is accounted separately.
 

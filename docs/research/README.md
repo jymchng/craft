@@ -54,12 +54,6 @@ Supporting material:
 Correction found hands-on: global `universal` installs land in `~/.agents/skills/`,
 not `~/.config/agents/skills/` as the package docs say.
 
-## Workflow engine (Wave 7 preparation)
-
-| Document | Subject | Method | Status |
-|---|---|---|---|
-| [workflows/agenthicc-study.md](workflows/agenthicc-study.md) | agenthicc's workflow engine (Python reference, git `0effd745`): architecture, ~45-row feature inventory, durability and crash-boundary semantics, strengths/weaknesses, PRD 05 mapping onto existing Craft primitives, conflicts with Craft's architecture rules, gaps G1-G9, recommended Wave 7 plan (decider/reactor model, storage, protocol, phased delivery, crash-matrix test strategy, 19 open owner questions) | desk study (source read-only with `path:line` citations; nothing executed) | complete; owner decisions pending (§6.12) |
-
 ## Where findings become decisions
 
 - ADRs in [../adr/](../adr/) (0013 TUI dependencies, 0014 approval flow, 0015 ephemeral stream delivery, …).

@@ -396,3 +396,16 @@ The TUI work for `/model`, `/compact`, `/context`, `/usage`, `@` and `/diff` is 
 **Queued for wave 3:** T4, T6, skills pre-approval. After T4, WP12 T5. Then the TUI follow-ups from the checkpoint above.
 
 **Repo note:** every file in the working trees was chmod'ed from 644 to 755; the content is unchanged. `core.fileMode=false` is set in the repo config, so git ignores the change. Do not commit mode changes.
+
+### 2026-12-03: resumed after the account switch
+
+**Model rule changed:** implementation agents run on Fable, with Opus as the fallback when Fable is rate limited; research, study and testing agents run on Sonnet. See `CLAUDE.md` §5.3.
+
+**Actual state found:** integration wave 2 had merges 1–4 committed (`79bd690`) and merge 5 (TUI subagent display) in progress with 17 conflicts in `craft-tui` and the TUI docs. The branch `HANDOFF.md` still described merge 2.
+
+**Relaunched (Fable), each in its existing worktree:**
+- `aaa3567c50192b347`: finish merges 5–9, regenerate generated files, full gate, `Cargo.lock`, secret scan.
+- `a802bc8e44792d276`: WP12 T4: re-run stale tests, first run of `e2e_worker_memory`, merge `integration-wave-1`, gates.
+- `a0fdbcacbddc610af`: skills pre-approval: tests for the pre-approval rules, gates, final docs re-grep.
+
+`a3b0f239e013dd182` (WP12 T6) is finished and waits for wave 3.

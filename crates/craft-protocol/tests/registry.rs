@@ -196,15 +196,16 @@ fn every_prd_namespace_has_methods() {
             "namespace `{ns}` has no methods"
         );
     }
-    // Every registered method belongs to a documented namespace (plus diagnostics
-    // and the PRD 04 debugging namespaces).
+    // Every registered method belongs to a documented namespace (plus diagnostics,
+    // the PRD 04 debugging namespaces and the agent-hub namespaces, ADR 0022).
     for m in Method::ALL {
         let ns = m.namespace();
         assert!(
             PRD_NAMESPACES.contains(&ns)
                 || ns == "diagnostics"
                 || ns == "files"
-                || DEBUGGING_NAMESPACES.contains(&ns),
+                || DEBUGGING_NAMESPACES.contains(&ns)
+                || ["feed", "hub"].contains(&ns),
             "method {m} uses undocumented namespace {ns}"
         );
     }

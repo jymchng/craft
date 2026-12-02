@@ -87,13 +87,60 @@ async fn decide(
     })
 }
 
+/// `permission.list` without `session_id`: approvals of every session the
+/// caller can observe (default status `pending`), `(created_at, id)`
+/// ascending, keyset-paginated. Needs the agent-hub store (the daemon always
+/// has one); without it the call is a validation error as before.
+async fn list_all(
+    call: &Call<'_>,
+    p: &craft_protocol::methods::PermissionListParams,
+) -> HandlerResult<Response> {
+    if !call.svc.overview.is_enabled() {
+        return Err(validation_error("session_id", "approvals are listed per session").into());
+    }
+    let mut wanted = p
+        .status
+        .iter()
+        .map(|s| enum_to_domain(s, "status"))
+        .collect::<HandlerResult<Vec<ApprovalStatus>>>()?;
+    if wanted.is_empty() {
+        wanted.push(ApprovalStatus::Pending);
+    }
+    let after = p.page.cursor.as_deref().map(decode_cursor).transpose()?;
+    let page = call
+        .svc
+        .overview
+        .list_approvals(&call.principal, &wanted, after, p.page.effective_limit())
+        .await?;
+    Ok(Response::PermissionList(PermissionListResult {
+        items: page
+            .items
+            .iter()
+            .map(approval_request)
+            .collect::<HandlerResult<_>>()?,
+        page: craft_protocol::pagination::PageInfo {
+            next_cursor: page.next.map(|(at, id)| encode_cursor(at, id)),
+        },
+    }))
+}
+
+fn encode_cursor(at: chrono::DateTime<chrono::Utc>, id: ApprovalId) -> String {
+    format!("{}~{id}", at.timestamp_nanos_opt().unwrap_or(i64::MAX))
+}
+
+fn decode_cursor(c: &str) -> HandlerResult<(chrono::DateTime<chrono::Utc>, ApprovalId)> {
+    let bad = || validation_error("cursor", "malformed page cursor");
+    let (ns, id) = c.split_once('~').ok_or_else(bad)?;
+    let ns: i64 = ns.parse().map_err(|_| bad())?;
+    let id: ApprovalId = dom(id, "cursor")?;
+    Ok((chrono::DateTime::from_timestamp_nanos(ns), id))
+}
+
 pub(crate) async fn handle(call: &Call<'_>, request: Request) -> HandlerResult<Response> {
     Ok(match request {
         Request::PermissionList(p) => {
             let Some(session) = &p.session_id else {
-                return Err(
-                    validation_error("session_id", "approvals are listed per session").into(),
-                );
+                return list_all(call, &p).await;
             };
             let session: SessionId = dom(session.as_str(), "session_id")?;
             call.svc

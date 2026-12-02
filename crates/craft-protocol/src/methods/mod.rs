@@ -50,6 +50,7 @@ mod diagnostics;
 mod event;
 mod execution;
 mod governance;
+mod hub;
 mod invocation;
 mod item;
 mod permission;
@@ -76,6 +77,7 @@ pub use diagnostics::*;
 pub use event::*;
 pub use execution::*;
 pub use governance::*;
+pub use hub::*;
 pub use invocation::*;
 pub use item::*;
 pub use permission::*;
@@ -480,6 +482,8 @@ define_methods! {
     SessionCheckpointsList => "session.checkpoints.list", SessionCheckpointsListParams, SessionCheckpointsListResult, A::Observer, I::ReadOnly;
     /// `files.changed`: files changed by a session or one turn.
     FilesChanged => "files.changed", FilesChangedParams, FilesChangedResult, A::Observer, I::ReadOnly;
+    /// `session.mark_seen`: record that the caller has seen a session (per-principal attention).
+    SessionMarkSeen => "session.mark_seen", SessionMarkSeenParams, SessionMarkSeenResult, A::Observer, I::Natural;
     // ---- turn ----
     /// `turn.start`
     TurnStart => "turn.start", TurnStartParams, TurnStartResult, A::Editor, I::Keyed;
@@ -574,6 +578,18 @@ define_methods! {
     EventAck => "event.ack", AckParams, AckResult, A::Observer, I::Natural;
     /// `event.snapshot`: session snapshot for fast bootstrap and cursor-expiry recovery.
     EventSnapshot => "event.snapshot", EventSnapshotParams, EventSnapshotResult, A::Observer, I::ReadOnly;
+    // ---- feed (daemon-wide, ADR 0022) ----
+    /// `feed.subscribe`: replay-to-live subscription to the daemon-wide feed (`feed.notify`).
+    FeedSubscribe => "feed.subscribe", FeedSubscribeParams, FeedSubscribeResult, A::Authenticated, I::Natural;
+    /// `feed.unsubscribe`
+    FeedUnsubscribe => "feed.unsubscribe", FeedUnsubscribeParams, FeedUnsubscribeResult, A::Authenticated, I::Natural;
+    /// `feed.replay`: one page of the feed after a cursor (pull model).
+    FeedReplay => "feed.replay", FeedReplayParams, FeedReplayResult, A::Authenticated, I::ReadOnly;
+    // ---- hub preferences ----
+    /// `hub.preferences.get`: the caller's agent-hub preferences.
+    HubPreferencesGet => "hub.preferences.get", Empty, HubPreferencesResult, A::Authenticated, I::ReadOnly;
+    /// `hub.preferences.set`: replace the caller's agent-hub preferences (compare-and-set).
+    HubPreferencesSet => "hub.preferences.set", HubPreferencesSetParams, HubPreferencesResult, A::Authenticated, I::Natural;
     // ---- diagnostics ----
     /// `diagnostics.run`
     DiagnosticsRun => "diagnostics.run", DiagnosticsRunParams, DiagnosticsResult, A::Admin, I::ReadOnly;

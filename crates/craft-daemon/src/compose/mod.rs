@@ -220,7 +220,9 @@ pub async fn build(
                 &redactor,
             )))),
             Some(Arc::clone(&storage.artifacts) as _),
-        );
+        )
+        // Agent hub: feed, attention, preferences, activity and usage (ADR 0022).
+        .with_hub_state(Arc::new(storage.store.clone()));
 
     // One fenced gateway for the worker(s) and the tools' live output.
     let gateway = runtime::store_gateway(

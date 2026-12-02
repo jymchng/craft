@@ -202,7 +202,60 @@ pub fn session(v: &Versioned<Session>, attached_clients: u32) -> HandlerResult<d
         last_activity_at: Some(s.updated_at),
         completed_at: s.completed_at,
         archived_at: s.archived_at,
+        title_source: Some(enum_to_wire(&s.title_source)?),
+        attention: None,
+        seen_sequence: None,
+        activity: None,
+        usage: None,
     })
+}
+
+/// Fills the per-principal hub fields (attention, seen marker, activity,
+/// usage) of a session DTO. Without hub state the fields stay absent.
+///
+/// # Errors
+///
+/// An internal error when a value is not representable on the wire.
+pub fn apply_overview(
+    dto: &mut dto::Session,
+    overview: Option<&craft_application::services::SessionOverview>,
+) -> HandlerResult<()> {
+    let Some(o) = overview else {
+        return Ok(());
+    };
+    dto.attention = Some(enum_to_wire(&o.attention)?);
+    dto.seen_sequence = o.seen_sequence.map(craft_domain::sequence::Sequence::get);
+    dto.activity = o.activity.as_ref().map(activity).transpose()?;
+    dto.usage = o.usage.map(|u| usage(&u));
+    Ok(())
+}
+
+/// Wire activity line.
+///
+/// # Errors
+///
+/// An internal error when the kind is not representable.
+pub fn activity(
+    a: &craft_application::ports::SessionActivity,
+) -> HandlerResult<dto::SessionActivity> {
+    Ok(dto::SessionActivity {
+        kind: enum_to_wire(&a.kind)?,
+        text: a.text.clone(),
+        at: a.at,
+    })
+}
+
+/// Wire usage aggregate.
+#[must_use]
+pub fn usage(u: &craft_application::ports::SessionUsage) -> dto::SessionUsageSummary {
+    dto::SessionUsageSummary {
+        input_tokens: u.input_tokens,
+        output_tokens: u.output_tokens,
+        cached_input_tokens: u.cached_input_tokens,
+        reasoning_tokens: u.reasoning_tokens,
+        cost_micros: u.cost_micros,
+        turns: u.turns,
+    }
 }
 
 /// Compact session form used in trees and delegations.
@@ -222,6 +275,9 @@ pub fn summary(s: &Session) -> HandlerResult<SessionSummary> {
             .last_event_sequence
             .map_or(0, craft_domain::sequence::Sequence::get),
         updated_at: s.updated_at,
+        attention: None,
+        activity: None,
+        usage: None,
     })
 }
 

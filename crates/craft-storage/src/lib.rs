@@ -61,6 +61,7 @@ mod error;
 mod events;
 mod execution;
 mod file_snapshots;
+mod hub;
 mod misc;
 mod recovery;
 mod runtime;

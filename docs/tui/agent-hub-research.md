@@ -696,6 +696,27 @@ states what the repository has now (checked against `craft-protocol` and the han
 | 14 | **Directory scoping** | `SessionFilter` has `workspace_id` and `project_id` only | `workspace_path_prefix` filter (`craft agents --workspace <path>`) | The `--cwd` equivalent |
 | 15 | **Awaitable connection state** | `connection_state()` is sampled each tick (`tui.md` gap) | A watch-style change stream in the SDK | No housekeeping tick on an idle hub |
 
+**Delivery status (daemon side, ADR 0022).** The TUI still polls; switching it over is a TUI
+follow-up.
+
+| # | Status | What shipped |
+|---|---|---|
+| 1 | **Delivered** | `feed.subscribe` / `feed.unsubscribe` / `feed.replay` and `feed.notify`: durable `hub_feed` projection with a store-wide `feed_sequence`, replay → high-watermark → live, per-entry visibility, `workspace_path_prefix` / `kinds` / `session_ids` filters, `cursor_invalid` / `cursor_expired`, bounded per-subscriber queues. Entry kinds: session created / status / title / archived, turn started / ended, permission requested / decided, agent spawned / completed, activity, attention, preferences ([events.md](../api/events.md#daemon-wide-feed)). |
+| 2 | **Delivered** | `permission.list` without `session_id`: every session the caller can observe, default `pending`, `(created_at, id)` keyset pagination. |
+| 3 | **Delivered** (differs) | `Session.attention` = `none` / `needs_input` / `needs_approval` / `failed` / `completed_unseen` per calling principal; `session.mark_seen { session_id, sequence? }` with durable, monotonic per-principal markers (`Session.seen_sequence`); `attention` feed entries. Not shipped: `unseen_events`, `pending_approvals` count and a `needs_attention` list filter. |
+| 4 | **Delivered** | `hub.preferences.get` / `hub.preferences.set`: `pinned`, `order`, `group_mode`, `collapsed_groups`, validated, compare-and-set on `revision`, synced to the principal's other clients by a `preferences` feed entry. |
+| 5 | Not started | Worktree-isolated dispatch in one call (large: compensating provisioning). |
+| 6 | Not started | Session-less managed processes (large). |
+| 7 | **Delivered** (deterministic) | After the first turn completes, a session created without a title gets one derived from the first user message (`title_source: suggested`, ordinary `session.updated`); a user title is never replaced (compare-and-set on the revision). The model-written variant (`auto_title = model`) is not implemented. |
+| 8 | **Delivered** | `Session.activity { kind, text, at }` kept by the daemon from turn, tool, permission and recovery events (no model call, at most 120 characters, control characters stripped). No model-written `auto_summary`. |
+| 9 | **Delivered** | `Session.usage { input_tokens, output_tokens, cached_input_tokens, reasoning_tokens, cost_micros, turns }` from `turn.completed`; existing sessions backfilled by the migration. |
+| 10 | **Defined** | `turn.steer` on a session in `waiting_for_input` is the reply (durable `user_message` item of the active turn, then delivery); documented in `requests.md`. No separate `input.answered` event yet; no runtime currently enters `waiting_for_input`. |
+| 11 | Not in this change | Offered scopes arrive with the approvals work on the integration branch. |
+| 12 | Not in this change | `child_count` / `active_children` belong to the subagent-parity work; not on `main` when this shipped. |
+| 13 | Not started | Per-client notification routing. |
+| 14 | **Delivered for the feed** | `workspace_path_prefix` filter on `feed.*`; `session.list` has no path filter yet. |
+| 15 | **Delivered** | SDK `Client::connection_states()` (current state, then every change) and `Client::feed_notifications()`. |
+
 ### 10.13 Phased implementation plan
 
 | Phase | Ships | Depends on | Exit criteria |

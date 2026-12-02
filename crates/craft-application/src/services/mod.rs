@@ -24,6 +24,7 @@ pub mod facade;
 pub mod hub;
 pub mod orchestration;
 pub mod permission;
+pub mod overview;
 pub mod principal;
 pub mod project;
 pub mod recovery;
@@ -76,6 +77,10 @@ pub use orchestration::{
     DelegateTask, InTurnResult, OrchestrationService, SpawnChild,
 };
 pub use permission::{MAX_MODE_REASON_CHARS, PermissionService, PolicyListing};
+pub use overview::{
+    ApprovalPage, FeedFilter, FeedFrame, FeedPage, FeedSubscription, GroupMode, HubPreferences,
+    OverviewService, PreferencesView, SeenResult, SessionOverview,
+};
 pub use principal::{Grant, Principal, SessionAccess};
 pub use project::{
     CreateProject, CreateWorkspace, ProjectNeed, ProjectPatch, ProjectService, WorkspaceService,

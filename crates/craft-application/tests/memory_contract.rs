@@ -41,3 +41,11 @@ async fn idempotency_store_contract() {
 async fn all_suites_via_run_all() {
     contract::run_all(memory).await;
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn hub_state_contract() {
+    contract::hub_state::run(&|clock: Arc<ManualClock>| async move {
+        Arc::new(MemoryStore::with_clock(clock)) as Arc<dyn craft_application::ports::HubStateStore>
+    })
+    .await;
+}

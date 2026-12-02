@@ -192,7 +192,7 @@ fn idle_folds_into_more_and_priority_groups_stay_visible() {
     assert_eq!(plan(&rows, &hub, 10, false).len(), 2 + 20);
     // Folded groups keep their header only.
     hub.idle_unfolded = false;
-    hub.collapsed.insert(HubGroup::Idle);
+    hub.toggle_collapsed(HubGroup::Idle);
     assert_eq!(plan(&rows, &hub, 10, false).len(), 1 + 3 + 1);
 }
 

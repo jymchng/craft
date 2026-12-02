@@ -333,12 +333,12 @@ fn enter_on_a_header_folds_the_group() {
     let mut h = hub_with(&board());
     h.state.ui.hub.selected = Some(HubKey::Header(HubGroup::Idle));
     h.event(key(KeyCode::Enter));
-    assert!(h.state.ui.hub.collapsed.contains(&HubGroup::Idle));
+    assert!(h.state.ui.hub.is_collapsed(HubGroup::Idle));
     let screen = h.screen(80, 24);
     assert!(screen.contains("Idle 2 (folded"), "{screen}");
     assert!(!screen.contains("Release notes draft"));
     h.event(key(KeyCode::Enter));
-    assert!(h.state.ui.hub.collapsed.is_empty());
+    assert!(!h.state.ui.hub.is_collapsed(HubGroup::Idle));
 }
 
 #[test]

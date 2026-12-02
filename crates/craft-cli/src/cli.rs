@@ -215,7 +215,7 @@ pub enum Command {
     /// Show the client version and, if a daemon is reachable, the server version
     Version,
     /// Open the terminal UI on the agent hub: every session at a glance
-    Agents,
+    Agents(AgentsArgs),
     /// Create the configuration, data and runtime directories and a default config file
     Init(InitArgs),
     /// Check the local installation and the daemon; exits non-zero on failures
@@ -306,6 +306,14 @@ pub enum Command {
         #[arg(value_enum)]
         shell: clap_complete::Shell,
     },
+}
+
+/// `craft agents`.
+#[derive(Debug, Clone, Default, Args)]
+pub struct AgentsArgs {
+    /// Only sessions whose workspace directory is this path or below it
+    #[arg(long, value_name = "PATH")]
+    pub workspace: Option<PathBuf>,
 }
 
 /// `craft init`.

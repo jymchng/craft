@@ -56,7 +56,7 @@ use crate::animation::{self, AnimationMode};
 use crate::client::runner::ClientRunner;
 use crate::dispatch;
 use crate::events::InputEvent;
-use crate::events::{ConnectionStatus, TerminalEvent, TuiEvent};
+use crate::events::{TerminalEvent, TuiEvent};
 use crate::layouts;
 use crate::navigation::{RouteId, routes};
 use crate::state::{AppState, Caps, ClientState, NoticeLevel};
@@ -103,6 +103,10 @@ pub struct App {
     tasks: JoinSet<()>,
     cancel: CancellationToken,
     open_session: Option<SessionId>,
+    /// The connection watcher runs.
+    watching: bool,
+    /// The terminal title last written.
+    title: Option<String>,
     audible_bell: bool,
     bells: u64,
     frames: u64,
@@ -233,17 +237,11 @@ impl App {
             state.ui.prefs.hub_refresh_secs = seconds;
         }
         state.ui.prefs.left_opens_hub = config.left_opens_hub.unwrap_or(true);
-        for (index, pin) in config.hub_pins.iter().enumerate() {
-            match pin.parse::<SessionId>() {
-                Ok(id) if !state.ui.hub.is_pinned(&id) => {
-                    state.ui.hub.toggle_pin(&id);
-                }
-                Ok(_) => {}
-                Err(error) => problems.push(format!(
-                    "config `hub_pins[{index}]`: `{pin}` is not a session id ({error}); ignored"
-                )),
-            }
-        }
+        state.ui.hub.workspace_prefix = options
+            .hub_workspace
+            .as_deref()
+            .map(|path| path.trim_end_matches('/').to_owned())
+            .filter(|path| !path.is_empty());
         state.ui.config_view = config_view(config, &state);
         if let Some(seconds) = applied.toast_secs {
             state.ui.notifications.ttl_secs = seconds;
@@ -291,6 +289,8 @@ impl App {
             tasks: JoinSet::new(),
             cancel: CancellationToken::new(),
             open_session,
+            watching: false,
+            title: None,
             audible_bell: false,
             bells: 0,
             frames: 0,
@@ -365,18 +365,12 @@ impl App {
         });
     }
 
-    /// The sessions pinned in the agent hub, in pin order. Pins are
-    /// client-local (Craft has no per-user preference store yet); a host may
-    /// keep them and pass them back through `TuiConfig::hub_pins`.
+    /// The terminal title the TUI asks for (`N awaiting input · craft
+    /// agents`), once the agent hub was shown; `None` before (the title is
+    /// left alone).
     #[must_use]
-    pub fn hub_pins(&self) -> Vec<String> {
-        self.state
-            .ui
-            .hub
-            .pins
-            .iter()
-            .map(ToString::to_string)
-            .collect()
+    pub fn terminal_title(&self) -> Option<String> {
+        layouts::terminal_title(&self.state)
     }
 
     /// The state, read-only.
@@ -416,10 +410,41 @@ impl App {
     }
 
     /// Issues the start-up requests: load sessions and approvals and open the
-    /// requested session.
+    /// requested session. Also starts the connection watcher: every change
+    /// of the SDK's connection state reaches the dispatcher as a
+    /// [`TuiEvent::Connection`] when it happens (no sampling).
     pub fn start(&mut self) {
+        self.watch_connection();
         let effects = dispatch::start(&mut self.state, &self.registries, self.open_session.take());
         self.execute(effects);
+    }
+
+    /// Forwards [`Client::connection_states`] into the event channel. The
+    /// task is owned by the app's task set and stops on shutdown or when the
+    /// client is dropped. Started once.
+    fn watch_connection(&mut self) {
+        if self.watching {
+            return;
+        }
+        self.watching = true;
+        use futures::StreamExt;
+        let mut states = self.client.connection_states();
+        let events = self.events_tx.clone();
+        let cancel = self.cancel.child_token();
+        self.tasks.spawn(async move {
+            loop {
+                let state = tokio::select! {
+                    biased;
+                    () = cancel.cancelled() => break,
+                    state = states.next() => state,
+                };
+                let Some(state) = state else { break };
+                let status = ClientRunner::status_of(state);
+                if events.send(TuiEvent::Connection(status)).await.is_err() {
+                    break;
+                }
+            }
+        });
     }
 
     /// Handles one event: dispatches it and starts the resulting effects.
@@ -442,6 +467,7 @@ impl App {
                 Effect::Request { id, request } => self.runner.execute(id, request),
                 Effect::Cancel(id) => self.runner.cancel(id),
                 Effect::Unsubscribe(session) => self.runner.unsubscribe(&session),
+                Effect::StopFeed => self.runner.stop_feed(),
                 Effect::Bell => {
                     self.bells += 1;
                     if self.audible_bell {
@@ -532,15 +558,6 @@ impl App {
         self.handle(TuiEvent::Input(InputEvent::Edited(result)))
     }
 
-    /// Samples the connection state and feeds a change to the dispatcher.
-    fn poll_connection(&mut self) -> bool {
-        let status: ConnectionStatus = self.runner.connection();
-        if status == self.state.client.connection {
-            return false;
-        }
-        self.handle(TuiEvent::Connection(status))
-    }
-
     /// Renders one frame into `terminal`.
     ///
     /// # Errors
@@ -563,6 +580,7 @@ impl App {
         }
         drawn?;
         self.frames += 1;
+        self.update_title();
         self.state.ui.redraw = false;
         // A link on which paints take longer than a tick gets fewer of them.
         let animation = &mut self.state.ui.animation;
@@ -697,7 +715,6 @@ impl App {
                 }
                 _ = ticker.tick() => Some(TuiEvent::Timer(Utc::now())),
             };
-            let tick = matches!(event, Some(TuiEvent::Timer(_)));
             let mut quit = event.is_some_and(|event| self.handle(event));
             // Coalesce: handle what is already queued before drawing, input
             // first, bounded so a flood cannot postpone the frame forever.
@@ -713,9 +730,6 @@ impl App {
                 quit = self.handle(next);
                 handled += 1;
             }
-            if tick {
-                quit |= self.poll_connection();
-            }
             if !quit && let Some(text) = self.hands_on.editor.take() {
                 quit = self.edit_externally(terminal, &mut input, text).await;
             }
@@ -730,6 +744,23 @@ impl App {
                 last_draw = now;
             }
         }
+    }
+
+    /// Writes the terminal title when it changed (a real terminal only).
+    fn update_title(&mut self) {
+        let Some(title) = layouts::terminal_title(&self.state) else {
+            return;
+        };
+        if self.title.as_ref() == Some(&title) {
+            return;
+        }
+        if self.hands_on.ops.is_some() {
+            use std::io::Write;
+            let mut out = std::io::stdout();
+            let _ = crossterm::execute!(out, crossterm::terminal::SetTitle(&title));
+            let _ = out.flush();
+        }
+        self.title = Some(title);
     }
 
     /// Enables the audible terminal bell (off for headless use).
@@ -852,7 +883,15 @@ fn config_view(config: &TuiConfig, state: &AppState) -> Vec<(String, String)> {
             prefs.hub_refresh_secs.to_string(),
         ),
         ("left_opens_hub".to_owned(), on(prefs.left_opens_hub)),
-        ("hub_pins".to_owned(), state.ui.hub.pins.len().to_string()),
+        (
+            "hub_workspace".to_owned(),
+            state
+                .ui
+                .hub
+                .workspace_prefix
+                .clone()
+                .unwrap_or_else(|| "every workspace".to_owned()),
+        ),
         (
             "alternate_screen".to_owned(),
             on(capabilities.alternate_screen),

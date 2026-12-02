@@ -73,8 +73,13 @@ tokens = { accent = "fg=#268bd2 bold", user = "fg=#2aa198" }
 | `keyboard_enhancement` | bool | when the terminal supports it | ask for distinct modified keys (Shift+Enter as a new line) | |
 | `extensions` | map of id to value | none | initial state of registered extensions | unknown ids are reported |
 | `left_opens_hub` | bool | `true` | `Left` twice on an empty composer leaves to the agent hub (the session keeps running) | |
-| `hub_refresh_secs` | 1..=60 | 2 | poll interval of the agent hub while it is visible (10 s while the terminal is unfocused; doubling up to 30 s after failures) | out of range: default |
-| `hub_pins` | list of session ids | none | sessions pinned in the agent hub at start-up (pins are client-local; `App::hub_pins` returns the current ones for the host to keep) | invalid ids are reported and skipped |
+| `hub_refresh_secs` | 1..=60 | 2 | refresh interval of the agent hub while it is visible and the server cannot push its feed (`feed.replay` pulls, or phase 0 polling without a feed; 10 s while the terminal is unfocused; doubling up to 30 s after failures). With a pushed feed nothing is polled | out of range: default |
+
+`hub_pins` is no longer read (the key is still accepted in `config.toml`):
+pins, the manual order and folded groups are the principal's hub preferences
+on the daemon (`hub.preferences.*`), shared by every client. `craft agents
+--workspace <path>` scopes the hub to one directory tree
+(`TuiOptions::with_hub_workspace`).
 
 The start screen is chosen by the host with `TuiOptions::with_entry`:
 `Entry::Conversation` (`craft`) or `Entry::Agents` (`craft agents`, the agent

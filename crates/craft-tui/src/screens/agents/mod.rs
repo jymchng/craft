@@ -9,10 +9,12 @@
 //! leaves when it was opened directly with `craft agents`).
 //!
 //! Contract (see [`Screen`]): the screen owns `UiState::hub` (selection,
-//! dispatch input, peek, filter, rename, pins, folded groups) and emits
+//! dispatch input, peek, filter, rename, local preference edits) and emits
 //! typed actions for everything else: opening a session, dispatching,
-//! renaming, stopping, archiving and deciding approvals are executed by the
-//! dispatcher. Rows are derived by `state::hub::rows` from server data only.
+//! renaming, stopping, archiving, deciding approvals and saving the
+//! principal's preferences (pins, manual order, folded groups) are executed
+//! by the dispatcher. Rows are derived by `state::hub::rows` from server
+//! data only.
 //!
 //! The dispatch input has the focus, so printable keys are text. List
 //! commands are non-printing keys or `Alt`/`Ctrl` chords; `Space`, `Right`,
@@ -32,7 +34,9 @@ use crate::actions::{
 use crate::commands::keybindings::{KeyChord, KeyScope};
 use crate::navigation::{RouteDefinition, routes};
 use crate::screens::conversation::prompt;
-use crate::state::hub::{self, HubGroup, HubKey, HubLine, HubOrigin, HubRow, STOP_WINDOW_MS};
+use crate::state::hub::{
+    self, HubGroup, HubKey, HubLine, HubOrigin, HubRow, PrefEdit, STOP_WINDOW_MS,
+};
 use crate::state::ui::MAX_FIELD_CHARS;
 use crate::state::{AppState, NoticeLevel, UiState};
 
@@ -169,11 +173,9 @@ impl AgentsScreen {
         match view.lines.get(view.selected) {
             Some(HubLine::Header { group, .. }) => {
                 let group = *group;
-                if !ui.hub.collapsed.remove(&group) {
-                    ui.hub.collapsed.insert(group);
-                }
+                ui.hub.toggle_collapsed(group);
                 ui.hub.selected = Some(HubKey::Header(group));
-                Vec::new()
+                vec![TuiAction::Client(ClientAction::SaveHubPreferences)]
             }
             Some(HubLine::More { .. }) => {
                 ui.hub.idle_unfolded = true;
@@ -182,6 +184,46 @@ impl AgentsScreen {
             Some(HubLine::Row(_)) => view.row().map(Self::open).unwrap_or_default(),
             _ => Vec::new(),
         }
+    }
+
+    /// `Shift+Up` / `Shift+Down`: move the selected row one place within its
+    /// group. The new order of the whole group becomes the manual order
+    /// (the pin order in `Pinned`), saved for every client of the principal.
+    fn reorder(ui: &mut UiState, view: &View<'_>, up: bool) -> Vec<TuiAction> {
+        let Some(row) = view.row().filter(|row| row.depth == 0) else {
+            return vec![TuiAction::notify(
+                NoticeLevel::Info,
+                "Select a session row to move it",
+            )];
+        };
+        let group = row.group;
+        let id = row.session.id.clone();
+        let mut ids: Vec<_> = view
+            .rows
+            .iter()
+            .filter(|r| r.group == group && r.depth == 0)
+            .map(|r| r.session.id.clone())
+            .collect();
+        let Some(index) = ids.iter().position(|s| s == &id) else {
+            return Vec::new();
+        };
+        let target = if up {
+            index.checked_sub(1)
+        } else {
+            Some(index + 1).filter(|t| *t < ids.len())
+        };
+        let Some(target) = target else {
+            return Vec::new();
+        };
+        ids.swap(index, target);
+        let edit = if group == HubGroup::Pinned {
+            PrefEdit::PinOrder(ids)
+        } else {
+            PrefEdit::Order(ids)
+        };
+        ui.hub.prefs.edit(edit);
+        ui.hub.selected = Some(HubKey::Row(id));
+        vec![TuiAction::Client(ClientAction::SaveHubPreferences)]
     }
 
     /// `Space`: open or close the peek panel of the selected row; on a row
@@ -443,13 +485,20 @@ impl Screen for AgentsScreen {
                     let id = row.session.id.clone();
                     let pinned = ui.hub.toggle_pin(&id);
                     ui.hub.selected = Some(HubKey::Row(id));
-                    let text = if pinned {
-                        "Pinned (kept by this TUI only until Craft stores preferences)"
-                    } else {
-                        "Unpinned"
+                    let text = match (pinned, ui.hub.prefs.supported) {
+                        (true, Some(false)) => {
+                            "Pinned (this server keeps no hub preferences: until craft exits)"
+                        }
+                        (true, _) => "Pinned",
+                        (false, _) => "Unpinned",
                     };
-                    return vec![TuiAction::notify(NoticeLevel::Info, text)];
+                    return vec![
+                        TuiAction::Client(ClientAction::SaveHubPreferences),
+                        TuiAction::notify(NoticeLevel::Info, text),
+                    ];
                 }
+                "hub:move_up" => return Self::reorder(ui, &view, true),
+                "hub:move_down" => return Self::reorder(ui, &view, false),
                 "hub:rename" => {
                     if let Some(row) = view.row() {
                         ui.hub.rename = Some((row.session.id.clone(), row.session.title.clone()));

@@ -620,6 +620,16 @@ fn definitions() -> Vec<CommandDefinition> {
         screen("agents.group_prev", "Previous group", "hub:group_prev"),
         screen("agents.group_next", "Next group", "hub:group_next"),
         screen("agents.pin", "Pin or unpin the session", "hub:pin"),
+        screen(
+            "agents.move_up",
+            "Move the row up in its group (saved for every client)",
+            "hub:move_up",
+        ),
+        screen(
+            "agents.move_down",
+            "Move the row down in its group (saved for every client)",
+            "hub:move_down",
+        ),
         screen("agents.rename", "Rename the session", "hub:rename"),
         screen("agents.find", "Filter the sessions", "hub:find"),
         screen(
@@ -891,6 +901,8 @@ pub fn register_keybindings(keys: &mut KeybindingRegistry) {
         (hub(), alt(Up), "agents.group_prev"),
         (hub(), alt(Down), "agents.group_next"),
         (hub(), alt(Char('p')), "agents.pin"),
+        (hub(), shift(Up), "agents.move_up"),
+        (hub(), shift(Down), "agents.move_down"),
         (hub(), alt(Char('r')), "agents.rename"),
         (hub(), ctrl(Char('f')), "agents.find"),
         (hub(), alt(Char('x')), "agents.stop"),

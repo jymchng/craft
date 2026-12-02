@@ -35,6 +35,16 @@ pub enum FeedStreamItem {
         /// Batches lost locally.
         skipped: u64,
     },
+    /// The server ended a feed subscription because it fell behind (a
+    /// `system.notice` with `kind = "resync_required"` and `feed = true`):
+    /// resume from `after_feed_sequence` with `feed.subscribe` or
+    /// `feed.replay`.
+    ResyncRequired {
+        /// The feed subscription that ended.
+        subscription_id: Option<craft_protocol::ids::SubscriptionId>,
+        /// Resume after this feed sequence.
+        after_feed_sequence: u64,
+    },
 }
 
 /// Where the connection currently stands.
@@ -269,7 +279,7 @@ impl Client {
             receiver,
             |mut receiver| async move {
                 match receiver.recv().await {
-                    Ok(batch) => Some((FeedStreamItem::Batch(batch), receiver)),
+                    Ok(item) => Some((item, receiver)),
                     Err(RecvError::Lagged(skipped)) => {
                         Some((FeedStreamItem::Lagged { skipped }, receiver))
                     }

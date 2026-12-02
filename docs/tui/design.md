@@ -610,13 +610,21 @@ segment) and §8 (model picker, diff, context and usage overlays).
 
 The agent hub has its own list in §15.8.
 
-## 15. Agent hub (phase 0)
+## 15. Agent hub
 
 The design is [`agent-hub-research.md`](agent-hub-research.md) §10; this
-section describes what is implemented (phase 0 of §10.13: today's protocol,
-polling while visible). Code: `screens::agents` (screen, `layout`,
-`render`), `state::hub` (UI state and the pure derivation of rows),
-`dispatch::hub` (the `←` flow, polling, actions).
+section describes what is implemented: phase 0 of §10.13 plus the daemon's
+hub capabilities (ADR 0022): the daemon-wide feed instead of polling,
+per-principal attention and seen markers, per-principal hub preferences, the
+activity line, usage and suggested titles. Code: `screens::agents` (screen,
+`layout`, `render`), `state::hub` (UI state, the pure derivation of rows,
+`feed`: feed cursor, preferences and the pure reduction of feed entries),
+`dispatch::hub` (the `←` flow, legacy polling, actions), `dispatch::hub_feed`
+(feed lifecycle, pull fallback, `session.mark_seen`, preferences).
+
+`craft agents --workspace <path>` scopes the hub to sessions whose workspace
+directory is that path or below it (component-wise; the feed's
+`workspace_path_prefix`); the header then reads `sessions under <path>`.
 
 ### 15.1 Flow
 
@@ -640,19 +648,26 @@ implemented (key events carry no timestamps).
 Groups, in order: `Pinned` (only when something is pinned), `Needs you`,
 `Running`, `Failed` (only when not empty), `Idle`. The group of a session is
 derived by `state::hub::group_of` from `Session.status`, its pending
-approvals (`permission.list` per waiting session) and this client's "seen"
-marker; pins override the group. Archived sessions are not listed (the
-sessions browser, Ctrl+S, finds them).
+approvals (the cross-session `permission.list {}`) and the principal's
+attention (`Session.attention`, computed by the daemon and identical in every
+client of the principal); pins override the group. Against a server without
+the hub store (no `attention`), this client's own "seen" markers decide
+instead, as in phase 0. Archived sessions are not listed (the sessions
+browser, Ctrl+S, finds them).
 
 | Group | Sessions | Order (stable) |
 |---|---|---|
-| Needs you | `waiting_for_approval`, `waiting_for_input`, any session with a pending approval, `failed`/`interrupted` not yet seen | oldest wait first (approval `created_at`, else `updated_at`) |
-| Running | `running`, `queued`, `recovering`, a `created` session with a turn or dispatched from this hub | creation time, then id |
-| Failed | `failed`, seen | newest first |
-| Idle | `completed`, `created` without a turn, `interrupted` seen | last activity, newest first |
+| Needs you | attention `needs_approval` / `needs_input` / `failed`; without attention: `waiting_for_approval`, `waiting_for_input`, any session with a pending approval, `failed`/`interrupted` not yet seen | manual order, then oldest wait first (approval `created_at`, else when the activity line turned into a wait, else `updated_at`) |
+| Running | `running`, `queued`, `recovering`, a `created` session with a turn or dispatched from this hub | manual order, then creation time, then id |
+| Failed | `failed`, seen | manual order, then newest first |
+| Idle | `completed` (attention `completed_unseen` adds the chip `unseen` and a bold title), `created` without a turn, `interrupted` seen | manual order, then last activity, newest first |
 
-"Seen" is client-local: the first session list after start is the baseline
-(old failures are not news), and opening or peeking a session marks it seen.
+"Seen" belongs to the principal: opening (or attaching to) a session and
+leaving it with `←` call `session.mark_seen` with the session's sequence,
+which clears `failed` / `completed_unseen` here at once (optimistically) and
+in every other client through an `attention` feed entry. Without the hub
+store, "seen" stays client-local: the first session list after start is the
+baseline and opening or peeking a session marks it seen.
 Rows never move because a session printed output. A session with child
 agents is **one row** with a `↳N` marker (as the reference interface keeps a
 session with sixteen agents as one row): child sessions are listed under
@@ -664,13 +679,23 @@ Row columns: selection pointer, state glyph, title (`min(28, 40 %)`, 24 on
 small terminals; the `came from` row in bold), attachment badge `● n`
 (ASCII `n open`; 80 columns and wider), the literal activity words
 (`waiting for approval: <action>`, `running`, `starting`, `done`,
-`failed`, ...; hidden below 12 columns), the reason chip of `Needs you`
-rows (`approval`, `approval ×2`, `question`, `failed`, `interrupted`), the
-child count `↳n` (from the loaded list), the mode `bg`/`sched` (120 columns
-and wider), the workspace name (160x50 and wider) and the age, right aligned:
-waiting since the oldest approval, running since creation, the frozen run
-time of finished rows, nothing for a session that never ran. The counts line
-reads `2 need you · 3 running · 1 failed · 12 idle`, or `nothing running`.
+`failed`, ...; the daemon-kept activity line `Session.activity` when the
+server reports one, e.g. `running fs.read: src/lib.rs`; hidden below 12
+columns), the reason chip of `Needs you` rows (`approval`, `approval ×2`,
+`question`, `failed`, `interrupted`; `unseen` on idle rows that completed
+unseen), the child count `↳n` (from the loaded list), the mode `bg`/`sched`
+(120 columns and wider), the workspace name (160x50 and wider), the usage
+column (100 columns and wider, when the server reports `Session.usage` for a
+listed session: the cost `$0.42` when known, else tokens `15.4k`) and the
+age, right aligned: waiting since the start of the wait (oldest approval, else
+the activity line's wait), running since creation, the frozen run time of
+finished rows, nothing for a session that never ran. A title the daemon
+suggested (`title_source: suggested`) is italic and dim, and the peek says
+`title suggested by craft`; `Alt+r` renames it (`session.update`, which makes
+it a user title). The counts line reads `2 need you · 3 running · 1 failed ·
+12 idle`, or `nothing running`; while the connection is down it starts with
+`reconnecting (attempt N); the list may be stale` (warning colour) or
+`offline: restart craft to reconnect`.
 
 ### 15.3 Keys (scope `screen:agents`)
 
@@ -682,11 +707,12 @@ list only while the input is empty.
 |---|---|---|
 | Up / Down, PageUp / PageDown, Home / End | `ui.*` | move over rows and group headers |
 | Alt+Up / Alt+Down | `agents.group_prev` / `agents.group_next` | previous / next group header |
-| Enter | `agents.enter` | text in the input: start it as a session; else open the row, fold or unfold a group, or unfold `… N more` |
+| Enter | `agents.enter` | text in the input: start it as a session; else open the row, fold or unfold a group (saved in the preferences), or unfold `… N more` |
 | Right | `agents.open` | open the row |
 | Space | `agents.peek` | open or close the peek panel (on a waiting row it opens the approval prompt) |
 | Tab | `agents.children` | list the child sessions under the row |
-| Alt+p | `agents.pin` | pin or unpin (client-local) |
+| Alt+p | `agents.pin` | pin or unpin (the principal's hub preferences: every client sees it) |
+| Shift+Up / Shift+Down | `agents.move_up` / `agents.move_down` | move the row one place in its group (the pin order in `Pinned`); saved as the manual order |
 | Alt+r | `agents.rename` | edit the title; Enter saves (`session.update` with `expected_revision`), Esc cancels |
 | Alt+x | `agents.stop` | a working row: `session.interrupt`, and a second press within 2 s asks to archive; an idle row: asks to archive (`session.archive`, reversible) |
 | Ctrl+f | `agents.find` | filter the loaded rows by title, id or state words; Enter keeps the filter, Esc clears it |
@@ -706,13 +732,16 @@ them under 24 rows); moving the selection moves the peek.
 
 On a row with a pending approval the peek opens **the approval prompt of the
 conversation** (`screens::conversation::prompt`) in the panel: the same
-options, the same `a`/`s`/`r`/`c`/digit keys, the same rule that a digit
-only focuses a high-risk option and Enter confirms. In the hub the prompt
+options and the same `a`/`s`/`r`/`c` keys; in the hub every digit only picks
+the option and `Enter` decides (number-then-Enter, research §10.15 item 1:
+the row under the cursor may have changed since it was read). In the hub the prompt
 gets every row but three; **approving is refused when the whole request does
 not fit** (`dispatch::hub::hub_prompt_fits`): the notice says to open the
 session or enlarge the terminal, and rejecting still works. A decision is
-followed by an immediate poll, so the row leaves `Needs you` at once; a
-decision made by another client shows on the next poll.
+removes the approval from the cache; with the feed, the
+`permission_decided` and `session_status` entries move the row in the same
+frame in every client (a decision made by another client arrives the same
+way); with legacy polling, an immediate poll follows.
 
 Dispatch: `Enter` with text sends `session.create` (title from the first
 line, `execution_mode: background`, the workspace and project of the session
@@ -722,16 +751,52 @@ the hub stays. Under three characters nothing is sent and the text stays. A
 failed `session.create` or first turn puts the text back in the input. A
 line starting with `/` runs that command instead.
 
-### 15.5 Polling
+### 15.5 Live data: the feed, its fallbacks, preferences
 
-Only while the hub is visible (current screen, or under an overlay) and the
-terminal is at least 40x10: `session.list` (up to three pages of 200, cached
-up to 500 rows) every `hub_refresh_secs` (2 s; 10 s unfocused; doubling up to
-30 s after failures), then one `permission.list { session_id }` per
-`waiting_for_approval` session (at most 32), then the peeked transcript when
-it moved. Every action of the hub is followed by an immediate poll. A poll
-that brings nothing new does not repaint. When the hub is hidden it sends
-nothing (the general background refresh of `refresh_secs` is unchanged).
+Only while the hub is visible (current screen, or under an overlay), the
+terminal is at least 40x10 and the client is not closed (`settle` compares
+this with what runs after every event):
+
+| Server | What the hub does |
+|---|---|
+| lists `feed.subscribe` (push) | one `feed.subscribe { after_feed_sequence: cursor, filter }`: replay batches, then live. Without a cursor it subscribes live at the head and then reads `session.list` and the cross-session `permission.list {}` once. Entries are applied in order (`state::hub::feed::apply_entries`): status, attention, activity, usage, title, decided approvals; an entry at or below the session's `last_event_sequence` is already reflected. An unknown session or a changed title reads the list once, an unknown approval reads the approvals once (both coalesced). **Nothing is polled**: the general `refresh_secs` refresh skips both lists while the feed is live. Hiding the hub sends `feed.unsubscribe` and keeps the cursor; showing it again resumes after it. |
+| `feed.subscribe` answers `unsupported` (an HTTP-only transport) and lists `feed.replay` | pull: `feed.replay { after_feed_sequence: cursor, limit: 500 }` every `hub_refresh_secs` (2 s; 10 s unfocused; doubling up to 30 s after failures); the first page only learns the head (the lists are read once); `has_more` reads the next page at once |
+| no feed | phase 0 polling: `session.list` (up to three pages of 200) on the same cadence, then one `permission.list { session_id }` per `waiting_for_approval` session (at most 32), then the peeked transcript when it moved; every action is followed by an immediate poll |
+
+Recovery is explicit: a hole in coverage (`after_feed_sequence` beyond the
+cursor) or a local lag resubscribes from the cursor; the server's
+`resync_required` notice (`system.notice` with `feed: true`, surfaced by the
+SDK as `FeedStreamItem::ResyncRequired`) resubscribes from the cursor it
+names; `cursor_expired` / `cursor_invalid` forget the cursor, subscribe live
+at the head and reload both lists; a reconnect resubscribes from the cursor
+(the server forgot the connection's subscription). A failed subscribe is
+retried on the hub cadence with back-off. The peeked transcript is fetched
+again when a feed entry moved the peeked session's sequence. A batch that
+changes nothing does not repaint.
+
+The connection state comes from `Client::connection_states()`: the app owns
+one task that forwards every change as a `TuiEvent::Connection` when it
+happens (nothing samples it on a timer).
+
+**Preferences** (`hub.preferences.get/set`, per principal): pins, the manual
+order and folded groups (keys `pinned`, `needs_you`, `running`, `failed`,
+`idle`) are read when the hub is first shown. A change applies locally at
+once and is kept as an edit (`state::hub::PrefEdit`) until `hub.preferences.set`
+with `expected_revision` accepts it; on `session_conflict` (another client
+saved first) the hub reads the newer revision and replays its edits on top
+(up to three times, then it says so and keeps the server's version). A
+`preferences` feed entry with a newer revision (another client of the
+principal) reads them again. `group_mode` is kept as the server has it (the
+directory view, `Alt+g`, is not implemented). Against a server without the
+store, changes last for the TUI process. The configuration key
+`tui.hub_pins` and `App::hub_pins` are gone.
+
+**Terminal title and footer.** Once the hub was shown, the TUI sets the
+terminal title to `N awaiting input · craft agents` on the hub (`N` of the
+counts line) and `N awaiting input · craft` elsewhere (without the number
+when nothing waits); `App::terminal_title` returns it. In a conversation the
+status line starts with `← N agents` (other sessions whose attention needs
+the user; `99+` above 99), fed by the session list's attention.
 
 ### 15.6 Motion
 
@@ -762,22 +827,24 @@ unfolds it and the list scrolls). The empty state lists `Needs you`,
 `Running` and `Idle` with a description each and a short explanation; at 20
 rows only the `Needs you` and `Running` headers remain.
 
-### 15.8 Missing capabilities (agent-hub-research §10.12)
+### 15.8 Capabilities (agent-hub-research §10.12)
 
-| Hub feature | Phase 0 behaviour | Needs (§10.12) |
-|---|---|---|
-| Push freshness without polling, notification dedupe across clients | polling while visible; no terminal notifications, no flash on entering `Needs you` | 1 daemon-wide durable feed |
-| Approvals of every session in one call | one `permission.list` per waiting session (bounded at 32) | 2 cross-session `permission.list` |
-| `Needs you` for failures not yet seen, counts identical in every client | client-local "seen" markers, lost on another machine or restart | 3 per-principal attention and seen state |
-| Pins shared between clients, manual order (`Shift+Up/Down`), persisted group mode | pins in memory (`TuiConfig::hub_pins` in, `App::hub_pins` out); no reordering; no directory view (`Alt+g`) | 4 per-principal preferences |
-| Dispatch into a fresh git worktree (`/isolate`) | sessions are created in the workspace the hub was reached from | 5 atomic worktree isolation |
-| Shell-job rows (`!`) | not available | 6 session-less managed processes |
-| Readable titles from a dispatch line | the first line of the text | 7 daemon-side titles |
-| Activity column for every row | literal words from `Session.status`; the transcript only in the peek | 8 daemon-kept activity line |
-| Cost and token columns | omitted | 9 per-session usage |
-| Replying to a running or waiting session from the peek | not offered: open the session | 10 answering `waiting_for_input` (and a reply input in the peek) |
-| Approve for the session/workspace from the peek | only the scopes the request lists in `request_payload_summary.offered_scopes`, as in the conversation | 11 offered scopes and grant outcome |
-| Child count without loading children | counted from the loaded session list; `session.tree` only for the peeked row | 12 `Session.child_count` |
-| `craft agents --workspace <path>` | the hub lists every session | 14 workspace path filter |
-| Terminal title `N need you · craft agents`, footer hint `← N need you` in a conversation | not implemented (the conversation does not poll other sessions) | 1, 3 |
-| Archive every row of a group, terminate (`Alt+Shift+x`), dispatch-and-attach, `Alt+1..9` | not implemented | (client work, later phase) |
+| Hub feature | Behaviour now | §10.12 item | Status |
+|---|---|---|---|
+| Push freshness without polling | one `feed.subscribe` while visible: replay, then live; resync on `cursor_expired` / `resync_required`; pulls `feed.replay` over transports that cannot push; nothing while hidden (§15.5) | 1 daemon-wide durable feed | **delivered** |
+| Approvals of every session in one call | `permission.list {}` once, then the feed (`permission_requested` / `permission_decided`) | 2 cross-session `permission.list` | **delivered** |
+| `Needs you` for failures not yet seen, counts identical in every client | `Session.attention` drives the groups, chips, counts, title and footer; `session.mark_seen` on open and on `←` | 3 per-principal attention and seen state | **delivered** |
+| Pins shared between clients, manual order (`Shift+Up/Down`), folded groups | `hub.preferences.*` with compare-and-set and replay of local edits; remote changes through the feed; client-local pins removed | 4 per-principal preferences | **delivered** (directory view `Alt+g` / `group_mode: workspace` not implemented; the value is kept) |
+| Readable titles from a dispatch line | daemon-suggested titles shown italic and dim, `Alt+r` renames | 7 daemon-side titles | **delivered** |
+| Activity column for every row | `Session.activity` from the list and the feed's `activity` entries | 8 daemon-kept activity line | **delivered** |
+| Cost and token columns | usage column at 100 columns and wider; tokens and cost in the peek | 9 per-session usage | **delivered** |
+| `craft agents --workspace <path>` | the feed's `workspace_path_prefix`, and the rows: only sessions whose workspace directory (`workspace.list`) is under the path | 14 workspace path filter | **delivered** |
+| Terminal title, footer `← N agents` | §15.5 | 1, 3 | **delivered** |
+| Connection state without sampling | `Client::connection_states()` forwarded as events; `reconnecting` / `offline` in the hub header | 15 | **delivered** |
+| Notification dedupe across clients, flash on entering `Needs you`, terminal notifications | not implemented | 1 | open |
+| Dispatch into a fresh git worktree (`/isolate`) | sessions are created in the workspace the hub was reached from | 5 atomic worktree isolation | open |
+| Shell-job rows (`!`) | not available | 6 session-less managed processes | open |
+| Replying to a running or waiting session from the peek | not offered: open the session | 10 answering `waiting_for_input` (and a reply input in the peek) | open |
+| Approve for the session/workspace from the peek | only the scopes the request lists in `request_payload_summary.offered_scopes`, as in the conversation | 11 offered scopes and grant outcome | open |
+| Child count without loading children | counted from the loaded session list; `session.tree` only for the peeked row | 12 `Session.child_count` | open |
+| Archive every row of a group, terminate (`Alt+Shift+x`), dispatch-and-attach, `Alt+1..9` | not implemented | (client work, later phase) | open |

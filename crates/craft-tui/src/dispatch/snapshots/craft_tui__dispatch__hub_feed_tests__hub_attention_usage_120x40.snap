@@ -1,0 +1,44 @@
+---
+source: crates/craft-tui/src/dispatch/hub_feed_tests.rs
+expression: "h.screen(width, height)"
+---
+craft · agents
+Agents · every session of this daemon, attached or not
+new sessions: background · the server's default workspace · first line becomes the title
+2 need you · 1 running · 1 idle
+  Needs you 2
+▶ ▲ Migrate billing schema               waiting for approval: run psql -f migrate.sql           approval   $0.42     0s
+  ▲ Bump the toolchain                   failed                                                    failed             0s
+  Running 1
+  ◐ Fix flaky checkout test              running fs.read: src/lib.rs                                        15.4k     0s
+  Idle 1
+  ○ Release notes draft                  done                                                      unseen             2m
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+❯ describe a task; Enter starts it as a new background session
+Enter open  ? help  Space peek  Alt+Down group  Alt+p pin  Alt+r rename  Alt+x stop  Ctrl+f find  Esc quit
+ warning: 1 approval(s) waiting in other sessions (Alt+A)
+no session · 1 approval(s) · connected                                                                           F1 help

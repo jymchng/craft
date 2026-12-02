@@ -8,14 +8,16 @@
 //! dispatcher is tested without a server and the runner without a UI.
 
 use craft_protocol::dto::{
-    ApprovalRequest, ApprovalScope, Attachment, DecisionKind, ExecutionMode, ModelInfo, Process,
-    Session, SessionSnapshot, SessionTreeNode, TranscriptEntry, Turn, Workspace,
+    ApprovalRequest, ApprovalScope, Attachment, DecisionKind, ExecutionMode, HubPreferences,
+    ModelInfo, Process, Session, SessionSnapshot, SessionTreeNode, TranscriptEntry, Turn,
+    Workspace,
 };
-use craft_protocol::ids::{ApprovalId, SessionId, TurnId, WorkspaceId};
+use craft_protocol::ids::{ApprovalId, SessionId, SubscriptionId, TurnId, WorkspaceId};
 use craft_protocol::methods::{
-    RewindMode, SessionCompactResult, SessionContextResult, SessionCreateParams,
-    SessionRewindResult, SessionSetModelResult, SessionUsageResult, TurnCheckpoint,
-    WorkspaceDiffResult, WorkspaceListFilesResult, WorkspaceStatusResult,
+    FeedReplayResult, HubPreferencesResult, RewindMode, SessionCompactResult, SessionContextResult,
+    SessionCreateParams, SessionMarkSeenResult, SessionRewindResult, SessionSetModelResult,
+    SessionUsageResult, TurnCheckpoint, WorkspaceDiffResult, WorkspaceListFilesResult,
+    WorkspaceStatusResult,
 };
 
 use crate::events::TuiFailure;
@@ -266,6 +268,43 @@ pub enum ClientRequest {
         /// Restrict to these paths.
         paths: Vec<String>,
     },
+    /// `feed.subscribe`: the daemon-wide feed for the agent hub. Answered
+    /// once subscribed; the batches follow as `AppEvent::Feed` tagged with
+    /// this request's id until the feed is stopped (`Effect::StopFeed`) or
+    /// replaced by another `FeedSubscribe`.
+    FeedSubscribe {
+        /// Resume after this feed sequence (`None`: live from the head).
+        after: Option<u64>,
+        /// `workspace_path_prefix` filter.
+        workspace_prefix: Option<String>,
+    },
+    /// `feed.replay`: one page of the feed (transports that cannot push).
+    FeedReplay {
+        /// Read after this feed sequence (`None`: from the retained start).
+        after: Option<u64>,
+        /// Most entries.
+        limit: u32,
+        /// `workspace_path_prefix` filter.
+        workspace_prefix: Option<String>,
+    },
+    /// `session.mark_seen`: the user looked at the session up to `sequence`.
+    MarkSeen {
+        /// The session.
+        session_id: SessionId,
+        /// Seen up to here (`None`: the session's head).
+        sequence: Option<u64>,
+    },
+    /// `hub.preferences.get`.
+    GetHubPreferences,
+    /// `hub.preferences.set` with compare-and-set on `expected_revision`.
+    SetHubPreferences {
+        /// The complete new preferences.
+        preferences: HubPreferences,
+        /// The revision they were made against.
+        expected_revision: u64,
+        /// Local edits included (they are dropped once accepted).
+        edits: usize,
+    },
 }
 
 impl ClientRequest {
@@ -302,6 +341,9 @@ impl ClientRequest {
             Self::ListFiles { .. } => "files",
             Self::WorkspaceStatus { .. } => "workspace status",
             Self::WorkspaceDiff { .. } => "diff",
+            Self::FeedSubscribe { .. } | Self::FeedReplay { .. } => "agent feed",
+            Self::MarkSeen { .. } => "seen marker",
+            Self::GetHubPreferences | Self::SetHubPreferences { .. } => "hub preferences",
         }
     }
 
@@ -328,6 +370,9 @@ impl ClientRequest {
                 | Self::ListFiles { .. }
                 | Self::WorkspaceStatus { .. }
                 | Self::WorkspaceDiff { .. }
+                | Self::FeedSubscribe { .. }
+                | Self::FeedReplay { .. }
+                | Self::GetHubPreferences
         )
     }
 
@@ -349,6 +394,11 @@ impl ClientRequest {
                 | Self::SessionContext { .. }
                 | Self::SessionUsage { .. }
                 | Self::ListFiles { .. }
+                | Self::FeedSubscribe { .. }
+                | Self::FeedReplay { .. }
+                | Self::MarkSeen { .. }
+                | Self::GetHubPreferences
+                | Self::SetHubPreferences { .. }
         )
     }
 }
@@ -431,6 +481,21 @@ pub enum ResponseData {
     GitStatus(Box<WorkspaceStatusResult>),
     /// `WorkspaceDiff`.
     Diff(Box<WorkspaceDiffResult>),
+    /// `FeedSubscribe`: the subscription is open.
+    FeedSubscribed {
+        /// The subscription.
+        subscription_id: SubscriptionId,
+        /// Coverage starts after this feed sequence.
+        after: u64,
+        /// Replay batches cover up to here.
+        replayed_through: u64,
+    },
+    /// `FeedReplay`.
+    FeedPage(Box<FeedReplayResult>),
+    /// `MarkSeen`.
+    Seen(Box<SessionMarkSeenResult>),
+    /// `GetHubPreferences`, `SetHubPreferences`.
+    HubPreferences(Box<HubPreferencesResult>),
 }
 
 /// The answer to a [`ClientRequest`].

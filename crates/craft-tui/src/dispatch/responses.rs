@@ -27,6 +27,7 @@ pub(super) fn on_app_event(cx: &mut Cx<'_>, event: AppEvent) {
         AppEvent::Session { session_id, event } => on_stream(cx, &session_id, event),
         // Presence is informational; the foundation does not present it yet.
         AppEvent::Presence(_) => {}
+        AppEvent::Feed(event) => cx.on_feed_event(event),
     }
 }
 
@@ -211,6 +212,11 @@ pub(super) fn on_response(cx: &mut Cx<'_>, response: ClientResponse) {
     let Some(pending) = cx.state.client.finish(response.id) else {
         return;
     };
+    // The feed subscription answers by generation (its request id).
+    if matches!(pending.request, ClientRequest::FeedSubscribe { .. }) {
+        cx.hub_feed_answered(response.id, &pending.request, response.result);
+        return;
+    }
     match response.result {
         Ok(data) => on_success(cx, pending.request, data),
         Err(failure) => on_failure(cx, pending.request, failure),
@@ -228,6 +234,20 @@ fn on_failure(cx: &mut Cx<'_>, request: ClientRequest, failure: TuiFailure) {
     };
     let mut retryable = true;
     match &request {
+        ClientRequest::FeedReplay { .. } => {
+            retryable = false;
+            cx.hub_feed_page_failed(&failure);
+        }
+        ClientRequest::GetHubPreferences | ClientRequest::SetHubPreferences { .. } => {
+            retryable = false;
+            cx.hub_prefs_failed(&request, &failure);
+        }
+        ClientRequest::MarkSeen { .. } => {
+            // The marker is a convenience: the next open sets it again.
+            retryable = false;
+            let now = cx.state.now;
+            cx.state.ui.notifications.log_only(level, message, now);
+        }
         ClientRequest::ListSessionApprovals { .. } => {
             retryable = false;
             let now = cx.state.now;
@@ -436,10 +456,7 @@ fn opened(cx: &mut Cx<'_>, session_id: &SessionId, opened: Opened) {
         live,
     } = opened;
     let session = snapshot.session.clone();
-    cx.state
-        .ui
-        .hub
-        .mark_seen(session_id, snapshot.last_event_sequence);
+    let seen = snapshot.last_event_sequence;
     let reload = cx.state.session_id() == Some(session_id);
     if reload {
         if let Some(view) = cx.state.app.open.as_mut() {
@@ -479,6 +496,8 @@ fn opened(cx: &mut Cx<'_>, session_id: &SessionId, opened: Opened) {
             .or_else(|| previous.and_then(|p| p.attachment)),
     });
     cx.state.app.upsert_session(session);
+    // Opening (or attaching to) a session is looking at it.
+    cx.hub_mark_seen(session_id, seen);
 }
 
 fn close_if_open(cx: &mut Cx<'_>, session_id: &SessionId) {
@@ -492,7 +511,29 @@ fn on_success(cx: &mut Cx<'_>, request: ClientRequest, data: ResponseData) {
     let Some((request, data)) = super::controls::on_success(cx, request, data) else {
         return;
     };
+    if matches!(
+        request,
+        ClientRequest::ListSessions | ClientRequest::ListApprovals
+    ) {
+        let again = request.clone();
+        on_hub_success(cx, request, data);
+        cx.hub_lists_answered(&again);
+        return;
+    }
+    on_hub_success(cx, request, data);
+}
+
+#[allow(clippy::too_many_lines)]
+fn on_hub_success(cx: &mut Cx<'_>, request: ClientRequest, data: ResponseData) {
     match (request, data) {
+        (request @ ClientRequest::FeedReplay { .. }, ResponseData::FeedPage(page)) => {
+            cx.hub_feed_page(&request, *page);
+        }
+        (ClientRequest::MarkSeen { .. }, ResponseData::Seen(result)) => cx.hub_seen(&result),
+        (
+            request @ (ClientRequest::GetHubPreferences | ClientRequest::SetHubPreferences { .. }),
+            ResponseData::HubPreferences(result),
+        ) => cx.hub_prefs_answered(&request, *result),
         (ClientRequest::ListSessions, ResponseData::Sessions(mut sessions)) => {
             sessions.truncate(MAX_SESSIONS);
             // A list asked for before a hub dispatch returned does not know

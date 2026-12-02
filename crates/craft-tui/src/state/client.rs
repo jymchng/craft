@@ -41,6 +41,49 @@ pub struct Caps {
     pub debug_inspect: bool,
     /// Session controls the server implements (from its method list).
     pub controls: ControlCaps,
+    /// Agent-hub methods the server implements (from its method list).
+    pub hub: HubCaps,
+}
+
+/// Agent-hub methods the server lists (ADR 0022). Listed is not the same as
+/// enabled: a server without the hub store answers `unsupported_capability`,
+/// and the hub then falls back as if the method were missing.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[allow(clippy::struct_excessive_bools)]
+pub struct HubCaps {
+    /// `feed.subscribe`: pushed feed batches.
+    pub feed_subscribe: bool,
+    /// `feed.replay`: the feed by pulling (transports that cannot push).
+    pub feed_replay: bool,
+    /// `session.mark_seen`.
+    pub mark_seen: bool,
+    /// `hub.preferences.get` and `hub.preferences.set`.
+    pub preferences: bool,
+}
+
+impl HubCaps {
+    /// The flags for a server that lists `methods`.
+    #[must_use]
+    pub fn from_methods<S: AsRef<str>>(methods: &[S]) -> Self {
+        let has = |method: Method| methods.iter().any(|m| m.as_ref() == method.as_str());
+        Self {
+            feed_subscribe: has(Method::FeedSubscribe),
+            feed_replay: has(Method::FeedReplay),
+            mark_seen: has(Method::SessionMarkSeen),
+            preferences: has(Method::HubPreferencesGet) && has(Method::HubPreferencesSet),
+        }
+    }
+
+    /// Everything listed (tests, demos).
+    #[must_use]
+    pub const fn all() -> Self {
+        Self {
+            feed_subscribe: true,
+            feed_replay: true,
+            mark_seen: true,
+            preferences: true,
+        }
+    }
 }
 
 /// Session-control methods the server lists in `ServerCapabilities::methods`
@@ -115,6 +158,7 @@ impl Caps {
             transcript_read: set.contains(names::TRANSCRIPT_READ),
             debug_inspect: set.contains(names::DEBUG_INSPECT),
             controls: ControlCaps::default(),
+            hub: HubCaps::default(),
         }
     }
 
@@ -122,6 +166,7 @@ impl Caps {
     #[must_use]
     pub fn with_methods<S: AsRef<str>>(mut self, methods: &[S]) -> Self {
         self.controls = ControlCaps::from_methods(methods);
+        self.hub = HubCaps::from_methods(methods);
         self
     }
 
@@ -139,6 +184,7 @@ impl Caps {
             transcript_read: true,
             debug_inspect: true,
             controls: ControlCaps::all(),
+            hub: HubCaps::all(),
         }
     }
 }

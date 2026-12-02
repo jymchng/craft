@@ -14,7 +14,7 @@ use craft_tui::{
 };
 
 use super::launch;
-use crate::cli::LaunchArgs;
+use crate::cli::{AgentsArgs, LaunchArgs};
 use crate::connect::{self, ClientProfile, ConnectionKind};
 use crate::context::Ctx;
 use crate::error::{CliError, DAEMON_START_HINT, ExitCode};
@@ -32,7 +32,8 @@ pub fn tui_config(settings: &TuiSettings, no_color: bool) -> TuiConfig {
     config.editor_mode.clone_from(&settings.editor_mode);
     config.left_opens_hub = settings.left_opens_hub;
     config.hub_refresh_secs = settings.hub_refresh_secs;
-    config.hub_pins.clone_from(&settings.hub_pins);
+    // `tui.hub_pins` is no longer read: pins are the principal's hub
+    // preferences on the daemon (`hub.preferences.*`), shared by every client.
     config.bell = settings.bell.unwrap_or(false);
     config.status_line.clone_from(&settings.status_line);
     config.default_screen.clone_from(&settings.default_screen);
@@ -115,8 +116,30 @@ pub async fn run(ctx: &mut Ctx) -> Result<(), CliError> {
 
 /// `craft agents`: the terminal UI opened on the agent hub instead of a
 /// conversation (`Esc` at the hub's root leaves; sessions keep running).
-pub async fn run_agents(ctx: &mut Ctx) -> Result<(), CliError> {
-    run_entry(ctx, &LaunchArgs::default(), Entry::Agents).await
+/// `--workspace <path>` scopes the hub to that directory tree (the feed's
+/// `workspace_path_prefix`).
+pub async fn run_agents(ctx: &mut Ctx, args: &AgentsArgs) -> Result<(), CliError> {
+    let scope = args.workspace.as_deref().map(hub_scope).transpose()?;
+    run_entry_with(ctx, &LaunchArgs::default(), Entry::Agents, scope).await
+}
+
+/// The absolute form of a `--workspace` path, resolved like the daemon
+/// stores working directories (symlinks resolved when the path exists).
+fn hub_scope(path: &std::path::Path) -> Result<String, CliError> {
+    let absolute = std::fs::canonicalize(path)
+        .or_else(|_| std::path::absolute(path))
+        .map_err(|error| {
+            CliError::usage(format!(
+                "--workspace {}: cannot resolve the path ({error})",
+                path.display()
+            ))
+        })?;
+    absolute.to_str().map(str::to_owned).ok_or_else(|| {
+        CliError::usage(format!(
+            "--workspace {}: the path is not valid UTF-8",
+            path.display()
+        ))
+    })
 }
 
 /// Rejects launch flags that need a session when none is chosen.
@@ -147,6 +170,15 @@ pub async fn run_with(ctx: &mut Ctx, launch: &LaunchArgs) -> Result<(), CliError
 }
 
 async fn run_entry(ctx: &mut Ctx, launch: &LaunchArgs, entry: Entry) -> Result<(), CliError> {
+    run_entry_with(ctx, launch, entry, None).await
+}
+
+async fn run_entry_with(
+    ctx: &mut Ctx,
+    launch: &LaunchArgs,
+    entry: Entry,
+    hub_scope: Option<String>,
+) -> Result<(), CliError> {
     check_launch(launch)?;
     let config = ctx.config_or_default();
     let (client, _) = connect::connect_with(ctx, ConnectionKind::Streaming, ClientProfile::tui())
@@ -158,6 +190,9 @@ async fn run_entry(ctx: &mut Ctx, launch: &LaunchArgs, entry: Entry) -> Result<(
             error
         })?;
     let mut options = tui_options(ctx, &config).with_entry(entry);
+    if let Some(path) = hub_scope {
+        options = options.with_hub_workspace(path);
+    }
     let opened = if let Some(id) = launch.resume_id() {
         match launch::resume_target(&client, id).await {
             Ok(session) => Some(session),
@@ -265,7 +300,6 @@ mod tests {
             (mapped.left_opens_hub, mapped.hub_refresh_secs),
             (Some(false), Some(5))
         );
-        assert_eq!(mapped.hub_pins.len(), 1);
         assert_eq!(
             mapped.status_line,
             Some(vec!["state".to_owned(), "model".to_owned()])

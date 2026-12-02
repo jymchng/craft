@@ -446,13 +446,37 @@ fn help_hint(ctx: &RenderContext<'_>) -> String {
             )
         })
         .flatten();
-    match shortcuts {
+    let help = match shortcuts {
         Some(chord) => format!("{} for shortcuts", chord.hint()),
         None => ctx
             .keys
             .chord_for(&CommandId::from("nav.help"), &[KeyScope::Global])
             .map_or_else(|| "/help".to_owned(), |chord| format!("{chord} help")),
+    };
+    // Other sessions waiting on the user (per-principal attention, kept
+    // current by the session list): `← 2 agents` leads, as in Claude Code.
+    let on_conversation =
+        state.ui.navigation.current().as_str() == crate::navigation::routes::CONVERSATION;
+    let waiting = if on_conversation && state.ui.prefs.left_opens_hub {
+        crate::state::hub::attention_count(&state.app, &state.ui.hub, state.session_id())
+    } else {
+        0
+    };
+    if waiting == 0 {
+        return help;
     }
+    let arrow = if state.ui.terminal.capabilities.unicode {
+        "\u{2190}"
+    } else {
+        "<-"
+    };
+    let count = if waiting > 99 {
+        "99+".to_owned()
+    } else {
+        waiting.to_string()
+    };
+    let noun = if waiting == 1 { "agent" } else { "agents" };
+    format!("{arrow} {count} {noun}  {help}")
 }
 
 /// The status row at `width` cells: as many segments as fit, dropped from

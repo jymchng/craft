@@ -26,8 +26,8 @@ use craft_protocol::ids::{ApprovalId, SessionId, WorkspaceId};
 
 pub use activity::{Activity, ActivityKind, ActivityState};
 pub use client::{
-    Caps, ClientState, ClientStats, ControlCaps, FailedRequest, PendingRequest, SubscriptionState,
-    recommended_capabilities,
+    Caps, ClientState, ClientStats, ControlCaps, FailedRequest, HubCaps, PendingRequest,
+    SubscriptionState, recommended_capabilities,
 };
 pub use controls::{ControlsCache, ControlsUi};
 pub use ring::RingBuffer;

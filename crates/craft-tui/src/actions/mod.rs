@@ -238,6 +238,9 @@ pub enum ClientAction {
     LeaveToHub,
     /// Load what the hub's peek panel shows about a session.
     PeekSession(SessionId),
+    /// Save the hub preferences the screen just changed (pins, manual
+    /// order, folded groups) with `hub.preferences.set`.
+    SaveHubPreferences,
     /// Load the model catalog (`model.list`).
     LoadModels,
     /// Refresh the context accounting of the open session
@@ -488,6 +491,8 @@ pub enum Effect {
     Cancel(RequestId),
     /// Drop the event subscription of a session.
     Unsubscribe(SessionId),
+    /// End the agent hub's feed subscription (`feed.unsubscribe`).
+    StopFeed,
     /// Ring the terminal bell.
     Bell,
     /// Leave the event loop.

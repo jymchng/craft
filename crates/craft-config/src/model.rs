@@ -270,6 +270,8 @@ pub struct ExecutionConfig {
     /// Names of environment variables passed through to executed commands.
     /// Everything else is withheld to avoid credential leakage.
     pub env_passthrough: Vec<String>,
+    /// Background shells and monitors (`[execution.background]`).
+    pub background: BackgroundWorkConfig,
 }
 
 impl Default for ExecutionConfig {
@@ -278,6 +280,65 @@ impl Default for ExecutionConfig {
             default_executor: ExecutorKind::Local,
             command_timeout_seconds: 3600,
             env_passthrough: Vec::new(),
+            background: BackgroundWorkConfig::default(),
+        }
+    }
+}
+
+/// Limits of background work: shells started with `run_in_background`,
+/// promoted tool calls and monitors (`[execution.background]`). See
+/// `docs/architecture/background-work.md`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct BackgroundWorkConfig {
+    /// Concurrently running background tasks (shells and monitors) per
+    /// session.
+    pub max_tasks_per_session: u32,
+    /// Concurrently running background tasks across all sessions.
+    pub max_tasks_global: u32,
+    /// Bytes of output kept on disk per managed process (a two-segment ring:
+    /// the oldest half is discarded when the log is full).
+    pub max_log_bytes: u64,
+    /// Hours a finished process's log file is kept. `0` keeps logs until the
+    /// next daemon start.
+    pub log_retention_hours: u64,
+    /// Background notices (exit notices, monitor batches) recorded per
+    /// session per minute; batches over the limit are merged into the next
+    /// allowed one.
+    pub max_notices_per_minute: u32,
+    /// Wake-up turns started per session per minute; notices beyond it wait
+    /// and are delivered together.
+    pub max_wakes_per_minute: u32,
+    /// Lines of output quoted in an exit notice.
+    pub notice_tail_lines: u32,
+    /// Most lines delivered in one monitor event (a burst); the rest is cut
+    /// with a truncation note.
+    pub monitor_max_lines_per_event: u32,
+    /// A burst ends after this much quiet time.
+    pub monitor_batch_window_ms: u64,
+    /// Default monitor deadline when the model gives none.
+    pub monitor_default_timeout_ms: u64,
+    /// Largest monitor deadline the model may request.
+    pub monitor_max_timeout_ms: u64,
+    /// Wake the session with a new turn when a background shell finishes.
+    pub wake_on_exit: bool,
+}
+
+impl Default for BackgroundWorkConfig {
+    fn default() -> Self {
+        Self {
+            max_tasks_per_session: 8,
+            max_tasks_global: 32,
+            max_log_bytes: 8 * 1024 * 1024,
+            log_retention_hours: 72,
+            max_notices_per_minute: 30,
+            max_wakes_per_minute: 6,
+            notice_tail_lines: 20,
+            monitor_max_lines_per_event: 200,
+            monitor_batch_window_ms: 500,
+            monitor_default_timeout_ms: 300_000,
+            monitor_max_timeout_ms: 3_600_000,
+            wake_on_exit: true,
         }
     }
 }

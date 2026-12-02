@@ -356,7 +356,50 @@ impl CraftConfig {
         }
     }
 
+    fn validate_background_work(&self, out: &mut Vec<Diagnostic>) {
+        let b = &self.execution.background;
+        for (name, v) in [
+            ("max_tasks_per_session", u64::from(b.max_tasks_per_session)),
+            ("max_tasks_global", u64::from(b.max_tasks_global)),
+            ("max_notices_per_minute", u64::from(b.max_notices_per_minute)),
+            ("max_wakes_per_minute", u64::from(b.max_wakes_per_minute)),
+            (
+                "monitor_max_lines_per_event",
+                u64::from(b.monitor_max_lines_per_event),
+            ),
+            ("monitor_batch_window_ms", b.monitor_batch_window_ms),
+            ("monitor_default_timeout_ms", b.monitor_default_timeout_ms),
+            ("monitor_max_timeout_ms", b.monitor_max_timeout_ms),
+        ] {
+            if v == 0 {
+                out.push(Diagnostic::error(
+                    format!("execution.background.{name}"),
+                    "must be at least 1",
+                ));
+            }
+        }
+        if b.max_tasks_per_session > b.max_tasks_global {
+            out.push(Diagnostic::error(
+                "execution.background.max_tasks_per_session",
+                "exceeds execution.background.max_tasks_global",
+            ));
+        }
+        if b.max_log_bytes < 4096 {
+            out.push(Diagnostic::error(
+                "execution.background.max_log_bytes",
+                "must be at least 4096",
+            ));
+        }
+        if b.monitor_default_timeout_ms > b.monitor_max_timeout_ms {
+            out.push(Diagnostic::error(
+                "execution.background.monitor_default_timeout_ms",
+                "exceeds execution.background.monitor_max_timeout_ms",
+            ));
+        }
+    }
+
     fn validate_session_agent_execution_events(&self, out: &mut Vec<Diagnostic>) {
+        self.validate_background_work(out);
         if self.session.max_concurrent_turns_per_session == 0 {
             out.push(Diagnostic::error(
                 "session.max_concurrent_turns_per_session",
@@ -754,6 +797,32 @@ mod tests {
             .into_iter()
             .filter(|d| d.severity == Severity::Error)
             .collect()
+    }
+
+    #[test]
+    fn background_work_limits_are_validated() {
+        let mut c = CraftConfig::default();
+        c.execution.background.max_tasks_per_session = 0;
+        c.execution.background.max_log_bytes = 10;
+        c.execution.background.monitor_default_timeout_ms = 10;
+        c.execution.background.monitor_max_timeout_ms = 5;
+        let paths: Vec<String> = errors(&c).into_iter().map(|d| d.path).collect();
+        for p in [
+            "execution.background.max_tasks_per_session",
+            "execution.background.max_log_bytes",
+            "execution.background.monitor_default_timeout_ms",
+        ] {
+            assert!(paths.iter().any(|x| x == p), "{p} in {paths:?}");
+        }
+        c.execution.background = BackgroundWorkConfig {
+            max_tasks_per_session: 40,
+            ..BackgroundWorkConfig::default()
+        };
+        assert!(
+            errors(&c)
+                .iter()
+                .any(|d| d.path == "execution.background.max_tasks_per_session")
+        );
     }
 
     #[test]

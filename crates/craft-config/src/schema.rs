@@ -61,10 +61,25 @@ const AGENT: &[(&str, Node)] = &[
     ("default_provider", Node::Leaf),
     ("default_model", Node::Leaf),
 ];
+const EXECUTION_BACKGROUND: &[(&str, Node)] = &[
+    ("max_tasks_per_session", Node::Leaf),
+    ("max_tasks_global", Node::Leaf),
+    ("max_log_bytes", Node::Leaf),
+    ("log_retention_hours", Node::Leaf),
+    ("max_notices_per_minute", Node::Leaf),
+    ("max_wakes_per_minute", Node::Leaf),
+    ("notice_tail_lines", Node::Leaf),
+    ("monitor_max_lines_per_event", Node::Leaf),
+    ("monitor_batch_window_ms", Node::Leaf),
+    ("monitor_default_timeout_ms", Node::Leaf),
+    ("monitor_max_timeout_ms", Node::Leaf),
+    ("wake_on_exit", Node::Leaf),
+];
 const EXECUTION: &[(&str, Node)] = &[
     ("default_executor", Node::Leaf),
     ("command_timeout_seconds", Node::Leaf),
     ("env_passthrough", Node::Leaf),
+    ("background", Node::Table(EXECUTION_BACKGROUND)),
 ];
 const EVENTS: &[(&str, Node)] = &[
     ("retention_days", Node::Leaf),

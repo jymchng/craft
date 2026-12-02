@@ -26,7 +26,6 @@ use crate::adapters::{
     DurableApprovalSink, OrchestrationBackend, PolicyAdmin, RepoConversationSource,
     StoreEventPublisher, StoreUsageSink, StoredPolicyStore, configured_rules,
 };
-use crate::agent_definitions::FsAgentCatalog;
 use crate::error::DaemonError;
 
 /// The tool side of the daemon.

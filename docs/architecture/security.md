@@ -70,6 +70,12 @@ that are references or code (`$VAR`, `<placeholder>`, `foo(`), `null`/`true`/
   integration. Register credentials resolved at runtime
   (`TracingGuard::redactor().register_secret(...)`) so exact-value scrubbing
   works even for secrets with no recognisable shape.
+* **File references** (`turn.start` `input.references`): the daemon's
+  workspace inspector reads the file through the executor's path policy (root
+  confinement, symlink checks, the sensitive-path denylist, `.git` refused)
+  and runs `redact_str` over the text before it is stored on the user message
+  and shown to the model. The model sees the content framed as data, not
+  instructions; it is still untrusted repository content.
 
 ### Known limitations
 

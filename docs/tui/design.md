@@ -76,8 +76,8 @@ colour alone.
 | `ApprovalResponse` | `⊘ Not run · rejected by <who>`; an approval only in the detailed view |
 | `AgentDelegation` + `AgentResult` (paired by `delegation_id`) | `<glyph> agent(task)`, the child session id, the child's answer |
 | `Error`, a failed turn | `✘ Error · kind`, the message, `(retryable)` only when the flag is set |
-| `StatusUpdate` with a compaction request marker (the input of a `session.compact` turn) | `✻ Compaction requested: <instructions>`: a system line, never a user message; `⎿ Compaction skipped: <reason>` under it after `context.compaction_skipped` |
-| `StatusUpdate` with a compaction summary marker | `✻ Conversation compacted · 45.2k → 3.1k tokens · N items summarised` (tokens from `context.compacted`, else from the summary); `· automatic` for an automatic compaction |
+| `CompactionRequest` (the input of a `session.compact` turn), or a `StatusUpdate` with the legacy compaction request marker | `✻ Compaction requested: <instructions>`: a system line, never a user message; `⎿ Compaction skipped: <reason>` under it when the turn's durable skip record (`StatusUpdate` with `phase: "compaction_skipped"`) exists, else after a live `context.compaction_skipped` from a daemon that writes no record |
+| `CompactionSummary`, or a `StatusUpdate` with the legacy compaction summary marker | `✻ Conversation compacted · 45.2k → 3.1k tokens · N items summarised` (tokens from `context.compacted`, else from the summary); `· automatic` for an automatic compaction |
 | `StatusUpdate`, older transcript entries, unknown kinds | dim line with the raw kind and the fallback text (machine markers `<!-- … -->` are never shown) |
 | end of a turn | dim summary: duration, tokens and cost when the turn reports them; `turn interrupted` / `turn cancelled` |
 
@@ -234,10 +234,17 @@ scroll.
   where candidates come from (`workspace files (.gitignore applies)` for a
   git listing) and asks to type a directory when the daemon's scan was
   `truncated`. A directory is inserted as `@dir/` and keeps the popup open;
-  a file as `@path `. On submit the text is sent as it is: `turn.start` has
-  no file-reference input kind (§14). Without the method, or when the
-  workspace cannot be listed, the popup falls back to paths seen in the
-  session's file reads and changes and says so.
+  a file as `@path `. On submit the text is sent as it is, and each `@path`
+  mention the completion has listed (a listed file, or a directory some
+  listed entry lies under) also goes to `turn.start` as a `file_reference`
+  input, at most 16. `@path#L10-20` asks for lines 10 to 20 and `@path#L10`
+  for line 10; trailing punctuation (`@src/lib.rs,`) is ignored. The daemon
+  attaches the file's content (or the directory's listing) for the model.
+  Mentions the completion has not listed stay plain text, so a path the
+  daemon would refuse never blocks the message (`state/controls.rs`
+  `file_references`). Without the method, or when the workspace cannot be
+  listed, the popup falls back to paths seen in the session's file reads and
+  changes and says so.
 * **Queue**: input submitted while a turn runs is queued, shown above the
   composer, editable (Up on an empty composer, or Alt+Up, takes the newest
   back), removable (`/unqueue`) and sent one by one when the turn ends.
@@ -321,15 +328,15 @@ Activity labels are literal: `waiting for model`, `responding`, `reasoning`,
 
 The context segment is refreshed after `turn.completed`, `turn.failed`,
 `session.updated` and `context.compacted` (live events only) and when a
-session opens. Claude Code says "left until auto-compact"; Craft cannot,
-because the auto-compact point is a fraction of the runtime's input budget
-(window minus output reservation, safety margin and fixed overhead), which
-`session.context` does not report in tokens (§14). The segment therefore
-measures against the window and never estimates.
+session opens. Claude Code says "left until auto-compact". The daemon now
+reports that point in tokens (`session.context` `auto_compact_at_tokens`),
+but the segment does not read it yet: it still measures against the window
+and never estimates (§14).
 
-Not shown, because Craft has no source: a per-category context breakdown,
-rate limits, an approval-mode indicator, lines added or removed in the
-session.
+Not shown: rate limits, an approval-mode indicator, lines added or removed
+in the session (no source), and the per-category context breakdown (the
+daemon reports it in `session.context` `breakdown`; the TUI does not show it
+yet, §14).
 
 ## 7. Commands
 
@@ -402,7 +409,7 @@ a new session in the same project and workspace and says so.
 | Status and configuration | `/status`, `/config` | connection, session, notification log; the configuration in effect |
 | Select model | `/model`, Alt+P | rows from `model.list`: `provider/id`, name, context window, capability tags, `✔` on the current model; ←/→ choose the effort for a `reasoning` model (`default` clears it); Enter sends `session.set_model` with only what changed and says "applies from the next turn"; Esc says "Kept model as …". `/model [provider/]model [effort]` and `/model default` skip the picker |
 | Uncommitted changes | `/diff` | `workspace.status` (branch, ↑ahead ↓behind, one row per file: `M`/`A`/`D`/`R`/`?` code, `untracked` badge, `+a -d` or `binary` from `workspace.diff`); Enter or → opens a file's numbered, coloured diff; ← or Esc goes back, Esc again closes. A file cut at the size cap says `diff truncated at the daemon's size cap`; one the whole-tree budget left out is fetched alone. `-32009` shows the daemon's reason (`No diff: …`) |
-| Context and usage | `/context`, `/usage`, `/cost` | tab **Context** (`session.context`: model and where it comes from, window, max output, last request size and share of the window, cache, compaction strategy and threshold, last summary) and tab **Usage** (`session.usage`: cost, requests, tokens with cache share, per provider and model). Unknown values read `unknown`; a zero cost with requests says no price was reported |
+| Context and usage | `/context`, `/usage`, `/cost` | tab **Context** (`session.context`: model and where it comes from, window, max output, last request size and share of the window, cache, compaction strategy and threshold, last summary) and tab **Usage** (`session.usage`: cost, requests, tokens with cache share, per provider and model). Unknown values read `unknown`; a zero cost with requests says no price was reported (the tab does not read `priced` yet). The Context tab ends with "A breakdown by category … is not reported by the daemon", which is out of date: the daemon reports `breakdown` (§14) |
 | Help | F1, `/help` | keys and commands, generated from the registries |
 
 The **agent hub** is not an overlay: it is a second primary screen that
@@ -575,12 +582,13 @@ Reading the numbers:
 |---|---|
 | Read-only listing of permission rules | `/permissions` is listed as unavailable |
 | Plan mode enforced by the application | `/plan` is listed as unavailable; no cosmetic toggle |
-| A file-reference input kind on `turn.start` | `@path` mentions are sent as text; the agent resolves them with its file tools |
-| The auto-compact point in tokens (`session.context`) | the context segment measures against the window instead of "left until auto-compact" |
-| A per-category context breakdown | `/context` lists totals only and says so |
-| An "unpriced" marker for `cost_micros` | a zero cost with requests is shown with "no price reported" |
-| Case-insensitive server-side path matching (`glob` is case-sensitive) | `@` lists by directory prefix and filters on the client |
-| A typed item for compaction requests and summaries | the TUI reads the `<!--craft.context.compact_request/v1 …-->` and `<!--craft.context.summary/v1 …-->` markers of `status_update` items |
+| ~~A file-reference input kind on `turn.start`~~ | closed: listed `@path` mentions are sent as `file_reference` inputs (§4) |
+| ~~The auto-compact point in tokens (`session.context`)~~ | closed in the daemon (`auto_compact_at_tokens`); the TUI does not read it yet, so the context segment still measures against the window |
+| ~~A per-category context breakdown~~ | closed in the daemon (`breakdown`); the TUI does not show it yet, so `/context` lists totals only and says so |
+| ~~An "unpriced" marker for `cost_micros`~~ | closed in the daemon (`priced`, `price_source`, `unpriced_requests`); the TUI does not read it yet, so a zero cost with requests is shown with "no price reported" |
+| ~~Case-insensitive server-side path matching~~ | closed in the daemon (`case_insensitive` on `workspace.list_files`); the TUI still lists by directory prefix and filters on the client |
+| ~~A typed item for compaction requests and summaries~~ | closed: the TUI renders `compaction_request` and `compaction_summary` items and still reads the legacy markers of older sessions |
+| ~~A durable record of a skipped compaction~~ | closed: the TUI renders the `status_update` with `phase: "compaction_skipped"` and drops the event-based note when the record exists |
 | Offered approval scopes as a field of `ApprovalRequest` | read from `request_payload_summary.offered_scopes` |
 | Grant outcome in `PermissionDecisionResult` | the TUI does not claim a wider grant exists |
 | `ToolExecutionId` to `ToolInvocationId` lookup (or the full output on the item) | no "fetch full output" |
@@ -601,11 +609,11 @@ segment) and §8 (model picker, diff, context and usage overlays).
 | TUI feature | Method(s) | Wiring notes |
 |---|---|---|
 | `/model` | `model.list`, `session.set_model` | Picker from `model.list` (context window, capability tags). Send only what changed (`model`, `provider`, `reasoning_effort`; `null` resets to the default). Errors carry `details.code` (`unknown_model`, `unknown_provider`, `reasoning_unsupported`). Say "from the next turn": a running turn keeps its model. React to `session.updated` with `changed_fields` containing `config.model`. |
-| `/compact [instructions]` | `session.compact` | `keyed`: send an idempotency key. Refused with `-32005` while a turn is active or queued (show "after the current turn"). Progress is an ordinary turn (`turn.started` / `turn.completed`); the outcome is the `context.compacted` event (`tokens_before` → `tokens_after`) or `context.compaction_skipped`. Render the compaction turn's `status_update` input as a system line, not as a user message. |
-| Context-usage segment | `session.context` | Show `last_input_tokens / context_window` and the auto-compact point (`compaction_threshold` is a fraction of the input budget). Absent values mean unknown: hide the segment, never estimate. Refresh after `turn.completed`, `session.updated` and `context.compacted`. |
-| `@` file completion | `workspace.list_files` | Pass the typed fragment as `prefix` (or a `glob`), `include_directories: true`, a small `limit`; follow `next_cursor` only on demand. `source` tells whether `.gitignore` applied; `truncated` means narrow the prefix. |
+| `/compact [instructions]` | `session.compact` | `keyed`: send an idempotency key. Refused with `-32005` while a turn is active or queued (show "after the current turn"). Progress is an ordinary turn (`turn.started` / `turn.completed`); the outcome is the `context.compacted` event (`tokens_before` → `tokens_after`) or `context.compaction_skipped`. Render the compaction turn's `compaction_request` input (a marked `status_update` in older sessions) as a system line, not as a user message. A nothing-to-compact turn also writes a `status_update` with `phase: "compaction_skipped"`. |
+| Context-usage segment | `session.context` | Show `last_input_tokens / context_window` and the auto-compact point (`auto_compact_at_tokens`; `compaction_threshold` is a fraction of the input budget). `breakdown` gives the per-category grid of `/context` (estimates). Absent values mean unknown: hide the segment, never estimate. Refresh after `turn.completed`, `session.updated` and `context.compacted`. |
+| `@` file completion | `workspace.list_files`, `turn.start` | Pass the typed fragment as `prefix` (or a `glob`, with `case_insensitive` for case-blind matching), `include_directories: true`, a small `limit`; follow `next_cursor` only on demand. `source` tells whether `.gitignore` applied; `truncated` means narrow the prefix. Send mentioned paths as `input.references` (`file_reference`). |
 | `/diff` | `workspace.status`, `workspace.diff` | Summary from `files[].additions/deletions`, per-file unified text from `diff` (already redacted; may be `truncated`). `-32009` with `details.reason` for a non-git workspace. |
-| Agent hub usage column, `/cost` | `session.usage` | Totals and per-model rows from durable usage records (`cost_micros` in micro-USD). |
+| Agent hub usage column, `/cost` | `session.usage` | Totals and per-model rows from durable usage records (`cost_micros` in micro-USD). `priced: false` means the cost is unknown, not zero. |
 | Session rename | `session.update` (`title`) | Already available; no new method. |
 
 The agent hub has its own list in §15.8.

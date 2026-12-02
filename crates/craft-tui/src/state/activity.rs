@@ -243,6 +243,19 @@ impl SessionView {
             Ok(ItemPayload::StatusUpdate(p)) => {
                 (ActivityKind::System, p.phase.unwrap_or_default(), p.message)
             }
+            Ok(ItemPayload::CompactionRequest(p)) => (
+                ActivityKind::System,
+                "compaction".to_owned(),
+                p.instructions
+                    .map_or_else(|| "Compaction requested".to_owned(), |focus| {
+                        format!("Compaction requested: {focus}")
+                    }),
+            ),
+            Ok(ItemPayload::CompactionSummary(p)) => (
+                ActivityKind::System,
+                "compaction".to_owned(),
+                format!("Conversation compacted ({} items summarised)", p.covered_items),
+            ),
             // Unknown kinds, kinds without a native presentation here, and
             // payloads this client cannot decode all degrade to the fallback
             // text under the raw kind name.

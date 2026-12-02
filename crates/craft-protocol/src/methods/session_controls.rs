@@ -219,8 +219,9 @@ pub struct ContextCategory {
 
 /// How one request filled the context window. The categories, in the
 /// order `system`, `tools`, `skills`, `memory`, `messages`, `summary`,
-/// `reserved`, `free`, sum to `context_window` (`free` absorbs the rest and
-/// is `0` when the estimate exceeds the window).
+/// `reserved`, `free`, sum to `context_window`: `free` absorbs the rest. When
+/// the estimated input plus the reservation exceed the window, `free` is `0`
+/// and the sum is larger than the window.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ContextBreakdown {
     /// Effective window in tokens (model window capped by the session).

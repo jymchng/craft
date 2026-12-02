@@ -1,7 +1,8 @@
 //! Compaction turns (`session.compact`).
 //!
-//! The control plane queues a turn whose input item is a
-//! [`CompactionRequest`] marker. The worker leases it like any turn (fencing,
+//! The control plane queues a turn whose input item is a typed
+//! `compaction_request` item ([`CompactionRequest`]; sessions written before
+//! the typed kind hold a marked `status_update`, still understood). The worker leases it like any turn (fencing,
 //! cancellation and recovery are unchanged) and, instead of the agent loop,
 //! runs the context engine's summarization once:
 //!

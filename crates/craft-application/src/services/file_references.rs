@@ -19,7 +19,7 @@
 //!
 //! All references of one message share [`MAX_TOTAL_REFERENCE_BYTES`].
 //!
-//! Refused (the whole `turn.start` fails with `validation_failed`, nothing is
+//! Refused (the whole `turn.start` fails with a `validation` error, nothing is
 //! written): more than [`MAX_FILE_REFERENCES`] references, an absolute path,
 //! `..`, control characters, a path that does not exist, a sensitive path or
 //! one outside the workspace, a range on a directory, an invalid range.

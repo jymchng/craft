@@ -147,7 +147,7 @@ request never undoes persisted effects; to stop agent work use `session.interrup
 | `workspace.delete` | `WorkspaceDeleteParams` | `DeleteResult` | owner | `natural` | Requires `confirm: true`; files are removed only with `remove_files: true`. |
 | `workspace.snapshot` | `WorkspaceSnapshotParams` | `WorkspaceSnapshotResult` | owner | `keyed` |  |
 | `workspace.restore` | `WorkspaceRestoreParams` | `WorkspaceRestoreResult` | owner | `keyed` | Requires `confirm: true` (overwrites uncommitted changes). |
-| `workspace.list_files` | `WorkspaceListFilesParams` | `WorkspaceListFilesResult` | session observer | `read_only` | Files of the session's workspace, through its executor and path policy (sensitive paths never listed). Git workspaces: tracked + untracked, `.gitignore`-aware (`source: "git"`); otherwise a bounded walk (`source: "walk"`). `prefix`, `glob` (`*`, `?`, `**`), `include_directories`; sorted by path, keyset cursor bound to the filter (`-32007` otherwise); at most 50 000 files scanned (`truncated`). |
+| `workspace.list_files` | `WorkspaceListFilesParams` | `WorkspaceListFilesResult` | session observer | `read_only` | Files of the session's workspace, through its executor and path policy (sensitive paths never listed). Git workspaces: tracked + untracked, `.gitignore`-aware (`source: "git"`); otherwise a bounded walk (`source: "walk"`). `prefix`, `glob` (`*`, `?`, `**`), `case_insensitive` (default `false`: matches `glob` ignoring ASCII and Unicode case; `prefix` stays case-sensitive), `include_directories`; sorted by path, keyset cursor bound to the filter (`-32007` otherwise); at most 50 000 files scanned (`truncated`). |
 | `workspace.status` | `WorkspaceStatusParams` | `WorkspaceStatusResult` | session observer | `read_only` | Branch, `HEAD`, upstream, ahead/behind and changed files. Not a git repository: `-32009 unsupported_capability` (`details.reason`). |
 | `workspace.diff` | `WorkspaceDiffParams` | `WorkspaceDiffResult` | session observer | `read_only` | Working tree + index against `HEAD` (or the empty tree on an unborn branch), untracked files as additions unless `include_untracked: false`. Per file: change, additions/deletions, redacted unified diff capped at `max_bytes_per_file` (default 64 KiB, max 256 KiB; 2 MiB per call). Sensitive paths are never diffed. Not a git repository: `-32009`. |
 
@@ -175,12 +175,94 @@ request never undoes persisted effects; to stop agent work use `session.interrup
 | `session.set_execution_mode` | `SessionSetExecutionModeParams` | `SessionResult` | session editor | `natural` | Foreground/background/scheduled is a policy, not a session type. |
 | `session.tree` | `SessionTreeParams` | `SessionTreeResult` | session observer | `read_only` | Parent/child hierarchy for tree rendering (PRD 14.5). |
 | `session.set_model` | `SessionSetModelParams` | `SessionSetModelResult` | session editor | `natural` | Provider / model / reasoning-effort override with patch semantics (`null` clears). Validated against the provider registry: `-32003` with `details.code` = `unknown_provider`, `unknown_model` or `reasoning_unsupported`. Persisted in `configuration`, emits `session.updated` (`changed_fields` include `config.model` ...), applies from the **next** turn (a running turn keeps its model). `expected_revision` guards it. |
-| `session.compact` | `SessionCompactParams` | `SessionCompactResult` | session editor | `keyed` | Queues a *compaction turn* that summarizes older history through the runtime (fenced, interruptible, resumable). Refused with `-32005` while a turn is active or queued. Outcome: `context.compacted` (`trigger: "manual"`, `tokens_before`, `tokens_after`) or `context.compaction_skipped`; history is never deleted. `instructions` (at most 4 KiB) steer the summary. |
-| `session.context` | `SessionIdParams` | `SessionContextResult` | session observer | `read_only` | Context-window usage: model (and where it comes from), context window, max output, last request's input tokens, compaction strategy and threshold, active summary. Unknown values are absent, never estimated. |
-| `session.usage` | `SessionIdParams` | `SessionUsageResult` | session observer | `read_only` | Token and cost totals from the durable usage records, overall and per provider/model. |
+| `session.compact` | `SessionCompactParams` | `SessionCompactResult` | session editor | `keyed` | Queues a *compaction turn* that summarizes older history through the runtime (fenced, interruptible, resumable). Refused with `-32005` while a turn is active or queued. The turn's input item is a `compaction_request` item. Outcome: a `compaction_summary` item plus `context.compacted` (`trigger: "manual"`, `tokens_before`, `tokens_after`), or a durable `status_update` item with `phase: "compaction_skipped"` plus `context.compaction_skipped`; history is never deleted. `instructions` (at most 4 KiB) steer the summary. See [compaction items](#compaction-items). |
+| `session.context` | `SessionIdParams` | `SessionContextResult` | session observer | `read_only` | Context-window usage: model (and where it comes from), context window, max output, last request's input tokens, compaction strategy and threshold, active summary, the automatic compaction point in tokens (`auto_compact_at_tokens`) and the per-category `breakdown` of the last request. Unknown values are absent. Measured values are never estimated; the runtime's own estimates are labelled `estimated: true`. See [`session.context` fields](#sessioncontext-fields). |
+| `session.usage` | `SessionIdParams` | `SessionUsageResult` | session observer | `read_only` | Token and cost totals from the durable usage records, overall and per provider/model. `priced`, `price_source` and `unpriced_requests` say whether the cost is known. See [`session.usage` pricing](#sessionusage-pricing). |
 | `session.set_permission_mode` | `SessionSetPermissionModeParams` | `SessionResult` | session editor | `natural` | Durable, daemon-enforced permission mode (`default`, `accept_edits`, `plan`, `bypass`) for subsequent tool permission evaluations; pending approvals are unaffected. `accept_edits`/`bypass` also need approval rights (owner); `bypass` needs `permissions.allow_bypass_mode` (else `unsupported_capability`). Emits `session.permission_mode.changed`; repeating the current mode changes nothing. |
 | `session.rewind` | `SessionRewindParams` | `SessionRewindResult` | session editor | `keyed` | Restore files (`mode: code`), the conversation (`conversation`, a non-destructive fork) or both to a turn boundary (`boundary: after` keeps the target turn, `before` undoes it too). Refused with `session_conflict` while a turn runs unless `interrupt: true`. Files changed outside Craft since the snapshot are reported as conflicts and nothing is applied (`applied: false`) unless `force: true`; a symlink or directory at a path is never written. `dry_run: true` returns the plan only. Emits `session.rewound` and, for code, `files.restored`. See `docs/architecture/checkpoints-and-rewind.md`. |
 | `session.checkpoints.list` | `SessionCheckpointsListParams` | `SessionCheckpointsListResult` | session observer | `read_only` | User turns, oldest first, with prompt preview, per-turn file change counts, not-restorable counts and the shell caveat (the rewind picker). |
+
+#### `session.context` fields
+
+The result reports the model the next request uses and how the most recent
+request filled its window. Fields added after the first revision:
+
+* `auto_compact_at_tokens`: the input tokens (system prompt, tools and
+  conversation) at which the context engine compacts automatically. It equals
+  the fixed overhead (system prompt and tool definitions) plus
+  `compaction_threshold` of the conversation budget, as the engine computed it
+  for the most recent request. It is absent before the first request, when that
+  request used a model other than `model_id`, and when the compaction strategy
+  is not `summarize`. "N% left until auto-compact" is
+  `1 - last_input_tokens / auto_compact_at_tokens`.
+* `breakdown`: how the most recent request filled the window (`/context`).
+  `{context_window, categories: [{category, tokens, estimated}], estimated,
+  model_id?, measured_at?}`. It is absent before the first request and for
+  requests recorded before the breakdown existed. `model_id` names the model of
+  that request; `measured_at` is when it started.
+
+The categories always come in this order:
+
+| Category | Contents |
+|---|---|
+| `system` | Agent instructions, headers and every system-prompt snippet that is not a skill or a project instruction file |
+| `tools` | Tool definitions |
+| `skills` | Skill instructions in the system prompt |
+| `memory` | Project instruction files (`AGENTS.md`, `CLAUDE.md`, `.craft/instructions.md`) |
+| `messages` | Conversation messages after pruning and truncation, including expanded file references |
+| `summary` | Compaction summaries that stand in for older conversation |
+| `reserved` | Output reservation plus the safety margin: the part of the window the input may never use |
+| `free` | The rest of the window |
+
+Every category is the runtime's estimate (its token counter), so each has
+`estimated: true`, as does the breakdown. The categories sum to
+`context_window`. When the estimate exceeds the window, `free` is `0` and the
+sum is larger than the window. The window is the model's window, capped by the
+session's `max_context_tokens`.
+
+#### `session.usage` pricing
+
+A cost of `0` used to mean either "free" or "no price known". Three fields
+remove the ambiguity, on the result and on each `by_model` row:
+
+* `priced`: every request has a known price, so `cost_micros` is the full
+  cost. It is `true` when there are no requests. `false` with
+  `cost_micros: 0` means "unknown", never "free".
+* `price_source`: what priced the requests. `cost_estimator` is the runtime's
+  price table. `legacy` marks records written before sources were recorded that
+  carry a non-zero cost. `mixed` means the priced records name different
+  sources. Absent when nothing is priced.
+* `unpriced_requests`: the requests without a known price. Their cost is not
+  in `cost_micros`. Omitted when `0`.
+
+The daemon does not configure a cost estimator today, so live usage is
+unpriced: `priced: false`, no `price_source`, `cost_micros: 0`.
+
+#### Compaction items
+
+Compaction uses two item kinds:
+
+* `compaction_request`: the input item of a compaction turn
+  (`session.compact`). Payload `{instructions?}`. It is never shown to the
+  model.
+* `compaction_summary`: the summary that replaces older conversation in the
+  model view. Payload `{summary, covers_from, covers_through, covered_items,
+  trigger?, tokens_before?, tokens_after?, model?}`. `covers_from` and
+  `covers_through` are the inclusive item `sequence` range; `trigger` is
+  `manual` or `automatic`; the token counts are the runtime's estimates of the
+  conversation before and after. The covered items stay in the transcript.
+
+When a compaction turn finds nothing to summarize, the runtime writes a
+completed `status_update` item with `phase: "compaction_skipped"` and the
+message "Compaction skipped: the conversation is too short to compact." in that
+turn. The record survives a reconnect and a daemon restart;
+`context.compaction_skipped` is its live announcement.
+
+Sessions written before the typed kinds exist hold `status_update` items whose
+message ends with a `<!--craft.context.compact_request/v1 …-->` or
+`<!--craft.context.summary/v1 …-->` marker. The server still reads them
+(`session.context` `last_compaction`, the runtime's model view) but never writes
+them. Clients that render compaction should accept both forms.
 
 ### `files.*`
 
@@ -192,12 +274,68 @@ request never undoes persisted effects; to stop agent work use `session.interrup
 
 | Method | Params | Result | Auth / access | Idempotency | Notes |
 |---|---|---|---|---|---|
-| `turn.start` | `TurnStartParams` | `TurnStartResult` | session editor | `keyed` | Fails with `session_conflict` when another turn is active unless `queue_if_busy`. Send an idempotency key. Optional `skills: [{name, arguments?}]` (at most 16, no duplicates) activates installed Agent Skills for this turn; stored on the turn; unknown names are logged and ignored (`docs/extensions/skills.md`). |
+| `turn.start` | `TurnStartParams` | `TurnStartResult` | session editor | `keyed` | Fails with `session_conflict` when another turn is active unless `queue_if_busy`. Send an idempotency key. Optional `skills: [{name, arguments?}]` (at most 16, no duplicates) activates installed Agent Skills for this turn; stored on the turn; unknown names are logged and ignored (`docs/extensions/skills.md`). Optional `input.references` (at most 16) attaches workspace files and directories; see [file references](#file-references-on-turnstart). |
 | `turn.get` | `TurnGetParams` | `TurnResult` | session observer | `read_only` |  |
 | `turn.list` | `TurnListParams` | `TurnListResult` | session observer | `read_only` |  |
 | `turn.interrupt` | `TurnInterruptParams` | `TurnResult` | session editor | `natural` |  |
 | `turn.cancel` | `TurnCancelParams` | `TurnResult` | session editor | `natural` |  |
 | `turn.steer` | `TurnSteerParams` | `TurnSteerResult` | session editor | `keyed` | Injects guidance into the active turn. |
+
+#### File references on `turn.start`
+
+`input.references` attaches workspace files and directories to the message,
+like a Claude Code `@path` mention. Each entry is tagged by `kind`. The only
+kind is `file_reference`:
+
+```json
+{"kind": "file_reference", "path": "src/lib.rs", "range": {"start_line": 10, "end_line": 40}}
+```
+
+* `path` is `/`-separated and relative to the workspace root. A trailing `/`
+  is ignored, and duplicate entries count once.
+* `range` is 1-based and inclusive and applies to files only. Without
+  `end_line` it runs to the end of the file.
+* At most 16 references per message. An unknown `kind` fails the request with
+  `-32602 invalid_params`, so a reference is never dropped silently.
+
+The control plane reads each reference **once**, at submit time, through the
+workspace's executor and its path policy (root confinement, symlink checks, the
+sensitive-path denylist, secret redaction). The captured content is stored with
+the user message. Later turns and replays therefore show the model the same
+content, even after the file changes.
+
+* A file becomes its text: the requested range, else from line 1. It is cut at
+  2000 lines and 64 KiB, with a note that says which lines are shown.
+* A directory becomes a listing of its direct entries (directories end with
+  `/`), at most 500. `.git` and sensitive entries are left out.
+* A binary file is recorded with a note and no content. A file larger than
+  4 MiB is recorded as too large, with no content.
+* All references of one message share 256 KiB of content. A reference that
+  finds no room left gets a note instead of content.
+
+The request fails with `-32003 validation`, and nothing is written, when:
+
+| Cause | `details` |
+|---|---|
+| more than 16 references | `field: "input.references"` |
+| an empty path or path segment, an absolute path, `..`, control characters, a leading `-`, more than 4096 bytes | `field: "input.references[i].path"` |
+| the path does not exist | `field: "input.references[i].path"`, `reason: "not_found"` |
+| a sensitive path, `.git`, a path outside the workspace, one the executor denies, or one that is neither a regular file nor a directory | `field: "input.references[i].path"`, `reason: "refused"` |
+| `start_line` is `0`, `end_line` is before `start_line`, or a range on a directory | `field: "input.references[i].range"` |
+
+A server that cannot read workspace files answers `-32009
+unsupported_capability` with `details.reason`.
+
+The user-message item records each reference in its payload as
+`file_references: [{path, kind, range?, first_line?, last_line?, total?,
+size_bytes?, truncated?, note?}]`. `kind` is `file` or `directory`;
+`first_line` / `last_line` are the lines the model saw; `total` is the line
+count of the file or the entry count of the directory; `truncated` is `true`
+when the model saw less than was asked for; `note` says why content is missing
+or partial. The content itself is not on the wire.
+
+The idempotency fingerprint of `turn.start` includes the references only when
+there are any, so keys of text-only turns keep their earlier fingerprint.
 
 ### `item.*`
 

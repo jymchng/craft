@@ -139,7 +139,11 @@ Aggregates are one row: `id` (16-byte UUID blob), `revision`, a few **projection
 derived from the entity inside the writing transaction (for constraints, joins and indexes) and
 the serde JSON of the entity in `doc` (bounded, 4 MiB by default). Large payloads (provider
 bodies, tool output, file contents) are never stored in a row: they are artifacts and rows hold
-`ArtifactRef`s. The `events` table has no `doc`; the envelope is columns and only `payload` is
+`ArtifactRef`s. One bounded exception: the file references of a user message
+(`UserMessage::file_references`) keep the content captured at submit time in the item's `doc`,
+at most 256 KiB per message, so the model view stays deterministic. New optional entity fields
+(`ProviderInvocation::context`, `UsageRecord::price_source`, `StatusUpdatePayload::phase`, the
+typed compaction item payloads) live in `doc` with serde defaults and need no migration. The `events` table has no `doc`; the envelope is columns and only `payload` is
 JSON.
 
 ### Indexes and why they exist

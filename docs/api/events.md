@@ -431,7 +431,10 @@ and `excluded_event_types` implement the rules:
 Items whose kind needs a missing capability are still delivered, but the client
 renders `item.raw` (a serialized fallback every item carries): `file_change`
 needs `rich_diff`, `image_input` needs `images`, `command_execution` needs
-`terminal`; unknown kinds always fall back to `raw`. Because withheld events
+`terminal`; unknown kinds always fall back to `raw`. A client that predates
+`compaction_request` and `compaction_summary` shows their `raw` text
+("Compaction requested." or "Compaction requested: <instructions>", and
+"Earlier conversation compacted (items a-b)."). Because withheld events
 leave sequence holes, filtered subscriptions rely on **coverage** (above), not
 on seeing every sequence.
 
@@ -785,12 +788,13 @@ gain fields.
 
 | Event type | Payload (JSON object) | Meaning |
 |---|---|---|
-| `context.compacted` | `item_id`, `covers_from`, `covers_through`, `covered_items`, `model`, `trigger` (`automatic` or `manual`), `tokens_before`, `tokens_after` | Older conversation was summarized into the new item `item_id` (a completed `status_update`). The covered items stay in the transcript; only the model view uses the summary. Token counts are the runtime's estimates of the conversation part of the request (model view), before and after. `trigger: "manual"` comes from `session.compact`; records written before the field existed have no `trigger` / token fields. |
-| `context.compaction_skipped` | `trigger` (`manual`), `reason` (`nothing_to_compact`), `message`, `tokens` | A `session.compact` turn found nothing to summarize (the conversation is shorter than what is always kept verbatim). The turn still completes. |
+| `context.compacted` | `item_id`, `covers_from`, `covers_through`, `covered_items`, `model`, `trigger` (`automatic` or `manual`), `tokens_before`, `tokens_after` | Older conversation was summarized into the new item `item_id` (a completed `compaction_summary` item; a `status_update` with a marker in sessions written before that kind existed). The covered items stay in the transcript; only the model view uses the summary. Token counts are the runtime's estimates of the conversation part of the request (model view), before and after. `trigger: "manual"` comes from `session.compact`; records written before the field existed have no `trigger` / token fields. |
+| `context.compaction_skipped` | `trigger` (`manual`), `reason` (`nothing_to_compact`), `message`, `tokens`, `item_id` | A `session.compact` turn found nothing to summarize (the conversation is shorter than what is always kept verbatim). The turn still completes. `item_id` names the durable record: a completed `status_update` item with `phase: "compaction_skipped"` in the same turn. Events written before the record existed have no `item_id`, and their skip is known only from the event. |
 
 A compaction requested with `session.compact` runs as a **compaction turn**: the
 usual `turn.created` / `turn.queued` / `turn.started` / `turn.completed` (or
 `turn.failed` with code `compaction_failed`, `turn.interrupted`) events frame
-it, and its input item is a completed `status_update` whose message starts with
-"Compaction requested" (it carries a machine-readable marker and is never shown
-to the model).
+it, and its input item is a completed `compaction_request` item (never shown to
+the model). In sessions written before that kind existed, the input item is a
+`status_update` whose message starts with "Compaction requested" and carries a
+machine-readable marker. See [requests.md](requests.md#compaction-items).

@@ -237,9 +237,23 @@ optional `raw` `{media_type, content}` serialized fallback. Kinds: `user_message
 `assistant_message`, `reasoning_summary`, `tool_call`, `tool_result`,
 `command_execution`, `file_read`, `file_change`, `approval_request`,
 `approval_response`, `agent_delegation`, `agent_result`, `search_result`,
-`image_input`, `attachment`, `error`, `status_update`. Typed payload structs live
-in `craft_protocol::dto` (`ItemPayload::decode`). A client that cannot render a
-kind shows `item.raw` (or `Item::fallback_text`).
+`image_input`, `attachment`, `error`, `status_update`, `compaction_request`,
+`compaction_summary`. Typed payload structs live in `craft_protocol::dto`
+(`ItemPayload::decode`). A client that cannot render a kind shows `item.raw` (or
+`Item::fallback_text`).
+
+Item payload notes:
+
+* `user_message` carries `file_references` when `turn.start` sent
+  `input.references`: what the daemon attached for the model, without the
+  content ([requests.md](requests.md#file-references-on-turnstart)).
+* `compaction_request` is the input of a compaction turn and
+  `compaction_summary` the summary that replaces older conversation in the
+  model view ([requests.md](requests.md#compaction-items)). Older sessions
+  store both as `status_update` items with a machine-readable marker.
+* `status_update` has an optional machine-readable `phase`. The phase
+  `compaction_skipped` (`STATUS_PHASE_COMPACTION_SKIPPED`) is the durable
+  record that a compaction turn found nothing to summarize.
 
 ## Debugging, replay and governance (PRD 04)
 

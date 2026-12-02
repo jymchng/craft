@@ -42,7 +42,7 @@ pub enum InputReference {
     ///
     /// `path` is `/`-separated and relative to the workspace root; `..`,
     /// absolute paths and sensitive paths (`.env`, private keys, ...) are
-    /// refused with `validation_failed`, as is a path that does not exist.
+    /// refused with a `validation` error (-32003), as is a path that does not exist.
     /// A file is expanded as its text (size-capped, with a truncation note),
     /// a directory as a listing of its entries; the user-message item records
     /// the reference (`file_references`).

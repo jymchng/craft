@@ -10,9 +10,9 @@
 //!   from the durable usage records, overall and per provider and model.
 //!
 //! Every number is what the daemon measured. A value it does not report is
-//! shown as `unknown`, never estimated; the per-category breakdown Claude
-//! Code shows (system prompt, tools, messages) is not reported by the
-//! daemon and the page says so.
+//! shown as `unknown`, never estimated. The daemon also reports a
+//! per-category breakdown and the auto-compaction point in tokens; this page
+//! does not show them yet and says so.
 //!
 //! Owns `UiState::controls.usage`.
 
@@ -154,8 +154,7 @@ pub fn context_lines(context: Option<&SessionContextResult>, unicode: bool) -> V
     }
     lines.push(String::new());
     lines.push(
-        "A breakdown by category (system prompt, tools, messages) is not reported by the daemon."
-            .to_owned(),
+        "A breakdown by category (system prompt, tools, messages) is not shown here yet.".to_owned(),
     );
     lines
 }

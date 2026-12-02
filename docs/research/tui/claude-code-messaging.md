@@ -3,7 +3,7 @@
 - Status: study of 2026-12-02. Owner request: "Investigate using the Agent Hub on how claude code does agent to agent communication and session to session communication. Translate the findings to actions in the parity checklist."
 - Output: this document (documented model §1, observed behaviour §2, Craft today §3, recommended Craft design §4) and the parity rows `MSG-01` to `MSG-27` in work package **WP11** of [`docs/tui/claude-code-parity.md`](../../tui/claude-code-parity.md) (§2.11, §4.3).
 - Builds on: [`claude-code-subagents.md`](claude-code-subagents.md) (spawning, panel, resume; rows `A1`–`A68`, `B1`–`B23`) and [`../../tui/agent-hub-research.md`](../../tui/agent-hub-research.md) §13. Those are not repeated; this study adds the messaging layer.
-- Captures: [`docs/tui/research-captures/messaging/`](../../tui/research-captures/messaging/) (24 files; masked).
+- Captures: [`docs/tui/research-captures/messaging/`](../../tui/research-captures/messaging/) (25 files; masked).
 
 ## 0. Method, environment, safety
 

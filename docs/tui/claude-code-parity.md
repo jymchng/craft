@@ -1,14 +1,15 @@
 # Claude Code ↔ Craft parity matrix
 
-- Status: **complete for this study (2026-12-01).** One row per Claude Code feature found by the study; counts and work packages in §4.
+- Status: **complete for this study (2026-12-01); messaging rows (§2.11, WP11) added 2026-12-02.** One row per Claude Code feature found by the study; counts and work packages in §4.
 - Inventory behind the rows: `docs/research/tui/claude-code-tui-features.md`
 - Trials: `docs/tui/claude-code-hands-on-journal.md` (ids `T-…`)
 - Web survey: `docs/research/tui/handoff/survey-sources.md` (ids `S#`)
 - Craft facts: `docs/research/tui/source-notes/craft-status-facts.md` (code read on `main`, 2026-12-01)
+- Messaging study (rows `MSG-01`…`MSG-27`, work package WP11): `docs/research/tui/claude-code-messaging.md` (2026-12-02)
 
 ## 1. How to read this
 
-**Evidence**: `T-…` = observed in a hands-on trial; `UX §n` / `Anim §n` = `docs/tui/ux-research.md` / `docs/tui/animation-research.md`; `Doc(slug)` = official page `https://code.claude.com/docs/en/<slug>` (digests in `docs/research/tui/handoff/`); `Help` = `claude --help`; `Claim(S#)` = blog or issue only, unverified.
+**Evidence**: `T-…` = observed in a hands-on trial; `UX §n` / `Anim §n` = `docs/tui/ux-research.md` / `docs/tui/animation-research.md`; `Doc(slug)` = official page `https://code.claude.com/docs/en/<slug>` (digests in `docs/research/tui/handoff/`); `Help` = `claude --help`; `Claim(S#)` = blog or issue only, unverified; `Msg D#` / `Msg O#` = documented finding `D#` / observed finding `O#` in `docs/research/tui/claude-code-messaging.md` (captures in `docs/tui/research-captures/messaging/`).
 
 **Craft today** is judged against `main` (code, `docs/tui/design.md`, `docs/tui/keybindings.md`, `docs/api/implementation-status.md`, `prds/02-wave-plan.md`):
 
@@ -97,7 +98,7 @@ Craft architecture facts that shape many rows: sessions, turns, approvals, proce
 | Vim editing mode | T-CFG-01 | missing | TUI: modal editor in the composer | P2 · loyal users |
 | Queue while busy; list of queued input | UX §11.4 | has — local queue shown above the composer | — | P0 |
 | Take back queued input | UX §11.4 | has — Alt+Up edit, `/unqueue` | — | P1 |
-| Send now / steer the running turn | Doc(interactive-mode) | partial — Alt+S and `turn.steer` exist; daemon runner ignored the steer inbox (in flight) | Daemon: honour steer | P1 |
+| Send now / steer the running turn | Doc(interactive-mode) | partial — Alt+S and `turn.steer` exist; the model runner does not read the steer inbox (`TurnRunner::run_with_inbox` default, Msg §3.1); a steer is recorded as a user message with no sender | Daemon: honour steer at tool-round boundaries, attribute the sender (WP11 `MSG-01`, `MSG-14`) | P1 |
 | Queue-only submit; mid-turn injection | Doc(keybindings) | partial — local queue sends one by one | TUI | P2 |
 | Interrupt (Esc) | UX §7 | has | — | P0 |
 | Double-press Ctrl+C to leave | UX §7 | has — 800 ms window | — | P0 |
@@ -133,7 +134,7 @@ Craft's commands on `main` (design §7): `/help /sessions /resume /approvals /ta
 | `/copy [N]` | Doc(commands) | missing | TUI + clipboard | P1 |
 | `/diff` | T-EDIT-01 | partial — diff component, no workspace diff | Daemon: `workspace.diff/status` (in flight) | P1 |
 | `/tasks` (`/bashes`) | T-MON-02, T-MON-08 | partial — overlay of processes and child agents, read-only (no stop key); `process.logs` not yet; `process.start/stop` need a backend | Daemon: `process.logs`, stop wiring; TUI stop key and output view | P0 |
-| `/agents`, `/list-agents` (`/peers`) | UX §9.4 | has — `/agents` overlay over `session.tree` | child result reporting (in flight) | P1 |
+| `/agents`, `/list-agents` (`/peers`) | UX §9.4 | has — `/agents` overlay over `session.tree` (children of the open session only; Claude Code's `/list-agents` also lists other sessions, see `MSG-11`) | child result reporting (in flight) | P1 |
 | `/subtask <task>` | Doc(commands) | missing | Daemon: `agent.delegate` (not yet) | P2 |
 | `/btw [question]` | T-EDIT-01 | missing | Daemon: side query against session context, not stored | P2 |
 | `/goal [condition]` | T-GOAL-01 | missing | Daemon: goal evaluated between turns | P2 · see §3 |
@@ -259,10 +260,10 @@ Craft's commands on `main` (design §7): `/help /sessions /resume /approvals /ta
 | Usage dialog: cost, time, tokens, cache hit rate | T-MISC-01 | partial — see `/usage` | Daemon: `session.usage`, cache stats | P1 |
 | Rate-limit and plan-limit display | Doc(costs) | n.a. — account feature; provider rate-limit retry is separate | — | P3 |
 | Usage-limit wait and auto-continue | Doc(interactive-mode) | n.a. | — | P3 |
-| Overview of all sessions grouped by state; peek and reply without attaching | Doc(agent-view) | partial — sessions overlay filters by state; hub screen queued; see `docs/tui/agent-hub-research.md` | TUI hub (other study) | P1 |
+| Overview of all sessions grouped by state; peek and reply without attaching | Doc(agent-view) | partial — sessions overlay filters by state; hub screen queued; see `docs/tui/agent-hub-research.md`. Reply semantics (queue while working, wake when finished, `/stop`, saved draft) are `MSG-19` | TUI hub (other study) | P1 |
 | Worktree isolation for background sessions | Doc(agent-view) | partial — `GitWorktree` workspaces and fork into a worktree exist | Daemon + TUI options | P2 |
 | Resume dialog showing usage estimate for long sessions | Doc(sessions) | missing | TUI | P3 |
-| Remote Control, cloud sessions, teleport, desktop, mobile | Doc(remote-control) | n.a. — the multi-client protocol is the equivalent; no hosted relay | — | P3 |
+| Remote Control, cloud sessions, teleport, desktop, mobile | Doc(remote-control) | n.a. — the multi-client protocol is the equivalent; no hosted relay. Messaging to those sessions is `MSG-22` | — | P3 |
 | Session export to text | T-EDIT-01 | partial | see `/export` | P2 |
 | Prompt cache indicator (warm/cold, TTL) | T-MISC-01 | missing | Daemon: provider cache metadata | P3 |
 | Session name and colour in the prompt rule | T-MISC-01 | missing | TUI | P3 |
@@ -295,10 +296,10 @@ Craft's commands on `main` (design §7): `/help /sessions /resume /approvals /ta
 | Self-paced loop (`ScheduleWakeup`) | Doc(tools-reference) | missing | with scheduler | P3 |
 | Cloud scheduled tasks | Doc(scheduled-tasks) | n.a. | — | P3 |
 | `/goal`: evaluator checks a condition after every turn | T-GOAL-01 | missing | Daemon: goal condition evaluated between turns by a small model; result item | P2 |
-| Subagents: foreground and background, switcher, child transcript | T-AGENT-01 | partial — `agent.spawn/list/get/cancel`, `session.tree`, `/agents`; no model-facing delegate tool; child result not returned to parent (in flight) | Daemon: delegate tool, result reporting, per-child usage | P1 · owner requirement |
+| Subagents: foreground and background, switcher, child transcript | T-AGENT-01 | partial — `agent.spawn/list/get/cancel`, `session.tree`, `/agents`; no model-facing delegate tool; child result not returned to parent (in flight); messaging a running or finished child is WP11 (`MSG-01`…`MSG-08`) | Daemon: delegate tool, result reporting, per-child usage | P1 · owner requirement |
 | Subagent file definitions (`.claude/agents/*.md`) | T-AGENT-01 | partial — `AgentProfile` exists; no file loader | Daemon: loader | P1 |
 | Subagent outlives its turn while it waits on a shell | T-BG-04 | partial — children are durable sessions | with delegation | P2 |
-| Agent teams | Doc(agent-teams) | missing | Daemon: cross-session messaging | P3 |
+| Agent teams | Doc(agent-teams) | missing — decomposed into `MSG-09` (mailbox, task list, idle and shutdown protocol) and `MSG-10` (teammate panel); built on WP11 messaging | Daemon: WP11 `message.send` first, then team entity | P3 |
 | Workflows (`/workflows`, `/batch`, `/deep-research`) | Doc(workflows) | missing — `craft-workflows` absent (Wave 7) | Daemon | P3 |
 
 ### 2.9 Customisation and extension mechanisms
@@ -357,6 +358,40 @@ Craft's commands on `main` (design §7): `/help /sessions /resume /approvals /ta
 | Remote and cloud execution of tools | Doc(claude-code-on-the-web) | partial — `craft-execution` remote executor | — | P3 |
 | Telemetry opt-out, privacy | Doc(data-usage) | partial — `craft-observability` | doc | P3 |
 
+### 2.11 Agent and session messaging (WP11)
+
+Evidence: `docs/research/tui/claude-code-messaging.md` (`Msg D#` documented, `Msg O#` observed in the isolated hub). **Owner decisions applied:** every session is equivalent (no row narrows one session's tools or permissions against another, and none adds a per-session inbound gate); nothing taken from other projects. "Daemon" means the daemon and protocol, shared by every client.
+
+| ID | Feature | Evidence | Craft today | What Craft needs (protocol / runtime / TUI) | Pri · reason |
+|---|---|---|---|---|---|
+| MSG-01 | Message to a **running** subagent is queued and read at its next tool round; the sender gets "queued … at its next tool round" and the child row shows `N queued` | Msg D2, D12, D13, O1, O2 | partial — `turn.steer` records a `UserMessage` and reports `delivered`; the model runner ignores the steer inbox, so nothing reads it mid-turn | Runtime: runner reads the inbox at every tool-round boundary and injects queued messages in order (closes the `run_with_inbox` gap). Protocol: `message.send` returning `outcome: queued`. Model tool `send_message` | P1 · basic delegation loop |
+| MSG-02 | Message to a **finished, failed or turn-limited** subagent resumes it in the background with full history; the result says "resumed"; it shows as running again | Msg D2, D4, O3, O4 | missing — `agent.delegate` is "Not yet"; no way to continue a child | Protocol + runtime: implement `agent.delegate` on `message.send { kind: task }`; new turn on the same child session, delegation back to `running`, `run` counter | P1 · follow-up work on a child |
+| MSG-03 | A child **stopped by a user** refuses agent messages ("cancelled; only start a new agent if the user asks"); one stopped by an agent is resumed by the next message; a human typing into the child resumes it | Msg D3, O5, O6 | missing — no stopped-by-whom record | Protocol: `stopped_by: user \| agent` on the delegation; `message.send` returns `refused: cancelled_by_user`; TUI banner in the child view | P2 · respects the user's stop |
+| MSG-04 | **Child to parent** message (and parent to child) while both run; a message to an idle parent starts a new parent turn | Msg D5, D25, O8, O9, O10 | missing — no agent-side send, no message item | Protocol: item kind `agent_message`, `message.send`, events `message.queued/delivered/refused`. Runtime: wake a parked or idle parent. Tool `send_message` with `to: parent` | P1 · progress and questions from children |
+| MSG-05 | In-conversation line `› Message from @agent (ctrl+o to expand)`, kept in the transcript, full text under the sender in the detail view; a **waiting to be delivered** list for messages not yet read | Msg D29, O8 | missing | TUI: render `agent_message` items collapsed with first line and relation; `Ctrl+O` expands; waiting list from `message.list { delivery: queued }` | P1 · the user must see what agents say to each other |
+| MSG-06 | **Sibling to sibling** messaging by id or name; siblings listed to a subagent at start | Msg D8, D14, O11, O10 | missing | Protocol: `session.peers` (relations scope) and `send_message` by handle or id; model-visible roster is the live `list_agents` result | P2 · agent fan-outs that talk |
+| MSG-07 | Child result returns as an **automated completion notification** (id, status, summary, result, usage), never as user input; message-shaped tags in the result are neutralised | Msg D10, O12, O13 | partial — `AgentResult` item and `agent.completed` event exist; child result to the parent is in flight; no envelope, no escaping | Runtime: typed `task_notification` envelope in the context builder, escape forged framing; test with an imitation-tag fixture | P1 · safety and correctness |
+| MSG-08 | Agent panel shows `N queued` on a child row while messages wait | Msg O2 | missing — no panel; `/agents` overlay shows status only | TUI: suffix from `queue_depth` (`message.list` count or a field on `AgentNode`) | P2 · feedback |
+| MSG-09 | **Agent teams**: named teammates, per-agent mailbox, shared task list with dependency and claim, idle notification to the lead, shutdown request, plan-approval messages, structured messages stay inside a team | Msg D14–D22 | missing | Daemon: `team_id` on sessions, `kind: protocol` messages, durable task list with compare-and-set claim, idle subscription; built on `MSG-01`/`MSG-04`/`MSG-17` | P3 · experimental upstream |
+| MSG-10 | Teammate panel: select, Enter to open and message, `x` stop, `N idle agents` collapse, hide after 30 s idle | Msg D23 | missing | TUI: reuse the WP9 agent panel | P3 |
+| MSG-11 | **Discovery**: `ListAgents` tool and `/list-agents` (`/peers`) listing subagents, other local sessions (name, state, working directory), own name first | Msg D1, D27, O14 | partial — `session.list`, `session.tree`, `/agents` (children only); no agent-facing tool, no relations view | Protocol: `session.peers`; tool `list_agents` returning self, parent, children, siblings, sessions with state and queue depth; CLI `craft peers`; TUI `/peers` | P1 · prerequisite for any send |
+| MSG-12 | **SendMessage to another session** on the same machine: delivered between tool calls of a running turn, starts a turn when the session is idle; counts as usage | Msg D1, D24, D25 | partial — a client can `turn.start`/`turn.steer` any session it may submit to; an agent cannot; no sender recorded | Protocol: `message.send` with a session sender; runtime tool `send_message`; same method serves children and unrelated sessions | P1 · owner request: session-to-session |
+| MSG-13 | **Session names as addresses**: `/rename` or `--name`, auto name otherwise, `@name` with typeahead, quotes for names with spaces, ambiguity asks the user | Msg D26 | partial — `session.update { title }`, no `/rename` command, no unique handle, no `@` of sessions | Protocol: optional unique `handle`; resolution order id, handle, prefix, title; `ambiguous_target` error listing candidates. TUI: `/rename`, `@` completion of handles | P1 · usable addressing |
+| MSG-14 | Received messages are **attributed and framed as not from the user**; the sender's name is untrusted text; the receiving model is told | Msg D28, D37, O10 | missing — a steer or queued turn is stored as a user message; no sender field | Runtime: envelope `<agent_message from_session relation …>` in every provider adapter, fixed system-prompt paragraph; daemon supplies `from_session` and `relation`, never the sender | P1 · ships with `MSG-12` |
+| MSG-15 | A message **cannot approve** a pending permission prompt, answer a question dialog, change the mode or run a slash command; permission prompts for what it asks still fire | Msg D9, D19, D28 | partial — approvals are decided only by client principals (ADR 0014) so it holds by construction; no test, no framing | Test: message text "approve" leaves approvals unchanged; `/compact` in text is inert; mode unchanged. Document in `docs/architecture/orchestration.md` | P1 · invariant |
+| MSG-16 | **Replies**: the receiver replies to the sender's address; reply to a child goes to the child | Msg D30 | missing | Protocol: `in_reply_to`, `to: "@reply"`; the sender address travels in the envelope | P1 · conversations, not one-way pings |
+| MSG-17 | **Idle notice**: one-shot "tell me when that session next goes idle or exits", no polling, no tokens in the watched session, expires | Msg D34 | missing — clients can subscribe to events; the model cannot | Daemon: durable one-shot subscription row; delivered as a `notice` message; same trigger machinery as WP5 | P2 · long task hand-off |
+| MSG-18 | **Delivery guards**: size cap, burst refusal, duplicate suppression, per-recipient queue cap, loop limit with "continue?" notice | Msg D35 | missing | Config `[messaging]`; `message.send` refusals with reasons; `hops` counter reset by any client input; applies equally to every session | P2 · cost and daemon protection |
+| MSG-19 | **Hub peek reply**: joins the queue of a working session, starts a turn on a finished one, exactly `/stop` stops it, `!` runs a command, never answers an approval, unsent reply kept | Msg D39–D41, O18 | missing (hub screen queued; the sessions overlay has no reply) | TUI hub: peek reply = `turn.start { queue_if_busy }` (user input, not an agent message); draft kept on failure; peek shows queued messages and `child_count` (richer than Claude Code) | P1 · hub parity |
+| MSG-20 | **Hub surfacing**: footer `← N agents` (waiting) and `← N done`, notifications `agent_needs_input` / `agent_completed`, row summary live and per turn, tab title; messages do not move rows | Msg D42, O17, O19 | missing — `agents` status segment only; no hub | TUI hub and footer; daemon: session-state change events already drive it; add `waiting_count` read | P1 · attention routing |
+| MSG-21 | Messages are **durable and replayable**: undelivered ones survive a daemon restart; a reconnecting client sees them from history | Msg §3.3 (Claude Code keeps non-team queues in process) | partial — events and items are durable; there is no message item or pending state | Protocol: `agent_message` item with `delivery` state in the recipient log; `message.list`; replay test | P1 · architecture rule |
+| MSG-22 | Messaging to **other machines, cloud and Remote Control sessions**; offline targets queue until reconnect; cloud sessions cannot reply to other machines | Msg D33 | n.a. — Craft's multi-client protocol covers reaching a session from another device; no hosted relay or cross-daemon peer | — (revisit with remote workers) | P3 |
+| MSG-23 | Inbound control per session (`accept`/`hold`/`refuse`), permission-class default matrix, approval dialog for held messages, `dialogExpiry` | Msg D31 | n.a. — **not adopted**: owner decision, sessions are equivalent and none is gated against another | — | P3 |
+| MSG-24 | Approval before a send leaves the machine (`isolatePeerMachines`) | Msg D33 | n.a. — no cross-machine relay | — | P3 |
+| MSG-25 | Hooks that observe, consume or originate messages (`session.receive`, `session.send`, `origin.kind`) | Msg D37 | missing | with the hook mechanism: message events as hook points | P3 |
+| MSG-26 | **Channels**: external events (chat, CI) pushed into a session as labelled events with a sender allowlist | Msg D38 | missing | Daemon: `agent_message` `relation: external` fed by an extension; shares the WP5 trigger path | P3 |
+| MSG-27 | Typing in a **child's transcript** sends it a user message (resumes it if finished); send-now moves a background-able tool to the background and delivers early | Msg D11, D12 | partial — `Tab` opens the child session; its composer sends ordinary input (`turn.start`, steer); no "resume finished child" path, no send-now | TUI + daemon: child view composer routes to `message.send`/`turn.start` by state; send-now needs WP5 "promote to process" | P1 · steering children |
+
 ## 3. Where Craft is ahead of, or should differ from, Claude Code
 
 These come from the trials and should not be copied.
@@ -378,22 +413,27 @@ These come from the trials and should not be copied.
 | Rewind list includes slash commands as rows | T-EDIT-01 | List only turns that changed something or carry a prompt |
 | Vim NORMAL mode shows no indicator | T-CFG-01 | Show `NORMAL` |
 | Classic renderer duplicates scrollback on resize (Claude Code's reason for fullscreen) | Claim(S16, S17) | Alternate screen only |
+| Queued agent messages live in the running process; only team mailboxes are files | Msg D15, §3.3 | Every message is a durable item in the recipient's log; undelivered ones survive restart and replay to reconnecting clients |
+| Subagent names are conversation-scoped, need a name-reuse check and restart caveats; subagent replies to other sessions are routed to the parent | Msg D6, D7, D30 | Stable session ids plus optional handles; a reply to a child goes to the child session |
+| Slower agent-to-agent loops run for thousands of messages without a user prompt | Msg D35 | Hop counter reset by client input; stop at a limit and ask the user |
+| Collapsed `Message from @agent` line omits the first line in the observed build; a repeating "waiting on its own background work" notice | Msg O8, O17 | Always show the first line; one notice per transition |
+| Hub peek of a parent shows nothing about its children or queued messages | Msg O18 | Show child count and queued messages in the peek |
 
 ## 4. Summary
 
 ### 4.1 Counts
 
-Rows in §2 (a row may stand for several commands or keys; the bundled-skill and account-command rows stand for about 80 commands):
+Rows in §2 (a row may stand for several commands or keys; the bundled-skill and account-command rows stand for about 80 commands). The 278 rows of the 2026-12-01 study plus the 27 messaging rows `MSG-01`…`MSG-27` added on 2026-12-02 (8 partial, 16 missing, 3 n.a.; 15 of them P1):
 
 | Craft today | Rows | of which P0 | P1 | P2 | P3 |
 |---|---|---|---|---|---|
 | has | 65 | 35 | 23 | 6 | 1 |
-| partial | 77 | 11 | 42 | 16 | 8 |
-| missing | 118 | 4 | 38 | 44 | 32 |
-| n.a. | 18 | 0 | 0 | 0 | 18 |
-| **Total** | **278** | **50** | **103** | **66** | **59** |
+| partial | 85 | 11 | 50 | 16 | 8 |
+| missing | 134 | 4 | 45 | 49 | 36 |
+| n.a. | 21 | 0 | 0 | 0 | 21 |
+| **Total** | **305** | **50** | **118** | **71** | **66** |
 
-Reading: of 50 P0 rows Craft has 35, and 15 are open (11 partial, 4 missing). Of 103 P1 rows Craft has 23 and 80 are open. The strongest areas are transcript rendering, approval prompt, queue and steer, palette, themes, animation and durable detach and reattach. The weakest are approval modes and plan mode, context and model control, rewind, Monitor-style triggers, customisation (nothing reaches the TUI from a config file) and the whole extension family.
+Reading: of 50 P0 rows Craft has 35, and 15 are open (11 partial, 4 missing). Of 118 P1 rows Craft has 23 and 95 are open (15 of the new ones are messaging rows; no messaging row is P0). The strongest areas are transcript rendering, approval prompt, queue and steer, palette, themes, animation and durable detach and reattach. The weakest are approval modes and plan mode, context and model control, rewind, Monitor-style triggers, customisation (nothing reaches the TUI from a config file) and the whole extension family.
 
 ### 4.2 The 15 open P0 rows
 
@@ -425,6 +465,7 @@ Order is by dependency and user value. "Daemon first" means the TUI row stays `u
 | **WP7 Customisation wiring** | pass `TuiConfig` from the config file to the TUI (`HOOK(tui-config)`); theme picker and theme files; keybindings file with hot reload and warnings; `/keybindings`; read-write `/config`; custom command files shared through the daemon; user status command | CLI + TUI (+ daemon for commands) | P1 |
 | **WP8 Headless and launch flags** | `craft -p` with `--output-format text|json|stream-json`, `--model`, `--permission-mode`, `--resume/--continue`; open the TUI on a session; stream mapping; print mode waits for background work | CLI | P0 (`-p`, resume), P1 |
 | **WP9 Agents** | model-facing delegate tool and `agent.delegate`; child result to parent; per-child usage; file-based agent definitions; agent hub screen (see `docs/tui/agent-hub-research.md`); steer honoured by the runner | Daemon + TUI | P1 |
+| **WP11 Agent and session messaging** | `agent_message` item and `message.send/list/cancel` with outcomes `queued`/`started_turn`/`resumed`/`refused`; runner reads the steer inbox at tool-round boundaries; sender attribution and the "not from the user" envelope with escaping (all provider adapters); `agent.delegate` on the same path (resume finished and failed children, user-stopped refusal); `task_notification` envelope for child results; `session.peers`, tools `list_agents` and `send_message`, session handles, replies; durable queue and replay; guards and idle notice; TUI: collapsed `Message from` lines, waiting list, `N queued`, child composer, hub peek-reply rules and footer counts; teams later (rows `MSG-01`…`MSG-27`; design: `docs/research/tui/claude-code-messaging.md` §4) | Daemon first (steer inbox, item, methods), then TUI; depends on WP9 delegate tool and child results and on the hub screen for `MSG-19`/`MSG-20` | P1 (15 rows), P2, P3 |
 | **WP10 Ecosystem** | skills registry and `/skills` (`craft-skills`); MCP client and `/mcp` with per-server approval (`craft-mcp`); instruction and plugin trust rules defined before plugins land | Daemon + TUI | P1 (skills, MCP); hooks, output styles, plugins P2 |
 
 ### 4.4 Daemon capabilities required
@@ -451,6 +492,11 @@ Order is by dependency and user value. "Daemon first" means the TUI row stays `u
 | Prompt-template (custom command) registry | WP7 | missing |
 | `agent.delegate`, delegate tool, child result reporting | WP9 | not yet (in flight) |
 | Skills registry, `skill.list`; MCP client | WP10 | missing (in flight) |
+| `agent_message` item, `message.send/list/cancel`, events `message.queued/delivered/refused`, durable undelivered queue | WP11 | missing |
+| Runner reads the steer inbox at tool-round boundaries (`run_with_inbox`) | WP11, WP9 | missing (default implementation ignores it) |
+| Sender attribution, "not from the user" envelope and tag escaping in the context builder (every provider adapter) | WP11 | missing |
+| `session.peers`, session `handle`, model tools `list_agents` and `send_message`; `agent.delegate` on the message path; `stopped_by` on the delegation | WP11, WP9 | missing / `agent.delegate` not yet |
+| Delivery guards and one-shot idle subscription | WP11 | missing |
 | Hook runner; scheduler (`/loop`); goal evaluator; output-style profile | P2 items | missing |
 | Image input | P2 | server rejects |
 
@@ -461,3 +507,5 @@ Order is by dependency and user value. "Daemon first" means the TUI row stays `u
 3. Do not build an auto-mode classifier; the first version of "auto" can be `accept_edits` plus rules.
 4. Wire `TuiConfig` from the CLI before adding customisation features; otherwise WP7 rows are unreachable.
 5. Define plugin trust (no auto-approval, undeclared hosts flagged, reversible install) before any plugin loader, using the weaknesses in `claude-code-tui-features.md` §4 and the supply-chain claims (S12 to S14).
+6. Build WP11 after WP9's delegate tool and child results and before the hub screen is finished: the steer-inbox fix, the `agent_message` item and the attribution envelope are small, daemon-side and shared by every client, and they make child steering real (`MSG-01`, `MSG-04`, `MSG-14`). Ship the attribution and the consent test (`MSG-14`, `MSG-15`) in the same change as the first model-facing send tool, never after it; `turn.steer` must stop recording agent text as user input at that point.
+7. Cross-session messaging in Claude Code could not be observed in this setup (`/tmp` ownership blocks the inbox socket); its behaviour is Documented only. Re-run the observation before finalising the `message.send` wire shapes (list in `docs/research/tui/claude-code-messaging.md` §5.1, U1).

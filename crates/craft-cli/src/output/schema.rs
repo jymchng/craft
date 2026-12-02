@@ -63,6 +63,10 @@ pub struct ErrorBody {
     /// What to do about it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub hint: Option<String>,
+    /// The server's structured error details, when the daemon sent any
+    /// (`docs/api/errors.md`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub details: Option<Value>,
 }
 
 /// A protocol version range.
@@ -382,4 +386,64 @@ pub struct ExportOutput {
     pub written_to: Option<String>,
     /// Bytes written.
     pub bytes: Option<u64>,
+}
+
+/// `craft memory show`: the result of `memory.get`, plus with `--history`
+/// the revisions of `memory.revisions`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct MemoryShowOutput {
+    /// `Memory` (`memory.get`).
+    pub memory: Value,
+    /// `MemoryRevisionInfo[]`, oldest first (`memory.revisions`; `--history` only).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub revisions: Option<Value>,
+}
+
+/// One file written by `craft memory export`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MemoryExportedFile {
+    /// File name inside the directory (as named by the daemon, validated).
+    pub path: String,
+    /// Bytes written.
+    pub bytes: u64,
+}
+
+/// `craft memory export`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MemoryExportOutput {
+    /// The directory the files were written to.
+    pub directory: String,
+    /// The exported scope kind.
+    pub scope: String,
+    /// The files, in the order of `memory.export` (`MEMORY.md` first).
+    pub files: Vec<MemoryExportedFile>,
+}
+
+/// A `*.md` entry `craft memory import` did not read.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MemoryIgnoredFile {
+    /// File name.
+    pub path: String,
+    /// Why (`symbolic link`, `not a regular file`).
+    pub reason: String,
+}
+
+/// `craft memory import`: the result of `memory.import` plus the local
+/// directory and the entries that were not read.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct MemoryImportOutput {
+    /// The directory the files were read from.
+    pub directory: String,
+    /// `*.md` entries that were not sent.
+    pub ignored: Vec<MemoryIgnoredFile>,
+    /// `MemoryImportItem[]` (`memory.import`), one per sent file.
+    pub items: Vec<craft_protocol::methods::MemoryImportItem>,
+    /// Entries created.
+    pub created: u32,
+    /// Entries updated.
+    pub updated: u32,
+    /// Files skipped or unchanged.
+    pub skipped: u32,
+    /// Files refused.
+    pub failed: u32,
 }

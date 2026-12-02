@@ -562,6 +562,22 @@ async fn the_policy_store_reads_the_durable_permission_mode() {
 #[tokio::test]
 async fn an_expired_approval_is_reported_and_resumes_the_turn_with_a_denial() {
     let w = world().await;
+    // The turn runs (as when the worker picked it up) and then parks.
+    let now = w.h.clock.now();
+    let turn = craft_application::ports::TurnRepo::get(&w.h.store, &w.turn)
+        .await
+        .unwrap();
+    let mut t = turn.value.clone();
+    t.start(RuntimeId::new(), now).unwrap();
+    craft_application::ports::TurnRepo::update(&w.h.store, t, turn.revision)
+        .await
+        .unwrap();
+    let session = SessionRepo::get(&w.h.store, &w.session).await.unwrap();
+    let mut s = session.value.clone();
+    s.transition(SessionStatus::Running, now).unwrap();
+    SessionRepo::update(&w.h.store, s, session.revision, vec![])
+        .await
+        .unwrap();
     let record = w.record(Duration::seconds(30));
     let id = record.request.id;
     w.sink.create(record).await.unwrap();

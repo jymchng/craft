@@ -478,7 +478,7 @@ impl ToolHost for RecordedToolHost {
         call: ToolCallRequest,
         ctx: ToolInvocationContext,
     ) -> Result<ToolDisposition, ToolHostError> {
-        let id = call.tool_execution_id.unwrap_or_else(ToolExecutionId::new);
+        let id = call.tool_execution_id.unwrap_or_default();
         let tool = self
             .tool_id_for(&call.tool_name)
             .ok_or_else(|| ToolHostError::Internal("invalid tool name".to_owned()))?;

@@ -470,5 +470,5 @@ pub struct ReplayDivergedPayload {
     /// provider invocation / tool invocation / item). Absent in events
     /// written before replay detection recorded it.
     #[serde(default)]
-    pub divergence: Option<crate::entities::Divergence>,
+    pub divergence: Option<Box<crate::entities::Divergence>>,
 }

@@ -6,7 +6,7 @@ mod support;
 
 use std::sync::Arc;
 
-use craft_application::ports::{ArtifactStore, PageRequest, SpanStore};
+use craft_application::ports::{ArtifactStore, PageRequest};
 use craft_application::services::debug::{TimelineQuery, TimelineSeverity};
 use craft_application::services::{ExportRequest, ExportSection, Principal, Services};
 use craft_domain::entities::{CapturePolicy, SideEffectClass};

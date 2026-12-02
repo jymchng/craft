@@ -608,7 +608,7 @@ impl ReplayService {
                 source_sequence: d.source_sequence,
                 replay_sequence: d.replay_sequence,
                 description: d.description.clone(),
-                divergence: Some(d.clone()),
+                divergence: Some(Box::new(d.clone())),
             }),
         )?;
         if let Some(e) = m.target_execution_id {

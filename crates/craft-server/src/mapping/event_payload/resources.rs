@@ -1103,7 +1103,7 @@ pub(super) fn payload(ev: &Event, l: &Loaded) -> HandlerResult<Value> {
         P::ReplayDiverged(p) if p.divergence.is_some() => {
             let d = p
                 .divergence
-                .as_ref()
+                .as_deref()
                 .map(super::super::debug::divergence)
                 .transpose()?;
             let payload: we::ReplayDivergedPayload = from_json(json!({

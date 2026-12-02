@@ -97,7 +97,7 @@ pub(crate) fn timeline_entry(e: &TimelineEntry) -> HandlerResult<w::TimelineEntr
         occurred_at: e.occurred_at,
         recorded_at: Some(e.recorded_at),
         execution_id: e.execution_id.as_ref().map(wire).transpose()?,
-        agent_id: e.agent_id.as_ref().map(|a| agent_to_wire(a)).transpose()?,
+        agent_id: e.agent_id.as_ref().map(agent_to_wire).transpose()?,
         worker_id: e.worker_id.as_ref().map(wire).transpose()?,
         turn_id: e.turn_id.as_ref().map(wire).transpose()?,
         provider: e.provider.clone(),

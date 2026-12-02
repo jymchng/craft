@@ -331,3 +331,9 @@ The same safety rules as the earlier Claude Code studies apply:
 ### 2026-12-02: owner decision on agenthicc
 
 No recommendation from the agenthicc study is adopted, and the study document was deleted at the owner's request. PRD 05's "Lessons from agenthicc" section and its agenthicc references were removed, and the Wave 7 design will be decided independently.
+
+### 2026-12-02: priority
+
+The owner set the top priority: Craft must reach feature parity with Claude Code.
+
+Parity work packages run first, taken from the P0/P1 rows of `docs/tui/claude-code-parity.md`. The final gate is the visual tmux comparison. Wave 7 (workflows) is deferred until parity is reached.

@@ -289,6 +289,7 @@ impl World {
             execution_id: self.execution_id,
             workspace: self.workspace.clone(),
             resume,
+            activated_skills: Vec::new(),
         }
     }
 
@@ -394,6 +395,7 @@ impl World {
             execution_id: ExecutionId::new(),
             workspace: self.workspace.clone(),
             resume: false,
+            activated_skills: Vec::new(),
         };
         (session.id, assignment)
     }

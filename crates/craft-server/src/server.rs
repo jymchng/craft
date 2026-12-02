@@ -55,6 +55,7 @@ use crate::metrics::ServerMetrics;
 use crate::ports::{ProcessControl, UnavailableProcessControl};
 use crate::state::{Lifecycle, ServerInfo, ServerShared};
 use crate::transport::TransportEnv;
+use craft_application::ports::SkillCatalog;
 
 /// Builder of a [`Server`].
 #[derive(Default)]
@@ -63,6 +64,7 @@ pub struct ServerBuilder {
     config: Option<ServerConfig>,
     tokens: Option<Arc<dyn TokenStore>>,
     process: Option<Arc<dyn ProcessControl>>,
+    skills: Option<Arc<dyn SkillCatalog>>,
     metrics: Option<MetricsRegistry>,
     relay: Option<RelayHandle>,
     sweeper: Option<SweeperHandle>,
@@ -101,6 +103,14 @@ impl ServerBuilder {
     #[must_use]
     pub fn process_control(mut self, process: Arc<dyn ProcessControl>) -> Self {
         self.process = Some(process);
+        self
+    }
+
+    /// The installed-skills catalog behind `skill.list` (defaults to none:
+    /// the method answers `unsupported_capability`).
+    #[must_use]
+    pub fn skill_catalog(mut self, skills: Arc<dyn SkillCatalog>) -> Self {
+        self.skills = Some(skills);
         self
     }
 
@@ -162,6 +172,7 @@ impl ServerBuilder {
             process: self
                 .process
                 .unwrap_or_else(|| Arc::new(UnavailableProcessControl)),
+            skills: self.skills,
             lifecycle: Arc::new(Lifecycle::new()),
             owner: tokio::sync::OnceCell::new(),
         });

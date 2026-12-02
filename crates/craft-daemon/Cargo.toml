@@ -42,6 +42,7 @@ craft-tools = { workspace = true }
 craft-mcp = { workspace = true }
 craft-runtime = { workspace = true }
 craft-server = { workspace = true }
+craft-skills = { workspace = true }
 async-trait = { workspace = true }
 bytes = { workspace = true }
 chrono = { workspace = true }

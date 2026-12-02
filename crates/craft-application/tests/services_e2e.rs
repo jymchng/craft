@@ -85,6 +85,7 @@ async fn two_subscribers_approval_from_the_second_and_late_joiner_replay() {
                 text: "refactor the parser".into(),
                 idempotency_key: Some("e2e-1".parse().unwrap()),
                 queue_if_busy: false,
+                skills: Vec::new(),
             },
         )
         .await

@@ -41,6 +41,7 @@
 //!             text: "say hi".into(),
 //!             idempotency_key: None,
 //!             queue_if_busy: false,
+//!             skills: Vec::new(),
 //!         },
 //!     )
 //!     .await

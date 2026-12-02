@@ -122,7 +122,10 @@ pub const fn method_status(method: Method) -> Status {
         }
         // catalogs
         ProviderList | ModelList => Implemented,
-        ToolList | SkillList | WorkflowList => NotYet(NO_CATALOG),
+        ToolList | WorkflowList => NotYet(NO_CATALOG),
+        SkillList => Partial(
+            "needs a SkillCatalog (the daemon attaches one); reads skills from the daemon host's file system",
+        ),
         // artifacts
         ArtifactGet | ArtifactList | ArtifactRead => {
             NotYet("no artifact service in the application layer yet")

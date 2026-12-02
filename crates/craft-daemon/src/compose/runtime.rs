@@ -27,7 +27,7 @@ use craft_execution::ProcessManager;
 use craft_observability::{MetricsRegistry, Redactor, RetryPolicy};
 use craft_runtime::agent::{AgentProfile, AgentRegistry, AgentRunner, RunnerConfig};
 use craft_runtime::context::{
-    ContextConfig, ContextEngine, ConversationSource, ProjectInstructions,
+    ContextConfig, ContextEngine, ConversationSource, ProjectInstructions, SkillProvider,
 };
 use craft_runtime::seam::TurnRunner;
 use craft_runtime::supervisor::{
@@ -106,6 +106,8 @@ pub struct WorkerParts<'a> {
     pub capacity: u32,
     /// Optional wrapper around the turn runner (embedding hook).
     pub runner_decorator: Option<super::RunnerDecorator>,
+    /// Agent Skills (catalog and activated skills in the turn context).
+    pub skills: Arc<dyn SkillProvider>,
 }
 
 impl std::fmt::Debug for WorkerParts<'_> {
@@ -186,7 +188,8 @@ pub async fn worker(parts: WorkerParts<'_>) -> Result<Arc<WorkerHost>, DaemonErr
     ));
     let context = ContextEngine::default()
         .with_config(context_config())
-        .with_contributor(Arc::new(ProjectInstructions::new(Arc::clone(&source))));
+        .with_contributor(Arc::new(ProjectInstructions::new(Arc::clone(&source))))
+        .with_skill_provider(Arc::clone(&parts.skills));
 
     let mut runner_config = RunnerConfig::new(parts.providers.default_model.clone());
     // The loop owns retries (durable attempt records); the router does not

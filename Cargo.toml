@@ -29,6 +29,7 @@ craft-server = { path = "crates/craft-server" }
 craft-client = { path = "crates/craft-client" }
 craft-tui = { path = "crates/craft-tui" }
 craft-mcp = { path = "crates/craft-mcp" }
+craft-skills = { path = "crates/craft-skills" }
 
 # --- external ---
 anyhow = "1.0"
@@ -54,6 +55,9 @@ regex = "1"
 reqwest = { version = "0.13", default-features = false, features = ["json", "stream", "rustls"] }
 serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"
+# YAML front matter of Agent Skills (ADR 0016): pure safe Rust, panic-free
+# parsing with resource budgets. Only the deserializer is compiled.
+serde-saphyr = { version = "2.2", default-features = false, features = ["deserialize"] }
 sha2 = "0.10"
 similar = "2.7"
 sqlx = { version = "0.9", default-features = false, features = ["runtime-tokio", "sqlite", "migrate", "chrono"] }

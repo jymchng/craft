@@ -27,6 +27,8 @@ pub struct Options {
     pub tune: fn(&mut ServerConfig),
     /// Session-control ports (catalog, usage, inspector) for the services.
     pub extensions: fn(&Harness) -> ServiceExtensions,
+    /// Attached as the server's skill catalog (`skill.list`).
+    pub skills: Option<Arc<dyn craft_application::ports::SkillCatalog>>,
 }
 
 impl Default for Options {
@@ -36,6 +38,7 @@ impl Default for Options {
             unix: true,
             tune: |_| {},
             extensions: |_| ServiceExtensions::default(),
+            skills: None,
         }
     }
 }
@@ -77,13 +80,15 @@ impl TestServer {
             config = config.with_unix(dir.path().join("sock").join("craft.sock"));
         }
         (opts.tune)(&mut config);
-        let server = Server::builder()
+        let mut builder = Server::builder()
             .services(services.clone())
             .config(config)
             .token_store(tokens.clone())
-            .relay(relay)
-            .build()
-            .unwrap();
+            .relay(relay);
+        if let Some(skills) = opts.skills {
+            builder = builder.skill_catalog(skills);
+        }
+        let server = builder.build().unwrap();
         let handle = server.serve().await.unwrap();
         Self {
             harness,

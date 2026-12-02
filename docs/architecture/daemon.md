@@ -175,6 +175,7 @@ belong to the `craft` CLI, which starts this binary.
 | `--log-level <level>` | Override `[observability] log_level` |
 | `--log-file <path>` | Write logs to exactly this file (appending, mode `0600`) instead of stderr |
 | `--check` | Load and validate the configuration, print diagnostics, exit `0` or `1`. Starts nothing and takes no lock |
+| `--trust-project-skills` | Trust the Agent Skills of every workspace (`.agents/skills/`): they enter the model's skill catalog and agent profiles may use them. Without it, project skills are used only when the user activates one for a turn. User skills (`$XDG_CONFIG_HOME/agents/skills`, `~/.agents/skills`) are always trusted. See `docs/extensions/skills.md` |
 
 Directories come from `CraftPaths` (`CRAFT_CONFIG_DIR`, `CRAFT_DATA_DIR`, `CRAFT_STATE_DIR`,
 `CRAFT_RUNTIME_DIR`, then the XDG variables, then the home directory).

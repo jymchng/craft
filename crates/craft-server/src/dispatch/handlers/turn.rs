@@ -2,7 +2,7 @@
 
 use craft_application::ports::PageRequest as RepoPage;
 use craft_application::services::{ServiceError, StartTurn};
-use craft_domain::entities::Turn;
+use craft_domain::entities::{SkillActivation, Turn};
 use craft_domain::idempotency::IdempotencyKey;
 use craft_domain::ids::{SessionId, TurnId};
 use craft_protocol::methods::{
@@ -48,6 +48,16 @@ pub(crate) async fn handle(call: &Call<'_>, request: Request) -> HandlerResult<R
                 .into());
             }
             let session_id: SessionId = dom(p.session_id.as_str(), "session_id")?;
+            let skills = p
+                .skills
+                .iter()
+                .map(|s| {
+                    Ok(SkillActivation {
+                        name: craft_domain::names::SkillId::new(s.name.clone())?,
+                        arguments: s.arguments.clone(),
+                    })
+                })
+                .collect::<HandlerResult<Vec<_>>>()?;
             let idempotency_key = call
                 .meta
                 .idempotency_key
@@ -62,6 +72,7 @@ pub(crate) async fn handle(call: &Call<'_>, request: Request) -> HandlerResult<R
                         text: p.input.text,
                         idempotency_key,
                         queue_if_busy: p.queue_if_busy,
+                        skills,
                     },
                 )
                 .await?;

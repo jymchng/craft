@@ -288,6 +288,7 @@ async fn a_read_only_attachment_caps_the_owner_on_that_client() {
                 text: "x".into(),
                 idempotency_key: None,
                 queue_if_busy: false,
+                skills: Vec::new(),
             },
         )
         .await
@@ -303,6 +304,7 @@ async fn a_read_only_attachment_caps_the_owner_on_that_client() {
                     text: "x".into(),
                     idempotency_key: None,
                     queue_if_busy: false,
+                    skills: Vec::new(),
                 },
             )
             .await
@@ -422,6 +424,7 @@ async fn detaching_the_last_attachment_never_touches_runtime_or_session() {
                 text: "long job".into(),
                 idempotency_key: None,
                 queue_if_busy: false,
+                skills: Vec::new(),
             },
         )
         .await

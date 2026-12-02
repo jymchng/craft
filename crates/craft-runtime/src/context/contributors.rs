@@ -11,12 +11,14 @@
 //! prompt text.
 
 use std::cmp::Ordering;
+use std::collections::BTreeSet;
 use std::fmt::Debug;
 use std::sync::Arc;
 
 use async_trait::async_trait;
+use craft_domain::entities::SkillActivation;
 use craft_domain::ids::SessionId;
-use craft_domain::names::{AgentId, SkillId};
+use craft_domain::names::{AgentId, SkillId, ToolId};
 
 use super::source::{ConversationSource, truncate_to_bytes};
 use crate::seam::WorkspaceRef;
@@ -82,6 +84,9 @@ pub struct ContributionContext {
     pub agent_id: AgentId,
     /// Text of the latest user message, for relevance decisions.
     pub latest_user_text: String,
+    /// Skills the user explicitly activated for this turn. Unlike the agent
+    /// profile's skills, these express the user's own decision.
+    pub requested_skills: Vec<SkillActivation>,
 }
 
 /// Adds snippets to the system prompt (relevant-file inclusion hook).
@@ -95,9 +100,12 @@ pub trait ContextContributor: Send + Sync + Debug {
     async fn contribute(&self, ctx: &ContributionContext) -> Vec<ContextSnippet>;
 }
 
-/// Returns skill instruction snippets. The implementation lands in a later
-/// wave; the runtime only fixes the contract: **deterministic order** for a
-/// given input (the engine additionally sorts), no side effects.
+/// Returns skill instruction snippets (implemented over `craft-skills` by the
+/// composition root). Contract: **deterministic order** for a given input
+/// (the engine additionally sorts), no side effects, failures swallowed.
+///
+/// `skills` are the agent profile's skills; `ctx.requested_skills` are the
+/// ones the user activated for the turn.
 #[async_trait]
 pub trait SkillProvider: Send + Sync + Debug {
     /// Skills enabled for the agent, as instruction snippets.
@@ -106,6 +114,18 @@ pub trait SkillProvider: Send + Sync + Debug {
         ctx: &ContributionContext,
         skills: &[SkillId],
     ) -> Vec<ContextSnippet>;
+
+    /// Tools the activated skills declare (`allowed-tools`). The runner only
+    /// ever uses this to **narrow** the turn's tools (intersection with what
+    /// the profile and session allow) and ignores it when it names none of
+    /// them. `None` (the default) means no restriction.
+    async fn tool_limit(
+        &self,
+        _ctx: &ContributionContext,
+        _skills: &[SkillId],
+    ) -> Option<BTreeSet<ToolId>> {
+        None
+    }
 }
 
 /// Reads `AGENTS.md`-style files from the workspace root through the
@@ -286,6 +306,7 @@ mod tests {
             },
             agent_id: AgentId::new("a").unwrap(),
             latest_user_text: String::new(),
+            requested_skills: Vec::new(),
         };
         let out = c.contribute(&ctx).await;
         assert_eq!(out.len(), 1);

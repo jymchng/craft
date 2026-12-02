@@ -38,6 +38,7 @@ mod process;
 mod project;
 mod runtime;
 mod session;
+mod skill;
 mod system;
 mod transcript;
 mod turn;
@@ -93,6 +94,7 @@ pub(crate) async fn route(call: &Call<'_>, request: Request) -> HandlerResult<Re
         "execution" => execution::handle(call, request).await,
         "provider_invocation" | "tool_invocation" => invocation::handle(call, request).await,
         "checkpoint" => checkpoint::handle(call, request).await,
+        "skill" => skill::handle(call, request).await,
         _ => unsupported::handle(call, request).await,
     }
 }

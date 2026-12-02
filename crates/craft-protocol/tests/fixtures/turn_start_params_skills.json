@@ -1,0 +1,16 @@
+{
+  "session_id": "ses_01JSESSION",
+  "input": {
+    "text": "Check the release."
+  },
+  "queue_if_busy": false,
+  "skills": [
+    {
+      "name": "release-check",
+      "arguments": "v1.2.0"
+    },
+    {
+      "name": "code-review"
+    }
+  ]
+}

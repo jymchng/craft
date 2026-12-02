@@ -30,6 +30,7 @@ fn start(
         text: text.to_owned(),
         idempotency_key: key.map(|k| IdempotencyKey::new(k).unwrap()),
         queue_if_busy: queue,
+        skills: Vec::new(),
     }
 }
 
@@ -640,4 +641,38 @@ async fn get_and_list_are_authorized_and_hide_foreign_turns() {
         ErrorKind::Authorization
     );
     let _ = CreateTurnOutcome::Created;
+}
+
+#[tokio::test]
+async fn activated_skills_are_validated_and_recorded_on_the_turn() {
+    use craft_domain::entities::{MAX_ACTIVATED_SKILLS, SkillActivation};
+    use craft_domain::names::SkillId;
+    let k = Kit::new().await;
+    let s = k.session("skills").await;
+    let act = |n: &str| SkillActivation {
+        name: SkillId::new(n).unwrap(),
+        arguments: Some("v1".to_owned()),
+    };
+    let mut req = start(s.id, "release", Some("sk-1"), false);
+    req.skills = vec![act("release-check")];
+    let r = k.turns.start(&k.h.owner, req.clone()).await.unwrap();
+    let stored = TurnRepo::get(&k.h.store, &r.turn.value.id).await.unwrap();
+    assert_eq!(stored.value.activated_skills, vec![act("release-check")]);
+
+    // Same key, different skills: an idempotency conflict, not a replay.
+    let mut other = req.clone();
+    other.skills = vec![act("code-review")];
+    let err = k.turns.start(&k.h.owner, other).await.unwrap_err();
+    assert_eq!(err.kind(), ErrorKind::IdempotencyConflict);
+
+    let mut dup = start(s.id, "x", None, true);
+    dup.skills = vec![act("a"), act("a")];
+    let err = k.turns.start(&k.h.owner, dup).await.unwrap_err();
+    assert_eq!(err.kind(), ErrorKind::Validation);
+    let mut many = start(s.id, "x", None, true);
+    many.skills = (0..=MAX_ACTIVATED_SKILLS)
+        .map(|i| act(&format!("s{i}")))
+        .collect();
+    let err = k.turns.start(&k.h.owner, many).await.unwrap_err();
+    assert_eq!(err.kind(), ErrorKind::Validation);
 }

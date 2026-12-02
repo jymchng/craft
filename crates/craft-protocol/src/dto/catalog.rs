@@ -71,18 +71,120 @@ wire_enum!(
     }
 );
 
-/// A reusable skill definition.
+/// A reusable skill definition (an installed Agent Skill, `SKILL.md`).
+///
+/// Fields after `required_tools` were added additively; older servers omit
+/// them and the defaults apply.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SkillInfo {
     /// Skill name (unique within scope).
     pub name: String,
     /// Description.
     pub description: String,
-    /// Scope.
+    /// Scope (provenance): `project`, `user` or `builtin`.
     pub scope: DefinitionScope,
     /// Tools the skill requires.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub required_tools: Vec<String>,
+    /// Whether the skill is trusted. Untrusted (project skills of an
+    /// untrusted workspace) are only used when the user activates them for a
+    /// turn.
+    #[serde(default = "default_true")]
+    pub trusted: bool,
+    /// Whether the skill can be activated; see `problem` when not.
+    #[serde(default = "default_true")]
+    pub available: bool,
+    /// Why the skill is unavailable.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub problem: Option<String>,
+    /// Lock state, in the `skills` CLI vocabulary: `tracked` (matches the
+    /// lock), `modified` (changed since installation), `untracked` (not in a
+    /// lock), `unverifiable` (version 1 lock, empty hash, unreadable or
+    /// non-UTF-8 files) or `pending` (not hashed yet). Clients must accept
+    /// unknown values.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub integrity: Option<String>,
+    /// `source` of the lock entry (a path or URL; informational, never fetched).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub lock_source: Option<String>,
+    /// `sourceType` of the lock entry (`github`, `local`, ...).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub lock_source_type: Option<String>,
+    /// Hint for the arguments the skill expects (`argument-hint`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub argument_hint: Option<String>,
+    /// Tools the skill declares (`allowed-tools`). Only ever narrows a turn's
+    /// tools; never grants any.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub allowed_tools: Vec<String>,
+    /// The model is not told about this skill; only the user activates it
+    /// (`disable-model-invocation`).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub user_invocable_only: bool,
+    /// The skill directory on the daemon's host.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub path: Option<String>,
+    /// Size of the skill directory in bytes.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub size_bytes: Option<u64>,
+}
+
+const fn default_true() -> bool {
+    true
+}
+
+/// A skill hidden by another skill of the same name.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ShadowedSkillInfo {
+    /// Name.
+    pub name: String,
+    /// Scope of the hidden skill.
+    pub scope: DefinitionScope,
+    /// Directory of the hidden skill.
+    pub path: String,
+    /// Directory of the skill used instead.
+    pub shadowed_by: String,
+}
+
+/// A lock entry whose skill is not installed (`skill.list` `missing`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MissingSkillInfo {
+    /// Name in the lock.
+    pub name: String,
+    /// `project` (`skills-lock.json`) or `user` (`.skill-lock.json`).
+    pub scope: DefinitionScope,
+    /// `source` of the entry.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source: Option<String>,
+    /// `sourceType` of the entry.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source_type: Option<String>,
+}
+
+/// A problem found while loading skills (`skill.list`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SkillProblemInfo {
+    /// `info`, `warning` or `error`.
+    pub severity: String,
+    /// Stable code, for example `missing_description` or `integrity_mismatch`.
+    pub code: String,
+    /// File or directory concerned.
+    pub path: String,
+    /// Skill concerned, when known.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub skill: Option<String>,
+    /// Message (with a hint when there is one).
+    pub message: String,
+}
+
+/// A skill the user explicitly activates for one turn (`turn.start`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SkillActivation {
+    /// Skill name, as listed by `skill.list`.
+    pub name: String,
+    /// Free-text arguments (for example the rest of a `/skill-name ...` line).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub arguments: Option<String>,
 }
 
 /// A workflow definition.

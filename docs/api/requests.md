@@ -274,6 +274,12 @@ request never undoes persisted effects; to stop agent work use `session.interrup
 |---|---|---|---|---|---|
 | `skill.list` | `CatalogScopeParams` | `SkillListResult` | authenticated | `read_only` | Installed Agent Skills (`docs/extensions/skills.md`). `session_id` or `workspace_id` adds that workspace's project skills; rescans on every call. Returns `items` (with `scope`, `trusted`, `available`, `integrity`, `argument_hint`, ...), `shadowed`, `problems`, `workspace_trusted`. |
 
+### `instructions.*`
+
+| Method | Params | Result | Auth / access | Idempotency | Notes |
+|---|---|---|---|---|---|
+| `instructions.resolve` | `InstructionsResolveParams` | `InstructionsResolveResult` | session observer | `read_only` | The instruction files (`CLAUDE.md` family, `docs/architecture/memory.md`) the session's next model request carries, in injection order: `entries` with `path`, `relative_path`, `scope` (`managed`, `user`, `project`, `local`), `kind` (`file`, `import`, `rule`, `nested`, `path_rule`), `importer`, `depth`, `globs`, `trust` (`operator`, `trusted_repository`, `untrusted_repository`), the `label` the model sees, `bytes`, `file_bytes`, `sha256`, `truncated`, and for on-demand entries `activation` (`trigger`, `tool_name`, `activated_at_item`, `activated_at`). `diagnostics` (`code`, `path`, `message`) name every file that was skipped, cut or refused (`too_large`, `truncated`, `budget_exceeded`, `import_cycle`, `depth_exceeded`, `external_import_untrusted`, `import_not_found`, `denied`, `unreadable`, `excluded`, `invalid_frontmatter`, `invalid_glob`, `activation_missing`; accept unknown codes). `include_content: true` adds each entry's injected text. Resolved through the workspace's executor with the session's durable activations, exactly as the runtime does; `enabled: false` when `[instructions] enabled = false`. Without a resolver: `-32009 unsupported_capability`. |
+
 ### `workflow.*`
 
 | Method | Params | Result | Auth / access | Idempotency | Notes |

@@ -22,6 +22,7 @@ pub mod event;
 pub mod external;
 pub mod facade;
 pub mod hub;
+pub mod instructions;
 pub mod orchestration;
 pub mod permission;
 pub mod principal;
@@ -71,6 +72,7 @@ pub use hub::{
     CloseReason, EphemeralEvent, EphemeralStats, ResyncReason, SubscribeRequest, Subscription,
     SubscriptionFilter, SubscriptionFrame, SubscriptionHub,
 };
+pub use instructions::{InstructionService, InstructionsView, session_activations};
 pub use orchestration::{
     ChildInspection, ChildOutcome, ChildStop, ChildView, ChildWorktree, CollectedResult,
     DelegateTask, InTurnResult, OrchestrationService, SpawnChild,

@@ -50,6 +50,11 @@ const EMBEDDED: &[(i64, &str, &str)] = &[
         "file_snapshots",
         include_str!("../migrations/0004_file_snapshots.sql"),
     ),
+    (
+        22,
+        "instruction_activations",
+        include_str!("../migrations/0022_instruction_activations.sql"),
+    ),
 ];
 
 /// The migrator for this build's schema.

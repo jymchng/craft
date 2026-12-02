@@ -202,6 +202,16 @@ const CHECKPOINTS: &[(&str, Node)] = &[
     ("ignored_dirs", Node::Leaf),
 ];
 
+const INSTRUCTIONS: &[(&str, Node)] = &[
+    ("enabled", Node::Leaf),
+    ("sources", Node::Leaf),
+    ("exclude", Node::Leaf),
+    ("max_file_bytes", Node::Leaf),
+    ("on_demand_max_chars", Node::Leaf),
+    ("max_total_bytes", Node::Leaf),
+    ("managed_files", Node::Leaf),
+];
+
 pub(crate) const ROOT: &[(&str, Node)] = &[
     ("config_version", Node::Leaf),
     ("server", Node::Table(SERVER)),
@@ -219,6 +229,7 @@ pub(crate) const ROOT: &[(&str, Node)] = &[
     ("shutdown", Node::Table(SHUTDOWN)),
     ("tui", Node::Table(TUI)),
     ("checkpoints", Node::Table(CHECKPOINTS)),
+    ("instructions", Node::Table(INSTRUCTIONS)),
 ];
 
 /// A deprecated configuration key.

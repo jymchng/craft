@@ -787,6 +787,7 @@ gain fields.
 |---|---|---|
 | `context.compacted` | `item_id`, `covers_from`, `covers_through`, `covered_items`, `model`, `trigger` (`automatic` or `manual`), `tokens_before`, `tokens_after` | Older conversation was summarized into the new item `item_id` (a completed `status_update`). The covered items stay in the transcript; only the model view uses the summary. Token counts are the runtime's estimates of the conversation part of the request (model view), before and after. `trigger: "manual"` comes from `session.compact`; records written before the field existed have no `trigger` / token fields. |
 | `context.compaction_skipped` | `trigger` (`manual`), `reason` (`nothing_to_compact`), `message`, `tokens` | A `session.compact` turn found nothing to summarize (the conversation is shorter than what is always kept verbatim). The turn still completes. |
+| `instructions.loaded` | `path`, `kind` (`nested` or `rule`), `trigger`, `tool_name`, `sha256`, `activated_at_item` | A nested instruction file (`docs/CLAUDE.md`) or a path-scoped rule became part of the session's instructions because a tool call touched `trigger` (`docs/architecture/memory.md`). Recorded together with the durable activation (migration 0022); every later request of the session carries the file, also after compaction and restart. Clients show it as `Loaded <path>`. Never carries file content. |
 
 A compaction requested with `session.compact` runs as a **compaction turn**: the
 usual `turn.created` / `turn.queued` / `turn.started` / `turn.completed` (or

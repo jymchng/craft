@@ -51,6 +51,13 @@ and `file_rewinds` for checkpoints and rewind. It is purely additive and indepen
 2 and 3; SQLx applies every missing version in order. Pre-image bytes are not stored in SQLite but as content-addressed
 blobs under `<data>/snapshots/blobs` (see `docs/architecture/checkpoints-and-rewind.md`).
 
+Version 22 (`0022_instruction_activations.sql`, WP12 T2) adds `instruction_activations`: the
+durable on-demand activations of a session (a nested `CLAUDE.md` or a path-scoped rule that
+became active when the agent touched a file under it), unique per `(session_id, path)` so a
+replayed activation is a no-op. Purely additive; numbers 20 to 22 are reserved by WP12
+(`0020_memory`, `0021_memory_search`). Instruction files themselves are never stored: they are
+re-read from the workspace on every request (see `docs/architecture/memory.md`).
+
 ```mermaid
 erDiagram
     projects ||--o{ workspaces : "FK"
@@ -365,4 +372,5 @@ sort B-trees.
 | `tests/migrations.rs` | fresh database has every table; upgrade from the frozen version-1 schema (`tests/fixtures/v0`) preserves rows and writes the pre-migration backup, both with a synthetic version 2 and with the real `0002_api_tokens`; API token records survive a restart and malformed digests or a duplicate configuration reference are refused; checksum tampering; interrupted migration; newer-than-binary database; a lower-numbered migration shipped after a higher one is applied (`{1, 3}` to `{1, 2, 3}`, read-only pending check, backup); frozen baseline equals the embedded migration |
 | `tests/storage.rs` | historical ephemeral rows stay readable after appends of their type are refused; restart persistence (graceful and not), rollback atomicity under injected failure (failing precondition, trigger-injected SQL error), 64-appender stress, 32-way turn-lease / approval / idempotency races, recovery-generation and worker-slot races, readers vs writer, read-only and quota ("disk full") behaviour, corruption detection, backup, opaque future events, archive + dedupe + outbox, redaction, streaming snapshots, error hygiene, id encoding, session delete cascade |
 | `tests/file_snapshots.rs` | migration 0004: the `FileSnapshotRepo` on a fresh database (first pre-image wins, post-images, idempotent caveats, pruning and blob references, rewind records), persistence across a reopen, upgrade from the frozen version-1 schema with rows kept |
+| `tests/instruction_activations.rs` | migration 0022: the `InstructionActivationRepo` on a fresh database (activation order, idempotent per session and path, sessions independent), the same scenario on the in-memory double, malformed rows refused by the schema, persistence across a reopen, upgrade from the frozen version-1 schema with rows kept and a backup taken |
 | `tests/plans.rs` | `EXPLAIN QUERY PLAN` of the hot queries on 50k events / 5k items |

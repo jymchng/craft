@@ -125,6 +125,9 @@ pub const fn method_status(method: Method) -> Status {
         SkillList => Partial(
             "needs a SkillCatalog (the daemon attaches one); reads skills from the daemon host's file system",
         ),
+        InstructionsResolve => Partial(
+            "needs an InstructionResolver (the daemon attaches one); reads through the workspace's executor",
+        ),
         // artifacts
         ArtifactGet | ArtifactList | ArtifactRead => {
             NotYet("no artifact service in the application layer yet")

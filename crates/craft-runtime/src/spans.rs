@@ -352,6 +352,17 @@ impl WorkerGateway for SpanRecordingGateway {
     async fn release(&self, token: &FencingToken) -> PortResult<()> {
         self.inner.release(token).await
     }
+
+    async fn record_instruction_activations(
+        &self,
+        token: &FencingToken,
+        activations: Vec<craft_application::ports::InstructionActivation>,
+        events: Vec<NewEvent>,
+    ) -> PortResult<Vec<Event>> {
+        self.inner
+            .record_instruction_activations(token, activations, events)
+            .await
+    }
 }
 
 /// [`ToolHost`] decorator recording tool and approval-wait spans.

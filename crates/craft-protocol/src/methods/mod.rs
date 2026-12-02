@@ -50,6 +50,7 @@ mod diagnostics;
 mod event;
 mod execution;
 mod governance;
+mod instructions;
 mod invocation;
 mod item;
 mod permission;
@@ -76,6 +77,7 @@ pub use diagnostics::*;
 pub use event::*;
 pub use execution::*;
 pub use governance::*;
+pub use instructions::*;
 pub use invocation::*;
 pub use item::*;
 pub use permission::*;
@@ -559,6 +561,8 @@ define_methods! {
     ToolList => "tool.list", ToolListParams, ToolListResult, A::Authenticated, I::ReadOnly;
     /// `skill.list`
     SkillList => "skill.list", CatalogScopeParams, SkillListResult, A::Authenticated, I::ReadOnly;
+    /// `instructions.resolve`: the instruction files (`CLAUDE.md` family) a session's requests carry.
+    InstructionsResolve => "instructions.resolve", InstructionsResolveParams, InstructionsResolveResult, A::Observer, I::ReadOnly;
     /// `workflow.list`
     WorkflowList => "workflow.list", CatalogScopeParams, WorkflowListResult, A::Authenticated, I::ReadOnly;
     /// `artifact.get`

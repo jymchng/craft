@@ -497,6 +497,18 @@ impl ConnectionHandler {
                         .await,
                 )
             }
+            WorkerRequest::RecordInstructionActivations {
+                token,
+                activations,
+                events,
+            } => {
+                b.check_token(&token)?;
+                port(
+                    s.gateway
+                        .record_instruction_activations(&token, activations, events)
+                        .await,
+                )
+            }
             WorkerRequest::PutItem { token, item } => {
                 b.check_token(&token)?;
                 port(s.gateway.put_item(&token, *item).await)
@@ -589,6 +601,10 @@ impl ConnectionHandler {
             WorkerRequest::HeadSequence { session_id } => {
                 b.check_session(&session_id)?;
                 port(s.conversation.head_sequence(&session_id).await)
+            }
+            WorkerRequest::InstructionActivations { session_id } => {
+                b.check_session(&session_id)?;
+                port(s.conversation.instruction_activations(&session_id).await)
             }
             WorkerRequest::ProviderInvocations {
                 session_id,

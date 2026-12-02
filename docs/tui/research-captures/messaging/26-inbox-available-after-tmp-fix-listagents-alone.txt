@@ -1,5 +1,5 @@
 # Isolated hub after the owner fixed /tmp. Fresh probe session beta (dispatched from the hub, attached, manual mode). No socket warning now;
-# ListAgents names the session itself and found no peer because the other probe was not yet attached/live. Observed.
+# ListAgents names the session itself and found no peer because the only other probe (alpha) ran in a pre-warmed worker without an inbox (capture 27). Observed.
 
 ❯ craft-ux-probe: beta. Reply with exactly the word ready and then stop. Do nothing else.
 ● ready

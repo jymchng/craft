@@ -126,6 +126,7 @@ Cross-cutting notes:
 | `model.list` | Implemented | `read_only` | authenticated |  |
 | `tool.list` | Not yet | `read_only` | authenticated | backed by a later crate (provider/tool/skill/workflow catalog) |
 | `skill.list` | Partial | `read_only` | authenticated | needs a SkillCatalog (the daemon attaches one); reads skills from the daemon host's file system |
+| `instructions.resolve` | Partial | `read_only` | observer | needs an InstructionResolver (the daemon attaches one); reads through the workspace's executor |
 | `workflow.list` | Not yet | `read_only` | authenticated | backed by a later crate (provider/tool/skill/workflow catalog) |
 | `artifact.get` | Not yet | `read_only` | observer | no artifact service in the application layer yet |
 | `artifact.list` | Not yet | `read_only` | observer | no artifact service in the application layer yet |

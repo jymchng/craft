@@ -23,8 +23,10 @@ pub trait ContextContributor: Send + Sync + Debug {
 ```
 
 `ContextEngine::with_skill_provider` and `with_contributor` register them.
-`ProjectInstructions` is the built-in contributor (`AGENTS.md`, `CLAUDE.md`,
-`.craft/instructions.md`, read through the `ConversationSource`).
+`InstructionContributor` is the built-in instruction contributor (the `CLAUDE.md` family,
+`docs/architecture/memory.md`); it renders one `SnippetKind::Instructions` snippet, held to the
+instruction resolver's own budget instead of the per-snippet and block caps. The older
+`ProjectInstructions` (three workspace-root files) remains for embedders.
 
 ## Contract
 

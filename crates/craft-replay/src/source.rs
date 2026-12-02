@@ -87,4 +87,11 @@ impl ConversationSource for ReplayConversationSource {
             .read_project_file(workspace, relative, max_bytes)
             .await
     }
+
+    async fn instruction_activations(
+        &self,
+        session: &SessionId,
+    ) -> PortResult<Vec<craft_application::ports::InstructionActivation>> {
+        self.inner.instruction_activations(session).await
+    }
 }

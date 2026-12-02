@@ -327,6 +327,9 @@ api_namespaces! {
     skills => SkillsApi, "skill" {
         list => "skill.list", SkillList(m::CatalogScopeParams) -> m::SkillListResult;
     }
+    instructions => InstructionsApi, "instructions" {
+        resolve => "instructions.resolve", InstructionsResolve(m::InstructionsResolveParams) -> m::InstructionsResolveResult;
+    }
     workflows => WorkflowsApi, "workflow" {
         list => "workflow.list", WorkflowList(m::CatalogScopeParams) -> m::WorkflowListResult;
     }

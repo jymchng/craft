@@ -22,6 +22,7 @@ pub mod event;
 pub mod external;
 pub mod facade;
 pub mod hub;
+pub mod instructions;
 pub mod memory;
 pub mod orchestration;
 pub mod permission;
@@ -72,6 +73,7 @@ pub use hub::{
     CloseReason, EphemeralEvent, EphemeralStats, ResyncReason, SubscribeRequest, Subscription,
     SubscriptionFilter, SubscriptionFrame, SubscriptionHub,
 };
+pub use instructions::{InstructionService, InstructionsView, session_activations};
 pub use memory::{
     AgenticMemoryService, ExportedFile, ImportConflict, ImportFile, ImportOutcome, ImportRequest,
     ImportResult, MemoryAccess, MemoryContext, MemoryListFilter, MemoryServiceConfig,

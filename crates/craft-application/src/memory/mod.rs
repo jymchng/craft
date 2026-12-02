@@ -45,6 +45,7 @@ mod approvals;
 mod artifacts;
 mod events;
 mod file_snapshots;
+mod instructions;
 mod memories;
 mod misc;
 mod records;
@@ -56,6 +57,7 @@ mod transcript;
 pub use file_snapshots::{
     MemoryEntry, MemoryFileSnapshotRepo, MemorySnapshotBlobs, MemoryWorkspaceFiles, sha256_hex,
 };
+pub use instructions::MemoryInstructionActivations;
 
 use state::State;
 

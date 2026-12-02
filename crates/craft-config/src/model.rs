@@ -51,6 +51,10 @@ pub struct CraftConfig {
     pub tui: TuiSettings,
     /// File snapshots for checkpoints and rewind (`[checkpoints]`, ADR 0021).
     pub checkpoints: CheckpointsConfig,
+    /// Instruction memory: `CLAUDE.md` / `AGENTS.md` loading
+    /// (`[instructions]`, docs/architecture/memory.md). Not settable from
+    /// project or workspace layers.
+    pub instructions: InstructionsConfig,
 }
 
 impl Default for CraftConfig {
@@ -72,6 +76,7 @@ impl Default for CraftConfig {
             shutdown: ShutdownConfig::default(),
             tui: TuiSettings::default(),
             checkpoints: CheckpointsConfig::default(),
+            instructions: InstructionsConfig::default(),
         }
     }
 }
@@ -892,6 +897,65 @@ impl Default for CheckpointsConfig {
             max_session_bytes: 256 * 1024 * 1024,
             skip_binary: false,
             ignored_dirs: vec![".git".to_owned()],
+        }
+    }
+}
+
+/// Which project instruction file names are read (`instructions.sources`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum InstructionSources {
+    /// `AGENTS.md`, `CLAUDE.md`, `.claude/CLAUDE.md` and
+    /// `.craft/instructions.md`, every one that exists. Default.
+    #[default]
+    All,
+    /// Claude Code's default: `AGENTS.md` only when no `CLAUDE.md`,
+    /// `.claude/CLAUDE.md` or `CLAUDE.local.md` exists.
+    ClaudeMdOrAgentsMd,
+    /// Never `AGENTS.md`.
+    ClaudeMd,
+    /// Managed files only.
+    ManagedOnly,
+}
+
+/// Instruction memory (`[instructions]`, docs/architecture/memory.md).
+///
+/// Operator settings only: the loader refuses this section in project and
+/// workspace layers, so a repository cannot widen what is loaded.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct InstructionsConfig {
+    /// Load instruction files into the model context at all.
+    pub enabled: bool,
+    /// Which project file names are read.
+    pub sources: InstructionSources,
+    /// Glob patterns over absolute paths of files never to load (managed
+    /// files cannot be excluded).
+    pub exclude: Vec<String>,
+    /// A file above this size is skipped (`too_large`).
+    pub max_file_bytes: u64,
+    /// On-demand files (nested instruction files, path rules) are cut to
+    /// this many characters.
+    pub on_demand_max_chars: u64,
+    /// Byte budget of all instruction text of one request.
+    pub max_total_bytes: u64,
+    /// Managed (administrator) instruction files, absolute. Empty: the
+    /// platform defaults (`/etc/craft/instructions.md`,
+    /// `/etc/claude-code/CLAUDE.md`; on macOS
+    /// `/Library/Application Support/ClaudeCode/CLAUDE.md`).
+    pub managed_files: Vec<String>,
+}
+
+impl Default for InstructionsConfig {
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            sources: InstructionSources::All,
+            exclude: Vec::new(),
+            max_file_bytes: 4 * 1024 * 1024,
+            on_demand_max_chars: 40_000,
+            max_total_bytes: 192 * 1024,
+            managed_files: Vec::new(),
         }
     }
 }

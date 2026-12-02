@@ -25,6 +25,7 @@ observability = ["dep:craft-observability"]
 [dependencies]
 craft-domain = { workspace = true }
 craft-memory = { workspace = true }
+craft-instructions = { workspace = true }
 craft-observability = { workspace = true, optional = true }
 async-trait = { workspace = true }
 bytes = { workspace = true }

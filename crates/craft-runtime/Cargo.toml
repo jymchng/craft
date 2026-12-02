@@ -21,6 +21,7 @@ craft-permissions = { workspace = true }
 craft-execution = { workspace = true }
 craft-observability = { workspace = true }
 craft-config = { workspace = true }
+craft-instructions = { workspace = true }
 async-trait = { workspace = true }
 chrono = { workspace = true }
 futures = { workspace = true }

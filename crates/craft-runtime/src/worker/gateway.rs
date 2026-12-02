@@ -50,9 +50,10 @@ use std::sync::Arc;
 use async_trait::async_trait;
 use chrono::Duration;
 use craft_application::ports::{
-    AppendOptions, EphemeralSink, EventFilter, MAX_PAGE_LIMIT, NoopTelemetrySink, PageRequest,
-    PortError, PortResult, Precondition, ResumeContext, StreamKey, TelemetryKind, TelemetryRecord,
-    TelemetrySink, TurnOutcome, WorkerGateway, WriteBatch,
+    AppendOptions, EphemeralSink, EventFilter, InstructionActivation, InstructionActivationRepo,
+    MAX_PAGE_LIMIT, NoopTelemetrySink, PageRequest, PortError, PortResult, Precondition,
+    ResumeContext, StreamKey, TelemetryKind, TelemetryRecord, TelemetrySink, TurnOutcome,
+    WorkerGateway, WriteBatch,
 };
 use craft_application::services::Ports;
 use craft_domain::entities::{
@@ -105,6 +106,8 @@ struct GatewayCore {
     config: GatewayConfig,
     /// Ephemeral path: shared by every clone of the gateway.
     router: Arc<EphemeralRouter>,
+    /// Durable on-demand instruction activations (`None`: unsupported).
+    activations: Option<Arc<dyn InstructionActivationRepo>>,
 }
 
 impl fmt::Debug for GatewayCore {
@@ -130,6 +133,7 @@ impl GatewayCore {
             telemetry: Arc::new(NoopTelemetrySink),
             config,
             router: Arc::new(EphemeralRouter::new(None, EphemeralRouting::default())),
+            activations: None,
         }
     }
 
@@ -137,6 +141,16 @@ impl GatewayCore {
     #[must_use]
     pub fn with_telemetry(mut self, sink: Arc<dyn TelemetrySink>) -> Self {
         self.telemetry = sink;
+        self
+    }
+
+    /// Store on-demand instruction activations in `repo`.
+    #[must_use]
+    pub fn with_instruction_activations(
+        mut self,
+        repo: Arc<dyn InstructionActivationRepo>,
+    ) -> Self {
+        self.activations = Some(repo);
         self
     }
 
@@ -1008,6 +1022,33 @@ impl WorkerGateway for GatewayCore {
             Err(other) => Err(other),
         }
     }
+
+    async fn record_instruction_activations(
+        &self,
+        token: &FencingToken,
+        activations: Vec<InstructionActivation>,
+        events: Vec<NewEvent>,
+    ) -> PortResult<Vec<Event>> {
+        let Some(repo) = &self.activations else {
+            return Err(PortError::Unsupported(
+                "this gateway does not record instruction activations".to_owned(),
+            ));
+        };
+        for a in &activations {
+            Self::same_session(token, &a.session_id, "instruction activation")?;
+        }
+        // The fence is checked before the first row is written; the events
+        // that follow are fenced again by `publish_events`.
+        self.authorize(token).await?;
+        for a in &activations {
+            repo.record_activation(a).await?;
+        }
+        if events.is_empty() {
+            return Ok(Vec::new());
+        }
+        self.publish_events(token, events, AppendOptions::fenced(*token))
+            .await
+    }
 }
 
 fn payload_turn(payload: &craft_domain::entities::CheckpointPayload) -> Option<TurnId> {
@@ -1080,6 +1121,17 @@ impl StoreGateway {
     #[must_use]
     pub fn with_telemetry(mut self, sink: Arc<dyn TelemetrySink>) -> Self {
         self.core = self.core.with_telemetry(sink);
+        self
+    }
+
+    /// Record on-demand instruction activations (migration 0022) in `repo`.
+    /// Without it, `record_instruction_activations` answers `unsupported`.
+    #[must_use]
+    pub fn with_instruction_activations(
+        mut self,
+        repo: Arc<dyn InstructionActivationRepo>,
+    ) -> Self {
+        self.core = self.core.with_instruction_activations(repo);
         self
     }
 
@@ -1233,5 +1285,17 @@ impl WorkerGateway for StoreGateway {
 
     async fn release(&self, token: &FencingToken) -> PortResult<()> {
         self.core.release(token).await.map_err(demote)
+    }
+
+    async fn record_instruction_activations(
+        &self,
+        token: &FencingToken,
+        activations: Vec<InstructionActivation>,
+        events: Vec<NewEvent>,
+    ) -> PortResult<Vec<Event>> {
+        self.core
+            .record_instruction_activations(token, activations, events)
+            .await
+            .map_err(demote)
     }
 }

@@ -157,6 +157,15 @@ impl DaemonBuilder {
         self
     }
 
+    /// Operator-owned instruction locations (managed and user `CLAUDE.md`,
+    /// user rules; default: none, see
+    /// [`ComposeOptions::instruction_sources`](crate::compose::ComposeOptions)).
+    #[must_use]
+    pub fn instruction_sources(mut self, sources: craft_instructions::OperatorSources) -> Self {
+        self.compose.instruction_sources = sources;
+        self
+    }
+
     /// Wrap the turn runner (embedding hook; see [`RunnerDecorator`]).
     #[must_use]
     pub fn runner_decorator(mut self, decorator: RunnerDecorator) -> Self {

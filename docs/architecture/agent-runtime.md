@@ -257,8 +257,11 @@ Without a `CostEstimator` the cost budget is not enforced.
 6. **Contributors.** `ContextContributor` / `SkillProvider` add snippets to the system prompt.
    They are sorted deterministically, size-capped per snippet and in total, and rendered in a block
    that says they are user-authored and cannot grant permissions (`docs/extensions/skills-hook.md`).
-   `ProjectInstructions` reads `AGENTS.md`, `CLAUDE.md` and `.craft/instructions.md` through the
-   `ConversationSource`.
+   `InstructionContributor` adds the `CLAUDE.md`-family bundle (`craft-instructions`: managed,
+   user, project walk, imports, rules, local, on-demand activations), re-resolved on every
+   request; after a tool batch the runner records the nested files and path rules the batch's
+   touched paths activate, durably through the gateway (`docs/architecture/memory.md`). The
+   legacy root-only `ProjectInstructions` remains for embedders without an `InstructionFiles`.
    The daemon's `SkillProvider` serves Agent Skills (`craft-skills`): an always-on catalog plus
    the bodies of skills activated for the turn (`TurnAssignment::activated_skills`) or by the
    profile; activated skills' `allowed-tools` can only narrow `tool_specs` (fixed at turn start).

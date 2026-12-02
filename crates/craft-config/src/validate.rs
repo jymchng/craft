@@ -801,6 +801,27 @@ impl CraftConfig {
                 ));
             }
         }
+        let ins = &self.instructions;
+        for (name, v) in [
+            ("max_file_bytes", ins.max_file_bytes),
+            ("on_demand_max_chars", ins.on_demand_max_chars),
+            ("max_total_bytes", ins.max_total_bytes),
+        ] {
+            if v == 0 {
+                out.push(Diagnostic::error(
+                    format!("instructions.{name}"),
+                    "must be at least 1",
+                ));
+            }
+        }
+        for (i, f) in ins.managed_files.iter().enumerate() {
+            if !f.starts_with('/') {
+                out.push(Diagnostic::error(
+                    format!("instructions.managed_files[{i}]"),
+                    "must be an absolute path",
+                ));
+            }
+        }
     }
 }
 

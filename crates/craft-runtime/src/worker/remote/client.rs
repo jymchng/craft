@@ -315,6 +315,23 @@ impl WorkerGateway for RemoteGateway {
     async fn release(&self, token: &FencingToken) -> PortResult<()> {
         call_unit(self.link.as_ref(), WorkerRequest::Release { token: *token }).await
     }
+
+    async fn record_instruction_activations(
+        &self,
+        token: &FencingToken,
+        activations: Vec<craft_application::ports::InstructionActivation>,
+        events: Vec<NewEvent>,
+    ) -> PortResult<Vec<Event>> {
+        call(
+            self.link.as_ref(),
+            WorkerRequest::RecordInstructionActivations {
+                token: *token,
+                activations,
+                events,
+            },
+        )
+        .await
+    }
 }
 
 // ---- directory -----------------------------------------------------------------
@@ -440,6 +457,19 @@ impl ConversationSource for RemoteConversationSource {
         call(
             self.link.as_ref(),
             WorkerRequest::HeadSequence {
+                session_id: *session,
+            },
+        )
+        .await
+    }
+
+    async fn instruction_activations(
+        &self,
+        session: &SessionId,
+    ) -> PortResult<Vec<craft_application::ports::InstructionActivation>> {
+        call(
+            self.link.as_ref(),
+            WorkerRequest::InstructionActivations {
                 session_id: *session,
             },
         )

@@ -18,6 +18,7 @@
 //! | Live-only delivery | [`EphemeralSink`] (ephemeral stream updates; never persisted) |
 //! | Extensions | [`SkillCatalog`] (installed Agent Skills) |
 //! | Agentic memory | [`MemoryRepository`] (entries, revisions, change feed), [`MemoryService`] (WP12) |
+//! | Instruction memory | [`InstructionActivationRepo`] (durable on-demand activations), [`InstructionResolver`] |
 //!
 //! All async traits use `async_trait` and are **dyn-compatible**: services hold
 //! `Arc<dyn Port>`. Every fallible method returns [`PortResult`].
@@ -33,6 +34,7 @@ mod execution;
 mod file_snapshot;
 mod gateway;
 mod ids;
+mod instructions;
 mod memory;
 mod misc;
 mod page;
@@ -73,6 +75,10 @@ pub use gateway::{
     ApprovalSink, EventPublisher, ProviderUsageSink, ResumeContext, TurnOutcome, WorkerGateway,
 };
 pub use ids::{IdGenerator, RandomIdGenerator};
+pub use instructions::{
+    Activation, ActivationKind, InstructionActivation, InstructionActivationRepo,
+    InstructionBundle, InstructionResolver, NoInstructionResolver,
+};
 pub use memory::{
     BodyEdit, CursorProblem, MEMORY_ENTITY, MemoryCaller, MemoryChangeFilter, MemoryChangePage,
     MemoryChanges, MemoryDelete, MemoryFeedBounds, MemoryPatch, MemoryQuery, MemoryRecall,

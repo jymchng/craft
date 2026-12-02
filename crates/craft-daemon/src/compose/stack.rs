@@ -1,7 +1,7 @@
 //! The execution stack, shared by the daemon's in-process worker and the
 //! `craft-worker` process: permission broker, tool registry and runtime
 //! (built-in and delegation tools), and the agent runner (provider router,
-//! context engine with project instructions and Agent Skills, the agent
+//! context engine with instruction files and Agent Skills, the agent
 //! registry with the delegation agent types, span recording, the
 //! replay-aware runner, workspace admission).
 //!
@@ -26,7 +26,8 @@ use craft_observability::{MetricsRegistry, Redactor, RetryPolicy};
 use craft_permissions::{ApprovalSink, BrokerConfig, GrantLimits, PermissionBroker, PolicyStore};
 use craft_runtime::agent::{AgentProfile, AgentRegistry, AgentRunner, RunnerConfig};
 use craft_runtime::context::{
-    ContextConfig, ContextEngine, ConversationSource, ProjectInstructions, SkillProvider,
+    ContextConfig, ContextEngine, ConversationSource, InstructionContributor, InstructionFiles,
+    SkillProvider,
 };
 use craft_runtime::seam::TurnRunner;
 use craft_runtime::spans::SpanRecordingToolHost;
@@ -75,6 +76,9 @@ pub struct StackPorts {
     /// Checkpoints: pre-images recorded around file-mutating tool calls
     /// (`None`: `[checkpoints] enabled = false`).
     pub file_hook: Option<Arc<dyn FileMutationHook>>,
+    /// Instruction files (`CLAUDE.md` family) read through executors
+    /// (`None`: `[instructions] enabled = false`).
+    pub instructions: Option<Arc<dyn InstructionFiles>>,
 }
 
 impl std::fmt::Debug for StackPorts {
@@ -288,12 +292,20 @@ pub fn runner(
     skills: Arc<dyn SkillProvider>,
     decorator: Option<&RunnerDecorator>,
 ) -> Result<Arc<dyn TurnRunner>, DaemonError> {
-    let context = ContextEngine::default()
+    let mut context = ContextEngine::default()
         .with_config(context_config())
-        .with_contributor(Arc::new(ProjectInstructions::new(Arc::clone(
-            &ports.conversation,
-        ))))
         .with_skill_provider(skills);
+    // Instruction memory (WP12 T2): the resolved bundle on every request and
+    // on-demand activation of nested files and path rules.
+    if let Some(files) = &ports.instructions {
+        let instructions = Arc::new(InstructionContributor::new(
+            Arc::clone(files),
+            Arc::clone(&ports.conversation),
+        ));
+        context = context
+            .with_contributor(Arc::clone(&instructions) as _)
+            .with_instruction_activator(instructions);
+    }
 
     let mut runner_config = RunnerConfig::new(providers.default_model.clone());
     // The loop owns retries (durable attempt records); the router does not

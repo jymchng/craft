@@ -57,6 +57,8 @@ pub struct PoolParts<'a> {
     pub supervisor_config: &'a SupervisorConfig,
     /// The daemon's Agent Skills configuration, handed to every worker.
     pub skills: &'a craft_skills::SkillsConfig,
+    /// The daemon's instruction settings, handed to every worker.
+    pub instructions: &'a crate::adapters::InstructionSettings,
 }
 
 impl std::fmt::Debug for PoolParts<'_> {
@@ -128,6 +130,8 @@ pub fn pool(parts: PoolParts<'_>) -> Result<WorkerPool, DaemonError> {
         reconnect_window_ms: workers.reconnect_window_seconds.saturating_mul(1000),
         skills: serde_json::to_value(parts.skills)
             .map_err(|e| DaemonError::compose("the worker skills configuration", e))?,
+        instructions: serde_json::to_value(parts.instructions)
+            .map_err(|e| DaemonError::compose("the worker instruction settings", e))?,
     };
     WorkerPool::start(PoolParams {
         workers,

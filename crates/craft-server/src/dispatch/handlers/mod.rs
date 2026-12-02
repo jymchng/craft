@@ -31,6 +31,7 @@ mod controls;
 mod diagnostics;
 mod event;
 mod execution;
+mod instructions;
 mod invocation;
 mod item;
 mod memory;
@@ -108,6 +109,7 @@ pub(crate) async fn route(call: &Call<'_>, request: Request) -> HandlerResult<Re
         "provider_invocation" | "tool_invocation" => invocation::handle(call, request).await,
         "checkpoint" => checkpoint::handle(call, request).await,
         "skill" => skill::handle(call, request).await,
+        "instructions" => instructions::handle(call, request).await,
         "replay" => replay::handle(call, request).await,
         "trace" | "span" => trace::handle(call, request).await,
         "memory" => memory::handle(call, request).await,

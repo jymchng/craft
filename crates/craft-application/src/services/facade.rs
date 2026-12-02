@@ -67,6 +67,7 @@ use super::debug::{DebugService, ReplayService};
 use super::diagnostics::DiagnosticsService;
 use super::event::EventService;
 use super::hub::SubscriptionHub;
+use super::instructions::InstructionService;
 use super::orchestration::OrchestrationService;
 use super::permission::PermissionService;
 use super::project::{ProjectService, WorkspaceService};
@@ -114,6 +115,8 @@ pub struct Services {
     pub controls: SessionControlService,
     /// Workspace files, git status and diff.
     pub workspace_view: WorkspaceViewService,
+    /// The instruction bundle of a session (`instructions.resolve`).
+    pub instructions: InstructionService,
     /// Replay manifests, execution and comparison (PRD 04 §11).
     pub replay: ReplayService,
     /// Timelines, traces, explicit checkpoints and diagnostic export.
@@ -177,6 +180,7 @@ impl Services {
                 ext.controls,
             ),
             workspace_view: WorkspaceViewService::new(Arc::clone(&ctx), Arc::clone(&ext.inspector)),
+            instructions: InstructionService::unconfigured(Arc::clone(&ctx)),
             projects: ProjectService::new(Arc::clone(&ctx)),
             workspaces: WorkspaceService::new(Arc::clone(&ctx)),
             sessions: SessionService::new(Arc::clone(&ctx)),
@@ -206,6 +210,20 @@ impl Services {
             ext.controls,
         );
         self.workspace_view = WorkspaceViewService::new(Arc::clone(&self.ctx), ext.inspector);
+        self
+    }
+
+    /// Attach instruction resolution (`instructions.resolve`): the
+    /// composition root's resolver and the durable activation store.
+    #[must_use]
+    pub fn with_instructions(
+        mut self,
+        resolver: Arc<dyn crate::ports::InstructionResolver>,
+        activations: Option<Arc<dyn crate::ports::InstructionActivationRepo>>,
+        enabled: bool,
+    ) -> Self {
+        self.instructions =
+            InstructionService::new(Arc::clone(&self.ctx), resolver, activations, enabled);
         self
     }
 

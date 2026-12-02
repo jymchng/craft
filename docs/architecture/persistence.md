@@ -74,6 +74,13 @@ touched, so history and replay (`list_as_of`) are unaffected. **Floor semantics*
 the head; never an empty page that would skip changes. No pruning job exists yet: the feed grows
 by one small row per memory write until a retention workflow calls `prune_changes`.
 
+Version 22 (`0022_instruction_activations.sql`, WP12 T2) adds `instruction_activations`: the
+durable on-demand activations of a session (a nested `CLAUDE.md` or a path-scoped rule that
+became active when the agent touched a file under it), unique per `(session_id, path)` so a
+replayed activation is a no-op. Purely additive; numbers 20 to 22 are reserved by WP12
+(`0020_memory`, `0021_memory_search`). Instruction files themselves are never stored: they are
+re-read from the workspace on every request (see `docs/architecture/memory.md`).
+
 ```mermaid
 erDiagram
     projects ||--o{ workspaces : "FK"
@@ -389,4 +396,5 @@ sort B-trees.
 | `tests/storage.rs` | historical ephemeral rows stay readable after appends of their type are refused; restart persistence (graceful and not), rollback atomicity under injected failure (failing precondition, trigger-injected SQL error), 64-appender stress, 32-way turn-lease / approval / idempotency races, recovery-generation and worker-slot races, readers vs writer, read-only and quota ("disk full") behaviour, corruption detection, backup, opaque future events, archive + dedupe + outbox, redaction, streaming snapshots, error hygiene, id encoding, session delete cascade |
 | `tests/file_snapshots.rs` | migration 0004: the `FileSnapshotRepo` on a fresh database (first pre-image wins, post-images, idempotent caveats, pruning and blob references, rewind records), persistence across a reopen, upgrade from the frozen version-1 schema with rows kept |
 | `tests/memory.rs` | migration 0020: the agentic-memory repository contract (`craft_application::contract::memory`: every scope kind, name uniqueness, revisions and `expected_revision`, tombstone and recreate, restore and undelete, links and backlinks, claim checks, change-feed order and paging, cursor below the floor and above the head, `list_as_of`, concurrent writers) on a temp-file and an in-memory database; fresh schema; restart persistence (sequences never reused); append-only revisions and the active-name index enforced by the schema; upgrade from the previous schema and from the frozen version-1 fixture with rows kept |
+| `tests/instruction_activations.rs` | migration 0022: the `InstructionActivationRepo` on a fresh database (activation order, idempotent per session and path, sessions independent), the same scenario on the in-memory double, malformed rows refused by the schema, persistence across a reopen, upgrade from the frozen version-1 schema with rows kept and a backup taken |
 | `tests/plans.rs` | `EXPLAIN QUERY PLAN` of the hot queries on 50k events / 5k items |

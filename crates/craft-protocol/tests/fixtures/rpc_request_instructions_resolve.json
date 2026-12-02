@@ -1,0 +1,9 @@
+{
+  "jsonrpc": "2.0",
+  "id": "req-91",
+  "method": "instructions.resolve",
+  "params": {
+    "session_id": "ses_01JSESSION",
+    "include_content": true
+  }
+}

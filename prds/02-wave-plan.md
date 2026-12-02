@@ -134,7 +134,7 @@ Exit: AC-001…AC-024 each mapped to a passing test (matrix kept in `docs/develo
 Starts after the integration wave (needs a working daemon: storage + services + server + runtime supervisor + agent loop). Rule: **a workflow owns orchestration, not execution** — phases run through the existing `TurnRunner`/supervisor path, permissions through `craft-permissions`, ownership through the existing lease/fencing, history through the existing event store/checkpoints/replay. No second agent runtime, no second permission system, no workflow-specific branches in session/turn services.
 | Step | Scope | PRD 05 |
 |---|---|---|
-| 7.0 Investigation + contracts (main agent + one investigator) | Map reusable abstractions and gaps; ADR `workflow-engine`; decide definition format (TOML/JSON via serde — YAML only if justified), how a phase turn is requested from the runtime (phase instructions, agent role, capability ceiling passed through `TurnAssignment`/agent profile), how run ownership maps onto session leases; study the local agenthicc source read-only at `/root/python_projects/agenthicc/src/agenthicc` (workflow definitions, runners, phase lifecycle, execution handles, checkpoints, recovery coordination, nested stacks — PRD 05 §3); adopt concepts, not code | §26 Phase 0, §3, §22 |
+| 7.0 Investigation + contracts (main agent + one investigator) | Map reusable abstractions and gaps; ADR `workflow-engine`; decide definition format (TOML/JSON via serde — YAML only if justified), how a phase turn is requested from the runtime (phase instructions and agent role passed through `TurnAssignment`/agent profile), how run ownership maps onto session leases | §26 Phase 0, §3, §22 |
 | 7.1 Contracts (single agent, sequential) | Domain: `WorkflowId/RunId/PhaseId/PhaseAttemptId/FrameId/InvocationId`, definition/version/fingerprint, run + status machine, phase attempt, failure kinds, return packet, workflow checkpoint payload; events `workflow.*`/`workflow.phase.*`/`workflow.checkpoint.*` added to BOTH domain and protocol catalogs (catalog-identity test stays green); protocol methods `workflow.list/get/versions`, `workflow_run.start/get/list/phases/attempts/timeline/checkpoints/children/pause/resume/cancel/retry/skip/input/approval` + DTOs + capabilities; ports `WorkflowRunRepo`, `PhaseAttemptRepo`, `WorkflowCheckpointStore`, `WorkflowDefinitionStore` (+ memory impl + contract suite) | §4, §6, §20, §26 Phase 1 |
 | 7.2 Parallel (worktrees, module ownership in `craft-workflows`) | (a) definition model + validation + static graph analysis + registry (sources, provenance, lazy descriptors, precedence); (b) phase lifecycle + generic declarative runner + retry/progress-aware policies + error finalizer; (c) storage: SQLite tables/migration `0002` + port impls; (d) policy resolver (capability intersection, approval/input gates, headless policy) | §7–§11, §21, §26 Phases 2–4 |
 | 7.3 Parallel | (a) recovery coordinator + run ownership via leases + definition compatibility; (b) workflow stack, nested invocation, return packets, budgets inheritance, depth/cycle limits; (c) custom runner trait + factory + context codecs, validated with `goal_flow` | §12, §14, §17, §26 Phases 5–7 |
@@ -258,3 +258,93 @@ Agent Hub verification is complete (§13 of `docs/tui/agent-hub-research.md`).
 **Leftover for the owner (not touched by agents):**
 - Probe job `b3628b76` in the isolated config `/root/.cache/craft-ux-research/claude-config`. Remove it with `CLAUDE_CONFIG_DIR=… claude rm b3628b76`.
 - That config's supervisor is still running (pid 7209), plus an orphaned pty-host (pids 4092916 and 4093003).
+
+### 2026-12-02: next implementation wave (Opus)
+
+An integration agent is merging 9 finished branches. In order: approvals/modes, skills, orchestration, replay, `craft-worker` (daemon `compose/stack.rs` refactor), Agent Hub screen, TUI ergonomics, real-process e2e, headless `-p`. It also applies the owner's skills decisions: the TUI compile fix is approved, and the integrity default is `Warn`.
+
+**Started now (independent of the integration):**
+- Wave 6 CI, release packaging, systemd unit and crate metadata (Opus).
+- Wave 7 preparation: an agenthicc workflow-engine study mapped to PRD 05 and Craft primitives (Sonnet).
+
+**Queued until the integration lands on `main`** (they edit files the integration rewrites):
+1. **TUI wiring of daemon capabilities.**
+   - Session controls: `/model`, `/compact`, a context-usage segment, `@` file completion via `workspace.list_files`, `/diff`.
+   - Approvals: prompt options from `offered_scopes`, grant feedback, a mode indicator, the Shift+Tab mode cycle, `/plan`, `/permissions`.
+   - `/skills` and skill activation.
+2. **TUI subagent display (Claude Code parity).** Built from `docs/research/tui/claude-code-subagents.md`:
+   - an agent panel under the prompt;
+   - a `← N agents · M background tasks` footer;
+   - a tasks dialog and agent detail view;
+   - `AgentResult` rendering;
+   - queued/resumed message-child.
+3. **Subagent parity, daemon side.**
+   - A loader for custom agent definitions (`.claude/agents/*.md`, `.agents/`).
+   - `DelegationLimits` in config, defaulting to depth 3 and 20 concurrent.
+   - Token and cost roll-up to the parent; child counts on `SessionSummary`.
+   - A sequenced `agent.progress`; enforcement of `timed_out`.
+4. **WP5 background work and Monitor.**
+   - `process.logs`/stop.
+   - A durable monitor record with a deadline.
+   - Promoting a running tool to the background (Ctrl+B).
+   - The live tool-output tail in the TUI.
+5. **Hub capabilities** (agent-hub-research §12):
+   - a daemon-wide feed;
+   - `permission.list` without a session;
+   - attention/unseen state;
+   - session activity and usage on the summary.
+6. **Hardening.**
+   - Deterministic timing tests: `animation_frames_stay_within_the_budget`, `live_event_delivery_latency_is_within_budget`, `latency_targets`, `e2e_isolation`.
+   - A security review of the merged tree (Sonnet).
+
+### 2026-12-02: owner requirement for visual parity verification
+
+> "eventually you must use tmux with craft to look at visually does craft features are in parity with claude code."
+
+The final parity gate is visual and hands-on, not test-only. Once the integration and the TUI wiring waves are on `main`, a study agent (Sonnet) does the following.
+
+1. **Setup.** Build `craft`, `craft-daemon` and `craft-worker` and run them against the live endpoints:
+   - Anthropic Messages at `127.0.0.1:18765`;
+   - OpenAI chat completions at `127.0.0.1:4000/v1`.
+
+   It uses an isolated data, config and runtime directory and a sandbox repository.
+2. **Side-by-side runs.** It drives the `craft` TUI in a dedicated tmux server (`-L craft-parity`) beside Claude Code, which it launches with the exact command from PRD 07 in a sandbox. It uses the same sizes (80x24, 120x40) and the same scripted scenarios.
+3. **Coverage.** It walks every P0/P1 row of `docs/tui/claude-code-parity.md`:
+   - launch, composer, streaming, tool blocks, approvals and modes, the slash commands, `/model`, `/compact`, `/rewind`, `/skills`;
+   - subagents (agent panel, tasks dialog), Agent Hub (`←←`, `craft agents`), headless `-p`;
+   - animations, timed with `pipe-pane` recordings like `docs/tui/animation-research.md`.
+4. **Evidence.** For each row it records trimmed captures from both tools and a verdict: matches, differs (how), or missing.
+5. **Deliverable.** `docs/tui/parity-verification.md`, with captures under `docs/tui/research-captures/parity/`, and the matrix rows updated to "verified". Every gap becomes a backlog item.
+
+The same safety rules as the earlier Claude Code studies apply:
+- no permission-skipping flags;
+- harness `CLAUDE*` variables scrubbed;
+- sandbox repositories only;
+- the user's own sessions are not touched;
+- settings are restored, with hashes reported.
+
+### 2026-12-02: owner decisions on session equivalence
+
+- Every session is equivalent to every other session. Subagents, child sessions and child workflows are never narrowed or clamped against their parent: not tool permissions, permission mode or budgets. This is not a security issue. Removal of the existing clamps (`spawn_child` and `overlay_on` budgets, the delegation adapter's remaining-budget clamp, and the reverted attenuation fix) is assigned to the subagent-parity engineer.
+- Skills `allowed-tools` follows Claude Code. The listed tools are pre-approved while the skill is active, and they no longer narrow the turn's tools. This is queued for after `integration-wave-1`. It touches `craft-skills` (`tool_limit`), the runtime `tool_specs` narrowing, and the permission broker (a skill-scoped pre-approval), with docs in `docs/extensions/skills.md` and ADR 0016.
+
+### 2026-12-02: owner decision on agenthicc
+
+No recommendation from the agenthicc study is adopted, and the study document was deleted at the owner's request. PRD 05's "Lessons from agenthicc" section and its agenthicc references were removed, and the Wave 7 design will be decided independently.
+
+### 2026-12-02: priority
+
+The owner set the top priority: Craft must reach feature parity with Claude Code.
+
+Parity work packages run first, taken from the P0/P1 rows of `docs/tui/claude-code-parity.md`. The final gate is the visual tmux comparison. Wave 7 (workflows) is deferred until parity is reached.
+
+### 2026-12-02: protocol gaps found by the TUI session-controls wiring (parity backlog)
+
+The TUI work for `/model`, `/compact`, `/context`, `/usage`, `@` and `/diff` is done; it is merge 12 of the integration. It needs these daemon/protocol follow-ups to reach full parity:
+1. A file-reference input kind on `turn.start`. Today `@path` is sent as plain text.
+2. The auto-compact budget in tokens on `session.context`, so the TUI can show "context left until auto-compact".
+3. A per-category context breakdown for `/context`.
+4. An explicit "unpriced" usage state. Today a zero cost is ambiguous.
+5. A case-insensitive glob in `workspace.list_files`.
+6. Typed items for compaction requests and summaries, replacing the markers inside `status_update`.
+7. A durable record of a skipped compaction. Today `context.compaction_skipped` is event-only.

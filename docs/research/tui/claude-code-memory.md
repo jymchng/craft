@@ -813,9 +813,16 @@ flowchart LR
 
 ## 8. Probes and cleanup
 
-Probe sessions created in the isolated hub, all prefixed `craft-ux-probe:`: `memory-1` to `memory-8` (eight
-dispatches; two were attached for `/memory`, `/compact`, `/clear`, `/context all`, one forced to `accept
-edits`). Sandbox files added for the study (`CLAUDE.md`, `CLAUDE.local.md`, `docs/CLAUDE.md`,
-`docs/memprobe-*.md`, `.claude/rules/*memprobe*.md`, `.claude/agents/memprobe-agent.md`, the user
-`CLAUDE.md` in the isolated config, two out-of-tree import targets, the memory entries) were removed at the end
-of the study. The hub and the `craft-ux` tmux server were left running; no supervisor was started or stopped.
+Probe sessions created in the isolated hub, all dispatched with the prefix `craft-ux-probe:`: `memory-1` to
+`memory-8` (eight sessions; the hub titles rewrote some of them, for example `probe-7731 project memory`,
+`canary instruction probe`, `craft-ux-probe helper`, `ux probe memory-8`). Two were attached for `/memory`,
+`/compact`, `/clear`, `/context all` and a switch to `accept edits`. One custom subagent run (`memprobe-agent`).
+
+Cleanup: the sandbox files added for the study (`CLAUDE.md`, `CLAUDE.local.md`, `docs/CLAUDE.md`,
+`docs/memprobe-*.md`, `.claude/rules/*memprobe*.md`, `.claude/agents/memprobe-agent.md`, the user `CLAUDE.md` in
+the isolated config) and the memory entries the probes wrote were deleted. **The eight probe rows could not be
+removed from the hub**: the Ctrl+X Ctrl+X remove gesture sent through `tmux send-keys` was denied by the
+permission classifier ("Destructive or Unwanted Actions"). Per the study rules that line of work stopped; the
+eight completed rows remain in the isolated hub and can be removed by the owner. The hub and the `craft-ux`
+tmux server were left running; no supervisor was started or stopped; the owner's configuration and sessions
+were never touched.

@@ -4,9 +4,11 @@
 //! extension would. Handlers only emit typed actions.
 //!
 //! Every slash name required by the product spec (PRD 07 §6.7) is registered.
-//! Those that map onto protocol methods work. Those that need a Craft
-//! capability that does not exist yet (`/model`, `/permissions`, `/plan`,
-//! `/compact`) are registered as *unavailable*
+//! Those that map onto protocol methods work; the session controls
+//! (`/model`, `/compact`, `/context`, `/usage`, `/diff`) live in
+//! [`super::controls`] and are offered when the server lists their methods.
+//! Those that need a Craft capability that does not exist yet
+//! (`/permissions`, `/plan`) are registered as *unavailable*
 //! ([`CommandDefinition::unavailable`]): they stay in the completion list,
 //! the palette and the help, dimmed, and say exactly which capability is
 //! missing. Nothing is faked.
@@ -465,13 +467,6 @@ fn definitions() -> Vec<CommandDefinition> {
         ),
         // ----- need a Craft capability that does not exist yet -----
         CommandDefinition::unavailable(
-            "model",
-            "Select the model",
-            "choose the model of this session",
-            "a durable session-level model change: `session.update` accepts only title, \
-             description, tags and metadata",
-        ),
-        CommandDefinition::unavailable(
             "permissions",
             "Permission rules",
             "list and edit permission rules",
@@ -484,12 +479,6 @@ fn definitions() -> Vec<CommandDefinition> {
             "plan first, execute after approval",
             "a plan mode enforced by the application: a session mode that denies write, shell \
              and git permissions and gates execution on approval",
-        ),
-        CommandDefinition::unavailable(
-            "compact",
-            "Compact the conversation",
-            "summarise older context",
-            "a protocol method that triggers compaction: the runtime compacts automatically",
         ),
         // ----- interface primitives (bound to keys) -----
         ui("ui.up", "Up", UiAction::Move(-1)),
@@ -624,6 +613,7 @@ fn definitions() -> Vec<CommandDefinition> {
             })])
         }),
     ];
+    commands.extend(super::controls::definitions());
     for number in 1..=PROMPT_DIGITS {
         commands.push(ui(
             &format!("prompt.pick{number}"),
@@ -767,6 +757,7 @@ pub fn register_keybindings(keys: &mut KeybindingRegistry) {
     for (scope, chord, command) in table {
         keys.bind_default(scope, chord, command);
     }
+    super::controls::register_keybindings(keys);
     for number in 1..=PROMPT_DIGITS {
         let digit = char::from_digit(u32::try_from(number).unwrap_or(0), 10).unwrap_or('0');
         keys.bind_default(

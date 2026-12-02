@@ -1766,7 +1766,12 @@ fn file_item(n: u64, kind: &str, path: &str) -> serde_json::Value {
 
 #[test]
 fn at_completes_paths_seen_in_the_session_and_says_so() {
-    let mut h = Harness::new();
+    // A server that cannot list workspace files (`workspace.list_files`).
+    let caps = Caps {
+        controls: crate::state::ControlCaps::default(),
+        ..Caps::all()
+    };
+    let mut h = Harness::with_registries(crate::app::Registries::builtin(), caps);
     h.open_default();
     h.emit(
         "item.created",

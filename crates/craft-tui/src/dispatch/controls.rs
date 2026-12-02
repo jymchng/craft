@@ -306,7 +306,10 @@ pub(super) fn on_success(
             let controls = &mut cx.state.app.controls;
             controls.models = Some(items);
             controls.models_truncated = truncated;
-            cx.state.ui.controls.model.placed = false;
+            let current = crate::screens::model::current_index(&cx.state.app);
+            let picker = &mut cx.state.ui.controls.model;
+            picker.placed = current.is_some();
+            picker.selected = current.unwrap_or(0);
         }
         (ClientRequest::SetModel { session_id, .. }, ResponseData::ModelSet(result)) => {
             let session = result.session;
@@ -484,3 +487,6 @@ pub(super) fn on_failure(
         }
     }
 }
+
+#[cfg(test)]
+mod tests;

@@ -26,6 +26,8 @@ when this file and the code disagree
 | Expand everything | Ctrl+O |
 | Expand one item | Ctrl+Up / Ctrl+Down to focus it, Enter |
 | Sessions, tasks, approvals | Ctrl+S, Ctrl+T, Alt+A |
+| Choose the model | Alt+P or `/model` (Left/Right change the effort) |
+| Review uncommitted changes | `/diff` (Enter or Right opens a file, Left or Esc goes back) |
 | Any command | F2 or Ctrl+G |
 | Help | F1 |
 

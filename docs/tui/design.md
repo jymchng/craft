@@ -76,7 +76,9 @@ colour alone.
 | `ApprovalResponse` | `⊘ Not run · rejected by <who>`; an approval only in the detailed view |
 | `AgentDelegation` + `AgentResult` (paired by `delegation_id`) | `<glyph> agent(task)`, the child session id, the child's answer |
 | `Error`, a failed turn | `✘ Error · kind`, the message, `(retryable)` only when the flag is set |
-| `StatusUpdate`, older transcript entries, unknown kinds | dim line with the raw kind and the fallback text |
+| `StatusUpdate` with a compaction request marker (the input of a `session.compact` turn) | `✻ Compaction requested: <instructions>`: a system line, never a user message; `⎿ Compaction skipped: <reason>` under it after `context.compaction_skipped` |
+| `StatusUpdate` with a compaction summary marker | `✻ Conversation compacted · 45.2k → 3.1k tokens · N items summarised` (tokens from `context.compacted`, else from the summary); `· automatic` for an automatic compaction |
+| `StatusUpdate`, older transcript entries, unknown kinds | dim line with the raw kind and the fallback text (machine markers `<!-- … -->` are never shown) |
 | end of a turn | dim summary: duration, tokens and cost when the turn reports them; `turn interrupted` / `turn cancelled` |
 
 Tool states map one to one onto PRD 07 §6.3:
@@ -178,9 +180,22 @@ scroll.
   selected row always shows its description, `↓ N more`. Unavailable commands
   are listed dimmed with the reason. Enter runs an exact or prefix match;
   a misspelt name gets "did you mean …".
-* **`@` completion** completes paths that already appeared in the session's
-  file reads and changes. The popup says so: the protocol has no method that
-  lists workspace files, and the TUI may run on another machine.
+* **`@` completion** lists the session's workspace through the daemon
+  (`workspace.list_files`, run by the workspace's executor, so it works when
+  the TUI is on another machine; sensitive paths such as `.env` are filtered
+  by the daemon). The directory part of the token is the `prefix`
+  (`@src/ma` lists `src/`, with `include_directories`); the rest is matched
+  fuzzily over the path, file names first. The request is debounced by
+  150 ms on the state clock and cached per prefix (8 prefixes, 5 000 entries
+  each); further pages (`next_cursor`, 500 entries each, at most 10) are
+  followed only while the popup has fewer matches than rows. The note says
+  where candidates come from (`workspace files (.gitignore applies)` for a
+  git listing) and asks to type a directory when the daemon's scan was
+  `truncated`. A directory is inserted as `@dir/` and keeps the popup open;
+  a file as `@path `. On submit the text is sent as it is: `turn.start` has
+  no file-reference input kind (§14). Without the method, or when the
+  workspace cannot be listed, the popup falls back to paths seen in the
+  session's file reads and changes and says so.
 * **Queue**: input submitted while a turn runs is queued, shown above the
   composer, editable (Alt+Up), removable (`/unqueue`) and sent one by one
   when the turn ends. Alt+S or Ctrl+Enter (or `/steer`) sends the composer
@@ -237,6 +252,7 @@ right when the row is narrow. A connection problem is always first.
 | `elapsed` | `Turn.started_at` of the running turn and the wall clock | a turn runs |
 | `approvals` | pending approvals of the open session (events) and of others (`permission.list`) | more than 0 |
 | `model` | `SessionConfig.model`, else the last `AssistantMessagePayload.model` | known |
+| `context` | `session.context`: `N% context left` = 100 − `last_input_tokens` / window (the model's `context_window`, capped by `max_context_tokens`); warning style once the share reaches `compaction_threshold` (80 % without one) | the last request filled at least half of the window and both numbers are known |
 | `queue` | inputs queued locally | more than 0 |
 | `workspace` | `Workspace.working_directory` and `git_branch` (`workspace.get`) | the session has a workspace |
 | `processes` | running processes (`process.*` events, `process.list`) | more than 0 |
@@ -253,10 +269,17 @@ Activity labels are literal: `waiting for model`, `responding`, `reasoning`,
 `running <tool>`, `waiting for approval`, `recovering runtime`,
 `reconnecting`, `replaying events` (animation §8.4, §8.5).
 
-Not shown, because Craft has no source: context usage (it would need the
-model's context window from `model.list`, which the TUI does not fetch, and
-is at best "last request"), a per-category context breakdown, rate limits, an
-approval-mode indicator, lines added or removed in the session.
+The context segment is refreshed after `turn.completed`, `turn.failed`,
+`session.updated` and `context.compacted` (live events only) and when a
+session opens. Claude Code says "left until auto-compact"; Craft cannot,
+because the auto-compact point is a fraction of the runtime's input budget
+(window minus output reservation, safety margin and fixed overhead), which
+`session.context` does not report in tokens (§14). The segment therefore
+measures against the window and never estimates.
+
+Not shown, because Craft has no source: a per-category context breakdown,
+rate limits, an approval-mode indicator, lines added or removed in the
+session.
 
 ## 7. Commands
 
@@ -320,6 +343,9 @@ a new session in the same project and workspace and says so.
 | Approvals | Alt+A, `/approvals` | pending approvals of every session |
 | Commands | F2, Ctrl+G | the palette |
 | Status and configuration | `/status`, `/config` | connection, session, notification log; the configuration in effect |
+| Select model | `/model`, Alt+P | rows from `model.list`: `provider/id`, name, context window, capability tags, `✔` on the current model; ←/→ choose the effort for a `reasoning` model (`default` clears it); Enter sends `session.set_model` with only what changed and says "applies from the next turn"; Esc says "Kept model as …". `/model [provider/]model [effort]` and `/model default` skip the picker |
+| Uncommitted changes | `/diff` | `workspace.status` (branch, ↑ahead ↓behind, one row per file: `M`/`A`/`D`/`R`/`?` code, `untracked` badge, `+a -d` or `binary` from `workspace.diff`); Enter or → opens a file's numbered, coloured diff; ← or Esc goes back, Esc again closes. A file cut at the size cap says `diff truncated at the daemon's size cap`; one the whole-tree budget left out is fetched alone. `-32009` shows the daemon's reason (`No diff: …`) |
+| Context and usage | `/context`, `/usage`, `/cost` | tab **Context** (`session.context`: model and where it comes from, window, max output, last request size and share of the window, cache, compaction strategy and threshold, last summary) and tab **Usage** (`session.usage`: cost, requests, tokens with cache share, per provider and model). Unknown values read `unknown`; a zero cost with requests says no price was reported |
 | Help | F1, `/help` | keys and commands, generated from the registries |
 
 Opening a child session remembers the parent; `/back` returns to it. The
@@ -485,23 +511,30 @@ Reading the numbers:
 
 | Missing | Effect in the TUI |
 |---|---|
-| Durable session-level model change | `/model` is listed as unavailable |
 | Read-only listing of permission rules | `/permissions` is listed as unavailable |
 | Plan mode enforced by the application | `/plan` is listed as unavailable; no cosmetic toggle |
-| Manual compaction trigger | `/compact` is listed as unavailable |
-| Workspace file listing | `@` completes only paths seen in the session |
+| A file-reference input kind on `turn.start` | `@path` mentions are sent as text; the agent resolves them with its file tools |
+| The auto-compact point in tokens (`session.context`) | the context segment measures against the window instead of "left until auto-compact" |
+| A per-category context breakdown | `/context` lists totals only and says so |
+| An "unpriced" marker for `cost_micros` | a zero cost with requests is shown with "no price reported" |
+| Case-insensitive server-side path matching (`glob` is case-sensitive) | `@` lists by directory prefix and filters on the client |
+| A typed item for compaction requests and summaries | the TUI reads the `<!--craft.context.compact_request/v1 …-->` and `<!--craft.context.summary/v1 …-->` markers of `status_update` items |
 | Offered approval scopes as a field of `ApprovalRequest` | read from `request_payload_summary.offered_scopes` |
 | Grant outcome in `PermissionDecisionResult` | the TUI does not claim a wider grant exists |
 | `ToolExecutionId` to `ToolInvocationId` lookup (or the full output on the item) | no "fetch full output" |
 | Unsequenced stream updates (`SessionEvent::Stream`) | deltas arrive as durable `item.delta` events; the intake adapter (`client::intake`) and `StreamEvent::Delta` are ready for the live channel |
 | Awaitable connection state, server-wide notification stream | a 250 ms housekeeping tick and a periodic refresh |
-| Model context window with the session | no context-usage segment |
 
-### 14.1 Now provided by the daemon (TUI wiring pending)
+### 14.1 Provided by the daemon and wired in the TUI
 
-The daemon implements these capabilities (`docs/api/requests.md`); the TUI
-still lists the commands as unavailable until it is wired. Offer each one only
-when `system.capabilities` lists its method.
+The daemon implements these capabilities (`docs/api/requests.md`) and the
+TUI uses them. Each command is offered only when the method list the server
+announces (`ServerCapabilities::methods`, also `system.capabilities`)
+contains its method (`Caps::controls`); otherwise it stays listed, dimmed,
+naming the missing method. Session rename and the Agent hub usage column are
+other work packages. The table is the daemon engineer's wiring plan; what the
+TUI does is described in §3.1 (compaction lines), §4 (`@`), §6 (context
+segment) and §8 (model picker, diff, context and usage overlays).
 
 | TUI feature | Method(s) | Wiring notes |
 |---|---|---|

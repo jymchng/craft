@@ -357,10 +357,8 @@ async fn commands_that_wait_for_a_capability_say_which_one() {
     app.start();
     open(&mut app, &session).await;
     for (line, missing) in [
-        ("/model", "durable session-level model change"),
         ("/permissions", "read-only way to list policy rules"),
         ("/plan", "plan mode enforced by the application"),
-        ("/compact", "protocol method that triggers compaction"),
     ] {
         command(&mut app, line);
         let notice = last_notice(&app);
@@ -384,7 +382,7 @@ async fn commands_that_wait_for_a_capability_say_which_one() {
     command(&mut app, "/help");
     let help = render_to_string(app.state(), app.registries(), 160, 300);
     assert!(
-        help.contains("/compact") && help.contains("Craft needs a protocol method"),
+        help.contains("/plan") && help.contains("Craft needs a plan mode"),
         "{help}"
     );
     assert!(

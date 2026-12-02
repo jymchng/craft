@@ -37,6 +37,7 @@ fn every_payload() -> Vec<ItemPayload> {
     vec![
         ItemPayload::UserMessage(UserMessage {
             text: secret.into(),
+            author: None,
         }),
         ItemPayload::AssistantMessage(AssistantMessage {
             content: StreamingText::finalized(secret).unwrap(),
@@ -93,6 +94,9 @@ fn every_payload() -> Vec<ItemPayload> {
             child_session_id: SessionId::new(),
             status: DelegationStatus::Completed,
             summary: secret.into(),
+            structured: None,
+            artifact_ids: vec![],
+            error: None,
         }),
         ItemPayload::SearchResult(SearchResultPayload {
             query: secret.into(),

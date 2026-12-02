@@ -55,7 +55,8 @@ The 3 conflicts in the `integration-wave-1` merge:
 
 ## Remaining
 
-- **Re-bless the generated docs after the wave-1 merge.** This was running when the session stopped:
+- **Done after the handoff was first written:** the generated docs were re-blessed (`CRAFT_BLESS=1`, both craft-server tests pass), and the `debugging.rs` method count was fixed to `... + 1 + 11 + 1` (137 methods: `auth.token.list`, 11 memory methods and `instructions.resolve`); craft-protocol `debugging` and `registry` pass.
+- ~~Re-bless the generated docs after the wave-1 merge.~~ This was running when the session stopped:
   `CRAFT_BLESS=1 cargo test -p craft-server --test status_doc --test event_conformance`
 - **Verify the method count:** `cargo test -p craft-protocol --test debugging --test registry`. If the count is wrong, fix the formula; most likely it should not have the `+ 1`.
 - **Final gates on the merged tree** (not yet run after the wave-1 merge):

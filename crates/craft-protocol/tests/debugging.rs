@@ -80,8 +80,8 @@ fn registry_counts_and_dispatch_for_the_new_methods() {
     // workspace-view methods (see golden_session_controls.rs), the approval
     // additions (`session.set_permission_mode`, `permission.list_policies`),
     // the 3 checkpoint-and-rewind methods (ADR 0021), `auth.token.list` and
-    // the 11 agentic memory methods (WP12).
-    assert_eq!(Method::ALL.len(), 87 + NEW_METHODS.len() + 7 + 2 + 3 + 1 + 11);
+    // the 11 agentic memory methods and `instructions.resolve` (WP12).
+    assert_eq!(Method::ALL.len(), 87 + NEW_METHODS.len() + 7 + 2 + 3 + 1 + 11 + 1);
     for name in NEW_METHODS {
         let method: Method = name.parse().unwrap();
         assert_eq!(method.as_str(), *name);

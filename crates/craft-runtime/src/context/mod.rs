@@ -26,13 +26,16 @@ pub mod tokens;
 
 pub use compaction::{
     COMPACTION_MARKER, CompactionRecord, PinnedFacts, ProviderSummarizer, Summarizer,
-    SummaryRequest,
+    SummaryRequest, TRIGGER_AUTOMATIC, TRIGGER_MANUAL,
 };
 pub use contributors::{
     ContextContributor, ContextSnippet, ContributionContext, ProjectInstructions, SkillProvider,
     SnippetKind, render_snippets,
 };
-pub use engine::{Applied, BuiltContext, ContextConfig, ContextEngine, ContextInput, WindowLimits};
+pub use engine::{
+    Applied, BuiltContext, ContextConfig, ContextEngine, ContextInput, ManualCompaction,
+    WindowLimits,
+};
 pub use groups::{
     Group, GroupKind, ToolDirectory, build_groups, call_id_for, groups_to_messages,
     sanitize_tool_name,

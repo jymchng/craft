@@ -1,0 +1,45 @@
+   Single-word reply request     +
+
+     Switched agent from Build to Plan                                                              Single-word reply request
+
+     ◈ Instructions updated: core/agent                                                             Context
+                                                                                                    5,972 tokens
+  ┃                                                                                                 3% used
+  ┃  use the write tool to create notes.txt containing the word hi
+  ┃
+
+     I can’t create files while in Plan mode. Switch agents to make that change.
+
+     Plan · gpt-6-luna · 4.3s · 71.4 tok/s
+
+     Switched agent from Plan to Build
+
+     ◈ Instructions updated: core/agent
+
+  ┃
+  ┃  use the write tool to create notes.txt containing the word hi
+  ┃
+
+     + 1 edit
+
+     Created notes.txt containing hi.
+
+     Build · gpt-6-luna · 8.6s · 53.8 tok/s
+
+  ┃
+  ┃  use the write tool to create second.txt containing the word two
+  ┃
+
+     + 1 edit
+
+     Created second.txt containing two.
+
+     Build · gpt-6-luna · 1m 4s · 74.2 tok/s
+
+  ┃
+  ┃  ls
+  ┃
+  ┃  Shell
+  ╹▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀
+  /tmp/craft-oc-sandbox:main                                                 esc exit shell mode    /tmp/craft-oc-sandbox:main
+

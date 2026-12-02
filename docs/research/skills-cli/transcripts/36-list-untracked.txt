@@ -1,0 +1,24 @@
+[
+  {
+    "name": "handmade",
+    "path": "$STUDY/project-both/.agents/skills/handmade",
+    "scope": "project",
+    "agents": [],
+    "source": null,
+    "sourceUrl": null,
+    "sourceType": null,
+    "renamedFrom": null,
+    "status": "untracked"
+  },
+  {
+    "name": "linked-skill",
+    "path": "$STUDY/project-both/.agents/skills/linked",
+    "scope": "project",
+    "agents": [],
+    "source": null,
+    "sourceUrl": null,
+    "sourceType": null,
+    "renamedFrom": null,
+    "status": "untracked"
+  }
+]

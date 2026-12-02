@@ -1,0 +1,24 @@
+{
+  "session_id": "ses_01JSESSION",
+  "provider_id": "anthropic",
+  "model_id": "claude-sonnet-x",
+  "model_source": "session",
+  "context_window": 200000,
+  "max_output_tokens": 8192,
+  "last_input_tokens": 48211,
+  "last_cached_input_tokens": 40960,
+  "last_request_at": "2026-12-01T10:00:00Z",
+  "compaction_strategy": "summarize",
+  "compaction_threshold": 0.8,
+  "summary_active": true,
+  "last_compaction": {
+    "item_id": "itm_01JSUMMARY",
+    "created_at": "2026-12-01T09:58:00Z",
+    "covers_from": 2,
+    "covers_through": 41,
+    "covered_items": 38,
+    "trigger": "manual",
+    "tokens_before": 151230,
+    "tokens_after": 9120
+  }
+}

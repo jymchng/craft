@@ -1,0 +1,12 @@
+  Thought for 4s (ctrl+o to expand)
+
+● Blocked: commands containing forbidden-word are blocked.
+
+✻ Crunched for 19s · done 6:37 PM
+
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+❯ 
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  [sb] gpt-6-luna | ctx 3% | sandbox-cc
+  ⏸ manual mode on · ← N agents
+

@@ -1,0 +1,19 @@
+Enter on a running agent in the dialog: detail view. Title = description; stats line = agent type · elapsed
+· tokens (down arrow = received) · tool-use count · model; `Progress` = the last 5 tool calls, `›` marks the
+newest; `Prompt` = the delegation prompt, cut. Footer lists `← to go back`, `x to stop`, `f to foreground`.
+
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  <agent description>
+  general-purpose · 59m 46s · 132.6k tokens · 32 tools · Sonnet 5.5
+
+  Progress
+    Bash(<command…>
+    Bash(<command…>
+    Bash(<command…>
+    Bash(<command…>
+  › Bash(<command…>
+
+  Prompt
+  <first lines of the delegation prompt, truncated…>
+
+  ← to go back · x to stop · f to foreground · Enter/Space to close · ctrl+x ctrl+k to stop all agents · Esc to close

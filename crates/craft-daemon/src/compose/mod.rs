@@ -7,15 +7,16 @@
 //!                                              │            │
 //!                                              ▼            ▼
 //!                                            tools ──▶ worker (runner + gateway + host)
-//!                                                           │
-//!                                                           ▼
-//!                                              process recorder / process control
+//!                                              │            │
+//!                                              ▼            ▼
+//!                                   mcp (adds tools)   process recorder / process control
 //! ```
 //!
 //! Nothing here listens, recovers or accepts work: that is
 //! [`Daemon::start`](crate::Daemon::start).
 
 pub mod execution;
+pub mod mcp;
 pub mod providers;
 pub mod runtime;
 pub mod server;
@@ -26,7 +27,8 @@ use std::sync::Arc;
 
 use craft_application::ports::{IdGenerator, RandomIdGenerator, UsageRepo};
 use craft_application::services::{
-    Collaborators, DomainRulesOnly, ServiceContext, ServiceLimits, Services,
+    Collaborators, ControlsConfig, DomainRulesOnly, ServiceContext, ServiceExtensions,
+    ServiceLimits, Services,
 };
 use craft_config::{CraftConfig, CraftPaths};
 use craft_domain::clock::{Clock, SystemClock};
@@ -38,7 +40,9 @@ use craft_runtime::worker::WorkerHost;
 use craft_server::ProcessControl;
 use craft_storage::SqliteStore;
 
-use crate::adapters::{ManagedProcessControl, ProcessEventRecorder};
+use crate::adapters::{
+    ExecutorWorkspaceInspector, ManagedProcessControl, ProcessEventRecorder, RegistryModelCatalog,
+};
 use crate::error::DaemonError;
 
 /// Wraps the turn runner the worker host drives. An embedding hook (tracing,
@@ -103,6 +107,8 @@ pub struct Composition {
     pub metrics: MetricsRegistry,
     /// The redactor every component shares.
     pub redactor: Arc<Redactor>,
+    /// MCP servers (started by `Daemon::start`, stopped on shutdown).
+    pub mcp: craft_mcp::McpManager,
 }
 
 impl std::fmt::Debug for Composition {
@@ -165,12 +171,24 @@ pub async fn build(
         Arc::clone(&ids),
         ServiceLimits::default(),
     ));
-    let services = Services::new(Arc::clone(&ctx));
-
     let providers = providers::build(config, &redactor, Some(&metrics)).await?;
-    let tools = tools::build(config, &ctx, &storage, &execution, &redactor, &metrics)?;
-
     let usage: Arc<dyn UsageRepo> = Arc::new(storage.store.clone());
+    // Session controls: model catalog, usage records and workspace views.
+    let services = Services::new(Arc::clone(&ctx)).with_extensions(ServiceExtensions {
+        catalog: Arc::new(RegistryModelCatalog::new(&providers)),
+        usage: Some(Arc::clone(&usage)),
+        inspector: Arc::new(ExecutorWorkspaceInspector::new(
+            Arc::clone(&execution.executor),
+            Arc::clone(&redactor),
+        )),
+        controls: ControlsConfig {
+            compaction_threshold: Some(runtime::context_config().compaction_threshold),
+        },
+    });
+
+    let tools = tools::build(config, &ctx, &storage, &execution, &redactor, &metrics)?;
+    let mcp = mcp::build(config, &tools.registry, &redactor)?;
+
     let worker = runtime::worker(runtime::WorkerParts {
         config,
         ports: &storage.ports,
@@ -209,5 +227,6 @@ pub async fn build(
         providers,
         metrics,
         redactor,
+        mcp,
     })
 }

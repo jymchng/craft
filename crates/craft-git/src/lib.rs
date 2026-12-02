@@ -107,8 +107,8 @@ pub use status::{
 };
 pub use types::{
     BranchInfo, BranchScope, ChangeBase, ChangedFile, CommitDetail, CommitInfo, CommitRequest,
-    CommitScope, DestructiveOk, DiffRequest, DiffResult, DiffTarget, FileStat, LogRequest,
-    RepoInfo, RepoKind, Signature, StatusOptions, UntrackedMode,
+    CommitScope, DestructiveOk, DiffRequest, DiffResult, DiffTarget, FileList, FileStat,
+    LogRequest, RepoInfo, RepoKind, Signature, StatusOptions, UntrackedMode,
 };
 pub use url::{RemoteKind, UrlPolicy, ValidatedUrl, redact_url, repo_stem};
 pub use workspace::{

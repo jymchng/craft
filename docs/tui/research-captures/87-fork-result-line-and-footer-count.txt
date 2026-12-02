@@ -1,0 +1,30 @@
+  CLAUDE_CODE_TMPDIR), or pass --messaging-socket-path · restart
+  with --debug-file <path> to write a debug log explaining why
+
+❯ craft-ux-probe: read long.txt with the Read tool in eight
+  chunks of 50 lines, one call per chunk, then give one sentence
+  per chunk (c)
+
+● I’ll read long.txt in eight 50-line chunks, then provide one
+  sentence for each chunk.
+
+  Thought for 18s, read 1 file
+
+● 1. Chunk 1: Lines 1–50 list their matching line numbers.
+  2. Chunk 2: Lines 50–99 continue the same numbered sequence.
+  3. Chunk 3: Lines 100–149 continue the same numbered sequence.
+  4. Chunk 4: Lines 150–199 continue the same numbered sequence.
+  5. Chunk 5: Lines 200–249 continue the same numbered sequence.
+  6. Chunk 6: Lines 250–299 continue the same numbered sequence.
+  7. Chunk 7: Lines 300–349 continue the same numbered sequence.
+  8. Chunk 8: Lines 350–399 continue the same numbered sequence.
+
+✻ Sautéed for 2m 16s · done 10:10 PM
+
+❯ /fork
+  ⎿  session waiting · long.txt chunk synopsis · 53f955e6
+
+─────────────────────────────────────── long.txt chunk synopsis ─
+❯ 
+─────────────────────────────────────────────────────────────────
+  ⏵⏵ auto mode on (shift+tab to cycle) · ← 1 agent

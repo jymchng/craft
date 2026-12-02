@@ -1,0 +1,102 @@
+Agent hub (`claude agents`) captures, privacy-scrubbed.
+Rows that did not belong to this study are replaced by "[user session elided]"; the logo is elided.
+Only rows whose text contains "craft-ux-probe" were created by the study, in the sandbox.
+
+=== 120x40, state view (default). Three probe shell jobs running. ===
+[logo elided]   [product name and version]
+                New sessions: gpt-6-luna · xhigh effort · ~/.cache/craft-ux-research/sandbox
+                3 awaiting input · 4 working · 5 completed
+
+  Needs input
+  ✻ [user session elided]
+  ✻ [user session elided]
+  ✻ [user session elided]
+
+  Working
+❯ ✶ for i in…                               craft-ux-probe second 2                                                   2s
+  ✶ for i in…                               craft-ux-probe tick 8                                                     8s
+  ✻ echo craft-ux-probe fail…               craft-ux-probe failing job                                                5s
+  · [user session elided]
+
+  Completed
+  ∙ craft-ux-probe-1: reply …               No LLM gateway: session stopped. Run `claude daemon stop --any…          21s
+  ∙ [user session elided]
+  ∙ [user session elided]
+  ∙ [user session elided]
+
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+❯ describe a task for a new session
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  gpt-6-luna · enter to open · space to reply · ctrl+x to remove · ? for shortcuts
+
+=== footer variants ===
+selection on a group header:   gpt-6-luna · enter to collapse · ctrl+x to remove all · ? for shortcuts
+selection on a stopped row:    gpt-6-luna · enter to resume · space to reply · ctrl+x to remove · ? for shortcuts
+shell mode in the input:       gpt-6-luna · ! for shell mode
+find (Ctrl+F):                 gpt-6-luna · enter to open · esc to clear          (input shows "⌕ n:<text>")
+rename (Ctrl+R):               enter to save · esc to cancel                      (the row's name cell becomes the field)
+first Ctrl+X on a row:         ctrl+x to confirm                                  (row text: "ctrl+x again to remove")
+peek open:                     enter to open · space to close · ctrl+x to remove
+after "←" from a session:      ⏵⏵ auto mode · enter to return · space to reply · ctrl+x to remove · ? for shortcuts
+
+=== "?" shortcut overlay (replaces the footer) ===
+  ctrl+f to find            ctrl+j for newline    ? to close
+  alt+↑/↓ to jump groups    @ to mention
+  ctrl+s to switch views    esc to quit
+
+=== peek panel (Space) on a finished probe job ===
+╭──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
+│ craft-ux-probe second 30                                                                                             │
+│                                                                                                                      │
+│ ❯ reply                                                                                                              │
+╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+  enter to open · space to close · ctrl+x to remove
+
+=== peek panel on the probe that could not start (full status text) ===
+│ No LLM gateway: session stopped. Run `claude daemon stop --any --keep-workers` and reopen from a shell that sets     │
+│ your gateway's variables: the background service lacks the gateway. The other way moves your other sessions to the   │
+│ gateway too, open ones and past turns included: set your gateway's variables in ~/.claude/settings.json's env block. │
+│ No model request was sent.                                                                                           │
+
+=== directory view (Ctrl+S): groups are directories, rows gain a state word ===
+  ~/.cache/craft-ux-research/sandbox
+  ∙ craft-ux-probe-1: reply …               Failed · No LLM gateway: session stopped. Run `claude daemon s…          21s
+  ∙ for i in…                               Done · craft-ux-probe tick 45                                            47s
+  ∙ echo craft-ux-probe fail…               Failed · exit 3 — craft-ux-probe failing job                              7s
+❯ ∙ craft-ux-probe-renamed                  Done · craft-ux-probe second 30                                          31s
+
+  [directory group of user sessions elided]
+  [directory group of user sessions elided]
+
+=== opening a finished shell job (Enter): full-screen output, last line ===
+craft-ux-probe second 30
+
+— done · Ctrl+Z to return —
+
+=== banner shown in the hub after backgrounding a session with "←" ===
+  Your session moved to the background · enter opens it · esc returns to it · ctrl+c twice exits and it keeps running
+
+=== 80x24: header collapses to one line, Completed folds ===
+3 awaiting input · 1 working · 8 completed
+
+  Needs input
+  [3 user sessions elided]
+
+  Working
+  [user session elided]
+
+  Completed
+  ∙ for i in…                               craft-ux-probe tick 45           47s
+❯ ∙ craft-ux-probe-renamed                  craft-ux-probe second …          31s
+  ∙ echo craft-ux-probe fail…               exit 3 — craft-ux-prob…           7s
+  [user session elided]
+  … 4 more
+
+────────────────────────────────────────────────────────────────────────────────
+❯ describe a task for a new session
+────────────────────────────────────────────────────────────────────────────────
+  gpt-6-luna · enter to return · space to reply · ctrl+x to remove · ? for shor…
+
+=== 60x20: the 40-column name field is kept, the activity column shrinks to two characters ===
+❯ ∙ craft-ux-probe-renamed                  cr…          31s
+  ∙ echo craft-ux-probe fail…               ex…           7s

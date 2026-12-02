@@ -120,6 +120,13 @@ pub(crate) async fn handle(call: &Call<'_>, request: Request) -> HandlerResult<R
                     .into());
                 }
             }
+            if let Some(next) = &patch.config {
+                let current = sessions.get(principal, &id).await?;
+                call.svc
+                    .controls
+                    .check_config_change(&current.value.config, next)
+                    .await?;
+            }
             let updated = sessions.update(principal, &id, patch).await?;
             Response::SessionUpdate(SessionResult {
                 session: dto_of(call, &updated).await?,

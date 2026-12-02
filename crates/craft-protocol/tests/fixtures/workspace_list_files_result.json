@@ -1,0 +1,9 @@
+{
+  "items": [
+    { "path": "src", "kind": "directory" },
+    { "path": "src/lib.rs", "kind": "file" },
+    { "path": "src/main.rs", "kind": "file", "size_bytes": 1840 }
+  ],
+  "next_cursor": "wf1.0123456789abcdef0123456789abcdef.7372632f6d61696e2e7273",
+  "source": "git"
+}

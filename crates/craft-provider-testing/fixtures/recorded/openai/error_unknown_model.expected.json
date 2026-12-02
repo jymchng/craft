@@ -1,0 +1,70 @@
+{
+  "format_version": 1,
+  "scenario": "error_unknown_model",
+  "steps": [
+    {
+      "call": "complete",
+      "outcome": {
+        "kind": "invalid_request",
+        "result": "error",
+        "retryable": false,
+        "status": 400
+      },
+      "request": {
+        "messages": [
+          {
+            "content": [
+              {
+                "text": "hi",
+                "type": "text"
+              }
+            ],
+            "role": "user"
+          }
+        ],
+        "model": "craft-live-test-no-such-model",
+        "params": {
+          "max_tokens": 16
+        },
+        "response_format": {
+          "type": "text"
+        },
+        "tool_choice": {
+          "type": "auto"
+        }
+      }
+    },
+    {
+      "call": "stream",
+      "outcome": {
+        "kind": "invalid_request",
+        "result": "error",
+        "retryable": false,
+        "status": 400
+      },
+      "request": {
+        "messages": [
+          {
+            "content": [
+              {
+                "text": "hi",
+                "type": "text"
+              }
+            ],
+            "role": "user"
+          }
+        ],
+        "model": "craft-live-test-no-such-model",
+        "params": {
+          "max_tokens": 16
+        },
+        "response_format": {
+          "type": "text"
+        },
+        "tool_choice": {
+          "type": "auto"
+        }
+      }
+    }
+  ]
+}

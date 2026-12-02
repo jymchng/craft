@@ -1,0 +1,69 @@
+$ (cwd=$STUDY/project-both2) npx --yes skills@1.9.1 add $STUDY/ai-skills-copy --full-depth --skill * -a claude-code -a universal -y
+┌   skills 
+│
+│  Tip: use the --yes (-y) and --global (-g) flags to install without prompts.
+│
+◇  Source: $STUDY/ai-skills-copy
+│
+◇  Local path validated
+│
+(node:PID) Warning: Keys with collection values will be stringified due to JS Object restrictions: "{ project_name }". Set mapAsMap: true to use object keys.
+(Use `node --trace-warnings ...` to show where the warning was created)
+│
+●  Installing all 6 skills
+│
+◇  Installation Summary ────────────────────╮
+│                                           │
+│  ./.agents/skills/project-website         │
+│    universal: Universal                   │
+│    symlink → Claude Code                  │
+│                                           │
+│  ./.agents/skills/python-project          │
+│    universal: Universal                   │
+│    symlink → Claude Code                  │
+│                                           │
+│  ./.agents/skills/typescript-application  │
+│    universal: Universal                   │
+│    symlink → Claude Code                  │
+│                                           │
+│  ./.agents/skills/vulnerabilities-scan    │
+│    universal: Universal                   │
+│    symlink → Claude Code                  │
+│                                           │
+│  ./.agents/skills/webapp-project          │
+│    universal: Universal                   │
+│    symlink → Claude Code                  │
+│                                           │
+│  ./.agents/skills/std                     │
+│    universal: Universal                   │
+│    symlink → Claude Code                  │
+│                                           │
+├───────────────────────────────────────────╯
+│
+◇  Installation complete
+│
+◇  Installed 6 skills ────────────────────────╮
+│                                             │
+│  ✓ ./.agents/skills/project-website         │
+│    universal: Universal                     │
+│    symlinked: Claude Code                   │
+│  ✓ ./.agents/skills/python-project          │
+│    universal: Universal                     │
+│    symlinked: Claude Code                   │
+│  ✓ ./.agents/skills/typescript-application  │
+│    universal: Universal                     │
+│    symlinked: Claude Code                   │
+│  ✓ ./.agents/skills/vulnerabilities-scan    │
+│    universal: Universal                     │
+│    symlinked: Claude Code                   │
+│  ✓ ./.agents/skills/webapp-project          │
+│    universal: Universal                     │
+│    symlinked: Claude Code                   │
+│  ✓ ./.agents/skills/std                     │
+│    universal: Universal                     │
+│    symlinked: Claude Code                   │
+│                                             │
+├─────────────────────────────────────────────╯
+│
+└  Done!  Review skills before use; they run with full agent permissions.
+exit=0

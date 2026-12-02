@@ -14,8 +14,8 @@ use crate::refname::{relative_pathspec, validate_branch_name, validate_revision}
 use crate::status::{RepoStatus, parse_status_v2};
 use crate::types::{
     BranchInfo, BranchScope, ChangeBase, ChangedFile, CommitDetail, CommitInfo, CommitRequest,
-    CommitScope, DestructiveOk, DiffRequest, DiffResult, DiffTarget, LogRequest, RepoInfo,
-    RepoKind, StatusOptions, UntrackedMode,
+    CommitScope, DestructiveOk, DiffRequest, DiffResult, DiffTarget, FileList, LogRequest,
+    RepoInfo, RepoKind, StatusOptions, UntrackedMode,
 };
 
 /// A handle on a repository working tree (or bare repository).
@@ -562,7 +562,58 @@ impl GitRepo {
         Ok(files)
     }
 
-    pub(crate) async fn empty_tree(&self) -> GitResult<String> {
+    /// Files of the working tree as git sees them: tracked files (the index)
+    /// plus untracked files no ignore rule matches (`.gitignore`,
+    /// `.git/info/exclude`, the global excludes file), like
+    /// `git ls-files --cached --others --exclude-standard`.
+    ///
+    /// `paths` (repository-relative, or absolute inside the repository;
+    /// passed after `--` as literal pathspecs) restricts the listing; empty
+    /// means the whole working tree. At most `max_bytes` of git output are
+    /// read: a longer listing is cut after the last complete path and
+    /// [`FileList::truncated`] is set.
+    ///
+    /// Tracked files deleted from the working tree are still listed (they are
+    /// in the index); an untracked directory that is itself a repository is
+    /// listed with a trailing `/`. A conflicted path appears once.
+    ///
+    /// # Errors
+    /// Validation or git failures.
+    pub async fn list_files(&self, paths: &[PathBuf], max_bytes: usize) -> GitResult<FileList> {
+        self.require_worktree()?;
+        let mut args = argv!(
+            "ls-files",
+            "--cached",
+            "--others",
+            "--exclude-standard",
+            "-z",
+            "--"
+        );
+        args.extend(self.pathspecs(paths)?);
+        let out = self
+            .ok(args, Call::heavy().with_max_output(max_bytes))
+            .await?;
+        let mut raw: &[u8] = &out.stdout;
+        if out.stdout_truncated {
+            // Drop the partial record after the last terminator.
+            let end = raw.iter().rposition(|b| *b == 0).map_or(0, |p| p + 1);
+            raw = &raw[..end];
+        }
+        let mut listed = parse::parse_nul_paths(raw);
+        // A conflicted path is listed once per stage, adjacently.
+        listed.dedup();
+        Ok(FileList {
+            paths: listed,
+            truncated: out.stdout_truncated,
+        })
+    }
+
+    /// The id of the empty tree in this repository's object format (what an
+    /// unborn branch is compared against).
+    ///
+    /// # Errors
+    /// git failures.
+    pub async fn empty_tree(&self) -> GitResult<String> {
         let out = self
             .ok(
                 argv!("hash-object", "-t", "tree", "--stdin"),

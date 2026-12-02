@@ -1,0 +1,17 @@
+[
+  {
+    "name": "std",
+    "status": "installed",
+    "source": "$STUDY/ai-skills-copy",
+    "ref": null,
+    "hash": "b92c406c46844c0c63b0de39cc862528e460ffbdf027b940132ad686d3dff0ff",
+    "path": "$STUDY/project-json/.claude/skills/std",
+    "scope": "project",
+    "agents": [
+      "Claude Code",
+      "Universal"
+    ],
+    "mode": "copy",
+    "security": null
+  }
+]

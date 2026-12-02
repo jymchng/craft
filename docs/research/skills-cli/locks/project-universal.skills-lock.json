@@ -1,0 +1,35 @@
+{
+  "version": 2,
+  "skills": {
+    "project-website": {
+      "source": "../ai-skills-copy",
+      "sourceType": "local",
+      "computedHash": "60a532f144fd98558451dae5d70524a32a82d301a7ad69b7593e13ad99eafd2f"
+    },
+    "python-project": {
+      "source": "../ai-skills-copy",
+      "sourceType": "local",
+      "computedHash": "cc40317d1aefe9d8be605f53c005ac2e1504fc3178229879bbaadb318a9d1863"
+    },
+    "std": {
+      "source": "../ai-skills-copy",
+      "sourceType": "local",
+      "computedHash": "b92c406c46844c0c63b0de39cc862528e460ffbdf027b940132ad686d3dff0ff"
+    },
+    "typescript-application": {
+      "source": "../ai-skills-copy",
+      "sourceType": "local",
+      "computedHash": "b5a253c0ffedbc3549727d1c1a8f11debf1b790270563a08768043948da69c6e"
+    },
+    "vulnerabilities-scan": {
+      "source": "../ai-skills-copy",
+      "sourceType": "local",
+      "computedHash": "e8c2ac64d012eaf9bdc8554505a2c323a3eaae41aa8e28bb4cde9228fdecf26c"
+    },
+    "webapp-project": {
+      "source": "../ai-skills-copy",
+      "sourceType": "local",
+      "computedHash": "c077074b3e87fede3e026f32f2610d387c2b1604f3a54e3a9bfc073bd5ff7124"
+    }
+  }
+}

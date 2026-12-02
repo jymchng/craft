@@ -239,17 +239,32 @@ effect = "ask"
 
 ### `[[mcp.servers]]`
 
+See [`docs/extensions/mcp.md`](../extensions/mcp.md) for behaviour, permissions and examples.
+
 | Key | Type | Default | Description |
 |-----|------|---------|-------------|
-| `name` | string | *(required)* | Unique name. |
+| `name` | string | *(required)* | Unique; 1-32 of `[A-Za-z0-9_-]`, no `__` (part of tool names `mcp__<name>__<tool>`). |
 | `transport` | `"stdio"` \| `"http"` | `"stdio"` | Transport. |
-| `command` | string | unset | Command to spawn (`stdio`; required). |
+| `command` | string | unset | Program to spawn, argv only (`stdio`; required). |
 | `args` | array of strings | `[]` | Command arguments. |
-| `url` | string | unset | Endpoint (`http`; required). |
+| `cwd` | path | unset | Absolute working directory (`stdio`). |
+| `url` | string | unset | Endpoint (`http`; required). No credentials in the URL. |
 | `env` | table of strings | `{}` | Non-secret environment. Secret-named keys with literal values are rejected. |
 | `env_refs` | table of credential refs | `{}` | Secret environment variables, by reference. |
+| `env_passthrough` | array of strings | `[]` | Daemon variables passed through in addition to the built-in allow-list. |
+| `headers` | table of strings | `{}` | Non-secret HTTP headers (`http`). Secret-named keys with literal values are rejected. |
+| `header_refs` | table of credential refs | `{}` | Secret HTTP headers, by reference (`http`). |
+| `bearer_token` | credential ref | unset | Sent as `Authorization: Bearer <token>` (`http`). |
 | `enabled` | bool | `true` | Whether the server is started. |
-| `startup_timeout_seconds` | integer | `30` | Startup timeout (>= 1). |
+| `connect` | `"eager"` \| `"lazy"` | `"eager"` | Connect at daemon start (in the background) or on first use. |
+| `startup_timeout_seconds` | integer | `30` | Connect + handshake + first tool listing (>= 1). |
+| `request_timeout_seconds` | integer | `60` | Other protocol requests (>= 1). |
+| `tool_timeout_seconds` | integer | `300` | Upper bound of one tool call (>= 1). |
+| `max_restarts` | integer | `5` | Reconnect attempts before the server is marked failed. |
+| `allow_tools` | array of globs | `[]` | Only matching tools are offered (empty: all). |
+| `deny_tools` | array of globs | `[]` | Matching tools are never offered (wins). |
+| `read_only_tools` | array of globs | `[]` | Tools recorded as read-only (`recordable`); permissions unchanged. |
+| `trust` | bool | `false` | Honour the server's `readOnlyHint` annotations; never affects permissions. |
 
 ### `[retry]` (defaults for `RetryPolicy::from_config`)
 

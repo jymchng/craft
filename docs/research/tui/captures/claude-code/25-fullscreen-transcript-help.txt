@@ -1,0 +1,6 @@
+✻ Cooked for 9s · done 7:44 PM
+
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  q/ctrl+o to exit     ctrl+u/d to move half a page    {/} to jump between prompts    [ to print to scrollback
+  ? to close           space/b to move a page          / to search                    v to open in vi
+  ↑/↓/j/k to scroll    g/G to go to top/bottom         n/N to cycle matches

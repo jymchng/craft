@@ -146,6 +146,9 @@ request never undoes persisted effects; to stop agent work use `session.interrup
 | `workspace.delete` | `WorkspaceDeleteParams` | `DeleteResult` | owner | `natural` | Requires `confirm: true`; files are removed only with `remove_files: true`. |
 | `workspace.snapshot` | `WorkspaceSnapshotParams` | `WorkspaceSnapshotResult` | owner | `keyed` |  |
 | `workspace.restore` | `WorkspaceRestoreParams` | `WorkspaceRestoreResult` | owner | `keyed` | Requires `confirm: true` (overwrites uncommitted changes). |
+| `workspace.list_files` | `WorkspaceListFilesParams` | `WorkspaceListFilesResult` | session observer | `read_only` | Files of the session's workspace, through its executor and path policy (sensitive paths never listed). Git workspaces: tracked + untracked, `.gitignore`-aware (`source: "git"`); otherwise a bounded walk (`source: "walk"`). `prefix`, `glob` (`*`, `?`, `**`), `include_directories`; sorted by path, keyset cursor bound to the filter (`-32007` otherwise); at most 50 000 files scanned (`truncated`). |
+| `workspace.status` | `WorkspaceStatusParams` | `WorkspaceStatusResult` | session observer | `read_only` | Branch, `HEAD`, upstream, ahead/behind and changed files. Not a git repository: `-32009 unsupported_capability` (`details.reason`). |
+| `workspace.diff` | `WorkspaceDiffParams` | `WorkspaceDiffResult` | session observer | `read_only` | Working tree + index against `HEAD` (or the empty tree on an unborn branch), untracked files as additions unless `include_untracked: false`. Per file: change, additions/deletions, redacted unified diff capped at `max_bytes_per_file` (default 64 KiB, max 256 KiB; 2 MiB per call). Sensitive paths are never diffed. Not a git repository: `-32009`. |
 
 ### `session.*`
 
@@ -170,6 +173,10 @@ request never undoes persisted effects; to stop agent work use `session.interrup
 | `session.unsubscribe` | `SessionUnsubscribeParams` | `SessionUnsubscribeResult` | session observer | `natural` |  |
 | `session.set_execution_mode` | `SessionSetExecutionModeParams` | `SessionResult` | session editor | `natural` | Foreground/background/scheduled is a policy, not a session type. |
 | `session.tree` | `SessionTreeParams` | `SessionTreeResult` | session observer | `read_only` | Parent/child hierarchy for tree rendering (PRD 14.5). |
+| `session.set_model` | `SessionSetModelParams` | `SessionSetModelResult` | session editor | `natural` | Provider / model / reasoning-effort override with patch semantics (`null` clears). Validated against the provider registry: `-32003` with `details.code` = `unknown_provider`, `unknown_model` or `reasoning_unsupported`. Persisted in `configuration`, emits `session.updated` (`changed_fields` include `config.model` ...), applies from the **next** turn (a running turn keeps its model). `expected_revision` guards it. |
+| `session.compact` | `SessionCompactParams` | `SessionCompactResult` | session editor | `keyed` | Queues a *compaction turn* that summarizes older history through the runtime (fenced, interruptible, resumable). Refused with `-32005` while a turn is active or queued. Outcome: `context.compacted` (`trigger: "manual"`, `tokens_before`, `tokens_after`) or `context.compaction_skipped`; history is never deleted. `instructions` (at most 4 KiB) steer the summary. |
+| `session.context` | `SessionIdParams` | `SessionContextResult` | session observer | `read_only` | Context-window usage: model (and where it comes from), context window, max output, last request's input tokens, compaction strategy and threshold, active summary. Unknown values are absent, never estimated. |
+| `session.usage` | `SessionIdParams` | `SessionUsageResult` | session observer | `read_only` | Token and cost totals from the durable usage records, overall and per provider/model. |
 
 ### `turn.*`
 
@@ -236,13 +243,13 @@ request never undoes persisted effects; to stop agent work use `session.interrup
 
 | Method | Params | Result | Auth / access | Idempotency | Notes |
 |---|---|---|---|---|---|
-| `provider.list` | `Empty` | `ProviderListResult` | authenticated | `read_only` |  |
+| `provider.list` | `Empty` | `ProviderListResult` | authenticated | `read_only` | Registered providers (`configured: true`) and configured-but-skipped ones (`configured: false`); health from the last model listing. Never includes credentials. |
 
 ### `model.*`
 
 | Method | Params | Result | Auth / access | Idempotency | Notes |
 |---|---|---|---|---|---|
-| `model.list` | `ModelListParams` | `ModelListResult` | authenticated | `read_only` |  |
+| `model.list` | `ModelListParams` | `ModelListResult` | authenticated | `read_only` | Models the providers list (cached for 5 minutes), sorted by provider then id, with context window, max output and capability tags (`tools`, `streaming`, `vision`, `reasoning`, `structured_output`). Keyset cursor. |
 
 ### `tool.*`
 

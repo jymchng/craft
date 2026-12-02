@@ -12,9 +12,15 @@ use super::attempt::AttemptReporter;
 use super::is_health_failure;
 use crate::error::ProviderError;
 use crate::stream::{ChatStream, StreamEvent, normalize_item};
+use crate::types::Metadata;
 
 pub(super) struct RoutedStream {
     first: Option<StreamEvent>,
+    /// `Finish`, held back for one poll while the routing metadata goes out.
+    held_finish: Option<StreamEvent>,
+    /// `routed_provider` / `routed_attempt`, emitted just before `Finish` so a
+    /// streamed response carries the same metadata as `complete()` adds.
+    route: Option<Metadata>,
     inner: ChatStream,
     reporter: AttemptReporter,
     breaker: Arc<CircuitBreaker>,
@@ -28,10 +34,13 @@ impl RoutedStream {
         inner: ChatStream,
         mut reporter: AttemptReporter,
         breaker: Arc<CircuitBreaker>,
+        route: Metadata,
     ) -> Self {
         track(&mut reporter, &first);
         Self {
             first: Some(first),
+            held_finish: None,
+            route: Some(route),
             inner,
             reporter,
             breaker,
@@ -61,6 +70,18 @@ impl RoutedStream {
         self.verdict(true);
         self.reporter.finish_success(reason, None);
     }
+
+    /// Passes an event on; a `Finish` is preceded by the routing metadata.
+    fn emit(&mut self, ev: StreamEvent) -> StreamEvent {
+        if let StreamEvent::Finish { reason, .. } = &ev {
+            self.finish_ok(*reason);
+            if let Some(route) = self.route.take() {
+                self.held_finish = Some(ev);
+                return StreamEvent::ProviderMetadata(route);
+            }
+        }
+        ev
+    }
 }
 
 fn track(reporter: &mut AttemptReporter, ev: &StreamEvent) {
@@ -89,21 +110,18 @@ impl Stream for RoutedStream {
         if this.ended {
             return Poll::Ready(None);
         }
-        if let Some(ev) = this.first.take() {
-            if let StreamEvent::Finish { reason, .. } = &ev {
-                this.finish_ok(*reason);
-            }
+        if let Some(ev) = this.held_finish.take() {
             return Poll::Ready(Some(Ok(ev)));
+        }
+        if let Some(ev) = this.first.take() {
+            return Poll::Ready(Some(Ok(this.emit(ev))));
         }
         match this.inner.poll_next_unpin(cx) {
             Poll::Pending => Poll::Pending,
             Poll::Ready(Some(item)) => match normalize_item(item) {
                 Ok(ev) => {
                     track(&mut this.reporter, &ev);
-                    if let StreamEvent::Finish { reason, .. } = &ev {
-                        this.finish_ok(*reason);
-                    }
-                    Poll::Ready(Some(Ok(ev)))
+                    Poll::Ready(Some(Ok(this.emit(ev))))
                 }
                 Err(e) => {
                     this.ended = true;

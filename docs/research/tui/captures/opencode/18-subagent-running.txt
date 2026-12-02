@@ -1,0 +1,45 @@
+ ⠙ Single-word reply request     +
+
+     Created second.txt containing two.                                                             Single-word reply request
+
+     Build · gpt-6-luna · 1m 4s · 74.2 tok/s                                                        Context
+                                                                                                    6,307 tokens
+  ┃                                                                                                 3% used
+  ┃  $ ls
+  ┃
+  ┃  README.md
+  ┃  notes.txt
+  ┃  second.txt
+  ┃  src
+  ┃
+
+  ┃
+  ┃  read src/app.py with the read tool, then run echo hi with the shell tool
+  ┃
+
+     + 1 command, 1 read
+
+     Build · gpt-6-luna · 52.4s · 60.6 tok/s · interrupted
+
+  ┃
+  ┃  use the write tool to create third.txt containing three
+  ┃
+
+     + 1 edit
+
+     Created third.txt containing three.
+
+     Build · gpt-6-luna · 2m 6s · 40.5 tok/s
+
+  ┃
+  ┃  use the subagent tool with the general agent to count the files in the current directory,
+  ┃  then tell me the count
+  ┃
+
+  ┃
+  ┃
+  ┃
+  ┃  Build · gpt-6-luna Local Gateway
+  ╹▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀
+   ■⬝⬝⬝⬝⬝⬝⬝ esc interrupt                                             6.3K (3%)  ctrl+p commands    /tmp/craft-oc-sandbox:main
+

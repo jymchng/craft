@@ -104,11 +104,24 @@ const MCP_SERVER: &[(&str, Node)] = &[
     ("transport", Node::Leaf),
     ("command", Node::Leaf),
     ("args", Node::Leaf),
+    ("cwd", Node::Leaf),
     ("url", Node::Leaf),
     ("env", Node::StringMap),
     ("env_refs", Node::CredentialMap),
+    ("env_passthrough", Node::Leaf),
+    ("headers", Node::StringMap),
+    ("header_refs", Node::CredentialMap),
+    ("bearer_token", Node::Table(CRED_REF)),
     ("enabled", Node::Leaf),
+    ("connect", Node::Leaf),
     ("startup_timeout_seconds", Node::Leaf),
+    ("request_timeout_seconds", Node::Leaf),
+    ("tool_timeout_seconds", Node::Leaf),
+    ("max_restarts", Node::Leaf),
+    ("allow_tools", Node::Leaf),
+    ("deny_tools", Node::Leaf),
+    ("read_only_tools", Node::Leaf),
+    ("trust", Node::Leaf),
 ];
 const MCP: &[(&str, Node)] = &[("servers", Node::TableArray(MCP_SERVER))];
 const RETRY: &[(&str, Node)] = &[
@@ -269,7 +282,7 @@ fn walk_value(
                                 &p,
                                 format!("`{k}` looks like a secret but a literal value is configured"),
                             )
-                            .with_hint(format!("move it to the credential map, e.g. `{}.{k} = {{ env = \"VAR\" }}` under `env_refs`", path.trim_end_matches(".env"))),
+                            .with_hint(format!("move it to the matching credential map, e.g. `{k} = {{ env = \"VAR\" }}` under `{}`", match path.rsplit('.').next() { Some("headers") => "header_refs", _ => "env_refs" })),
                             &p,
                             origin_of,
                         ));
@@ -329,6 +342,8 @@ pub(crate) fn looks_like_secret_key(key: &str) -> bool {
         "api-key",
         "private_key",
         "credential",
+        "authorization",
+        "cookie",
     ]
     .iter()
     .any(|needle| k.contains(needle))
@@ -556,7 +571,9 @@ mod tests {
         });
         cfg.mcp.servers.push(McpServerConfig {
             command: Some("c".into()),
+            cwd: Some("/w".into()),
             url: Some("u".into()),
+            bearer_token: Some(CredentialRef::Env("B".into())),
             ..Default::default()
         });
         cfg.permissions.rules.push(PermissionRuleConfig {
@@ -572,6 +589,7 @@ mod tests {
         // the schema lists all three variants, so drop the variant keys here.
         model.retain(|p| {
             !(p.ends_with(".token.env")
+                || p.ends_with(".bearer_token.env")
                 || p.ends_with(".password.env")
                 || p.ends_with(".api_key.env"))
         });
@@ -579,7 +597,10 @@ mod tests {
         let mut schema = Vec::new();
         schema_paths(ROOT, "", &mut schema);
         schema.retain(|p| {
-            !(p.contains(".token.") || p.contains(".password.") || p.contains(".api_key."))
+            !(p.contains(".token.")
+                || p.contains(".bearer_token.")
+                || p.contains(".password.")
+                || p.contains(".api_key."))
         });
         model.sort();
         schema.sort();
@@ -636,6 +657,12 @@ mod tests {
         );
         assert_eq!(d.len(), 1);
         assert_eq!(d[0].path, "mcp.servers[0].env.GITHUB_TOKEN");
+        let d = structure(
+            "[[mcp.servers]]\nname=\"m\"\n[mcp.servers.headers]\nAuthorization = \"Bearer abc\"\nX-Client = \"ok\"\n",
+        );
+        assert_eq!(d.len(), 1, "{d:?}");
+        assert_eq!(d[0].path, "mcp.servers[0].headers.Authorization");
+        assert!(d[0].hint.as_deref().unwrap().contains("header_refs"));
     }
 
     #[test]

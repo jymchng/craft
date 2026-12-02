@@ -210,3 +210,115 @@ Scheduling (§19) stays a separate subsystem: the workflow engine only exposes p
 - Merged & pushed: TUI visual/interactive interface + animation system (350 TUI/CLI tests green on `main`), TUI live-delta intake from `stream.notify`, durable-event wire-payload mapping (83/85 event types were non-conformant; total mapping + per-type conformance tests).
 - **Implementation wave (Opus), in flight:** skills (`craft-skills`, `skill.list`, turn-level activation), MCP client (`craft-mcp`), provider fixes + PRD 03 compatibility matrix, approvals surface + durable permission modes (plan / accept-edits; `permission.requested` gating fix, offered scopes, grant result, policy listing), orchestration (child results to parent, `delegate` tool, `agent.delegate`, steering honoured), server hardening (live tool output to the hub, store rejects ephemeral types, durable hashed token store with migration 0002, two-phase shutdown), session controls (durable model switching, `session.compact`, context usage, `workspace.list_files`, `workspace.diff/status`, `model.list`, `session.usage`), real clients vs real daemon (CLI e2e, TUI in PTY, AC-017 client-kill-and-reattach, two TUIs, TuiConfig wiring).
 - **Queued for the next slots:** out-of-process `craft-worker`, replay engine + trace store (PRD 04), deterministic timing tests (hardening), agent hub screen in the TUI (after the hub design lands), PRD synthesis of the TUI research for owner review, then Wave 7 workflows.
+
+### 2026-12-01 — owner requirements added
+
+- **Subagent parity with Claude Code.** Craft's subagent spawning must match Claude Code's model:
+  - named agent types, including built-ins and custom definitions with a tools allowlist and a model;
+  - foreground and background spawn;
+  - worktree isolation;
+  - continuing a child with a follow-up message;
+  - a single final report returned to the parent;
+  - nesting and concurrency limits;
+  - per-child usage rolled up to the parent;
+  - TUI rendering of running children.
+
+  The research is `docs/research/tui/claude-code-subagents.md` (in progress). It observes the owner's live `craft` session from the Agent Hub, read-only, as the worked example. The isolated-hub verification covers model-backed spawning. Implementation belongs to the orchestration/steering engineer; any remaining gaps go to the capability backlog.
+- **OpenAI chat completions.** Test Craft end to end against an OpenAI-compatible chat-completions endpoint: a local LiteLLM proxy at `http://127.0.0.1:4000/v1`, model `gpt-6-luna`. The provider-fixes engineer covers:
+  - live `#[ignore]` adapter tests and agent-loop tests through `ProviderRouter`;
+  - recorded cassettes replayed offline in the default suite;
+  - the compatibility matrix column.
+
+  The client e2e engineer covers a live daemon smoke test through `openai_compatible`.
+
+### 2026-12-01: parity implementation continues and coverage is measured
+
+- **Owner request:** "Continue to implement feature parity with claude code and use tarpaulin to measure test coverage".
+- **Reference:** the parity matrix in `docs/tui/claude-code-parity.md` (278 rows, work packages WP1–WP10).
+- **Work-package owners:**
+  - **In flight:**
+    - WP1 approvals/modes: approvals engineer.
+    - WP2/WP3 workspace and model/context: session-controls engineer and workspace inspector.
+    - WP9 agents (subagent parity, gaps G1–G9 from `docs/research/tui/claude-code-subagents.md`): orchestration engineer.
+    - WP10 skills: skills engineer. MCP is merged.
+    - WP7 TUI config wiring: client e2e engineer.
+  - **New:**
+    - WP8 headless `craft -p`, output formats, `--continue`/`--resume`, exit codes.
+    - WP4 rewind with a git-independent file snapshot store and `/rewind`.
+    - WP6 TUI transcript and composer ergonomics.
+  - **Queued:** WP5 background work and Monitor (`process.logs`/stop, durable monitor record, promote a running tool to background).
+- **Coverage:** `cargo-tarpaulin` 0.35.4 (llvm engine), measured per crate.
+  - Config is `tarpaulin.toml`.
+  - The report goes to `docs/development/coverage.md`.
+  - A non-blocking CI job enforces per-crate floors.
+  - Cheap unit tests close the worst gaps in the domain, protocol, application and storage crates.
+
+Agent Hub verification is complete (§13 of `docs/tui/agent-hub-research.md`).
+
+**Leftover for the owner (not touched by agents):**
+- Probe job `b3628b76` in the isolated config `/root/.cache/craft-ux-research/claude-config`. Remove it with `CLAUDE_CONFIG_DIR=… claude rm b3628b76`.
+- That config's supervisor is still running (pid 7209), plus an orphaned pty-host (pids 4092916 and 4093003).
+
+### 2026-12-02: next implementation wave (Opus)
+
+An integration agent is merging 9 finished branches. In order: approvals/modes, skills, orchestration, replay, `craft-worker` (daemon `compose/stack.rs` refactor), Agent Hub screen, TUI ergonomics, real-process e2e, headless `-p`. It also applies the owner's skills decisions: the TUI compile fix is approved, and the integrity default is `Warn`.
+
+**Started now (independent of the integration):**
+- Wave 6 CI, release packaging, systemd unit and crate metadata (Opus).
+- Wave 7 preparation: an agenthicc workflow-engine study mapped to PRD 05 and Craft primitives (Sonnet).
+
+**Queued until the integration lands on `main`** (they edit files the integration rewrites):
+1. **TUI wiring of daemon capabilities.**
+   - Session controls: `/model`, `/compact`, a context-usage segment, `@` file completion via `workspace.list_files`, `/diff`.
+   - Approvals: prompt options from `offered_scopes`, grant feedback, a mode indicator, the Shift+Tab mode cycle, `/plan`, `/permissions`.
+   - `/skills` and skill activation.
+2. **TUI subagent display (Claude Code parity).** Built from `docs/research/tui/claude-code-subagents.md`:
+   - an agent panel under the prompt;
+   - a `← N agents · M background tasks` footer;
+   - a tasks dialog and agent detail view;
+   - `AgentResult` rendering;
+   - queued/resumed message-child.
+3. **Subagent parity, daemon side.**
+   - A loader for custom agent definitions (`.claude/agents/*.md`, `.agents/`).
+   - `DelegationLimits` in config, defaulting to depth 3 and 20 concurrent.
+   - Token and cost roll-up to the parent; child counts on `SessionSummary`.
+   - A sequenced `agent.progress`; enforcement of `timed_out`.
+4. **WP5 background work and Monitor.**
+   - `process.logs`/stop.
+   - A durable monitor record with a deadline.
+   - Promoting a running tool to the background (Ctrl+B).
+   - The live tool-output tail in the TUI.
+5. **Hub capabilities** (agent-hub-research §12):
+   - a daemon-wide feed;
+   - `permission.list` without a session;
+   - attention/unseen state;
+   - session activity and usage on the summary.
+6. **Hardening.**
+   - Deterministic timing tests: `animation_frames_stay_within_the_budget`, `live_event_delivery_latency_is_within_budget`, `latency_targets`, `e2e_isolation`.
+   - A security review of the merged tree (Sonnet).
+
+### 2026-12-02: owner requirement for visual parity verification
+
+> "eventually you must use tmux with craft to look at visually does craft features are in parity with claude code."
+
+The final parity gate is visual and hands-on, not test-only. Once the integration and the TUI wiring waves are on `main`, a study agent (Sonnet) does the following.
+
+1. **Setup.** Build `craft`, `craft-daemon` and `craft-worker` and run them against the live endpoints:
+   - Anthropic Messages at `127.0.0.1:18765`;
+   - OpenAI chat completions at `127.0.0.1:4000/v1`.
+
+   It uses an isolated data, config and runtime directory and a sandbox repository.
+2. **Side-by-side runs.** It drives the `craft` TUI in a dedicated tmux server (`-L craft-parity`) beside Claude Code, which it launches with the exact command from PRD 07 in a sandbox. It uses the same sizes (80x24, 120x40) and the same scripted scenarios.
+3. **Coverage.** It walks every P0/P1 row of `docs/tui/claude-code-parity.md`:
+   - launch, composer, streaming, tool blocks, approvals and modes, the slash commands, `/model`, `/compact`, `/rewind`, `/skills`;
+   - subagents (agent panel, tasks dialog), Agent Hub (`←←`, `craft agents`), headless `-p`;
+   - animations, timed with `pipe-pane` recordings like `docs/tui/animation-research.md`.
+4. **Evidence.** For each row it records trimmed captures from both tools and a verdict: matches, differs (how), or missing.
+5. **Deliverable.** `docs/tui/parity-verification.md`, with captures under `docs/tui/research-captures/parity/`, and the matrix rows updated to "verified". Every gap becomes a backlog item.
+
+The same safety rules as the earlier Claude Code studies apply:
+- no permission-skipping flags;
+- harness `CLAUDE*` variables scrubbed;
+- sandbox repositories only;
+- the user's own sessions are not touched;
+- settings are restored, with hashes reported.

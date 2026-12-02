@@ -1,0 +1,11 @@
+{
+  "version": 2,
+  "skills": {
+    "std": {
+      "source": "../ai-skills-copy",
+      "sourceType": "local",
+      "computedHash": "b92c406c46844c0c63b0de39cc862528e460ffbdf027b940132ad686d3dff0ff",
+      "installMode": "copy"
+    }
+  }
+}

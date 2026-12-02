@@ -1,0 +1,25 @@
+{
+  "session_id": "ses_01JSESSION",
+  "tokens": {
+    "input_tokens": 152000,
+    "output_tokens": 8100,
+    "cached_tokens": 120000,
+    "reasoning_tokens": 1200
+  },
+  "cost_micros": 734000,
+  "requests": 17,
+  "by_model": [
+    {
+      "provider_id": "anthropic",
+      "model_id": "claude-sonnet-x",
+      "tokens": {
+        "input_tokens": 152000,
+        "output_tokens": 8100,
+        "cached_tokens": 120000,
+        "reasoning_tokens": 1200
+      },
+      "cost_micros": 734000,
+      "requests": 17
+    }
+  ]
+}

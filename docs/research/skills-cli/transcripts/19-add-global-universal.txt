@@ -1,0 +1,57 @@
+$ (cwd=$STUDY/project-claude) npx --yes skills@1.9.1 add $STUDY/ai-skills-copy --full-depth --skill * -a universal -g -y
+┌   skills 
+│
+│  Tip: use the --yes (-y) and --global (-g) flags to install without prompts.
+│
+◇  Source: $STUDY/ai-skills-copy
+│
+◇  Local path validated
+│
+(node:PID) Warning: Keys with collection values will be stringified due to JS Object restrictions: "{ project_name }". Set mapAsMap: true to use object keys.
+(Use `node --trace-warnings ...` to show where the warning was created)
+│
+●  Installing all 6 skills
+│
+◇  Installation Summary ────────────────────╮
+│                                           │
+│  ~/.agents/skills/project-website         │
+│    universal: Universal                   │
+│                                           │
+│  ~/.agents/skills/python-project          │
+│    universal: Universal                   │
+│                                           │
+│  ~/.agents/skills/typescript-application  │
+│    universal: Universal                   │
+│                                           │
+│  ~/.agents/skills/vulnerabilities-scan    │
+│    universal: Universal                   │
+│                                           │
+│  ~/.agents/skills/webapp-project          │
+│    universal: Universal                   │
+│                                           │
+│  ~/.agents/skills/std                     │
+│    universal: Universal                   │
+│                                           │
+├───────────────────────────────────────────╯
+│
+◇  Installation complete
+│
+◇  Installed 6 skills ──────────────────────────╮
+│                                               │
+│  ✓ project-website (copied)                   │
+│    → ~/.agents/skills/project-website         │
+│  ✓ python-project (copied)                    │
+│    → ~/.agents/skills/python-project          │
+│  ✓ typescript-application (copied)            │
+│    → ~/.agents/skills/typescript-application  │
+│  ✓ vulnerabilities-scan (copied)              │
+│    → ~/.agents/skills/vulnerabilities-scan    │
+│  ✓ webapp-project (copied)                    │
+│    → ~/.agents/skills/webapp-project          │
+│  ✓ std (copied)                               │
+│    → ~/.agents/skills/std                     │
+│                                               │
+├───────────────────────────────────────────────╯
+│
+└  Done!  Review skills before use; they run with full agent permissions.
+exit=0

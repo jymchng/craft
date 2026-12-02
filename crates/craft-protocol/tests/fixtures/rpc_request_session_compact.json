@@ -1,0 +1,13 @@
+{
+  "jsonrpc": "2.0",
+  "id": "req-78",
+  "method": "session.compact",
+  "params": {
+    "session_id": "ses_01JSESSION",
+    "instructions": "Keep the decisions about the parser API."
+  },
+  "meta": {
+    "idempotency_key": "compact-7f1c",
+    "protocol_version": 1
+  }
+}

@@ -1,0 +1,30 @@
+
+Claude Code v2.1.333
+New sessions: gpt-6-luna · high effort
+~/.cache/craft-ux-research/sandbox
+1 completed
+
+  Completed
+❯ ✻ craft-ux-probe directory listing  Current directory con…  58s
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+╭───────────────────────────────────────────────────────────────╮
+│ Current directory contains .claude/, .git/, Makefile,         │
+│ README.md, calc.py, docs/, greet.js, long.txt, and            │
+│ scratch.txt.                                                  │
+│                                                               │
+│ ❯ reply                                                       │
+╰───────────────────────────────────────────────────────────────╯
+  enter to open · space to close · ctrl+x to remove

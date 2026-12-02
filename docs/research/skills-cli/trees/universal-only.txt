@@ -1,0 +1,11 @@
+d .
+d ./.agents
+d ./.agents/skills
+d ./.agents/skills/project-website
+d ./.agents/skills/python-project
+d ./.agents/skills/std
+d ./.agents/skills/typescript-application
+d ./.agents/skills/vulnerabilities-scan
+d ./.agents/skills/webapp-project
+f ./README.md
+f ./skills-lock.json

@@ -94,7 +94,7 @@ use crate::context::{CallContext, ProviderBinding, RouteHints};
 use crate::error::{ProviderError, ProviderErrorKind, ProviderResult};
 use crate::provider::{Provider, ProviderCapabilities};
 use crate::stream::{ChatStream, normalize_item};
-use crate::types::{ChatRequest, ChatResponse};
+use crate::types::{ChatRequest, ChatResponse, Metadata};
 
 /// Failures that say something about the provider's health (they count toward the
 /// circuit breaker and are retryable). Client errors (4xx other than 429) do not.
@@ -617,6 +617,16 @@ impl ProviderRouter {
     }
 }
 
+/// What the router adds to a response's `provider_metadata`: the provider that
+/// answered and the call-wide attempt number. Streams carry it as a
+/// `ProviderMetadata` event just before `Finish`.
+fn route_metadata(provider: &ProviderId, attempt: u32) -> Metadata {
+    let mut m = Metadata::new();
+    m.insert("routed_provider".into(), provider.as_str().into());
+    m.insert("routed_attempt".into(), attempt.into());
+    m
+}
+
 #[async_trait]
 impl Provider for ProviderRouter {
     fn id(&self) -> &ProviderId {
@@ -671,9 +681,7 @@ impl Provider for ProviderRouter {
                     let usage = reporter.finish_success(resp.finish_reason, resp.usage.clone());
                     resp.usage = Some(usage);
                     resp.provider_metadata
-                        .insert("routed_provider".into(), provider.id().as_str().into());
-                    resp.provider_metadata
-                        .insert("routed_attempt".into(), attempt.into());
+                        .extend(route_metadata(provider.id(), attempt));
                     Ok(resp)
                 }
                 Err(e) => {
@@ -695,6 +703,7 @@ impl Provider for ProviderRouter {
                 mut reporter,
                 breaker,
             } = env;
+            let route = route_metadata(provider.id(), ctx.attempt);
             let mut stream = match provider.stream(request, &ctx).await {
                 Ok(s) => s,
                 Err(e) => {
@@ -712,7 +721,7 @@ impl Provider for ProviderRouter {
                 Some(item) => match normalize_item(item) {
                     Ok(ev) => {
                         let token = stream.cancel_token().clone();
-                        let routed = RoutedStream::new(ev, stream, reporter, breaker);
+                        let routed = RoutedStream::new(ev, stream, reporter, breaker, route);
                         return Ok(ChatStream::new(routed.boxed(), token));
                     }
                     Err(e) => e,

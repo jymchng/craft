@@ -1074,3 +1074,28 @@ Two items in §16 above are refined there: streaming text is appended one comple
 frame, and the composer cursor is a non-blinking reverse-video cell that is erased when the
 terminal loses focus. Supporting excerpts: `research-captures/60-animation-spinner-frames.txt` and
 `research-captures/61-animation-raw-frames.txt`.
+
+---
+
+## Follow-up: agent hub
+
+The agent hub (the screen opened by `claude agents`, also reached from a conversation by pressing
+left on an empty composer) was studied separately in [`agent-hub-research.md`](agent-hub-research.md):
+
+- how the hub relates to the conversation (entry points, the hand-off of a session to the background
+  supervisor, what the return path restores), its layout at four sizes including the empty state,
+  grouping and status vocabulary, the full keymap, peek, reply, dispatch grammar, isolation by
+  worktree, and the notification routing described in the official documentation;
+- which parts were observed (shell jobs and the hub chrome) and which are documented only, because
+  no model-backed background agent could be run (§11 of that document);
+- animation measurements of the hub: row glyphs that animate only around output, one write per
+  tick whose size grows by about 15 to 20 bytes per animating row, zero bytes when idle, the
+  reduced-motion rendering, and the instability of row order;
+- a recommended Craft agent hub (§10): the flow from a conversation to the hub and back with
+  detach instead of hand-off, derived groups and row columns mapped onto `session.list`,
+  `permission.*`, `turn.*` and `session.tree`, a keymap that fits `docs/tui/keybindings.md`, the
+  animation specification in the vocabulary of `animation-research.md`, narrow-terminal rules,
+  the daemon capabilities that are missing for parity, and a phased plan.
+
+Supporting excerpts: `research-captures/62-agent-hub-layout.txt`,
+`research-captures/63-agent-hub-empty-state.txt` and `research-captures/64-agent-hub-rows-four-sizes.txt`.

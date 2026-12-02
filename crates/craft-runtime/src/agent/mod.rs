@@ -13,6 +13,7 @@
 
 mod assistant;
 mod checkpoint;
+mod compact;
 mod config;
 mod hooks;
 mod io;

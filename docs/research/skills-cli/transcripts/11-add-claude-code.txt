@@ -1,0 +1,57 @@
+$ (cwd=$STUDY/project-claude) npx --yes skills@1.9.1 add $STUDY/ai-skills-copy --full-depth --skill * -a claude-code -y
+┌   skills 
+│
+│  Tip: use the --yes (-y) and --global (-g) flags to install without prompts.
+│
+◇  Source: $STUDY/ai-skills-copy
+│
+◇  Local path validated
+│
+(node:PID) Warning: Keys with collection values will be stringified due to JS Object restrictions: "{ project_name }". Set mapAsMap: true to use object keys.
+(Use `node --trace-warnings ...` to show where the warning was created)
+│
+●  Installing all 6 skills
+│
+◇  Installation Summary ────────────────────╮
+│                                           │
+│  ./.agents/skills/project-website         │
+│    copy → Claude Code                     │
+│                                           │
+│  ./.agents/skills/python-project          │
+│    copy → Claude Code                     │
+│                                           │
+│  ./.agents/skills/typescript-application  │
+│    copy → Claude Code                     │
+│                                           │
+│  ./.agents/skills/vulnerabilities-scan    │
+│    copy → Claude Code                     │
+│                                           │
+│  ./.agents/skills/webapp-project          │
+│    copy → Claude Code                     │
+│                                           │
+│  ./.agents/skills/std                     │
+│    copy → Claude Code                     │
+│                                           │
+├───────────────────────────────────────────╯
+│
+◇  Installation complete
+│
+◇  Installed 6 skills ──────────────────────────╮
+│                                               │
+│  ✓ project-website (copied)                   │
+│    → ./.claude/skills/project-website         │
+│  ✓ python-project (copied)                    │
+│    → ./.claude/skills/python-project          │
+│  ✓ typescript-application (copied)            │
+│    → ./.claude/skills/typescript-application  │
+│  ✓ vulnerabilities-scan (copied)              │
+│    → ./.claude/skills/vulnerabilities-scan    │
+│  ✓ webapp-project (copied)                    │
+│    → ./.claude/skills/webapp-project          │
+│  ✓ std (copied)                               │
+│    → ./.claude/skills/std                     │
+│                                               │
+├───────────────────────────────────────────────╯
+│
+└  Done!  Review skills before use; they run with full agent permissions.
+exit=0

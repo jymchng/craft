@@ -1,0 +1,55 @@
+`/tasks`-equivalent dialog (opened with `Enter` on the footer pill). Two groups: `Shells` (each shell
+names the subagent that owns it: `general-purpose subagent` or `fork subagent`) and `Background agents`
+(`running · <model>`). `Earlier in this session (78)` collapses finished agents. The list is taller than
+the 50-row screen, so the top is scrolled out (`↑ N more` appears at the edges).
+
+✽ Scampering… (8m 23s · ↓ 2.2k tokens)
+  ⎿  Tip: Control this session from the Claude mobile app (https://claude.com/download#mobile) · run /remote-control
+
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  Background
+  36 background tasks
+
+    Shells
+    ● <shell command>…                                      running · general-purpose subagent
+    ● <shell command>…                                      running · general-purpose subagent
+  ❯ ● <shell command>…                                      running · general-purpose subagent
+    ● <shell command>…                                      running · general-purpose subagent
+    ● <shell command>…                                      running · general-purpose subagent
+    ● <shell command>…                                      running · general-purpose subagent
+    ● <shell command>…                                      running · general-purpose subagent
+    ● <shell command>…                                      running · general-purpose subagent
+    ● <shell command>…                                      running · general-purpose subagent
+    ● <shell command>…                                      running · general-purpose subagent
+    ● <shell command>…                                      running · general-purpose subagent
+    ● <shell command>…                                      running · general-purpose subagent
+    ● <shell command>…                                      running · general-purpose subagent
+    ● <shell command>…                                      running · general-purpose subagent
+    ● <shell command>…                                      running · fork subagent
+    ● <shell command>…                                      running · general-purpose subagent
+    ● <shell command>…                                      running · general-purpose subagent
+    ● <shell command>…                                      running · general-purpose subagent
+    ● <shell command>…                                      running · general-purpose subagent
+    ● <shell command>…                                      running · general-purpose subagent
+    ● <shell command>…                                      running · general-purpose subagent
+    ● <shell command>…                                      running · general-purpose subagent
+
+    Background agents
+    ● Research: <task>                                      running · Sonnet 5.5
+    ● Research: <task>                                      running · Sonnet 5.5
+    ● Research: <task>                                      running · Sonnet 5.5
+    ● Research: <task>                                      running · Opus 5.5
+    ● Impl: <task>                                          running · Opus 5.5
+    ● Impl: <task>                                          running · Opus 5.5
+    ● Impl: <task>                                          running · Opus 5.5
+    ● Impl: <task>                                          running · Opus 5.5
+    ● Impl: <task>                                          running · Opus 5.5
+    ● Impl: <task>                                          running · Opus 5.5
+    ● Impl: <task>                                          running · Opus 5.5
+    ● Research: <task>                                      running · Sonnet 5.5
+    ● Impl: <task>                                          running · Opus 5.5
+    ● Impl: <task>                                          running · Opus 5.5
+
+      Earlier in this session (78)
+
+  ↑/↓ to navigate · x to stop · Enter to view · Esc to close

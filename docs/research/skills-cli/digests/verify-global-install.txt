@@ -1,0 +1,6 @@
+project-website            MATCH  files= 111 own=60a532f144fd9855 lock=60a532f144fd9855  [home/.agents/skills]
+python-project             MATCH  files=  44 own=cc40317d1aefe9d8 lock=cc40317d1aefe9d8  [home/.agents/skills]
+std                        MATCH  files=  25 own=b92c406c46844c0c lock=b92c406c46844c0c  [home/.agents/skills]
+typescript-application     MATCH  files= 222 own=b5a253c0ffedbc35 lock=b5a253c0ffedbc35  [home/.agents/skills]
+vulnerabilities-scan       MATCH  files= 949 own=e8c2ac64d012eaf9 lock=e8c2ac64d012eaf9  [home/.agents/skills]
+webapp-project             MATCH  files= 232 own=c077074b3e87fede lock=c077074b3e87fede  [home/.agents/skills]

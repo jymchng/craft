@@ -284,6 +284,22 @@ impl AnthropicProviderBuilder {
 }
 
 impl AnthropicProvider {
+    /// Wire options for `request`: the default `max_tokens` never exceeds the model's
+    /// known output limit (the API rejects a larger value, for example 8192 for a
+    /// Claude 3 model limited to 4096). An explicit `max_tokens` is sent unchanged.
+    fn options_for(&self, request: &ChatRequest) -> WireOptions {
+        let mut options = self.options;
+        if let Some(limit) = self
+            .catalog
+            .caps_for(request.model.as_str())
+            .max_output_tokens
+            .filter(|l| *l > 0)
+        {
+            options.default_max_tokens = options.default_max_tokens.min(limit);
+        }
+        options
+    }
+
     fn check(&self, request: &ChatRequest, streaming: bool) -> ProviderResult<()> {
         request
             .validate()
@@ -375,7 +391,7 @@ impl Provider for AnthropicProvider {
         ctx: &CallContext,
     ) -> ProviderResult<ChatResponse> {
         self.check(&request, false)?;
-        let body = wire::build_request_body(&request, self.options, false)
+        let body = wire::build_request_body(&request, self.options_for(&request), false)
             .map_err(|e| self.core.finish_error(e, None))?;
         let url = self.core.url("messages", &[])?;
         let beta = self.beta.join(",");
@@ -394,7 +410,7 @@ impl Provider for AnthropicProvider {
 
     async fn stream(&self, request: ChatRequest, ctx: &CallContext) -> ProviderResult<ChatStream> {
         self.check(&request, true)?;
-        let body = wire::build_request_body(&request, self.options, true)
+        let body = wire::build_request_body(&request, self.options_for(&request), true)
             .map_err(|e| self.core.finish_error(e, None))?;
         let url = self.core.url("messages", &[])?;
         let beta = self.beta.join(",");

@@ -1,0 +1,37 @@
+{
+  "format_version": 1,
+  "scenario": "timeout_response",
+  "steps": [
+    {
+      "call": "complete",
+      "outcome": {
+        "kind": "timeout",
+        "result": "error",
+        "retryable": true
+      },
+      "request": {
+        "messages": [
+          {
+            "content": [
+              {
+                "text": "Reply with one short greeting.",
+                "type": "text"
+              }
+            ],
+            "role": "user"
+          }
+        ],
+        "model": "gpt-6-luna",
+        "params": {
+          "max_tokens": 32
+        },
+        "response_format": {
+          "type": "text"
+        },
+        "tool_choice": {
+          "type": "auto"
+        }
+      }
+    }
+  ]
+}

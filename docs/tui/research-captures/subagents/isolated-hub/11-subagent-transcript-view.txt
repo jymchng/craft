@@ -1,0 +1,30 @@
+
+
+● result:
+  Eight requested chunks were read once each at the specified
+  offsets.
+
+  1. Chunk 1 lists line-numbered entries 1 through 50, with each
+     entry’s text matching its line number.
+  2. Chunk 2 lists entries 50 through 99 in the same
+     line-numbered format.
+  3. Chunk 3 lists entries 100 through 149 in the same
+     line-numbered format.
+  4. Chunk 4 lists entries 150 through 199 in the same
+     line-numbered format.
+  5. Chunk 5 lists entries 200 through 249 in the same
+     line-numbered format.
+  6. Chunk 6 lists entries 250 through 299 in the same
+     line-numbered format.
+  7. Chunk 7 lists entries 300 through 349 in the same
+     line-numbered format.
+  8. Chunk 8 lists entries 350 through 399 in the same
+     line-numbered format.
+
+───────────────────────────────────── Summarize long.txt chunks ─
+❯ Message @claude…
+─────────────────────────────────────────────────────────────────
+  ↑/↓ to select
+
+  ◯ main
+❯ ● claude  Reading long.txt lines 251… 2m 41s · ↓ 12.6k tokens

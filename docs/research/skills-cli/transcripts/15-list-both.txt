@@ -1,0 +1,14 @@
+$ (cwd=$STUDY/project-both) npx --yes skills@1.9.1 list
+Project Skills
+project-website        ./.agents/skills/project-website       
+  Agents: Claude Code  Source: $STUDY/ai-skills-copy
+python-project         ./.agents/skills/python-project        
+  Agents: Claude Code  Source: $STUDY/ai-skills-copy
+std                    ./.agents/skills/std                   
+  Agents: Claude Code  Source: $STUDY/ai-skills-copy
+typescript-application ./.agents/skills/typescript-application
+  Agents: Claude Code  Source: $STUDY/ai-skills-copy
+vulnerabilities-scan   ./.agents/skills/vulnerabilities-scan  
+  Agents: Claude Code  Source: $STUDY/ai-skills-copy
+webapp-project         ./.agents/skills/webapp-project        
+  Agents: Claude Code  Source: $STUDY/ai-skills-copy

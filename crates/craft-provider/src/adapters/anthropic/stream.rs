@@ -7,12 +7,12 @@
 //! `message_delta` arrives, `Finish` at `message_stop`. A body that ends before
 //! `message_stop` is an interrupted stream.
 
-use futures::StreamExt;
 use serde_json::Value;
 
 use super::wire::{WireUsage, classify, map_stop_reason};
+use crate::adapters::sse_body::SseBody;
 use crate::error::{ProviderError, ProviderResult};
-use crate::sse::{SseEvent, sse_events};
+use crate::sse::SseEvent;
 use crate::stream::{EventStream, StreamEvent};
 use crate::transport::HttpResponse;
 use crate::types::{FinishReason, Metadata};
@@ -134,7 +134,8 @@ impl EventTranslator {
                     Some("signature_delta") => {
                         step.events.push(StreamEvent::ReasoningSummaryDelta {
                             text: String::new(),
-                            signature: s(d, "signature"),
+                            // An empty signature verifies nothing; never replay it.
+                            signature: s(d, "signature").filter(|sig| !sig.is_empty()),
                             redacted_data: None,
                         });
                     }
@@ -195,11 +196,15 @@ impl EventTranslator {
 }
 
 /// Drives the translator over an HTTP response body.
+///
+/// After `message_stop` the final events are yielded first; the rest of the body is
+/// then read to its end within a bounded budget (see [`SseBody::drain`]) so the
+/// connection can be reused.
 pub(super) fn events(resp: HttpResponse, request_id: Option<String>) -> EventStream {
-    let mut sse = sse_events(resp.body);
+    let mut sse = SseBody::new(resp.body);
     Box::pin(async_stream::stream! {
         let mut tr = EventTranslator::new(request_id);
-        while let Some(item) = sse.next().await {
+        while let Some(item) = sse.next_event().await {
             let SseEvent { data, .. } = match item {
                 Ok(ev) => ev,
                 Err(e) => {
@@ -212,10 +217,17 @@ pub(super) fn events(resp: HttpResponse, request_id: Option<String>) -> EventStr
             }
             match tr.on_data(&data) {
                 Ok(step) => {
+                    if step.done {
+                        // Take an end of body that has already arrived before handing
+                        // out `Finish`: a consumer that drops the stream right after it
+                        // then still leaves a reusable connection.
+                        sse.finish_buffered();
+                    }
                     for ev in step.events {
                         yield Ok(ev);
                     }
                     if step.done {
+                        sse.drain().await;
                         return;
                     }
                 }

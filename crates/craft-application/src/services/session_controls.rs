@@ -1,0 +1,507 @@
+//! [`SessionControlService`]: model switching, manual compaction, context
+//! usage and per-session usage totals.
+//!
+//! | Operation | Access | Durable effect |
+//! |---|---|---|
+//! | [`set_model`](SessionControlService::set_model) | editor (`Operation::Update`) | session configuration + `session.updated` |
+//! | [`compact`](SessionControlService::compact) | editor (`Operation::SubmitInput`) | a queued compaction turn (see [`compaction`](super::compaction)) |
+//! | [`context`](SessionControlService::context) | observer | none (read) |
+//! | [`usage`](SessionControlService::usage) | observer | none (read) |
+//!
+//! A model selection is validated against the [`ModelCatalog`] before it is
+//! stored, and it applies from the **next** turn: the agent loop reads the
+//! configuration once when a turn starts, so a turn already running keeps its
+//! model.
+
+use std::collections::BTreeMap;
+use std::sync::Arc;
+
+use chrono::{DateTime, Utc};
+use craft_domain::authz::Operation;
+use craft_domain::entities::{
+    CompactionStrategy, ModelInfo, ProviderInvocation, ReasoningEffort, Session, Turn, UsageTotals,
+};
+use craft_domain::events::EventPayload;
+use craft_domain::events::payloads::SessionUpdatedPayload;
+use craft_domain::ids::{ItemId, SessionId};
+use craft_domain::names::{ModelId, ProviderId};
+
+use super::catalog::{ModelCatalog, validate_selection};
+use super::compaction::{
+    CompactionRequest, SummaryFacts, create_compaction_turn, validate_instructions,
+};
+use super::context::ServiceContext;
+use super::control::warn;
+use super::error::{ServiceError, ServiceResult};
+use super::principal::Principal;
+use crate::ports::{
+    PageRequest, Revision, TranscriptAnchor, TranscriptFilter, UsageRepo, Versioned,
+};
+
+/// Patch of the model selection: `None` = unchanged, `Some(None)` = clear the
+/// override, `Some(Some(v))` = set.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct ModelSelection {
+    /// Provider override.
+    pub provider: Option<Option<ProviderId>>,
+    /// Model override.
+    pub model: Option<Option<ModelId>>,
+    /// Reasoning effort override.
+    pub reasoning_effort: Option<Option<ReasoningEffort>>,
+    /// Optimistic concurrency guard.
+    pub expected_revision: Option<Revision>,
+}
+
+/// Result of [`SessionControlService::set_model`].
+#[derive(Debug, Clone, PartialEq)]
+pub struct ModelChange {
+    /// The session after the change.
+    pub session: Versioned<Session>,
+    /// Facts about the selected model, when known.
+    pub model: Option<ModelInfo>,
+}
+
+/// Result of [`SessionControlService::compact`].
+#[derive(Debug, Clone, PartialEq)]
+pub struct CompactionStarted {
+    /// The session (status `queued` while the compaction waits to run).
+    pub session: Versioned<Session>,
+    /// The compaction turn.
+    pub turn: Versioned<Turn>,
+}
+
+/// Where [`ContextReport::model`] comes from.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ModelSource {
+    /// The session configuration.
+    Session,
+    /// The most recent provider request.
+    LastRequest,
+    /// The daemon default.
+    Default,
+}
+
+/// The most recent summary of a session.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CompactionInfo {
+    /// The summary item.
+    pub item_id: ItemId,
+    /// Parsed facts.
+    pub facts: SummaryFacts,
+}
+
+/// Result of [`SessionControlService::context`]. Values that are not known are
+/// `None`; nothing is estimated here.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ContextReport {
+    /// Session.
+    pub session_id: SessionId,
+    /// Provider of `model`.
+    pub provider: Option<ProviderId>,
+    /// Model the next request is expected to use.
+    pub model: Option<ModelId>,
+    /// Where `model` comes from.
+    pub model_source: Option<ModelSource>,
+    /// Context window of the model.
+    pub context_window: Option<u32>,
+    /// Max output tokens of the model.
+    pub max_output_tokens: Option<u32>,
+    /// Session cap on context tokens.
+    pub max_context_tokens: Option<u32>,
+    /// Input tokens of the most recent provider request.
+    pub last_input_tokens: Option<u64>,
+    /// Of those, served from a cache.
+    pub last_cached_input_tokens: Option<u64>,
+    /// When the most recent provider request started.
+    pub last_request_at: Option<DateTime<Utc>>,
+    /// Compaction strategy of the session.
+    pub strategy: CompactionStrategy,
+    /// Fraction of the input budget at which automatic compaction starts.
+    pub compaction_threshold: Option<f64>,
+    /// The most recent compaction summary.
+    pub last_compaction: Option<CompactionInfo>,
+}
+
+/// Usage of one provider / model pair.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ModelUsageTotals {
+    /// Provider.
+    pub provider: ProviderId,
+    /// Model.
+    pub model: ModelId,
+    /// Totals.
+    pub totals: UsageTotals,
+}
+
+/// Result of [`SessionControlService::usage`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct UsageReport {
+    /// Session.
+    pub session_id: SessionId,
+    /// Totals of the session.
+    pub totals: UsageTotals,
+    /// Totals per provider and model, sorted.
+    pub by_model: Vec<ModelUsageTotals>,
+}
+
+/// Static facts the daemon passes in.
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub struct ControlsConfig {
+    /// The context engine's compaction threshold (fraction of the input
+    /// budget), when known.
+    pub compaction_threshold: Option<f64>,
+}
+
+/// Turns scanned backwards for the most recent provider request.
+const LAST_REQUEST_TURN_SCAN: usize = 20;
+/// Transcript pages scanned backwards for the most recent summary.
+const SUMMARY_SCAN_PAGES: usize = 25;
+
+/// Session controls. See the module docs.
+#[derive(Clone)]
+pub struct SessionControlService {
+    ctx: Arc<ServiceContext>,
+    catalog: Arc<dyn ModelCatalog>,
+    usage: Option<Arc<dyn UsageRepo>>,
+    config: ControlsConfig,
+}
+
+impl std::fmt::Debug for SessionControlService {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("SessionControlService")
+            .field("config", &self.config)
+            .field("usage", &self.usage.is_some())
+            .finish_non_exhaustive()
+    }
+}
+
+impl SessionControlService {
+    /// New service.
+    #[must_use]
+    pub fn new(
+        ctx: Arc<ServiceContext>,
+        catalog: Arc<dyn ModelCatalog>,
+        usage: Option<Arc<dyn UsageRepo>>,
+        config: ControlsConfig,
+    ) -> Self {
+        Self {
+            ctx,
+            catalog,
+            usage,
+            config,
+        }
+    }
+
+    /// Change the provider / model / reasoning effort of a session from its
+    /// next turn on. Validated against the catalog; idempotent.
+    pub async fn set_model(
+        &self,
+        principal: &Principal,
+        id: &SessionId,
+        selection: ModelSelection,
+    ) -> ServiceResult<ModelChange> {
+        let cmd = self.ctx.command(principal, "session.set_model");
+        self.ctx
+            .traced(&cmd, Some(*id), async {
+                self.ctx
+                    .retry_races(|| {
+                        let selection = selection.clone();
+                        async move {
+                            let (current, _) = self
+                                .ctx
+                                .authorize_session(principal, id, Operation::Update)
+                                .await?;
+                            if let Some(want) = selection.expected_revision
+                                && want != current.revision
+                            {
+                                return Err(ServiceError::conflict(format!(
+                                    "session changed: expected revision {}, found {}",
+                                    want.get(),
+                                    current.revision.get()
+                                ))
+                                .with_detail("current_revision", current.revision.get()));
+                            }
+                            let mut config = current.value.config.clone();
+                            if let Some(p) = selection.provider {
+                                config.provider = p;
+                            }
+                            if let Some(m) = selection.model {
+                                config.model = m;
+                            }
+                            if let Some(e) = selection.reasoning_effort {
+                                config.reasoning_effort = e;
+                            }
+                            let info = validate_selection(
+                                self.catalog.as_ref(),
+                                config.provider.as_ref(),
+                                config.model.as_ref(),
+                                config.reasoning_effort,
+                            )
+                            .await?;
+                            let before = &current.value.config;
+                            let mut changed = Vec::new();
+                            if config.provider != before.provider {
+                                changed.push("config.provider");
+                            }
+                            if config.model != before.model {
+                                changed.push("config.model");
+                            }
+                            if config.reasoning_effort != before.reasoning_effort {
+                                changed.push("config.reasoning_effort");
+                            }
+                            if changed.is_empty() {
+                                return Ok(ModelChange {
+                                    session: current,
+                                    model: info,
+                                });
+                            }
+                            let mut s = current.value.clone();
+                            let now = self.ctx.now();
+                            s.update_config(config, now)?;
+                            s.updated_at = now;
+                            let mut fields = vec!["config".to_owned()];
+                            fields.extend(changed.into_iter().map(str::to_owned));
+                            let ev = self.ctx.event(
+                                &cmd,
+                                s.id,
+                                EventPayload::SessionUpdated(SessionUpdatedPayload {
+                                    changed_fields: fields,
+                                }),
+                            )?;
+                            let (stored, _) = self
+                                .ctx
+                                .ports
+                                .sessions
+                                .update(s, current.revision, vec![ev])
+                                .await?;
+                            Ok(ModelChange {
+                                session: stored,
+                                model: info,
+                            })
+                        }
+                    })
+                    .await
+            })
+            .await
+    }
+
+    /// Validate the model part of a full configuration replacement
+    /// (`session.update`). Only checks what differs from `current`.
+    pub async fn check_config_change(
+        &self,
+        current: &craft_domain::entities::SessionConfig,
+        next: &craft_domain::entities::SessionConfig,
+    ) -> ServiceResult<()> {
+        if current.provider == next.provider
+            && current.model == next.model
+            && current.reasoning_effort == next.reasoning_effort
+        {
+            return Ok(());
+        }
+        validate_selection(
+            self.catalog.as_ref(),
+            next.provider.as_ref(),
+            next.model.as_ref(),
+            next.reasoning_effort,
+        )
+        .await
+        .map(|_| ())
+    }
+
+    /// Queue a compaction turn. Refused while a turn is active or queued.
+    pub async fn compact(
+        &self,
+        principal: &Principal,
+        id: &SessionId,
+        instructions: Option<String>,
+    ) -> ServiceResult<CompactionStarted> {
+        let cmd = self.ctx.command(principal, "session.compact");
+        self.ctx
+            .traced(&cmd, Some(*id), async {
+                self.ctx
+                    .authorize_session(principal, id, Operation::SubmitInput)
+                    .await?;
+                let instructions = instructions.filter(|t| !t.trim().is_empty());
+                validate_instructions(instructions.as_deref())?;
+                let request = CompactionRequest { instructions };
+                let (turn, _) = self
+                    .ctx
+                    .retry_races(|| create_compaction_turn(&self.ctx, &cmd, id, &request))
+                    .await?;
+                if let Err(e) = self.ctx.collab.scheduler.enqueue(id, &turn.value.id).await {
+                    warn(
+                        &cmd,
+                        "scheduler hand-off failed; compaction stays queued",
+                        &e,
+                    );
+                }
+                let session = self.ctx.ports.sessions.get(id).await?;
+                Ok(CompactionStarted { session, turn })
+            })
+            .await
+    }
+
+    /// Context-window usage of a session.
+    pub async fn context(
+        &self,
+        principal: &Principal,
+        id: &SessionId,
+    ) -> ServiceResult<ContextReport> {
+        let (session, _) = self
+            .ctx
+            .authorize_session(principal, id, Operation::Get)
+            .await?;
+        let session = session.value;
+        let last = self.last_request(&session).await?;
+        let (provider, model, model_source) = match (&session.config.model, &last) {
+            (Some(m), _) => (
+                session.config.provider.clone(),
+                Some(m.clone()),
+                Some(ModelSource::Session),
+            ),
+            (None, Some(inv)) => (
+                Some(inv.provider_id.clone()),
+                Some(inv.model_id.clone()),
+                Some(ModelSource::LastRequest),
+            ),
+            (None, None) => match self.catalog.default_model() {
+                Some((p, m)) => (
+                    session.config.provider.clone().or(p),
+                    Some(m),
+                    Some(ModelSource::Default),
+                ),
+                None => (session.config.provider.clone(), None, None),
+            },
+        };
+        let info = match &model {
+            Some(m) => match self.catalog.lookup(provider.as_ref(), m).await {
+                Ok(lookup) => lookup.info().cloned(),
+                Err(e) => {
+                    tracing::debug!(error = %e, "model facts unavailable for session.context");
+                    None
+                }
+            },
+            None => None,
+        };
+        let usage = last.as_ref().and_then(|i| {
+            i.usage
+                .reported
+                .or(i.usage.estimated)
+                .map(|u| (u, i.started_at))
+        });
+        Ok(ContextReport {
+            session_id: session.id,
+            provider: info.as_ref().map(|i| i.provider_id.clone()).or(provider),
+            model,
+            model_source,
+            context_window: info.as_ref().map(|i| i.capabilities.context_window),
+            max_output_tokens: info.as_ref().and_then(|i| i.capabilities.max_output_tokens),
+            max_context_tokens: session.config.context.max_context_tokens,
+            last_input_tokens: usage.map(|(u, _)| u.input_tokens),
+            last_cached_input_tokens: usage.map(|(u, _)| u.cached_input_tokens),
+            last_request_at: usage.map(|(_, at)| at),
+            strategy: session.config.context.compaction,
+            compaction_threshold: self.config.compaction_threshold,
+            last_compaction: self.last_compaction(&session.id).await?,
+        })
+    }
+
+    /// The most recent provider request with usage numbers: the current
+    /// turn's, else the newest of the last [`LAST_REQUEST_TURN_SCAN`] turns.
+    async fn last_request(&self, session: &Session) -> ServiceResult<Option<ProviderInvocation>> {
+        let invocations = &self.ctx.ports.provider_invocations;
+        let newest_with_usage = |list: Vec<ProviderInvocation>| {
+            list.into_iter()
+                .rev()
+                .find(|i| i.usage.reported.is_some() || i.usage.estimated.is_some())
+        };
+        if let Some(turn) = session.current_turn_id
+            && let Some(found) = newest_with_usage(invocations.list_by_turn(&turn).await?)
+        {
+            return Ok(Some(found));
+        }
+        let turns = super::control::all_turns(&self.ctx, &session.id).await?;
+        for turn in turns.iter().rev().take(LAST_REQUEST_TURN_SCAN) {
+            if Some(turn.value.id) == session.current_turn_id {
+                continue;
+            }
+            if let Some(found) = newest_with_usage(invocations.list_by_turn(&turn.value.id).await?)
+            {
+                return Ok(Some(found));
+            }
+        }
+        Ok(None)
+    }
+
+    /// The newest compaction summary item of the session.
+    async fn last_compaction(&self, session: &SessionId) -> ServiceResult<Option<CompactionInfo>> {
+        let filter = TranscriptFilter {
+            kinds: vec![craft_domain::entities::ItemKind::StatusUpdate],
+            ..TranscriptFilter::default()
+        };
+        let mut anchor = TranscriptAnchor::Latest;
+        for _ in 0..SUMMARY_SCAN_PAGES {
+            let page = self
+                .ctx
+                .ports
+                .transcript
+                .page(session, anchor, 200, &filter)
+                .await?;
+            if let Some(found) = page.items.iter().rev().find_map(|item| {
+                SummaryFacts::from_item(item).map(|facts| CompactionInfo {
+                    item_id: item.id,
+                    facts,
+                })
+            }) {
+                return Ok(Some(found));
+            }
+            match (page.has_more_before, page.first_ordinal()) {
+                (true, Some(first)) => anchor = TranscriptAnchor::Before(first),
+                _ => return Ok(None),
+            }
+        }
+        Ok(None)
+    }
+
+    /// Token and cost totals of a session from the usage records.
+    pub async fn usage(&self, principal: &Principal, id: &SessionId) -> ServiceResult<UsageReport> {
+        self.ctx
+            .authorize_session(principal, id, Operation::Get)
+            .await?;
+        let Some(repo) = &self.usage else {
+            return Err(ServiceError::unsupported(
+                "usage records are not available on this server",
+            ));
+        };
+        let mut by_model: BTreeMap<(String, String), ModelUsageTotals> = BTreeMap::new();
+        let mut totals = UsageTotals::default();
+        let mut page = PageRequest::first(500);
+        loop {
+            let records = repo.list_by_session(id, &page).await?;
+            for r in &records.items {
+                totals.add(r);
+                by_model
+                    .entry((
+                        r.provider_id.as_str().to_owned(),
+                        r.model_id.as_str().to_owned(),
+                    ))
+                    .or_insert_with(|| ModelUsageTotals {
+                        provider: r.provider_id.clone(),
+                        model: r.model_id.clone(),
+                        totals: UsageTotals::default(),
+                    })
+                    .totals
+                    .add(r);
+            }
+            match records.next_cursor {
+                Some(c) => page = PageRequest::after(c, 500),
+                None => break,
+            }
+        }
+        Ok(UsageReport {
+            session_id: *id,
+            totals,
+            by_model: by_model.into_values().collect(),
+        })
+    }
+}

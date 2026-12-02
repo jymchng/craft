@@ -1,0 +1,19 @@
+✻ Sautéed for 41s · done 6:24 PM
+
+● Monitor event: tick 1 of 30 at 18:24:19 · short-deadline ticker
+
+● Monitor event: tick 2 of 30 at 18:24:23 · short-deadline ticker
+
+● Monitor event: tick 3 of 30 at 18:24:27 · short-deadline ticker
+
+● Monitor event: tick 4 of 30 at 18:24:32 · short-deadline ticker
+
+● Monitor event: tick 5 of 30 at 18:24:36 · short-deadline ticker
+
+● Monitor event: [Monitor expired after 20s with 5 events delivered. Re-arm it if you still need the watch.]
+
+  Thought for 6s (ctrl+o to expand)
+
+● ok
+
+✻ Worked for 10s · done 6:24 PM

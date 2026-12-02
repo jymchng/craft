@@ -1,0 +1,10 @@
+$ (cwd=$STUDY/project-both) npx --yes skills@1.9.1 remove --all
+│
+◇  Found 4 unique installed skill(s)
+│
+◇  Removal process complete
+│
+◆  Successfully removed 4 skill(s)
+│
+└  Done!
+exit=0

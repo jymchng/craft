@@ -62,6 +62,7 @@ pub const fn method_status(method: Method) -> Status {
         // project / workspace
         ProjectCreate | ProjectGet | ProjectList | ProjectUpdate | ProjectDelete
         | WorkspaceCreate | WorkspaceGet | WorkspaceList | WorkspaceDelete => Implemented,
+        WorkspaceListFiles | WorkspaceStatus | WorkspaceDiff => Implemented,
         WorkspaceUpdate => NotYet("WorkspaceService has no update operation"),
         WorkspaceSnapshot | WorkspaceRestore => {
             NotYet("workspace snapshots arrive with the runtime wave")
@@ -83,7 +84,11 @@ pub const fn method_status(method: Method) -> Status {
         | SessionCancel
         | SessionTerminate
         | SessionSetExecutionMode
-        | SessionTree => Implemented,
+        | SessionTree
+        | SessionSetModel
+        | SessionCompact
+        | SessionContext
+        | SessionUsage => Implemented,
         SessionSubscribe | SessionUnsubscribe => Partial(
             "bidirectional transports only (WebSocket, unix socket); use GET /sse/... over HTTP",
         ),
@@ -109,7 +114,8 @@ pub const fn method_status(method: Method) -> Status {
             Partial("needs a ProcessControl backend; answers unsupported_capability until attached")
         }
         // catalogs
-        ProviderList | ModelList | ToolList | SkillList | WorkflowList => NotYet(NO_CATALOG),
+        ProviderList | ModelList => Implemented,
+        ToolList | SkillList | WorkflowList => NotYet(NO_CATALOG),
         // artifacts
         ArtifactGet | ArtifactList | ArtifactRead => {
             NotYet("no artifact service in the application layer yet")

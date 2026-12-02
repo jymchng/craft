@@ -86,6 +86,20 @@ Deprecation note for implementers of clients: `item.*` events and `Item` remain 
 conversation view; `message.*` and `transcript.*` are the canonical, durable
 transcript. Neither is deprecated.
 
+## Additive revision: session controls and workspace views
+
+Added **within protocol version 1**: `PROTOCOL_VERSION` is unchanged and every
+change is additive.
+
+| Addition | Compatibility notes |
+|---|---|
+| Methods `session.set_model`, `session.compact`, `session.context`, `session.usage`, `workspace.list_files`, `workspace.status`, `workspace.diff` | New methods. Older servers answer `-32601 method_not_found`; clients check `system.capabilities` (`methods`) before offering the matching command. |
+| `provider.list`, `model.list` implemented | Registered since the first revision (answered `-32009` with `not_implemented`); the result types are unchanged. |
+| `session.update` validates a changed model selection | A configuration whose `provider` / `model` / `reasoning_effort` differs from the stored one is checked against the provider registry like `session.set_model` (`-32003`, `details.code`). Unchanged selections, and every other field, behave as before. A server without a provider registry refuses explicit model selections. |
+| Extension events `context.compacted` (new payload fields `trigger`, `tokens_before`, `tokens_after`) and `context.compaction_skipped` | Outside the typed catalog; receivers skip unknown event types (see [events.md](events.md#extension-events-outside-the-catalog)). |
+| Compaction turns | A turn whose input item is a `status_update` (not a `user_message`). `Turn.input_message_id` still names the input item. Clients that render a turn's input must not assume it is a user message. |
+| Enums `ModelSource`, `WorkspaceEntryKind`, `FileListingSource`, `WorkspaceChangeKind` | Forward-compatible (`unknown` catch-all). |
+
 ## Additive revision: ephemeral stream delivery (`stream.notify`)
 
 Added **within protocol version 1** (ADR 0015): `PROTOCOL_VERSION` is unchanged.

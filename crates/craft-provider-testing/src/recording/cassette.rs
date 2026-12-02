@@ -376,11 +376,12 @@ pub enum StreamEnd {
     /// The consumer dropped the body before the server closed it. The recording holds
     /// everything the consumer read.
     ///
-    /// This is **not** by itself a sign of cancellation: an SSE adapter stops reading at
-    /// the protocol's terminal event (`message_stop`, `[DONE]`) and drops the body
-    /// without waiting for the transport-level end, so every successful live stream is
-    /// recorded as `Dropped` with a complete event sequence. A cancelled call is
-    /// `Dropped` with a body that lacks the terminal event.
+    /// This is **not** by itself a sign of cancellation. The adapters read a stream to
+    /// its end after the protocol's terminal event (`message_stop`, `[DONE]`) within a
+    /// small budget, so a successful stream normally ends `Clean`; it is `Dropped` with
+    /// a complete event sequence when the server kept the body open past that budget,
+    /// and in cassettes recorded before the adapters drained their bodies. A cancelled
+    /// call is `Dropped` with a body that lacks the terminal event.
     Dropped,
 }
 

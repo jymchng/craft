@@ -30,6 +30,8 @@
 //! 2. **supervisor**: stop assigning turns, cancel running turns and park
 //!    them (`recovering`, never `completed`), shut the process manager down
 //!    according to `[shutdown] process_policy`;
+//!    then **MCP servers**: close connections, kill stdio servers that do not
+//!    exit;
 //! 3. **process recorder**: drain reported process lifecycle;
 //! 4. **relay and sweeper**: deliver what is committed, stop;
 //! 5. **executors**: release;
@@ -372,8 +374,11 @@ impl Daemon {
             ),
         }
 
-        // 7. owned background tasks (the relay also applies the settlement
-        // follow-ups: child results, parent wake-ups, cascades, late steers).
+        // 7. owned background tasks. MCP servers connect in the background;
+        // their tools appear in the registry when each server is ready. The
+        // relay also applies the settlement follow-ups: child results, parent
+        // wake-ups, cascades, late steers.
+        composition.mcp.start_eager();
         running.relay = Some(composition.services.start_relay());
         running.sweeper = Some(composition.services.start_approval_sweeper());
 
@@ -524,6 +529,7 @@ impl Running {
                 worker,
                 executors,
                 process_recorder,
+                mcp,
                 ..
             } = composition;
 
@@ -539,6 +545,21 @@ impl Running {
             {
                 Some(r) => report.supervisor = Some(r),
                 None => cut = true,
+            }
+
+            // 2b. MCP servers: close connections, kill stdio servers that do
+            // not exit (no turn uses them any more).
+            let budget = remaining(STORAGE_RESERVE);
+            if self
+                .bounded(
+                    "mcp servers",
+                    budget + FAST_STEP_GRACE,
+                    mcp.shutdown(budget),
+                )
+                .await
+                .is_none()
+            {
+                cut = true;
             }
 
             // 3. process lifecycle reported so far.

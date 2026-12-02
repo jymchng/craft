@@ -28,6 +28,7 @@ missed from durable history.
 | `craft-permissions` | Policy engine, approval broker, audit. |
 | `craft-artifacts` | Content-addressed artifact storage. |
 | `craft-tools` | Tool registry and permission-gated tool lifecycle. |
+| `craft-mcp` | Model Context Protocol client: stdio/HTTP servers whose tools run through the tool lifecycle ([guide](docs/extensions/mcp.md)). |
 | `craft-runtime` | Agent loop and context engine. |
 | `craft-client` | The Rust SDK for the protocol: transports, typed API, replayable subscriptions. |
 | `craft-cli` | The `craft` executable: a protocol client plus daemon management and local diagnostics. |

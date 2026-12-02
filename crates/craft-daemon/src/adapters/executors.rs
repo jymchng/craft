@@ -123,6 +123,45 @@ impl WorkspaceExecutor {
         roots
     }
 
+    /// Whether the policy of the executor routed for `path` treats it as
+    /// sensitive for reading (`.env`, private keys, `.git/config`, ...: the
+    /// policy's `SensitivePaths`), so it must never be listed, shown or read.
+    ///
+    /// The check is lexical (nothing is touched on disk): `path` must be
+    /// absolute and under a recorded root, either as recorded or in canonical
+    /// form. A path under no recorded root, a relative path, or one with `.`
+    /// / `..` components below its root counts as sensitive (denied).
+    ///
+    /// Used by callers that learn paths from somewhere other than the
+    /// executor's own file system calls (for example `git ls-files`), which
+    /// would otherwise bypass the executor's listing filter.
+    #[must_use]
+    pub fn is_sensitive(&self, path: &Path) -> bool {
+        if !path.is_absolute() {
+            return true;
+        }
+        let Some(route) = self.find(path) else {
+            return true;
+        };
+        let relative = path
+            .strip_prefix(&route.recorded)
+            .or_else(|_| path.strip_prefix(&route.canonical));
+        let Ok(relative) = relative else {
+            return true;
+        };
+        if relative
+            .components()
+            .any(|c| !matches!(c, std::path::Component::Normal(_)))
+        {
+            return true;
+        }
+        route
+            .executor
+            .policy()
+            .guard()
+            .is_sensitive(&route.canonical.join(relative), false)
+    }
+
     /// The most specific route containing `path` (longest root wins).
     fn find(&self, path: &Path) -> Option<Route> {
         let routes = self.routes.read().unwrap_or_else(PoisonError::into_inner);
@@ -392,5 +431,29 @@ mod tests {
         std::fs::create_dir(&managed).unwrap();
         let exec = executor(&managed);
         assert!(exec.add_root(&dir.path().join("nope")).is_err());
+    }
+
+    #[test]
+    fn sensitivity_follows_the_routed_policy_and_denies_unrouted_paths() {
+        let dir = tempfile::tempdir().unwrap();
+        let managed = dir.path().join("managed");
+        let ws = dir.path().join("ws");
+        std::fs::create_dir(&managed).unwrap();
+        std::fs::create_dir(&ws).unwrap();
+        let exec = executor(&managed);
+        exec.add_root(&ws).unwrap();
+        let canonical = std::fs::canonicalize(&ws).unwrap();
+
+        assert!(!exec.is_sensitive(&ws.join("src/main.rs")));
+        assert!(!exec.is_sensitive(&canonical.join("src/main.rs")));
+        assert!(!exec.is_sensitive(&ws.join(".env.example")));
+        assert!(exec.is_sensitive(&ws.join(".env")));
+        assert!(exec.is_sensitive(&canonical.join("config/.env.local")));
+        assert!(exec.is_sensitive(&ws.join(".git/config")));
+        assert!(exec.is_sensitive(&ws.join("keys/id_ed25519")));
+        // Unrouted, relative or non-normal paths are denied.
+        assert!(exec.is_sensitive(&dir.path().join("elsewhere/a.txt")));
+        assert!(exec.is_sensitive(Path::new("src/main.rs")));
+        assert!(exec.is_sensitive(&ws.join("../elsewhere/a.txt")));
     }
 }

@@ -1,0 +1,14 @@
+{
+  "version": 3,
+  "skills": {
+    "std": {
+      "source": "$STUDY/ai-skills-copy",
+      "sourceType": "local",
+      "sourceUrl": "$STUDY/ai-skills-copy",
+      "skillFolderHash": "b92c406c46844c0c63b0de39cc862528e460ffbdf027b940132ad686d3dff0ff",
+      "installedAt": "2026-12-01T19:01:20.307Z",
+      "updatedAt": "2026-12-01T19:01:20.307Z"
+    }
+  },
+  "dismissed": {}
+}

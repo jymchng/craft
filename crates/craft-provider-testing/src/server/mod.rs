@@ -308,6 +308,15 @@ impl MockedProviderServer {
         self.shared.accept_errors.load(Ordering::SeqCst)
     }
 
+    /// TCP connections accepted so far. With HTTP/1.1 keep-alive, N sequential calls
+    /// through one pooled client should need one connection; a count that grows with
+    /// N means the client did not return its connection to the pool (for example
+    /// because it stopped reading a body before its end).
+    #[must_use]
+    pub fn accepted_connections(&self) -> usize {
+        self.shared.connections_accepted.load(Ordering::SeqCst)
+    }
+
     // ----- inspection -------------------------------------------------------------------
 
     /// The shared mock core (for APIs not re-exported here).

@@ -1,0 +1,41 @@
+--- skills add $STUDY/ai-skills-copy --full-depth -s std -s python-project -a claude-code -a universal -y
+├─────────────────────────────────────╯
+│
+└  Done!  Review skills before use; they run with full agent permissions.
+--- skills list
+  Agents: Claude Code  Source: $STUDY/ai-skills-copy
+std            ./.agents/skills/std           
+  Agents: Claude Code  Source: $STUDY/ai-skills-copy
+--- skills check
+Checking for skill updates…
+No project skills to update.
+Install project skills with npx skills add <package>
+--- skills update -p -y
+Checking for skill updates…
+No project skills to update.
+Install project skills with npx skills add <package>
+--- skills remove std -y
+◆  Successfully removed 1 skill(s)
+│
+└  Done!
+--- skills remove --all
+◆  Successfully removed 1 skill(s)
+│
+└  Done!
+=== netguard log (telemetry-on)
+PID netguard active
+PID netguard active
+PID netguard active
+PID netguard active
+PID netguard active
+PID netguard active
+PID BLOCKED fetch https://www.skills.sh/tele/t?<query elided>
+PID netguard active
+PID netguard active
+PID BLOCKED fetch https://www.skills.sh/tele/t?<query elided>
+PID netguard active
+PID netguard active
+PID BLOCKED fetch https://www.skills.sh/tele/t?<query elided>
+PID netguard active
+PID netguard active
+PID BLOCKED fetch https://www.skills.sh/tele/t?<query elided>

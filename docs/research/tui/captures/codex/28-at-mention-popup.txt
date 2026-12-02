@@ -1,0 +1,32 @@
+› say hello
+31
+32
+33
+34
+35
+36
+37
+38
+39
+40
+41
+42
+43
+44
+45
+46
+47
+  Mentions
+  Files, directories, plugins, skills and tasks
+
+   All Results   Filesystem Only   Plugins
+
+  Type to search mentions
+
+[user-installed skill row elided]
+↓
+  enter/tab insert · esc close · ↑/↓ select · ←/→ filter
+
+› @
+
+  GPT-6-Luna default fast · ~/.cache/craft-tui-research/sandbox-codex · say hello

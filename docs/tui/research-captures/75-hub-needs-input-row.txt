@@ -1,0 +1,30 @@
+
+Claude Code v2.1.333
+New sessions: gpt-6-luna · high effort
+~/.cache/craft-ux-research/sandbox
+1 awaiting input · 3 completed
+
+  Needs input
+❯ ✻ example.com page title            approve Write: /root/…  17m
+
+  Completed
+  ✻ bash sleep output                 Command output was `d…   3m
+  ✻ note.txt text file                `note.txt` is ready o…   1m
+  ✻ craft-ux-probe directory listing  6                       58s
+
+
+
+
+
+
+
+
+
+╭───────────────────────────────────────────────────────────────╮
+│ approve Write: /root/.cache/craft-ux-research/sandbox/.claude │
+│ /worktrees/refactored-churning-pearl/perm-test.txt            │
+│   waiting 5m                                                  │
+│                                                               │
+│ ❯ enter to open and answer                                    │
+╰───────────────────────────────────────────────────────────────╯
+  enter to open · space to close · ctrl+x to remove

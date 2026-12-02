@@ -5,7 +5,7 @@
     {
       "call": "complete",
       "outcome": {
-        "kind": "model_not_found",
+        "kind": "configuration",
         "result": "error",
         "retryable": false,
         "status": 404

@@ -1,0 +1,39 @@
+› say hello
+39
+40
+41
+42
+43
+44
+45
+46
+47
+48
+49
+50
+51
+52
+53
+54
+55
+56
+57
+58
+59
+60
+✓ • 171ms
+
+  Worked for <1s • 17:47
+
+• Model changed to gpt-6-luna medium for Plan mode.
+
+• Model changed to gpt-6-luna default for Default mode.
+
+• Model changed to gpt-6-luna medium for Plan mode.
+
+• Model changed to gpt-6-luna default for Default mode.
+
+! seq 1 60
+
+  GPT-6-Luna medium fast · ~/.cache/craft-tui-research/sandbox-codex · say hello
+  reverse-i-search: seq  enter accept · esc cancel

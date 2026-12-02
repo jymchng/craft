@@ -60,6 +60,7 @@ use std::sync::Arc;
 
 use super::approval::{ApprovalService, ApprovalSweeper, SweeperHandle};
 use super::attachment::{AttachmentService, ServerCapabilities};
+use super::catalog::{CatalogService, ModelCatalog, NoModelCatalog};
 use super::context::ServiceContext;
 use super::diagnostics::DiagnosticsService;
 use super::event::EventService;
@@ -70,7 +71,10 @@ use super::recovery::RecoveryService;
 use super::relay::{OutboxRelay, RelayHandle};
 use super::session::SessionService;
 use super::settlement::{ReactingSink, SettlementReactor};
+use super::session_controls::{ControlsConfig, SessionControlService};
 use super::turn::TurnService;
+use super::workspace_view::{NoWorkspaceInspector, WorkspaceInspector, WorkspaceViewService};
+use crate::ports::UsageRepo;
 
 /// Every service, wired over one context and one subscription hub.
 #[derive(Debug, Clone)]
@@ -99,6 +103,48 @@ pub struct Services {
     pub recovery: RecoveryService,
     /// Health checks and inspection.
     pub diagnostics: DiagnosticsService,
+    /// Providers and models (`provider.list`, `model.list`).
+    pub catalog: CatalogService,
+    /// Model switching, manual compaction, context and usage reports.
+    pub controls: SessionControlService,
+    /// Workspace files, git status and diff.
+    pub workspace_view: WorkspaceViewService,
+}
+
+/// The out-call ports of the session controls, wired by the composition root.
+/// [`Services::new`] uses [`ServiceExtensions::default`]: no catalog, no usage
+/// records, no workspace inspector (those operations answer `unsupported` or
+/// refuse model selections).
+#[derive(Clone)]
+pub struct ServiceExtensions {
+    /// Provider / model registry.
+    pub catalog: Arc<dyn ModelCatalog>,
+    /// Durable usage records.
+    pub usage: Option<Arc<dyn UsageRepo>>,
+    /// Read-only workspace inspection.
+    pub inspector: Arc<dyn WorkspaceInspector>,
+    /// Static facts for reports.
+    pub controls: ControlsConfig,
+}
+
+impl Default for ServiceExtensions {
+    fn default() -> Self {
+        Self {
+            catalog: Arc::new(NoModelCatalog),
+            usage: None,
+            inspector: Arc::new(NoWorkspaceInspector),
+            controls: ControlsConfig::default(),
+        }
+    }
+}
+
+impl std::fmt::Debug for ServiceExtensions {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("ServiceExtensions")
+            .field("usage", &self.usage.is_some())
+            .field("controls", &self.controls)
+            .finish_non_exhaustive()
+    }
 }
 
 impl Services {
@@ -112,7 +158,16 @@ impl Services {
     #[must_use]
     pub fn with_capabilities(ctx: Arc<ServiceContext>, capabilities: ServerCapabilities) -> Self {
         let hub = SubscriptionHub::new(Arc::clone(&ctx));
+        let ext = ServiceExtensions::default();
         Self {
+            catalog: CatalogService::new(Arc::clone(&ctx), Arc::clone(&ext.catalog)),
+            controls: SessionControlService::new(
+                Arc::clone(&ctx),
+                Arc::clone(&ext.catalog),
+                ext.usage.clone(),
+                ext.controls,
+            ),
+            workspace_view: WorkspaceViewService::new(Arc::clone(&ctx), Arc::clone(&ext.inspector)),
             projects: ProjectService::new(Arc::clone(&ctx)),
             workspaces: WorkspaceService::new(Arc::clone(&ctx)),
             sessions: SessionService::new(Arc::clone(&ctx)),
@@ -126,6 +181,20 @@ impl Services {
             hub,
             ctx,
         }
+    }
+
+    /// Replace the session-control ports (catalog, usage, inspector).
+    #[must_use]
+    pub fn with_extensions(mut self, ext: ServiceExtensions) -> Self {
+        self.catalog = CatalogService::new(Arc::clone(&self.ctx), Arc::clone(&ext.catalog));
+        self.controls = SessionControlService::new(
+            Arc::clone(&self.ctx),
+            Arc::clone(&ext.catalog),
+            ext.usage,
+            ext.controls,
+        );
+        self.workspace_view = WorkspaceViewService::new(Arc::clone(&self.ctx), ext.inspector);
+        self
     }
 
     /// Start the outbox relay that feeds the hub from the durable outbox and

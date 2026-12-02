@@ -706,13 +706,8 @@ async fn h2_error_wrong_path() {
     );
     assert_eq!(e.status(), Some(404));
     assert!(!e.is_retryable());
-    assert!(
-        matches!(
-            e.kind(),
-            ProviderErrorKind::ModelNotFound | ProviderErrorKind::Configuration
-        ),
-        "{e}"
-    );
+    // A wrong path is never a missing model, whatever the 404 body says.
+    assert!(matches!(e.kind(), ProviderErrorKind::Configuration), "{e}");
     s.finish(
         "A base_url with a wrong path prefix: what the endpoint answers for an unknown route.",
     )

@@ -1,0 +1,30 @@
+  same “line number N” pattern. No other content is present.
+
+  calc.py
+  The file defines five basic arithmetic functions: addition,
+  subtraction, multiplication, modulo, and division. Division
+  explicitly raises ZeroDivisionError when the divisor is zero.
+  When run directly, it prints sample results for addition,
+  subtraction, multiplication, and division.
+
+  greet.js
+  The file defines a greet function that returns a personalized
+  “Hello” greeting. Its shout function uppercases the greeting
+  produced by greet. Both functions are exported through
+  module.exports.
+
+  Makefile
+  The Makefile defines test, slow, and fail targets. test runs
+  calc.py with Python 3, while slow prints eight ticks with a
+  one-second pause between them. fail prints “about to fail” and
+  exits with status 3.
+
+  result: All four files were read and described, with the
+  Makefile handled by a nested agent.
+
+✻ Brewed for 4m 5s · done 9:36 PM
+
+──────────────────────────────────────── docs .claude inventory ─
+❯ 
+─────────────────────────────────────────────────────────────────
+  ⏵⏵ accept edits on (shift+tab to cycle)

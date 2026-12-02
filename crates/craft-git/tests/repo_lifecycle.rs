@@ -214,6 +214,58 @@ async fn changed_files_vs_head_and_base_commit() {
 }
 
 #[tokio::test]
+async fn list_files_applies_ignore_rules_and_limits() {
+    require_git!();
+    let tmp = tempfile::tempdir().unwrap();
+    let repo = repo_with_commit(&client(), &tmp.path().join("r")).await;
+    write(&repo.root().join(".gitignore"), "*.log\ntarget/\n").await;
+    write(&repo.root().join("debug.log"), "noise\n").await;
+    write(&repo.root().join("target/out.bin"), "build\n").await;
+    write(&repo.root().join("notes with space.txt"), "x\n").await;
+    write(&repo.root().join("src/new.rs"), "fn n() {}\n").await;
+    write(&repo.root().join(".git/info/exclude"), "secret-local.txt\n").await;
+    write(&repo.root().join("secret-local.txt"), "x\n").await;
+
+    let all = repo.list_files(&[], 1 << 20).await.unwrap();
+    assert!(!all.truncated);
+    let mut names: Vec<&str> = all.paths.iter().map(|p| p.to_str().unwrap()).collect();
+    names.sort_unstable();
+    assert_eq!(
+        names,
+        [
+            ".gitignore",
+            "README.md",
+            "notes with space.txt",
+            "src/lib.rs",
+            "src/new.rs"
+        ]
+    );
+
+    // Literal pathspecs restrict the listing.
+    let src = repo
+        .list_files(&[PathBuf::from("src")], 1 << 20)
+        .await
+        .unwrap();
+    let mut src = src.paths;
+    src.sort();
+    assert_eq!(
+        src,
+        [PathBuf::from("src/lib.rs"), PathBuf::from("src/new.rs")]
+    );
+    assert!(
+        repo.list_files(&[PathBuf::from("../outside")], 1 << 20)
+            .await
+            .is_err()
+    );
+
+    // A small output budget cuts at a complete path.
+    let cut = repo.list_files(&[], 16).await.unwrap();
+    assert!(cut.truncated);
+    assert_eq!(cut.paths.len(), 1);
+    assert!(all.paths.contains(&cut.paths[0]));
+}
+
+#[tokio::test]
 async fn odd_file_names_survive_status_add_commit_and_diff() {
     require_git!();
     let tmp = tempfile::tempdir().unwrap();

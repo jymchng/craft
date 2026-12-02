@@ -9,7 +9,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use craft_application::services::testing::Harness;
-use craft_application::services::{RelayHandle, Services};
+use craft_application::services::{RelayHandle, ServiceExtensions, Services};
 use craft_server::{
     AuthPolicy, MemoryTokenStore, NewToken, Server, ServerConfig, ServerHandle, TokenStore,
 };
@@ -25,6 +25,8 @@ pub struct Options {
     pub auth: AuthPolicy,
     pub unix: bool,
     pub tune: fn(&mut ServerConfig),
+    /// Session-control ports (catalog, usage, inspector) for the services.
+    pub extensions: fn(&Harness) -> ServiceExtensions,
 }
 
 impl Default for Options {
@@ -33,6 +35,7 @@ impl Default for Options {
             auth: AuthPolicy::Required,
             unix: true,
             tune: |_| {},
+            extensions: |_| ServiceExtensions::default(),
         }
     }
 }
@@ -64,7 +67,8 @@ impl TestServer {
         dir: TempDir,
         tokens: Arc<dyn TokenStore>,
     ) -> Self {
-        let services = Services::new(Arc::clone(&harness.ctx));
+        let services =
+            Services::new(Arc::clone(&harness.ctx)).with_extensions((opts.extensions)(&harness));
         let relay: RelayHandle = services.start_relay();
         let mut config = ServerConfig::loopback_ephemeral().with_auth(opts.auth);
         config.limits.auth_failure_delay = Duration::from_millis(20);

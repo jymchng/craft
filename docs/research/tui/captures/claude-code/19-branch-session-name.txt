@@ -1,0 +1,10 @@
+  ⎿  Branched session "trybranch". You're now in the new one (<session-id>). Back to the
+     original: /resume <session-id>, or claude -r <session-id> in a new
+     terminal.
+
+──────────────────────────────────────────────────────────────────────────────────────────────────────────── trybranch ─
+❯ 
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  [sb] gpt-6-luna | ctx 3% | sandbox-cc
+  ⏸ manual mode on · ← N agents
+

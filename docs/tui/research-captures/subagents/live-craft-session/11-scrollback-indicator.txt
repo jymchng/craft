@@ -1,0 +1,17 @@
+When scrolled up in the attached main view (`PgUp`) the last transcript row carries a right-aligned
+`Jump to bottom (ctrl+End) ↓` indicator; `Ctrl+End` jumps back. Panel focus hint `↑/↓ to select` and
+`enter to view` on a selected row.
+
+  <last visible transcript line>                                          Jump to bottom (ctrl+End) ↓
+                                                                          ✘ Auto-update failed · Run claude doctor
+─────────────────────────────────────────────────────────────────────────────────────── craft ─
+❯ <prompt text>
+───────────────────────────────────────────────────────────────────────────────────────────────
+
+  ↑/↓ to select
+
+❯ ● main
+  ◯ general-purpose       waiting on 1 shell · <task description> · since 4:23 PM
+  ◯ general-purpose       Waiting for <thing>                                  4h 15m 30s · ↓ 513.9k tokens
+  ◯ general-purpose       Updating <file>                                      4h 15m 29s · ↓ 464.5k tokens
+  ↓ 9 more

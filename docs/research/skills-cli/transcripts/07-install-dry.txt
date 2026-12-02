@@ -1,0 +1,4 @@
+$ (cwd=$STUDY/project) npx --yes skills@1.9.1 experimental_install -a universal --dry-run
+│
+●  6 skills already installed (use --force to reinstall)
+exit=0

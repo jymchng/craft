@@ -202,6 +202,13 @@ const CHECKPOINTS: &[(&str, Node)] = &[
     ("ignored_dirs", Node::Leaf),
 ];
 
+const MEMORY: &[(&str, Node)] = &[
+    ("enabled", Node::Leaf),
+    ("auto_recall", Node::Leaf),
+    ("recall_max_entries", Node::Leaf),
+    ("recall_max_bytes", Node::Leaf),
+];
+
 pub(crate) const ROOT: &[(&str, Node)] = &[
     ("config_version", Node::Leaf),
     ("server", Node::Table(SERVER)),
@@ -219,6 +226,7 @@ pub(crate) const ROOT: &[(&str, Node)] = &[
     ("shutdown", Node::Table(SHUTDOWN)),
     ("tui", Node::Table(TUI)),
     ("checkpoints", Node::Table(CHECKPOINTS)),
+    ("memory", Node::Table(MEMORY)),
 ];
 
 /// A deprecated configuration key.

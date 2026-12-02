@@ -156,13 +156,13 @@ async fn assert_exercised(repo: &dyn MemoryRepository, scope: &MemoryScope) {
 #[tokio::test]
 async fn fresh_database_has_the_memory_tables_and_version() {
     let env = common::file_env().await;
-    assert_eq!(latest_schema_version(), MEMORY_VERSION);
+    assert!(latest_schema_version() >= MEMORY_VERSION);
     let names = tables(&env.path).await;
     for t in MEMORY_TABLES {
         assert!(names.iter().any(|n| n == t), "missing table {t}");
     }
     let health = env.store.health().await.unwrap();
-    assert_eq!(health.schema_version, MEMORY_VERSION);
+    assert_eq!(health.schema_version, latest_schema_version());
     assert!(health.foreign_keys);
     let report = env.store.integrity_check().await.unwrap();
     assert!(report.ok, "{:?}", report.problems);
@@ -258,7 +258,7 @@ async fn upgrade_keeps_data(previous: Migrator) {
     .unwrap();
     assert_eq!(
         upgraded.health().await.unwrap().schema_version,
-        MEMORY_VERSION
+        latest_schema_version()
     );
     let kept = common::ports(&upgraded)
         .sessions

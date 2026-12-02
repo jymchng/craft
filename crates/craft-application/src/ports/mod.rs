@@ -40,6 +40,7 @@ mod recovery;
 mod replay;
 mod runtime;
 mod session;
+mod session_memory;
 mod skills;
 mod telemetry;
 mod tenancy;
@@ -96,6 +97,12 @@ pub use replay::{
 pub use runtime::{LeaseRepo, RuntimeRepo, WorkerRepo};
 pub use session::{
     ArchivedFilter, ParentFilter, SessionFilter, SessionQuery, SessionRepo, SessionSortKey,
+};
+pub use session_memory::{
+    CheckedMemory, ClaimProbe, IndexedMemory, MAX_SEARCH_LIMIT, MemoryCallContext, MemoryHit,
+    MemoryIndexSnapshot, MemoryRequest, MemoryResponse, MemorySaveOutcome, MemorySearch,
+    MemorySearchHit, MemorySearchQuery, MemoryWorkspace, SessionMemory, SessionMemoryError,
+    clamp_search_limit, memory_port, sort_hits, unexpected_memory_response,
 };
 pub use skills::{
     MissingSkill, ShadowedSkill, SkillCatalog, SkillListing, SkillProblem, SkillProvenance,

@@ -35,11 +35,18 @@ pub enum PermissionCategory {
     CredentialAccess,
     /// Delegate to child agents.
     AgentDelegation,
+    /// Read the agentic memory store (the `memory` tool's `list`, `view`,
+    /// `search`, `verify`). Touches no workspace file.
+    MemoryRead,
+    /// Write the agentic memory store (the `memory` tool's `save`, `update`,
+    /// `delete`, `link`, `verify` with a mark). Daemon-owned, revisioned,
+    /// reversible; touches no workspace file.
+    MemoryWrite,
 }
 
 impl PermissionCategory {
     /// Every category.
-    pub const ALL: [PermissionCategory; 11] = [
+    pub const ALL: [PermissionCategory; 13] = [
         Self::FilesystemRead,
         Self::FilesystemWrite,
         Self::ShellExecution,
@@ -51,13 +58,15 @@ impl PermissionCategory {
         Self::RemoteExecution,
         Self::CredentialAccess,
         Self::AgentDelegation,
+        Self::MemoryRead,
+        Self::MemoryWrite,
     ];
 
     /// Baseline risk of the category, before considering the specific action.
     #[must_use]
     pub const fn baseline_risk(self) -> RiskLevel {
         match self {
-            Self::FilesystemRead => RiskLevel::Low,
+            Self::FilesystemRead | Self::MemoryRead | Self::MemoryWrite => RiskLevel::Low,
             Self::FilesystemWrite | Self::ProcessManagement | Self::AgentDelegation => {
                 RiskLevel::Medium
             }
@@ -177,11 +186,20 @@ impl PermissionCategory {
     ///
     /// `NetworkAccess` is treated as a read (the built-in `http_fetch` is a
     /// GET with a recorded result); policy still applies to it in plan mode.
+    ///
+    /// `MemoryRead` and `MemoryWrite` are not mutating: the memory store is
+    /// daemon-owned, revisioned and reversible, and saving a note is allowed
+    /// in every mode (WP12, `docs/architecture/memory.md`); policy rules
+    /// still apply to them.
     #[must_use]
     pub const fn is_mutating(self) -> bool {
         !matches!(
             self,
-            Self::FilesystemRead | Self::NetworkAccess | Self::CredentialAccess
+            Self::FilesystemRead
+                | Self::NetworkAccess
+                | Self::CredentialAccess
+                | Self::MemoryRead
+                | Self::MemoryWrite
         )
     }
 }

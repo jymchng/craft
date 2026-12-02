@@ -51,6 +51,9 @@ pub struct CraftConfig {
     pub tui: TuiSettings,
     /// File snapshots for checkpoints and rewind (`[checkpoints]`, ADR 0021).
     pub checkpoints: CheckpointsConfig,
+    /// Agentic memory: the `memory` tool, the memory index and auto-recall
+    /// (`[memory]`, WP12). Never settable from a project or workspace layer.
+    pub memory: MemoryConfig,
 }
 
 impl Default for CraftConfig {
@@ -72,6 +75,7 @@ impl Default for CraftConfig {
             shutdown: ShutdownConfig::default(),
             tui: TuiSettings::default(),
             checkpoints: CheckpointsConfig::default(),
+            memory: MemoryConfig::default(),
         }
     }
 }
@@ -400,6 +404,8 @@ pub const PERMISSION_CATEGORIES: &[&str] = &[
     "remote_execution",
     "credential_access",
     "agent_delegation",
+    "memory_read",
+    "memory_write",
 ];
 
 /// One explicit permission rule (`[[permissions.rules]]`).
@@ -893,6 +899,53 @@ impl Default for CheckpointsConfig {
             skip_binary: false,
             ignored_dirs: vec![".git".to_owned()],
         }
+    }
+}
+
+/// Agentic memory (`[memory]`, WP12, `docs/architecture/memory.md`).
+///
+/// Daemon-owned: the untrusted (project, workspace) configuration layers
+/// cannot set it, so repository content never turns memory on or off or
+/// widens recall.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct MemoryConfig {
+    /// Offer the `memory` tool and the memory index to every session. When
+    /// `false` no memory is read or written (stored memories are kept).
+    pub enabled: bool,
+    /// Inject the bodies of the most relevant memories for the latest user
+    /// message (deterministic full-text ranking, no model call) in addition
+    /// to the index. Off by default: the index plus the tool are enough when
+    /// descriptions are specific, and recall costs prompt bytes every turn.
+    pub auto_recall: bool,
+    /// Most memories auto-recall injects per turn (1 to 10).
+    pub recall_max_entries: u32,
+    /// Most bytes of recalled text per turn (1 KiB to 6 KiB).
+    pub recall_max_bytes: u32,
+}
+
+impl Default for MemoryConfig {
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            auto_recall: false,
+            recall_max_entries: 3,
+            recall_max_bytes: 6 * 1024,
+        }
+    }
+}
+
+impl MemoryConfig {
+    /// `recall_max_entries` clamped to its documented range.
+    #[must_use]
+    pub fn recall_entries(&self) -> u32 {
+        self.recall_max_entries.clamp(1, 10)
+    }
+
+    /// `recall_max_bytes` clamped to its documented range.
+    #[must_use]
+    pub fn recall_bytes(&self) -> usize {
+        self.recall_max_bytes.clamp(1024, 6 * 1024) as usize
     }
 }
 

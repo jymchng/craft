@@ -22,6 +22,7 @@ pub mod event;
 pub mod external;
 pub mod facade;
 pub mod hub;
+pub mod memory_verify;
 pub mod orchestration;
 pub mod permission;
 pub mod principal;
@@ -31,6 +32,7 @@ pub mod relay;
 pub mod rewind;
 pub mod session;
 pub mod session_controls;
+pub mod session_memory;
 pub mod settlement;
 pub mod snapshot;
 pub mod testing;
@@ -71,6 +73,7 @@ pub use hub::{
     CloseReason, EphemeralEvent, EphemeralStats, ResyncReason, SubscribeRequest, Subscription,
     SubscriptionFilter, SubscriptionFrame, SubscriptionHub,
 };
+pub use memory_verify::MemoryVerifier;
 pub use orchestration::{
     ChildInspection, ChildOutcome, ChildStop, ChildView, ChildWorktree, CollectedResult,
     DelegateTask, InTurnResult, OrchestrationService, SpawnChild,
@@ -90,6 +93,10 @@ pub use session::{CreateSession, ForkRequest, SessionPatch, SessionService};
 pub use session_controls::{
     CompactionInfo, CompactionStarted, ContextReport, ControlsConfig, ModelChange, ModelSelection,
     ModelSource, ModelUsageTotals, SessionControlService, UsageReport,
+};
+pub use session_memory::{
+    MAX_NEAR_DUPLICATES, MAX_RECALL_ENTRIES, SessionMemoryConfig, SessionMemoryPorts,
+    SessionMemoryService, untrusted_output_tool,
 };
 pub use settlement::{ReactingSink, SettlementReactor};
 pub use snapshot::SessionSnapshotView;

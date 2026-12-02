@@ -28,6 +28,8 @@ use crate::codec::{DbId, from_doc, from_ts, to_doc, ts};
 use crate::error::{corrupt, db};
 use crate::store::SqliteStore;
 
+mod search;
+
 /// Largest stored entry or revision document (a 16 KiB body plus metadata;
 /// generous so a raised body limit does not need a schema change).
 const MAX_DOC_BYTES: usize = 1024 * 1024;

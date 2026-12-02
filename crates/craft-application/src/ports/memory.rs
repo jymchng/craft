@@ -37,6 +37,7 @@ use craft_domain::entities::{
     MemoryType,
 };
 use craft_domain::ids::MemoryId;
+use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
 use super::{Page, PageRequest, PortError, PortResult};
@@ -406,7 +407,8 @@ pub struct MemoryCaller {
 }
 
 /// How a caller names an entry.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum MemoryTarget {
     /// By id.
     Id(MemoryId),
@@ -421,7 +423,7 @@ pub enum MemoryTarget {
 }
 
 /// A save (`memory save`, `memory.save`).
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct MemorySave {
     /// Name.
     pub name: MemoryName,
@@ -439,7 +441,8 @@ pub struct MemorySave {
 }
 
 /// An edit of an entry's body.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum BodyEdit {
     /// Replace the whole body.
     Replace(String),
@@ -460,7 +463,7 @@ pub enum BodyEdit {
 }
 
 /// An update (`memory update`, `memory.update`): patch semantics.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct MemoryPatch {
     /// Entry.
     pub target: MemoryTarget,

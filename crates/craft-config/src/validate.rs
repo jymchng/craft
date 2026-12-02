@@ -801,6 +801,19 @@ impl CraftConfig {
                 ));
             }
         }
+        let m = &self.memory;
+        if !(1..=10).contains(&m.recall_max_entries) {
+            out.push(Diagnostic::warning(
+                "memory.recall_max_entries",
+                "outside 1 to 10; the nearest bound is used",
+            ));
+        }
+        if !(1024..=6 * 1024).contains(&m.recall_max_bytes) {
+            out.push(Diagnostic::warning(
+                "memory.recall_max_bytes",
+                "outside 1024 to 6144; the nearest bound is used",
+            ));
+        }
     }
 }
 

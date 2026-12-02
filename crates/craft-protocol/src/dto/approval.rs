@@ -32,6 +32,10 @@ wire_enum!(
         CredentialAccess => "credential_access",
         /// Delegate to other agents.
         AgentDelegation => "agent_delegation",
+        /// Read the agentic memory store.
+        MemoryRead => "memory_read",
+        /// Write the agentic memory store.
+        MemoryWrite => "memory_write",
     }
 );
 

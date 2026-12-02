@@ -39,7 +39,9 @@ pub mod index;
 pub mod limits;
 pub mod links;
 pub mod sanitize;
+pub mod search;
 pub mod slug;
+pub mod verify;
 
 pub use claims::extract_claims;
 pub use codec::{

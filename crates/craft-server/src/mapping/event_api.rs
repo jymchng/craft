@@ -97,6 +97,7 @@ fn agent_node(d: &AgentDelegation) -> HandlerResult<AgentNode> {
     Ok(AgentNode {
         delegation: delegation(d)?,
         session: None,
+        activity: None,
     })
 }
 

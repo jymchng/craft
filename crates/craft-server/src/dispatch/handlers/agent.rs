@@ -60,10 +60,10 @@ pub(crate) async fn handle(call: &Call<'_>, request: Request) -> HandlerResult<R
             views.sort_by_key(|v| (v.delegation.created_at, v.delegation.id.to_string()));
             let (page, next) =
                 offset_page(views, p.page.cursor.as_deref(), p.page.effective_limit())?;
-            let items = page
-                .iter()
-                .map(map::node)
-                .collect::<HandlerResult<Vec<_>>>()?;
+            let mut items = Vec::with_capacity(page.len());
+            for v in &page {
+                items.push(map::node_with_activity(&call.svc.ctx.ports, v).await?);
+            }
             Response::AgentList(AgentListResult {
                 items,
                 page: craft_protocol::pagination::PageInfo { next_cursor: next },
@@ -74,7 +74,7 @@ pub(crate) async fn handle(call: &Call<'_>, request: Request) -> HandlerResult<R
             let parent = parent_of(call, &id).await?;
             let view = orch.status(principal, &parent, &id).await?;
             Response::AgentGet(AgentResult {
-                agent: map::node(&view)?,
+                agent: map::node_with_activity(&call.svc.ctx.ports, &view).await?,
             })
         }
         Request::AgentSpawn(p) => {
@@ -83,7 +83,7 @@ pub(crate) async fn handle(call: &Call<'_>, request: Request) -> HandlerResult<R
                 .spawn_child(principal, &parent, map::spawn_request(&p)?)
                 .await?;
             Response::AgentSpawn(AgentResult {
-                agent: map::node(&view)?,
+                agent: map::node_with_activity(&call.svc.ctx.ports, &view).await?,
             })
         }
         Request::AgentCancel(p) => {
@@ -93,7 +93,7 @@ pub(crate) async fn handle(call: &Call<'_>, request: Request) -> HandlerResult<R
                 .cancel_child(principal, &parent, &id, Some("agent.cancel"))
                 .await?;
             Response::AgentCancel(AgentResult {
-                agent: map::node(&view)?,
+                agent: map::node_with_activity(&call.svc.ctx.ports, &view).await?,
             })
         }
         Request::AgentInspect(p) => {
@@ -125,7 +125,7 @@ pub(crate) async fn handle(call: &Call<'_>, request: Request) -> HandlerResult<R
                 .await?;
             let approvals = ports.approvals.list_pending(&child).await?;
             Response::AgentInspect(AgentInspectResult {
-                agent: map::node(&inspection.view)?,
+                agent: map::node_with_activity(&call.svc.ctx.ports, &inspection.view).await?,
                 recent_items: items
                     .items
                     .iter()
@@ -161,7 +161,7 @@ pub(crate) async fn handle(call: &Call<'_>, request: Request) -> HandlerResult<R
                 }
             };
             Response::AgentDelegate(AgentResult {
-                agent: map::node(&view)?,
+                agent: map::node_with_activity(&call.svc.ctx.ports, &view).await?,
             })
         }
         other => {

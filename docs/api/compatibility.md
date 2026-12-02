@@ -171,6 +171,8 @@ All additions are optional members; nothing was removed or renamed.
 | `AgentDelegateParams.child_session_id` is now optional (absent = new child); new `agent_id`, `resume_parent` | requests that always send `child_session_id` keep their meaning | answered `agent.delegate` with not-implemented |
 | `agent.inspect` fills `recent_items` and `pending_approvals` | the members existed (were empty) | empty arrays |
 | `agent.spawn` accepts `new_worktree` / `branch` | the members existed (were rejected) | validation error |
+| `AgentNode.activity` (description, agent type, model, depth, run, tokens, cost, started / last activity, worktree, active children) | ignore it | never send it |
+| `DelegationStatus` gains `needs_input` (derived: running child waiting for approval or input) and `timed_out` (reserved) | read `unknown` (the enum's catch-all) | never send them |
 
 ## Obligations on receivers (what makes additions safe)
 

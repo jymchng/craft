@@ -23,8 +23,8 @@ contract's schema, `result_artifact_ids` = diff artifacts of the delegated turn,
 | Delivery | Who uses it | Parent receives |
 |---|---|---|
 | `notify` | `agent.spawn`, `agent.delegate` without `resume_parent` | only `agent.completed` / `agent.failed` |
-| `wake_parent` | `agent.delegate` with `resume_parent`; the `delegate` tool with `run_in_background` | the event **and** a new parent turn whose input is an `agent_result` item |
-| `await_in_turn` | the `delegate` tool in the foreground (default) | the event; the waiting tool call returns the final report. If the delegating turn ended before the report was consumed (wait timeout, interrupt, crash), the parent is woken like `wake_parent` |
+| `wake_parent` | `agent.delegate` with `resume_parent`; the `delegate` tool in the background (default, `run_in_background` omitted or `true`) | the event **and** a new parent turn whose input is an `agent_result` item |
+| `await_in_turn` | the `delegate` tool in the foreground (`run_in_background: false`) | the event; the waiting tool call returns the final report. If the delegating turn ended before the report was consumed (wait timeout, interrupt, crash), the parent is woken like `wake_parent` |
 
 ### 0.2 Resume model for parents
 
@@ -101,9 +101,9 @@ deliveries, a new turn; its status, turns and items are otherwise untouched.
 
 | Tool | Arguments | Behaviour |
 |---|---|---|
-| `delegate` | `prompt` (required), `description` (3-5 word label = child title), `subagent_type`, `model`, `isolation: "worktree"` (+ `branch`), `budget`, `output_schema`, `expected_output`, `run_in_background`, `wait_timeout_secs` | foreground by default: waits (<= 1500 s) and returns the final report; background returns the ids at once and the report arrives as a wake turn |
+| `delegate` | `prompt` (required), `description` (3-5 word label = child title), `subagent_type`, `model`, `isolation: "worktree"` (+ `branch`), `budget`, `output_schema`, `expected_output`, `run_in_background`, `wait_timeout_secs` | background by default (Claude Code parity): returns the ids at once and the report arrives as a wake turn; `run_in_background: false` waits (<= 1500 s) and returns the final report |
 | `delegation_status` | `delegation_id?` | status, usage (tokens, cost) and final report of one or all children |
-| `delegation_message` | `delegation_id`, `message` | steer a working child, or continue a finished one with a new delegation (`wake_parent`) |
+| `delegation_message` | `delegation_id`, `message` | two explicit outcomes: `queued` (working child: durable steer, read at its next tool round) or `resumed` (finished child: a new `wake_parent` delegation on the same child). A cancelled child is refused |
 
 Agent types: `default` plus the built-ins `general-purpose`, `explore` and `plan`
 (read-only tool allow-lists) from `AgentRegistry::builtin_agent_types`; unknown types
@@ -113,22 +113,42 @@ parent's **remaining** budget, and the depth / fan-out limits of `DelegationLimi
 All three tools need the `AgentDelegation` permission (approval per configuration).
 A repeated `delegate` call (same tool execution) returns the existing delegation.
 
-### 0.7 Known gaps (remaining work)
+### 0.7 What clients get to render a child
+
+* `AgentNode.activity` (`agent.list`, `agent.get`, `agent.spawn`, `agent.delegate`,
+  `agent.inspect`): `description` (child title), `agent_type`, `model`, `depth`, `run`
+  (delegation attempt), `total_tokens` / `cost_micro_usd` (sum over the child's turns),
+  `started_at`, `last_activity_at`, `worktree {path, branch}`, `active_children`. All
+  optional; older servers omit the member.
+* `AgentDelegation.status` is reported as `needs_input` while the delegation runs and
+  the child session waits for an approval or input (the stored status stays `running`;
+  the `agent.list` status filter matches stored statuses). Older clients read `unknown`.
+* Child reports are **scanned** before any model reads them: text imitating harness
+  tags (`<system-reminder>`, `<system>`, `<instructions>`) or conversation turns
+  (`Human:`, `Assistant:`, `User:`, `System:` at a line start) gets a backslash and a
+  `[harness: delegated agent output matched instruction-shaped pattern(s): ...]` line
+  is prepended. The wake turn's input is an `agent_result` **item** (system origin, not
+  a user message), rendered to the model under a header that says the report is data
+  without authority.
+
+### 0.8 Known gaps (remaining work)
 
 * Custom agent definitions from `.claude/agents/*.md` and `.agents/` (frontmatter
   `name`, `description`, `tools`, `model`) are not loaded yet: `AgentDefinition` and
   `AgentProfile::from(&AgentDefinition)` exist, the loader and its registration in
   both the runner's registry and the tool's agent types do not.
-* `DelegationLimits` (depth 2, fan-out 8) are `ServiceLimits` defaults, not yet
-  exposed in `craft-config`; there is no global cap on concurrent child runtimes beyond
-  worker capacity, and built-in children may delegate further within the depth limit
-  (Claude Code forbids nesting).
-* Usage is accounted per child session and shown by `delegation_status`; there is no
-  protocol roll-up of descendants' tokens / cost onto the parent yet.
-* `agent.delegated` / `agent.completed` payloads do not carry the description, agent
-  type, model, elapsed time, token count or last activity a TUI shows for a running
-  child; clients combine `agent.list` (title, status, agent) with the child's own event
-  stream for now.
+* `DelegationLimits` (depth 2, fan-out 8, 16 live descendants) are `ServiceLimits`
+  defaults, not yet exposed in `craft-config` (Claude Code: depth 3, 20 concurrent,
+  both configurable); there is no global cap on concurrent child runtimes beyond worker
+  capacity.
+* Per-child usage is in `activity` and `delegation_status`; there is no roll-up of all
+  descendants' tokens / cost onto the parent (`SessionSummary` has no usage and no
+  child counts).
+* `activity` has no tool-call count, last tool name or model-written progress line;
+  `agent.progress` is still an unsequenced stream update. Clients subscribe to the
+  child for live detail.
+* `timed_out` exists on the wire but nothing enforces a delegation wall-clock limit
+  yet; `needs_input` is derived, not stored.
 * A foreground `delegate` call whose parent worker crashes is classified like any
   side-effecting tool call (requires intervention); the child keeps running and its
   report wakes the parent.

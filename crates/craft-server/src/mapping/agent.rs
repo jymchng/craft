@@ -112,12 +112,82 @@ fn delegation_result(x: &d::AgentDelegation) -> HandlerResult<Option<w::Delegati
     }))
 }
 
-/// Wire agent node from a child view.
+/// Wire agent node from a child view (no store reads; `activity` absent).
 pub(crate) fn node(v: &ChildView) -> HandlerResult<w::AgentNode> {
+    let mut delegation = delegation(&v.delegation)?;
+    // A running delegation whose child waits on an approval or input is
+    // reported as `needs_input` (older clients read `unknown`).
+    if v.delegation.status == craft_domain::state::DelegationStatus::Running
+        && matches!(
+            v.child.value.status,
+            craft_domain::state::SessionStatus::WaitingForApproval
+                | craft_domain::state::SessionStatus::WaitingForInput
+        )
+    {
+        delegation.status = w::DelegationStatus::NeedsInput;
+    }
     Ok(w::AgentNode {
-        delegation: delegation(&v.delegation)?,
+        delegation,
         session: Some(session_summary(&v.child.value)?),
+        activity: None,
     })
+}
+
+/// Bound of the child turns summed for `activity.total_tokens`.
+const ACTIVITY_TURNS: u32 = 200;
+
+/// [`node`] plus the live `activity` facts (a few bounded store reads).
+pub(crate) async fn node_with_activity(
+    ports: &craft_application::services::Ports,
+    v: &ChildView,
+) -> HandlerResult<w::AgentNode> {
+    let mut out = node(v)?;
+    let child = &v.child.value;
+    let d = &v.delegation;
+    let turns = ports
+        .turns
+        .list_by_session(
+            &child.id,
+            &craft_application::ports::PageRequest::first(ACTIVITY_TURNS),
+        )
+        .await?
+        .items;
+    let (mut tokens, mut cost) = (0u64, 0u64);
+    for t in &turns {
+        tokens = tokens.saturating_add(t.value.token_usage.total());
+        cost = cost.saturating_add(t.value.cost_micro_usd);
+    }
+    let started_at = turns
+        .iter()
+        .filter_map(|t| t.value.started_at)
+        .filter(|s| *s >= d.created_at)
+        .min();
+    let worktree = match ports.workspaces.get(&child.workspace_id).await {
+        Ok(ws) if ws.kind == d::WorkspaceKind::GitWorktree => Some(w::AgentWorktree {
+            path: ws.working_directory.clone(),
+            branch: ws.git_branch.clone(),
+        }),
+        _ => None,
+    };
+    let active_children = ports
+        .delegations
+        .list_active_by_parent(&child.id)
+        .await?
+        .len();
+    out.activity = Some(w::AgentActivity {
+        description: Some(child.title.clone()),
+        agent_type: Some(d.assigned_agent_id.to_string()),
+        model: child.config.model.as_ref().map(ToString::to_string),
+        depth: Some(u32::from(child.depth.get())),
+        run: Some(d.attempt),
+        total_tokens: Some(tokens),
+        cost_micro_usd: Some(cost),
+        started_at,
+        last_activity_at: Some(child.updated_at),
+        worktree,
+        active_children: u32::try_from(active_children).ok(),
+    });
+    Ok(out)
 }
 
 fn id_list<D: std::str::FromStr>(v: Option<&Value>, field: &str) -> HandlerResult<Vec<D>> {

@@ -340,6 +340,7 @@ async fn the_agent_delegates_with_the_delegate_tool_and_waits_for_the_report() {
                 "prompt": "count the files in the repository",
                 "description": "Count files",
                 "subagent_type": "explore",
+                "run_in_background": false,
             }))],
         )
         .stream_text("Child report: 2 files.")
@@ -386,6 +387,12 @@ async fn the_agent_delegates_with_the_delegate_tool_and_waits_for_the_report() {
     let node = &listed.items[0];
     assert_eq!(support::wire_name(&node.delegation.status), "completed");
     assert_eq!(node.session.as_ref().unwrap().title.as_str(), "Count files");
+    let activity = node.activity.as_ref().expect("activity for a TUI row");
+    assert_eq!(activity.description.as_deref(), Some("Count files"));
+    assert_eq!(activity.agent_type.as_deref(), Some("explore"));
+    assert_eq!(activity.depth, Some(1));
+    assert_eq!(activity.run, Some(1));
+    assert!(activity.started_at.is_some());
     // The child ran the read-only `explore` type and saw only its prompt.
     let requests = support::chat_requests(&provider);
     let child_request = requests[1].to_string();

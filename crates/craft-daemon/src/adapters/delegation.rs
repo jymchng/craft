@@ -359,7 +359,7 @@ impl DelegationBackend for OrchestrationBackend {
                         tool_error(&e)
                     }
                 })?;
-            return Ok(MessageOutcome::Steered {
+            return Ok(MessageOutcome::Queued {
                 delivered: steered.delivered,
             });
         }
@@ -378,7 +378,7 @@ impl DelegationBackend for OrchestrationBackend {
             )
             .await
             .map_err(|e| tool_error(&e))?;
-        Ok(MessageOutcome::Continued(DelegationTicket {
+        Ok(MessageOutcome::Resumed(DelegationTicket {
             delegation_id: next.delegation.id,
             child_session_id: child,
             worktree: None,

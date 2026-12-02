@@ -54,8 +54,8 @@ pub const fn method_status(method: Method) -> Status {
     match method {
         // system, auth, client
         SystemHealth | SystemInfo | SystemVersion | SystemCapabilities | AuthAuthenticate
-        | AuthTokenCreate | AuthTokenRevoke | ClientHello | ClientBye | ClientList
-        | ClientUpdatePresence => Implemented,
+        | AuthTokenCreate | AuthTokenRevoke | AuthTokenList | ClientHello | ClientBye
+        | ClientList | ClientUpdatePresence => Implemented,
         SystemShutdown => Partial("stops accepting and drains; process exit is the daemon's job"),
         // project / workspace
         ProjectCreate | ProjectGet | ProjectList | ProjectUpdate | ProjectDelete

@@ -156,9 +156,11 @@ impl NewEvent {
         self.timestamp
     }
 
-    /// Whether the event may be written to the durable event log
-    /// ([`EventType::durability`]). Unknown types are persisted (they are
-    /// carried through unchanged).
+    /// Whether stored history may contain the event
+    /// ([`EventDurability::is_persistable`](crate::events::EventDurability::is_persistable)):
+    /// false only for telemetry-only types. Unknown types are carried through
+    /// unchanged. Note that new appends are stricter: the event store accepts
+    /// durable (and unknown) types only, see ADR 0015.
     #[must_use]
     pub fn is_persistable(&self) -> bool {
         self.known_type()

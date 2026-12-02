@@ -81,6 +81,10 @@ pub struct Limits {
     pub auth_failure_delay: Duration,
     /// Maximum number of authentication-failure audit lines per minute.
     pub auth_audit_per_minute: u32,
+    /// Failed `auth.authenticate` calls one persistent connection may make;
+    /// the next failure closes it (policy violation). Bounds online guessing
+    /// per connection, on top of the uniform failure delay.
+    pub max_auth_failures_per_connection: u32,
 }
 
 impl Default for Limits {
@@ -104,6 +108,7 @@ impl Default for Limits {
             batch_delay: Duration::from_millis(2),
             auth_failure_delay: Duration::from_millis(250),
             auth_audit_per_minute: 30,
+            max_auth_failures_per_connection: 5,
         }
     }
 }
@@ -267,9 +272,16 @@ impl ServerConfig {
                 "limit `{name}` must be positive"
             )));
         }
-        if l.rate_per_second <= 0.0 || l.rate_burst == 0 {
+        // `!(x > 0)` also refuses NaN, which would silently disable the
+        // token bucket.
+        if !(l.rate_per_second.is_finite() && l.rate_per_second > 0.0) || l.rate_burst == 0 {
             return Err(ServerError::Config(
-                "rate limit must have a positive rate and burst".to_owned(),
+                "rate limit must have a positive, finite rate and a positive burst".to_owned(),
+            ));
+        }
+        if l.max_auth_failures_per_connection == 0 {
+            return Err(ServerError::Config(
+                "limit `max_auth_failures_per_connection` must be positive".to_owned(),
             ));
         }
         Ok(())
@@ -283,6 +295,18 @@ mod tests {
     #[test]
     fn default_is_loopback_and_valid() {
         assert!(ServerConfig::default().validate().is_ok());
+    }
+
+    #[test]
+    fn rate_limits_must_be_positive_and_finite() {
+        for rate in [0.0, -1.0, f64::NAN, f64::INFINITY] {
+            let mut c = ServerConfig::default();
+            c.limits.rate_per_second = rate;
+            assert!(c.validate().is_err(), "rate {rate} must be refused");
+        }
+        let mut c = ServerConfig::default();
+        c.limits.max_auth_failures_per_connection = 0;
+        assert!(c.validate().is_err());
     }
 
     #[test]

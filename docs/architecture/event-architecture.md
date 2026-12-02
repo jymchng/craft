@@ -97,8 +97,8 @@ flowchart TB
 
 | | Durable path | Ephemeral path |
 |---|---|---|
-| Entry | `WorkerGateway::publish_events` (durable types), every service write | `WorkerGateway::publish_events` (ephemeral types) |
-| Storage | event store + outbox, same atomic step | none |
+| Entry | `WorkerGateway::publish_events` (durable types), every service write | `WorkerGateway::publish_events` (ephemeral types): the agent loop, and the tool layer's `EventPublisher` (live tool output), which the daemon routes through the same `StoreGateway`; managed process output from the daemon's process recorder (`EphemeralSink::offer`, no worker token) |
+| Storage | event store + outbox, same atomic step | none: `EventStore::append` refuses ephemeral types (`not_appendable`), so a writer that bypasses the gateway cannot store them either |
 | Ordering | gap-free session `sequence` | `stream_seq` per entity; `base_sequence` (the durable head seen by the producer) as a hint |
 | Fan-out | outbox relay, at-least-once, de-duplicated by sequence | direct `EphemeralSink::offer`, at-most-once |
 | Fencing | lease re-validated inside the append | full check on the first update of an entity and at most every `fence_ttl`, cached in between; any durable call refreshes or invalidates it |

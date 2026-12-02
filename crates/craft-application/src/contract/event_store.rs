@@ -11,11 +11,12 @@ use craft_domain::ids::{RuntimeId, SessionId, TurnId, WorkerId};
 use craft_domain::sequence::Generation;
 
 use super::{
-    Fixture, created_event, heartbeat_event, new_clock, queued_event, root_session, seq, turn_event,
+    Fixture, created_event, ephemeral_events, heartbeat_event, new_clock, queued_event,
+    root_session, seq, turn_event,
 };
 use crate::ports::{
     AppendOptions, EventFilter, ExpectedSequence, PortError, PortErrorKind, Precondition,
-    WriteBatch, is_cursor_expired,
+    WriteBatch, is_cursor_expired, is_not_appendable,
 };
 
 /// Run every event-store contract test on a fresh backend each.
@@ -30,6 +31,7 @@ where
     expected_last_sequence_is_enforced(factory(new_clock()).await).await;
     range_and_cursor_semantics(factory(new_clock()).await).await;
     telemetry_only_events_are_rejected_atomically(factory(new_clock()).await).await;
+    ephemeral_stream_events_are_rejected_atomically(factory(new_clock()).await).await;
     filters_and_counts(factory(new_clock()).await).await;
     outbox_follows_commits(factory(new_clock()).await).await;
     recorded_at_comes_from_the_store_clock(factory(new_clock()).await).await;
@@ -581,6 +583,7 @@ pub async fn telemetry_only_events_are_rejected_atomically(fx: Fixture) {
         .await
         .unwrap_err();
     assert_eq!(err.kind(), PortErrorKind::Constraint, "{err}");
+    assert!(is_not_appendable(&err), "{err}");
     assert_eq!(fx.events.last_sequence(&session).await.unwrap(), None);
     assert_eq!(fx.outbox.pending_count().await.unwrap(), 0);
     // An empty batch is a no-op.
@@ -591,6 +594,53 @@ pub async fn telemetry_only_events_are_rejected_atomically(fx: Fixture) {
             .unwrap()
             .is_empty()
     );
+}
+
+/// Ephemeral stream updates (`item.delta`, `tool.execution.output`,
+/// `process.output`, `agent.progress`) never reach the log (ADR 0015): a
+/// batch containing one is rejected as a whole with the typed durability
+/// error, through a plain append and through a unit of work alike, and no
+/// sequence number or outbox row is consumed.
+pub async fn ephemeral_stream_events_are_rejected_atomically(fx: Fixture) {
+    let session = SessionId::new();
+    let now = fx.clock.now();
+    for ephemeral in ephemeral_events(session, now) {
+        let event_type = ephemeral.event_type.clone();
+        let err = fx
+            .events
+            .append(
+                &session,
+                vec![queued_event(session, now), ephemeral],
+                AppendOptions::default(),
+            )
+            .await
+            .unwrap_err();
+        assert_eq!(err.kind(), PortErrorKind::Constraint, "{event_type}: {err}");
+        assert!(is_not_appendable(&err), "{event_type}: {err}");
+        assert!(err.to_string().contains(&event_type.to_string()), "{err}");
+    }
+    for ephemeral in ephemeral_events(session, now) {
+        let batch = WriteBatch::new().append_events(
+            session,
+            vec![queued_event(session, now), ephemeral],
+            AppendOptions::default(),
+        );
+        let err = fx.uow.commit(batch).await.unwrap_err();
+        assert!(is_not_appendable(&err), "{err}");
+    }
+    assert_eq!(fx.events.last_sequence(&session).await.unwrap(), None);
+    assert_eq!(fx.outbox.pending_count().await.unwrap(), 0);
+    // Durable events still append, from sequence 1.
+    let stored = fx
+        .events
+        .append(
+            &session,
+            vec![queued_event(session, now)],
+            AppendOptions::default(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(stored[0].sequence, seq(1));
 }
 
 /// By-turn, by-type and counting queries.

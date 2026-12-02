@@ -42,10 +42,11 @@ use craft_domain::ids::{
 use craft_domain::sequence::Sequence;
 
 use crate::ports::{
-    ApprovalRepo, EventStore, IdempotencyStore, LeaseRepo, OutboxStore, RuntimeRepo, SessionRepo,
-    TurnRepo, UnitOfWork,
+    ApiTokenRepo, ApprovalRepo, EventStore, IdempotencyStore, LeaseRepo, OutboxStore, RuntimeRepo,
+    SessionRepo, TurnRepo, UnitOfWork,
 };
 
+pub mod api_token;
 pub mod approval;
 pub mod event_store;
 pub mod idempotency;
@@ -75,6 +76,8 @@ pub struct Fixture {
     pub runtimes: Arc<dyn RuntimeRepo>,
     /// Idempotency keys.
     pub idempotency: Arc<dyn IdempotencyStore>,
+    /// API token records.
+    pub api_tokens: Arc<dyn ApiTokenRepo>,
 }
 
 impl std::fmt::Debug for Fixture {
@@ -96,6 +99,7 @@ impl Fixture {
             + LeaseRepo
             + RuntimeRepo
             + IdempotencyStore
+            + ApiTokenRepo
             + Clone
             + 'static,
     {
@@ -109,7 +113,8 @@ impl Fixture {
             approvals: Arc::new(backend.clone()),
             leases: Arc::new(backend.clone()),
             runtimes: Arc::new(backend.clone()),
-            idempotency: Arc::new(backend),
+            idempotency: Arc::new(backend.clone()),
+            api_tokens: Arc::new(backend),
         }
     }
 }
@@ -125,6 +130,7 @@ where
     turn::run(&factory).await;
     approval::run(&factory).await;
     idempotency::run(&factory).await;
+    api_token::run(&factory).await;
 }
 
 /// A fresh manual clock at the well-known test epoch.
@@ -174,6 +180,54 @@ pub fn heartbeat_event(session: SessionId, now: chrono::DateTime<chrono::Utc>) -
         now,
     )
     .expect("typed payloads are valid")
+}
+
+/// One event of every ephemeral stream type (`item.delta`,
+/// `tool.execution.output`, `process.output`, `agent.progress`): all of them
+/// must be rejected by the store (ADR 0015).
+#[must_use]
+pub fn ephemeral_events(session: SessionId, now: chrono::DateTime<chrono::Utc>) -> Vec<NewEvent> {
+    use craft_domain::events::payloads::{
+        AgentProgressPayload, ItemDeltaPayload, OutputStream, ProcessOutputPayload,
+        ToolExecutionOutputPayload,
+    };
+    use craft_domain::ids::{DelegationId, ItemId, ProcessId, ToolExecutionId};
+    [
+        EventPayload::ItemDelta(ItemDeltaPayload {
+            item_id: ItemId::new(),
+            delta_index: 1,
+            text: "partial".to_owned(),
+        }),
+        EventPayload::ToolExecutionOutput(ToolExecutionOutputPayload {
+            tool_execution_id: ToolExecutionId::new(),
+            stream: OutputStream::Stdout,
+            chunk_index: 1,
+            text: "line\n".to_owned(),
+        }),
+        EventPayload::ProcessOutput(ProcessOutputPayload {
+            process_id: ProcessId::new(),
+            stream: OutputStream::Stderr,
+            chunk_index: 1,
+            text: "warning\n".to_owned(),
+        }),
+        EventPayload::AgentProgress(AgentProgressPayload {
+            delegation_id: DelegationId::new(),
+            message: "working".to_owned(),
+            percent: None,
+        }),
+    ]
+    .into_iter()
+    .map(|payload| {
+        NewEvent::new(
+            session,
+            payload,
+            CorrelationId::new(),
+            CausationId::new(),
+            now,
+        )
+        .expect("typed payloads are valid")
+    })
+    .collect()
 }
 
 /// A root session with the given title and tags, created at `now`.

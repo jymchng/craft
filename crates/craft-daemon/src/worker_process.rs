@@ -43,10 +43,10 @@ use craft_observability::logging::{InitOptions, init_tracing_with};
 use craft_observability::{MetricsRegistry, Redactor};
 use craft_runtime::worker::remote::{
     ControlLink, Hello, PeerConfig, RemoteApprovalSink, RemoteArtifacts, RemoteConversationSource,
-    RemoteDelegationBackend, RemoteDirectory, RemoteGateway, RemotePolicyStore,
-    RemoteReplayRecords, RemoteSpanStore, RemoteToolCommits, RemoteToolExecutions, RemoteUsageSink,
-    RemoteWorkspaces, ReportForwarder, RpcPeer, Secret, SwitchableLink, VersionRange, Welcome,
-    WorkerAgent, WorkerSettings, worker_handshake,
+    RemoteDelegationBackend, RemoteDirectory, RemoteEventPublisher, RemoteGateway,
+    RemotePolicyStore, RemoteReplayRecords, RemoteSpanStore, RemoteToolCommits,
+    RemoteToolExecutions, RemoteUsageSink, RemoteWorkspaces, ReportForwarder, RpcPeer, Secret,
+    SwitchableLink, VersionRange, Welcome, WorkerAgent, WorkerSettings, worker_handshake,
 };
 use craft_runtime::worker::{EventFactory, HostConfig, HostDeps, WorkerEndpoint, WorkerHost};
 use tokio::net::UnixStream;
@@ -290,9 +290,10 @@ async fn start(
         policies: Arc::new(RemotePolicyStore::new(Arc::clone(&control))),
         usage: Arc::new(RemoteUsageSink::new(Arc::clone(&control))),
         workspaces: Arc::new(RemoteWorkspaces::new(Arc::clone(&control))),
-        // Live tool output is not streamed by the daemon's in-process stack
-        // either (see `StoreEventPublisher`); keep both identical.
-        events: None,
+        // Live tool output goes to the daemon's fenced gateway as stream
+        // frames with the tool call's fencing token, like the in-process
+        // `StoreEventPublisher` hands it to the same gateway.
+        events: Some(Arc::new(RemoteEventPublisher::new(Arc::clone(&control)))),
         spans: Arc::new(RemoteSpanStore::new(Arc::clone(&control))),
         replay: Arc::new(RemoteReplayRecords::new(Arc::clone(&control))),
         delegation: Arc::new(RemoteDelegationBackend::new(

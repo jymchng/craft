@@ -52,14 +52,25 @@ impl TokenStore for SlowStore {
     async fn verify(&self, presented: &str, now: DateTime<Utc>) -> Result<TokenInfo, TokenError> {
         self.inner.verify(presented, now).await
     }
-    async fn revoke(&self, id: &str) -> bool {
-        self.inner.revoke(id).await
+    async fn revoke(&self, id: &str, now: DateTime<Utc>) -> Result<bool, TokenError> {
+        self.inner.revoke(id, now).await
     }
     async fn is_active(&self, id: &str, now: DateTime<Utc>) -> bool {
         self.inner.is_active(id, now).await
     }
     async fn get(&self, id: &str) -> Option<TokenInfo> {
         self.inner.get(id).await
+    }
+    async fn list(&self, user: Option<craft_domain::ids::UserId>) -> Vec<TokenInfo> {
+        self.inner.list(user).await
+    }
+    async fn import_config(
+        &self,
+        tokens: Vec<craft_server::ConfigToken>,
+        owner: craft_domain::ids::UserId,
+        now: DateTime<Utc>,
+    ) -> Result<craft_server::ConfigImport, TokenError> {
+        self.inner.import_config(tokens, owner, now).await
     }
 }
 

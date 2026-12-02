@@ -16,17 +16,35 @@ table of PRD 01 section 20.2 plus the tables the ports need (`leases`, `executio
 `provider_invocations`, `replay_manifests`, `redactions`, `outbox`, `idempotency_keys`,
 `retention`, `event_streams`, `events_archive`, `event_batches`, `session_tags`).
 
-Version 2 is reserved (`0002_api_tokens`, server hardening); the runner tolerates the gap
-(see "Migrations" below). Version 3 (`0003_spans.sql`) adds the local trace store `spans` (PRD 04 6.2): one row per
+Version 2 (`0002_api_tokens.sql`, additive) adds `api_tokens`: the durable records of
+`ApiTokenRepo`. A row holds the public id (`tok_...`), the user, name, scopes (JSON array),
+source (`api` or `config` with the configuration path in `source_ref`, unique among `config`
+rows), a random per-row `salt` (16 to 64 bytes) and `digest` (`SHA-256(salt || secret)`, 32
+bytes, computed by `craft-server`), `created_at`, `expires_at`, `revoked_at`, `last_used_at`.
+**No row ever holds a token or a secret.** Indexes: `(user_id, created_at, id)` for listing, and
+the partial unique index on `source_ref`. Revocation keeps the row (audit); `record_use` only
+moves `last_used_at` forward.
+
+Version 3 (`0003_spans.sql`) adds the local trace store `spans` (PRD 04 6.2): one row per
 span, identity `(trace_id, span_id)` as canonical lowercase hex, typed columns for the trace,
 parent, session and start time, the `SpanRecord` in `doc`. It only adds a table and indexes, so
-it is independent of version 2 (API tokens) and applies on top of either. `SpanStore::record`
+it is independent of version 2 (API tokens) and applies on top of either (a database at
+`{1, 3}` receives `2` on the next read-write open). `SpanStore::record`
 is an upsert that merges with the stored row (`SpanRecord::merged_with`: earliest start, an
 end is never lost, an error status is sticky) in one write transaction. Listings are keyset
 paginated on `(started_at, span_id)`. `ReplayStore::list_by_status` (the replay reconciler's
 input) uses the existing `replay_manifests` columns. `ExecutionRepo::create` accepts a parent
 execution in another session only for replay/branch executions carrying a `replay_id`
 (`Execution::for_replay`, ADR 0019).
+
+**Durability classes at the event log.** `EventStore::append` (and every `UnitOfWork` batch that
+appends) accepts `Durable` and unknown event types only: a batch containing a `TelemetryOnly`
+(`runtime.heartbeat`) or an `EphemeralStream` type (`item.delta`, `tool.execution.output`,
+`process.output`, `agent.progress`) is refused as a whole with the typed `Constraint` error built
+by `craft_application::ports::not_appendable` (`is_not_appendable`), and nothing is written.
+Ephemeral updates are delivered live only (ADR 0015). Databases written before that rule may
+hold sequenced `item.delta` rows (`ephemeral = 1`): they stay readable and replay unchanged, and
+`EventFilter::exclude_ephemeral` still skips them; no migration rewrites history.
 
 ```mermaid
 erDiagram
@@ -245,12 +263,8 @@ ignored); `record_attempt` bumps `attempts`. Delivery is at-least-once; consumer
 `SqliteStore::open` applies pending migrations under SQLx's checks: each migration runs in its
 own transaction (an interrupted migration leaves the previous complete version and a retry
 works), applied checksums are verified (a modified migration is refused), and a database with a
-migration this build does not know (a newer database) is refused. Pending migrations are the
-versions that are not applied yet (compared as a set, not against the highest applied version):
-migration numbers are reserved by parallel work, so a lower number can ship after a higher one
-(`0002` after `0003`); it is then applied on the next read-write open, and a read-only open
-reports it as pending. Before applying migrations to an existing database the adapter writes
-`<db>.pre-migration-v<N>.bak` (`N` = the highest applied version). Rollback is by restore;
+migration this build does not know (a newer database) is refused. Pending migrations are decided **per version**, not as "everything above the highest applied": migrations developed on parallel branches may land with a lower number than one already applied (a database at `{1, 3}` still receives `2`), SQLx applies every missing version in ascending order, the pre-migration backup is taken whenever any version is missing, and a read-only open refuses a database with a missing version. Before applying migrations to
+an existing database the adapter writes `<db>.pre-migration-v<N>.bak`. Rollback is by restore;
 down-migrations are not promised. Tests: fresh database, upgrade from a frozen version-1 schema
 with rows, checksum tampering, interrupted migration, newer database, a lower-numbered migration
 shipped after a higher one.
@@ -341,8 +355,8 @@ sort B-trees.
 
 | File | What it proves |
 |---|---|
-| `tests/contract.rs` | the `craft-application` contract suites (event store, sessions, turns, approvals, idempotency; `run_all` and each suite) on a temp-file and an in-memory database |
+| `tests/contract.rs` | the `craft-application` contract suites (event store, including the rejection of ephemeral and telemetry-only types; sessions, turns, approvals, idempotency, API tokens; `run_all` and each suite) on a temp-file and an in-memory database |
 | `tests/parity.rs` | differential tests: tenancy, runtimes, workers, leases, clients, attachments, executions, provider invocations, tools, processes, policies, delegations, items, transcript anchors, usage, configuration, checkpoints, snapshots, replays give the same observable results on `MemoryStore` and `SqliteStore` |
-| `tests/migrations.rs` | fresh database has every table; upgrade from the frozen version-1 schema (`tests/fixtures/v0`) preserves rows and writes the pre-migration backup; checksum tampering; interrupted migration; newer-than-binary database; a lower-numbered migration shipped later is applied (gap fill, read-only pending check, backup); frozen baseline equals the embedded migration |
-| `tests/storage.rs` | restart persistence (graceful and not), rollback atomicity under injected failure (failing precondition, trigger-injected SQL error), 64-appender stress, 32-way turn-lease / approval / idempotency races, recovery-generation and worker-slot races, readers vs writer, read-only and quota ("disk full") behaviour, corruption detection, backup, opaque future events, archive + dedupe + outbox, redaction, streaming snapshots, error hygiene, id encoding, session delete cascade |
+| `tests/migrations.rs` | fresh database has every table; upgrade from the frozen version-1 schema (`tests/fixtures/v0`) preserves rows and writes the pre-migration backup, both with a synthetic version 2 and with the real `0002_api_tokens`; API token records survive a restart and malformed digests or a duplicate configuration reference are refused; checksum tampering; interrupted migration; newer-than-binary database; a lower-numbered migration shipped after a higher one is applied (`{1, 3}` to `{1, 2, 3}`, read-only pending check, backup); frozen baseline equals the embedded migration |
+| `tests/storage.rs` | historical ephemeral rows stay readable after appends of their type are refused; restart persistence (graceful and not), rollback atomicity under injected failure (failing precondition, trigger-injected SQL error), 64-appender stress, 32-way turn-lease / approval / idempotency races, recovery-generation and worker-slot races, readers vs writer, read-only and quota ("disk full") behaviour, corruption detection, backup, opaque future events, archive + dedupe + outbox, redaction, streaming snapshots, error hygiene, id encoding, session delete cascade |
 | `tests/plans.rs` | `EXPLAIN QUERY PLAN` of the hot queries on 50k events / 5k items |

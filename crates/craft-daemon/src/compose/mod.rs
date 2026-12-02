@@ -218,6 +218,14 @@ pub async fn build(
             Some(Arc::clone(&storage.artifacts) as _),
         );
 
+    // One fenced gateway for the worker(s) and the tools' live output.
+    let gateway = runtime::store_gateway(
+        &storage.ports,
+        &services,
+        &clock,
+        &ids,
+        supervisor_config.lease_ttl,
+    );
     let tools = tools::build(
         config,
         &ctx,
@@ -227,6 +235,7 @@ pub async fn build(
         &metrics,
         policies,
         Arc::new(services.replay.clone()),
+        Arc::new(gateway.clone()),
     )?;
     let mcp = mcp::build(config, &tools.registry, &redactor)?;
 
@@ -235,7 +244,7 @@ pub async fn build(
             let worker = runtime::worker(runtime::WorkerParts {
                 config,
                 ports: &storage.ports,
-                services: &services,
+                gateway,
                 usage,
                 clock: &clock,
                 ids: &ids,
@@ -259,7 +268,7 @@ pub async fn build(
                 config,
                 paths,
                 ports: &storage.ports,
-                services: &services,
+                gateway,
                 usage,
                 clock: &clock,
                 ids: &ids,
@@ -278,7 +287,11 @@ pub async fn build(
         Arc::clone(&execution.process_manager),
         execution.admission.clone(),
     ));
-    let process_recorder = ProcessEventRecorder::start(Arc::clone(&ctx), execution.process_events);
+    let process_recorder = ProcessEventRecorder::start(
+        Arc::clone(&ctx),
+        execution.process_events,
+        services.events.hub().clone(),
+    );
 
     Ok(Composition {
         store: storage.store,

@@ -1,8 +1,10 @@
 //! Live output of long-running tools: coalesced, redacted
 //! `tool.execution.output` events.
 //!
-//! These events are `EphemeralStream`: delivered live and persisted only as
-//! coalesced batches (CLAUDE.md section 9). This module therefore never emits
+//! These events are `EphemeralStream`: delivered live only, never written to
+//! the event log (ADR 0015). The publisher hands them to the live sink, and
+//! the caller's fencing token goes with them so a superseded worker cannot
+//! stream into a session it no longer owns. This module still never emits
 //! one event per chunk: output is buffered per stream and flushed by size or
 //! interval, with a hard cap on events per call. The authoritative result is
 //! always the final [`ToolOutcome`](craft_application::ports::ToolOutcome).
@@ -99,7 +101,14 @@ impl<'a> OutputPublisher<'a> {
                 continue;
             };
             if let Err(e) = publisher
-                .publish(&self.ctx.session_id, vec![event], AppendOptions::default())
+                .publish(
+                    &self.ctx.session_id,
+                    vec![event],
+                    AppendOptions {
+                        fencing: self.ctx.principal.fencing,
+                        ..AppendOptions::default()
+                    },
+                )
                 .await
             {
                 tracing::debug!(error = %e, "dropping live tool output chunk");

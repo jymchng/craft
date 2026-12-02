@@ -380,6 +380,8 @@ define_methods! {
     AuthTokenCreate => "auth.token.create", AuthTokenCreateParams, AuthTokenCreateResult, A::Authenticated, I::Keyed;
     /// `auth.token.revoke`: revoke an API token.
     AuthTokenRevoke => "auth.token.revoke", AuthTokenRevokeParams, AuthTokenRevokeResult, A::Authenticated, I::Natural;
+    /// `auth.token.list`: list API tokens (metadata only).
+    AuthTokenList => "auth.token.list", AuthTokenListParams, AuthTokenListResult, A::Authenticated, I::Natural;
     // ---- client ----
     /// `client.hello`: register the client, negotiate version and capabilities.
     ClientHello => "client.hello", ClientHelloParams, ClientHelloResult, A::Public, I::Natural;

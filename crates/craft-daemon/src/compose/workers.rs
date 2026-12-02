@@ -13,12 +13,12 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use craft_application::ports::{IdGenerator, UsageRepo};
-use craft_application::services::{Ports, Services};
+use craft_application::services::Ports;
 use craft_config::{CraftConfig, CraftPaths};
 use craft_domain::clock::Clock;
 use craft_runtime::supervisor::{RuntimeSupervisor, SupervisorConfig};
 use craft_runtime::worker::remote::{ControlServices, EndpointConfig, WorkerSettings};
-use craft_runtime::worker::{EventFactory, HostConfig, StoreWorkerDirectory};
+use craft_runtime::worker::{HostConfig, StoreGateway, StoreWorkerDirectory};
 
 use super::execution::Execution;
 use super::runtime::build_gateway;
@@ -39,8 +39,8 @@ pub struct PoolParts<'a> {
     pub paths: &'a CraftPaths,
     /// Application ports.
     pub ports: &'a Ports,
-    /// Application services (the live-delivery sink).
-    pub services: &'a Services,
+    /// The fenced gateway (see [`super::runtime::store_gateway`]).
+    pub gateway: StoreGateway,
     /// Usage records.
     pub usage: Arc<dyn UsageRepo>,
     /// Domain clock.
@@ -87,14 +87,7 @@ fn millis(d: Duration) -> u64 {
 /// the worker socket cannot be bound.
 pub fn pool(parts: PoolParts<'_>) -> Result<WorkerPool, DaemonError> {
     let workers = parts.config.execution.workers.clone();
-    let factory = EventFactory::new(Arc::clone(parts.clock), Arc::clone(parts.ids));
-    let gateway = build_gateway(
-        parts.ports,
-        parts.services,
-        &factory,
-        parts.supervisor_config.lease_ttl,
-        parts.usage,
-    );
+    let gateway = build_gateway(parts.gateway, parts.ports, parts.clock, parts.usage);
     let services = Arc::new(ControlServices {
         ports: parts.ports.clone(),
         clock: Arc::clone(parts.clock),

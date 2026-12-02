@@ -9,7 +9,7 @@
 use std::sync::Arc;
 
 use chrono::{DateTime, Utc};
-use craft_application::ports::{ConfigStore, ReplayRecords, ToolHost, UsageRepo};
+use craft_application::ports::{ConfigStore, ReplayRecords, ToolHost, UsageRepo, WorkerGateway};
 use craft_application::services::ServiceContext;
 use craft_config::CraftConfig;
 use craft_domain::ids::UserId;
@@ -73,7 +73,9 @@ pub fn policy_admin(
 }
 
 /// Build broker, registry and tool runtime over `policies` (the store the
-/// application's [`PolicyAdmin`] also uses) and the daemon's ports.
+/// application's [`PolicyAdmin`] also uses) and the daemon's ports. `live` is
+/// the fenced gateway the tools' live output (`tool.execution.output`) is
+/// delivered through.
 ///
 /// # Errors
 ///
@@ -88,6 +90,7 @@ pub fn build(
     metrics: &MetricsRegistry,
     policies: StoredPolicyStore,
     replay: Arc<dyn ReplayRecords>,
+    live: Arc<dyn WorkerGateway>,
 ) -> Result<Tools, DaemonError> {
     let documents: Arc<dyn ConfigStore> = Arc::new(storage.store.clone());
     let approvals: Arc<dyn ApprovalSink> = Arc::new(DurableApprovalSink::new(
@@ -107,9 +110,9 @@ pub fn build(
         policies: Arc::new(policies),
         usage: Arc::new(StoreUsageSink::new(Arc::clone(&usage))),
         workspaces: Arc::clone(&ctx.ports.workspaces),
-        events: Some(Arc::new(StoreEventPublisher::new(Arc::clone(
-            &ctx.ports.events,
-        )))),
+        events: Some(Arc::new(
+            StoreEventPublisher::new(Arc::clone(&ctx.ports.events)).with_live_path(live),
+        )),
         spans: Arc::clone(&ctx.ports.spans),
         replay,
         delegation: Arc::new(OrchestrationBackend::new(

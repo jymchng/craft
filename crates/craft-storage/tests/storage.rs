@@ -1434,3 +1434,109 @@ async fn deleting_a_session_removes_the_aggregate_and_keeps_the_log() {
         "history is retained"
     );
 }
+
+/// Logs written before ADR 0015 hold sequenced ephemeral rows (`item.delta`
+/// batches). New appends of those types are refused, but the historical rows
+/// stay readable, filterable and replayable, and the log keeps growing after
+/// them.
+#[tokio::test]
+async fn historical_ephemeral_rows_stay_readable_after_appends_reject_them() {
+    use craft_application::ports::is_not_appendable;
+    use craft_domain::events::EventType;
+
+    let env = file_env().await;
+    let (store, clock) = (env.store.clone(), env.clock.clone());
+    let s = new_session(&store, &clock, "historical").await; // sequence 1
+    let item = craft_domain::ids::ItemId::new();
+    let sid = s.id.as_uuid().as_bytes().to_vec();
+
+    // What an older version wrote: a sequenced `item.delta` row.
+    let historical = craft_application::contract::ephemeral_events(s.id, clock.now())
+        .into_iter()
+        .find(|e| e.known_type() == Some(EventType::ItemDelta))
+        .unwrap();
+    let EventPayload::ItemDelta(mut delta) = historical.payload.clone() else {
+        unreachable!("the builder yields an item.delta")
+    };
+    delta.item_id = item;
+    let payload =
+        serde_json::to_string(&EventPayload::ItemDelta(delta.clone()).to_value().unwrap()).unwrap();
+    let mut c = raw(&env.path).await;
+    sqlx::query(
+        "INSERT INTO events (session_id, sequence, event_id, event_type, schema_version, \
+         turn_id, execution_id, runtime_id, runtime_generation, item_id, trace_id, span_id, \
+         correlation_id, causation_id, occurred_at, recorded_at, ephemeral, redaction_id, payload) \
+         SELECT session_id, 2, randomblob(16), 'item.delta', schema_version, turn_id, \
+         execution_id, runtime_id, runtime_generation, ?, trace_id, span_id, correlation_id, \
+         causation_id, occurred_at, recorded_at, 1, NULL, ? \
+         FROM events WHERE session_id = ? AND sequence = 1",
+    )
+    .bind(item.as_uuid().as_bytes().to_vec())
+    .bind(payload)
+    .bind(sid.clone())
+    .execute(&mut c)
+    .await
+    .unwrap();
+    sqlx::query("UPDATE event_streams SET head_sequence = 2 WHERE session_id = ?")
+        .bind(sid.clone())
+        .execute(&mut c)
+        .await
+        .unwrap();
+    sqlx::query("UPDATE sessions SET last_event_sequence = 2 WHERE id = ?")
+        .bind(sid)
+        .execute(&mut c)
+        .await
+        .unwrap();
+    drop(c);
+
+    let ports = common::ports(&store);
+    // A new append of the same type is refused, atomically.
+    let err = ports
+        .events
+        .append(&s.id, vec![historical], AppendOptions::default())
+        .await
+        .unwrap_err();
+    assert!(is_not_appendable(&err), "{err}");
+    assert_eq!(
+        ports.events.last_sequence(&s.id).await.unwrap(),
+        Some(seq(2))
+    );
+
+    // The historical row reads back as a typed event...
+    let all = ports
+        .events
+        .read_range(&s.id, None, None, 10, &EventFilter::default())
+        .await
+        .unwrap();
+    assert_eq!(all.len(), 2);
+    assert_eq!(all[1].sequence, seq(2));
+    assert_eq!(all[1].envelope.known_type(), Some(EventType::ItemDelta));
+    assert_eq!(all[1].envelope.payload, EventPayload::ItemDelta(delta));
+    // ...the replay filter can still skip it...
+    let durable_only = ports
+        .events
+        .read_range(
+            &s.id,
+            None,
+            None,
+            10,
+            &EventFilter {
+                exclude_ephemeral: true,
+                ..EventFilter::default()
+            },
+        )
+        .await
+        .unwrap();
+    assert_eq!(durable_only.len(), 1);
+    // ...and durable appends continue after it.
+    let next = ports
+        .events
+        .append(
+            &s.id,
+            vec![queued_event(s.id, clock.now())],
+            AppendOptions::default(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(next[0].sequence, seq(3));
+}

@@ -23,6 +23,7 @@ use chrono::{DateTime, Utc};
 use craft_application::ports::{
     AppendOptions, ArchiveReceipt, EventFilter, EventStore, ExpectedSequence, MAX_PAGE_LIMIT,
     OutboxEntry, OutboxId, OutboxStore, PortError, PortResult, cursor_expired, cursor_invalid,
+    not_appendable,
 };
 use craft_domain::entities::RetentionPeriod;
 use craft_domain::events::{Event, EventDurability, EventKind, EventPayload, NewEvent};
@@ -370,11 +371,8 @@ fn validate_batch(session: SessionId, events: &[NewEvent], env: Env) -> PortResu
             )));
         }
         e.validate().map_err(PortError::from)?;
-        if !e.is_persistable() {
-            return Err(PortError::Constraint(format!(
-                "{} is telemetry-only and must not be written to the event log",
-                e.event_type
-            )));
+        if let Some(rejected) = not_appendable(e) {
+            return Err(rejected);
         }
         if !seen.insert(e.event_id) {
             return Err(PortError::Constraint(format!(

@@ -114,7 +114,8 @@ request never undoes persisted effects; to stop agent work use `session.interrup
 |---|---|---|---|---|---|
 | `auth.authenticate` | `AuthAuthenticateParams` | `AuthAuthenticateResult` | none | `natural` | Credentials: `local_owner`, `api_token` or `session`. Secrets are never logged. |
 | `auth.token.create` | `AuthTokenCreateParams` | `AuthTokenCreateResult` | authenticated | `keyed` | The token secret is returned exactly once. |
-| `auth.token.revoke` | `AuthTokenRevokeParams` | `AuthTokenRevokeResult` | authenticated | `natural` |  |
+| `auth.token.revoke` | `AuthTokenRevokeParams` | `AuthTokenRevokeResult` | authenticated | `natural` | Own tokens; admins any. Live connections using the token are closed. |
+| `auth.token.list` | `AuthTokenListParams` | `AuthTokenListResult` | authenticated | `natural` | Metadata only (never secrets or digests). Own tokens; admins every user's. `include_inactive` adds revoked and expired ones. |
 
 ### `client.*`
 

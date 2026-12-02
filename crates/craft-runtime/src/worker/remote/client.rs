@@ -15,6 +15,7 @@
 //! | `ApprovalSink` (permissions) | [`RemoteApprovalSink`] | no decisions, no sweeps |
 //! | `PolicyStore` | [`RemotePolicyStore`] | read-only (rules and the session's permission mode) |
 //! | `SpanStore` | [`RemoteSpanStore`] | `record` only (tool spans) |
+//! | `EventPublisher` (tool live output) | [`RemoteEventPublisher`] | fenced stream frames to the daemon's gateway |
 //! | `ReplayRecords` | [`RemoteReplayRecords`] | plans and records of assigned sessions |
 //! | `DelegationBackend` (tools) | [`RemoteDelegationBackend`] | the delegation tools' control-plane side |
 //! | `ProviderUsageSink` | [`RemoteUsageSink`] | |
@@ -61,7 +62,7 @@ use super::wire::{
 use crate::context::{ConversationSource, SessionInfo};
 use crate::seam::WorkspaceRef;
 use crate::worker::{WorkerDirectory, WorkerSpec};
-use craft_application::ports::{ReplayPlan, ReplayRecords, SpanStore};
+use craft_application::ports::{EventPublisher, ReplayPlan, ReplayRecords, SpanStore};
 use craft_domain::entities::{PermissionMode, SpanRecord};
 use craft_domain::ids::DelegationId;
 use craft_domain::trace::{SpanId, TraceId};
@@ -867,6 +868,61 @@ impl PolicyStore for RemotePolicyStore {
             .map_err(WireError::into_store)?;
         from_value(value).map_err(WireError::into_store)
     }
+}
+
+// ---- live tool output ----------------------------------------------------------
+
+/// The tool runtime's [`EventPublisher`] in a worker process: live output
+/// (`tool.execution.output`) goes to the daemon's fenced gateway as stream
+/// frames, carrying the tool call's fencing token, exactly as the daemon's
+/// own `StoreEventPublisher` hands it to the same gateway in-process. A batch
+/// without a fencing token is dropped: who is streaming into the session
+/// could not be established. The tool runtime publishes nothing durable
+/// through this port (its records and events go through
+/// [`RemoteToolCommits`]); a durable batch is forwarded as a fenced
+/// `publish_events` call all the same.
+#[derive(Clone)]
+pub struct RemoteEventPublisher {
+    gateway: RemoteGateway,
+}
+
+impl fmt::Debug for RemoteEventPublisher {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("RemoteEventPublisher")
+            .finish_non_exhaustive()
+    }
+}
+
+impl RemoteEventPublisher {
+    /// Forward through `link`.
+    #[must_use]
+    pub fn new(link: Arc<dyn ControlLink>) -> Self {
+        Self {
+            gateway: RemoteGateway::new(link),
+        }
+    }
+}
+
+#[async_trait]
+impl EventPublisher for RemoteEventPublisher {
+    async fn publish(
+        &self,
+        _session: &SessionId,
+        events: Vec<NewEvent>,
+        options: AppendOptions,
+    ) -> PortResult<Vec<Event>> {
+        let Some(token) = options.fencing else {
+            tracing::debug!(
+                component = "remote_publisher",
+                dropped = events.len(),
+                "dropping live output published without a fencing token"
+            );
+            return Ok(Vec::new());
+        };
+        self.gateway.publish_events(&token, events, options).await
+    }
+
+    async fn notify_committed(&self, _events: &[Event]) {}
 }
 
 // ---- trace, replay, delegation -------------------------------------------------

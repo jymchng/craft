@@ -27,7 +27,7 @@ use craft_domain::sequence::Sequence;
 
 use crate::ports::{
     AppendOptions, ConfigScope, ExpectedSequence, IdempotencyRecord, IdempotencyScope, PortError,
-    PortResult, Revision, cursor_expired, cursor_invalid,
+    PortResult, Revision, cursor_expired, cursor_invalid, not_appendable,
 };
 
 /// A record with its revision.
@@ -132,6 +132,7 @@ pub(super) struct State {
     pub event_ids: HashMap<EventId, (SessionId, Sequence)>,
     pub outbox: BTreeMap<u64, OutboxRow>,
     pub next_outbox: u64,
+    pub api_tokens: BTreeMap<String, crate::ports::ApiTokenRecord>,
 }
 
 pub(super) fn conflict_from(c: ConflictError) -> PortError {
@@ -183,11 +184,8 @@ impl State {
                 )));
             }
             e.validate().map_err(PortError::from)?;
-            if !e.is_persistable() {
-                return Err(PortError::Constraint(format!(
-                    "{} is telemetry-only and must not be written to the event log",
-                    e.event_type
-                )));
+            if let Some(rejected) = not_appendable(e) {
+                return Err(rejected);
             }
             if !seen.insert(e.event_id) {
                 return Err(PortError::Constraint(format!(

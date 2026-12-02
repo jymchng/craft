@@ -205,7 +205,7 @@ Craft's commands on `main` (design §7): `/help /sessions /resume /approvals /ta
 | Task checklist (todo list) | Doc(interactive-mode) | missing — no todo tool or item kind | Daemon: todo/plan item kind + tool; TUI panel | P1 · visible progress |
 | AskUserQuestion dialog (options, free text, "chat about this") | T-PLAN-01 | missing — no question tool or item | Daemon: question/elicitation request + response method; TUI dialog | P1 · plan mode depends on it |
 | Skill load line, MCP call line, scheduled-task line | T-SKILL-01, T-MCP-03, T-LOOP-01 | missing | with skills, MCP, scheduling | P2 |
-| Subagent line, backgrounded agent line, finished line | T-AGENT-01 | partial — delegation and result items render; Tab opens the child | Daemon: child result to parent (in flight) | P1 |
+| Subagent line, backgrounded agent line, finished line | T-AGENT-01 | partial — delegation and result items render; Tab opens the child; the daemon reports the child result to the parent exactly once (evidence `crates/craft-application/tests/services_orchestration_report.rs`, `crates/craft-daemon/tests/e2e_children.rs`) | TUI: render `agent.progress` (`tool_call_count`, `last_tool`, `last_activity_text`) on the agent line | P1 |
 | Agent list in the footer with "waiting on N shells" | T-BG-04 | partial — status segment `agents` | TUI | P2 |
 | `Loaded <rule file>` line when a rule applies | T-PLAN-01 | missing | Daemon: rule files | P3 |
 | Hyperlinks (OSC 8), issue and PR links, PR badge | UX §8.2 | partial — links shown as `text (url)` | TUI | P3 |
@@ -300,8 +300,8 @@ Craft's commands on `main` (design §7): `/help /sessions /resume /approvals /ta
 | Self-paced loop (`ScheduleWakeup`) | Doc(tools-reference) | missing | with scheduler | P3 |
 | Cloud scheduled tasks | Doc(scheduled-tasks) | n.a. | — | P3 |
 | `/goal`: evaluator checks a condition after every turn | T-GOAL-01 | missing | Daemon: goal condition evaluated between turns by a small model; result item | P2 |
-| Subagents: foreground and background, switcher, child transcript | T-AGENT-01 | partial — `agent.spawn/list/get/cancel`, `session.tree`, `/agents`; no model-facing delegate tool; child result not returned to parent (in flight) | Daemon: delegate tool, result reporting, per-child usage | P1 · owner requirement |
-| Subagent file definitions (`.claude/agents/*.md`) | T-AGENT-01 | partial — `AgentProfile` exists; no file loader | Daemon: loader | P1 |
+| Subagents: foreground and background, switcher, child transcript | T-AGENT-01 | has (daemon) — model-facing `delegate` tool and `agent.delegate`, foreground and background children, result reported to the parent once, per-delegation timeout (`timed_out`), `[agent.delegation]` limits, usage roll-up (`activity.tree_*`, `session.usage { include_children }`, `SessionSummary.child_count`); children are equivalent sessions (never narrowed against the parent); evidence `crates/craft-application/tests/services_orchestration_{flow,parity,report}.rs`, `crates/craft-daemon/tests/e2e_children.rs`, `docs/architecture/orchestration.md`; forked children (`fork: true`) missing | TUI: switcher over `agent.list` roll-up fields | P1 · owner requirement |
+| Subagent file definitions (`.claude/agents/*.md`) | T-AGENT-01 | has (daemon) — loader for `.claude/agents` / `.agents/agents` (project) and `~/.claude/agents` / `~/.agents/agents` (user), Claude tool-name mapping, project-over-user-over-built-in precedence with the skills trust rule, snapshot onto the child, `agent.definitions.list`; evidence `crates/craft-daemon/src/agent_definitions/`, `tests/e2e_agent_definitions.rs`, `docs/extensions/agents.md` | TUI: `/agents` list and hub Tab popup over `agent.definitions.list` | P1 |
 | Subagent outlives its turn while it waits on a shell | T-BG-04 | partial — children are durable sessions | with delegation | P2 |
 | Agent teams | Doc(agent-teams) | missing | Daemon: cross-session messaging | P3 |
 | Workflows (`/workflows`, `/batch`, `/deep-research`) | Doc(workflows) | missing — `craft-workflows` absent (Wave 7) | Daemon | P3 |
@@ -317,7 +317,7 @@ Craft's commands on `main` (design §7): `/help /sessions /resume /approvals /ta
 | Hook handler types `http`, `prompt`, `agent`, `mcp_tool` | Doc(hooks) | missing | later | P3 |
 | Skills: `SKILL.md`, model-loaded by description, `/name` | T-SKILL-01 | partial — trait and profile field; `craft-skills` in flight (reads `.agents/skills/`) | Daemon: registry, activation tool, listing | P1 |
 | Custom slash commands / prompt templates with `$ARGUMENTS` | T-CMD-02 | missing — only compile-time `TuiExtension` | Daemon: template registry shared by every client | P1 |
-| Custom subagents (frontmatter files) | T-AGENT-01 | partial | see §2.8 | P1 |
+| Custom subagents (frontmatter files) | T-AGENT-01 | has (daemon) — see the subagent file definitions row | TUI listing | P1 |
 | MCP servers: tools, prompts, resources, approval, scopes, OAuth | T-MCP-01…05 | missing — config schema only; `craft-mcp` in flight | Daemon: MCP client, `mcp` tool category in permissions, approval per server; TUI `/mcp` | P1 · ecosystem |
 | MCP elicitation, channels, `list_changed`, tool search | Doc(mcp) | missing | with MCP | P3 |
 | Output styles | T-STYLE-01 | missing | Daemon: session prompt profile | P2 |
@@ -428,7 +428,7 @@ Order is by dependency and user value. "Daemon first" means the TUI row stays `u
 | **WP6 Transcript and composer ergonomics (TUI only)** | **done (2026-12-02):** click to expand; `/copy` with OSC 52; transcript search and prompt jumps; reverse-search scope cycling; per-workspace history with a host store; stash; external editor (Ctrl+G); vim mode; `?` shortcuts panel and state hints; mouse on by default; kill-ring cycle; `(ctrl+o to expand)` hints; detailed-view stamps; queue take-back with Up/Esc. **Open:** live tool-output tail already renders durable `tool.execution.output` (the `stream.notify` channel is daemon work, WP5); drag selection and copy on select; session picker preview and rename (`/rename` needs a `session.update` request in the client runner); resume dialogs; todo checklist (daemon item kind); `!` shell mode (daemon, WP2); `#` memory (n.a.) | TUI | P0 (tail, wheel, picker), P1 |
 | **WP7 Customisation wiring** | pass `TuiConfig` from the config file to the TUI (`HOOK(tui-config)`); theme picker and theme files; keybindings file with hot reload and warnings; `/keybindings`; read-write `/config`; custom command files shared through the daemon; user status command | CLI + TUI (+ daemon for commands) | P1 |
 | **WP8 Headless and launch flags** | `craft -p` with `--output-format text|json|stream-json`, `--model`, `--permission-mode`, `--resume/--continue`; open the TUI on a session; stream mapping; print mode waits for background work | CLI | P0 (`-p`, resume), P1 |
-| **WP9 Agents** | model-facing delegate tool and `agent.delegate`; child result to parent; per-child usage; file-based agent definitions; agent hub screen (see `docs/tui/agent-hub-research.md`); steer honoured by the runner | Daemon + TUI | P1 |
+| **WP9 Agents** | model-facing delegate tool and `agent.delegate`; child result to parent; per-child usage; file-based agent definitions; agent hub screen (see `docs/tui/agent-hub-research.md`); steer honoured by the runner. Daemon side done except forked children; TUI hub remains | Daemon + TUI | P1 |
 | **WP10 Ecosystem** | skills registry and `/skills` (`craft-skills`); MCP client and `/mcp` with per-server approval (`craft-mcp`); instruction and plugin trust rules defined before plugins land | Daemon + TUI | P1 (skills, MCP); hooks, output styles, plugins P2 |
 
 ### 4.4 Daemon capabilities required
@@ -453,7 +453,7 @@ Order is by dependency and user value. "Daemon first" means the TUI row stays `u
 | Live tool output to the hub (`stream.notify`) | WP5, WP6 | missing (in flight) |
 | Todo item kind and tool | WP6 | missing |
 | Prompt-template (custom command) registry | WP7 | missing |
-| `agent.delegate`, delegate tool, child result reporting | WP9 | not yet (in flight) |
+| `agent.delegate`, delegate tool, child result reporting | WP9 | has (orchestration branch): custom definitions, `[agent.delegation]` limits (depth 3, 20 live), usage roll-up (`activity.tree_*`, `session.usage { include_children }`, `SessionSummary.child_count`), ephemeral sequenced `agent.progress`, `timed_out`, steering authors; forked children missing (`docs/architecture/orchestration.md` §0) |
 | Skills registry, `skill.list`; MCP client | WP10 | missing (in flight) |
 | Hook runner; scheduler (`/loop`); goal evaluator; output-style profile | P2 items | missing |
 | Image input | P2 | server rejects |

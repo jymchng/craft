@@ -261,7 +261,24 @@ fn open_log_file(path: &Path) -> std::io::Result<std::fs::File> {
     options.open(path)
 }
 
+/// The binary reads the user's agent definitions from the conventional
+/// directories (`~/.agents/agents`, `~/.claude/agents`) unless the
+/// configuration names its own; the library default reads none.
+fn default_agent_dirs(config: &mut CraftConfig) {
+    let defs = &mut config.agent.definitions;
+    if defs.enabled
+        && defs.user_dirs.is_empty()
+        && let Some(home) = std::env::var_os("HOME").filter(|h| !h.is_empty())
+    {
+        defs.user_dirs = crate::agent_definitions::AgentCatalogConfig::default_user_dirs(
+            std::path::Path::new(&home),
+        );
+    }
+}
+
 async fn serve(cli: &Cli, config: CraftConfig, paths: CraftPaths) -> Result<ExitCode, DaemonError> {
+    let mut config = config;
+    default_agent_dirs(&mut config);
     let redactor = Arc::new(
         Redactor::from_config(&config.observability.redaction)
             .map_err(|e| DaemonError::Config(format!("observability.redaction: {e}")))?,

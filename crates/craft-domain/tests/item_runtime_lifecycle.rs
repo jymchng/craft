@@ -37,6 +37,7 @@ fn every_payload() -> Vec<ItemPayload> {
     vec![
         ItemPayload::UserMessage(UserMessage {
             text: secret.into(),
+            author: None,
         }),
         ItemPayload::AssistantMessage(AssistantMessage {
             content: StreamingText::finalized(secret).unwrap(),

@@ -21,6 +21,7 @@ use craft_domain::hierarchy::DelegationLimits;
 use craft_domain::ids::{CausationId, CorrelationId, SessionId};
 use tracing::Instrument;
 
+use super::agent_catalog::{AgentCatalog, NoAgentCatalog};
 use super::error::{ServiceError, ServiceResult};
 use super::external::{ApprovalPolicyEngine, RuntimeControl, TurnScheduler, WorkspaceOps};
 use super::principal::{Principal, SessionAccess};
@@ -131,6 +132,46 @@ impl Default for DiagnosticsConfig {
     }
 }
 
+/// Wall-clock limits of delegations (`[agent.delegation]`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct DelegationTimeouts {
+    /// Timeout of a delegation that names none (`None` = no limit).
+    pub default_secs: Option<u64>,
+    /// Largest accepted timeout (`None` = no cap).
+    pub max_secs: Option<u64>,
+    /// How often overdue delegations are timed out.
+    pub sweep_interval: Duration,
+}
+
+impl Default for DelegationTimeouts {
+    fn default() -> Self {
+        Self {
+            default_secs: None,
+            max_secs: None,
+            sweep_interval: Duration::from_secs(5),
+        }
+    }
+}
+
+impl DelegationTimeouts {
+    /// The effective timeout of a delegation that asked for `requested`
+    /// (the smallest of the request, the budget's duration and the cap; the
+    /// default when nothing was asked).
+    #[must_use]
+    pub fn effective(&self, requested: Option<u64>, budget_secs: Option<u64>) -> Option<u64> {
+        let asked = match (requested, budget_secs) {
+            (Some(a), Some(b)) => Some(a.min(b)),
+            (a, b) => a.or(b),
+        }
+        .or(self.default_secs)
+        .filter(|s| *s > 0);
+        match (asked, self.max_secs) {
+            (Some(a), Some(m)) => Some(a.min(m)),
+            (a, _) => a,
+        }
+    }
+}
+
 /// Configurable limits for all services.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ServiceLimits {
@@ -138,8 +179,10 @@ pub struct ServiceLimits {
     pub queue_policy: QueuePolicy,
     /// How long an idempotency key is remembered.
     pub idempotency_ttl: chrono::Duration,
-    /// Delegation depth / fan-out limits.
+    /// Delegation depth / fan-out / live-descendant limits.
     pub delegation: DelegationLimits,
+    /// Delegation wall-clock limits.
+    pub delegation_timeouts: DelegationTimeouts,
     /// Subscription bounds.
     pub subscription: SubscriptionLimits,
     /// Outbox relay.
@@ -158,6 +201,7 @@ impl Default for ServiceLimits {
             queue_policy: QueuePolicy::Queue { max_queued: 8 },
             idempotency_ttl: chrono::Duration::hours(24),
             delegation: DelegationLimits::default(),
+            delegation_timeouts: DelegationTimeouts::default(),
             subscription: SubscriptionLimits::default(),
             relay: RelayConfig::default(),
             approvals: ApprovalConfig::default(),
@@ -314,6 +358,8 @@ pub struct ServiceContext {
     pub limits: ServiceLimits,
     /// Best-effort telemetry (never required for correctness).
     pub telemetry: Arc<dyn TelemetrySink>,
+    /// Agent definitions (built-in, user, project).
+    pub agents: Arc<dyn AgentCatalog>,
 }
 
 impl fmt::Debug for ServiceContext {
@@ -341,7 +387,15 @@ impl ServiceContext {
             ids,
             limits,
             telemetry: Arc::new(NoopTelemetrySink),
+            agents: Arc::new(NoAgentCatalog),
         }
+    }
+
+    /// Use `catalog` for agent definitions.
+    #[must_use]
+    pub fn with_agent_catalog(mut self, catalog: Arc<dyn AgentCatalog>) -> Self {
+        self.agents = catalog;
+        self
     }
 
     /// Use `sink` for telemetry.

@@ -6,7 +6,10 @@
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use crate::dto::{AgentNode, ApprovalRequest, DelegationStatus, Item, SessionConfig};
+use crate::dto::{
+    AgentDefinitionDiagnostic, AgentDefinitionInfo, AgentNode, ApprovalRequest, DelegationStatus,
+    Item, SessionConfig,
+};
 use crate::events::EventEnvelope;
 use crate::ids::{AgentId, DelegationId, SessionId, WorkspaceId};
 use crate::pagination::{PageInfo, PageRequest};
@@ -79,6 +82,36 @@ pub struct AgentSpawnParams {
     /// Branch for the new worktree.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub branch: Option<String>,
+    /// Wall-clock limit of the delegation in seconds; on expiry the child is
+    /// stopped and the delegation becomes `timed_out`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub timeout_secs: Option<u64>,
+}
+
+/// Params of `agent.definitions.list`.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub struct AgentDefinitionsListParams {
+    /// List what this session's workspace sees (its project definitions
+    /// included). Absent: built-in and user definitions only.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub session_id: Option<SessionId>,
+}
+
+/// Result of `agent.definitions.list`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AgentDefinitionsListResult {
+    /// The effective definitions, one per name, in name order.
+    pub agents: Vec<AgentDefinitionInfo>,
+    /// Definitions hidden by a higher-precedence one or refused (an
+    /// untrusted project definition trying to replace another).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub shadowed: Vec<AgentDefinitionInfo>,
+    /// Loader problems (invalid files, unknown tools, ...).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub diagnostics: Vec<AgentDefinitionDiagnostic>,
+    /// Whether the workspace's project definitions are trusted.
+    #[serde(default)]
+    pub workspace_trusted: bool,
 }
 
 /// Params of `agent.delegate`: a human-initiated delegation, either a new
@@ -107,6 +140,9 @@ pub struct AgentDelegateParams {
     /// the `agent.completed` / `agent.failed` event.
     #[serde(default)]
     pub resume_parent: bool,
+    /// Wall-clock limit of the delegation in seconds.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub timeout_secs: Option<u64>,
 }
 
 /// Result of `agent.inspect`.

@@ -80,6 +80,7 @@ impl Gen {
             Op::User(n) => self.push(
                 ItemPayload::UserMessage(UserMessage {
                     text: format!("u{} {}", self.next, "w".repeat(*n)),
+                    author: None,
                 }),
                 ItemStatus::Completed,
             ),

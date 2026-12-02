@@ -263,7 +263,7 @@ api_namespaces! {
         set_model => "session.set_model", SessionSetModel(m::SessionSetModelParams) -> m::SessionSetModelResult;
         compact => "session.compact", SessionCompact(m::SessionCompactParams) -> m::SessionCompactResult;
         context => "session.context", SessionContext(m::SessionIdParams) -> m::SessionContextResult;
-        usage => "session.usage", SessionUsage(m::SessionIdParams) -> m::SessionUsageResult;
+        usage => "session.usage", SessionUsage(m::SessionUsageParams) -> m::SessionUsageResult;
         set_permission_mode => "session.set_permission_mode", SessionSetPermissionMode(m::SessionSetPermissionModeParams) -> m::SessionResult;
         rewind => "session.rewind", SessionRewind(m::SessionRewindParams) -> m::SessionRewindResult;
         checkpoints_list => "session.checkpoints.list", SessionCheckpointsList(m::SessionCheckpointsListParams) -> m::SessionCheckpointsListResult;
@@ -306,6 +306,7 @@ api_namespaces! {
         delegate => "agent.delegate", AgentDelegate(m::AgentDelegateParams) -> m::AgentResult;
         cancel => "agent.cancel", AgentCancel(m::AgentGetParams) -> m::AgentResult;
         inspect => "agent.inspect", AgentInspect(m::AgentGetParams) -> m::AgentInspectResult;
+        definitions => "agent.definitions.list", AgentDefinitionsList(m::AgentDefinitionsListParams) -> m::AgentDefinitionsListResult;
     }
     processes => ProcessesApi, "process" {
         list => "process.list", ProcessList(m::ProcessListParams) -> m::ProcessListResult;

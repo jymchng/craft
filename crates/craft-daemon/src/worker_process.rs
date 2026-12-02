@@ -298,7 +298,7 @@ async fn start(
         replay: Arc::new(RemoteReplayRecords::new(Arc::clone(&control))),
         delegation: Arc::new(RemoteDelegationBackend::new(
             Arc::clone(&control),
-            stack::delegation_agent_types().map_err(|e| e.to_string())?,
+            stack::delegation_agent_types(config).map_err(|e| e.to_string())?,
         )),
         // Checkpoints: the daemon records pre-images (unless it disabled
         // them, then the calls record nothing).

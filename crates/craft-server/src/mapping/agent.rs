@@ -16,7 +16,9 @@
 //! * `agent.delegate` with `resume_parent: true` maps to the `wake_parent`
 //!   delivery, otherwise `notify`.
 
-use craft_application::services::{ChildView, ChildWorktree, DelegateTask, SpawnChild};
+use craft_application::services::{
+    ChildView, ChildWorktree, DelegateTask, OrchestrationService, SpawnChild,
+};
 use craft_domain::entities as d;
 use craft_domain::names::{AgentId, ModelId, ProviderId};
 use craft_protocol::dto as w;
@@ -50,6 +52,8 @@ pub(crate) fn session_summary(s: &d::Session) -> HandlerResult<w::SessionSummary
         attention: None,
         activity: None,
         usage: None,
+        child_count: None,
+        active_children: None,
     })
 }
 
@@ -136,61 +140,104 @@ pub(crate) fn node(v: &ChildView) -> HandlerResult<w::AgentNode> {
     })
 }
 
-/// Bound of the child turns summed for `activity.total_tokens`.
-const ACTIVITY_TURNS: u32 = 200;
-
-/// [`node`] plus the live `activity` facts (a few bounded store reads).
+/// [`node`] plus the live `activity` facts, derived from durable state by
+/// [`OrchestrationService::child_activity`] (bounded store reads), and the
+/// child's own child counts on its `session` summary.
 pub(crate) async fn node_with_activity(
-    ports: &craft_application::services::Ports,
+    orchestration: &OrchestrationService,
     v: &ChildView,
 ) -> HandlerResult<w::AgentNode> {
     let mut out = node(v)?;
     let child = &v.child.value;
     let d = &v.delegation;
-    let turns = ports
-        .turns
-        .list_by_session(
-            &child.id,
-            &craft_application::ports::PageRequest::first(ACTIVITY_TURNS),
-        )
-        .await?
-        .items;
-    let (mut tokens, mut cost) = (0u64, 0u64);
-    for t in &turns {
-        tokens = tokens.saturating_add(t.value.token_usage.total());
-        cost = cost.saturating_add(t.value.cost_micro_usd);
+    let a = orchestration.child_activity(v).await?;
+    if let Some(summary) = out.session.as_mut() {
+        summary.child_count = Some(a.child_count);
+        summary.active_children = Some(a.live_children);
     }
-    let started_at = turns
-        .iter()
-        .filter_map(|t| t.value.started_at)
-        .filter(|s| *s >= d.created_at)
-        .min();
-    let worktree = match ports.workspaces.get(&child.workspace_id).await {
-        Ok(ws) if ws.kind == d::WorkspaceKind::GitWorktree => Some(w::AgentWorktree {
-            path: ws.working_directory.clone(),
-            branch: ws.git_branch.clone(),
-        }),
-        _ => None,
-    };
-    let active_children = ports
-        .delegations
-        .list_active_by_parent(&child.id)
-        .await?
-        .len();
     out.activity = Some(w::AgentActivity {
         description: Some(child.title.clone()),
         agent_type: Some(d.assigned_agent_id.to_string()),
         model: child.config.model.as_ref().map(ToString::to_string),
         depth: Some(u32::from(child.depth.get())),
         run: Some(d.attempt),
-        total_tokens: Some(tokens),
-        cost_micro_usd: Some(cost),
-        started_at,
+        total_tokens: Some(a.total_tokens),
+        cost_micro_usd: Some(a.cost_micro_usd),
+        started_at: a.started_at,
         last_activity_at: Some(child.updated_at),
-        worktree,
-        active_children: u32::try_from(active_children).ok(),
+        worktree: a
+            .worktree
+            .map(|(path, branch)| w::AgentWorktree { path, branch }),
+        active_children: Some(a.active_children),
+        tool_call_count: Some(a.tool_call_count),
+        last_tool: a.last_tool,
+        last_activity_text: a.last_activity_text,
+        tree_total_tokens: Some(a.tree.total_tokens),
+        tree_cost_micro_usd: Some(a.tree.cost_micro_usd),
+        descendants: Some(a.tree.sessions),
+        active_descendants: Some(a.tree.active_sessions),
+        color: child
+            .config
+            .agent_definition
+            .as_ref()
+            .and_then(|def| def.color.clone()),
+        deadline: d.deadline,
     });
     Ok(out)
+}
+
+/// Wire form of a catalog listing (`agent.definitions.list`).
+pub(crate) fn definitions(
+    l: &craft_application::services::AgentCatalogListing,
+) -> craft_protocol::methods::AgentDefinitionsListResult {
+    fn info(a: &craft_application::services::CatalogAgent) -> w::AgentDefinitionInfo {
+        let def = &a.definition;
+        w::AgentDefinitionInfo {
+            name: def.id.to_string(),
+            description: def.description.clone(),
+            source: match a.source {
+                craft_application::services::AgentSource::Builtin => {
+                    w::AgentDefinitionSource::Builtin
+                }
+                craft_application::services::AgentSource::User => w::AgentDefinitionSource::User,
+                craft_application::services::AgentSource::Project => {
+                    w::AgentDefinitionSource::Project
+                }
+            },
+            path: a.path.as_ref().map(|p| p.display().to_string()),
+            trusted: a.trusted,
+            tools: def
+                .tool_allow_list()
+                .map(|t| t.iter().map(ToString::to_string).collect()),
+            disallowed_tools: def
+                .disallowed_tools
+                .iter()
+                .map(ToString::to_string)
+                .collect(),
+            model: def.default_model.as_ref().map(ToString::to_string),
+            color: def.color.clone(),
+            max_turns: def.max_turns,
+            permission_mode: def.permission_mode.clone(),
+            worktree_isolation: def.worktree_isolation,
+            skills: def.skills.iter().map(ToString::to_string).collect(),
+            prompt_bytes: u64::try_from(def.instructions.len()).unwrap_or(u64::MAX),
+        }
+    }
+    craft_protocol::methods::AgentDefinitionsListResult {
+        agents: l.agents.iter().map(info).collect(),
+        shadowed: l.shadowed.iter().map(info).collect(),
+        diagnostics: l
+            .diagnostics
+            .iter()
+            .map(|d| w::AgentDefinitionDiagnostic {
+                severity: d.severity.clone(),
+                code: d.code.clone(),
+                path: d.path.as_ref().map(|p| p.display().to_string()),
+                message: d.message.clone(),
+            })
+            .collect(),
+        workspace_trusted: l.workspace_trusted,
+    }
 }
 
 fn id_list<D: std::str::FromStr>(v: Option<&Value>, field: &str) -> HandlerResult<Vec<D>> {
@@ -305,6 +352,7 @@ pub(crate) fn session_config(c: &w::SessionConfig) -> HandlerResult<d::SessionCo
             max_duration_secs: c.max_duration_secs,
         },
         context,
+        agent_definition: None,
     })
 }
 
@@ -324,7 +372,7 @@ pub(crate) fn spawn_request(p: &AgentSpawnParams) -> HandlerResult<SpawnChild> {
     }
     let agent: AgentId = match &p.agent_id {
         Some(a) => agent_to_domain(a)?,
-        // No agent definition registry exists yet: an anonymous child agent.
+        // The session's own agent configuration.
         None => AgentId::new("default").map_err(|e| bad("agent_id", &e.message))?,
     };
     let mut req = SpawnChild::new(agent, p.task_description.clone());
@@ -339,6 +387,7 @@ pub(crate) fn spawn_request(p: &AgentSpawnParams) -> HandlerResult<SpawnChild> {
     req.worktree = p.new_worktree.then(|| ChildWorktree {
         branch: p.branch.clone(),
     });
+    req.timeout_secs = timeout(p.timeout_secs)?;
     // The child starts working on its task right away.
     req.start_turn_input = Some(p.task_description.clone());
     Ok(req)
@@ -357,6 +406,7 @@ pub(crate) fn delegate_new_request(p: &AgentDelegateParams) -> HandlerResult<Spa
     req.input_context = context(p.input_context.as_ref())?;
     req.output_contract = contract(p.output_contract.as_ref());
     req.delivery = delivery(p.resume_parent);
+    req.timeout_secs = timeout(p.timeout_secs)?;
     req.start_turn_input = Some(p.task_description.clone());
     Ok(req)
 }
@@ -377,7 +427,15 @@ pub(crate) fn delegate_existing_request(p: &AgentDelegateParams) -> HandlerResul
         input_context: context(p.input_context.as_ref())?,
         output_contract: contract(p.output_contract.as_ref()),
         delivery: delivery(p.resume_parent),
+        timeout_secs: timeout(p.timeout_secs)?,
     })
+}
+
+fn timeout(secs: Option<u64>) -> HandlerResult<Option<u64>> {
+    match secs {
+        Some(0) => Err(bad("timeout_secs", "must be at least 1")),
+        other => Ok(other),
+    }
 }
 
 fn delivery(resume_parent: bool) -> d::ResultDelivery {

@@ -38,6 +38,7 @@ use super::hub::SubscriptionHub;
 use super::orchestration::OrchestrationService;
 use super::relay::{RelaySink, RelaySinkError};
 use super::turn::TurnService;
+use crate::ports::EphemeralSink;
 
 /// Applies the follow-ups of terminal turn / session events (module docs).
 #[derive(Debug, Clone)]
@@ -159,10 +160,34 @@ impl ReactingSink {
     }
 }
 
+impl ReactingSink {
+    /// Offer `agent.progress` for the children's tool calls in `events` to
+    /// the parents' live watchers (best effort; see
+    /// [`OrchestrationService::progress_for`]).
+    async fn progress(&self, events: &[Event]) {
+        for event in events {
+            match self.reactor.orchestration.progress_for(event).await {
+                Ok(Some(update)) => {
+                    if let Err(e) = self.hub.offer(update) {
+                        tracing::debug!(component = "application", error = ?e, "agent.progress refused");
+                    }
+                }
+                Ok(None) => {}
+                Err(e) => tracing::debug!(
+                    component = "application",
+                    error = %e,
+                    "agent.progress skipped"
+                ),
+            }
+        }
+    }
+}
+
 #[async_trait]
 impl RelaySink for ReactingSink {
     async fn deliver(&self, events: &[Event]) -> Result<(), RelaySinkError> {
         self.hub.deliver(events).await?;
+        self.progress(events).await;
         self.reactor
             .react(events)
             .await

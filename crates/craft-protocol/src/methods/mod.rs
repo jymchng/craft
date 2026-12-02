@@ -473,7 +473,7 @@ define_methods! {
     /// `session.context`: context-window usage of the session.
     SessionContext => "session.context", SessionIdParams, SessionContextResult, A::Observer, I::ReadOnly;
     /// `session.usage`: token and cost totals of the session.
-    SessionUsage => "session.usage", SessionIdParams, SessionUsageResult, A::Observer, I::ReadOnly;
+    SessionUsage => "session.usage", SessionUsageParams, SessionUsageResult, A::Observer, I::ReadOnly;
     /// `session.set_permission_mode`: the daemon-enforced permission mode.
     SessionSetPermissionMode => "session.set_permission_mode", SessionSetPermissionModeParams, SessionResult, A::Editor, I::Natural;
     /// `session.rewind`: restore files and/or the conversation to a turn boundary (ADR 0021).
@@ -539,6 +539,8 @@ define_methods! {
     AgentCancel => "agent.cancel", AgentGetParams, AgentResult, A::Editor, I::Natural;
     /// `agent.inspect`
     AgentInspect => "agent.inspect", AgentGetParams, AgentInspectResult, A::Observer, I::ReadOnly;
+    /// `agent.definitions.list`: built-in, user and project agent definitions.
+    AgentDefinitionsList => "agent.definitions.list", AgentDefinitionsListParams, AgentDefinitionsListResult, A::Authenticated, I::ReadOnly;
     // ---- process ----
     /// `process.list`
     ProcessList => "process.list", ProcessListParams, ProcessListResult, A::Observer, I::ReadOnly;

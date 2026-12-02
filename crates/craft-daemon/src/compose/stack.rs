@@ -41,6 +41,7 @@ use super::providers::ProviderStack;
 use crate::adapters::{
     AdmittingRunner, LogAuditSink, WorkspaceAdmission, WorkspaceExecutor, default_effect,
 };
+use crate::agent_definitions::FsAgentCatalog;
 use crate::error::DaemonError;
 
 /// The ports the execution stack writes and reads through.
@@ -149,25 +150,32 @@ pub fn context_config() -> ContextConfig {
     ContextConfig::default()
 }
 
-/// The agent types the `delegate` tool offers: the default agent and the
-/// built-in types of the runner's registry (custom `.claude/agents` /
-/// `.agents` definitions are not loaded yet).
+/// The agent types the `delegate` tool's description lists: the default
+/// agent, the built-in types and the user's definitions as found at startup.
+/// The backend validates `subagent_type` against the catalog of the calling
+/// session's workspace at call time, so project definitions
+/// (`.claude/agents`) and later edits are accepted too.
 ///
 /// # Errors
 ///
 /// When the built-in agent types cannot be loaded.
-pub fn delegation_agent_types() -> Result<Vec<AgentType>, DaemonError> {
-    let builtin = AgentRegistry::builtin_agent_types()
-        .map_err(|e| DaemonError::compose("the built-in agent types", e))?;
+pub fn delegation_agent_types(config: &CraftConfig) -> Result<Vec<AgentType>, DaemonError> {
+    let catalog = FsAgentCatalog::new(super::agents::catalog_config(config)?);
     let mut types = vec![AgentType {
         name: "default".to_owned(),
         description: "The session's own agent configuration (all tools the session allows)."
             .to_owned(),
     }];
-    types.extend(builtin.into_iter().map(|p| AgentType {
-        name: p.id.to_string(),
-        description: p.description,
-    }));
+    types.extend(
+        catalog
+            .list_blocking(None)
+            .agents
+            .into_iter()
+            .map(|a| AgentType {
+                name: a.definition.id.to_string(),
+                description: a.definition.description,
+            }),
+    );
     Ok(types)
 }
 

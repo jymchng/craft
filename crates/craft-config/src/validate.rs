@@ -392,6 +392,54 @@ impl CraftConfig {
         }
     }
 
+    fn validate_delegation(&self, out: &mut Vec<Diagnostic>) {
+        let d = &self.agent.delegation;
+        if d.max_depth == 0 || d.max_depth > 16 {
+            out.push(
+                Diagnostic::error("agent.delegation.max_depth", "must be within 1..=16")
+                    .with_hint("3 (the default) allows three layers of children below the root"),
+            );
+        }
+        if d.max_children == 0 {
+            out.push(Diagnostic::error(
+                "agent.delegation.max_children",
+                "must be at least 1",
+            ));
+        }
+        if d.max_live_descendants == 0 {
+            out.push(Diagnostic::error(
+                "agent.delegation.max_live_descendants",
+                "must be at least 1",
+            ));
+        }
+        if d.max_children > d.max_live_descendants {
+            out.push(Diagnostic::warning(
+                "agent.delegation.max_children",
+                "is larger than max_live_descendants, which caps it anyway",
+            ));
+        }
+        if d.sweep_interval_seconds == 0 {
+            out.push(Diagnostic::error(
+                "agent.delegation.sweep_interval_seconds",
+                "must be at least 1",
+            ));
+        }
+        if d.max_timeout_seconds > 0 && d.default_timeout_seconds > d.max_timeout_seconds {
+            out.push(Diagnostic::error(
+                "agent.delegation.default_timeout_seconds",
+                "must not exceed max_timeout_seconds",
+            ));
+        }
+        for (i, w) in self.agent.definitions.trusted_workspaces.iter().enumerate() {
+            if !w.is_absolute() {
+                out.push(Diagnostic::error(
+                    format!("agent.definitions.trusted_workspaces[{i}]"),
+                    "must be an absolute path",
+                ));
+            }
+        }
+    }
+
     fn validate_session_agent_execution_events(&self, out: &mut Vec<Diagnostic>) {
         if self.session.max_concurrent_turns_per_session == 0 {
             out.push(Diagnostic::error(
@@ -428,6 +476,7 @@ impl CraftConfig {
                 .with_hint("add a [[providers]] entry with this name"),
             );
         }
+        self.validate_delegation(out);
         if self.execution.command_timeout_seconds == 0 {
             out.push(Diagnostic::error(
                 "execution.command_timeout_seconds",
@@ -960,6 +1009,32 @@ mod tests {
                 .iter()
                 .any(|d| d.path == "providers[0].api_key.env")
         );
+    }
+
+    #[test]
+    fn delegation_limits_are_validated() {
+        let mut c = CraftConfig::default();
+        assert_eq!(c.agent.delegation.max_depth, 3);
+        assert_eq!(c.agent.delegation.max_live_descendants, 20);
+        assert!(
+            !c.validate()
+                .iter()
+                .any(|d| d.path.starts_with("agent.delegation"))
+        );
+        c.agent.delegation.max_depth = 0;
+        c.agent.delegation.max_live_descendants = 0;
+        c.agent.delegation.default_timeout_seconds = 100;
+        c.agent.delegation.max_timeout_seconds = 10;
+        c.agent.definitions.trusted_workspaces = vec!["relative".into()];
+        let paths: Vec<_> = c.validate().into_iter().map(|d| d.path).collect();
+        for p in [
+            "agent.delegation.max_depth",
+            "agent.delegation.max_live_descendants",
+            "agent.delegation.default_timeout_seconds",
+            "agent.definitions.trusted_workspaces[0]",
+        ] {
+            assert!(paths.iter().any(|x| x == p), "{p} missing in {paths:?}");
+        }
     }
 
     #[test]

@@ -116,7 +116,7 @@ session, not a message in the parent conversation.
 | `Project` | `entities::tenancy` | repository URL must not embed credentials |
 | `Workspace` (+`WorkspaceKind`) | `entities::tenancy` | not assumed local; `GitWorktree` requires `repository_root`; paths validated (no NUL) |
 | `Session` | `entities::session` | status via table; archival is `archived_at`; one active turn; contiguous `last_event_sequence`; depth/parent for children |
-| `SessionConfig` | `entities::session` | temperature `0.0..=2.0`; budgets > 0; allow/deny disjoint; child budgets clamped to parent's |
+| `SessionConfig` | `entities::session` | temperature `0.0..=2.0`; budgets > 0; allow/deny disjoint; a child's config is overlaid on the parent's (unset fields inherited, nothing clamped) |
 | `Turn` | `entities::turn` | `fail` requires an error; `started_at` set once |
 | `Item` + `ItemPayload` | `entities::item` | kind derived from payload; streaming via snapshot + delta |
 | `Runtime` | `entities::runtime` | generation bump on restart; stale generation rejected; failed transitions do not mutate |
@@ -177,10 +177,12 @@ matrix by `ApprovalRequest::decide`.
 `DelegationLimits::validate_spawn` (used by `Session::new_child`) prevents
 uncontrolled recursion and fan-out (AGENTS.md §9):
 
-- maximum depth `MAX_DELEGATION_DEPTH = 4` (root = 0);
-- maximum `MAX_CHILDREN_PER_SESSION = 16` non-terminal children per parent;
+- maximum depth `MAX_DELEGATION_DEPTH = 3` (root = 0; three layers of children, as in Claude Code);
+- maximum `MAX_CHILDREN_PER_SESSION = 20` non-terminal children per parent;
+- maximum `MAX_LIVE_DESCENDANTS = 20` live descendants per root session
+  (`validate_live_descendants`);
 - cycles rejected (a child equal to the parent or any ancestor);
-- child budgets are `clamp_to` the parent's.
+- a child's budgets are its own (never clamped to the parent's).
 
 ## 6. Errors
 

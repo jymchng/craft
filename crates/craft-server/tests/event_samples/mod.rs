@@ -226,6 +226,8 @@ pub fn sample(t: EventType) -> EventPayload {
             delegation_id: DelegationId::new(),
             message: "50%".into(),
             percent: Some(50),
+            tool_call_count: None,
+            last_tool: None,
         }),
         T::AgentCompleted => P::AgentCompleted(AgentCompletedPayload {
             delegation_id: DelegationId::new(),

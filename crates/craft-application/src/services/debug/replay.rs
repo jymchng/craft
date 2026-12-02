@@ -664,7 +664,7 @@ impl ReplayService {
             sid,
             turn.id,
             item_ordinal,
-            ItemPayload::UserMessage(UserMessage { text }),
+            ItemPayload::UserMessage(UserMessage { text, author: None }),
             now,
         );
         item.complete(None, now)?;

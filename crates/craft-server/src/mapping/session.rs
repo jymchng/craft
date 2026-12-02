@@ -145,6 +145,7 @@ pub fn config_from_wire(c: &dto::SessionConfig) -> HandlerResult<SessionConfig> 
             max_duration_secs: c.max_duration_secs,
         },
         context,
+        agent_definition: None,
     })
 }
 
@@ -278,6 +279,8 @@ pub fn summary(s: &Session) -> HandlerResult<SessionSummary> {
         attention: None,
         activity: None,
         usage: None,
+        child_count: None,
+        active_children: None,
     })
 }
 

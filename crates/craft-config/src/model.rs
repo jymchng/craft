@@ -251,6 +251,73 @@ pub struct AgentConfig {
     pub default_provider: Option<String>,
     /// Model identifier understood by the default provider.
     pub default_model: Option<String>,
+    /// Child-agent limits (`[agent.delegation]`).
+    pub delegation: DelegationConfig,
+    /// Custom agent definitions (`[agent.definitions]`).
+    pub definitions: AgentDefinitionsConfig,
+}
+
+/// Limits of delegation to child agents (`[agent.delegation]`). The
+/// defaults follow Claude Code: three layers of children below the root and
+/// 20 concurrently running delegated agents per session tree.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct DelegationConfig {
+    /// Deepest child below the root session (root = 0), 1..=16.
+    pub max_depth: u8,
+    /// Most non-terminal direct children of one session.
+    pub max_children: u32,
+    /// Most non-terminal descendants of one root session.
+    pub max_live_descendants: u32,
+    /// Wall-clock limit of a delegation that names none, in seconds
+    /// (0 = no limit).
+    pub default_timeout_seconds: u64,
+    /// Largest accepted per-delegation timeout, in seconds (0 = no cap).
+    pub max_timeout_seconds: u64,
+    /// How often overdue delegations are timed out, in seconds.
+    pub sweep_interval_seconds: u64,
+}
+
+impl Default for DelegationConfig {
+    fn default() -> Self {
+        Self {
+            max_depth: 3,
+            max_children: 20,
+            max_live_descendants: 20,
+            default_timeout_seconds: 0,
+            max_timeout_seconds: 0,
+            sweep_interval_seconds: 5,
+        }
+    }
+}
+
+/// Where custom agent definitions (`<name>.md` with YAML front matter) are
+/// loaded from (`[agent.definitions]`). Project directories are
+/// `.agents/agents/` and `.claude/agents/` of the session's workspace.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct AgentDefinitionsConfig {
+    /// Load custom definitions at all (built-in types are always present).
+    pub enabled: bool,
+    /// User directories, highest precedence first. Empty means
+    /// `~/.agents/agents` and `~/.claude/agents`.
+    pub user_dirs: Vec<PathBuf>,
+    /// Trust the project definitions of every workspace (they may then
+    /// shadow user and built-in agents and keep their full tool lists).
+    pub trust_projects: bool,
+    /// Trust the project definitions of exactly these workspace roots.
+    pub trusted_workspaces: Vec<PathBuf>,
+}
+
+impl Default for AgentDefinitionsConfig {
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            user_dirs: Vec::new(),
+            trust_projects: false,
+            trusted_workspaces: Vec::new(),
+        }
+    }
 }
 
 /// Executor kind.

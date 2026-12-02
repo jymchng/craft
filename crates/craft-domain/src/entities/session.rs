@@ -64,8 +64,9 @@ impl Budgets {
             || self.max_duration_secs.is_some_and(|m| elapsed_secs > m)
     }
 
-    /// Clamp `self` so it never exceeds `ceiling` (used for child sessions:
-    /// a child cannot be granted more than its parent allows).
+    /// Clamp `self` so it never exceeds `ceiling`. Used only inside one
+    /// session (an agent profile's budgets against the session's own); a
+    /// child session's budgets are never clamped to its parent's.
     #[must_use]
     pub fn clamp_to(self, ceiling: &Budgets) -> Budgets {
         fn min_opt(a: Option<u64>, b: Option<u64>) -> Option<u64> {
@@ -157,6 +158,14 @@ pub struct SessionConfig {
     /// Context management.
     #[serde(default)]
     pub context: ContextSettings,
+    /// Snapshot of the agent definition a delegated child runs (prompt, tool
+    /// lists, model, limits), taken when the child is spawned. The runtime
+    /// prefers it over its own registry, so a child keeps the definition of
+    /// its first run across file edits and restarts, and remote workers
+    /// never read the control plane's agent files. Set by the control plane
+    /// only; not part of the wire configuration.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub agent_definition: Option<Box<super::agent::AgentDefinition>>,
 }
 
 impl SessionConfig {
@@ -192,9 +201,12 @@ impl SessionConfig {
         Ok(())
     }
 
-    /// Fill unset fields from `base` (fields set on `self` win).
+    /// Fill unset fields from `base` (fields set on `self` win). A child
+    /// session or fork is equivalent to its parent: it inherits what it does
+    /// not set itself and is not narrowed against `base`; budgets included.
     #[must_use]
     pub fn overlay_on(self, base: &SessionConfig) -> SessionConfig {
+        let own_profile = self.agent_profile.is_some();
         SessionConfig {
             model: self.model.or_else(|| base.model.clone()),
             provider: self.provider.or_else(|| base.provider.clone()),
@@ -207,11 +219,28 @@ impl SessionConfig {
                 self.tool_permissions
             },
             executor: self.executor.or(base.executor),
-            budgets: self.budgets.clamp_to(&base.budgets),
+            budgets: Budgets {
+                max_tokens: self.budgets.max_tokens.or(base.budgets.max_tokens),
+                max_cost_micro_usd: self
+                    .budgets
+                    .max_cost_micro_usd
+                    .or(base.budgets.max_cost_micro_usd),
+                max_duration_secs: self
+                    .budgets
+                    .max_duration_secs
+                    .or(base.budgets.max_duration_secs),
+            },
             context: if self.context == ContextSettings::default() {
                 base.context
             } else {
                 self.context
+            },
+            // A new agent profile never inherits another agent's definition.
+            agent_definition: if own_profile {
+                self.agent_definition
+            } else {
+                self.agent_definition
+                    .or_else(|| base.agent_definition.clone())
             },
         }
     }
@@ -381,8 +410,8 @@ impl Session {
         )
     }
 
-    /// Create a child session of `parent`, enforcing delegation limits and
-    /// clamping the child's budgets to the parent's.
+    /// Create a child session of `parent`, enforcing delegation limits. The
+    /// child's configuration (budgets included) is taken as given.
     ///
     /// * `ancestors` -- the parent's ancestors (excluding the parent).
     /// * `active_children` -- non-terminal children the parent already has.
@@ -395,7 +424,6 @@ impl Session {
         limits: &DelegationLimits,
         now: DateTime<Utc>,
     ) -> DomainResult<Self> {
-        let mut params = params;
         let child_id = SessionId::new();
         let depth = limits.validate_spawn(
             parent.id,
@@ -404,7 +432,6 @@ impl Session {
             ancestors,
             child_id,
         )?;
-        params.config.budgets = params.config.budgets.clamp_to(&parent.config.budgets);
         let mut s = Self::build(
             parent.project_id,
             workspace_id,
@@ -737,7 +764,7 @@ mod tests {
     }
 
     #[test]
-    fn child_sessions_respect_limits_and_budget_ceiling() {
+    fn child_sessions_respect_limits_and_keep_their_own_budget() {
         let mut parent = root();
         parent.config.budgets.max_tokens = Some(1_000);
         let params = NewSession {
@@ -753,6 +780,7 @@ mod tests {
         let limits = DelegationLimits {
             max_depth: 1,
             max_children: 1,
+            max_live_descendants: 20,
         };
         let child = Session::new_child(
             &parent,
@@ -766,7 +794,9 @@ mod tests {
         .unwrap();
         assert_eq!(child.parent_session_id, Some(parent.id));
         assert_eq!(child.depth.get(), 1);
-        assert_eq!(child.config.budgets.max_tokens, Some(1_000));
+        // A child is an equivalent session: it keeps the budget it asked for,
+        // even above its parent's.
+        assert_eq!(child.config.budgets.max_tokens, Some(5_000));
         assert!(child.is_child());
         // Grandchild exceeds max depth.
         assert!(
@@ -847,6 +877,40 @@ mod tests {
         let eff = over.overlay_on(&base);
         assert_eq!(eff.model, base.model);
         assert_eq!(eff.temperature, Some(1.0));
+    }
+
+    #[test]
+    fn overlay_inherits_unset_fields_and_never_narrows() {
+        let base = SessionConfig {
+            budgets: Budgets {
+                max_tokens: Some(100),
+                max_cost_micro_usd: Some(7),
+                max_duration_secs: None,
+            },
+            tool_permissions: ToolPermissions {
+                allow: vec![ToolId::new("fs_read").unwrap()],
+                deny: vec![ToolId::new("shell_run").unwrap()],
+            },
+            ..SessionConfig::default()
+        };
+        let over = SessionConfig {
+            budgets: Budgets {
+                max_tokens: Some(10_000),
+                ..Budgets::default()
+            },
+            tool_permissions: ToolPermissions {
+                allow: vec![ToolId::new("shell_run").unwrap()],
+                deny: vec![],
+            },
+            ..SessionConfig::default()
+        };
+        let eff = over.clone().overlay_on(&base);
+        assert_eq!(eff.budgets.max_tokens, Some(10_000));
+        assert_eq!(eff.budgets.max_cost_micro_usd, Some(7));
+        assert_eq!(eff.tool_permissions, over.tool_permissions);
+        let inherited = SessionConfig::default().overlay_on(&base);
+        assert_eq!(inherited.budgets, base.budgets);
+        assert_eq!(inherited.tool_permissions, base.tool_permissions);
     }
 
     #[test]

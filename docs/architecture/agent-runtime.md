@@ -208,8 +208,8 @@ polled would never finish. Dispositions:
 A tool name that is not in this turn's offered set (profile allow-list, session allow/deny) is
 **not sent to the host**: the model gets an error result `tool.not_available`.
 
-Guards: `max_iterations`, token / cost / duration budgets (`SessionConfig.budgets` clamped by the
-profile; session usage so far comes from `ProviderUsageSink::session_totals`), the same batch of
+Guards: `max_iterations`, token / cost / duration budgets (the agent profile's budgets clamped by the
+session's own `SessionConfig.budgets`; session usage so far comes from `ProviderUsageSink::session_totals`), the same batch of
 calls issued `max_identical_tool_call_batches` times in a row, and `max_tool_calls_per_response`.
 All end in `Failed` with a stable, non-retryable code (`iteration_limit_exceeded`,
 `budget_exceeded.{tokens,cost,duration}`, `repeated_tool_call`, `too_many_tool_calls`).

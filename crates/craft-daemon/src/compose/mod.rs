@@ -18,6 +18,7 @@
 //! Nothing here listens, recovers or accepts work: that is
 //! [`Daemon::start`](crate::Daemon::start).
 
+pub mod agents;
 pub mod checkpoints;
 pub mod execution;
 pub mod mcp;
@@ -181,18 +182,25 @@ pub async fn build(
     // API) and the application (grants after `permission.approve`, the
     // policy listing): configured rule ids must be the same in both.
     let policies = tools::policy_store(config, &storage, clock.now())?;
-    let ctx = Arc::new(ServiceContext::new(
-        storage.ports.clone(),
-        Collaborators {
-            runtime_control: Arc::clone(&supervisor) as _,
-            scheduler: Arc::clone(&supervisor) as _,
-            workspace_ops: Arc::clone(&execution.workspace_ops),
-            approval_policy: Arc::new(tools::policy_admin(config, &storage, policies.clone())),
-        },
-        Arc::clone(&clock),
-        Arc::clone(&ids),
-        ServiceLimits::default(),
-    ));
+    let ctx = Arc::new(
+        ServiceContext::new(
+            storage.ports.clone(),
+            Collaborators {
+                runtime_control: Arc::clone(&supervisor) as _,
+                scheduler: Arc::clone(&supervisor) as _,
+                workspace_ops: Arc::clone(&execution.workspace_ops),
+                approval_policy: Arc::new(tools::policy_admin(config, &storage, policies.clone())),
+            },
+            Arc::clone(&clock),
+            Arc::clone(&ids),
+            ServiceLimits {
+                delegation: agents::delegation_limits(config),
+                delegation_timeouts: agents::delegation_timeouts(config),
+                ..ServiceLimits::default()
+            },
+        )
+        .with_agent_catalog(agents::catalog(config)?),
+    );
     let checkpoints = checkpoints::build(&config.checkpoints, paths, &ctx, &storage)?;
     let providers = providers::build(config, &redactor, Some(&metrics)).await?;
 

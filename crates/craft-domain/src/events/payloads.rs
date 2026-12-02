@@ -507,6 +507,12 @@ pub struct AgentProgressPayload {
     /// Completion percentage, if known (0-100).
     #[serde(default)]
     pub percent: Option<u8>,
+    /// Tool calls the child has started so far.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tool_call_count: Option<u64>,
+    /// The tool the child just started.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last_tool: Option<String>,
 }
 
 /// `agent.completed`

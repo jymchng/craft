@@ -353,8 +353,8 @@ async fn agent_spawn_list_get_cancel_and_diagnostics() {
             fx.ok("agent.cancel", json!({"delegation_id": id})).await;
         }
     }
-    // `agent.delegate` is implemented (orchestration): a session is not a
-    // child of itself, so delegating to it is not found.
+    // `agent.delegate` is implemented (orchestration): a session is not its
+    // own child, so delegating to it is not found.
     let e = fx
         .err_code(
             "agent.delegate",

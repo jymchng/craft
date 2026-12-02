@@ -171,7 +171,10 @@ impl World {
             self.session.id,
             turn,
             ordinal,
-            ItemPayload::UserMessage(UserMessage { text: text.into() }),
+            ItemPayload::UserMessage(UserMessage {
+                text: text.into(),
+                author: None,
+            }),
             Clock::now(self.clock.as_ref()),
         );
         item.status = ItemStatus::Completed;
@@ -408,6 +411,7 @@ impl World {
             ordinal,
             ItemPayload::UserMessage(UserMessage {
                 text: format!("hello from {title}"),
+                author: None,
             }),
             now,
         );

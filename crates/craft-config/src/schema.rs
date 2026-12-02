@@ -57,9 +57,25 @@ const SESSION: &[(&str, Node)] = &[
     ("allow_multiple_attachments", Node::Leaf),
     ("max_concurrent_turns_per_session", Node::Leaf),
 ];
+const DELEGATION: &[(&str, Node)] = &[
+    ("max_depth", Node::Leaf),
+    ("max_children", Node::Leaf),
+    ("max_live_descendants", Node::Leaf),
+    ("default_timeout_seconds", Node::Leaf),
+    ("max_timeout_seconds", Node::Leaf),
+    ("sweep_interval_seconds", Node::Leaf),
+];
+const DEFINITIONS: &[(&str, Node)] = &[
+    ("enabled", Node::Leaf),
+    ("user_dirs", Node::Leaf),
+    ("trust_projects", Node::Leaf),
+    ("trusted_workspaces", Node::Leaf),
+];
 const AGENT: &[(&str, Node)] = &[
     ("default_provider", Node::Leaf),
     ("default_model", Node::Leaf),
+    ("delegation", Node::Table(DELEGATION)),
+    ("definitions", Node::Table(DEFINITIONS)),
 ];
 const WORKERS: &[(&str, Node)] = &[
     ("mode", Node::Leaf),

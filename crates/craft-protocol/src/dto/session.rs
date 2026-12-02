@@ -224,6 +224,12 @@ pub struct SessionSummary {
     /// Token and cost aggregate of completed turns.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub usage: Option<SessionUsageSummary>,
+    /// Number of direct child sessions (absent from older servers).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub child_count: Option<u32>,
+    /// Of those, the ones still working (absent from older servers).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub active_children: Option<u32>,
 }
 
 /// A client's attachment to a session (PRD §5.9).

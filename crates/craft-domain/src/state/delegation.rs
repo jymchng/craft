@@ -11,13 +11,16 @@ state_machine! {
         /// Created; child session not yet working on it.
         Pending = "pending" => [Running, Failed, Cancelled],
         /// The child session is executing the task.
-        Running = "running" => [Completed, Failed, Cancelled],
+        Running = "running" => [Completed, Failed, Cancelled, TimedOut],
         /// Result collected. Terminal.
         Completed = "completed" => [],
         /// Child failed or could not start; may be retried.
         Failed = "failed" => [Pending],
         /// Cancelled by the parent or by policy. Terminal.
-        Cancelled = "cancelled" => []
+        Cancelled = "cancelled" => [],
+        /// The attempt ran past its wall-clock limit; the child was
+        /// cancelled. Terminal.
+        TimedOut = "timed_out" => []
     }
 }
 
@@ -36,6 +39,7 @@ mod tests {
             (Running, Completed),
             (Running, Failed),
             (Running, Cancelled),
+            (Running, TimedOut),
             (Failed, Pending),
         ]);
     }

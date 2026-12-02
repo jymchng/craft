@@ -110,9 +110,8 @@ pub const fn method_status(method: Method) -> Status {
             Partial("stop followed by resume; generation fencing is the runtime wave's job")
         }
         // agent
-        AgentList | AgentGet | AgentSpawn | AgentCancel | AgentInspect | AgentDelegate => {
-            Implemented
-        }
+        AgentList | AgentGet | AgentSpawn | AgentCancel | AgentInspect | AgentDelegate
+        | AgentDefinitionsList => Implemented,
         // process
         ProcessList | ProcessGet => Implemented,
         ProcessLogs => NotYet("no process log store yet"),

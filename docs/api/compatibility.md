@@ -237,7 +237,14 @@ All additions are optional members; nothing was removed or renamed.
 | `agent.inspect` fills `recent_items` and `pending_approvals` | the members existed (were empty) | empty arrays |
 | `agent.spawn` accepts `new_worktree` / `branch` | the members existed (were rejected) | validation error |
 | `AgentNode.activity` (description, agent type, model, depth, run, tokens, cost, started / last activity, worktree, active children) | ignore it | never send it |
-| `DelegationStatus` gains `needs_input` (derived: running child waiting for approval or input) and `timed_out` (reserved) | read `unknown` (the enum's catch-all) | never send them |
+| `DelegationStatus` gains `needs_input` (derived: running child waiting for approval or input) and `timed_out` (the delegation ran past its `timeout_secs`) | read `unknown` (the enum's catch-all) | never send them |
+| `agent.definitions.list` (new method) | never call it | answer `method_not_found` |
+| `AgentActivity` gains `tool_call_count`, `last_tool`, `last_activity_text`, `tree_total_tokens`, `tree_cost_micro_usd`, `descendants`, `active_descendants`, `color`, `deadline` | ignore them | never send them |
+| `SessionSummary` gains `child_count`, `active_children` | ignore them | never send them (absent = unknown) |
+| `session.usage` params `include_children` (default `false`) and result `children` | never send / ignore them | ignore the param (no `children` in the result) |
+| `AgentSpawnParams.timeout_secs`, `AgentDelegateParams.timeout_secs` | never send them | ignore them (no limit) |
+| `AgentProgressStreamPayload` gains `tool_call_count`, `last_tool`; `stream_seq` equals the tool-call count | ignore them | never send them |
+| `UserMessagePayload.author {kind, user_id?, session_id?, delegation_id?}` (steering items) | ignore it | never send it |
 
 ## Obligations on receivers (what makes additions safe)
 

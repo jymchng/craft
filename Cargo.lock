@@ -868,6 +868,7 @@ dependencies = [
  "futures",
  "nix 0.31.4",
  "serde",
+ "serde-saphyr",
  "serde_json",
  "sha2 0.10.9",
  "tempfile",

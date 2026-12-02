@@ -215,6 +215,8 @@ pub fn ephemeral_events(session: SessionId, now: chrono::DateTime<chrono::Utc>) 
             delegation_id: DelegationId::new(),
             message: "working".to_owned(),
             percent: None,
+            tool_call_count: None,
+            last_tool: None,
         }),
     ]
     .into_iter()

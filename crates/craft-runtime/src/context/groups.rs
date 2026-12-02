@@ -644,7 +644,10 @@ pub(crate) mod tests_support {
         }
         pub(crate) fn user(&mut self, t: &str) -> Item {
             self.item(
-                ItemPayload::UserMessage(UserMessage { text: t.into() }),
+                ItemPayload::UserMessage(UserMessage {
+                    text: t.into(),
+                    author: None,
+                }),
                 ItemStatus::Completed,
             )
         }

@@ -17,7 +17,8 @@
 //!    runs `RecoveryService::recover`): fence what the previous incarnation
 //!    left, keep pending approvals pending, mark interrupted side effects for
 //!    intervention, resume what is safe;
-//! 8. start the outbox relay and the approval sweeper;
+//! 8. start the outbox relay, the approval sweeper and the delegation
+//!    timeout sweeper;
 //! 9. open the durable API token store, import the configured token, bind
 //!    and serve (unix socket, optional TCP);
 //! 10. write the pid file (only now: its presence means "serving").
@@ -65,7 +66,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use chrono::Utc;
-use craft_application::services::{RelayHandle, SweeperHandle};
+use craft_application::services::{DelegationSweeperHandle, RelayHandle, SweeperHandle};
 use craft_config::{CraftConfig, CraftPaths};
 use craft_observability::{MetricsRegistry, Redactor};
 use craft_runtime::supervisor::StartupReport;
@@ -288,6 +289,7 @@ impl Daemon {
             relay: None,
             sweeper: None,
             replays: None,
+            delegation_sweeper: None,
             server: None,
             pid: None,
             lock: Some(lock),
@@ -414,6 +416,8 @@ impl Daemon {
                 .replay
                 .start_reconciler(craft_application::services::debug::RECONCILE_INTERVAL),
         );
+        // Times out delegations past their wall-clock limit.
+        running.delegation_sweeper = Some(composition.services.start_delegation_sweeper());
 
         // 9. serve, with durable API tokens. The daemon runs the shutdown
         // sequence itself (the server's two phases around the supervisor).
@@ -496,7 +500,8 @@ pub struct ShutdownReport {
     pub workers: Option<crate::workers::PoolShutdownReport>,
     /// Whether the outbox relay stopped by itself.
     pub relay_graceful: bool,
-    /// Whether the approval sweeper stopped by itself.
+    /// Whether the approval and delegation timeout sweepers stopped by
+    /// themselves.
     pub sweeper_graceful: bool,
     /// Whether storage was checkpointed and closed in time.
     pub storage_closed: bool,
@@ -512,6 +517,7 @@ struct Running {
     relay: Option<RelayHandle>,
     sweeper: Option<SweeperHandle>,
     replays: Option<craft_application::services::debug::ReconcilerHandle>,
+    delegation_sweeper: Option<DelegationSweeperHandle>,
     server: Option<ServerHandle>,
     pid: Option<PidFile>,
     lock: Option<DaemonLock>,
@@ -703,6 +709,18 @@ impl Running {
                         replays.shutdown(budget),
                     )
                     .await;
+            }
+            if let Some(sweeper) = self.delegation_sweeper.take() {
+                let budget = remaining(STORAGE_RESERVE);
+                let graceful = self
+                    .bounded(
+                        "delegation timeout sweeper",
+                        budget + FAST_STEP_GRACE,
+                        sweeper.shutdown(budget),
+                    )
+                    .await
+                    .unwrap_or(false);
+                report.sweeper_graceful &= graceful;
             }
 
             // 7. executors.

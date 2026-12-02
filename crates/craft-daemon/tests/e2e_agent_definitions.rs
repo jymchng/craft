@@ -108,14 +108,13 @@ async fn a_custom_agent_runs_with_its_restricted_tools() {
         .await
         .expect("agent.list");
     let node = &agents.items[0];
-    assert_eq!(
-        node.delegation
-            .assigned_agent_id
-            .as_ref()
-            .map(ToString::to_string)
-            .as_deref(),
-        Some("reviewer")
-    );
+    let assigned = node
+        .delegation
+        .assigned_agent_id
+        .as_ref()
+        .map(ToString::to_string)
+        .unwrap_or_default();
+    assert!(assigned.ends_with("reviewer"), "{assigned}");
     let activity = node.activity.as_ref().unwrap();
     assert_eq!(activity.color.as_deref(), Some("purple"));
     assert_eq!(

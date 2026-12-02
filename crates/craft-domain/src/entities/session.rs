@@ -202,8 +202,7 @@ impl SessionConfig {
 
     /// Fill unset fields from `base` (fields set on `self` win). A child
     /// session or fork is equivalent to its parent: it inherits what it does
-    /// not set itself and is not narrowed against `base` (only budgets are
-    /// clamped).
+    /// not set itself and is not narrowed against `base`; budgets included.
     #[must_use]
     pub fn overlay_on(self, base: &SessionConfig) -> SessionConfig {
         let own_profile = self.agent_profile.is_some();

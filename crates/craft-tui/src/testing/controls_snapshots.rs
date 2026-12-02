@@ -127,15 +127,36 @@ fn at_completion_popup() {
 #[test]
 fn compaction_lines() {
     let mut h = opened();
-    let mut user = item(SES, "itm_u1", 1, "user_message", "completed", json!({"text": "Fix the parser"}));
+    let mut user = item(
+        SES,
+        "itm_u1",
+        1,
+        "user_message",
+        "completed",
+        json!({"text": "Fix the parser"}),
+    );
     user["turn_id"] = json!("trn_1");
     h.emit("item.created", json!({"item": user}));
     let request = "Compaction requested (with instructions).\n<!--craft.context.compact_request/v1 {\"instructions\":\"keep the API decisions\"} -->";
-    let mut input = item(SES, "itm_c1", 2, "status_update", "completed", json!({"message": request}));
+    let mut input = item(
+        SES,
+        "itm_c1",
+        2,
+        "status_update",
+        "completed",
+        json!({"message": request}),
+    );
     input["turn_id"] = json!("trn_2");
     h.emit("item.created", json!({"item": input}));
     let summary = "Earlier conversation compacted (items 1-1).\n<!--craft.context.summary/v1 {\"covered_items\":12,\"summary\":\"s\",\"trigger\":\"manual\",\"tokens_before\":45200,\"tokens_after\":3100} -->";
-    let mut output = item(SES, "itm_c2", 3, "status_update", "completed", json!({"message": summary}));
+    let mut output = item(
+        SES,
+        "itm_c2",
+        3,
+        "status_update",
+        "completed",
+        json!({"message": summary}),
+    );
     output["turn_id"] = json!("trn_2");
     h.emit("item.created", json!({"item": output}));
     snap("compaction_lines", &h);

@@ -93,7 +93,10 @@ fn model_picker_lists_models_and_sends_only_what_changed() {
     let screen = h.screen(100, 30);
     assert!(screen.contains("anthropic/alpha"), "{screen}");
     assert!(screen.contains("1.0M context"), "{screen}");
-    assert!(screen.contains("tools reasoning"), "capability tags\n{screen}");
+    assert!(
+        screen.contains("tools reasoning"),
+        "capability tags\n{screen}"
+    );
     assert!(screen.contains("Applies from the next turn"), "{screen}");
     // Down to the reasoning model, raise the effort, set.
     h.event(key(KeyCode::Down));
@@ -201,7 +204,10 @@ fn model_by_name_resolves_the_provider_and_reports_structured_errors() {
         "{}",
         h.last_notice()
     );
-    assert!(h.state.client.last_failure.is_none(), "not offered for retry");
+    assert!(
+        h.state.client.last_failure.is_none(),
+        "not offered for retry"
+    );
     h.command("/model default");
     let (_, request) = take(&mut h, |r| matches!(r, ClientRequest::SetModel { .. }));
     assert!(matches!(
@@ -286,11 +292,25 @@ fn compact_sends_a_key_and_explains_a_busy_session() {
 fn compaction_turn_input_and_outcome_render_as_system_lines() {
     let mut h = opened();
     let request = "Compaction requested (with instructions).\n<!--craft.context.compact_request/v1 {\"instructions\":\"keep the API\"} -->";
-    let mut input = item(SES, "itm_c1", 1, "status_update", "completed", json!({"message": request}));
+    let mut input = item(
+        SES,
+        "itm_c1",
+        1,
+        "status_update",
+        "completed",
+        json!({"message": request}),
+    );
     input["turn_id"] = json!("trn_9");
     h.emit("item.created", json!({"item": input}));
     let summary = "Earlier conversation compacted (items 1-4).\n<!--craft.context.summary/v1 {\"covered_items\":4,\"summary\":\"s\",\"trigger\":\"manual\",\"tokens_before\":45200,\"tokens_after\":3100} -->";
-    let mut output = item(SES, "itm_c2", 2, "status_update", "completed", json!({"message": summary}));
+    let mut output = item(
+        SES,
+        "itm_c2",
+        2,
+        "status_update",
+        "completed",
+        json!({"message": summary}),
+    );
     output["turn_id"] = json!("trn_9");
     h.emit("item.created", json!({"item": output}));
     emit_in_turn(
@@ -309,14 +329,26 @@ fn compaction_turn_input_and_outcome_render_as_system_lines() {
         screen.contains("✻ Conversation compacted · 45.2k → 3.1k tokens · 4 items summarised"),
         "{screen}"
     );
-    assert!(!screen.contains("<!--") && !screen.contains("craft.context"), "{screen}");
-    assert!(!screen.contains("❯ Compaction"), "not a user message\n{screen}");
+    assert!(
+        !screen.contains("<!--") && !screen.contains("craft.context"),
+        "{screen}"
+    );
+    assert!(
+        !screen.contains("❯ Compaction"),
+        "not a user message\n{screen}"
+    );
     let notes = &h.state.view().unwrap().compactions;
     assert_eq!(notes.len(), 1);
     assert_eq!(notes[0].tokens_before, Some(45_200));
     // A compaction that found nothing to do says why under its request.
-    let mut again = item(SES, "itm_c3", 4, "status_update", "completed",
-        json!({"message": "Compaction requested.\n<!--craft.context.compact_request/v1 {} -->"}));
+    let mut again = item(
+        SES,
+        "itm_c3",
+        4,
+        "status_update",
+        "completed",
+        json!({"message": "Compaction requested.\n<!--craft.context.compact_request/v1 {} -->"}),
+    );
     again["turn_id"] = json!("trn_10");
     emit_in_turn(&mut h, 5, "item.created", json!({"item": again}), "trn_10");
     emit_in_turn(
@@ -338,22 +370,37 @@ fn compaction_turn_input_and_outcome_render_as_system_lines() {
 #[test]
 fn context_indicator_refreshes_and_shows_only_above_half_the_window() {
     let mut h = opened();
-    let (id, _) = take(&mut h, |r| matches!(r, ClientRequest::SessionContext { .. }));
+    let (id, _) = take(&mut h, |r| {
+        matches!(r, ClientRequest::SessionContext { .. })
+    });
     h.respond(id, context(Some(40_000), Some(100_000)));
     assert!(!h.screen(120, 20).contains("context left"));
     h.emit(
         "turn.completed",
         json!({"turn": {"id": "trn_1", "session_id": SES, "sequence": 1, "status": "completed", "created_at": TS}}),
     );
-    let (id, _) = take(&mut h, |r| matches!(r, ClientRequest::SessionContext { .. }));
+    let (id, _) = take(&mut h, |r| {
+        matches!(r, ClientRequest::SessionContext { .. })
+    });
     h.respond(id, context(Some(62_000), Some(100_000)));
     assert!(h.screen(120, 20).contains("38% context left"));
-    h.emit("session.updated", json!({"session": session_json(json!({}), 2)}));
-    let (id, _) = take(&mut h, |r| matches!(r, ClientRequest::SessionContext { .. }));
+    h.emit(
+        "session.updated",
+        json!({"session": session_json(json!({}), 2)}),
+    );
+    let (id, _) = take(&mut h, |r| {
+        matches!(r, ClientRequest::SessionContext { .. })
+    });
     // Unknown window: hidden, never estimated.
     h.respond(id, context(Some(90_000), None));
     assert!(!h.screen(120, 20).contains("context left"));
-    emit_in_turn(&mut h, 3, "context.compacted", json!({"tokens_before": 1, "tokens_after": 1}), "trn_1");
+    emit_in_turn(
+        &mut h,
+        3,
+        "context.compacted",
+        json!({"tokens_before": 1, "tokens_after": 1}),
+        "trn_1",
+    );
     assert!(
         h.take_request(|r| matches!(r, ClientRequest::SessionContext { .. }))
             .is_some(),
@@ -363,7 +410,9 @@ fn context_indicator_refreshes_and_shows_only_above_half_the_window() {
     assert_eq!(
         crate::layouts::status::context_left(&{
             let mut h2 = opened();
-            let (id, _) = take(&mut h2, |r| matches!(r, ClientRequest::SessionContext { .. }));
+            let (id, _) = take(&mut h2, |r| {
+                matches!(r, ClientRequest::SessionContext { .. })
+            });
             h2.respond(id, context(Some(85_000), Some(100_000)));
             h2.state
         }),
@@ -376,12 +425,23 @@ fn context_and_usage_overlay_shows_measured_values() {
     let mut h = opened();
     h.command("/context");
     assert_eq!(h.route(), routes::USAGE);
-    let (id, _) = take(&mut h, |r| matches!(r, ClientRequest::SessionContext { .. }));
+    let (id, _) = take(&mut h, |r| {
+        matches!(r, ClientRequest::SessionContext { .. })
+    });
     h.respond(id, context(Some(50_000), Some(200_000)));
     let screen = h.screen(100, 30);
-    assert!(screen.contains("anthropic/alpha (set for this session)"), "{screen}");
-    assert!(screen.contains("50.0k input tokens, 25% of the window"), "{screen}");
-    assert!(screen.contains("automatic at 80% of the input budget"), "{screen}");
+    assert!(
+        screen.contains("anthropic/alpha (set for this session)"),
+        "{screen}"
+    );
+    assert!(
+        screen.contains("50.0k input tokens, 25% of the window"),
+        "{screen}"
+    );
+    assert!(
+        screen.contains("automatic at 80% of the input budget"),
+        "{screen}"
+    );
     let (id, _) = take(&mut h, |r| matches!(r, ClientRequest::SessionUsage { .. }));
     let usage = json!({
         "session_id": SES, "tokens": {"input_tokens": 12000, "output_tokens": 3400, "cached_tokens": 6000},
@@ -393,7 +453,10 @@ fn context_and_usage_overlay_shows_measured_values() {
     h.event(key(KeyCode::Tab));
     let screen = h.screen(100, 30);
     assert!(screen.contains("cost             $0.1234"), "{screen}");
-    assert!(screen.contains("12.0k in / 3.4k out (6.0k cached, 50% of input)"), "{screen}");
+    assert!(
+        screen.contains("12.0k in / 3.4k out (6.0k cached, 50% of input)"),
+        "{screen}"
+    );
     assert!(screen.contains("anthropic/alpha  7 request(s)"), "{screen}");
     h.event(key(KeyCode::Esc));
     h.command("/cost");
@@ -432,13 +495,18 @@ fn diff_overlay_lists_files_and_opens_numbered_diffs() {
     let mut h = opened();
     h.command("/diff");
     assert_eq!(h.route(), routes::DIFF);
-    let (status, _) = take(&mut h, |r| matches!(r, ClientRequest::WorkspaceStatus { .. }));
+    let (status, _) = take(&mut h, |r| {
+        matches!(r, ClientRequest::WorkspaceStatus { .. })
+    });
     let (diff, request) = take(&mut h, |r| matches!(r, ClientRequest::WorkspaceDiff { .. }));
     assert!(matches!(request, ClientRequest::WorkspaceDiff { ref paths, .. } if paths.is_empty()));
     h.respond(status, git_status());
     h.respond(diff, git_diff());
     let screen = h.screen(100, 30);
-    assert!(screen.contains("main ↑1 · 3 files changed · +3 -1"), "{screen}");
+    assert!(
+        screen.contains("main ↑1 · 3 files changed · +3 -1"),
+        "{screen}"
+    );
     assert!(screen.contains("M  src/lib.rs  +2 -1"), "{screen}");
     assert!(screen.contains("?  notes.txt  untracked  +1"), "{screen}");
     // Open the first file.
@@ -463,7 +531,10 @@ fn diff_overlay_lists_files_and_opens_numbered_diffs() {
         })))),
     );
     let screen = h.screen(100, 30);
-    assert!(screen.contains("diff truncated at the daemon's size cap"), "{screen}");
+    assert!(
+        screen.contains("diff truncated at the daemon's size cap"),
+        "{screen}"
+    );
     h.event(key(KeyCode::Esc));
     assert_eq!(h.route(), routes::DIFF, "Esc leaves the file first");
     h.event(key(KeyCode::Esc));
@@ -474,7 +545,9 @@ fn diff_overlay_lists_files_and_opens_numbered_diffs() {
 fn diff_of_a_non_git_workspace_shows_the_reason() {
     let mut h = opened();
     h.command("/diff");
-    let (status, _) = take(&mut h, |r| matches!(r, ClientRequest::WorkspaceStatus { .. }));
+    let (status, _) = take(&mut h, |r| {
+        matches!(r, ClientRequest::WorkspaceStatus { .. })
+    });
     let failure = rpc_failure(
         ErrorClass::Application,
         FailureKind::Unsupported,
@@ -522,7 +595,10 @@ fn commands_are_offered_only_when_the_server_lists_their_methods() {
     }
     // Typing `/mo` still lists the command, dimmed with the reason.
     h.events(typed("/mod"));
-    assert!(h.screen(120, 30).contains("unavailable: `session.set_model`"));
+    assert!(
+        h.screen(120, 30)
+            .contains("unavailable: `session.set_model`")
+    );
 }
 
 // ----- @ workspace completion -------------------------------------------------------------------
@@ -551,10 +627,14 @@ fn at_completion_lists_workspace_files_after_a_debounce() {
     assert!(list_requests(&h).is_empty(), "debounced");
     assert!(h.screen(100, 30).contains("loading workspace files..."));
     // The clock is the state clock: it only moves with timer events.
-    h.event(TuiEvent::Timer(now() + Duration::milliseconds(FILE_DEBOUNCE_MS - 50)));
+    h.event(TuiEvent::Timer(
+        now() + Duration::milliseconds(FILE_DEBOUNCE_MS - 50),
+    ));
     assert!(list_requests(&h).is_empty(), "not yet");
     h.events(typed("i"));
-    h.event(TuiEvent::Timer(now() + Duration::milliseconds(FILE_DEBOUNCE_MS + 1)));
+    h.event(TuiEvent::Timer(
+        now() + Duration::milliseconds(FILE_DEBOUNCE_MS + 1),
+    ));
     let requests = list_requests(&h);
     assert_eq!(requests.len(), 1, "one request for the directory");
     let (id, request) = requests[0].clone();
@@ -583,7 +663,10 @@ fn at_completion_lists_workspace_files_after_a_debounce() {
     assert!(screen.contains("src/main.rs"), "{screen}");
     assert!(screen.contains("src/maid/"), "{screen}");
     assert!(!screen.contains("  src/lib.rs"), "filtered\n{screen}");
-    assert!(screen.contains("workspace files (.gitignore applies)"), "{screen}");
+    assert!(
+        screen.contains("workspace files (.gitignore applies)"),
+        "{screen}"
+    );
     // Typing more in the same directory asks nothing new.
     h.event(TuiEvent::Timer(now() + Duration::seconds(1)));
     assert!(list_requests(&h).is_empty());
@@ -628,7 +711,10 @@ fn at_completion_follows_pages_while_too_few_match_and_falls_back_on_errors() {
             json!({"reason": "no executor"}),
         ),
     );
-    assert!(h.screen(100, 30).contains("paths seen in this session only"));
+    assert!(
+        h.screen(100, 30)
+            .contains("paths seen in this session only")
+    );
     h.event(TuiEvent::Timer(now() + Duration::seconds(5)));
     assert!(list_requests(&h).is_empty(), "no retry storm");
 }

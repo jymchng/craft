@@ -377,8 +377,11 @@ mod tests {
 
     #[test]
     fn session_controls_follow_the_method_list() {
-        let caps = Caps::from_set(&recommended_capabilities())
-            .with_methods(&["session.set_model", "model.list", "workspace.diff"]);
+        let caps = Caps::from_set(&recommended_capabilities()).with_methods(&[
+            "session.set_model",
+            "model.list",
+            "workspace.diff",
+        ]);
         assert!(caps.controls.set_model && caps.controls.model_list);
         assert!(caps.controls.workspace_diff && !caps.controls.workspace_status);
         assert!(!caps.controls.compact && !caps.controls.list_files);

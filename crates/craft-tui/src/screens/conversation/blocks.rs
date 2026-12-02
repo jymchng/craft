@@ -1060,7 +1060,9 @@ impl BlockContext<'_> {
                     .find(|note| !note.skipped && note.item_id.as_deref() == Some(id));
                 let before = note.and_then(|n| n.tokens_before).or(*tokens_before);
                 let after = note.and_then(|n| n.tokens_after).or(*tokens_after);
-                let trigger = note.and_then(|n| n.trigger.clone()).or_else(|| trigger.clone());
+                let trigger = note
+                    .and_then(|n| n.trigger.clone())
+                    .or_else(|| trigger.clone());
                 let mut text = "Conversation compacted".to_owned();
                 if let (Some(before), Some(after)) = (before, after) {
                     text.push_str(&format!(

@@ -7,12 +7,12 @@
 //! (request correlation, PRD 06 §4.4). Both sides are plain data, so the
 //! dispatcher is tested without a server and the runner without a UI.
 
+use craft_protocol::dto::ModelInfo;
 use craft_protocol::dto::{
     ApprovalRequest, ApprovalScope, Attachment, DecisionKind, ExecutionMode, Process, Session,
     SessionSnapshot, SessionTreeNode, TranscriptEntry, Turn, Workspace,
 };
 use craft_protocol::ids::{ApprovalId, SessionId, TurnId, WorkspaceId};
-use craft_protocol::dto::ModelInfo;
 use craft_protocol::methods::{
     SessionCompactResult, SessionContextResult, SessionCreateParams, SessionSetModelResult,
     SessionUsageResult, WorkspaceDiffResult, WorkspaceListFilesResult, WorkspaceStatusResult,

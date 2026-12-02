@@ -82,7 +82,11 @@ fn shown_effort(ui: &UiState, app: &ApplicationCache) -> usize {
 
 /// What Enter on `model` with effort `effort` would change.
 #[must_use]
-pub fn change_for(model: &ModelInfo, effort: Option<usize>, current: &SessionConfig) -> ModelChange {
+pub fn change_for(
+    model: &ModelInfo,
+    effort: Option<usize>,
+    current: &SessionConfig,
+) -> ModelChange {
     let mut change = ModelChange::default();
     if current.provider.as_deref() != Some(model.provider_id.as_str()) {
         change.provider = Some(Some(model.provider_id.clone()));
@@ -112,21 +116,30 @@ pub fn change_for(model: &ModelInfo, effort: Option<usize>, current: &SessionCon
 /// "Left/right arrows" in the glyph set of the terminal.
 #[must_use]
 pub fn arrows(glyphs: crate::themes::Glyphs) -> &'static str {
-    if glyphs.up == "↑" { "←/→" } else { "Left/Right" }
+    if glyphs.up == "↑" {
+        "←/→"
+    } else {
+        "Left/Right"
+    }
 }
 
 fn context_label(model: &ModelInfo) -> String {
-    model
-        .context_window
-        .map_or_else(|| "context unknown".to_owned(), |w| format!("{} context", token_count(w)))
+    model.context_window.map_or_else(
+        || "context unknown".to_owned(),
+        |w| format!("{} context", token_count(w)),
+    )
 }
 
 impl Screen for ModelScreen {
     fn route(&self) -> RouteDefinition {
-        RouteDefinition::new(routes::MODEL, "Select model", "choose the model of this session")
-            .needs_session()
-            .parent(routes::CONVERSATION)
-            .unlisted()
+        RouteDefinition::new(
+            routes::MODEL,
+            "Select model",
+            "choose the model of this session",
+        )
+        .needs_session()
+        .parent(routes::CONVERSATION)
+        .unlisted()
     }
 
     fn on_enter(&self, state: &AppState) -> Vec<TuiAction> {
@@ -156,8 +169,7 @@ impl Screen for ModelScreen {
             }
             UiAction::Move(delta) => picker.selected = move_selection(picker.selected, *delta, len),
             UiAction::Page(pages) => {
-                picker.selected =
-                    move_selection(picker.selected, pages.saturating_mul(page), len);
+                picker.selected = move_selection(picker.selected, pages.saturating_mul(page), len);
             }
             UiAction::First => picker.selected = 0,
             UiAction::Last => picker.selected = len.saturating_sub(1),
@@ -212,7 +224,12 @@ impl Screen for ModelScreen {
             return;
         };
         if app.controls.models.is_none() {
-            widgets::empty_state(frame, area, "Loading the models the providers offer...", theme);
+            widgets::empty_state(
+                frame,
+                area,
+                "Loading the models the providers offer...",
+                theme,
+            );
             return;
         }
         if list.is_empty() {
@@ -244,7 +261,10 @@ impl Screen for ModelScreen {
                 " "
             };
             let mut id = rich::truncate(
-                vec![Span::styled(format!("{}/{}", model.provider_id, model.id), style)],
+                vec![Span::styled(
+                    format!("{}/{}", model.provider_id, model.id),
+                    style,
+                )],
                 id_width,
                 glyphs.ellipsis,
             );

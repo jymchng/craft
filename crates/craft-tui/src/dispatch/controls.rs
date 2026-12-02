@@ -63,7 +63,10 @@ impl Cx<'_> {
                 if caps.model_list {
                     self.request(ClientRequest::ListModels);
                 } else {
-                    self.notify(NoticeLevel::Info, format!("The model list is {NOT_AVAILABLE}"));
+                    self.notify(
+                        NoticeLevel::Info,
+                        format!("The model list is {NOT_AVAILABLE}"),
+                    );
                 }
             }
             ClientAction::LoadContext => {
@@ -158,7 +161,10 @@ impl Cx<'_> {
             .client
             .is_pending(|r| matches!(r, ClientRequest::Compact { .. }));
         if pending {
-            self.notify(NoticeLevel::Info, "A compaction request is already on its way");
+            self.notify(
+                NoticeLevel::Info,
+                "A compaction request is already on its way",
+            );
             return;
         }
         let key = self.state.client.mint_key();
@@ -188,7 +194,10 @@ impl Cx<'_> {
         };
         if let Some(listing) = self.state.app.controls.listing(&prefix) {
             self.state.ui.controls.listing = None;
-            let more = listing.next_cursor.clone().filter(|_| listing.pages < MAX_FILE_PAGES);
+            let more = listing
+                .next_cursor
+                .clone()
+                .filter(|_| listing.pages < MAX_FILE_PAGES);
             let Some(cursor) = more else {
                 return;
             };
@@ -434,8 +443,8 @@ pub(super) fn on_failure(
             false
         }
         ClientRequest::Compact { .. } => {
-            let busy = failure.rpc_code == Some(SESSION_CONFLICT)
-                || failure.kind == FailureKind::Conflict;
+            let busy =
+                failure.rpc_code == Some(SESSION_CONFLICT) || failure.kind == FailureKind::Conflict;
             let text = if busy {
                 "Cannot compact now: a turn is running or queued. Run /compact after the \
                  current turn"
@@ -462,7 +471,10 @@ pub(super) fn on_failure(
             cx.state.app.controls.listing_error = Some(reason);
             cx.state.ui.notifications.log_only(
                 level,
-                format!("files of `{prefix}` could not be listed: {}", failure.message),
+                format!(
+                    "files of `{prefix}` could not be listed: {}",
+                    failure.message
+                ),
                 now,
             );
             false
@@ -474,7 +486,9 @@ pub(super) fn on_failure(
                 // `-32009`: not a git repository (the reason says why).
                 format!(
                     "No diff: {}",
-                    failure.detail("reason").unwrap_or("the workspace is not a git repository")
+                    failure
+                        .detail("reason")
+                        .unwrap_or("the workspace is not a git repository")
                 )
             } else {
                 format!("The diff could not be loaded: {}", failure.message)

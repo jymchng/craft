@@ -167,7 +167,11 @@ fn path_score(query: &str, rest: &str) -> Option<i32> {
     if query.is_empty() {
         return Some(0);
     }
-    let name = rest.trim_end_matches('/').rsplit('/').next().unwrap_or(rest);
+    let name = rest
+        .trim_end_matches('/')
+        .rsplit('/')
+        .next()
+        .unwrap_or(rest);
     let whole = fuzzy_score(query, rest);
     let base = fuzzy_score(query, name).map(|score| score + 12);
     whole.max(base)
@@ -229,9 +233,9 @@ fn workspace_references(state: &AppState, query: &str) -> Option<(Vec<Candidate>
     };
     let items = listed_candidates(listing, query);
     let mut hint = source_label(listing.source).to_owned();
-    let loading = state.client.is_pending(
-        |r| matches!(r, ClientRequest::ListFiles { prefix: p, .. } if p == prefix),
-    );
+    let loading = state
+        .client
+        .is_pending(|r| matches!(r, ClientRequest::ListFiles { prefix: p, .. } if p == prefix));
     if loading {
         hint.push_str(" · loading more...");
     } else if listing.truncated

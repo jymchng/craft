@@ -25,7 +25,7 @@ use craft_protocol::ids::{ApprovalId, SessionId, WorkspaceId};
 
 pub use activity::{Activity, ActivityKind, ActivityState};
 pub use client::{
-    Caps, ControlCaps, ClientState, ClientStats, FailedRequest, PendingRequest, SubscriptionState,
+    Caps, ClientState, ClientStats, ControlCaps, FailedRequest, PendingRequest, SubscriptionState,
     recommended_capabilities,
 };
 pub use controls::{ControlsCache, ControlsUi};

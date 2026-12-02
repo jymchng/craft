@@ -44,10 +44,10 @@ use tokio::sync::mpsc;
 use tokio::task::{AbortHandle, JoinSet};
 use tokio_util::sync::CancellationToken;
 
-use super::{controls, intake};
 use super::request::{
     ClientRequest, ClientResponse, HistoryPage, Opened, RequestId, ResponseData, SessionOp,
 };
+use super::{controls, intake};
 use crate::events::{
     AppEvent, ConnectionStatus, ErrorClass, FailureKind, StreamEvent, TuiEvent, TuiFailure,
 };

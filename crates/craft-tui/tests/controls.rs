@@ -79,14 +79,22 @@ async fn screen_shows(app: &mut App, text: &str) {
 async fn model_switch_round_trip() {
     let server = FakeServer::full();
     server.add_model("anthropic", "craft-large", 200_000, &["tools"]);
-    server.add_model("anthropic", "craft-think", 1_000_000, &["tools", "reasoning"]);
+    server.add_model(
+        "anthropic",
+        "craft-think",
+        1_000_000,
+        &["tools", "reasoning"],
+    );
     let session = server.add_session("Models", "created");
     let mut app = server.app("one").await;
     app.start();
     open(&mut app, &session).await;
     command(&mut app, "/model");
     screen_shows(&mut app, "anthropic/craft-think").await;
-    send(&mut app, [key(KeyCode::Down), key(KeyCode::Right), key(KeyCode::Enter)]);
+    send(
+        &mut app,
+        [key(KeyCode::Down), key(KeyCode::Right), key(KeyCode::Enter)],
+    );
     until(&mut app, "the model change", |s| {
         s.view()
             .is_some_and(|v| v.session.configuration.model.as_deref() == Some("craft-think"))
@@ -113,8 +121,10 @@ async fn model_switch_round_trip() {
 async fn compaction_round_trip_and_busy_refusal() {
     let server = FakeServer::full();
     let session = server.add_session("Long", "created");
-    server.set_context(json!({"context_window": 100_000, "last_input_tokens": 91_000,
-        "compaction_threshold": 0.8}));
+    server.set_context(
+        json!({"context_window": 100_000, "last_input_tokens": 91_000,
+        "compaction_threshold": 0.8}),
+    );
     let mut app = server.app("one").await;
     app.start();
     open(&mut app, &session).await;
@@ -191,7 +201,10 @@ async fn usage_diff_and_files() {
     assert_eq!(listed[0]["params"]["prefix"], "src/");
     assert_eq!(listed[0]["params"]["include_directories"], true);
     app.handle(key(KeyCode::Tab));
-    assert_eq!(app.state().ui.conversation.composer.text(), "see @src/main.rs ");
+    assert_eq!(
+        app.state().ui.conversation.composer.text(),
+        "see @src/main.rs "
+    );
     app.shutdown(Duration::from_secs(3)).await;
 }
 

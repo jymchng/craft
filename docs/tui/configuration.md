@@ -51,17 +51,18 @@ value is omitted. A connection problem is always shown first.
 | 2 | `elapsed` |
 | 3 | `approvals` |
 | 4 | `model` |
-| 5 | `queue` |
-| 6 | `workspace` |
-| 7 | `processes` |
-| 8 | `agents` |
-| 9 | `tokens` |
-| 10 | `cost` |
-| 11 | `mode` |
-| 12 | `attachment` |
-| 13 | `clients` |
-| 14 | `loading` |
-| 15 | `connection` |
+| 5 | `context` |
+| 6 | `queue` |
+| 7 | `workspace` |
+| 8 | `processes` |
+| 9 | `agents` |
+| 10 | `tokens` |
+| 11 | `cost` |
+| 12 | `mode` |
+| 13 | `attachment` |
+| 14 | `clients` |
+| 15 | `loading` |
+| 16 | `connection` |
 <!-- /generated:segments -->
 
 What each segment shows and where it comes from is in

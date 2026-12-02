@@ -391,7 +391,10 @@ mod tests {
             ..diff
         };
         assert_eq!(
-            file_row(&status("logo.png", WorkspaceChangeKind::Added), Some(&binary)),
+            file_row(
+                &status("logo.png", WorkspaceChangeKind::Added),
+                Some(&binary)
+            ),
             "A  logo.png  binary"
         );
     }

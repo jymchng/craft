@@ -187,13 +187,41 @@ pub fn definitions() -> Vec<CommandDefinition> {
 pub fn register_keybindings(keys: &mut KeybindingRegistry) {
     let plain = KeyChord::plain;
     let table = [
-        (KeyScope::component("composer"), KeyChord::alt(KeyCode::Char('p')), "session.model"),
-        (KeyScope::screen(routes::MODEL), plain(KeyCode::Left), "ui.prev_tab"),
-        (KeyScope::screen(routes::MODEL), plain(KeyCode::Right), "ui.next_tab"),
-        (KeyScope::screen(routes::DIFF), plain(KeyCode::Left), "ui.prev_tab"),
-        (KeyScope::screen(routes::DIFF), plain(KeyCode::Right), "ui.next_tab"),
-        (KeyScope::screen(routes::USAGE), plain(KeyCode::Left), "ui.prev_tab"),
-        (KeyScope::screen(routes::USAGE), plain(KeyCode::Right), "ui.next_tab"),
+        (
+            KeyScope::component("composer"),
+            KeyChord::alt(KeyCode::Char('p')),
+            "session.model",
+        ),
+        (
+            KeyScope::screen(routes::MODEL),
+            plain(KeyCode::Left),
+            "ui.prev_tab",
+        ),
+        (
+            KeyScope::screen(routes::MODEL),
+            plain(KeyCode::Right),
+            "ui.next_tab",
+        ),
+        (
+            KeyScope::screen(routes::DIFF),
+            plain(KeyCode::Left),
+            "ui.prev_tab",
+        ),
+        (
+            KeyScope::screen(routes::DIFF),
+            plain(KeyCode::Right),
+            "ui.next_tab",
+        ),
+        (
+            KeyScope::screen(routes::USAGE),
+            plain(KeyCode::Left),
+            "ui.prev_tab",
+        ),
+        (
+            KeyScope::screen(routes::USAGE),
+            plain(KeyCode::Right),
+            "ui.next_tab",
+        ),
     ];
     for (scope, chord, command) in table {
         keys.bind_default(scope, chord, command);

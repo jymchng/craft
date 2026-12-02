@@ -318,10 +318,13 @@ synopsis, completer, availability condition and handler.
 | `/stop` | cancel the newest request that is still waiting for the server | available |
 | `/retry` | Retry the last failed request | available |
 | `/exit, /quit, /q` | leave the TUI; sessions keep running | available |
-| `/model` | choose the model of this session | **not available**: Craft needs a durable session-level model change: `session.update` accepts only title, description, tags and metadata |
 | `/permissions` | list and edit permission rules | **not available**: Craft needs a read-only way to list policy rules: the only method returning them is the mutating `permission.update_policy` (pending requests are under /approvals) |
 | `/plan` | plan first, execute after approval | **not available**: Craft needs a plan mode enforced by the application: a session mode that denies write, shell and git permissions and gates execution on approval |
-| `/compact` | summarise older context | **not available**: Craft needs a protocol method that triggers compaction: the runtime compacts automatically |
+| `/model [[provider/]model [effort] \| default]` | choose the model of this session (applies from the next turn) | available |
+| `/compact [instructions]` | summarise older conversation to free context (history is kept) | available |
+| `/context` | context window, last request size and compaction of this session | available |
+| `/usage, /cost` | tokens, requests and cost of this session, per model | available |
+| `/diff` | the workspace's uncommitted changes against HEAD, file by file | available |
 <!-- /generated:commands -->
 
 Unknown commands produce `unknown command … (did you mean /x?)`.

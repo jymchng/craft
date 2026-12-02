@@ -95,6 +95,7 @@ A key that no binding claims is text for the focused input.
 | component:composer | Ctrl+Enter | `composer.steer` | Send to the running turn now |
 | component:composer | Enter | `composer.submit` | Send / run |
 | component:composer | Up | `composer.up` | Up (popup, focus, text) |
+| component:composer | Alt+p | `session.model` | Select the model |
 | component:composer | Ctrl+o | `transcript.detail` | Toggle the detailed view |
 | component:composer | Alt+j | `transcript.focus_next` | Focus the next item |
 | component:composer | Ctrl+Down | `transcript.focus_next` | Focus the next item |
@@ -140,9 +141,15 @@ A key that no binding claims is text for the focused input.
 | component:search | Esc | `ui.cancel` | Cancel / close |
 | component:transcript | Tab | `transcript.open_child` | Open the child session |
 | component:transcript | Enter | `transcript.toggle` | Expand / collapse the focused item |
+| screen:diff | Right | `ui.next_tab` | Next tab or choice |
+| screen:diff | Left | `ui.prev_tab` | Previous tab or choice |
+| screen:model | Right | `ui.next_tab` | Next tab or choice |
+| screen:model | Left | `ui.prev_tab` | Previous tab or choice |
 | screen:sessions | n | `nav.new-session` | New session form |
 | screen:sessions | x | `ui.archive` | Archive selected |
 | screen:sessions | / | `ui.search` | Search |
+| screen:usage | Right | `ui.next_tab` | Next tab or choice |
+| screen:usage | Left | `ui.prev_tab` | Previous tab or choice |
 <!-- /generated:keybindings -->
 
 Notes:

@@ -38,7 +38,10 @@ pub struct UsageScreen;
 const UNKNOWN: &str = "unknown";
 
 fn tokens(value: Option<u64>) -> String {
-    value.map_or_else(|| UNKNOWN.to_owned(), |n| format!("{} tokens", token_count(n)))
+    value.map_or_else(
+        || UNKNOWN.to_owned(),
+        |n| format!("{} tokens", token_count(n)),
+    )
 }
 
 /// Share of `part` in `whole` as a whole percentage (`None` when unknown).
@@ -92,7 +95,9 @@ pub fn context_lines(context: Option<&SessionContextResult>, unicode: bool) -> V
         lines.push(format!("  session cap      {} tokens", token_count(cap)));
     }
     let last = match (context.last_input_tokens, used) {
-        (Some(input), Some(used)) => format!("{} input tokens, {used}% of the window", token_count(input)),
+        (Some(input), Some(used)) => {
+            format!("{} input tokens, {used}% of the window", token_count(input))
+        }
         (Some(input), None) => format!("{} input tokens", token_count(input)),
         _ => "no request yet".to_owned(),
     };
@@ -101,10 +106,16 @@ pub fn context_lines(context: Option<&SessionContextResult>, unicode: bool) -> V
         lines.push(format!("  from cache       {} tokens", token_count(cached)));
     }
     if let Some(at) = context.last_request_at {
-        lines.push(format!("  measured at      {}", at.format("%Y-%m-%d %H:%M:%S UTC")));
+        lines.push(format!(
+            "  measured at      {}",
+            at.format("%Y-%m-%d %H:%M:%S UTC")
+        ));
     }
     if let Some(used) = used {
-        lines.push(format!("  used             {} {used}%", bar(used, 20, unicode)));
+        lines.push(format!(
+            "  used             {} {used}%",
+            bar(used, 20, unicode)
+        ));
     }
     lines.push(String::new());
     lines.push("Compaction".to_owned());
@@ -112,7 +123,10 @@ pub fn context_lines(context: Option<&SessionContextResult>, unicode: bool) -> V
         || "threshold unknown".to_owned(),
         |t| format!("automatic at {:.0}% of the input budget", t * 100.0),
     );
-    lines.push(format!("  strategy         {} ({threshold})", context.compaction_strategy));
+    lines.push(format!(
+        "  strategy         {} ({threshold})",
+        context.compaction_strategy
+    ));
     match &context.last_compaction {
         Some(summary) => {
             let active = if context.summary_active {
@@ -182,7 +196,10 @@ pub fn usage_lines(usage: Option<&SessionUsageResult>) -> Vec<String> {
     };
     let mut lines = vec![
         "Usage of this session".to_owned(),
-        format!("  cost             {}", cost(usage.cost_micros, usage.requests)),
+        format!(
+            "  cost             {}",
+            cost(usage.cost_micros, usage.requests)
+        ),
         format!("  requests         {}", usage.requests),
         format!("  tokens           {}", usage_tokens(&usage.tokens)),
     ];
@@ -370,7 +387,11 @@ mod tests {
         c.max_context_tokens = Some(100_000);
         c.last_input_tokens = Some(50_000);
         assert_eq!(effective_window(&c), Some(100_000));
-        assert!(context_lines(Some(&c), false).join("\n").contains("50% of the window"));
+        assert!(
+            context_lines(Some(&c), false)
+                .join("\n")
+                .contains("50% of the window")
+        );
         assert_eq!(percent(Some(1), Some(0)), None);
     }
 }

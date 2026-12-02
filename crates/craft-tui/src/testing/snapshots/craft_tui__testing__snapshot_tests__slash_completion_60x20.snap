@@ -10,7 +10,7 @@ craft · api-server · Fix the flaky login test
 
 
 
-▶ /help                          show keys and commands
+▶ /help                           show keys and commands
   /sessions
   /resume [session id]
   /approvals
@@ -18,7 +18,7 @@ craft · api-server · Fix the flaky login test
   /agents
   /hub
   /new [title]
-  ↓ 31 more
+  ↓ 33 more
 ────────────────────────────────────────────────────────────
 ❯ /
 completed · craft-large                              F1 help

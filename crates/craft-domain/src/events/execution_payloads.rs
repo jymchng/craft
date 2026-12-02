@@ -469,6 +469,6 @@ pub struct ReplayDivergedPayload {
     /// The full structured divergence (index, both sides, links to the
     /// provider invocation / tool invocation / item). Absent in events
     /// written before replay detection recorded it.
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub divergence: Option<Box<crate::entities::Divergence>>,
 }

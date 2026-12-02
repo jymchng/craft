@@ -79,8 +79,9 @@ fn registry_counts_and_dispatch_for_the_new_methods() {
     // 87 base methods, the PRD 04 additions, the 7 session-control and
     // workspace-view methods (see golden_session_controls.rs), the approval
     // additions (`session.set_permission_mode`, `permission.list_policies`)
-    // and the 3 checkpoint-and-rewind methods (ADR 0021).
-    assert_eq!(Method::ALL.len(), 87 + NEW_METHODS.len() + 7 + 2 + 3);
+    // the 3 checkpoint-and-rewind methods (ADR 0021) and the 11 agentic
+    // memory methods (WP12).
+    assert_eq!(Method::ALL.len(), 87 + NEW_METHODS.len() + 7 + 2 + 3 + 11);
     for name in NEW_METHODS {
         let method: Method = name.parse().unwrap();
         assert_eq!(method.as_str(), *name);
@@ -286,8 +287,9 @@ fn event_catalog_is_unique_well_formed_and_categorized() {
     let unique: BTreeSet<&&str> = event_types::ALL.iter().collect();
     assert_eq!(unique.len(), event_types::ALL.len());
     // PRD 01, PRD 04, then craft additions (`session.permission_mode.changed`,
-    // then `session.rewound`, `files.restored`, `snapshot.pruned`).
-    assert_eq!(event_types::ALL.len(), 50 + 35 + 1 + 3);
+    // then `session.rewound`, `files.restored`, `snapshot.pruned`, then the
+    // seven `memory.*` events of WP12).
+    assert_eq!(event_types::ALL.len(), 50 + 35 + 1 + 3 + 7);
     for ty in event_types::ALL {
         assert!(event_types::category(ty).is_some(), "{ty}");
         assert_eq!(*ty, ty.to_ascii_lowercase());

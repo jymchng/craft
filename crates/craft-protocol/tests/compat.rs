@@ -193,12 +193,20 @@ fn event_catalog_matches_prd_section_8_3() {
         "replay.diverged",
     ];
     // craft additions after the PRD catalogs (see docs/api/compatibility.md):
-    // permission modes, then checkpoints and rewind (ADR 0021).
+    // permission modes, then checkpoints and rewind (ADR 0021), then agentic
+    // memory (WP12).
     let craft = [
         "session.permission_mode.changed",
         "session.rewound",
         "files.restored",
         "snapshot.pruned",
+        "memory.saved",
+        "memory.updated",
+        "memory.deleted",
+        "memory.restored",
+        "memory.linked",
+        "memory.recalled",
+        "memory.claim_failed",
     ];
     assert_eq!(
         event_types::ALL.len(),

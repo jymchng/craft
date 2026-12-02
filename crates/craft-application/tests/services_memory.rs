@@ -360,7 +360,7 @@ async fn secrets_are_refused_by_the_configured_detector() {
             &MemoryContext::default(),
             save(
                 "creds",
-                MemoryType::Reference,
+                MemoryType::User,
                 "Deploy credentials",
                 "the token is registered-value-7731",
             ),
@@ -376,7 +376,7 @@ async fn secrets_are_refused_by_the_configured_detector() {
         .save_as(
             &h.owner,
             &MemoryContext::default(),
-            save("creds", MemoryType::Reference, "x", &key),
+            save("creds", MemoryType::User, "x", &key),
         )
         .await
         .unwrap_err();

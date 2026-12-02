@@ -306,7 +306,7 @@ fn definitions() -> Vec<CommandDefinition> {
         .available(need_session),
         CommandDefinition::new(
             "session.rewind",
-            "Rewind code and/or conversation",
+            "Rewind to a prompt",
             Cat::Session,
             |_| Ok(vec![TuiAction::App(AppCommand::OpenRewind)]),
         )

@@ -285,6 +285,7 @@ synopsis, completer, availability condition and handler.
 | `/steer [text]` | send guidance to the running turn now (no text: the oldest queued input) | available |
 | `/archive` | remove this session from the active listings (asks first) | available |
 | `/fork [title]` | continue in a copy of this session | available |
+| `/rewind, /checkpoint, /undo` | restore files and/or the conversation to before a prompt (also Esc Esc) | available |
 | `/mode <foreground\|background>` | change the execution mode of this session | available |
 | `/background` | keep the session working while no client is attached | available |
 | `/foreground` | run the session in the foreground again | available |

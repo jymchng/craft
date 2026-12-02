@@ -22,7 +22,7 @@ craft · api-server · Fix the flaky login test › Commands
 │  Steer the running turn                                                      │
 │  Archive this session                                                        │
 │  Fork this session                                                           │
-│  Change execution mode                                                       │
+│  Rewind to a prompt                                                          │
 ╰──────────────────────────────────────────────────────────────────────────────╯
 ❯ Message craft, / for commands, @ for paths
 completed · craft-large · src/api-server (fix/login)                     F1 help

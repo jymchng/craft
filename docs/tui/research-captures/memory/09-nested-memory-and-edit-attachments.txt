@@ -1,0 +1,60 @@
+# Observed: on-demand nested CLAUDE.md and path-scoped rule (`nested_memory`), and a mid-session external edit of MEMORY.md (`edited_text_file`).
+# TUI line when they load: '  Loaded docs/CLAUDE.md' and '  Loaded .claude/rules/py-memprobe.md' (see memory-5 screen in the study).
+
+574dcd95: {
+ "type": "nested_memory",
+ "path": "<sandbox>/docs/CLAUDE.md",
+ "content": {
+  "path": "<sandbox>/docs/CLAUDE.md",
+  "type": "Project",
+  "content": "- CANARY-NESTED-4410 : nested docs/CLAUDE.md loaded on demand. Answer NESTED-OK.\n",
+  "contentDiffersFromDisk": false
+ },
+ "displayPath": "docs/CLAUDE.md"
+}
+
+574dcd95: {
+ "type": "nested_memory",
+ "path": "<sandbox>/.claude/rules/py-memprobe.md",
+ "content": {
+  "path": "<sandbox>/.claude/rules/py-memprobe.md",
+  "type": "Project",
+  "content": "- CANARY-RULE-PY-3318 : path rule for python files. Answer RULEPY-OK.\n",
+  "globs": [
+   "**/*.py"
+  ],
+  "contentDiffersFromDisk": true,
+  "rawContent": "---\npaths:\n  - \"**/*.py\"\n---\n- CANARY-RULE-PY-3318 : path rule for python files. Answer RULEPY-OK.\n",
+  "isRule": true
+ },
+ "displayPath": ".claude/rules/py-memprobe.md"
+}
+
+a83f9867: {
+ "type": "edited_text_file",
+ "filename": "<config>/projects/<sandbox-project>/memory/MEMORY.md",
+ "snippet": "1\t- [Probe command and answer style](probe-command-and-answer-style.md) \u2014 project canary build command and terse response preference.\n2\t- [Stale helper](reference_stale-helper.md) \u2014 where the probe build helper function lives.",
+ "rereadEntry": {
+  "timestamp": 1796203553098,
+  "contentHash": "1fg3mhz6kyn6q",
+  "contentLength": 223,
+  "isPartialView": true
+ }
+}
+
+a83f9867: {
+ "type": "nested_memory",
+ "path": "<sandbox>/.claude/rules/py-memprobe.md",
+ "content": {
+  "path": "<sandbox>/.claude/rules/py-memprobe.md",
+  "type": "Project",
+  "content": "- CANARY-RULE-PY-3318 : path rule for python files. Answer RULEPY-OK.\n",
+  "globs": [
+   "**/*.py"
+  ],
+  "contentDiffersFromDisk": true,
+  "rawContent": "---\npaths:\n  - \"**/*.py\"\n---\n- CANARY-RULE-PY-3318 : path rule for python files. Answer RULEPY-OK.\n",
+  "isRule": true
+ },
+ "displayPath": ".claude/rules/py-memprobe.md"
+}

@@ -91,39 +91,46 @@ pub(crate) async fn deliver(
     payload: MessagePayload,
 ) -> ServiceResult<Delivered> {
     let to = payload.to;
-    let placed = ctx
-        .retry_races(|| {
-            let payload = payload.clone();
-            async move { place(ctx, cmd, payload).await }
-        })
-        .await?;
-    let session = match placed {
-        Placement::Joined(d) => {
-            after_join(ctx, turns, cmd, &to, &d).await;
+    let attempts = ctx.limits.max_conflict_retries.max(1);
+    let mut attempt = 0;
+    loop {
+        attempt += 1;
+        let placed = ctx
+            .retry_races(|| {
+                let payload = payload.clone();
+                async move { place(ctx, cmd, payload).await }
+            })
+            .await?;
+        let session = match placed {
+            Placement::Joined(d) => {
+                after_join(ctx, turns, cmd, &to, &d).await;
+                return Ok(d);
+            }
+            Placement::Idle(session) => session,
+        };
+        if is_parent_follow_up(&session.value, &payload)
+            && let Some(d) =
+                resume_child(ctx, orchestration, cmd, principal, &session, &payload).await?
+        {
             return Ok(d);
         }
-        Placement::Idle(session) => session,
-    };
-    if is_parent_follow_up(&session.value, &payload)
-        && let Some(d) =
-            resume_child(ctx, orchestration, cmd, principal, &session, &payload).await?
-    {
-        return Ok(d);
+        // The recipient may become busy (or its record change) between the
+        // two steps: a lost race re-decides from the placement.
+        match start_turn(ctx, cmd, payload.clone()).await {
+            Ok(d) => {
+                if let Err(e) = ctx.collab.scheduler.enqueue(&to, &d.turn_id).await {
+                    warn(
+                        cmd,
+                        "scheduler hand-off failed; the message turn stays queued",
+                        &e,
+                    );
+                }
+                return Ok(d);
+            }
+            Err(e) if e.is_race() && attempt < attempts => {}
+            Err(e) => return Err(e),
+        }
     }
-    let d = ctx
-        .retry_races(|| {
-            let payload = payload.clone();
-            async move { start_turn(ctx, cmd, payload).await }
-        })
-        .await?;
-    if let Err(e) = ctx.collab.scheduler.enqueue(&to, &d.turn_id).await {
-        warn(
-            cmd,
-            "scheduler hand-off failed; the message turn stays queued",
-            &e,
-        );
-    }
-    Ok(d)
 }
 
 /// One attempt: join an executing or queued turn, or report the recipient

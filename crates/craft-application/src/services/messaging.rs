@@ -367,7 +367,7 @@ impl MessagingService {
         let after = self.ctx.ports.sessions.get(&recipient.id).await?.value;
         Ok(SentMessage {
             message_id: d.message_id,
-            recipient: PeerEntry::of(&after, sender.map(|s| relation_of(s, &after))),
+            recipient: PeerEntry::of(&after, sender.map(|s| invert(relation_of(s, &after)))),
             turn_id: d.turn_id,
             outcome: d.outcome,
             queue_depth: deliver::pending_count(&self.ctx, &recipient.id).await?,

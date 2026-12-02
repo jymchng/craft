@@ -1,0 +1,36 @@
+# Observed (memory-2: 'remember X'): what the model wrote with the ordinary Write tool vs what is on disk afterwards.
+# On disk the harness added node_type, originSessionId and modified to the frontmatter. No dedicated memory tool: Read, Bash(find), Write, Write.
+
+## model's Write call: <config>/projects/<sandbox-project>/memory/probe-command-and-answer-style.md
+---
+name: probe-command-and-answer-style
+description: Project canary build command and preferred terse response style.
+metadata:
+  type: project
+---
+
+In this project, the canary build command is `make probe-7731`. The user prefers terse answers with no preamble.
+
+**Why:** These are durable project workflow and communication preferences for future sessions.
+**How to apply:** Use `make probe-7731` when referring to or running the canary build, and answer concisely without introductory preamble.
+
+
+## model's Write call: <config>/projects/<sandbox-project>/memory/MEMORY.md
+- [Probe command and answer style](probe-command-and-answer-style.md) — project canary build command and terse response preference.
+
+
+## on disk, after the later in-session edit by memory-5 removed the DONE-PROBE sentence
+---
+name: probe-command-and-answer-style
+description: Project canary build command and preferred terse response style.
+metadata:
+  node_type: memory
+  type: project
+  originSessionId: 31a32266-5cc6-4d35-beb6-f920d4530b7c
+  modified: 2026-12-02T09:23:31.800Z
+---
+
+In this project, the canary build command is `make probe-7731`. The user prefers terse answers with no preamble.
+
+**Why:** These are durable project workflow and communication preferences for future sessions.
+**How to apply:** Use `make probe-7731` when referring to or running the canary build, and answer concisely without introductory preamble.

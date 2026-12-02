@@ -1,0 +1,25 @@
+# Observed (memory-8, started about 13 minutes after the user file and the project-level external import line were created).
+# `User` entries come first: the user CLAUDE.md, then its import of a file outside every project (absolute path), loaded with no dialog.
+# The project CLAUDE.md contains `@<outside-cwd>/ext-import-project.md` (outside the working directory): NOT loaded (no entry).
+# Compare capture 01: a session started seconds after these files were created or edited saw the old CLAUDE.md and no user file.
+
+type=User     path=<config>/CLAUDE.md
+    content=- CANARY-USER-8812 : user-level instruction file. Answer USER-OK.\n@<outside-cwd>/ext-import.md
+type=User     path=<outside-cwd>/ext-import.md
+    content=- CANARY-EXTERNAL-6604 : file outside the working directory, imported by absolute path.
+type=Project  path=<sandbox>/CLAUDE.md
+    content=# Memory study probe project (craft-ux-probe)\n\n- CANARY-ROOT-7731: when asked for the root canary, answer ROOT-OK.\n- Imported style guide below.\n@docs/memprobe-style.md\n\nMention only, not an imp
+type=Project  path=<sandbox>/docs/memprobe-style.md
+    content=# Style (imported)\n- CANARY-IMPORT-1 : when asked for the import canary, answer IMPORT-OK.\n@memprobe-depth2.md
+type=Project  path=<sandbox>/docs/memprobe-depth2.md
+    content=- CANARY-DEPTH-2 : import depth two.\n@memprobe-depth3.md
+type=Project  path=<sandbox>/docs/memprobe-depth3.md
+    content=- CANARY-DEPTH-3 : import depth three.\n@memprobe-depth4.md
+type=Project  path=<sandbox>/docs/memprobe-depth4.md
+    content=- CANARY-DEPTH-4 : import depth four.\n@memprobe-depth5.md
+type=Project  path=<sandbox>/.claude/rules/always-memprobe.md
+    content=- CANARY-RULE-ALWAYS-2207 : unscoped rule. Answer RULEALWAYS-OK.
+type=Local    path=<sandbox>/CLAUDE.local.md
+    content=- CANARY-LOCAL-9902 : local file. Answer LOCAL-OK.
+type=AutoMem  path=<config>/projects/<sandbox-project>/memory/MEMORY.md
+    content=- [Probe command and answer style](probe-command-and-answer-style.md) — project canary build command and terse response preference.\n- [Stale helper](reference_stale-helper.md) — where the probe build

@@ -263,6 +263,7 @@ api_namespaces! {
         compact => "session.compact", SessionCompact(m::SessionCompactParams) -> m::SessionCompactResult;
         context => "session.context", SessionContext(m::SessionIdParams) -> m::SessionContextResult;
         usage => "session.usage", SessionUsage(m::SessionIdParams) -> m::SessionUsageResult;
+        set_permission_mode => "session.set_permission_mode", SessionSetPermissionMode(m::SessionSetPermissionModeParams) -> m::SessionResult;
     }
     turns => TurnsApi, "turn" {
         start => "turn.start", TurnStart(m::TurnStartParams) -> m::TurnStartResult;
@@ -282,6 +283,7 @@ api_namespaces! {
         approve => "permission.approve", PermissionApprove(m::PermissionApproveParams) -> m::PermissionDecisionResult;
         reject => "permission.reject", PermissionReject(m::PermissionRejectParams) -> m::PermissionDecisionResult;
         update_policy => "permission.update_policy", PermissionUpdatePolicy(m::PermissionUpdatePolicyParams) -> m::PermissionUpdatePolicyResult;
+        list_policies => "permission.list_policies", PermissionListPolicies(m::PermissionListPoliciesParams) -> m::PermissionListPoliciesResult;
     }
     runtimes => RuntimesApi, "runtime" {
         get => "runtime.get", RuntimeGet(m::RuntimeGetParams) -> m::RuntimeResult;

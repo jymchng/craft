@@ -44,6 +44,7 @@ pub struct ServerState {
     pub ignore_shutdown: AtomicBool,
     events: Mutex<Vec<Value>>,
     live: broadcast::Sender<Value>,
+    stream_live: broadcast::Sender<Value>,
     next_subscription: AtomicU64,
     /// Notified when `system.shutdown` was accepted.
     pub shutdown: Notify,
@@ -59,6 +60,7 @@ impl ServerState {
             ignore_shutdown: AtomicBool::new(false),
             events: Mutex::new(Vec::new()),
             live: broadcast::channel(256).0,
+            stream_live: broadcast::channel(256).0,
             next_subscription: AtomicU64::new(1),
             shutdown: Notify::new(),
             shutdown_requested: AtomicBool::new(false),
@@ -98,6 +100,12 @@ impl ServerState {
         let event = self.events.lock().unwrap()[sequence as usize - 1].clone();
         let _ = self.live.send(event);
         sequence
+    }
+
+    /// Delivers a live-only `stream.notify` update (a `StreamUpdate` object)
+    /// to every live subscriber; it is never stored or replayed.
+    pub fn push_stream(&self, update: Value) {
+        let _ = self.stream_live.send(update);
     }
 
     /// Waits until `method` was received `count` times.
@@ -262,6 +270,7 @@ async fn subscribe(
 ) {
     // Subscribe to live delivery before reading the log so nothing is lost.
     let mut live = state.live.subscribe();
+    let mut stream_live = state.stream_live.subscribe();
     let log = state.events.lock().unwrap().clone();
     let head = log.len() as u64;
     let after = params["after_sequence"].as_u64().unwrap_or(head);
@@ -286,6 +295,21 @@ async fn subscribe(
     }
     notify_batch(writer, &subscription, "live", head, head, Vec::new()).await;
 
+    let stream_writer = Arc::clone(writer);
+    let stream_subscription = subscription.clone();
+    tokio::spawn(async move {
+        while let Ok(update) = stream_live.recv().await {
+            let params = json!({
+                "subscription_id": stream_subscription, "session_id": SESSION,
+                "updates": [update],
+            });
+            send(
+                &stream_writer,
+                &json!({"jsonrpc": "2.0", "method": "stream.notify", "params": params}),
+            )
+            .await;
+        }
+    });
     let writer = Arc::clone(writer);
     tokio::spawn(async move {
         while let Ok(event) = live.recv().await {

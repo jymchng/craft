@@ -23,9 +23,9 @@
 //! processing: a key press and a server event are both a few microseconds of
 //! pure state transition.
 
-mod hub;
 #[cfg(test)]
 mod ergonomics_tests;
+mod hub;
 mod responses;
 
 pub use hub::{LEFT_HINT, dispatch_title};

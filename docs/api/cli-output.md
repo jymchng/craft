@@ -33,7 +33,10 @@ Timestamps are relative in human output (`5m ago`) and RFC 3339 UTC in JSON.
 | 6 | `conflict` | The request conflicts with the current state (`session_conflict`, `idempotency_conflict`); a daemon that is already running; another `craft daemon` command in progress. |
 | 7 | `unsupported` | The daemon, transport or platform does not support the operation (`method_not_found`, `unsupported_capability`, `unsupported_protocol_version`, no TLS in this build). |
 | 8 | `timeout` | A deadline elapsed (`--timeout`, `--wait-timeout`, daemon start or stop). |
-| 130 | `interrupted` | Ctrl-C (or SIGTERM) ended a streaming command. |
+| 10 | `turn_failed` | `craft -p`: the turn ended `failed`, or was cancelled or interrupted by someone else. |
+| 11 | `approval_required` | `craft -p`: the turn needed an approval the run's `--permission-mode` / `--allowedTools` do not give; the request was rejected and the turn cancelled. |
+| 12 | `max_turns` | `craft -p`: `--max-turns` was reached; the turn was interrupted. |
+| 130 | `interrupted` | Ctrl-C (or SIGTERM) ended a streaming command; for `craft -p` the turn was interrupted through the protocol first. |
 
 A reader of stdout that goes away (`craft session list | head -1`) ends the
 command quietly with exit code 0.
@@ -70,6 +73,11 @@ With `--json`, one line on stderr (stdout stays empty):
 
 Error output never contains tokens: a token is only ever read from a file or
 the environment, and only file *paths* are reported.
+
+`craft -p` (headless print mode) has its own output formats (`text`, `json`,
+`stream-json`) and schema, documented in
+[getting-started/headless.md](../getting-started/headless.md); it does not use
+the envelope below.
 
 ## One-shot commands: the envelope
 

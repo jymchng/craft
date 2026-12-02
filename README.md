@@ -47,9 +47,15 @@ craft init                                # directories and a default config
 craft config validate                     # explain configuration problems
 craft doctor                              # check the installation
 craft daemon start                        # needs the daemon executable
-craft                                     # terminal UI (not implemented yet)
+craft                                     # terminal UI
 craft agents                              # terminal UI on the agent hub: every session at a glance
+craft -p "explain this repository"        # one headless turn (starts the daemon if needed)
+craft -c                                  # reopen the latest session of this directory
+craft -r ses_...                          # open a session by id (-r alone: session picker)
 ```
+
+Headless mode (`-p`, output formats, exit codes, approvals):
+[docs/getting-started/headless.md](docs/getting-started/headless.md).
 
 Works today without a daemon: `craft init`, `craft config
 show|validate|migrate`, `craft doctor --local`, `craft completions <shell>`,
@@ -71,7 +77,8 @@ codes.
 
 * Getting started: [installation](docs/getting-started/installation.md),
   [quickstart](docs/getting-started/quickstart.md),
-  [configuration](docs/getting-started/configuration.md)
+  [configuration](docs/getting-started/configuration.md),
+  [headless `craft -p`](docs/getting-started/headless.md)
 * Running the daemon: [docs/deployment/daemon.md](docs/deployment/daemon.md)
 * Protocol: [protocol](docs/api/protocol.md), [requests](docs/api/requests.md),
   [events](docs/api/events.md), [errors](docs/api/errors.md),

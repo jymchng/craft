@@ -12,8 +12,6 @@
 # Paths assume the default install directory of install.sh (~/.local/bin).
 # Override with a drop-in (`systemctl --user edit craft-daemon.service`):
 #   [Service]
-#   ExecStartPre=
-#   ExecStartPre=/usr/local/bin/craft-daemon --check
 #   ExecStart=
 #   ExecStart=/usr/local/bin/craft-daemon
 
@@ -24,10 +22,11 @@ Conflicts=craft.service
 
 [Service]
 Type=simple
-# Refuse to start (without a restart loop) when the configuration is invalid:
-# `--check` validates it, prints diagnostics to the journal and starts nothing.
-ExecStartPre=%h/.local/bin/craft-daemon --check
 # Logs go to stderr, i.e. the journal: journalctl --user -u craft-daemon
+# The daemon validates its configuration itself and exits 1 when it is
+# invalid, which RestartPreventExitStatus below turns into a plain failure.
+# (No `ExecStartPre=craft-daemon --check`: RestartPreventExitStatus does not
+# apply to ExecStartPre, so a bad configuration would restart in a loop.)
 ExecStart=%h/.local/bin/craft-daemon
 
 # Socket, pid file and lock live in $XDG_RUNTIME_DIR/craft (%t/craft), which

@@ -43,11 +43,10 @@ runs (the lock is held).
 
 | Setting | Why |
 |---|---|
-| `ExecStartPre=craft-daemon --check` | Validates the configuration first. An invalid configuration fails the start with diagnostics in the journal. |
 | `ExecStart=craft-daemon` | Foreground daemon with the default listeners: the unix socket and TCP `127.0.0.1:8787` (`[server]` in the configuration; `--no-tcp` or `--listen` in a drop-in). |
 | `RuntimeDirectory=craft`, `RuntimeDirectoryMode=0700`, `CRAFT_RUNTIME_DIR=%t/craft` | The runtime directory (`/run/user/<uid>/craft`: socket, pid file, lock) is created private, as the daemon requires, and removed on stop. This is the directory the CLI looks in by default. |
 | `KillMode=mixed`, `TimeoutStopSec=80` | `systemctl stop` sends SIGTERM to the daemon only; the daemon stops its workers and tool processes within `[shutdown] deadline_seconds` (default 60) plus up to 15 s to close storage. Whatever remains after 80 s is killed. |
-| `Restart=on-failure`, `RestartPreventExitStatus=1 2 3` | Restarts after a crash, not after a configuration error (1), a usage error (2) or "another daemon is running" (3). Sessions are durable: after a restart they are recovered or reported as interrupted. |
+| `Restart=on-failure`, `RestartPreventExitStatus=1 2 3` | Restarts after a crash, not after a configuration error (1), a usage error (2) or "another daemon is running" (3): the daemon validates its configuration at startup, prints the diagnostics to the journal and exits 1, and the unit stays failed instead of looping. There is deliberately no `ExecStartPre=craft-daemon --check`, because `RestartPreventExitStatus=` does not apply to `ExecStartPre=` and a bad configuration would restart forever. Sessions are durable: after a restart they are recovered or reported as interrupted. |
 | `UMask=0077` | Files the daemon and its tools create are private by default. |
 
 Data and configuration stay where they always are: the database and artifacts in
@@ -81,13 +80,11 @@ systemctl --user edit craft-daemon.service
 ReadWritePaths=/srv/code /mnt/work
 ```
 
-**Binaries elsewhere** (for example `/usr/local/bin`): override both commands in the same
-drop-in. An empty assignment clears the packaged one first.
+**Binaries elsewhere** (for example `/usr/local/bin`): override the command in a drop-in. The
+empty assignment clears the packaged one first.
 
 ```ini
 [Service]
-ExecStartPre=
-ExecStartPre=/usr/local/bin/craft-daemon --check
 ExecStart=
 ExecStart=/usr/local/bin/craft-daemon
 ```

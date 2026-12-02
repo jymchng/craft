@@ -1,10 +1,12 @@
 # Installation
 
-craft is built from source. There are no published binaries or packages yet.
+craft is built from source here. Tagged releases also ship prebuilt Linux and macOS archives
+and an installer: see [installing a release](../deployment/install.md).
 
 ## Requirements
 
-* Rust stable, 1.90 or newer (`rust-toolchain.toml` selects `stable`).
+* Rust stable, 1.94 or newer (`rust-version` in `Cargo.toml`; `rust-toolchain.toml` selects
+  `stable`).
 * Linux or macOS for the daemon management commands. On Windows the `craft`
   executable builds and the file-based commands work, but
   `craft daemon start|stop|status|logs` report `unsupported`.

@@ -200,7 +200,21 @@ Set the model explicitly on every subagent:
 
 If the model changes while an agent is running, have it write a handoff summary first, then relaunch it on the new model from that handoff. The commit `Co-Authored-By` trailer follows the model that did the work.
 
-### 5.4 Delegation contract
+### 5.4 Commit, push and progress records (owner rule)
+
+**Subagents** must always commit their work on their worktree branch and push that branch to `origin` (`git push origin <branch>`). Commit and push after every meaningful step, not only at the end, so no work exists only in a local worktree. Keep a committed `HANDOFF.md` at the worktree root current enough for another agent to continue. Every delegation brief must state this rule.
+
+Before every push, scan the diff for secret-shaped literals (`ghp_`, `github_pat_`, `AKIA`, `xox?-`, `sk_live_`, `sk-ant-`, `sk-proj-`, `eyJ`, `BEGIN … PRIVATE KEY`) and split any such fixture with `concat!`. Subagents never commit `Cargo.lock`.
+
+**The foreground (coordinating) agent** must periodically record the current progress in `PROGRESS.md` at the repository root, then commit it on `main` and push. Update it at least:
+
+- when agents are launched, finish, fail or are relaunched;
+- after each merge or integration step;
+- before any expected interruption (account switch, rate limit, end of session).
+
+`PROGRESS.md` holds the current snapshot: the head of `main`, each in-flight branch with its worktree, model, task and state, what is queued next, and open owner questions. `prds/02-wave-plan.md` keeps the dated decision log.
+
+### 5.5 Delegation contract
 
 Every delegated task must include:
 
@@ -223,7 +237,7 @@ Require subagents to report:
 6. Known limitations.
 7. Remaining work.
 
-### 5.5 Integration discipline
+### 5.6 Integration discipline
 
 Never merge subagent work blindly.
 

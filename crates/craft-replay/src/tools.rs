@@ -27,8 +27,7 @@ use craft_application::ports::{
 };
 use craft_domain::entities::{
     ErrorInfo, FencingToken, NewApprovalRequest, PermissionCategory, ReplayConfiguration,
-    ReplayMode, ReplayPolicy,
-    RiskLevel, ToolExecution,
+    ReplayMode, ReplayPolicy, RiskLevel, ToolExecution,
 };
 use craft_domain::events::payloads::{
     ToolExecutionCompletedPayload, ToolExecutionFailedPayload, ToolExecutionStartedPayload,

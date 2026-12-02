@@ -418,7 +418,10 @@ async fn replay_lifecycle_traces_and_export_gating_over_the_wire() {
         .unwrap();
     ns_dbg_support::conform("replay.start", &started);
     assert_eq!(started["replay"]["status"], "completed");
-    let got = c.call("replay.get", json!({"replay_id": id})).await.unwrap();
+    let got = c
+        .call("replay.get", json!({"replay_id": id}))
+        .await
+        .unwrap();
     ns_dbg_support::conform("replay.get", &got);
     let cmp = c
         .call("replay.compare", json!({"replay_id": id}))

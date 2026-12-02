@@ -1279,7 +1279,7 @@ fn controls(
                 .collect();
             let page: Vec<Value> = matching.iter().skip(start).take(limit).cloned().collect();
             let next = (start + limit < matching.len()).then(|| (start + limit).to_string());
-            Ok(json!({"items": page, "page": {"next_cursor": next}, "source": "git"}))
+            Ok(json!({"items": page, "next_cursor": next, "source": "git"}))
         }
         "workspace.status" | "workspace.diff" => match &state.git {
             None => Err(RpcError::from_kind(

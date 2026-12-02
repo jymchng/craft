@@ -1,0 +1,44 @@
+---
+source: crates/craft-tui/src/testing/controls_snapshots.rs
+expression: "h.screen(width, height)"
+---
+craft · Fix the bug
+❯ Fix the parser
+
+✻ Compaction requested: keep the API decisions
+
+✻ Conversation compacted · 45.2k → 3.1k tokens · 12 items summarised
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+❯ Message craft, / for commands, @ for paths
+idle · viewing (not attached) · connected                                                                        F1 help

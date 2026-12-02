@@ -251,13 +251,15 @@ impl Screen for ModelScreen {
             rich::pad(&mut id, id_width, style);
             let mut spans = vec![Span::styled(format!("{pointer} {mark} "), style)];
             spans.extend(id);
-            let mut detail = format!("  {}", context_label(model));
+            let mut facts = Vec::new();
             if model.name != model.id {
-                detail = format!("  {}{}{detail}", model.name, glyphs.middot.trim_end());
+                facts.push(model.name.clone());
             }
+            facts.push(context_label(model));
             if !model.capabilities.is_empty() {
-                detail.push_str(&format!("{}{}", glyphs.middot, model.capabilities.join(" ")));
+                facts.push(model.capabilities.join(" "));
             }
+            let detail = format!("  {}", facts.join(glyphs.middot));
             spans.push(Span::styled(detail, theme.dim));
             lines.push(Line::from(rich::truncate(spans, width, glyphs.ellipsis)));
         }

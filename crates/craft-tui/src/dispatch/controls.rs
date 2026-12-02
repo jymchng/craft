@@ -123,6 +123,9 @@ impl Cx<'_> {
             let current = crate::layouts::status::model(self.state)
                 .unwrap_or_else(|| "the default".to_owned());
             self.notify(NoticeLevel::Info, format!("Kept model as {current}"));
+            if self.state.ui.navigation.current().as_str() == routes::MODEL {
+                self.push(NavAction::Back);
+            }
             return;
         }
         let pending = self
@@ -245,7 +248,8 @@ impl Cx<'_> {
         Some(listing_prefix(query).to_owned())
     }
 
-    /// Opens the model picker, or sets the model named in `args`.
+    /// After a model change: the picker closes and the context accounting
+    /// (window, model) is asked for again.
     pub(super) fn after_model_set(&mut self) {
         if self.state.ui.navigation.current().as_str() == routes::MODEL {
             self.push(NavAction::Back);

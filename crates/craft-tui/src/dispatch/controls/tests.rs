@@ -318,7 +318,7 @@ fn compaction_turn_input_and_outcome_render_as_system_lines() {
     let mut again = item(SES, "itm_c3", 4, "status_update", "completed",
         json!({"message": "Compaction requested.\n<!--craft.context.compact_request/v1 {} -->"}));
     again["turn_id"] = json!("trn_10");
-    h.emit("item.created", json!({"item": again}));
+    emit_in_turn(&mut h, 5, "item.created", json!({"item": again}), "trn_10");
     emit_in_turn(
         &mut h,
         6,
@@ -533,7 +533,7 @@ fn files(entries: &[(&str, &str)], next: Option<&str>) -> ResponseData {
         .map(|(path, kind)| json!({"path": path, "kind": kind}))
         .collect();
     ResponseData::Files(Box::new(from(json!({
-        "items": items, "page": {"next_cursor": next}, "source": "git"
+        "items": items, "next_cursor": next, "source": "git"
     }))))
 }
 
@@ -587,6 +587,7 @@ fn at_completion_lists_workspace_files_after_a_debounce() {
     // Typing more in the same directory asks nothing new.
     h.event(TuiEvent::Timer(now() + Duration::seconds(1)));
     assert!(list_requests(&h).is_empty());
+    h.events(typed("n"));
     h.event(key(KeyCode::Tab));
     assert_eq!(h.composer(), "look at @src/main.rs ");
     // Submitting sends the text as it is (no file-reference input kind).
@@ -595,7 +596,7 @@ fn at_completion_lists_workspace_files_after_a_debounce() {
         ClientRequest::StartTurn { text, .. } => Some(text),
         _ => None,
     });
-    assert_eq!(sent.as_deref(), Some("look at @src/main.rs"));
+    assert_eq!(sent.as_deref(), Some("look at @src/main.rs "));
 }
 
 #[test]

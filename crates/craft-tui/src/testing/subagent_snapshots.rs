@@ -260,7 +260,6 @@ fn detail_view() {
 
 fn reported() -> Harness {
     let mut h = spawned();
-    list(&mut h, Vec::new());
     let mut finished = child(0, "completed", 192, Some(48_200));
     finished["delegation"]["completed_at"] = json!(TS);
     h.emit(

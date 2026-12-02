@@ -196,8 +196,20 @@ fn viewing(status: &str, running_turn: bool) -> Harness {
     let mut s = session("ses_c0", "Research the parser", "running");
     s.parent_session_id = Some(sid(SES));
     let session_id = s.id.clone();
-    h.effects.clear();
-    h.open(snapshot(s, 0));
+    // Answer the open the panel asked for (a navigation would forget the
+    // way back to the parent).
+    let (id, _) = h
+        .take_request(|r| matches!(r, ClientRequest::OpenSession { .. }))
+        .expect("the child opens");
+    h.respond(
+        id,
+        ResponseData::Opened(Box::new(Opened {
+            snapshot: snapshot(s, 0),
+            attachment: None,
+            live: true,
+        })),
+    );
+    h.stream(&session_id, StreamEvent::Live { head_sequence: 0 });
     assert_eq!(h.state.session_id(), Some(&session_id));
     if running_turn {
         let turn = json!({"id": "trn_c", "session_id": "ses_c0", "sequence": 1, "status": "running", "created_at": TS});
@@ -424,7 +436,13 @@ fn the_detail_view_inspects_while_open_and_stops_when_closed() {
     h.command("/tasks");
     h.event(key(KeyCode::Enter));
     assert_eq!(h.route(), crate::navigation::routes::AGENT_DETAIL);
-    assert!(h.take_request(is_inspect).is_some());
+    let (id, _) = h.take_request(is_inspect).expect("agent.inspect");
+    h.respond(
+        id,
+        ResponseData::Subagent(SubagentResponse::Inspected(Box::new(
+            serde_json::from_value(json!({"agent": child(0, "running", 3_600, None)})).unwrap(),
+        ))),
+    );
     tick(&mut h, Duration::seconds(3));
     assert!(h.take_request(is_inspect).is_some(), "re-read while open");
     h.event(key(KeyCode::Esc));

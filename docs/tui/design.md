@@ -347,8 +347,7 @@ synopsis, completer, availability condition and handler.
 | `/sessions` | recent, active, waiting and background sessions | available |
 | `/resume [session id], /open` | open a previous session (no argument: pick from the list) | available |
 | `/approvals` | approvals waiting in any session | available |
-| `/tasks` | processes of this session and its child agents | available |
-| `/agents` | child agents of this session; Enter opens one | available |
+| `/tasks, /bashes` | shells and child agents of this session: view, stop, foreground | available |
 | `/hub` | every session at a glance (Left twice on an empty composer); the open session keeps running | available |
 | `/new [title]` | create a session (no argument: a form with workspace, mode, first message) | available |
 | `/clear` | start a new session in the same workspace (history is durable: this one stays in /sessions) | available |
@@ -382,6 +381,7 @@ synopsis, completer, availability condition and handler.
 | `/context` | context window, last request size and compaction of this session | available |
 | `/usage, /cost` | tokens, requests and cost of this session, per model | available |
 | `/diff` | the workspace's uncommitted changes against HEAD, file by file | available |
+| `/agents` | the agent types a child can be delegated to (running children: /tasks) | available |
 <!-- /generated:commands -->
 
 Unknown commands produce `unknown command … (did you mean /x?)`.

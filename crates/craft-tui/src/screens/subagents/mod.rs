@@ -180,8 +180,9 @@ pub fn footer_rows(
     }
     let children = children(app, &ui.subagents, now).len();
     let tasks = background_tasks(app);
-    let attention = needing_attention(app);
-    let pill = u16::from(tasks > 0 || attention > 0 || children > 0);
+    // The pill (with the `← N agents` hint in it) is there while the
+    // session has background work: a hint alone costs no row.
+    let pill = u16::from(tasks > 0 || children > 0);
     if children == 0 {
         return (pill, 0);
     }

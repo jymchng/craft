@@ -1,0 +1,44 @@
+---
+source: crates/craft-tui/src/testing/subagent_snapshots.rs
+expression: "h.screen(width, height)"
+---
+craft · Fix the flaky login test
+❯ Find why the login test is flaky
+
+● Agent(Research the parser)  sonnet-5.5
+  ⎿ Backgrounded agent (↓ to manage · ctrl+o to expand)
+
+● Agent "Research the parser" finished · 3m 12s
+  ⎿ Report: 4 lines, structured result, 1 artifact(s) (ctrl+o to expand)
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+── esc to interrupt · enter queues · ctrl+enter sends now ──────────────────────────────────────────────────────────────
+❯ Message craft, / for commands, @ for paths
+⠦ waiting for model · 0s · craft-large · viewing (not attached) · connected                              ? for shortcuts

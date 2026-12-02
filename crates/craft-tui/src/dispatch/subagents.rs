@@ -369,7 +369,9 @@ impl Cx<'_> {
             return;
         }
         let (pill, panel_rows) = footer(self.state);
-        let shown = self.on_conversation() && self.state.ui.overlays.dialog.is_none() && pill > 0;
+        // A confirmation over the footer keeps its focus; an approval
+        // prompt hides the footer (no pill).
+        let shown = self.on_conversation() && pill > 0;
         let rows = panel::children(&self.state.app, &self.state.ui.subagents, self.state.now).len();
         self.state.ui.subagents.focus = match focus {
             _ if !shown => PanelFocus::None,

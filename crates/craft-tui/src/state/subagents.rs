@@ -164,8 +164,11 @@ impl SubagentsCache {
                 .child_session_id
                 .as_ref()
                 .map_or_else(|| node.delegation.id.to_string(), ToString::to_string);
+            // The newest delegation wins; on equal times a working one,
+            // then the one listed later.
+            let rank = |n: &AgentNode| (n.delegation.created_at, is_active(n.delegation.status));
             match newest.get(&key) {
-                Some(seen) if seen.delegation.created_at >= node.delegation.created_at => {}
+                Some(seen) if rank(seen) > rank(node) => {}
                 _ => {
                     newest.insert(key, node);
                 }

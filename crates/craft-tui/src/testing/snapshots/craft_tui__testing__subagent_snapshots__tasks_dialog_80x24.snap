@@ -1,0 +1,28 @@
+---
+source: crates/craft-tui/src/testing/subagent_snapshots.rs
+expression: "h.screen(width, height)"
+---
+craft · Fix the flaky login test › Background tasks
+
+╭ Background tasks ────────────────────────────────────────────────────────────╮
+│4 background tasks                                                            │
+│                                                                              │
+│Shells                                                                        │
+│  ● cargo watch -x test                                 running · main        │
+│Background agents                                                             │
+│▶ ● Research the parser                                 running · sonnet-5.5  │
+│  ● Find flaky login tests                              running · explore     │
+│  ▲ Plan the session API                                needs input · plan    │
+│  ▸ Earlier in this session (1)                                               │
+│                                                                              │
+│                                                                              │
+│                                                                              │
+│                                                                              │
+│                                                                              │
+│                                                                              │
+│                                                                              │
+│                                                                              │
+│↑/↓ to select · Enter to view · x to stop · f to foreground · Esc to close    │
+╰──────────────────────────────────────────────────────────────────────────────╯
+  ▲ plan            needs input · Plan the session API
+running · craft-large · 1 process(es) · viewing (not attached)           F1 help

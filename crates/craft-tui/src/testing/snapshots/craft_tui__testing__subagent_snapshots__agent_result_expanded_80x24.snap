@@ -1,0 +1,28 @@
+---
+source: crates/craft-tui/src/testing/subagent_snapshots.rs
+expression: "h.screen(width, height)"
+---
+craft · Fix the flaky login test
+● Agent "Research the parser" finished · 3m 12s
+  ⎿ The parser drops a token in two places:
+    - src/parser.rs:118 skips a trailing comma
+    - src/parser.rs:240 loses the token after an error
+    Both are covered by new tests.
+    Structured result:
+    {
+      "places": [
+        {
+          "file": "src/parser.rs",
+          "line": 118
+        },
+        {
+          "file": "src/parser.rs",
+          "line": 240
+        }
+      ]
+    }
+    Artifacts: art_1
+
+── esc to interrupt · enter queues · ctrl+enter sends now ──────────────────────
+❯ Message craft, / for commands, @ for paths
+⠹ waiting for model · 0s · craft-large · viewing (not attached)           ? help

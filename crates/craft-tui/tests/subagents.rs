@@ -109,10 +109,16 @@ async fn the_panel_lists_children_and_a_child_is_viewed_messaged_and_stopped() {
     .await;
     let starts = server.requests("turn.start");
     assert!(
-        starts.iter().any(|p| p["session_id"] == json!(child)),
+        starts
+            .iter()
+            .any(|p| p["params"]["session_id"] == json!(child)),
         "{starts:?}"
     );
-    assert!(!starts.iter().any(|p| p["session_id"] == json!(parent)));
+    assert!(
+        !starts
+            .iter()
+            .any(|p| p["params"]["session_id"] == json!(parent))
+    );
 
     // Finished child: a follow-up delegation resumes it.
     server.set_delegation(
@@ -140,15 +146,43 @@ async fn the_panel_lists_children_and_a_child_is_viewed_messaged_and_stopped() {
     .await;
     let delegates = server.requests("agent.delegate");
     assert_eq!(delegates.len(), 1, "{delegates:?}");
-    assert_eq!(delegates[0]["child_session_id"], json!(child));
-    assert_eq!(delegates[0]["parent_session_id"], json!(parent));
-    assert_eq!(delegates[0]["resume_parent"], json!(true));
+    assert_eq!(delegates[0]["params"]["child_session_id"], json!(child));
+    assert_eq!(delegates[0]["params"]["parent_session_id"], json!(parent));
+    assert_eq!(delegates[0]["params"]["resume_parent"], json!(true));
 
     // Stop it from the panel (x, then y), then a message is refused.
     app.handle(key(KeyCode::Down));
     app.handle(key(KeyCode::Down));
     app.handle(key(KeyCode::Down));
+    assert_eq!(
+        app.state().ui.subagents.focus,
+        craft_tui::state::subagents::PanelFocus::Row(1),
+        "{}\n{:?}\n{:?}\n{:?}",
+        screen(&app),
+        notices(&app),
+        app.state().app.subagents.session,
+        app.state()
+            .app
+            .subagents
+            .nodes
+            .iter()
+            .map(|n| (
+                n.delegation.id.to_string(),
+                n.delegation.parent_session_id.to_string(),
+                n.delegation.status.as_str().to_owned(),
+                n.delegation.completed_at
+            ))
+            .collect::<Vec<_>>()
+    );
     app.handle(char_key('x'));
+    assert!(
+        matches!(
+            app.state().ui.overlays.dialog,
+            Some(craft_tui::state::Dialog::Confirm { .. })
+        ),
+        "{:?}",
+        notices(&app)
+    );
     app.handle(char_key('y'));
     until(&mut app, "the stop", |s| {
         s.ui.notifications

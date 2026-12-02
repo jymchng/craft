@@ -389,11 +389,12 @@ fn slash_commands_resolve_through_the_registry() {
         ))
         .is_some()
     );
-    // A command that waits for a Craft capability says which one.
+    // A command whose method the server does not list says which one.
+    h.state.client.caps.controls.set_permission_mode = false;
     h.command("/plan");
     assert!(
         h.last_notice()
-            .contains("not available yet: Craft needs a plan mode enforced by the application"),
+            .contains("`session.set_permission_mode` is not available on this server"),
         "{}",
         h.last_notice()
     );
@@ -1844,6 +1845,7 @@ fn slash_popup_lists_commands_and_enter_runs_the_selection() {
     assert_eq!(h.composer(), "/mode ");
     // Down selects; unavailable commands are listed with the reason.
     h.event(ctrl(KeyCode::Char('u')));
+    h.state.client.caps.controls.set_permission_mode = false;
     h.events(typed("/p"));
     let screen = h.screen(120, 30);
     assert!(
@@ -1954,6 +1956,8 @@ fn a_scrolled_view_stays_put_and_counts_new_items() {
 fn the_palette_searches_runs_and_remembers_commands() {
     let mut h = Harness::new();
     h.open_default();
+    // Plan mode is not listed by this server: `/plan` is blocked.
+    h.state.client.caps.controls.set_permission_mode = false;
     h.event(key(KeyCode::F(2)));
     assert_eq!(h.route(), routes::PALETTE);
     h.events(typed("appr"));
@@ -1984,12 +1988,13 @@ fn the_palette_searches_runs_and_remembers_commands() {
             .unavailable
             .as_deref()
             .unwrap()
-            .contains("plan mode enforced")
+            .contains("`session.set_permission_mode`")
     );
     h.events(typed("plan mode"));
     h.event(key(KeyCode::Enter));
     assert!(
-        h.last_notice().contains("Craft needs a plan mode"),
+        h.last_notice()
+            .contains("`session.set_permission_mode` is not available"),
         "{}",
         h.last_notice()
     );

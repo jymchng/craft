@@ -103,6 +103,8 @@ fn asked_mode(h: &Harness) -> Option<PermissionMode> {
     })
 }
 
+/// The status row at `width` (140 leaves room for the cycle hint next to
+/// the "loading" segment of a pending change).
 fn status_row(h: &Harness, width: u16) -> String {
     h.screen(width, 24)
         .lines()
@@ -305,13 +307,13 @@ fn a_high_risk_request_still_needs_two_steps() {
 #[test]
 fn shift_tab_cycles_default_accept_edits_plan_and_coalesces_presses() {
     let mut h = opened();
-    assert!(!status_row(&h, 100).contains("on (shift+tab"));
+    assert!(!status_row(&h, 140).contains("on (shift+tab"));
     h.event(key(KeyCode::BackTab));
     assert_eq!(asked_mode(&h), Some(PermissionMode::AcceptEdits));
     assert!(
-        status_row(&h, 100).starts_with("⏵⏵ accept edits on (shift+tab to cycle)"),
+        status_row(&h, 140).starts_with("⏵⏵ accept edits on (shift+tab to cycle)"),
         "{}",
-        status_row(&h, 100)
+        status_row(&h, 140)
     );
     // A second press while the first is on its way is remembered, not sent.
     h.event(key(KeyCode::BackTab));
@@ -321,16 +323,16 @@ fn shift_tab_cycles_default_accept_edits_plan_and_coalesces_presses() {
         .filter(|(_, r)| matches!(r, ClientRequest::SetPermissionMode { .. }))
         .count();
     assert_eq!(pending, 1);
-    assert!(status_row(&h, 100).starts_with("⏸ plan mode on"));
+    assert!(status_row(&h, 140).starts_with("⏸ plan mode on"));
     mode_set(&mut h, "accept_edits", 2);
     assert_eq!(asked_mode(&h), Some(PermissionMode::Plan));
     mode_set(&mut h, "plan", 3);
-    assert!(status_row(&h, 100).starts_with("⏸ plan mode on (shift+tab to cycle)"));
+    assert!(status_row(&h, 140).starts_with("⏸ plan mode on (shift+tab to cycle)"));
     // Bypass is not enabled: plan goes back to default.
     h.event(key(KeyCode::BackTab));
     assert_eq!(asked_mode(&h), Some(PermissionMode::Default));
     mode_set(&mut h, "default", 4);
-    assert!(!status_row(&h, 100).contains("mode on"));
+    assert!(!status_row(&h, 140).contains("mode on"));
 }
 
 #[test]
@@ -343,7 +345,7 @@ fn bypass_is_in_the_cycle_only_when_the_operator_enabled_it() {
     h.event(key(KeyCode::BackTab));
     assert_eq!(asked_mode(&h), Some(PermissionMode::Bypass));
     mode_set(&mut h, "bypass", 3);
-    let row = status_row(&h, 100);
+    let row = status_row(&h, 140);
     assert!(row.starts_with("⏵⏵ bypass permissions on"), "{row}");
 }
 
@@ -364,7 +366,7 @@ fn a_refused_mode_change_is_explained_and_the_indicator_falls_back() {
         "Cannot switch to accept edits: not allowed for this client; it pre-approves actions, \
          so it needs the right to decide approvals (owner)"
     );
-    assert!(!status_row(&h, 100).contains("accept edits on"));
+    assert!(!status_row(&h, 140).contains("accept edits on"));
     // Bypass switched off by the operator.
     h.action(crate::actions::AppCommand::SetPermissionMode(
         PermissionMode::Bypass,
@@ -397,7 +399,7 @@ fn the_plan_banner_and_indicator_follow_the_event_stream() {
         screen.contains("Plan mode: craft reads and plans"),
         "{screen}"
     );
-    assert!(status_row(&h, 100).starts_with("⏸ plan mode on"));
+    assert!(status_row(&h, 140).starts_with("⏸ plan mode on"));
     h.emit(
         "session.permission_mode.changed",
         json!({"from": "plan", "to": "default"}),
@@ -475,7 +477,7 @@ fn slash_permissions_groups_rules_by_source_and_revokes_grants() {
     assert_eq!(h.route(), routes::PERMISSIONS);
     let (id, _) = take(&mut h, |r| matches!(r, ClientRequest::ListPolicies { .. }));
     h.respond(id, policies(false, rules()));
-    let screen = h.screen(120, 30);
+    let screen = h.screen(180, 30);
     let config = screen.find("Configured rules").expect("config heading");
     let grants = screen
         .find("Grants (workspace and project)")
@@ -537,20 +539,14 @@ fn slash_skills_shows_state_integrity_pre_approved_tools_and_the_other_lists() {
         "Project skills: trusted workspace",
         "unavailable",
         "tracked",
-        "/broken",
+        "/shout <sentence>  Upper-case a sentence",
+        "pre-approved tools: Bash(echo:*)",
     ] {
         assert!(screen.contains(text), "{text}\n{screen}");
     }
     h.event(key(KeyCode::Down));
     let screen = h.screen(120, 30);
-    assert!(
-        screen.contains("/shout <sentence>  Upper-case a sentence"),
-        "{screen}"
-    );
-    assert!(
-        screen.contains("pre-approved tools: Bash(echo:*)"),
-        "{screen}"
-    );
+    assert!(screen.contains("problem: missing description"), "{screen}");
     h.event(key(KeyCode::Tab));
     assert!(
         h.screen(120, 30)
@@ -565,7 +561,6 @@ fn slash_skills_shows_state_integrity_pre_approved_tools_and_the_other_lists() {
     assert!(h.screen(120, 30).contains("integrity_mismatch"));
     // Enter on the Installed tab writes the skill into the composer.
     h.event(key(KeyCode::Tab));
-    h.event(key(KeyCode::Down));
     h.event(key(KeyCode::Enter));
     assert_eq!(h.route(), routes::CONVERSATION);
     assert_eq!(h.composer(), "/shout ");
@@ -587,13 +582,25 @@ fn a_skill_line_starts_a_turn_that_activates_the_skill() {
             arguments: Some("make it loud".into()),
         }]
     );
-    // An unavailable skill is refused locally, the line kept.
+    // An unavailable skill is refused locally, the line kept: the
+    // completion popup says why for the bare name, the dispatcher for a
+    // line with arguments.
     h.command("/broken");
     assert!(
+        h.last_notice().contains("missing description"),
+        "{}",
         h.last_notice()
-            .contains("the skill is unavailable: missing description")
     );
     assert_eq!(h.composer(), "/broken");
+    h.state.ui.conversation.composer.clear();
+    h.command("/broken now");
+    assert!(
+        h.last_notice()
+            .contains("the skill is unavailable: missing description"),
+        "{}",
+        h.last_notice()
+    );
+    assert_eq!(h.composer(), "/broken now");
 }
 
 #[test]

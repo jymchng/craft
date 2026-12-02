@@ -1,0 +1,44 @@
+---
+source: crates/craft-tui/src/testing/permissions_snapshots.rs
+expression: "h.screen(width, height)"
+---
+craft · Fix the bug › Permissions
+
+            ╭ Permissions ─────────────────────────────────────────────────────────────────────────────────╮
+            │Mode  default (ask before acting) · bypass disabled by the operator · shift+tab to cycle      │
+            │                                                                                              │
+            │Configured rules (daemon configuration)                                                       │
+            │   deny  network access *.internal.exam…  global · no expiry                                  │
+            │   ask   any git mutation                 global · no expiry                                  │
+            │                                                                                              │
+            │Grants (workspace and project)                                                                │
+            │ ▶ allow shell execution git push origi…  workspace wks_1 · no expiry · granted via approval …│
+            │                                                                                              │
+            │Session grants                                                                                │
+            │   allow filesystem write src/**          session ses_1 · until 2026-12-01 18:00 UTC · grante…│
+            │                                                                                              │
+            │                                                                                              │
+            │                                                                                              │
+            │                                                                                              │
+            │                                                                                              │
+            │                                                                                              │
+            │                                                                                              │
+            │                                                                                              │
+            │                                                                                              │
+            │                                                                                              │
+            │                                                                                              │
+            │                                                                                              │
+            │                                                                                              │
+            │                                                                                              │
+            │                                                                                              │
+            │                                                                                              │
+            │                                                                                              │
+            │                                                                                              │
+            │                                                                                              │
+            │                                                                                              │
+            │  source grant · category shell execution · command git push origin main                      │
+            │  id pol_3                                                                                    │
+            │  ↑/↓ select · d revoke grant · r reload · Esc close                                          │
+────────────╰──────────────────────────────────────────────────────────────────────────────────────────────╯────────────
+❯ Message craft, / for commands, @ for paths
+idle · viewing (not attached) · connected                                                                        F1 help

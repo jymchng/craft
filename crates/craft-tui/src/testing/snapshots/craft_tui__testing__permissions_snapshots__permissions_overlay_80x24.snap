@@ -1,0 +1,28 @@
+---
+source: crates/craft-tui/src/testing/permissions_snapshots.rs
+expression: "h.screen(width, height)"
+---
+craft · Fix the bug › Permissions
+
+╭ Permissions ─────────────────────────────────────────────────────────────────╮
+│Mode  default (ask before acting) · bypass disabled by the operator · shift+t…│
+│                                                                              │
+│Configured rules (daemon configuration)                                       │
+│   deny  network access *.internal…  global · no expiry                       │
+│   ask   any git mutation            global · no expiry                       │
+│                                                                              │
+│Grants (workspace and project)                                                │
+│ ▶ allow shell execution git push …  workspace wks_1 · no expiry · granted vi…│
+│                                                                              │
+│Session grants                                                                │
+│   allow filesystem write src/**     session ses_1 · until 2026-12-01 18:00 U…│
+│                                                                              │
+│                                                                              │
+│                                                                              │
+│                                                                              │
+│  source grant · category shell execution · command git push origin main      │
+│  id pol_3                                                                    │
+│  ↑/↓ select · d revoke grant · r reload · Esc close                          │
+╰──────────────────────────────────────────────────────────────────────────────╯
+❯ Message craft, / for commands, @ for paths
+idle · viewing (not attached) · connected                                F1 help

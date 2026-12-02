@@ -9,8 +9,8 @@ craft · agents
  session ses_11
    run psql -f migrate.sql
    command: psql -f migrate.sql
-   1. Approve once
- ▶ 2. Reject
+   1. Yes
+ ▶ 2. No, and tell craft what to do differently
  Up/Down select, Enter confirm, 1-2 focus, c comment, Esc d…
 
 

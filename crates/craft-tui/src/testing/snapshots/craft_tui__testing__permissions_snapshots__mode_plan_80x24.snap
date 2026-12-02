@@ -1,0 +1,28 @@
+---
+source: crates/craft-tui/src/testing/permissions_snapshots.rs
+expression: "h.screen(width, height)"
+---
+craft · Fix the bug
+Plan mode: craft reads and plans; file edits, shell commands and git changes ar…
+
+
+
+
+
+
+
+
+
+                      No messages yet. Type below to start.
+
+
+
+
+
+
+
+
+
+────────────────────────────────────────────────────────────────────────────────
+❯ Message craft, / for commands, @ for paths
+⏸ plan mode on · idle · viewing (not attached) · connected                ? help

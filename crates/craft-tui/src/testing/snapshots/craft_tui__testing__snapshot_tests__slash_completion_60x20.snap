@@ -18,7 +18,7 @@ craft · api-server · Fix the flaky login test
   /agents
   /hub
   /new [title]
-  ↓ 31 more
+  ↓ 32 more
 ────────────────────────────────────────────────────────────
 ❯ /
 completed · craft-large                              F1 help

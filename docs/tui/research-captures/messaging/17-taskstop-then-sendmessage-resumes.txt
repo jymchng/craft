@@ -1,0 +1,34 @@
+  Thought for 10s
+
+● I’ll launch the agent, stop it, message the same ID, and then wait for its notification.
+
+● Agent(Read long file fifteen times)
+  ⎿  Backgrounded agent (↓ to manage · ctrl+o to expand)
+
+● Stop Task
+  ⎿  Read long file fifteen times · stopped
+  ⎿  Resuming agent a86bcd4
+
+● Agent "Read long file fifteen times" was stopped by Claude
+
+  Thought for 22s
+
+● TaskStop result:
+  {"message":"Successfully stopped task: a86bcd482daba7763 (Read long file fifteen
+  times)","task_id":"a86bcd482daba7763","task_type":"local_agent","command":"Read long file fifteen times"}
+
+  SendMessage result:
+  {"success":true,"message":"Resuming agent a86bcd4","resumedAgentId":"a86bcd482daba7763","pin":{"id":"a86bcd482daba7763
+  ","name":"a86bcd482daba7763","ref":"20ce60"}}
+
+  The stop notification arrived, but SendMessage resumed the agent; I’m waiting for its reply.
+
+✻ Waiting for 1 background agent to finish
+
+───────────────────────────────────────────────────────────────────────────────────────────────── craft-ux-probe-alpha ─
+❯ 
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  ⏸ manual mode on · ? for shortcuts · ↓ to manage
+
+  ● main
+  ◯ general-purpose  Reading long.txt                                                             56s · ↓ 29.0k tokens

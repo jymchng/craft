@@ -1,0 +1,34 @@
+# Agent teams (CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS=1 in the relaunched isolated hub). Lead session spawned two named in-process teammates (Agent tool with name), they messaged each other; the lead reports the notifications it received. Observed.
+# Envelope: <teammate-message teammate_id color summary>text</teammate-message>; idle notices are JSON {type:idle_notification, from, timestamp, idleReason|summary, result}. Task list stayed 0/2 (teammates did not update tasks).
+
+  </teammate-message>
+  <teammate-message teammate_id="tm-researcher" color="blue">
+  {"type":"idle_notification","from":"tm-researcher","timestamp":"2026-12-02T06:57:03.905Z","summary":"[to tm-critic]
+  Forward researcher message","result":"researcher-done"}
+  </teammate-message>
+  <teammate-message teammate_id="tm-critic" color="green">
+  {"type":"idle_notification","from":"tm-critic","timestamp":"2026-12-02T06:57:06.404Z","summary":"[to tm-researcher]
+  team-msg-2 from critic","result":"critic-done"}
+  </teammate-message>
+  <teammate-message teammate_id="tm-critic" color="green" summary="team-msg-1 from researcher">
+  team-msg-1 from researcher
+  </teammate-message>
+  <teammate-message teammate_id="tm-researcher" color="blue" summary="Forward critic message">
+  team-msg-2 from critic
+  </teammate-message>
+  <teammate-message teammate_id="tm-critic" color="green">
+  {"type":"idle_notification","from":"tm-critic","timestamp":"2026-12-02T06:57:11.812Z","idleReason":"available","result
+  ":"team-msg-1 from researcher"}
+  </teammate-message>
+  <teammate-message teammate_id="tm-researcher" color="blue">
+  {"type":"idle_notification","from":"tm-researcher","timestamp":"2026-12-02T06:57:14.204Z","idleReason":"available","re
+  sult":"Forwarded `team-msg-2 from critic` to the team lead."}
+  </teammate-message>
+  Tools used: Agent, ToolSearch, TaskCreate, SendMessage, TaskList.
+  0/2 tasks done
+  ◻ Read README and message critic
+  ◻ Wait for researcher and reply
+────────────────────────────────────────────────────────────────────────────────────────────── teamlead ready response ─
+❯ 
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  ⏸ manual mode on · ← 1 agent · ctrl+t to hide tasks

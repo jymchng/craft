@@ -1,0 +1,27 @@
+# Isolated hub, attached probe session (gpt-6-luna), manual mode. Parent sent three SendMessage calls to a running
+# background child (plus one from a sibling). Verbatim from the pane, 45 s after the prompt; blank lines trimmed.
+# Observed: the SendMessage result line under each call; the agent panel row carries a "N queued" suffix while
+# messages wait for the child's next tool round.
+
+● Agent(recv A)
+  ⎿  Backgrounded agent (↓ to manage · ctrl+o to expand)
+
+● Agent(sender B)
+  ⎿  Backgrounded agent (↓ to manage · ctrl+o to expand)
+  ⎿  Message queued for delivery to <agent-id> at its next tool round. Sending this moved nothing it is
+     running to the background just now, so the message waits for that round unless something moves sooner. If it
+     finishes first, it is resumed with the message and notifies again, so wait for that notification before
+     resending.
+  ⎿  Message queued for delivery to <agent-id> at its next tool round. (same text)
+
+● Agent "sender B" finished · 14s
+
+✻ Burrowing… (45s · ↓ 592 tokens)
+
+────────────────────────────────────────────────────────────────────────────────────────────── <session> ─
+❯ 
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  ⏸ manual mode on · /tasks to see subagents · esc to interrupt · ↓ to manage
+
+  ● main
+  ◯ general-purpose  recv A                                                            28s · ↓ 15.9k tokens · 2 queued

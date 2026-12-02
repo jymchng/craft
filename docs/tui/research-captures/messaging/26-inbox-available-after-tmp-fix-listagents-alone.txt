@@ -1,0 +1,18 @@
+# Isolated hub after the owner fixed /tmp. Fresh probe session beta (dispatched from the hub, attached, manual mode). No socket warning now;
+# ListAgents names the session itself and found no peer because the only other probe (alpha) ran in a pre-warmed worker without an inbox (capture 27). Observed.
+
+❯ craft-ux-probe: beta. Reply with exactly the word ready and then stop. Do nothing else.
+● ready
+✻ Churned for 8s · done 7:39 AM
+※ recap: The task was to reply exactly “ready,” and that’s complete. No further action is pending. (turn off recaps in
+  /config)
+❯ Call ListAgents once and quote its raw result verbatim in a code block. Then stop.
+● This session is craft-ux-probe beta [25bdbf] — the name other sessions use to message it (it is not listed below; a
+  message to it would be a message to yourself).
+  No reachable agents — no other Claude session is running on this machine right now (peer messaging itself is
+  available; a session appears here once it is started).
+✻ Cooked for 10s · done 7:40 AM
+────────────────────────────────────────────────────────────────────────────────────────────────── craft-ux-probe beta ─
+❯ 
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  ⏸ manual mode on · ? for shortcuts

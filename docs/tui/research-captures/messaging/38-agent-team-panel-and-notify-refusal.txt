@@ -1,0 +1,21 @@
+# Agent teams, lead session view just after the Agent calls (verbatim from the pane, 60 s into the prompt). Observed.
+# Teammate rows appear in the agent panel with state "idle"; the tool-call lines show the team member as claude(<description>);
+# notify_when_idle on a teammate target is refused with the quoted sentence; the task list is the TaskCreate list (pending).
+
+● I'll create the two named teammates and their tasks, then wait for their completion notices.
+● claude(Read README and message critic)
+● claude(Wait and message researcher)
+  Thought for 15s
+  ⎿  notify_when_idle is only supported for Claude sessions on this machine in this release (not teammates,
+     subagents, Remote Control or cloud sessions).
+
+✢ Catapulting… (1m 1s · ↓ 843 tokens)
+  ⎿  ◻ Read README and message critic
+     ◻ Wait for researcher and reply
+
+────────────────────────────────────────────────────────────────────────────────────────────── <session> ─
+  ⏸ manual mode on · ← 1 agent · esc to interrupt · ctrl+t to hide tasks · ↓ to manage
+
+  ● main
+  ◯ tm-researcher  Read README and message critic                                                                 idle
+  ◯ tm-critic      Wait and message researcher                                                                    idle

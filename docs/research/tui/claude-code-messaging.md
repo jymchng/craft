@@ -96,7 +96,7 @@ Page: `cross-session-messaging` (requires 2.1.224 on macOS and Linux, 2.1.234 on
 
 ## 2. Observed behaviour
 
-IDs `O1`–`O19`. Captures are in `docs/tui/research-captures/messaging/` (abbreviated `cap NN`). Captures 01–18 were taken by the previous pass in the isolated hub; 19 is the safety-incident record from the owner's session (structural lines only); 20–25 are from this pass. Probes: one hub session (named by the hub `msgorder …`, dispatched as `craft-ux-probe: msgorder…`) and its five subagents, all removed at the end (§5.2).
+IDs `O1`–`O19`. Captures are in `docs/tui/research-captures/messaging/` (abbreviated `cap NN`). Captures 01–18 were taken by the previous pass in the isolated hub; 19 is the safety-incident record from the owner's session (structural lines only); 20–25 are from this pass. Probes: one hub session (named by the hub `msgorder …`, dispatched as `craft-ux-probe: msgorder…`) and its four subagents, all removed at the end (§5.2).
 
 ### 2.1 Within a session
 
@@ -122,7 +122,7 @@ IDs `O1`–`O19`. Captures are in `docs/tui/research-captures/messaging/` (abbre
 
 | ID | Observation | Capture | Agrees with |
 |---|---|---|---|
-| O16 | The first attached probe printed `⚠ Cross-session messaging is off: its socket directory could not be set up: '/tmp' is not owned by you or root (owner 1000:1000, mode 1777) — use a private directory (XDG_RUNTIME_DIR / CLAUDE_CODE_TMPDIR), or pass --messaging-socket-path · restart with --debug-file <path> to write a debug log explaining why`. `ListAgents` returned `No reachable agents.` and `SendMessage` to a named second probe returned `Not sent — no agent named 'craft-ux-probe-beta' is reachable.` No two-session exchange could be run | 01 | D32 (the refusal and the notice are as documented; the same hosts's `/tmp` was owned by another user) |
+| O16 | The first attached probe printed `⚠ Cross-session messaging is off: its socket directory could not be set up: '/tmp' is not owned by you or root (owner 1000:1000, mode 1777) — use a private directory (XDG_RUNTIME_DIR / CLAUDE_CODE_TMPDIR), or pass --messaging-socket-path · restart with --debug-file <path> to write a debug log explaining why`. `ListAgents` returned `No reachable agents.` and `SendMessage` to a named second probe returned `Not sent — no agent named 'craft-ux-probe-beta' is reachable.` No two-session exchange could be run | 01 | D32 (the refusal and the notice are as documented; the host's `/tmp` was owned by another user) |
 | O17 | **The owner's live session (read from the earlier viewer, structural lines only)** shows the same in-conversation lines: `› Message from @general-purpose (ctrl+o to expand)`, the "queued for delivery … at its next tool round" result lines (also under a "Ran 1 shell command" group), the repeating `Agent "<description>" is waiting on its own background work · 2h 28m 56s` notices (new elapsed value every 2 to 8 minutes) and the footer `⏵⏵ auto mode on · ← 2 agents · 19 background tasks · ↓ to manage` | 19 | D42; `claude-code-subagents.md` B16 |
 
 ### 2.3 Hub
@@ -135,5 +135,55 @@ IDs `O1`–`O19`. Captures are in `docs/tui/research-captures/messaging/` (abbre
 ### 2.4 What the hub removal does (probe clean-up)
 
 `Ctrl+X` on a single row first stops its process (the row changed to the `∙` stopped glyph, footer `ctrl+x to remove`); two `Ctrl+X` sent in one command removed the row and the count line read `nothing running` (Observed; same two-press rule as `agent-hub-research.md` §13.9).
+
+---
+
+## 3. Craft today and the gaps
+
+Code read at `main` 9841d6a (2026-12-02): `crates/craft-protocol/src/methods/{turn,agent}.rs`, `dto/{agent,item}.rs`, `events/payloads.rs`, `crates/craft-application/src/services/turn.rs`, `crates/craft-runtime/src/seam.rs`, `docs/api/implementation-status.md`, `docs/architecture/orchestration.md`, `docs/research/tui/source-notes/craft-status-facts.md`. Everything in this section is a statement about code unless marked otherwise.
+
+**A correction to the brief.** There is no `delegation_message` field, method or item on `main`. The nearest things are `AgentEventPayload { delegation, message }` (`message` is free-form text for `agent.progress` only), `AgentSpawnParams.task_description` and `AgentDelegationPayload.task` (the delegation text), and the **proposal** `agent.message { outcome: queued | resumed }` (gap G4 in `claude-code-subagents.md` §3.6). "Queued" and "resumed" exist only as the two outcomes of Claude Code's `SendMessage` (O1, O3), not as Craft types.
+
+### 3.1 What exists
+
+| Area | What `main` has | Evidence |
+|---|---|---|
+| Steering a running turn | `turn.steer { turn_id, text }`. The application records a **`UserMessage` item** with the text (durable, `item.created` event) and then hands the text to the runtime through `deliver_input`; the result reports `delivered: bool` (`NoRuntime` and errors are "not delivered, but durable"). No sender is recorded; the item is indistinguishable from something the user typed | `methods/turn.rs` (`TurnSteerParams`), `services/turn.rs` `steer()`, `SteerOutcome { item_id, delivered }` |
+| What the runner does with a steer | The worker host gives every turn a bounded steer inbox (`STEER_INBOX_CAPACITY`), but `TurnRunner::run_with_inbox` defaults to **ignoring** the inbox; the model runner does not override it (only the daemon admission wrapper and a test runner do). So a steer is durable but the running model turn does not see it. The matrix row says the same ("daemon runner ignored the steer inbox (in flight)") | `seam.rs:160-176`, `grep run_with_inbox` |
+| Queueing a new turn | `turn.start { queue_if_busy }` queues a second turn on a busy session (a *queued turn*, not a mid-turn injection); recorded as a `UserMessage` | `methods/turn.rs` |
+| Delegation records | `agent.spawn` creates a durable child session plus delegation (`AgentDelegation`: `parent_session_id`, `child_session_id`, `task_description`, `status`, timestamps); `agent.list`, `agent.get`, `agent.cancel` implemented; `agent.inspect` partial; **`agent.delegate` ("assign to an existing child") is "Not yet"** | `methods/agent.rs`, `docs/api/implementation-status.md` lines 106-111 |
+| Agent events | `agent.delegated`, `agent.progress` (unsequenced stream notification), `agent.completed`, `agent.failed`; payload `AgentEventPayload { delegation, message }` | `events/payloads.rs`, `domain/events/catalog.rs` |
+| Child result to the parent | Item kinds `AgentDelegation` and `AgentResult { delegation_id, child_session_id, success, summary }` exist and render; the design says the parent is woken with the result "as tool result or system item", but the matrix lists child result reporting to the parent as in flight and there is **no model-facing delegate tool** (built-in tools are fs, shell, git, http only) | `dto/item.rs`, `orchestration.md` §2, `craft-status-facts.md` rows 60-62 |
+| Session addressing | Every session has a `SessionId`; `session.update { title }` sets a human title (no uniqueness, no handle); `session.list`, `session.tree` (parent/child) | `methods/session.rs` |
+| Authorisation | Every session method is authorised by principal and operation (`Operation::SubmitInput` for steer and turn start). There is no concept of a session as a *sender* | `services/turn.rs` |
+| Approvals | Decided only through `permission.approve/deny` by a client principal; item text cannot decide them (by construction, untested for message text) | `methods/permission.rs`, ADR 0014 |
+| Hub / peek | **No hub screen exists** (`craft agents` is queued). The TUI has the sessions overlay, the `/tasks` and `/agents` overlays (`session.tree`), `Tab` on a delegation item opens the child, `/back`, `/steer`, Alt+S | `craft-status-facts.md` rows 42, 62, 112; `docs/tui/design.md` |
+| Cross-session | No session-to-session send. A client can call `turn.start` or `turn.steer` on any session it may submit input to; no agent can | — |
+
+### 3.2 Gaps against Claude Code (carried into the parity rows)
+
+| # | Gap | Claude Code behaviour (ID) | Parity row |
+|---|---|---|---|
+| M1 | A steer or queued input is recorded as a **user message**; nothing says an agent wrote it. Once any agent can send, this makes agent text look like user authority | D28, O10 | `MSG-14` |
+| M2 | The model runner ignores the steer inbox, so "queued for the next tool round" has no behaviour behind it | D13, O1 | `MSG-01` |
+| M3 | No message operation that reports an outcome (`queued`, `started_turn`/`resumed`, `refused`) | O1, O3, O5 | `MSG-01`..`MSG-03`, `MSG-16` |
+| M4 | `agent.delegate` ("send more work to an existing child") is not implemented; so there is no way to resume a finished or failed child | D2, D4, O3, O4 | `MSG-02` |
+| M5 | No rule distinguishing a child stopped by the user from one stopped by an agent | D3, O5, O6 | `MSG-03` |
+| M6 | No child-to-parent or peer-to-peer message path, no message item kind, no durable queue of undelivered messages | D5, D14, O8–O11 | `MSG-04`, `MSG-06`, `MSG-21` |
+| M7 | No model-facing tools for discovery (`list_agents`) or sending (`send_message`) | D1, O14 | `MSG-11`, `MSG-12` |
+| M8 | No unique, human-usable session address beyond the id; no `@` mention of sessions; the title is free text | D26 | `MSG-13` |
+| M9 | No labelled automated-event envelope for child results and messages, and no escaping of message-shaped text inside results | D10, O12, O13 | `MSG-07`, `MSG-14` |
+| M10 | No TUI rendering for messages: no collapsed `Message from` line, no waiting-to-be-delivered list, no queued counter on the child row | D29, O2, O8 | `MSG-05`, `MSG-08` |
+| M11 | No reply routing | D30 | `MSG-16` |
+| M12 | No delivery guards (size, burst, duplicates, queue cap, loop limit) | D35 | `MSG-18` |
+| M13 | No one-shot "tell me when that session is idle" subscription for agents (clients can subscribe to events; the model cannot) | D34 | `MSG-17` |
+| M14 | No hub: peek-reply-to-queue, reply-wakes-finished, `/stop` reply, footer counts, needs-input notifications | D39–D42, O18, O19 | `MSG-19`, `MSG-20` |
+| M15 | No team entity, mailbox, shared task list, idle or shutdown protocol | D14–D23 | `MSG-09`, `MSG-10` |
+
+### 3.3 Where Craft is structurally ahead
+
+- Children and peers are **durable sessions**, so a message to one is addressed to a stable id, survives a daemon restart, and can be read by any client; Claude Code's subagents are in-process and its names are conversation-scoped (D6, D7), which is why it needs the name check and the restart caveats.
+- Claude Code's queued-for-next-tool-round messages live in the running process; a crash loses them. Craft can persist every message before acknowledging it (D15 shows Claude Code does this only for team mailboxes).
+- A reply from a subagent to another session goes to the *parent's* conversation, not the subagent (D30, 2.1.248), because a subagent is not a session. A Craft child is a session, so the reply can go straight to it.
 
 ---

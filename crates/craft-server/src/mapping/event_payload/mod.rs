@@ -313,6 +313,12 @@ impl Needs {
             | P::ReplayCompleted(_)
             | P::ReplayFailed(_)
             | P::ReplayDiverged(_)
+            // Background work (WP5): built from the event alone (see
+            // `resources`; the server has no background-task port yet).
+            | P::ProcessBackgrounded(_)
+            | P::MonitorStarted(_)
+            | P::MonitorOutput(_)
+            | P::MonitorEnded(_)
             | P::Unknown(_) => {}
         }
     }

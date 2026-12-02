@@ -6,6 +6,8 @@
 //!   written before PRD 04 (no `occurred_at`/`recorded_at`/trace fields).
 //!   Never regenerate these once committed; add new files for new shapes.
 //! * `fixtures/v1_prd04/` -- the PRD 04 additions at schema v1.
+//! * `fixtures/v1_background/` -- the background-work (WP5) additions at
+//!   schema v1.
 //!
 //! When an event type moves to schema v2, keep its v1 file here, register an
 //! upcaster, and this test keeps proving old history still decodes.
@@ -39,6 +41,7 @@ fn load(dir: &Path) -> Vec<(String, serde_json::Value)> {
 fn all_fixtures() -> Vec<(String, serde_json::Value)> {
     let mut v = load(&dir("historical"));
     v.extend(load(&dir("v1_prd04")));
+    v.extend(load(&dir("v1_background")));
     v
 }
 
@@ -51,6 +54,8 @@ fn every_event_type_has_a_v1_fixture() {
         .collect();
     assert_eq!(have, want, "fixture set must match the catalog exactly");
     assert_eq!(load(&dir("historical")).len(), 50);
+    assert_eq!(load(&dir("v1_prd04")).len(), 35);
+    assert_eq!(load(&dir("v1_background")).len(), 4);
 }
 
 #[test]

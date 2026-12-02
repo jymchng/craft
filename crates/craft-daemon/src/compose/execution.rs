@@ -7,7 +7,7 @@ use craft_application::services::{Ports, WorkspaceOps};
 use craft_config::{CraftConfig, CraftPaths};
 use craft_domain::ids::ExecutorId;
 use craft_execution::{
-    ChannelProcessEventSink, Executor, ExecutorRegistry, ManagerConfig, ProcessEvent,
+    ChannelProcessEventSink, Executor, ExecutorRegistry, ProcessEvent,
     ProcessManager,
 };
 use craft_git::{
@@ -88,7 +88,7 @@ pub async fn build(
         ProcessManager::new(
             Arc::clone(&executor) as Arc<dyn Executor>,
             Arc::new(sink),
-            ManagerConfig::with_redactor(Arc::clone(redactor)),
+            crate::background::manager_config(config, paths, redactor),
         )
         .map_err(|e| DaemonError::compose("the process manager", e))?,
     );

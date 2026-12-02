@@ -335,9 +335,9 @@ impl Default for BackgroundWorkConfig {
             max_wakes_per_minute: 6,
             notice_tail_lines: 20,
             monitor_max_lines_per_event: 200,
-            monitor_batch_window_ms: 500,
+            monitor_batch_window_ms: 200,
             monitor_default_timeout_ms: 300_000,
-            monitor_max_timeout_ms: 3_600_000,
+            monitor_max_timeout_ms: 1_800_000,
             wake_on_exit: true,
         }
     }

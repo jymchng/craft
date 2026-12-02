@@ -3,8 +3,8 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::dto::{LogChunk, LogStream, Process, ProcessStatus};
-use crate::ids::{ExecutorId, ProcessId, SessionId};
+use crate::dto::{LogChunk, LogStream, Monitor, MonitorStatus, Process, ProcessStatus};
+use crate::ids::{ExecutorId, ProcessId, SessionId, ToolExecutionId};
 use crate::pagination::{PageInfo, PageRequest};
 
 /// Params of `process.list`.
@@ -118,4 +118,79 @@ pub struct ProcessLogsResult {
     pub has_more: bool,
     /// Process status at response time.
     pub status: ProcessStatus,
+    /// Bytes between the requested `offset` and the first returned chunk that
+    /// were discarded by log retention (the on-disk log is a bounded ring).
+    /// Additive field: absent from older servers.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub missed_bytes: u64,
+}
+
+#[allow(clippy::trivially_copy_pass_by_ref)] // serde's `skip_serializing_if` signature
+fn is_zero(value: &u64) -> bool {
+    *value == 0
+}
+
+// ---- monitors ----------------------------------------------------------------
+
+/// Params of `monitor.list`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MonitorListParams {
+    /// Session.
+    pub session_id: SessionId,
+    /// Any of these statuses (all when empty).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub status: Vec<MonitorStatus>,
+    /// Pagination.
+    #[serde(flatten)]
+    pub page: PageRequest,
+}
+
+/// Result of `monitor.list`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct MonitorListResult {
+    /// Monitors, oldest first.
+    pub items: Vec<Monitor>,
+    /// Pagination.
+    #[serde(flatten)]
+    pub page: PageInfo,
+}
+
+/// Params of `monitor.stop`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MonitorStopParams {
+    /// The monitor's process.
+    pub process_id: ProcessId,
+}
+
+/// Result of `monitor.stop`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct MonitorResult {
+    /// The monitor after the call.
+    pub monitor: Monitor,
+}
+
+// ---- tool.background -----------------------------------------------------------
+
+/// Params of `tool.background`: move a running, backgroundable tool call (a
+/// foreground shell command) to the background. The call returns to the
+/// model at once ("moved to background, process id X") and the process
+/// continues as background work of the session.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ToolBackgroundParams {
+    /// Session that owns the call.
+    pub session_id: SessionId,
+    /// The running tool execution.
+    pub tool_execution_id: ToolExecutionId,
+}
+
+/// Result of `tool.background`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ToolBackgroundResult {
+    /// The tool execution.
+    pub tool_execution_id: ToolExecutionId,
+    /// The process that now runs in the background.
+    pub process_id: ProcessId,
+    /// True when an earlier call already moved it (idempotent replay).
+    #[serde(default)]
+    pub already_backgrounded: bool,
 }

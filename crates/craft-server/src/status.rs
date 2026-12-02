@@ -111,7 +111,14 @@ pub const fn method_status(method: Method) -> Status {
         }
         // process
         ProcessList | ProcessGet => Implemented,
-        ProcessLogs => NotYet("no process log store yet"),
+        ProcessLogs => Partial(
+            "reads the durable per-process log through the ProcessControl backend; \
+             unsupported_capability until one is attached",
+        ),
+        MonitorList | MonitorStop | ToolBackground => Partial(
+            "needs a BackgroundControl backend (the daemon attaches one); \
+             unsupported_capability until attached",
+        ),
         ProcessStart | ProcessStop | ProcessRestart | ProcessSignal => {
             Partial("needs a ProcessControl backend; answers unsupported_capability until attached")
         }

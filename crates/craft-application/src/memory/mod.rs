@@ -41,6 +41,7 @@ use craft_domain::entities::PartialStreamPolicy;
 use crate::ports::{BlobInfo, ContentHash, PageCursor, PageRequest, SortDirection};
 
 mod approvals;
+mod background;
 mod artifacts;
 mod events;
 mod misc;
@@ -51,6 +52,8 @@ mod state;
 mod transcript;
 
 use state::State;
+
+pub use background::MemoryBackgroundStore;
 
 /// Blob storage lives apart from the main state so that unit-of-work commits
 /// do not clone blobs.

@@ -9,6 +9,9 @@
 //! | `shell_bg_start` | shell | `ShellExecution` | `SideEffecting` | never |
 //! | `shell_bg_logs` | shell | `ProcessManagement` | `Recordable` | recorded result |
 //! | `shell_bg_stop` | shell | `ProcessManagement` | `SideEffecting` | never |
+//! | `monitor` | shell | `ShellExecution` | `SideEffecting` | never |
+//! | `process_output` | shell | `ProcessManagement` | `Recordable` | recorded result |
+//! | `process_stop` | shell | `ProcessManagement` | `SideEffecting` | never |
 //! | `git_status`, `git_diff`, `git_log` | git | `FilesystemRead` | `PureReadOnly` | recorded result |
 //! | `git_commit` | git | `GitMutation` | `SideEffecting` | never |
 //! | `http_fetch` | http | `NetworkAccess` | `Recordable` | recorded result |
@@ -19,6 +22,7 @@
 //! [`http`].
 
 mod background;
+mod background_work;
 mod fs;
 mod git;
 mod git_runner;
@@ -30,6 +34,7 @@ mod support;
 use std::sync::Arc;
 
 pub use background::{ShellBgLogs, ShellBgStart, ShellBgStop};
+pub use background_work::{MonitorTool, ProcessOutputTool, ProcessStopTool};
 pub use fs::{FsEdit, FsList, FsRead, FsWrite};
 pub use git::{GitCommit, GitDiff, GitLog, GitStatus, GitToolConfig};
 pub use git_runner::ExecutorGitRunner;
@@ -83,6 +88,9 @@ pub fn builtin_tools(cfg: &BuiltinConfig) -> Result<Vec<Arc<dyn Tool>>, Registry
         Arc::new(ShellBgStart::new(cfg.shell).map_err(invalid)?),
         Arc::new(ShellBgLogs::new().map_err(invalid)?),
         Arc::new(ShellBgStop::new().map_err(invalid)?),
+        Arc::new(MonitorTool::new(cfg.shell).map_err(invalid)?),
+        Arc::new(ProcessOutputTool::new().map_err(invalid)?),
+        Arc::new(ProcessStopTool::new().map_err(invalid)?),
         Arc::new(GitStatus::new(cfg.git.clone()).map_err(invalid)?),
         Arc::new(GitDiff::new(cfg.git.clone()).map_err(invalid)?),
         Arc::new(GitLog::new(cfg.git.clone()).map_err(invalid)?),

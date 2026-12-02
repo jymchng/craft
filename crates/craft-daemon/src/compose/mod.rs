@@ -101,6 +101,8 @@ pub struct Composition {
     pub process_recorder: ProcessEventRecorder,
     /// `process.*` mutations for the server.
     pub process_control: Arc<dyn ProcessControl>,
+    /// Background shells and monitors (WP5).
+    pub background: crate::background::BackgroundWork,
     /// Providers (kept for diagnostics).
     pub providers: providers::ProviderStack,
     /// Metrics registry served at `/metrics`.
@@ -186,7 +188,10 @@ pub async fn build(
         },
     });
 
+    // Background work (WP5): one hook, see `crate::background::compose`.
+    let background = crate::background::compose(config, &ctx, &storage, &execution, &redactor);
     let tools = tools::build(config, &ctx, &storage, &execution, &redactor, &metrics)?;
+    tools.runtime.register_background(background.host(), background.promotions());
     let mcp = mcp::build(config, &tools.registry, &redactor)?;
 
     let worker = runtime::worker(runtime::WorkerParts {
@@ -224,6 +229,7 @@ pub async fn build(
         process_manager: execution.process_manager,
         process_recorder,
         process_control,
+        background,
         providers,
         metrics,
         redactor,

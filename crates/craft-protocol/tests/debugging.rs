@@ -76,9 +76,17 @@ const NEW_METHODS: &[&str] = &[
 
 #[test]
 fn registry_counts_and_dispatch_for_the_new_methods() {
-    // 87 original methods, the debugging additions, and the 7 session-control
-    // and workspace-view methods (see golden_session_controls.rs).
-    assert_eq!(Method::ALL.len(), 87 + NEW_METHODS.len() + 7);
+    // 87 original methods, the debugging additions, the 7 session-control
+    // and workspace-view methods (see golden_session_controls.rs), and the 3
+    // background-work methods.
+    let background = ["monitor.list", "monitor.stop", "tool.background"];
+    for name in background {
+        assert!(name.parse::<Method>().is_ok(), "{name}");
+    }
+    assert_eq!(
+        Method::ALL.len(),
+        87 + NEW_METHODS.len() + 7 + background.len()
+    );
     for name in NEW_METHODS {
         let method: Method = name.parse().unwrap();
         assert_eq!(method.as_str(), *name);
@@ -280,10 +288,50 @@ fn fine_grained_events_are_withheld_from_clients_without_the_capability() {
 }
 
 #[test]
+fn background_work_events_reach_every_subscriber() {
+    // Durable state events of background work (WP5): no capability gates
+    // them. `monitor.output` is a durable, rate-limited batch, not a live
+    // stream chunk, so it does not need `streaming` (unlike `process.output`).
+    let plain = CapabilitySet::try_from_names([names::SESSION_SUBSCRIBE]).unwrap();
+    for ty in [
+        event_types::PROCESS_BACKGROUNDED,
+        event_types::MONITOR_STARTED,
+        event_types::MONITOR_OUTPUT,
+        event_types::MONITOR_ENDED,
+    ] {
+        assert!(event_types::is_known(ty), "{ty}");
+        assert_eq!(event_type_requirement(ty), None, "{ty}");
+        assert!(plain.accepts_event_type(ty), "{ty}");
+        assert!(!plain.excluded_event_types().contains(&ty), "{ty}");
+    }
+    assert_eq!(
+        event_type_requirement(event_types::PROCESS_OUTPUT),
+        Some(names::STREAMING)
+    );
+    assert_eq!(
+        event_types::category(event_types::PROCESS_BACKGROUNDED),
+        Some("process")
+    );
+    assert_eq!(
+        event_types::category(event_types::MONITOR_OUTPUT),
+        Some("monitor")
+    );
+    assert!(event_types::is_terminal(event_types::MONITOR_ENDED));
+    for ty in [
+        event_types::PROCESS_BACKGROUNDED,
+        event_types::MONITOR_STARTED,
+        event_types::MONITOR_OUTPUT,
+    ] {
+        assert!(!event_types::is_terminal(ty), "{ty}");
+    }
+}
+
+#[test]
 fn event_catalog_is_unique_well_formed_and_categorized() {
     let unique: BTreeSet<&&str> = event_types::ALL.iter().collect();
     assert_eq!(unique.len(), event_types::ALL.len());
-    assert_eq!(event_types::ALL.len(), 50 + 35);
+    // 50 original types, 35 PRD 04 additions, 4 background-work additions.
+    assert_eq!(event_types::ALL.len(), 50 + 35 + 4);
     for ty in event_types::ALL {
         assert!(event_types::category(ty).is_some(), "{ty}");
         assert_eq!(*ty, ty.to_ascii_lowercase());

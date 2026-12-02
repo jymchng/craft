@@ -536,6 +536,13 @@ define_methods! {
     ProcessSignal => "process.signal", ProcessSignalParams, ProcessResult, A::Editor, I::Keyed;
     /// `process.logs`
     ProcessLogs => "process.logs", ProcessLogsParams, ProcessLogsResult, A::Observer, I::ReadOnly;
+    // ---- background work (WP5) ----
+    /// `monitor.list`
+    MonitorList => "monitor.list", MonitorListParams, MonitorListResult, A::Observer, I::ReadOnly;
+    /// `monitor.stop`
+    MonitorStop => "monitor.stop", MonitorStopParams, MonitorResult, A::Editor, I::Natural;
+    /// `tool.background`: move a running shell tool call to the background.
+    ToolBackground => "tool.background", ToolBackgroundParams, ToolBackgroundResult, A::Editor, I::Natural;
     // ---- catalog ----
     /// `provider.list`
     ProviderList => "provider.list", Empty, ProviderListResult, A::Authenticated, I::ReadOnly;

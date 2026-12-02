@@ -213,8 +213,9 @@ flowchart TD
     C --> D["listeners valid? stale socket removed"]
     D --> E["open SQLite (migrations), artifact store"]
     E --> F["compose (section 1)"]
-    F --> G["startup recovery pass"]
-    G --> H["start outbox relay and approval sweeper;<br/>connect eager MCP servers (background)"]
+    F --> G0["background work: running tasks of the<br/>previous run marked lost (event + notice)"]
+    G0 --> G["startup recovery pass"]
+    G --> H["start outbox relay and approval sweeper;<br/>background notice dispatcher; process-log retention sweep;<br/>connect eager MCP servers (background)"]
     H --> I["bind unix socket (and TCP), serve"]
     I --> J["write pid file"]
     J --> K["install SIGTERM / SIGINT handlers"]
@@ -229,6 +230,11 @@ incarnation are fenced, pending approvals stay pending, an interrupted side-effe
 its session `interrupted` (needs intervention) and is never re-run, queued turns are re-offered.
 It runs before the server accepts a connection.
 
+Background work (`docs/architecture/background-work.md`) is recovered just before that pass:
+every background shell or monitor the previous incarnation left `running` becomes `lost` (never
+`completed`), with its process record, a durable event and a notice that wakes the session. Doing
+it first keeps the recovery pass from treating those processes as in-flight work of a turn.
+
 ### Shutdown order
 
 Triggered by `SIGTERM` / `SIGINT`, by `system.shutdown` over the protocol, or by an embedder
@@ -238,6 +244,7 @@ Triggered by `SIGTERM` / `SIGINT`, by `system.shutdown` over the protocol, or by
 ```mermaid
 flowchart LR
     S1["server: stop accepting, refuse new requests,<br/>notify clients, drain in-flight,<br/>close connections, remove socket"] -->
+    S1b["background work: stop watchers<br/>and the notice dispatcher"] -->
     S2["supervisor: stop assigning,<br/>cancel and park running turns,<br/>process manager per policy"] -->
     S2b["MCP servers: close, SIGTERM/SIGKILL<br/>stdio process groups"] -->
     S3["process recorder: drain"] -->
@@ -270,6 +277,7 @@ connected needs a two-phase `ServerHandle` (`drain()` then `close()`).
 | server accept loops, connections | `ServerHandle` | shutdown step 1 |
 | supervisor consumer and monitor | `RuntimeSupervisor` | step 2 |
 | worker actor, heartbeat, one task per turn | `WorkerHost` | step 2 (the supervisor signals its workers) |
+| background-work watchers, notice dispatcher | `BackgroundWork` | step 1b (before processes are terminated, so a shutdown is never reported as a task's end) |
 | managed process supervisors | `ProcessManager` | step 2, per `[shutdown] process_policy` |
 | process event recorder | `ProcessEventRecorder` | step 3 |
 | outbox relay | `RelayHandle` | step 4 |

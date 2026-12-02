@@ -9,11 +9,11 @@ use std::time::Duration;
 
 use common::{fixture, fixture_with, process_alive};
 use craft_domain::entities::ProcessRecord;
-use craft_domain::ids::{RuntimeId, SessionId};
+use craft_domain::ids::{ProcessId, RuntimeId, SessionId};
 use craft_domain::state::ProcessStatus;
 use craft_execution::{
     ChannelProcessEventSink, ExecutionError, ManagerConfig, OnShutdown, ProcessEvent,
-    ProcessLiveness, ProcessManager, ProcessSpec, Signal, StartRequest,
+    ProcessLiveness, ProcessManager, ProcessSpec, Signal, StartRequest, StreamKind, read_log,
 };
 use tokio::sync::{broadcast, mpsc};
 
@@ -450,8 +450,125 @@ async fn spill_file_receives_output() {
     let rec = h.manager.start(request("echo spilled")).await.unwrap();
     h.manager.wait(rec.id).await.unwrap();
     let path = h.manager.spill_path(rec.id).unwrap().unwrap();
-    let content = std::fs::read_to_string(path).unwrap();
-    assert_eq!(content, "spilled\n");
+    assert_eq!(path, spill.path().join(rec.id.to_string()));
+    assert!(path.is_dir());
+    let read = read_log(spill.path(), rec.id, 0, 1024, None)
+        .unwrap()
+        .unwrap();
+    assert_eq!(read.slice.text(), "spilled\n");
+}
+
+#[tokio::test]
+async fn durable_log_outlives_the_manager_with_streams_in_offset_order() {
+    let spill = tempfile::tempdir().unwrap();
+    let dir = spill.path().to_path_buf();
+    let h = harness_with(move |c| c.spill_dir = Some(dir));
+    assert_eq!(h.manager.log_dir(), Some(spill.path()));
+    let script = "for i in 1 2 3 4 5; do printf 'out-%s\\n' $i; printf 'err-%s\\n' $i >&2; done";
+    let rec = h.manager.start(request(script)).await.unwrap();
+    h.manager.wait(rec.id).await.unwrap();
+
+    // While known, the manager reads the durable log.
+    let live = h.manager.read_logs(rec.id, 0, 1 << 20, None).await.unwrap();
+    assert_eq!(live.end_offset, live.slice.next_offset);
+    assert!(!live.has_more());
+    let in_memory = h.manager.logs_since(rec.id, 0, 1 << 20).unwrap();
+    assert_eq!(live.slice, in_memory, "file and ring agree");
+
+    h.manager.forget(rec.id).unwrap();
+    assert!(h.manager.inspect(rec.id).is_err());
+
+    // Forgotten: still readable through the manager, with stream filters.
+    let stdout = h
+        .manager
+        .read_logs(rec.id, 0, 1 << 20, Some(StreamKind::Stdout))
+        .await
+        .unwrap();
+    assert_eq!(stdout.slice.text(), "out-1\nout-2\nout-3\nout-4\nout-5\n");
+    assert!(
+        stdout
+            .slice
+            .chunks
+            .iter()
+            .all(|c| c.stream == StreamKind::Stdout)
+    );
+    assert_eq!(stdout.slice.next_offset, stdout.end_offset);
+    let stderr = h
+        .manager
+        .read_logs(rec.id, 0, 1 << 20, Some(StreamKind::Stderr))
+        .await
+        .unwrap();
+    assert_eq!(stderr.slice.text(), "err-1\nerr-2\nerr-3\nerr-4\nerr-5\n");
+
+    // After the manager is gone, only the files remain: page through them.
+    drop(h);
+    let mut offset = 0;
+    let mut chunks = Vec::new();
+    loop {
+        let read = read_log(spill.path(), rec.id, offset, 7, None)
+            .unwrap()
+            .unwrap();
+        assert!(read.slice.next_offset > offset);
+        chunks.extend(read.slice.chunks.iter().cloned());
+        offset = read.slice.next_offset;
+        if !read.has_more() {
+            break;
+        }
+    }
+    let text: String = chunks.iter().map(|c| c.text.as_str()).collect();
+    assert_eq!(text.len(), 60);
+    let mut by_stream = std::collections::HashMap::<StreamKind, String>::new();
+    for c in &chunks {
+        by_stream.entry(c.stream).or_default().push_str(&c.text);
+    }
+    assert_eq!(
+        by_stream[&StreamKind::Stdout],
+        "out-1\nout-2\nout-3\nout-4\nout-5\n"
+    );
+    assert_eq!(
+        by_stream[&StreamKind::Stderr],
+        "err-1\nerr-2\nerr-3\nerr-4\nerr-5\n"
+    );
+    // Offsets are contiguous: written in offset order across both pumps.
+    let mut expected_offset = 0;
+    for c in &chunks {
+        assert_eq!(c.offset, expected_offset);
+        expected_offset = c.end();
+    }
+}
+
+#[tokio::test]
+async fn read_logs_without_spilling_uses_the_ring_and_unknown_ids_fail() {
+    let h = harness();
+    assert!(h.manager.log_dir().is_none());
+    let rec = h
+        .manager
+        .start(request("printf 'a\\n'; printf 'b\\n' >&2"))
+        .await
+        .unwrap();
+    h.manager.wait(rec.id).await.unwrap();
+    let read = h
+        .manager
+        .read_logs(rec.id, 0, 1 << 20, Some(StreamKind::Stderr))
+        .await
+        .unwrap();
+    assert_eq!(read.slice.text(), "b\n");
+    assert_eq!(read.end_offset, 4);
+    assert_eq!(read.slice.next_offset, 4);
+    h.manager.forget(rec.id).unwrap();
+    assert!(matches!(
+        h.manager.read_logs(rec.id, 0, 10, None).await,
+        Err(ExecutionError::ProcessNotFound(_))
+    ));
+
+    // With spilling configured, an id without a directory is unknown too.
+    let spill = tempfile::tempdir().unwrap();
+    let dir = spill.path().to_path_buf();
+    let h = harness_with(move |c| c.spill_dir = Some(dir));
+    assert!(matches!(
+        h.manager.read_logs(ProcessId::new(), 0, 10, None).await,
+        Err(ExecutionError::ProcessNotFound(_))
+    ));
 }
 
 #[tokio::test]

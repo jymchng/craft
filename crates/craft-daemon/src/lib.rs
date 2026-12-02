@@ -30,6 +30,7 @@
 //! See `docs/architecture/daemon.md`.
 
 pub mod adapters;
+pub mod background;
 pub mod cli;
 pub mod compose;
 pub mod daemon;

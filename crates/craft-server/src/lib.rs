@@ -40,6 +40,8 @@ pub use auth::{AuthContext, MemoryTokenStore, NewToken, TokenInfo, TokenStore};
 pub use config::{AuthPolicy, Limits, ServerConfig, TcpConfig, UnixConfig};
 pub use dispatch::Dispatcher;
 pub use error::ServerError;
-pub use ports::{ProcessControl, UnavailableProcessControl};
+pub use ports::{
+    BackgroundControl, ProcessControl, UnavailableBackgroundControl, UnavailableProcessControl,
+};
 pub use server::{Server, ServerBuilder, ServerHandle, ShutdownReport};
 pub use state::ServerShared;

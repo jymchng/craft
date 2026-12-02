@@ -359,6 +359,11 @@ define_events! {
     ReplayCompleted => ("replay.completed", ReplayCompletedPayload, Replay),
     ReplayFailed => ("replay.failed", ReplayFailedPayload, Replay),
     ReplayDiverged => ("replay.diverged", ReplayDivergedPayload, Replay),
+    // ---- background work (WP5, see background-work.md) ----
+    ProcessBackgrounded => ("process.backgrounded", ProcessBackgroundedPayload, Process),
+    MonitorStarted => ("monitor.started", MonitorStartedPayload, Process),
+    MonitorOutput => ("monitor.output", MonitorOutputPayload, Process),
+    MonitorEnded => ("monitor.ended", MonitorEndedPayload, Process),
 }
 
 impl EventType {
@@ -490,18 +495,28 @@ mod tests {
         "replay.diverged",
     ];
 
+    /// Background-work additions (WP5). Exactly these, in this order, follow
+    /// the PRD 04 additions.
+    const BACKGROUND_EVENT_NAMES: &[&str] = &[
+        "process.backgrounded",
+        "monitor.started",
+        "monitor.output",
+        "monitor.ended",
+    ];
+
     #[test]
     fn catalog_matches_prd_exactly() {
         let catalog: Vec<&str> = EventType::ALL.iter().map(|t| t.as_str()).collect();
         let expected: Vec<&str> = PRD_EVENT_NAMES
             .iter()
             .chain(PRD04_EVENT_NAMES)
+            .chain(BACKGROUND_EVENT_NAMES)
             .copied()
             .collect();
         assert_eq!(catalog, expected);
         assert_eq!(PRD_EVENT_NAMES.len(), 50);
         assert_eq!(PRD04_EVENT_NAMES.len(), 35);
-        assert_eq!(EventType::ALL.len(), 85);
+        assert_eq!(EventType::ALL.len(), 89);
     }
 
     #[test]

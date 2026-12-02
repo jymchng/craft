@@ -307,6 +307,10 @@ api_namespaces! {
         signal => "process.signal", ProcessSignal(m::ProcessSignalParams) -> m::ProcessResult;
         logs => "process.logs", ProcessLogs(m::ProcessLogsParams) -> m::ProcessLogsResult;
     }
+    monitors => MonitorsApi, "monitor" {
+        list => "monitor.list", MonitorList(m::MonitorListParams) -> m::MonitorListResult;
+        stop => "monitor.stop", MonitorStop(m::MonitorStopParams) -> m::MonitorResult;
+    }
     providers => ProvidersApi, "provider" {
         list => "provider.list", ProviderList() -> m::ProviderListResult;
     }
@@ -315,6 +319,7 @@ api_namespaces! {
     }
     tools => ToolsApi, "tool" {
         list => "tool.list", ToolList(m::ToolListParams) -> m::ToolListResult;
+        background => "tool.background", ToolBackground(m::ToolBackgroundParams) -> m::ToolBackgroundResult;
     }
     skills => SkillsApi, "skill" {
         list => "skill.list", SkillList(m::CatalogScopeParams) -> m::SkillListResult;

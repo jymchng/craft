@@ -237,7 +237,16 @@ request never undoes persisted effects; to stop agent work use `session.interrup
 | `process.stop` | `ProcessStopParams` | `ProcessResult` | session editor | `natural` |  |
 | `process.restart` | `ProcessGetParams` | `ProcessResult` | session editor | `keyed` |  |
 | `process.signal` | `ProcessSignalParams` | `ProcessResult` | session editor | `keyed` | Symbolic signal names; unsupported executors fail with `unsupported_capability`. |
-| `process.logs` | `ProcessLogsParams` | `ProcessLogsResult` | session observer | `read_only` | Offset-based; chunks are idempotent by byte offset. |
+| `process.logs` | `ProcessLogsParams` | `ProcessLogsResult` | session observer | `read_only` | Offset-based pages of the durable per-process log (`offset`, `limit_bytes` clamped to 256 KiB, optional `stream`); chunks are idempotent by byte offset; `has_more` and `next_offset` drive paging; `missed_bytes` (additive) counts bytes discarded by log retention. Works after the process ended and after a daemon restart. Another principal's process is `not_found`. |
+
+### `monitor.*` (background work, WP5)
+
+| Method | Params | Result | Auth / access | Idempotency | Notes |
+|---|---|---|---|---|---|
+| `monitor.list` | `MonitorListParams` | `MonitorListResult` | session observer | `read_only` | Monitors of the session (oldest first), optional `status` filter (`running`, `expired`, `exited`, `failed`, `stopped`, `lost`), cursor pagination. |
+| `monitor.stop` | `MonitorStopParams` | `MonitorResult` | session editor | `natural` | Stops the watched process; the monitor ends `stopped` (`monitor.ended`, no wake-up turn). Stopping an ended monitor returns it unchanged. |
+
+See `docs/architecture/background-work.md` for monitors, notices and wake-up turns.
 
 ### `provider.*`
 
@@ -256,6 +265,7 @@ request never undoes persisted effects; to stop agent work use `session.interrup
 | Method | Params | Result | Auth / access | Idempotency | Notes |
 |---|---|---|---|---|---|
 | `tool.list` | `ToolListParams` | `ToolListResult` | authenticated | `read_only` |  |
+| `tool.background` | `ToolBackgroundParams` | `ToolBackgroundResult` | session editor | `natural` | Moves a **running** foreground `shell_run` call to the background (the TUI's Ctrl+B): the call returns to the model as "moved to the background, process X" and the process continues as background work (`process.backgrounded`, wake-up on completion). Idempotent: a repeated call answers `already_backgrounded: true` with the same process. Refused for other tools (`unsupported_capability`, `reason: not_backgroundable`), calls that are not running or not waiting in this daemon (`session_conflict`), and calls of another session (`not_found`). |
 
 ### `skill.*`
 

@@ -14,7 +14,9 @@ Migrations live in `crates/craft-storage/migrations/` (forward-only, checksummed
 tracked in `_sqlx_migrations`, exposed as the `schema_migrations` view). Version 1 creates every
 table of PRD 01 section 20.2 plus the tables the ports need (`leases`, `executions`,
 `provider_invocations`, `replay_manifests`, `redactions`, `outbox`, `idempotency_keys`,
-`retention`, `event_streams`, `events_archive`, `event_batches`, `session_tags`).
+`retention`, `event_streams`, `events_archive`, `event_batches`, `session_tags`). Version 10
+(`0010_background_work.sql`) adds `background_tasks` and `background_notices` for
+`BackgroundStore` (see "Background work" below and "Migrations" for why it is 10 and not 2).
 
 ```mermaid
 erDiagram
@@ -37,6 +39,8 @@ erDiagram
     sessions ||..o{ tool_executions : soft
     sessions ||..o{ provider_invocations : soft
     executions ||..o{ provider_invocations : soft
+    sessions ||..o{ background_tasks : soft
+    sessions ||..o{ background_notices : "soft: wake-up outbox"
 
     sessions {
         blob id PK
@@ -136,6 +140,8 @@ Every index below serves a named query; there are no speculative ones (PRD 04 9.
 | `idx_approvals_session`, `idx_approvals_pending (expires_at)` partial | listings and the expiry sweep |
 | `ux_usage_invocation` partial | recording one provider attempt twice stores it once |
 | `idx_idempotency_expiry`, others | TTL purge, tenancy lookups |
+| `idx_bg_tasks_session (session_id, created_at, seq)`; `idx_bg_tasks_running` partial `status = 'running'`; `ux_bg_tasks_tool_execution` partial | `list_tasks`; `list_running` / `count_running` and the restart sweep; `find_by_tool_execution` (one task per tool call) |
+| `idx_bg_notices_open (session_id, created_at, id)` partial on `pending`/`claimed`; `idx_bg_notices_batch`; `idx_bg_notices_created`; `idx_bg_notices_delivered` partial | `pending_notices`, `sessions_with_pending_notices`; `mark_delivered`; the notice and wake rate limits |
 
 Not indexed on purpose: sorting sessions by name (small result sets, sorted by the keyset scan),
 `events.recorded_at` per session (sequence order is time order), free-text title search (a
@@ -153,8 +159,33 @@ Not indexed on purpose: sorting sessions by name (small result sets, sorted by t
 | `RuntimeRepo::bump_generation`, `WorkerRepo::reserve_slot`, `AttachmentRepo::acknowledge`, ... | read-modify-write in one transaction |
 | Reads | single statements on pooled `query_only` connections; multi-statement reads (cursor check + range, transcript pages) in a deferred read transaction (one WAL snapshot) |
 
+| `BackgroundStore::update_task` | read, compare stored status with `expected` (and freeze terminal records), update: one transaction |
+| `BackgroundStore::add_notice` / `claim_notices` / `mark_delivered` / `drop_notices` | one idempotent `INSERT .. ON CONFLICT (id) DO NOTHING` or conditional `UPDATE .. WHERE state = ..` per call (chunked `IN` lists inside one transaction) |
+
 No transaction spans an unrelated `.await`; no I/O other than SQLite happens between `BEGIN` and
 `COMMIT`.
+
+## Background work
+
+`BackgroundStore` (WP5) keeps two typed tables, written outside any `WriteBatch`:
+
+* `background_tasks`: one row per background process, keyed by `process_id` (UNIQUE) with an
+  explicit `seq INTEGER PRIMARY KEY AUTOINCREMENT` creation counter. "Oldest first" is
+  `(created_at, seq)`; an implicit rowid is not used because `VACUUM` may renumber it.
+  `update_task` is a compare-and-set on the stored `status` inside one `BEGIN IMMEDIATE`
+  transaction: `Conflict` when the stored status differs from `expected`; a terminal stored row
+  may only be "rewritten" with an identical value (a no-op, so retries converge); changing the
+  session is a `Constraint` error. A tool call maps to at most one task (partial unique index).
+* `background_notices`: the outbox of wake-up turns, keyed by the deterministic notice id
+  (`exit:<process>`, `mon:<process>:<n>`, ...). `add_notice` is `INSERT .. ON CONFLICT (id) DO
+  NOTHING` and reports whether it inserted. States move `pending -> claimed (batch_id) ->
+  delivered (turn, time)` or to `dropped`, each by a conditional `UPDATE` that only touches rows
+  still in the source state, so a repeated claim or delivery changes nothing. Open notices are
+  ordered by `(created_at, id)` (byte order of the id).
+
+Rows have no `doc`/`revision`: both records are defined field by field by the port and every
+field is queried or compared. Text fields are bounded by `max_document_bytes`. References to
+sessions, processes and tool calls are soft (ADR 0012 section 4), like `processes`.
 
 ## Sequence allocation
 
@@ -238,6 +269,27 @@ an existing database the adapter writes `<db>.pre-migration-v<N>.bak`. Rollback 
 down-migrations are not promised. Tests: fresh database, upgrade from a frozen version-1 schema
 with rows, checksum tampering, interrupted migration, newer database.
 
+| Version | File | Adds |
+|---|---|---|
+| 1 | `0001_initial.sql` | every PRD 01 20.2 table and the port tables |
+| 10 | `0010_background_work.sql` | `background_tasks`, `background_notices` (`BackgroundStore`) |
+
+**Numbering is not contiguous.** Features developed on parallel branches pick distinct version
+numbers; background work took 10 so that it cannot collide with the low numbers (0002, 0003,
+...) other branches land. Versions 2..9 may therefore be added *after* 10 is applied, so the
+adapter never reasons with the maximum version alone:
+
+* "pending" is a known version missing from `_sqlx_migrations` (SQLx applies those in ascending
+  order whatever the maximum is);
+* a read-only open is refused when **any** known version is missing, not only when the maximum
+  is lower;
+* the backup is `<db>.pre-migration-v<N>.bak` (`N` = newest applied version) when every pending
+  version is above `N`, and `<db>.pre-migration-v<N>-n<count>.bak` when a lower version is
+  pending, so filling a gap and a later ordinary upgrade from the same `N` each get their own
+  backup (a retry of the same failed migration reuses its backup);
+* `latest_schema_version()` and `HealthReport::schema_version` are the maximum version, an
+  informational number; completeness is the set check above.
+
 ## SQLite-specific constructs and their PostgreSQL equivalents
 
 | SQLite construct | Where | PostgreSQL |
@@ -245,7 +297,7 @@ with rows, checksum tampering, interrupted migration, newer database.
 | `STRICT` tables | all tables | not needed (typed) |
 | `BLOB` ids with `length(id) = 16` | all id columns | `uuid` (or `bytea`) |
 | `INTEGER` nanosecond timestamps | all time columns | `bigint` or `timestamptz` |
-| `INTEGER PRIMARY KEY AUTOINCREMENT` | `outbox`, `retention`, `redactions`, `usage_records` | `bigint GENERATED ALWAYS AS IDENTITY` |
+| `INTEGER PRIMARY KEY AUTOINCREMENT` | `outbox`, `retention`, `redactions`, `usage_records`, `background_tasks.seq` | `bigint GENERATED ALWAYS AS IDENTITY` |
 | `TEXT` JSON documents | `doc`, `payload`, `value` | `jsonb` |
 | `BEGIN IMMEDIATE` + single writer | every write | `BEGIN` + row locks / advisory lock per session for allocation (`INSERT .. ON CONFLICT .. RETURNING` already row-locks `event_streams`) |
 | `PRAGMA` configuration | `store.rs` | server settings |
@@ -254,6 +306,7 @@ with rows, checksum tampering, interrupted migration, newer database.
 | `length()` | CHECK constraints | `octet_length()` |
 | `INSERT ... ON CONFLICT DO UPDATE ... RETURNING` | sequence allocation, upserts | identical syntax |
 | Partial indexes, `ESCAPE` in `LIKE`, row-value comparison | indexes, listing | identical |
+| `ROW_NUMBER() OVER (PARTITION BY ..)` | `sessions_with_pending_notices` | identical |
 | `ORDER BY (col IS NULL), col DESC` for NULLS LAST | checkpoints/snapshots | `NULLS LAST` |
 
 `LISTEN/NOTIFY` is the natural wake-up for the outbox relay on PostgreSQL (ADR 0011).
@@ -324,8 +377,8 @@ sort B-trees.
 
 | File | What it proves |
 |---|---|
-| `tests/contract.rs` | the `craft-application` contract suites (event store, sessions, turns, approvals, idempotency; `run_all` and each suite) on a temp-file and an in-memory database |
+| `tests/contract.rs` | the `craft-application` contract suites (event store, sessions, turns, approvals, idempotency; `run_all` and each suite; and the separate `BackgroundStore` suite) on a temp-file and an in-memory database |
 | `tests/parity.rs` | differential tests: tenancy, runtimes, workers, leases, clients, attachments, executions, provider invocations, tools, processes, policies, delegations, items, transcript anchors, usage, configuration, checkpoints, snapshots, replays give the same observable results on `MemoryStore` and `SqliteStore` |
-| `tests/migrations.rs` | fresh database has every table; upgrade from the frozen version-1 schema (`tests/fixtures/v0`) preserves rows and writes the pre-migration backup; checksum tampering; interrupted migration; newer-than-binary database; frozen baseline equals the embedded migration |
+| `tests/migrations.rs` | fresh database has every table; upgrade from the frozen version-1 schema (`tests/fixtures/v0`) preserves rows and writes the pre-migration backup (synthetic version and the real embedded set up to 10, whose background tables are then usable); a lower version landing after a higher one is applied, refused read-only until then, and gets its own backup; checksum tampering; interrupted migration; newer-than-binary database; frozen baseline equals the embedded migration |
 | `tests/storage.rs` | restart persistence (graceful and not), rollback atomicity under injected failure (failing precondition, trigger-injected SQL error), 64-appender stress, 32-way turn-lease / approval / idempotency races, recovery-generation and worker-slot races, readers vs writer, read-only and quota ("disk full") behaviour, corruption detection, backup, opaque future events, archive + dedupe + outbox, redaction, streaming snapshots, error hygiene, id encoding, session delete cascade |
 | `tests/plans.rs` | `EXPLAIN QUERY PLAN` of the hot queries on 50k events / 5k items |

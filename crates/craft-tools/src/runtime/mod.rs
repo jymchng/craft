@@ -66,6 +66,7 @@ use craft_observability::{MetricsRegistry, Redactor};
 use craft_permissions::PermissionBroker;
 use tracing::Instrument;
 
+use crate::background::{BackgroundHost, PromotionRegistry};
 use crate::registry::ToolRegistry;
 use crate::schema::DEFAULT_MAX_ARGUMENT_BYTES;
 use crate::tool::ToolLimits;
@@ -130,6 +131,13 @@ impl Default for ToolRuntimeConfig {
     }
 }
 
+/// The background-work collaborators (see [`ToolRuntime::register_background`]).
+#[derive(Clone)]
+pub(crate) struct BackgroundParts {
+    host: Arc<dyn BackgroundHost>,
+    promotions: Arc<PromotionRegistry>,
+}
+
 /// The tool runtime. Cheap to share behind an `Arc`.
 pub struct ToolRuntime {
     pub(crate) registry: Arc<ToolRegistry>,
@@ -143,6 +151,7 @@ pub struct ToolRuntime {
     pub(crate) redactor: Arc<Redactor>,
     pub(crate) metrics: Option<Arc<MetricsRegistry>>,
     pub(crate) process_managers: RwLock<HashMap<ExecutorId, Arc<ProcessManager>>>,
+    pub(crate) background: RwLock<Option<BackgroundParts>>,
     pub(crate) config: ToolRuntimeConfig,
     pub(crate) locks: Arc<KeyedLocks>,
 }
@@ -227,6 +236,37 @@ impl ToolRuntime {
             .write()
             .unwrap_or_else(PoisonError::into_inner)
             .insert(executor, manager);
+    }
+
+    /// Attach the control plane's background-work service and the promotion
+    /// registry (WP5). Without them `run_in_background`, `monitor`,
+    /// `process_output`/`process_stop` report "unavailable" and foreground
+    /// shell calls cannot be moved to the background.
+    pub fn register_background(
+        &self,
+        host: Arc<dyn BackgroundHost>,
+        promotions: Arc<PromotionRegistry>,
+    ) {
+        *self
+            .background
+            .write()
+            .unwrap_or_else(PoisonError::into_inner) = Some(BackgroundParts { host, promotions });
+    }
+
+    pub(crate) fn background_host(&self) -> Option<Arc<dyn BackgroundHost>> {
+        self.background
+            .read()
+            .unwrap_or_else(PoisonError::into_inner)
+            .as_ref()
+            .map(|b| Arc::clone(&b.host))
+    }
+
+    pub(crate) fn promotions(&self) -> Option<Arc<PromotionRegistry>> {
+        self.background
+            .read()
+            .unwrap_or_else(PoisonError::into_inner)
+            .as_ref()
+            .map(|b| Arc::clone(&b.promotions))
     }
 
     pub(crate) fn process_manager(&self, executor: &ExecutorId) -> Option<Arc<ProcessManager>> {
@@ -317,6 +357,7 @@ impl ToolRuntimeBuilder {
             redactor,
             metrics: self.metrics,
             process_managers: RwLock::new(HashMap::new()),
+            background: RwLock::new(None),
             config: self.config,
             locks: Arc::new(KeyedLocks::default()),
         })

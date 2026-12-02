@@ -425,6 +425,8 @@ impl ToolRuntime {
             output: OutputSink::none(),
             process_manager,
             redactor: Arc::clone(&self.redactor),
+            background: self.background_host(),
+            promotions: self.promotions(),
         };
         let body = self.run_body(ctx, reg, args, tctx, rec.id).await;
         let (outcome, exit_status) = self.outcome_from_body(body).await;

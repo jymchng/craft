@@ -132,7 +132,7 @@ Craft's commands on `main` (design §7): `/help /sessions /resume /approvals /ta
 | `/export [file]` | T-EDIT-01 | partial — CLI `session transcript` prints a transcript; `diagnostics.export` not yet; no TUI command | TUI: render items to text | P2 |
 | `/copy [N]` | Doc(commands) | missing | TUI + clipboard | P1 |
 | `/diff` | T-EDIT-01 | partial — diff component, no workspace diff | Daemon: `workspace.diff/status` (in flight) | P1 |
-| `/tasks` (`/bashes`) | T-MON-02, T-MON-08 | partial — overlay of processes and child agents, read-only (no stop key); `process.logs` not yet; `process.start/stop` need a backend | Daemon: `process.logs`, stop wiring; TUI stop key and output view | P0 |
+| `/tasks` (`/bashes`) | T-MON-02, T-MON-08 | partial — overlay of processes and child agents, read-only (no stop key); daemon side done (`process.logs`, `process.stop`, `monitor.list/stop`) | TUI stop key, monitors and output view | P0 |
 | `/agents`, `/list-agents` (`/peers`) | UX §9.4 | has — `/agents` overlay over `session.tree` | child result reporting (in flight) | P1 |
 | `/subtask <task>` | Doc(commands) | missing | Daemon: `agent.delegate` (not yet) | P2 |
 | `/btw [question]` | T-EDIT-01 | missing | Daemon: side query against session context, not stored | P2 |
@@ -172,7 +172,7 @@ Craft's commands on `main` (design §7): `/help /sessions /resume /approvals /ta
 | Detail view toggle (Ctrl+O) | UX §7 | has | — | P0 |
 | Task list (Ctrl+T) | UX §7 | has — Ctrl+T opens background tasks (Claude Code: checklist) | todo checklist surface | P1 |
 | Model picker key (Alt+P), thinking toggle (Alt+T), fast (Alt+O) | Doc(keybindings) | missing — `SessionConfig.reasoning_effort` is set at create only | with `/model`, `/effort` | P2 |
-| Background the running command (Ctrl+B) | T-BG-02 | missing | Daemon: move a foreground tool execution to a managed process | P1 |
+| Background the running command (Ctrl+B) | T-BG-02 | partial — daemon `tool.background` done | TUI binding | P1 |
 | Stop all agents (Ctrl+X Ctrl+K ×2) | Doc(keybindings) | partial — `agent.cancel` exists | TUI binding | P2 |
 | Footer navigation (Down to focus counters, Enter, `x` stop) | T-MON-02 | partial — Ctrl+T overlay and sessions overlay with keys; no footer focus | TUI | P1 |
 | User keybindings file, hot reload, `null` unbind | T-KEY-01 | partial — overrides and unbinding exist in `TuiConfig`; no file is read (`HOOK(tui-config)`); no hot reload | CLI wiring; TUI watcher | P1 |
@@ -271,23 +271,23 @@ Craft's commands on `main` (design §7): `/help /sessions /resume /approvals /ta
 
 | Feature | Evidence | Craft today | What Craft needs | Pri · reason |
 |---|---|---|---|---|
-| Model starts a background shell (`run_in_background`) | T-BG-01 | has — tools `shell_bg_start/logs/stop`, `ProcessManager` | — | P0 |
+| Model starts a background shell (`run_in_background`) | T-BG-01 | has — `shell_run` `run_in_background: true` (WP5, `background-work.md`), plus `shell_bg_start/logs/stop`; `process_output`, `process_stop` tools; evidence `crates/craft-daemon/tests/e2e_background.rs` | — | P0 |
 | Footer counter of running shells/monitors; focus with Down | T-BG-01, T-MON-02 | partial — `processes` status segment, Ctrl+T overlay | TUI footer focus | P1 |
-| List and detail view with live output; stop with `x` | T-MON-02 | partial — read-only overlay; stop and signal not wired in the TUI; `process.logs` not yet | Daemon: process log store; TUI stop key | P0 |
-| Completion notice becomes an agent turn | T-BG-01 | missing — `process.exited` events exist; nothing starts a turn from them | Daemon: process-exit trigger → turn start (or queue) | P1 · long-task workflow |
-| Move a running foreground command to the background (Ctrl+B) | T-BG-02 | missing | Daemon: promote a tool execution to a managed process | P1 |
+| List and detail view with live output; stop with `x` | T-MON-02 | partial — daemon done: durable paged `process.logs` (bounded on-disk ring per process), `process.stop`, `monitor.list/stop` (`crates/craft-daemon/tests/e2e_background.rs`); TUI overlay still read-only | TUI stop key and output view | P0 |
+| Completion notice becomes an agent turn | T-BG-01 | has (daemon) — durable notice outbox; one wake turn per batch when idle, exactly once across crashes (`services_background.rs`, `crates/craft-daemon/tests/e2e_background.rs`) | TUI: render `<background-notices>` input as a system row | P1 · long-task workflow |
+| Move a running foreground command to the background (Ctrl+B) | T-BG-02 | partial — daemon done: `tool.background` (fenced, idempotent, refused for non-shell tools; `crates/craft-daemon/tests/e2e_background.rs`) | TUI: Ctrl+B binding | P1 |
 | Auto-background on timeout | Doc(interactive-mode) | missing | Daemon | P2 |
 | Output cap and memory-pressure reaping | Doc(interactive-mode) | partial — execution limits exist | Daemon policy | P2 |
 | Background process survives the turn and the client | T-BG-03 | has — daemon-owned, stronger than Claude Code (`--continue` loses monitors, T-MON-06) | — | P0 |
-| **Monitor**: each output line (batched) wakes the agent | T-MON-01, T-MON-04 | missing | Daemon: (1) output-line subscription from a managed process to a session, (2) event-triggered turn start when idle, (3) batching of events into one turn when busy, (4) per-event cap with truncation (Claude Code: about 200 lines) | P1 · push instead of poll |
-| Monitor deadline with expiry notice | T-MON-03 | missing | Daemon: deadline on the monitor record; expiry event to the agent | P1 |
-| Monitor record is durable (owner session, process, description, deadline, state) | T-MON-06 | missing | Daemon: monitor entity + events; survives restart (advantage over Claude Code) | P1 |
-| Monitor end states: stream ended / script failed (exit N) / stopped by user / expired | T-MON-01, T-MON-05 | missing | Daemon: status items | P1 |
-| Monitor stdout only; stderr not delivered | T-MON-05 | missing | Daemon: choose; document | P2 |
-| Monitor permission follows shell rules (deny `Bash` removes Monitor) | T-MON-01, Doc(tools-reference) | missing | Daemon: same permission category as process start | P1 |
-| Monitor events do not spam the model when told to stay silent | T-MON-02 | missing — Claude Code still invokes the model per batch | Daemon: optional filter or "silent unless matches" so no turn is spent | P2 · improvement over Claude Code |
+| **Monitor**: each output line (batched) wakes the agent | T-MON-01, T-MON-04 | has (daemon) — `monitor` tool; bursts batched (200 ms quiet), 200-line cap with truncation note, one wake turn per idle batch, busy sessions get one turn for everything (`crates/craft-daemon/tests/e2e_background.rs`) | TUI rows | P1 · push instead of poll |
+| Monitor deadline with expiry notice | T-MON-03 | has — `timeout_ms` (default 5 min, cap 30 min), Claude Code's expiry wording, `monitor.ended` reason `expired` (`crates/craft-daemon/tests/e2e_background.rs`) | — | P1 |
+| Monitor record is durable (owner session, process, description, deadline, state) | T-MON-06 | has — `background_tasks` (migration 0010), `monitor.*` events; a restart marks it `lost` with an event and a notice (never re-adopted, never "completed") | — | P1 |
+| Monitor end states: stream ended / script failed (exit N) / stopped by user / expired | T-MON-01, T-MON-05 | has — `monitor.ended` reasons `exited`, `failed`, `stopped`, `expired`, `lost` with Claude Code's wording | — | P1 |
+| Monitor stdout only; stderr not delivered | T-MON-05 | has — stdout only (documented); stderr stays readable in `process.logs` | — | P2 |
+| Monitor permission follows shell rules (deny `Bash` removes Monitor) | T-MON-01, Doc(tools-reference) | has — `monitor` asks `ShellExecution` on the canonical command line, exactly like `shell_run` | — | P1 |
+| Monitor events do not spam the model when told to stay silent | T-MON-02 | has — regex line `filter`, `wake: false`, per-session notice and wake rates | — | P2 · improvement over Claude Code |
 | Monitor row in task list, footer count, turn summary "still running" | T-MON-01, T-MON-02 | missing | TUI over the monitor record | P1 |
-| Stop a monitor by user (`x`) or by the agent (`TaskStop`) | T-MON-02 | partial — `process.stop` exists, backend pending | Daemon + TUI + agent tool | P1 |
+| Stop a monitor by user (`x`) or by the agent (`TaskStop`) | T-MON-02 | partial — daemon done: `monitor.stop`, `process.stop`, `process_stop` tool | TUI key | P1 |
 | Monitor over WebSocket | Doc(tools-reference) | missing | Daemon | P3 |
 | Plugin-declared monitors | T-PLUG-05 | missing | with plugins | P3 |
 | Events fire a "prompt submitted" hook | T-MON-07 | missing | with hooks | P3 |
@@ -442,10 +442,10 @@ Order is by dependency and user value. "Daemon first" means the TUI row stays `u
 | `session.compact` and context accounting | WP3 | missing (in flight) |
 | `session.usage`, pricing | WP3 | missing (in flight); no `CostEstimator` wired |
 | File snapshots and restore; conversation rewind | WP4 | missing; `craft-git` snapshot code unwired |
-| `process.logs`, `ProcessControl` backend for stop and signal | WP5 | not yet / partial |
-| Event-triggered turns (process exit, output line) with batching | WP5 | missing |
-| Durable monitor record with deadline | WP5 | missing |
-| Promote a running tool execution to a managed process | WP5 | missing |
+| `process.logs`, `ProcessControl` backend for stop and signal | WP5 | done (WP5 branch) |
+| Event-triggered turns (process exit, output line) with batching | WP5 | done (WP5 branch): notice outbox + wake turns |
+| Durable monitor record with deadline | WP5 | done (WP5 branch) |
+| Promote a running tool execution to a managed process | WP5 | done (WP5 branch): `tool.background` |
 | Live tool output to the hub (`stream.notify`) | WP5, WP6 | missing (in flight) |
 | Todo item kind and tool | WP6 | missing |
 | Prompt-template (custom command) registry | WP7 | missing |

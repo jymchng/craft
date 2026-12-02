@@ -14,6 +14,7 @@
 //! * No transaction is ever held across an unrelated `.await`: a port method opens the
 //!   transaction, runs a bounded number of statements and commits.
 
+use std::collections::BTreeSet;
 use std::ops::{Deref, DerefMut};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -34,11 +35,23 @@ use crate::error::{StorageError, db};
 /// SQLite's default page size (and the one the bundled build uses).
 const PAGE_SIZE: u64 = 4096;
 
-/// The migrations shipped with this build, in order. Each file in `migrations/` is embedded with
-/// `include_str!` (so the set is fixed at compile time, versioned and checksummed by sqlx). The
-/// `embedded_set_matches_directory` test fails if a file is added without being listed here.
-const EMBEDDED: &[(i64, &str, &str)] =
-    &[(1, "initial", include_str!("../migrations/0001_initial.sql"))];
+/// The migrations shipped with this build, in ascending version order. Each file in
+/// `migrations/` is embedded with `include_str!` (so the set is fixed at compile time, versioned
+/// and checksummed by sqlx). The `embedded_set_matches_directory` test fails if a file is added
+/// without being listed here.
+///
+/// Versions need not be contiguous: branches developed in parallel pick distinct numbers (the
+/// background-work tables are version 10 while 2..9 are reserved for work landing elsewhere).
+/// "Pending" is therefore always "a known version missing from `_sqlx_migrations`", never
+/// "a version above the applied maximum".
+const EMBEDDED: &[(i64, &str, &str)] = &[
+    (1, "initial", include_str!("../migrations/0001_initial.sql")),
+    (
+        10,
+        "background_work",
+        include_str!("../migrations/0010_background_work.sql"),
+    ),
+];
 
 /// The migrator for this build's schema.
 #[must_use]
@@ -62,7 +75,7 @@ pub fn embedded_migrator() -> Migrator {
 /// The newest schema version this build knows.
 #[must_use]
 pub fn latest_schema_version() -> i64 {
-    EMBEDDED.last().map_or(0, |(v, _, _)| *v)
+    EMBEDDED.iter().map(|(v, _, _)| *v).max().unwrap_or(0)
 }
 
 /// Size limits copied out of the configuration for the hot paths.
@@ -286,7 +299,9 @@ impl SqliteStore {
 
     // ------------------------------------------------------------------ migrations
 
-    async fn applied_max_version(pool: &SqlitePool) -> Result<Option<i64>, StorageError> {
+    /// The successfully applied migration versions, or `None` for a database that was never
+    /// migrated (no bookkeeping table).
+    async fn applied_versions(pool: &SqlitePool) -> Result<Option<BTreeSet<i64>>, StorageError> {
         let exists: Option<i64> = sqlx::query_scalar(
             "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = '_sqlx_migrations'",
         )
@@ -296,19 +311,32 @@ impl SqliteStore {
         if exists.is_none() {
             return Ok(None);
         }
-        sqlx::query_scalar("SELECT MAX(version) FROM _sqlx_migrations WHERE success = 1")
-            .fetch_one(pool)
-            .await
-            .map_err(|e| open_err(&e))
+        let versions: Vec<i64> =
+            sqlx::query_scalar("SELECT version FROM _sqlx_migrations WHERE success = 1")
+                .fetch_all(pool)
+                .await
+                .map_err(|e| open_err(&e))?;
+        Ok(Some(versions.into_iter().collect()))
+    }
+
+    /// Versions of `migrator` not yet applied (by membership, so a gap in the numbering or a
+    /// lower version shipped after a higher one is still detected), ascending.
+    fn pending(migrator: &Migrator, applied: &BTreeSet<i64>) -> Vec<i64> {
+        migrator
+            .iter()
+            .map(|m| m.version)
+            .filter(|v| !applied.contains(v))
+            .collect()
     }
 
     async fn ensure_up_to_date(pool: &SqlitePool, migrator: &Migrator) -> Result<(), StorageError> {
-        let applied = Self::applied_max_version(pool).await?.unwrap_or(0);
-        let latest = migrator.iter().map(|m| m.version).max().unwrap_or(0);
-        if applied < latest {
+        let applied = Self::applied_versions(pool).await?.unwrap_or_default();
+        let pending = Self::pending(migrator, &applied);
+        if !pending.is_empty() {
+            let at = applied.last().copied().unwrap_or(0);
             return Err(StorageError::Migration(format!(
-                "database is at schema version {applied} but this build needs {latest}; \
-                 open it read-write once to migrate"
+                "database is at schema version {at} but this build also needs version(s) \
+                 {pending:?}; open it read-write once to migrate"
             )));
         }
         Ok(())
@@ -319,13 +347,23 @@ impl SqliteStore {
         config: &StorageConfig,
         migrator: &Migrator,
     ) -> Result<(), StorageError> {
-        if config.backup_before_migration
-            && let Some(path) = config.path()
-            && let Some(applied) = Self::applied_max_version(pool).await?
-            && migrator.iter().any(|m| m.version > applied)
+        let existing = if config.backup_before_migration && config.path().is_some() {
+            Self::applied_versions(pool)
+                .await?
+                .filter(|applied| !applied.is_empty())
+        } else {
+            None
+        };
+        if let Some(path) = config.path()
+            && let Some(applied) = existing
+            && let pending = Self::pending(migrator, &applied)
+            && !pending.is_empty()
         {
             let mut name = path.as_os_str().to_owned();
-            name.push(format!(".pre-migration-v{applied}.bak"));
+            name.push(format!(
+                ".pre-migration-{}.bak",
+                backup_label(&applied, &pending)
+            ));
             let backup = PathBuf::from(name);
             let exists = tokio::fs::try_exists(&backup).await.map_err(|e| {
                 StorageError::Io(format!("cannot inspect backup path: {}", e.kind()))
@@ -512,6 +550,20 @@ impl SqliteStore {
     #[must_use]
     pub fn is_closed(&self) -> bool {
         self.inner.write.is_closed()
+    }
+}
+
+/// The `<label>` of `<db>.pre-migration-<label>.bak`: `v<N>` (the newest applied version) when
+/// every pending migration is newer than `N`, the common case. When a lower version is pending
+/// (numbering gap filled later) the state is `v<N>-n<count of applied migrations>`, so that a
+/// later ordinary upgrade from the same `N` does not mistake this backup for its own and skip
+/// taking one. A retry after a failed migration produces the same label and reuses the backup.
+fn backup_label(applied: &BTreeSet<i64>, pending: &[i64]) -> String {
+    let newest = applied.last().copied().unwrap_or(0);
+    if pending.iter().all(|v| *v > newest) {
+        format!("v{newest}")
+    } else {
+        format!("v{newest}-n{}", applied.len())
     }
 }
 

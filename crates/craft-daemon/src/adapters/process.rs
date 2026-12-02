@@ -44,8 +44,11 @@ use craft_domain::ids::{ProcessId, RuntimeId, SessionId};
 use craft_execution::{
     Actor, ExecutionError, ProcessEvent, ProcessManager, ProcessSpec, Signal, StartRequest,
 };
+use craft_execution::StreamKind;
+use craft_protocol::dto::{LogChunk, LogStream};
+use craft_protocol::methods::ProcessLogsResult;
 use craft_server::ProcessControl;
-use craft_server::ports::StartProcess;
+use craft_server::ports::{LogsQuery, StartProcess};
 use tokio::sync::mpsc;
 use tokio::task::JoinHandle;
 use tokio_util::sync::CancellationToken;
@@ -435,6 +438,57 @@ impl ProcessControl for ManagedProcessControl {
         self.authorized(principal, id, Operation::Interrupt).await?;
         self.manager.signal(*id, signal).await.map_err(map_exec)?;
         self.manager.inspect(*id).map_err(map_exec)
+    }
+
+    async fn logs(
+        &self,
+        principal: &Principal,
+        id: &ProcessId,
+        query: LogsQuery,
+    ) -> ServiceResult<ProcessLogsResult> {
+        let record = self.authorized(principal, id, Operation::Get).await?;
+        let stream = query.stream.and_then(crate::background::stream_kind);
+        let read = self
+            .manager
+            .read_logs(*id, query.offset, query.limit_bytes.max(1), stream)
+            .await
+            .map_err(map_exec)?;
+        let status = self.manager.inspect(*id).map_or(record.status, |r| r.status);
+        let chunks = read
+            .slice
+            .chunks
+            .iter()
+            .map(|c| LogChunk {
+                offset: c.offset,
+                stream: match c.stream {
+                    StreamKind::Stdout => LogStream::Stdout,
+                    StreamKind::Stderr => LogStream::Stderr,
+                },
+                text: c.text.clone(),
+                timestamp: None,
+            })
+            .collect();
+        Ok(ProcessLogsResult {
+            chunks,
+            next_offset: read.slice.next_offset,
+            has_more: read.slice.next_offset < read.end_offset,
+            status: wire_status(status),
+            missed_bytes: read.slice.missed_bytes,
+        })
+    }
+}
+
+/// Wire status of a process (same mapping as the server's `process` DTO:
+/// `stopping` is still running, `lost` is reported as failed).
+fn wire_status(s: craft_domain::state::ProcessStatus) -> craft_protocol::dto::ProcessStatus {
+    use craft_domain::state::ProcessStatus as D;
+    use craft_protocol::dto::ProcessStatus as W;
+    match s {
+        D::Starting => W::Starting,
+        D::Running | D::Stopping => W::Running,
+        D::Exited => W::Exited,
+        D::Terminated => W::Terminated,
+        D::Failed | D::Lost => W::Failed,
     }
 }
 

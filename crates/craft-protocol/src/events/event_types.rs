@@ -207,6 +207,16 @@ event_types! {
     REPLAY_FAILED = "replay.failed",
     /// A replay diverged from the original history (needs `debug.inspect`).
     REPLAY_DIVERGED = "replay.diverged",
+    // --- background work (WP5) ---
+    /// A managed process became background work of its session (started with
+    /// `run_in_background` or promoted by `tool.background`).
+    PROCESS_BACKGROUNDED = "process.backgrounded",
+    /// A monitor started.
+    MONITOR_STARTED = "monitor.started",
+    /// A monitor delivered a batch of output lines (durable, rate-limited).
+    MONITOR_OUTPUT = "monitor.output",
+    /// A monitor ended (expired, exited, failed, stopped or lost).
+    MONITOR_ENDED = "monitor.ended",
 }
 
 /// Whether `event_type` is defined by this protocol revision.
@@ -253,6 +263,7 @@ pub fn is_terminal(event_type: &str) -> bool {
             | PROCESS_EXITED
             | PROCESS_TERMINATED
             | PROCESS_FAILED
+            | MONITOR_ENDED
             | AGENT_COMPLETED
             | AGENT_FAILED
             | EXECUTION_COMPLETED

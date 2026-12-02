@@ -1,0 +1,24 @@
+{
+  "causation_id": "cau_01a234e0-4b5e-72fa-bbf8-dd75d3479582",
+  "correlation_id": "cor_01a234e0-4b5e-72fa-bbf8-dd7430650009",
+  "event_id": "evt_01a234e0-4b5e-72fa-bbf8-dd7634049e9a",
+  "event_type": "monitor.started",
+  "occurred_at": "2026-12-01T10:00:00Z",
+  "payload": {
+    "command": "bash ticker.sh",
+    "description": "ticker",
+    "filter": "tick",
+    "process_id": "prc_01a234e0-4b5e-72fa-bbf8-dd733a971451",
+    "timeout_ms": 60000,
+    "tool_execution_id": null,
+    "wake": true
+  },
+  "recorded_at": "2026-12-01T10:00:00Z",
+  "runtime_generation": 2,
+  "runtime_id": "rtm_01a234e0-4b5e-72fa-bbf8-dd780e1023ab",
+  "schema_version": 1,
+  "sequence": 5,
+  "session_id": "ses_01926f1c-3b7a-7d2e-8c11-5a4b9e0f7d77",
+  "timestamp": "2026-12-01T10:00:00Z",
+  "turn_id": "trn_01a234e0-4b5e-72fa-bbf8-dd7783f9b5e8"
+}

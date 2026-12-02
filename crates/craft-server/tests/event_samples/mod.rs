@@ -2,7 +2,8 @@
 //! conformance tests.
 //!
 //! `sample` is an exhaustive `match` over the domain catalog (`sample` for the
-//! original types, `sample_prd04` for the PRD 04 additions): adding an
+//! original types, `sample_prd04` for the PRD 04 and background-work
+//! additions): adding an
 //! `EventType` without a sample here is a compile error, so a new event type
 //! cannot reach the wire untested. Kept in step with the same helper in
 //! `crates/craft-domain/tests/event_envelope.rs`, which is not public.
@@ -468,6 +469,36 @@ pub fn sample_prd04(t: EventType) -> EventPayload {
             source_sequence: Some(Sequence::new(7).unwrap()),
             replay_sequence: Some(Sequence::new(7).unwrap()),
             description: "different tool order".into(),
+        }),
+        // ---- background work (WP5) ----
+        T::ProcessBackgrounded => P::ProcessBackgrounded(ProcessBackgroundedPayload {
+            process_id: ProcessId::new(),
+            tool_execution_id: Some(ToolExecutionId::new()),
+            description: "run the tests".into(),
+            promoted: true,
+        }),
+        T::MonitorStarted => P::MonitorStarted(MonitorStartedPayload {
+            process_id: ProcessId::new(),
+            tool_execution_id: None,
+            description: "ticker".into(),
+            command: "bash ticker.sh".into(),
+            timeout_ms: 60_000,
+            filter: Some("tick".into()),
+            wake: true,
+        }),
+        T::MonitorOutput => P::MonitorOutput(MonitorOutputPayload {
+            process_id: ProcessId::new(),
+            batch_index: 1,
+            line_count: 2,
+            truncated_lines: 0,
+            text: "tick 1\ntick 2\n".into(),
+        }),
+        T::MonitorEnded => P::MonitorEnded(MonitorEndedPayload {
+            process_id: ProcessId::new(),
+            reason: MonitorEndReason::Failed,
+            exit_code: Some(3),
+            events_delivered: 2,
+            message: "Monitor \"ticker\" script failed (exit 3)".into(),
         }),
         // The original 50 types are handled by `sample`.
         T::SessionCreated

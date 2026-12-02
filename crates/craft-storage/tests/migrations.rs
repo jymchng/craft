@@ -8,7 +8,9 @@ use std::borrow::Cow;
 use std::sync::Arc;
 
 use craft_application::contract::{created_event, queued_event, root_session};
-use craft_application::ports::{AppendOptions, EventFilter, PortErrorKind};
+use craft_application::ports::{
+    AppendOptions, BackgroundNotice, BackgroundStore, EventFilter, NoticeKind, PortErrorKind,
+};
 use craft_domain::clock::{Clock, ManualClock, test_epoch};
 use craft_storage::{SqliteStore, StorageConfig, StorageError, embedded_migrator};
 use sqlx::migrate::{Migration, MigrationType, Migrator};
@@ -133,6 +135,8 @@ async fn fresh_database_has_every_prd_table() {
         "outbox",
         "idempotency_keys",
         "retention",
+        "background_tasks",
+        "background_notices",
     ] {
         assert!(tables.iter().any(|n| n == t), "missing table {t}");
     }
@@ -345,4 +349,191 @@ async fn an_interrupted_migration_leaves_the_database_restartable() {
     );
     assert_eq!(fixed.health().await.unwrap().schema_version, 2);
     let _ = PortErrorKind::NotFound;
+}
+
+/// Applied migration versions, ascending.
+async fn applied_versions(path: &std::path::Path) -> Vec<i64> {
+    let mut c = raw(path).await;
+    sqlx::query_scalar("SELECT version FROM _sqlx_migrations WHERE success = 1 ORDER BY version")
+        .fetch_all(&mut c)
+        .await
+        .unwrap()
+}
+
+#[test]
+fn background_work_is_version_10_and_the_newest_known() {
+    let versions: Vec<i64> = embedded_migrator().iter().map(|m| m.version).collect();
+    assert!(versions.contains(&10), "0010_background_work is embedded");
+    assert_eq!(
+        craft_storage::latest_schema_version(),
+        *versions.iter().max().unwrap(),
+        "latest is the maximum, not the last listed"
+    );
+}
+
+#[tokio::test]
+async fn upgrade_from_frozen_v1_with_rows_to_the_embedded_set_adds_background_work() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("craft.db");
+    let clock = Arc::new(ManualClock::new(test_epoch()));
+
+    // A released version-1 database with a session and its events.
+    let v1 = open_with(&path, clock.clone(), migrator(&[(1, "initial", V1)]))
+        .await
+        .unwrap();
+    let now = clock.now();
+    let s = root_session("kept", &["a"], now);
+    common::ports(&v1)
+        .sessions
+        .create(s.clone(), vec![created_event(&s, now)])
+        .await
+        .unwrap();
+    v1.close().await;
+    assert_eq!(applied_versions(&path).await, vec![1]);
+
+    // The production migration set.
+    let store = open_with(&path, clock.clone(), embedded_migrator())
+        .await
+        .unwrap();
+    let versions = applied_versions(&path).await;
+    assert!(
+        versions.contains(&1) && versions.contains(&10),
+        "{versions:?}"
+    );
+    assert_eq!(
+        store.health().await.unwrap().schema_version,
+        craft_storage::latest_schema_version()
+    );
+    // Old rows are intact ...
+    let ports = common::ports(&store);
+    assert_eq!(ports.sessions.get(&s.id).await.unwrap().value.title, "kept");
+    assert_eq!(
+        ports
+            .events
+            .last_sequence(&s.id)
+            .await
+            .unwrap()
+            .map(|x| x.get()),
+        Some(1)
+    );
+    // ... and the new tables work.
+    let bg: Arc<dyn BackgroundStore> = Arc::new(store.clone());
+    let task = craft_application::contract::background::task(s.id);
+    bg.create_task(task.clone()).await.unwrap();
+    assert_eq!(bg.get_task(&task.process_id).await.unwrap(), task);
+    let notice = BackgroundNotice::pending(
+        format!("exit:{}", task.process_id),
+        s.id,
+        task.process_id,
+        NoticeKind::Exit,
+        "done",
+        now,
+    );
+    assert!(bg.add_notice(notice.clone()).await.unwrap());
+    assert_eq!(bg.pending_notices(&s.id).await.unwrap(), vec![notice]);
+    let report = store.integrity_check().await.unwrap();
+    assert!(report.ok, "{:?}", report.problems);
+    store.close().await;
+
+    // The pre-migration copy holds the version-1 schema only.
+    let backup = dir.path().join("craft.db.pre-migration-v1.bak");
+    assert!(backup.exists(), "backup before migrating");
+    assert_eq!(applied_versions(&backup).await, vec![1]);
+
+    // Reopening read-only with the same build is accepted (nothing pending).
+    let mut cfg = StorageConfig::file(&path);
+    cfg.read_only = true;
+    let ro = SqliteStore::open_with_migrator(cfg, clock, embedded_migrator())
+        .await
+        .unwrap();
+    let ro_bg: Arc<dyn BackgroundStore> = Arc::new(ro.clone());
+    assert_eq!(ro_bg.list_tasks(&s.id).await.unwrap().len(), 1);
+    ro.close().await;
+}
+
+/// Versions are not contiguous (0010 landed before 0002..0009). A lower version shipped after a
+/// higher one is applied, gets its own backup, and a read-only open refuses a database that
+/// misses it even though its maximum version is already the newest.
+#[tokio::test]
+async fn a_lower_version_landing_after_a_higher_one_is_still_applied() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("craft.db");
+    let clock = Arc::new(ManualClock::new(test_epoch()));
+    let gap_filler = "CREATE TABLE gap_filler (id INTEGER NOT NULL) STRICT;";
+
+    let first = open_with(
+        &path,
+        clock.clone(),
+        migrator(&[(1, "initial", V1), (10, "notes", V2)]),
+    )
+    .await
+    .unwrap();
+    let s = common::new_session(&first, &clock, "survivor").await;
+    first.close().await;
+    assert_eq!(applied_versions(&path).await, vec![1, 10]);
+
+    let later = migrator(&[
+        (1, "initial", V1),
+        (3, "gap", gap_filler),
+        (10, "notes", V2),
+    ]);
+
+    // Read-only: the maximum (10) is applied, but version 3 is not.
+    let mut cfg = StorageConfig::file(&path);
+    cfg.read_only = true;
+    let err = SqliteStore::open_with_migrator(cfg, clock.clone(), later)
+        .await
+        .unwrap_err();
+    assert!(matches!(err, StorageError::Migration(_)), "{err}");
+
+    // Read-write: version 3 is applied, with a backup that a later upgrade from 10 cannot
+    // mistake for its own.
+    let upgraded = open_with(
+        &path,
+        clock.clone(),
+        migrator(&[
+            (1, "initial", V1),
+            (3, "gap", gap_filler),
+            (10, "notes", V2),
+        ]),
+    )
+    .await
+    .unwrap();
+    assert_eq!(applied_versions(&path).await, vec![1, 3, 10]);
+    assert_eq!(
+        common::ports(&upgraded)
+            .sessions
+            .get(&s.id)
+            .await
+            .unwrap()
+            .value
+            .title,
+        "survivor"
+    );
+    upgraded.close().await;
+    let gap_backup = dir.path().join("craft.db.pre-migration-v10-n2.bak");
+    assert!(gap_backup.exists(), "backup before filling the gap");
+    assert_eq!(applied_versions(&gap_backup).await, vec![1, 10]);
+
+    // An ordinary upgrade above the maximum still uses the plain `v<N>` name.
+    let next = open_with(
+        &path,
+        clock,
+        migrator(&[
+            (1, "initial", V1),
+            (3, "gap", gap_filler),
+            (10, "notes", V2),
+            (
+                11,
+                "more",
+                "CREATE TABLE more_notes (id INTEGER NOT NULL) STRICT;",
+            ),
+        ]),
+    )
+    .await
+    .unwrap();
+    next.close().await;
+    let plain = dir.path().join("craft.db.pre-migration-v10.bak");
+    assert!(plain.exists(), "backup before the ordinary upgrade");
+    assert_eq!(applied_versions(&plain).await, vec![1, 3, 10]);
 }

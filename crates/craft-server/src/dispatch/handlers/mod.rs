@@ -35,6 +35,7 @@ mod invocation;
 mod item;
 mod permission;
 mod process;
+mod background;
 mod project;
 mod runtime;
 mod session;
@@ -73,6 +74,12 @@ pub(crate) async fn route(call: &Call<'_>, request: Request) -> HandlerResult<Re
     // the `session`, `workspace`, `provider` and `model` namespaces.
     if controls::handles(&request) {
         return controls::handle(call, request).await;
+    }
+    if matches!(
+        request,
+        Request::MonitorList(_) | Request::MonitorStop(_) | Request::ToolBackground(_)
+    ) {
+        return background::handle(call, request).await;
     }
     match request.method().namespace() {
         "system" => system::handle(call, request).await,

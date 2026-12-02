@@ -86,3 +86,38 @@ contract_tests! {
     approval_suite => approval,
     idempotency_suite => idempotency,
 }
+
+/// `BackgroundStore` has its own suite (it is not part of the `Fixture`: background records do
+/// not join a `WriteBatch`), with a plain store factory.
+mod background {
+    use super::*;
+    use craft_application::ports::BackgroundStore;
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+    async fn background_suite_file() {
+        let dir = Arc::new(tempfile::tempdir().expect("tempdir"));
+        contract::background::run(|| {
+            let dir = Arc::clone(&dir);
+            async move {
+                let n = COUNTER.fetch_add(1, Ordering::SeqCst);
+                let path = dir.path().join(format!("background-{n}.db"));
+                let store = SqliteStore::open(StorageConfig::file(path))
+                    .await
+                    .expect("open file store");
+                Arc::new(store) as Arc<dyn BackgroundStore>
+            }
+        })
+        .await;
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+    async fn background_suite_memory() {
+        contract::background::run(|| async {
+            let store = SqliteStore::open_in_memory()
+                .await
+                .expect("open in-memory store");
+            Arc::new(store) as Arc<dyn BackgroundStore>
+        })
+        .await;
+    }
+}

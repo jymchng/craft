@@ -404,6 +404,11 @@ pub fn item_kind_requirement(kind: &ItemKind) -> Option<&'static str> {
 }
 
 /// The capability a client needs to receive events of `event_type`, if any.
+///
+/// Durable state events need none. That includes the background-work events
+/// (`process.backgrounded`, `monitor.*`): `monitor.output` is a durable,
+/// rate-limited batch delivered to the session, not a live stream chunk, so
+/// unlike `process.output` it does not require `streaming`.
 #[must_use]
 pub fn event_type_requirement(event_type: &str) -> Option<&'static str> {
     match event_type {

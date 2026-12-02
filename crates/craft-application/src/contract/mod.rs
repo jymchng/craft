@@ -47,6 +47,7 @@ use crate::ports::{
 };
 
 pub mod approval;
+pub mod background;
 pub mod event_store;
 pub mod idempotency;
 pub mod session;

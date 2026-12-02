@@ -13,6 +13,7 @@
 //! | History | `EventStore`, `OutboxStore`, `UnitOfWork` |
 //! | Recovery and debugging | `CheckpointStore`, `SnapshotStore`, `ReplayStore`, `RedactionStore` |
 //! | Cross-cutting | `UsageRepo`, `ConfigStore`, `IdempotencyStore` |
+//! | Background work | `BackgroundStore` (tasks and wake-up notices; not part of a `WriteBatch`) |
 //!
 //! Not implemented here, on purpose: `ArtifactStore` is a content-addressed **blob** port whose
 //! implementation is `craft-artifacts` (bytes never go into relational rows, PRD 04 9.3); this
@@ -51,6 +52,7 @@
 #![warn(missing_docs)]
 
 mod approvals;
+mod background;
 mod codec;
 mod config;
 mod entities;

@@ -24,6 +24,8 @@ use crate::error::DaemonError;
 pub struct Tools {
     /// What the agent loop calls.
     pub host: Arc<dyn ToolHost>,
+    /// The same runtime, for late registrations (background work).
+    pub runtime: Arc<ToolRuntime>,
     /// The registry (extensions register more tools here).
     pub registry: Arc<ToolRegistry>,
     /// The permission broker.
@@ -87,8 +89,10 @@ pub fn build(
         Arc::clone(&execution.process_manager),
     );
 
+    let runtime = Arc::new(runtime);
     Ok(Tools {
-        host: Arc::new(runtime),
+        host: Arc::clone(&runtime) as Arc<dyn ToolHost>,
+        runtime,
         registry,
         broker,
     })

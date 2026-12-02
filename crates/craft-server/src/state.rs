@@ -19,7 +19,7 @@ use crate::auth::{AuthAudit, TokenStore};
 use crate::config::ServerConfig;
 use crate::connection::{ClientRegistry, ConnectionTable};
 use crate::metrics::ServerMetrics;
-use crate::ports::ProcessControl;
+use crate::ports::{BackgroundControl, ProcessControl};
 use crate::status::{Status, method_status};
 
 /// Static facts about this server instance.
@@ -157,6 +157,8 @@ pub struct ServerShared {
     pub tasks: TaskTracker,
     /// Process control port.
     pub process: Arc<dyn ProcessControl>,
+    /// Background-work port (`monitor.*`, `tool.background`).
+    pub background: Arc<dyn BackgroundControl>,
     /// Instance facts.
     pub info: ServerInfo,
     /// Drain coordination.

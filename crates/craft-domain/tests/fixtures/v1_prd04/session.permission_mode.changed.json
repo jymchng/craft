@@ -1,0 +1,18 @@
+{
+  "causation_id": "cau_01a2304b-e28c-754f-87fe-89fcbaba6957",
+  "correlation_id": "cor_01a2304b-e28c-754f-87fe-89fb15437c12",
+  "event_id": "evt_01a2304b-e28c-754f-87fe-89fd5fa8123c",
+  "event_type": "session.permission_mode.changed",
+  "occurred_at": "2026-12-01T10:00:00Z",
+  "payload": {
+    "changed_by": "usr_01a2304b-e28c-754f-87fe-89f9538209c4",
+    "from": "default",
+    "reason": "review first",
+    "to": "plan"
+  },
+  "recorded_at": "2026-12-01T10:00:00Z",
+  "schema_version": 1,
+  "sequence": 5,
+  "session_id": "ses_01926f1c-3b7a-7d2e-8c11-5a4b9e0f7d6d",
+  "timestamp": "2026-12-01T10:00:00Z"
+}

@@ -28,6 +28,7 @@
 //! Ratatui backend, including `TestBackend`.
 
 pub mod config;
+pub mod history;
 pub mod registries;
 #[cfg(test)]
 mod tests;
@@ -44,6 +45,7 @@ use tokio::task::JoinSet;
 use tokio_util::sync::CancellationToken;
 
 pub use config::{ConfigIssue, TuiConfig};
+pub use history::{HistoryEntry, PromptHistoryStore};
 pub use registries::{AppliedConfig, Registries};
 
 use std::sync::Arc;
@@ -53,11 +55,12 @@ use crate::actions::{Effect, TuiAction};
 use crate::animation::{self, AnimationMode};
 use crate::client::runner::ClientRunner;
 use crate::dispatch;
+use crate::events::InputEvent;
 use crate::events::{ConnectionStatus, TerminalEvent, TuiEvent};
 use crate::layouts;
 use crate::navigation::{RouteId, routes};
 use crate::state::{AppState, Caps, ClientState, NoticeLevel};
-use crate::terminal::TerminalCapabilities;
+use crate::terminal::{CrosstermOps, TerminalCapabilities, TerminalOps, external};
 use crate::themes::ThemeId;
 use crate::{TuiError, TuiOptions};
 
@@ -106,6 +109,27 @@ pub struct App {
     highlighting: Arc<AtomicBool>,
     synchronized_output: bool,
     slow_paints: u8,
+    /// Hands-on effects that need the terminal (see [`App::run`]).
+    hands_on: HandsOn,
+}
+
+/// What the loop needs for the effects that take over or write to the
+/// terminal: the external editor and the clipboard.
+#[derive(Debug, Default)]
+struct HandsOn {
+    /// The real terminal's mode switches (`None` when headless).
+    ops: Option<CrosstermOps>,
+    /// A draft waiting to be opened in the external editor.
+    editor: Option<String>,
+    /// Stops the terminal input reader (so the editor gets the keyboard).
+    input_cancel: Option<CancellationToken>,
+    /// Resolves when the input reader has let go of the terminal.
+    input_done: Option<tokio::sync::oneshot::Receiver<()>>,
+    /// The host's prompt history store.
+    history: Option<Arc<dyn PromptHistoryStore>>,
+    /// Texts put on the clipboard (the newest last; headless hosts and tests
+    /// read them, a real terminal also gets OSC 52).
+    copied: Vec<String>,
 }
 
 impl App {
@@ -128,7 +152,10 @@ impl App {
             .instance
             .clone()
             .unwrap_or_else(|| format!("tui-{}", IdempotencyKey::generate()));
-        let mut client_state = ClientState::new(Caps::from_set(&info.capabilities), instance);
+        let mut client_state = ClientState::new(
+            Caps::from_set(&info.capabilities).with_methods(&info.server.methods),
+            instance,
+        );
         client_state.server_version = info.server.server_version.clone();
 
         let mut problems: Vec<String> = registries.problems.clone();
@@ -143,16 +170,23 @@ impl App {
             .as_ref()
             .map(|snapshot| RouteId(snapshot.route.clone()))
             .filter(|route| registries.navigation.get(route).is_some());
-        let start_route = restored
-            .or(applied.default_screen.clone())
-            .unwrap_or_else(|| RouteId::from(routes::CONVERSATION));
-        let open_session = open_session.or_else(|| {
-            options
-                .restore
-                .as_ref()
-                .and_then(|snapshot| snapshot.session.as_deref())
-                .and_then(|id| id.parse().ok())
-        });
+        let hub_entry = options.entry == crate::Entry::Agents;
+        let start_route = if hub_entry {
+            RouteId::from(routes::AGENTS)
+        } else {
+            restored
+                .or(applied.default_screen.clone())
+                .unwrap_or_else(|| RouteId::from(routes::CONVERSATION))
+        };
+        let open_session = open_session
+            .or_else(|| {
+                options
+                    .restore
+                    .as_ref()
+                    .and_then(|snapshot| snapshot.session.as_deref())
+                    .and_then(|id| id.parse().ok())
+            })
+            .filter(|_| !hub_entry);
 
         let mut state = AppState::new(client_state, start_route, now);
         let mut capabilities = options
@@ -164,7 +198,7 @@ impl App {
         if let Some(color) = options.config.color {
             capabilities.color = color;
         }
-        capabilities.mouse &= options.config.mouse;
+        capabilities.mouse &= options.config.mouse.unwrap_or(true);
         state.ui.terminal.capabilities = capabilities;
         state.ui.theme = applied.theme.clone().unwrap_or_else(|| {
             ThemeId::from(if capabilities.color {
@@ -195,6 +229,22 @@ impl App {
         if let Some(seconds) = applied.refresh_secs {
             state.ui.prefs.refresh_secs = seconds;
         }
+        if let Some(seconds) = applied.hub_refresh_secs {
+            state.ui.prefs.hub_refresh_secs = seconds;
+        }
+        state.ui.prefs.left_opens_hub = config.left_opens_hub.unwrap_or(true);
+        for (index, pin) in config.hub_pins.iter().enumerate() {
+            match pin.parse::<SessionId>() {
+                Ok(id) if !state.ui.hub.is_pinned(&id) => {
+                    state.ui.hub.toggle_pin(&id);
+                }
+                Ok(_) => {}
+                Err(error) => problems.push(format!(
+                    "config `hub_pins[{index}]`: `{pin}` is not a session id ({error}); ignored"
+                )),
+            }
+        }
+        state.ui.config_view = config_view(config, &state);
         if let Some(seconds) = applied.toast_secs {
             state.ui.notifications.ttl_secs = seconds;
         }
@@ -203,7 +253,30 @@ impl App {
                 state.ui.extensions.insert(id.clone(), value.clone());
             }
         }
-        for problem in problems.into_iter().take(8) {
+        // The key named by "+N lines (ctrl+o to expand)" hints, after the
+        // user's overrides.
+        state.ui.prefs.expand_key = registries
+            .keys
+            .chord_for(&crate::commands::CommandId::from("transcript.detail"), &[]);
+        match options.config.editor_mode.as_deref().map(str::trim) {
+            None | Some("" | "normal" | "emacs") => {}
+            Some("vim") => {
+                state.ui.conversation.vim = Some(crate::components::vim::Vim::default());
+            }
+            Some(other) => problems.push(
+                ConfigIssue::new(
+                    "editor_mode",
+                    format!("`{other}` is not `normal` or `vim`; normal editing is used"),
+                )
+                .to_string(),
+            ),
+        }
+        if let Some(store) = &options.prompt_history {
+            state.ui.conversation.composer.load_history(store.load());
+            state.ui.prefs.persist_history = true;
+        }
+        state.ui.config_view = config_view(config, &state);
+        for problem in problems.into_iter().take(10) {
             state.ui.notifications.push(NoticeLevel::Warn, problem, now);
         }
 
@@ -224,7 +297,24 @@ impl App {
             highlighting: Arc::new(AtomicBool::new(false)),
             synchronized_output: false,
             slow_paints: 0,
+            hands_on: HandsOn {
+                history: options.prompt_history.clone(),
+                ..HandsOn::default()
+            },
         }
+    }
+
+    /// The real terminal's mode switches, so that the external editor can
+    /// be given the terminal and the TUI can take it back. Without them
+    /// (headless) the editor is refused and the clipboard is only recorded.
+    pub fn set_terminal_ops(&mut self, ops: CrosstermOps) {
+        self.hands_on.ops = Some(ops);
+    }
+
+    /// Texts put on the clipboard so far, oldest first.
+    #[must_use]
+    pub fn copied(&self) -> &[String] {
+        &self.hands_on.copied
     }
 
     /// Wraps every paint in a synchronized update (terminal mode 2026) so
@@ -273,6 +363,20 @@ impl App {
             // A full channel means events are flowing and a frame follows.
             let _ = events.try_send(TuiEvent::Terminal(TerminalEvent::Redraw));
         });
+    }
+
+    /// The sessions pinned in the agent hub, in pin order. Pins are
+    /// client-local (Craft has no per-user preference store yet); a host may
+    /// keep them and pass them back through `TuiConfig::hub_pins`.
+    #[must_use]
+    pub fn hub_pins(&self) -> Vec<String> {
+        self.state
+            .ui
+            .hub
+            .pins
+            .iter()
+            .map(ToString::to_string)
+            .collect()
     }
 
     /// The state, read-only.
@@ -347,9 +451,85 @@ impl App {
                     }
                 }
                 Effect::Quit => quit = true,
+                // Runs from the loop, which owns the terminal.
+                Effect::ExternalEditor(text) => {
+                    if self.hands_on.ops.is_some() {
+                        self.hands_on.editor = Some(text);
+                    } else {
+                        let refused = TuiEvent::Input(InputEvent::Edited(Err(
+                            "no terminal to hand to an editor".to_owned(),
+                        )));
+                        let _ = self.events_tx.try_send(refused);
+                    }
+                }
+                Effect::Clipboard(text) => self.copy(text),
+                Effect::RememberPrompt(entry) => {
+                    if let Some(store) = self.hands_on.history.clone() {
+                        self.tasks.spawn_blocking(move || store.append(&entry));
+                    }
+                }
             }
         }
         quit || self.state.should_quit
+    }
+
+    fn copy(&mut self, text: String) {
+        if self.hands_on.ops.is_some() {
+            use std::io::Write;
+            let (sequence, _) = external::osc52(&text);
+            let mut out = std::io::stdout();
+            let _ = out
+                .write_all(sequence.as_bytes())
+                .and_then(|()| out.flush());
+        }
+        if self.hands_on.copied.len() >= 8 {
+            self.hands_on.copied.remove(0);
+        }
+        self.hands_on.copied.push(text);
+    }
+
+    /// Runs the external editor on `text` with the terminal handed over:
+    /// the input reader stops, the terminal leaves TUI mode, the editor runs
+    /// on a blocking worker, then everything is restored and the result is
+    /// dispatched as [`InputEvent::Edited`].
+    async fn edit_externally<B: Backend>(
+        &mut self,
+        terminal: &mut Terminal<B>,
+        input: &mut mpsc::Receiver<TuiEvent>,
+        text: String,
+    ) -> bool {
+        let Some(mut ops) = self.hands_on.ops else {
+            return false;
+        };
+        // The editor needs the keyboard: stop reading it first.
+        let reader = self.hands_on.input_cancel.take();
+        if let Some(token) = &reader {
+            token.cancel();
+            if let Some(done) = self.hands_on.input_done.take() {
+                let _ = tokio::time::timeout(Duration::from_millis(500), done).await;
+            }
+        }
+        let left = ops.leave();
+        let (program, args) = external::editor_from_environment();
+        let result = match left {
+            Ok(()) => tokio::task::spawn_blocking(move || {
+                external::edit_in_editor(&text, &program, &args)
+            })
+            .await
+            .unwrap_or_else(|e| Err(format!("the editor task failed: {e}"))),
+            Err(e) => Err(format!("cannot leave the TUI screen: {e}")),
+        };
+        let entered = ops.enter();
+        let _ = terminal.clear();
+        if reader.is_some() {
+            *input = self.spawn_terminal_input();
+        }
+        let result = match entered {
+            Ok(()) => result,
+            Err(e) => Err(format!("cannot restore the TUI screen: {e}")),
+        };
+        self.state.ui.redraw = true;
+        self.handle(TuiEvent::Input(InputEvent::Edited(result)))
     }
 
     /// Samples the connection state and feeds a change to the dispatcher.
@@ -425,7 +605,13 @@ impl App {
         use futures::StreamExt;
         let (tx, rx) = mpsc::channel(INPUT_QUEUE);
         let cancel = self.cancel.child_token();
+        // The external editor stops this reader (and starts a new one after).
+        let (done_tx, done_rx) = tokio::sync::oneshot::channel::<()>();
+        self.hands_on.input_cancel = Some(cancel.clone());
+        self.hands_on.input_done = Some(done_rx);
         self.tasks.spawn(async move {
+            // Dropped when the reader ends, after the event stream let go.
+            let _done = done_tx;
             let mut stream = crossterm::event::EventStream::new();
             loop {
                 let next = tokio::select! {
@@ -530,6 +716,9 @@ impl App {
             if tick {
                 quit |= self.poll_connection();
             }
+            if !quit && let Some(text) = self.hands_on.editor.take() {
+                quit = self.edit_externally(terminal, &mut input, text).await;
+            }
             if quit {
                 return Ok(());
             }
@@ -610,6 +799,24 @@ fn config_view(config: &TuiConfig, state: &AppState) -> Vec<(String, String)> {
             format!("{} override(s)", config.keybindings.len()),
         ),
         ("mouse".to_owned(), on(capabilities.mouse)),
+        (
+            "editor_mode".to_owned(),
+            if state.ui.conversation.vim.is_some() {
+                "vim"
+            } else {
+                "normal"
+            }
+            .to_owned(),
+        ),
+        (
+            "prompt_history".to_owned(),
+            if state.ui.prefs.persist_history {
+                "kept by the host"
+            } else {
+                "this run only"
+            }
+            .to_owned(),
+        ),
         ("markdown".to_owned(), on(prefs.markdown)),
         ("syntax_highlighting".to_owned(), on(prefs.highlighting)),
         ("expand_tool_output".to_owned(), on(prefs.expand_tools)),
@@ -640,6 +847,12 @@ fn config_view(config: &TuiConfig, state: &AppState) -> Vec<(String, String)> {
             state.ui.notifications.ttl_secs.to_string(),
         ),
         ("refresh_secs".to_owned(), prefs.refresh_secs.to_string()),
+        (
+            "hub_refresh_secs".to_owned(),
+            prefs.hub_refresh_secs.to_string(),
+        ),
+        ("left_opens_hub".to_owned(), on(prefs.left_opens_hub)),
+        ("hub_pins".to_owned(), state.ui.hub.pins.len().to_string()),
         (
             "alternate_screen".to_owned(),
             on(capabilities.alternate_screen),

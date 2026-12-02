@@ -1,0 +1,24 @@
+---
+source: crates/craft-tui/src/screens/agents/tests.rs
+expression: screen
+---
+craft · agents
+nothing running
+  Needs you
+  Running
+
+
+
+
+
+
+
+
+
+
+
+
+────────────────────────────────────────────────────────────
+❯ describe a task; Enter starts it as a new background ses…
+Enter open  ? help  Space peek  Alt+Down group  Alt+p pin  …
+no session · connected                               F1 help

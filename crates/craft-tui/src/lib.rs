@@ -74,16 +74,32 @@ use std::time::Duration;
 
 use craft_client::Client;
 
-pub use app::{App, ConfigIssue, Registries, ShutdownReport, TuiConfig};
+pub use app::{
+    App, ConfigIssue, HistoryEntry, PromptHistoryStore, Registries, ShutdownReport, TuiConfig,
+};
 pub use extensions::{ExtensionGrant, RegisteredExtension, TuiExtension};
 pub use navigation::NavigationSnapshot;
 pub use state::recommended_capabilities;
 pub use terminal::TerminalCapabilities;
 
+/// Where the TUI starts.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[non_exhaustive]
+pub enum Entry {
+    /// The conversation (`craft`): the session to open, or none.
+    #[default]
+    Conversation,
+    /// The agent hub (`craft agents`): no conversation is opened, and `Esc`
+    /// at the hub's root leaves the TUI.
+    Agents,
+}
+
 /// Options for [`run`].
 #[derive(Debug, Clone, Default)]
 #[non_exhaustive]
 pub struct TuiOptions {
+    /// Where the TUI starts (default: the conversation).
+    pub entry: Entry,
     /// Session to open immediately.
     pub open_session: Option<String>,
     /// Presentation and interaction preferences. The TUI never reads
@@ -101,9 +117,18 @@ pub struct TuiOptions {
     /// How long shutdown may take before remaining tasks are aborted
     /// (default 3 seconds).
     pub shutdown_deadline: Option<Duration>,
+    /// Keeps the prompt history between runs (in memory only when `None`).
+    pub prompt_history: Option<Arc<dyn PromptHistoryStore>>,
 }
 
 impl TuiOptions {
+    /// Starts at `entry` (`Entry::Agents` for `craft agents`).
+    #[must_use]
+    pub fn with_entry(mut self, entry: Entry) -> Self {
+        self.entry = entry;
+        self
+    }
+
     /// Opens `session` at start-up.
     #[must_use]
     pub fn with_open_session(mut self, session: impl Into<String>) -> Self {
@@ -157,6 +182,13 @@ impl TuiOptions {
         self.shutdown_deadline = Some(deadline);
         self
     }
+
+    /// Keeps the prompt history in `store` between runs.
+    #[must_use]
+    pub fn with_prompt_history(mut self, store: Arc<dyn PromptHistoryStore>) -> Self {
+        self.prompt_history = Some(store);
+        self
+    }
 }
 
 /// TUI failure.
@@ -187,7 +219,7 @@ pub async fn run(client: Client, options: TuiOptions) -> Result<(), TuiError> {
 
     let io_error = |error: std::io::Error| TuiError::Terminal(error.to_string());
     let deadline = options.shutdown_deadline.unwrap_or(Duration::from_secs(3));
-    let mouse = options.config.mouse;
+    let mouse = options.config.mouse.unwrap_or(true);
     let bell = options.config.bell;
     let alternate_screen = options.config.alternate_screen;
     let keyboard = options.config.keyboard_enhancement;
@@ -206,6 +238,7 @@ pub async fn run(client: Client, options: TuiOptions) -> Result<(), TuiError> {
     if let Some(alternate_screen) = alternate_screen {
         ops.alternate_screen = alternate_screen && capabilities.alternate_screen;
     }
+    app.set_terminal_ops(ops);
     let mut guard = TerminalGuard::enter(ops).map_err(io_error)?;
     let result = async {
         let mut terminal =

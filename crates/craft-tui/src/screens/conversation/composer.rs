@@ -12,6 +12,8 @@ use ratatui::text::{Line, Span};
 use ratatui::widgets::Paragraph;
 use unicode_segmentation::UnicodeSegmentation;
 
+use crate::commands::CommandId;
+use crate::commands::keybindings::KeyScope;
 use crate::components::editor::Editor;
 use crate::components::rich;
 use crate::screens::RenderContext;
@@ -120,12 +122,103 @@ pub fn wanted_rows(ui: &UiState, width: u16) -> u16 {
         .saturating_add(1)
 }
 
+/// The key bound to `command` in the composer's scopes, in hint style.
+fn key(ctx: &RenderContext<'_>, command: &str, scope: &str) -> Option<String> {
+    ctx.keys
+        .chord_for(
+            &CommandId::from(command),
+            &[
+                KeyScope::component(scope),
+                KeyScope::component("composer"),
+                KeyScope::Global,
+            ],
+        )
+        .map(|chord| chord.hint())
+}
+
+/// The commands listed by the `?` shortcuts panel, in order. Keys come from
+/// the registry, so the panel shows the bindings in effect.
+pub const SHORTCUTS: &[&str] = &[
+    "composer.newline",
+    "composer.history_search",
+    "composer.stash",
+    "composer.external_editor",
+    "composer.steer",
+    "composer.escape",
+    "transcript.detail",
+    "transcript.search",
+    "transcript.focus_prev",
+    "transcript.prev_prompt",
+    "nav.palette",
+    "nav.executions",
+    "nav.approvals",
+    "nav.help",
+];
+
+/// The rows of the shortcuts panel: `/` and `@` first, then each command of
+/// [`SHORTCUTS`] that has a key, as `(key, what it does)`.
+#[must_use]
+pub fn shortcut_rows(ctx: &RenderContext<'_>) -> Vec<(String, String)> {
+    let mut rows = vec![
+        ("/".to_owned(), "commands".to_owned()),
+        ("@".to_owned(), "file paths".to_owned()),
+    ];
+    for id in SHORTCUTS {
+        let Some(chord) = key(ctx, id, "composer") else {
+            continue;
+        };
+        let title = ctx.commands.get(&CommandId::from(*id)).map_or_else(
+            || (*id).to_owned(),
+            // "Edit in $EDITOR" reads "edit in $EDITOR" after the key.
+            |c| {
+                let mut chars = c.title.chars();
+                chars.next().map_or_else(String::new, |first| {
+                    first.to_lowercase().chain(chars).collect()
+                })
+            },
+        );
+        rows.push((chord, title));
+    }
+    rows
+}
+
+/// Rows the shortcuts panel takes at `width` (0 when it is closed).
+#[must_use]
+pub fn shortcut_panel_rows(ctx: &RenderContext<'_>, width: u16) -> u16 {
+    if !ctx.state.ui.conversation.shortcuts {
+        return 0;
+    }
+    let rows = shortcut_rows(ctx).len();
+    let columns = (usize::from(width) / SHORTCUT_COLUMN).max(1);
+    u16::try_from(rows.div_ceil(columns)).unwrap_or(u16::MAX)
+}
+
+/// Width of one column of the shortcuts panel.
+const SHORTCUT_COLUMN: usize = 40;
+
 fn rule_hint(ctx: &RenderContext<'_>) -> Option<String> {
     let state = ctx.state;
     let conversation = &state.ui.conversation;
-    if let Some(search) = &conversation.search {
+    let dot = ctx.glyphs.middot;
+    if let Some(search) = &conversation.transcript_search {
+        let found = match (&search.hit, search.query.is_empty()) {
+            (_, true) => String::new(),
+            (None, false) => "  no match".to_owned(),
+            (Some(_), false) if search.matches == 1 => "  1 match".to_owned(),
+            (Some(_), false) => format!("  {} matches", search.matches),
+        };
+        let older = key(ctx, "transcript.search_next", "transcript-search").unwrap_or_default();
         return Some(format!(
-            "history search: {}_  (Ctrl+R older, Enter keep, Esc cancel)",
+            "search transcript: {}_{found}{dot}{older} older{dot}esc to close",
+            search.query
+        ));
+    }
+    if let Some(search) = &conversation.search {
+        let older = key(ctx, "composer.history_search", "history-search").unwrap_or_default();
+        let scope = key(ctx, "composer.history_scope", "history-search").unwrap_or_default();
+        return Some(format!(
+            "search prompts ({}): {}_{dot}{older} older{dot}{scope} scope",
+            search.scope.label(),
             search.query
         ));
     }
@@ -137,9 +230,51 @@ fn rule_hint(ctx: &RenderContext<'_>) -> Option<String> {
     }
     let busy = state.view().is_some_and(|v| v.active_turn().is_some());
     if busy {
-        return Some("turn running: Enter queues, Alt+S steers, Esc interrupts".to_owned());
+        let interrupt = key(ctx, "composer.escape", "composer").unwrap_or_default();
+        let steer = key(ctx, "composer.steer", "composer").unwrap_or_default();
+        return Some(format!(
+            "{interrupt} to interrupt{dot}enter queues{dot}{steer} sends now"
+        ));
+    }
+    if conversation.detailed {
+        let toggle = key(ctx, "transcript.detail", "composer").unwrap_or_default();
+        return Some(format!(
+            "Showing detailed transcript{dot}{toggle} to toggle"
+        ));
     }
     None
+}
+
+/// Draws the `?` shortcuts panel: `key  what it does` in columns.
+pub fn render_shortcuts(ctx: &RenderContext<'_>, frame: &mut Frame<'_>, area: Rect) {
+    if area.width == 0 || area.height == 0 {
+        return;
+    }
+    let theme = ctx.theme;
+    let rows = shortcut_rows(ctx);
+    let width = usize::from(area.width);
+    let columns = (width / SHORTCUT_COLUMN).max(1);
+    let column_width = width / columns;
+    let height = rows.len().div_ceil(columns);
+    let lines: Vec<Line<'static>> = (0..height.min(usize::from(area.height)))
+        .map(|line| {
+            let mut spans = Vec::new();
+            for column in 0..columns {
+                let Some((chord, title)) = rows.get(column * height + line) else {
+                    continue;
+                };
+                let cell = vec![
+                    Span::styled(format!("  {chord}"), theme.accent),
+                    Span::styled(format!(" {title}"), theme.dim),
+                ];
+                let mut cell = rich::truncate(cell, column_width, ctx.glyphs.ellipsis);
+                rich::pad(&mut cell, column_width, theme.base);
+                spans.extend(cell);
+            }
+            Line::from(spans)
+        })
+        .collect();
+    frame.render_widget(Paragraph::new(lines), area);
 }
 
 /// Draws the queued inputs: one row each, oldest first.
@@ -163,7 +298,7 @@ pub fn render_queue(ctx: &RenderContext<'_>, frame: &mut Frame<'_>, area: Rect) 
             let more = if last && total > rows {
                 format!("  (+{} more)", total - rows)
             } else if index + 1 == total.min(rows) {
-                "  (Alt+Up edits, /unqueue drops)".to_owned()
+                "  (Up edits, Esc edits all, /unqueue drops)".to_owned()
             } else {
                 String::new()
             };
@@ -198,22 +333,40 @@ pub fn render(ctx: &RenderContext<'_>, frame: &mut Frame<'_>, area: Rect, focuse
     let mut text_area = area;
     if area.height > 1 {
         let style = if focused { theme.focus } else { theme.border };
-        let mut rule = vec![Span::styled(glyphs.rule.repeat(width), style)];
+        // The vim mode sits at the right end of the rule (Craft also names
+        // NORMAL, which Claude Code leaves blank).
+        let mode: Vec<Span<'static>> = state
+            .ui
+            .conversation
+            .vim
+            .as_ref()
+            .filter(|_| width >= 30)
+            .map(|vim| {
+                vec![
+                    Span::styled(format!(" {} ", vim.label()), theme.accent),
+                    Span::styled(glyphs.rule.repeat(2), style),
+                ]
+            })
+            .unwrap_or_default();
+        let mode_width = rich::spans_width(&mode);
+        let room = width.saturating_sub(mode_width);
+        let mut rule = vec![Span::styled(glyphs.rule.repeat(room), style)];
         if let Some(hint) = rule_hint(ctx) {
             let hint = rich::truncate(
                 vec![Span::styled(format!(" {hint} "), theme.dim)],
-                width.saturating_sub(6),
+                room.saturating_sub(6),
                 glyphs.ellipsis,
             );
             let used = rich::spans_width(&hint);
-            let lead = 2.min(width.saturating_sub(used));
+            let lead = 2.min(room.saturating_sub(used));
             rule = vec![Span::styled(glyphs.rule.repeat(lead), style)];
             rule.extend(hint);
             rule.push(Span::styled(
-                glyphs.rule.repeat(width.saturating_sub(lead + used)),
+                glyphs.rule.repeat(room.saturating_sub(lead + used)),
                 style,
             ));
         }
+        rule.extend(mode);
         frame.render_widget(Paragraph::new(Line::from(rule)), Rect { height: 1, ..area });
         text_area = Rect {
             y: area.y + 1,

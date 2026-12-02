@@ -55,8 +55,9 @@ the owning crate. All entries are **planned**.
 | Permission broker | both | `craft-permissions::broker` | Ask flow through an `ApprovalSink`; wait for decision; deny on expiry | via sink |
 | Executor and process manager | execution | `craft-execution` | Run commands, long-running processes, file ops, output capture, limits, termination | `processes` (via gateway) |
 | Workspace manager and git | execution | `craft-git` | Workspaces, branches, worktrees, status, diff, commits | `workspaces` (via gateway) |
-| Skill registry | execution | `craft-skills` (planned, wave 6) | Skill discovery and loading | none |
+| Skill registry | execution | `craft-skills` | Agent Skills discovery, parsing, lock-file integrity, progressive disclosure (ADR 0016) | `SkillsAdapter` in the daemon (runtime `SkillProvider`, application `SkillCatalog`) |
 | Workflow engine | execution | `craft-workflows` (planned, wave 6) | Persistable workflow definitions and stepping | workflow runs (via gateway) |
+| Checkpoints and rewind | control | `craft-application::services::rewind` (service, ports), `craft-storage` (migration 0004), `craft-daemon` (local file and blob adapters); ADR 0021, `checkpoints-and-rewind.md` | pre-image snapshots of file tools, retention, `session.rewind` / `session.checkpoints.list` / `files.changed` | `file_snapshots`, `file_snapshot_caveats`, `file_rewinds`; blobs under `<data>/snapshots/blobs` |
 | MCP client | execution | `craft-mcp` (implemented; see `docs/extensions/mcp.md`, ADR 0017) | MCP protocol client (stdio, Streamable HTTP), supervised server connections, MCP tools through the `Tool` trait | none (tool calls persist through `ToolRuntime`) |
 | Session DB, event store, checkpoint store | persistence | `craft-storage` | SQLx implementations of application ports | all relational data |
 | Artifact store | persistence | `craft-storage` initially | Blobs and large outputs by reference | `artifacts` |
@@ -93,7 +94,7 @@ flowchart BT
     git["craft-git"]
     permissions["craft-permissions"]
     tools["craft-tools"]
-    skills["craft-skills (wave 6)"]
+    skills["craft-skills"]
     workflows["craft-workflows (wave 6)"]
     mcp["craft-mcp"]
     runtime["craft-runtime"]

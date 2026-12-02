@@ -1,5 +1,6 @@
 ---
 source: crates/craft-tui/src/testing/snapshot_tests.rs
+assertion_line: 30
 expression: "h.screen(*width, *height)"
 ---
 craft
@@ -25,4 +26,4 @@ craft
 
 ────────────────────────────────────────────────────────────────────────────────
 ❯ No session open: /sessions to pick one, /new to create one
-no session · connected                                                   F1 help
+no session · connected                                           ? for shortcuts

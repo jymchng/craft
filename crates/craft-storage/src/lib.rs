@@ -11,8 +11,10 @@
 //! | Clients | `ClientRepo`, `AttachmentRepo` |
 //! | Permissions | `ApprovalRepo`, `PolicyRepo`, `DelegationRepo` |
 //! | History | `EventStore`, `OutboxStore`, `UnitOfWork` |
-//! | Recovery and debugging | `CheckpointStore`, `SnapshotStore`, `ReplayStore`, `RedactionStore` |
+//! | Recovery and debugging | `CheckpointStore`, `SnapshotStore`, `ReplayStore`, `RedactionStore`, `SpanStore` |
+//! | Checkpoints and rewind | `FileSnapshotRepo` (migration 0004, ADR 0021) |
 //! | Cross-cutting | `UsageRepo`, `ConfigStore`, `IdempotencyStore` |
+//! | Credentials | `ApiTokenRepo` (salted digests only; schema version 2) |
 //!
 //! Not implemented here, on purpose: `ArtifactStore` is a content-addressed **blob** port whose
 //! implementation is `craft-artifacts` (bytes never go into relational rows, PRD 04 9.3); this
@@ -50,6 +52,7 @@
 
 #![warn(missing_docs)]
 
+mod api_tokens;
 mod approvals;
 mod codec;
 mod config;
@@ -57,10 +60,12 @@ mod entities;
 mod error;
 mod events;
 mod execution;
+mod file_snapshots;
 mod misc;
 mod recovery;
 mod runtime;
 mod sessions;
+mod spans;
 mod store;
 mod stored;
 mod turns;

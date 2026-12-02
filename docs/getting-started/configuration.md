@@ -175,6 +175,19 @@ No provider or model is built in.
 | `command_timeout_seconds` | integer | `3600` | Default command timeout (>= 1). |
 | `env_passthrough` | array of strings | `[]` | Environment variables passed to executed commands. Everything else is withheld. |
 
+### `[execution.workers]`
+
+Where turns run. See [Worker processes](../deployment/workers.md).
+
+| Key | Type | Default | Description |
+|-----|------|---------|-------------|
+| `mode` | `"in-process"` \| `"process"` | `"in-process"` | One worker inside the daemon, or supervised `craft-worker` processes. |
+| `count` | integer | `2` | Worker processes kept running (1..=64; `process` mode). |
+| `capacity` | integer | `4` | Concurrent turns per worker process (1..=256; `process` mode). |
+| `restart_backoff_ms` | integer | `1000` | Pause before a crashed worker is restarted; doubles per crash up to 30 s (10..=300000). |
+| `reconnect_window_seconds` | integer | `10` | How long a worker that lost the daemon keeps trying to reconnect (1..=3600). |
+| `binary` | absolute path | unset | The `craft-worker` executable. Unset: next to the daemon executable. |
+
 ### `[events]`
 
 | Key | Type | Default | Description |
@@ -187,6 +200,7 @@ No provider or model is built in.
 | Key | Type | Default | Description |
 |-----|------|---------|-------------|
 | `default_policy` | `"ask"` \| `"allow"` \| `"deny"` | `"ask"` | Policy when no rule matches. `allow` produces a warning. |
+| `allow_bypass_mode` | boolean | `false` | Lets sessions select the `bypass` permission mode (`session.set_permission_mode`), which approves every action policy would ask about; `deny` rules still win. Produces a warning when enabled. Only the daemon owner can set it (system and user layers). |
 
 #### `[[permissions.rules]]`
 
@@ -294,6 +308,27 @@ See [`docs/extensions/mcp.md`](../extensions/mcp.md) for behaviour, permissions 
 | `deadline_seconds` | integer | `60` | Hard bound on daemon shutdown (>= 1). |
 | `connection_drain_seconds` | integer | `10` | Time for connections and subscriptions to drain. Must be <= the deadline. |
 | `process_policy` | `"terminate"` \| `"detach"` | `"terminate"` | What happens to processes still running at the deadline. |
+
+### `[tui]`, `[[tui.keybindings]]`, `[[tui.themes]]`
+
+Preferences of the terminal UI (`craft` without arguments). Read by the
+client only; the daemon ignores the section, and project and workspace files
+may not set it. Every key is optional and the TUI validates the values itself
+(an invalid value is reported and replaced by its default, never fatal). Keys,
+defaults and ranges: [`docs/tui/configuration.md`](../tui/configuration.md#in-the-configuration-file).
+
+### `[checkpoints]`
+
+File snapshots for `session.rewind` (`docs/architecture/checkpoints-and-rewind.md`, ADR 0021).
+
+| Key | Type | Default | Description |
+|-----|------|---------|-------------|
+| `enabled` | boolean | `true` | Record pre-images before file-mutating tool calls. |
+| `max_file_bytes` | integer | `4194304` | Larger files are recorded as not restorable (>= 1). |
+| `keep_turns` | integer | `100` | Turns with snapshots kept per session; older turns are pruned (>= 1). |
+| `max_session_bytes` | integer | `268435456` | Pre-image bytes kept per session; the newest turn is always kept (>= 1). |
+| `skip_binary` | boolean | `false` | Record binary files as not restorable instead of storing them. |
+| `ignored_dirs` | list of strings | `[".git"]` | Paths below a directory with one of these names are never snapshotted. |
 
 ## Example
 

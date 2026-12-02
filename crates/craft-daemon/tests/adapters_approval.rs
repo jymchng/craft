@@ -7,23 +7,27 @@
 use std::sync::Arc;
 
 use chrono::Duration;
-use craft_application::ports::{ApprovalRepo, ConfigStore, EventFilter, EventStore};
-use craft_application::services::testing::Harness;
-use craft_application::services::{Services, StartTurn};
-use craft_daemon::adapters::{DurableApprovalSink, StoredPolicyStore};
+use craft_application::ports::{ApprovalRepo, ConfigStore, EventFilter, EventStore, SessionRepo};
+use craft_application::services::testing::{ControlCall, Harness};
+use craft_application::services::{
+    ApprovalPolicyEngine, ApprovalSweeper, GrantRequest, PermissionService, PolicySource, Services,
+    StartTurn,
+};
+use craft_daemon::adapters::{DurableApprovalSink, PolicyAdmin, StoredPolicyStore};
 use craft_domain::authz::AccessLevel;
 use craft_domain::clock::Clock;
 use craft_domain::entities::{
     ApprovalRequest, ApprovalRule, Approver, CategoryFilter, DecisionKind, DecisionOutcome,
-    NewApprovalRequest, PermissionCategory, PermissionPolicy, PolicyEffect, PolicyScope, RiskLevel,
-    TargetFilter,
+    GrantScope, NewApprovalRequest, PermissionCategory, PermissionMode, PermissionPolicy,
+    PolicyEffect, PolicyScope, RiskLevel, TargetFilter,
 };
+use craft_domain::events::EventPayload;
 use craft_domain::ids::{PolicyId, ProjectId, RuntimeId, SessionId, TurnId, UserId, WorkspaceId};
 use craft_domain::names::AgentId;
-use craft_domain::state::ApprovalStatus;
+use craft_domain::state::{ApprovalStatus, SessionStatus};
 use craft_permissions::{
-    ApprovalRecord, ApprovalSink, ApprovalSubject, DecisionRequest, PolicyRule, PolicyStore,
-    RequestScope, SinkError,
+    ApprovalRecord, ApprovalSink, ApprovalSubject, DecisionRequest, GrantLimits, PolicyRule,
+    PolicyStore, RequestScope, SinkError,
 };
 
 struct World {
@@ -46,6 +50,7 @@ async fn world() -> World {
                 text: "do something".into(),
                 idempotency_key: None,
                 queue_if_busy: false,
+                skills: Vec::new(),
             },
         )
         .await
@@ -383,4 +388,255 @@ async fn grants_are_persisted_and_scoped() {
     ];
     grants.sort();
     assert_eq!(ids(restarted.rules_for(&here).await.unwrap()), grants);
+}
+
+// ---- PolicyAdmin and permission modes ----------------------------------------
+
+/// A record whose subject can be granted (a clean command with a tool).
+fn grantable(w: &World, rule: ApprovalRule) -> ApprovalRecord {
+    let mut r = w.record(Duration::minutes(10));
+    r.request.rule = rule;
+    r.subject.tool_id = Some(craft_domain::names::ToolId::new("shell_run").unwrap());
+    r.subject.target_kind = Some(craft_permissions::matcher::PatternKind::Command);
+    r.subject.grantable_target = Some(craft_permissions::Target::Command("sh mark.sh".into()));
+    r
+}
+
+fn admin(w: &World) -> (PolicyAdmin, StoredPolicyStore) {
+    let documents: Arc<dyn ConfigStore> = Arc::new(w.h.store.clone());
+    let configured = rule(PolicyScope::Global, PolicyEffect::Deny);
+    let store = StoredPolicyStore::new(vec![configured], Arc::clone(&documents))
+        .with_sessions(Arc::clone(&w.h.ctx.ports.sessions));
+    (
+        PolicyAdmin::new(store.clone(), documents, GrantLimits::default(), false),
+        store,
+    )
+}
+
+#[tokio::test]
+async fn policy_admin_creates_grants_from_the_stored_subject_and_lists_them() {
+    let w = world().await;
+    let (admin, store) = admin(&w);
+    let record = grantable(&w, ApprovalRule::AnyApprover);
+    let id = record.request.id;
+    w.sink.create(record).await.unwrap();
+    let grant = GrantRequest {
+        scope: GrantScope::Session,
+        expires_at: None,
+    };
+    // Not approved yet: refused, nothing stored.
+    let pending = ApprovalRepo::get(&w.h.store, &id).await.unwrap();
+    let out = admin
+        .create_grant(&pending, &grant, w.h.owner.user_id, w.h.clock.now())
+        .await
+        .unwrap();
+    assert!(!out.created);
+    assert_eq!(out.refused_code.as_deref(), Some("grant.not_approved"));
+
+    w.sink
+        .decide_atomic(
+            id,
+            w.decision(DecisionKind::Approve),
+            ApprovalStatus::Pending,
+        )
+        .await
+        .unwrap();
+    let approved = ApprovalRepo::get(&w.h.store, &id).await.unwrap();
+    let out = admin
+        .create_grant(&approved, &grant, w.h.owner.user_id, w.h.clock.now())
+        .await
+        .unwrap();
+    assert!(out.created, "{out:?}");
+    assert_eq!(out.policy_ids.len(), 1);
+    let scope = RequestScope {
+        session_id: w.session,
+        project_id: w.h.project.id,
+        workspace_id: w.h.workspace.id,
+        agent: None,
+    };
+    let rules = store.rules_for(&scope).await.unwrap();
+    let granted = rules
+        .iter()
+        .find(|r| r.policy.id == out.policy_ids[0])
+        .expect("grant persisted");
+    assert_eq!(granted.policy.scope, PolicyScope::Session(w.session));
+    assert_eq!(
+        granted.policy.target,
+        TargetFilter::Command("sh mark.sh".into())
+    );
+
+    // The listing tells configured rules from session grants.
+    let session = SessionRepo::get(&w.h.store, &w.session)
+        .await
+        .unwrap()
+        .value;
+    let listed = admin.list_policies(&session).await.unwrap();
+    assert_eq!(listed.len(), 2);
+    assert!(listed.iter().any(|p| p.source == PolicySource::Config));
+    assert!(
+        listed
+            .iter()
+            .any(|p| p.source == PolicySource::Session && p.id == out.policy_ids[0])
+    );
+    assert!(!admin.bypass_mode_enabled());
+
+    // A grant that would already have expired is refused.
+    let out = admin
+        .create_grant(
+            &approved,
+            &GrantRequest {
+                scope: GrantScope::Project,
+                expires_at: Some(w.h.clock.now()),
+            },
+            w.h.owner.user_id,
+            w.h.clock.now(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(out.refused_code.as_deref(), Some("grant.invalid_ttl"));
+}
+
+#[tokio::test]
+async fn policy_admin_refuses_multi_approver_and_unrecorded_subjects() {
+    let w = world().await;
+    let (admin, _) = admin(&w);
+    let record = grantable(&w, ApprovalRule::MultipleRequired { required: 2 });
+    let mut approved = record.request.clone();
+    w.sink.create(record).await.unwrap();
+    approved.status = ApprovalStatus::Approved;
+    let grant = GrantRequest {
+        scope: GrantScope::Session,
+        expires_at: None,
+    };
+    let out = admin
+        .create_grant(&approved, &grant, w.h.owner.user_id, w.h.clock.now())
+        .await
+        .unwrap();
+    assert_eq!(out.refused_code.as_deref(), Some("grant.not_grantable"));
+    // An approval the broker never recorded (no subject).
+    let mut orphan = w.record(Duration::minutes(1)).request;
+    orphan.status = ApprovalStatus::Approved;
+    let out = admin
+        .create_grant(&orphan, &grant, w.h.owner.user_id, w.h.clock.now())
+        .await
+        .unwrap();
+    assert!(!out.created);
+    assert_eq!(out.refused_code.as_deref(), Some("grant.not_grantable"));
+}
+
+#[tokio::test]
+async fn the_policy_store_reads_the_durable_permission_mode() {
+    let w = world().await;
+    let (_, store) = admin(&w);
+    let scope = RequestScope {
+        session_id: w.session,
+        project_id: w.h.project.id,
+        workspace_id: w.h.workspace.id,
+        agent: None,
+    };
+    assert_eq!(
+        store.permission_mode(&scope).await.unwrap(),
+        PermissionMode::Default
+    );
+    PermissionService::new(Arc::clone(&w.h.ctx))
+        .set_permission_mode(&w.h.owner, &w.session, PermissionMode::Plan, None)
+        .await
+        .unwrap();
+    assert_eq!(
+        store.permission_mode(&scope).await.unwrap(),
+        PermissionMode::Plan
+    );
+    // An unknown session fails closed.
+    let unknown = RequestScope {
+        session_id: SessionId::new(),
+        ..scope
+    };
+    assert!(store.permission_mode(&unknown).await.is_err());
+    // Without a session repository every session is `default`.
+    let plain = StoredPolicyStore::new(vec![], Arc::new(w.h.store.clone()));
+    assert_eq!(
+        plain.permission_mode(&unknown).await.unwrap(),
+        PermissionMode::Default
+    );
+}
+
+#[tokio::test]
+async fn an_expired_approval_is_reported_and_resumes_the_turn_with_a_denial() {
+    let w = world().await;
+    // The turn runs (as when the worker picked it up) and then parks.
+    let now = w.h.clock.now();
+    let turn = craft_application::ports::TurnRepo::get(&w.h.store, &w.turn)
+        .await
+        .unwrap();
+    let mut t = turn.value.clone();
+    t.start(RuntimeId::new(), now).unwrap();
+    craft_application::ports::TurnRepo::update(&w.h.store, t, turn.revision)
+        .await
+        .unwrap();
+    let session = SessionRepo::get(&w.h.store, &w.session).await.unwrap();
+    let mut s = session.value.clone();
+    s.transition(SessionStatus::Running, now).unwrap();
+    SessionRepo::update(&w.h.store, s, session.revision, vec![])
+        .await
+        .unwrap();
+    let record = w.record(Duration::seconds(30));
+    let id = record.request.id;
+    w.sink.create(record).await.unwrap();
+    assert_eq!(
+        SessionRepo::get(&w.h.store, &w.session)
+            .await
+            .unwrap()
+            .value
+            .status,
+        SessionStatus::WaitingForApproval
+    );
+    w.h.clock.advance(Duration::seconds(31));
+    let report = ApprovalSweeper::new(Arc::clone(&w.h.ctx))
+        .run_once()
+        .await
+        .unwrap();
+    assert_eq!(report.expired, 1);
+    // A durable event (session history, delivered to every subscriber) that
+    // carries the approval snapshot.
+    let expired: Vec<_> = EventStore::read_range(
+        &w.h.store,
+        &w.session,
+        None,
+        None,
+        500,
+        &EventFilter::default(),
+    )
+    .await
+    .unwrap()
+    .into_iter()
+    .filter(|e| e.event_type().to_string() == "permission.expired")
+    .collect();
+    assert_eq!(expired.len(), 1);
+    let EventPayload::PermissionExpired(p) = expired[0].payload() else {
+        panic!("not an expiry payload");
+    };
+    assert_eq!(p.approval_id, id);
+    assert_eq!(
+        p.approval.as_deref().map(|a| a.status),
+        Some(ApprovalStatus::Expired)
+    );
+    // The session runs again and the runtime was woken with the expiry. The
+    // broker turns that status into `DenialCause::ApprovalExpired`, which the
+    // tool runtime reports to the model as `permission.expired` (see
+    // craft-tools' `expired_approval_is_not_executed`).
+    assert_eq!(
+        SessionRepo::get(&w.h.store, &w.session)
+            .await
+            .unwrap()
+            .value
+            .status,
+        SessionStatus::Running
+    );
+    assert!(w.h.control.calls().iter().any(|c| matches!(
+        c,
+        ControlCall::ApprovalResolved(s, a, ApprovalStatus::Expired) if *s == w.session && *a == id
+    )));
+    // The broker reads the same row.
+    let broker_view = w.sink.get(id).await.unwrap().unwrap();
+    assert_eq!(broker_view.request.status, ApprovalStatus::Expired);
 }

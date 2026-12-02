@@ -259,15 +259,17 @@ async fn filters_by_type_category_and_turn() {
 }
 
 #[tokio::test]
-async fn capabilities_gate_rendering_not_history() {
+async fn durable_permission_events_reach_every_subscriber() {
+    // Only ephemeral stream frames are capability-gated. `permission.requested`
+    // is session history: a client that did not negotiate interactive
+    // approvals (the TUI declares `permission.approve` + `streaming`) must
+    // still see it, otherwise the session waits with no visible prompt.
     assert_eq!(
         required_capability(EventType::ItemDelta),
         Some(ClientCapability::Streaming)
     );
-    assert_eq!(
-        required_capability(EventType::PermissionRequested),
-        Some(ClientCapability::Approvals)
-    );
+    assert_eq!(required_capability(EventType::PermissionRequested), None);
+    assert_eq!(required_capability(EventType::PermissionApproved), None);
     assert_eq!(required_capability(EventType::TurnQueued), None);
 
     let r = rig(64, 8).await;
@@ -280,26 +282,28 @@ async fn capabilities_gate_rendering_not_history() {
             .await
             .unwrap();
     let plain: CapabilitySet = [ClientCapability::Markdown].into_iter().collect();
+    // What the TUI's capability set maps to (no `Approvals`).
+    let tui: CapabilitySet = [
+        ClientCapability::Streaming,
+        ClientCapability::Diffs,
+        ClientCapability::Terminal,
+        ClientCapability::Notifications,
+    ]
+    .into_iter()
+    .collect();
     let approvals: CapabilitySet = [ClientCapability::Approvals].into_iter().collect();
-    let mut no = r
-        .hub
-        .subscribe(&r.h.owner, SubscribeRequest::new(r.sid).capabilities(plain))
-        .await
-        .unwrap();
-    let mut yes = r
-        .hub
-        .subscribe(
-            &r.h.owner,
-            SubscribeRequest::new(r.sid).capabilities(approvals),
-        )
-        .await
-        .unwrap();
-    assert_eq!(
-        seqs(&drain(&mut no)),
-        vec![1],
-        "replay skips unrenderable kinds"
-    );
-    assert_eq!(seqs(&drain(&mut yes)), vec![1, 2]);
+    let mut subs = Vec::new();
+    for caps in [plain, tui, approvals] {
+        subs.push(
+            r.hub
+                .subscribe(&r.h.owner, SubscribeRequest::new(r.sid).capabilities(caps))
+                .await
+                .unwrap(),
+        );
+    }
+    for sub in &mut subs {
+        assert_eq!(seqs(&drain(sub)), vec![1, 2], "replay delivers the request");
+    }
     // Live path too.
     let ev2 = permission_requested(&r.h, r.sid);
     let live =
@@ -310,9 +314,9 @@ async fn capabilities_gate_rendering_not_history() {
             .await
             .unwrap();
     r.publish(&live).await;
-    assert!(seqs(&drain(&mut no)).is_empty());
-    assert_eq!(seqs(&drain(&mut yes)), vec![3]);
-    // Still readable by range.
+    for sub in &mut subs {
+        assert_eq!(seqs(&drain(sub)), vec![3], "live delivery of the request");
+    }
     let es = EventService::new(r.h.ctx.clone(), r.hub.clone());
     let page = es
         .read_range(&r.h.owner, &r.sid, None, 50, &EventFilter::default())

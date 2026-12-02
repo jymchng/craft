@@ -13,6 +13,7 @@ use craft_protocol::events::event_types;
 use craft_protocol::methods::Method;
 use craft_protocol::version::VersionRange;
 use tokio::sync::{Notify, OnceCell};
+use tokio_util::sync::CancellationToken;
 use tokio_util::task::TaskTracker;
 
 use crate::auth::{AuthAudit, TokenStore};
@@ -44,6 +45,9 @@ pub struct Lifecycle {
     started: Instant,
     shutdown_requested: Notify,
     requested: Mutex<Option<Duration>>,
+    /// Fired by the close phase of a shutdown: subscription bridges write
+    /// what is already queued for them and end.
+    closing: CancellationToken,
 }
 
 impl Lifecycle {
@@ -55,7 +59,23 @@ impl Lifecycle {
             started: Instant::now(),
             shutdown_requested: Notify::new(),
             requested: Mutex::new(None),
+            closing: CancellationToken::new(),
         }
+    }
+
+    /// Fired when the server enters the close phase of a shutdown (after
+    /// draining): subscription bridges flush and end.
+    pub(crate) fn closing(&self) -> &CancellationToken {
+        &self.closing
+    }
+
+    /// Whether a shutdown was requested (`system.shutdown`).
+    #[must_use]
+    pub fn is_shutdown_requested(&self) -> bool {
+        self.requested
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .is_some()
     }
 
     /// Whether the server is draining: new requests are refused with
@@ -107,7 +127,7 @@ impl Lifecycle {
             .requested
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(grace);
-        self.shutdown_requested.notify_one();
+        self.shutdown_requested.notify_waiters();
     }
 
     pub(crate) async fn shutdown_requested(&self) -> Duration {
@@ -157,6 +177,12 @@ pub struct ServerShared {
     pub tasks: TaskTracker,
     /// Process control port.
     pub process: Arc<dyn ProcessControl>,
+    /// Installed Agent Skills (`skill.list`); `None` answers
+    /// `unsupported_capability`.
+    pub skills: Option<Arc<dyn craft_application::ports::SkillCatalog>>,
+    /// Checkpoints and rewind (ADR 0021); `None` when no file snapshot store
+    /// is attached.
+    pub rewind: Option<Arc<craft_application::services::RewindService>>,
     /// Instance facts.
     pub info: ServerInfo,
     /// Drain coordination.
@@ -241,19 +267,13 @@ impl ServerShared {
     }
 }
 
-/// Features this server speaks. Replay, traces, artifact reads and diagnostic
-/// export have no backing service yet, so their capabilities are not offered
-/// (clients negotiating them get the intersection, never a promise).
+/// Features this server speaks. Artifact reads have no backing service yet,
+/// so that capability is not offered (clients negotiating it get the
+/// intersection, never a promise).
 #[must_use]
 pub fn offered_features() -> CapabilitySet {
     use craft_protocol::capabilities::names;
-    const WITHHELD: &[&str] = &[
-        names::REPLAY_CREATE,
-        names::REPLAY_RUN,
-        names::TRACE_READ,
-        names::ARTIFACT_READ,
-        names::DIAGNOSTICS_EXPORT,
-    ];
+    const WITHHELD: &[&str] = &[names::ARTIFACT_READ];
     CapabilitySet::try_from_names(names::ALL.iter().copied().filter(|n| !WITHHELD.contains(n)))
         .unwrap_or_default()
 }

@@ -12,25 +12,31 @@
 //!                                   mcp (adds tools)   process recorder / process control
 //! ```
 //!
+//! The skills registry ([`skills`]) has no dependencies; it feeds the
+//! runner's context engine and the server's `skill.list`.
+//!
 //! Nothing here listens, recovers or accepts work: that is
 //! [`Daemon::start`](crate::Daemon::start).
 
+pub mod checkpoints;
 pub mod execution;
 pub mod mcp;
 pub mod providers;
 pub mod runtime;
 pub mod server;
+pub mod skills;
+pub mod stack;
 pub mod storage;
 pub mod tools;
+pub mod workers;
 
 use std::sync::Arc;
 
 use craft_application::ports::{IdGenerator, RandomIdGenerator, UsageRepo};
 use craft_application::services::{
-    Collaborators, ControlsConfig, DomainRulesOnly, ServiceContext, ServiceExtensions,
-    ServiceLimits, Services,
+    Collaborators, ControlsConfig, ServiceContext, ServiceExtensions, ServiceLimits, Services,
 };
-use craft_config::{CraftConfig, CraftPaths};
+use craft_config::{CraftConfig, CraftPaths, WorkerMode};
 use craft_domain::clock::{Clock, SystemClock};
 use craft_execution::{ExecutorRegistry, ProcessManager};
 use craft_observability::{MetricsRegistry, Redactor};
@@ -42,6 +48,7 @@ use craft_storage::SqliteStore;
 
 use crate::adapters::{
     ExecutorWorkspaceInspector, ManagedProcessControl, ProcessEventRecorder, RegistryModelCatalog,
+    SkillsAdapter,
 };
 use crate::error::DaemonError;
 
@@ -61,6 +68,9 @@ pub struct ComposeOptions {
     pub metrics: Option<MetricsRegistry>,
     /// See [`RunnerDecorator`].
     pub runner_decorator: Option<RunnerDecorator>,
+    /// Agent Skills locations, trust and limits. The default has no user
+    /// locations and trusts no workspace (see [`skills`]).
+    pub skills: craft_skills::SkillsConfig,
 }
 
 impl Default for ComposeOptions {
@@ -70,6 +80,7 @@ impl Default for ComposeOptions {
             redactor: None,
             metrics: None,
             runner_decorator: None,
+            skills: craft_skills::SkillsConfig::default(),
         }
     }
 }
@@ -79,6 +90,7 @@ impl std::fmt::Debug for ComposeOptions {
         f.debug_struct("ComposeOptions")
             .field("worker_capacity", &self.worker_capacity)
             .field("runner_decorator", &self.runner_decorator.is_some())
+            .field("skills", &self.skills)
             .finish_non_exhaustive()
     }
 }
@@ -91,8 +103,10 @@ pub struct Composition {
     pub services: Services,
     /// The runtime supervisor.
     pub supervisor: Arc<RuntimeSupervisor>,
-    /// The in-process worker.
-    pub worker: Arc<WorkerHost>,
+    /// The in-process worker (`execution.workers.mode = "in-process"`).
+    pub worker: Option<Arc<WorkerHost>>,
+    /// The worker processes (`execution.workers.mode = "process"`).
+    pub worker_pool: Option<crate::workers::WorkerPool>,
     /// Executors (shut down after the supervisor).
     pub executors: Arc<ExecutorRegistry>,
     /// Managed processes (shut down by the supervisor per policy).
@@ -109,6 +123,10 @@ pub struct Composition {
     pub redactor: Arc<Redactor>,
     /// MCP servers (started by `Daemon::start`, stopped on shutdown).
     pub mcp: craft_mcp::McpManager,
+    /// Installed Agent Skills (runner context and `skill.list`).
+    pub skills: SkillsAdapter,
+    /// Checkpoints and rewind (ADR 0021).
+    pub rewind: Arc<craft_application::services::RewindService>,
 }
 
 impl std::fmt::Debug for Composition {
@@ -159,67 +177,133 @@ pub async fn build(
         supervisor_config.clone(),
     );
 
+    // One policy store for the broker (evaluation, grants from the broker
+    // API) and the application (grants after `permission.approve`, the
+    // policy listing): configured rule ids must be the same in both.
+    let policies = tools::policy_store(config, &storage, clock.now())?;
     let ctx = Arc::new(ServiceContext::new(
         storage.ports.clone(),
         Collaborators {
             runtime_control: Arc::clone(&supervisor) as _,
             scheduler: Arc::clone(&supervisor) as _,
             workspace_ops: Arc::clone(&execution.workspace_ops),
-            approval_policy: Arc::new(DomainRulesOnly),
+            approval_policy: Arc::new(tools::policy_admin(config, &storage, policies.clone())),
         },
         Arc::clone(&clock),
         Arc::clone(&ids),
         ServiceLimits::default(),
     ));
+    let checkpoints = checkpoints::build(&config.checkpoints, paths, &ctx, &storage)?;
     let providers = providers::build(config, &redactor, Some(&metrics)).await?;
+
+    let skills = skills::build(&options.skills);
     let usage: Arc<dyn UsageRepo> = Arc::new(storage.store.clone());
     // Session controls: model catalog, usage records and workspace views.
-    let services = Services::new(Arc::clone(&ctx)).with_extensions(ServiceExtensions {
-        catalog: Arc::new(RegistryModelCatalog::new(&providers)),
-        usage: Some(Arc::clone(&usage)),
-        inspector: Arc::new(ExecutorWorkspaceInspector::new(
-            Arc::clone(&execution.executor),
-            Arc::clone(&redactor),
-        )),
-        controls: ControlsConfig {
-            compaction_threshold: Some(runtime::context_config().compaction_threshold),
-        },
-    });
+    let services = Services::new(Arc::clone(&ctx))
+        .with_extensions(ServiceExtensions {
+            catalog: Arc::new(RegistryModelCatalog::new(&providers)),
+            usage: Some(Arc::clone(&usage)),
+            inspector: Arc::new(ExecutorWorkspaceInspector::new(
+                Arc::clone(&execution.executor),
+                Arc::clone(&redactor),
+            )),
+            controls: ControlsConfig {
+                compaction_threshold: Some(runtime::context_config().compaction_threshold),
+            },
+        })
+        // Replay and debugging: the replay-aware runner is installed by
+        // `runtime::worker`, so executing replay modes are enabled here; export
+        // bundles are sanitized with the shared redactor and stored as artifacts.
+        .with_debugging(
+            Some(Arc::new(craft_replay::ReplayCapability)),
+            Some(Arc::new(craft_replay::RedactingSanitizer::new(Arc::clone(
+                &redactor,
+            )))),
+            Some(Arc::clone(&storage.artifacts) as _),
+        );
 
-    let tools = tools::build(config, &ctx, &storage, &execution, &redactor, &metrics)?;
+    // One fenced gateway for the worker(s) and the tools' live output.
+    let gateway = runtime::store_gateway(
+        &storage.ports,
+        &services,
+        &clock,
+        &ids,
+        supervisor_config.lease_ttl,
+    );
+    let tools = tools::build(
+        config,
+        &ctx,
+        &storage,
+        &execution,
+        &redactor,
+        &metrics,
+        policies,
+        Arc::new(services.replay.clone()),
+        Arc::new(gateway.clone()),
+        checkpoints.hook.clone(),
+    )?;
     let mcp = mcp::build(config, &tools.registry, &redactor)?;
 
-    let worker = runtime::worker(runtime::WorkerParts {
-        config,
-        ports: &storage.ports,
-        services: &services,
-        usage,
-        clock: &clock,
-        ids: &ids,
-        redactor: &redactor,
-        metrics: &metrics,
-        providers: &providers,
-        tools: tools.host,
-        execution: &execution,
-        supervisor: &supervisor,
-        supervisor_config: &supervisor_config,
-        capacity: options.worker_capacity,
-        runner_decorator: options.runner_decorator,
-    })
-    .await?;
+    let (worker, worker_pool) = match config.execution.workers.mode {
+        WorkerMode::InProcess => {
+            let worker = runtime::worker(runtime::WorkerParts {
+                config,
+                ports: &storage.ports,
+                gateway,
+                usage,
+                clock: &clock,
+                ids: &ids,
+                redactor: &redactor,
+                metrics: &metrics,
+                providers: &providers,
+                tools: tools.host,
+                stack_ports: &tools.ports,
+                execution: &execution,
+                supervisor: &supervisor,
+                supervisor_config: &supervisor_config,
+                capacity: options.worker_capacity,
+                runner_decorator: options.runner_decorator,
+                skills: Arc::new(skills.clone()),
+            })
+            .await?;
+            (Some(worker), None)
+        }
+        WorkerMode::Process => {
+            let pool = workers::pool(workers::PoolParts {
+                config,
+                paths,
+                ports: &storage.ports,
+                gateway,
+                usage,
+                clock: &clock,
+                ids: &ids,
+                stack_ports: &tools.ports,
+                execution: &execution,
+                supervisor: &supervisor,
+                supervisor_config: &supervisor_config,
+                skills: &options.skills,
+            })?;
+            (None, Some(pool))
+        }
+    };
 
     let process_control: Arc<dyn ProcessControl> = Arc::new(ManagedProcessControl::new(
         Arc::clone(&ctx),
         Arc::clone(&execution.process_manager),
         execution.admission.clone(),
     ));
-    let process_recorder = ProcessEventRecorder::start(Arc::clone(&ctx), execution.process_events);
+    let process_recorder = ProcessEventRecorder::start(
+        Arc::clone(&ctx),
+        execution.process_events,
+        services.events.hub().clone(),
+    );
 
     Ok(Composition {
         store: storage.store,
         services,
         supervisor,
         worker,
+        worker_pool,
         executors: execution.executors,
         process_manager: execution.process_manager,
         process_recorder,
@@ -228,5 +312,7 @@ pub async fn build(
         metrics,
         redactor,
         mcp,
+        skills,
+        rewind: checkpoints.service,
     })
 }

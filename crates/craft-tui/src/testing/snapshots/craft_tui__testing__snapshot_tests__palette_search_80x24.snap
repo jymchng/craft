@@ -12,7 +12,9 @@ craft · api-server · Fix the flaky login test › Commands
 │  Attach to this session                                                      │
 │  Detach from this session                                                    │
 │  Fork this session                                                           │
+│  Rename this session                                                         │
 │  Resume a session                                                            │
+│  Agent hub                                                                   │
 │  Exit                                                                        │
 │  Move to the background                                                      │
 │  Move to the foreground                                                      │
@@ -21,8 +23,6 @@ craft · api-server · Fix the flaky login test › Commands
 │  Start over                                                                  │
 │  Change execution mode                                                       │
 │  Child agents                                                                │
-│  Pending approvals                                                           │
-│  Help and keyboard shortcuts                                                 │
 ╰──────────────────────────────────────────────────────────────────────────────╯
 ❯ Message craft, / for commands, @ for paths
 completed · craft-large · src/api-server (fix/login)                     F1 help

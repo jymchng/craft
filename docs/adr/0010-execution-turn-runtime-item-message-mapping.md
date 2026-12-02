@@ -84,9 +84,9 @@ Failed/Cancelled` are `session.status.changed`.
 
 * `Durable`: sequenced, persisted in the same transaction as the state change, replayable.
 * `EphemeralStream` (`item.delta`, `tool.execution.output`, `process.output`,
-  `agent.progress`): delivered live per chunk; persisted only as coalesced batches under the
-  capture/partial-stream policy and compactable after the finalizing durable event. State must
-  be reconstructible from the finalizing event alone.
+  `agent.progress`): delivered live per chunk. *Superseded by ADR 0015:* never persisted (the
+  event store refuses the class); the durable truth is the item snapshot and the finalizing
+  event. State must be reconstructible from the finalizing event alone.
 * `TelemetryOnly` (`runtime.heartbeat`): never written to the event log (the store rejects it).
   Durable liveness lives on worker/runtime rows and `worker.lease.*` events.
 

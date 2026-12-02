@@ -245,6 +245,19 @@ impl ContextEngine {
         out
     }
 
+    /// The tool restriction declared by the turn's skills (see
+    /// [`SkillProvider::tool_limit`]); `None` without a skill provider.
+    pub async fn skill_tool_limit(
+        &self,
+        ctx: &ContributionContext,
+        skills: &[SkillId],
+    ) -> Option<std::collections::BTreeSet<craft_domain::names::ToolId>> {
+        match &self.skills {
+            Some(s) => s.tool_limit(ctx, skills).await,
+            None => None,
+        }
+    }
+
     /// Build the request input. `summarizer` is only needed for the
     /// `summarize` strategy; without it the engine falls back to truncation.
     ///

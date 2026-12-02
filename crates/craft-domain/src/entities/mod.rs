@@ -46,6 +46,7 @@ mod retention;
 mod runtime;
 mod session;
 mod snapshot;
+mod span;
 mod tenancy;
 mod tool;
 mod transcript;
@@ -55,7 +56,7 @@ mod worker;
 
 pub use agent::{
     AgentDefinition, AgentDelegation, AgentExecution, AgentOutcome, DelegationContext,
-    OutputContract,
+    DelegationOrigin, OutputContract, ResultDelivery,
 };
 pub use approval::{
     ApprovalDecision, ApprovalRequest, ApprovalRule, Approver, DecisionKind, DecisionOutcome,
@@ -80,8 +81,9 @@ pub use item::{
 };
 pub use lease::{ExecutionLease, FencingToken};
 pub use permission::{
-    CategoryFilter, PermissionCategory, PermissionContext, PermissionPolicy, PolicyEffect,
-    PolicyResolution, PolicyScope, RiskLevel, TargetFilter, resolve_policies,
+    CategoryFilter, GrantScope, PermissionCategory, PermissionContext, PermissionMode,
+    PermissionPolicy, PolicyEffect, PolicyResolution, PolicyScope, RiskLevel, TargetFilter,
+    resolve_policies,
 };
 pub use process::ProcessRecord;
 pub use provider::{
@@ -96,8 +98,8 @@ pub use recovery::{
 };
 pub use redaction::{RedactionMode, RedactionRecord, RedactionTarget};
 pub use replay::{
-    ComparisonPolicy, Divergence, DivergenceKind, NewReplay, ReplayConfiguration, ReplayManifest,
-    ReplayMode,
+    ComparisonPolicy, ComparisonSettings, Divergence, DivergenceKind, DivergenceSide, NewReplay,
+    ReplayConfiguration, ReplayInputs, ReplayManifest, ReplayMode, TextComparison,
 };
 pub use retention::{
     RetainedData, RetentionPeriod, RetentionPolicy, RetentionScope, resolve_retention,
@@ -108,6 +110,7 @@ pub use session::{
     Session, SessionConfig, SessionStatusView, ToolPermissions,
 };
 pub use snapshot::{SESSION_SNAPSHOT_SCHEMA_VERSION, SessionSnapshot, Snapshot, SnapshotKind};
+pub use span::{SpanKind, SpanRecord, SpanStatus, span_id_for};
 pub use tenancy::{
     AuthenticationIdentity, EnvironmentConfiguration, Organization, Project, User, Workspace,
     WorkspaceKind,
@@ -117,6 +120,6 @@ pub use tool::{
     ToolExecution, ToolExecutionMode,
 };
 pub use transcript::{MessageLifecycle, TranscriptEntryKind};
-pub use turn::Turn;
+pub use turn::{MAX_ACTIVATED_SKILLS, MAX_SKILL_ARGUMENTS_BYTES, SkillActivation, Turn};
 pub use usage::{UsageRecord, UsageTotals};
 pub use worker::{HeartbeatThresholds, Worker, WorkerCapacity, WorkerHealth};

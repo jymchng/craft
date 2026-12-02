@@ -1,5 +1,6 @@
 ---
 source: crates/craft-tui/src/testing/snapshot_tests.rs
+assertion_line: 30
 expression: "h.screen(*width, *height)"
 ---
 craft · api-server · Fix the flaky login test › Commands
@@ -13,6 +14,7 @@ craft · api-server · Fix the flaky login test › Commands
 │  Pending approvals                                                           │
 │  Background tasks                                                            │
 │  Child agents                                                                │
+│  Agent hub                                                                   │
 │  Back to the conversation                                                    │
 │  Go back                                                                     │
 │  New session                                                                 │
@@ -21,8 +23,7 @@ craft · api-server · Fix the flaky login test › Commands
 │  Cancel active and queued turns                                              │
 │  Steer the running turn                                                      │
 │  Archive this session                                                        │
-│  Fork this session                                                           │
-│  Change execution mode                                                       │
+│  Rename this session                                                         │
 ╰──────────────────────────────────────────────────────────────────────────────╯
 ❯ Message craft, / for commands, @ for paths
 completed · craft-large · src/api-server (fix/login)                     F1 help

@@ -8,10 +8,10 @@
 use serde::{Deserialize, Serialize};
 
 use crate::dto::{
-    AgentDelegation, ApprovalRequest, Attachment, ExecutionMode, Item, LogChunk, Process, Runtime,
-    Session, SessionStatus, Turn,
+    AgentDelegation, ApprovalRequest, Attachment, ExecutionMode, Item, LogChunk, PermissionMode,
+    Process, Runtime, Session, SessionStatus, Turn,
 };
-use crate::ids::{ProcessId, ToolExecutionId};
+use crate::ids::{ProcessId, ToolExecutionId, UserId};
 
 pub use super::streaming::ItemDeltaPayload;
 
@@ -44,6 +44,21 @@ pub struct ExecutionModeChangedPayload {
     pub from: Option<ExecutionMode>,
     /// New mode.
     pub to: ExecutionMode,
+}
+
+/// Payload of `session.permission_mode.changed`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PermissionModeChangedPayload {
+    /// Previous mode.
+    pub from: PermissionMode,
+    /// New mode.
+    pub to: PermissionMode,
+    /// User who changed it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub changed_by: Option<UserId>,
+    /// Optional reason.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reason: Option<String>,
 }
 
 /// Payload of `session.attached` and `session.detached`.

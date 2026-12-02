@@ -46,6 +46,11 @@ pub struct CraftConfig {
     pub circuit_breaker: CircuitBreakerConfig,
     /// Shutdown deadlines.
     pub shutdown: ShutdownConfig,
+    /// Terminal UI preferences (`[tui]`). Read by the `craft` client only;
+    /// the daemon ignores them.
+    pub tui: TuiSettings,
+    /// File snapshots for checkpoints and rewind (`[checkpoints]`, ADR 0021).
+    pub checkpoints: CheckpointsConfig,
 }
 
 impl Default for CraftConfig {
@@ -65,6 +70,8 @@ impl Default for CraftConfig {
             retry: RetryConfig::default(),
             circuit_breaker: CircuitBreakerConfig::default(),
             shutdown: ShutdownConfig::default(),
+            tui: TuiSettings::default(),
+            checkpoints: CheckpointsConfig::default(),
         }
     }
 }
@@ -270,6 +277,8 @@ pub struct ExecutionConfig {
     /// Names of environment variables passed through to executed commands.
     /// Everything else is withheld to avoid credential leakage.
     pub env_passthrough: Vec<String>,
+    /// Where turns execute (`[execution.workers]`).
+    pub workers: WorkersConfig,
 }
 
 impl Default for ExecutionConfig {
@@ -278,6 +287,54 @@ impl Default for ExecutionConfig {
             default_executor: ExecutorKind::Local,
             command_timeout_seconds: 3600,
             env_passthrough: Vec::new(),
+            workers: WorkersConfig::default(),
+        }
+    }
+}
+
+/// How workers are run.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub enum WorkerMode {
+    /// One worker inside the daemon process (the default).
+    #[default]
+    #[serde(rename = "in-process")]
+    InProcess,
+    /// `count` supervised `craft-worker` processes, connected to the daemon
+    /// over a private unix socket (ADR 0018).
+    #[serde(rename = "process")]
+    Process,
+}
+
+/// Worker settings (`[execution.workers]`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct WorkersConfig {
+    /// In-process (default) or separate worker processes.
+    pub mode: WorkerMode,
+    /// Worker processes to keep running (`mode = "process"`).
+    pub count: u32,
+    /// Concurrent turns per worker process (`mode = "process"`).
+    pub capacity: u32,
+    /// Pause before a crashed worker process is restarted, in milliseconds.
+    /// Doubles for each consecutive crash, up to 30 seconds.
+    pub restart_backoff_ms: u64,
+    /// How long a worker that lost its channel keeps trying to reconnect
+    /// before it stops its turns and exits, in seconds.
+    pub reconnect_window_seconds: u64,
+    /// Path of the `craft-worker` executable. Unset: next to the daemon
+    /// executable.
+    pub binary: Option<PathBuf>,
+}
+
+impl Default for WorkersConfig {
+    fn default() -> Self {
+        Self {
+            mode: WorkerMode::InProcess,
+            count: 2,
+            capacity: 4,
+            restart_backoff_ms: 1000,
+            reconnect_window_seconds: 10,
+            binary: None,
         }
     }
 }
@@ -323,6 +380,10 @@ pub struct PermissionsConfig {
     /// Explicit rules (`[[permissions.rules]]`), installation-wide. The most
     /// restrictive matching rule wins (deny over ask over allow).
     pub rules: Vec<PermissionRuleConfig>,
+    /// Allow sessions to select the `bypass` permission mode, which approves
+    /// every action policy would ask about (policy `deny` still wins). Off by
+    /// default: only the daemon owner can enable it, never a client.
+    pub allow_bypass_mode: bool,
 }
 
 /// Names accepted by [`PermissionRuleConfig::category`]: the permission
@@ -709,6 +770,128 @@ impl Default for ShutdownConfig {
             deadline_seconds: 60,
             connection_drain_seconds: 10,
             process_policy: ProcessShutdownPolicy::Terminate,
+        }
+    }
+}
+
+/// Terminal UI preferences (`[tui]`).
+///
+/// Every value is optional: an unset key keeps the TUI's own default. Ranges
+/// and identifiers (theme ids, segment ids, command ids, chords) are checked
+/// by the TUI, which reports a problem and falls back to the default instead
+/// of refusing to start; `craft` prints those problems before it opens the
+/// interface. The meaning of each key is documented in
+/// `docs/tui/configuration.md`.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct TuiSettings {
+    /// Theme id: `dark`, `light`, `high-contrast`, `monochrome` or the id of
+    /// one of `themes`.
+    pub theme: Option<String>,
+    /// Motion: `full`, `reduced` or `off`.
+    pub animations: Option<String>,
+    /// At most `reduced` motion.
+    pub reduced_motion: Option<bool>,
+    /// Mouse reporting (wheel scrolling).
+    pub mouse: Option<bool>,
+    /// Ring the bell on warnings and errors.
+    pub bell: Option<bool>,
+    /// Status-line segment ids, in order of priority.
+    pub status_line: Option<Vec<String>>,
+    /// Route shown at start-up.
+    pub default_screen: Option<String>,
+    /// Force ASCII (`true`) or Unicode (`false`) glyphs.
+    pub ascii: Option<bool>,
+    /// Force colour on or off.
+    pub color: Option<bool>,
+    /// Seconds an information notification stays visible (1 to 60).
+    pub toast_secs: Option<u32>,
+    /// Seconds between background refreshes (1 to 3600).
+    pub refresh_secs: Option<u32>,
+    /// Render assistant messages as Markdown.
+    pub markdown: Option<bool>,
+    /// Highlight fenced code blocks.
+    pub syntax_highlighting: Option<bool>,
+    /// Show tool output expanded.
+    pub expand_tool_output: Option<bool>,
+    /// Output lines of a collapsed tool result (1 to 50).
+    pub tool_preview_lines: Option<u16>,
+    /// Widest text column of the transcript (40 to 400).
+    pub text_measure: Option<u16>,
+    /// Most rows the composer may take (1 to 50).
+    pub composer_max_rows: Option<u16>,
+    /// Pastes with more lines than this are collapsed (1 to 1000).
+    pub paste_collapse_lines: Option<u16>,
+    /// Use the alternate screen.
+    pub alternate_screen: Option<bool>,
+    /// Ask the terminal for distinct modified keys (kitty protocol).
+    pub keyboard_enhancement: Option<bool>,
+    /// Composer editing: `normal` (readline keys) or `vim`.
+    pub editor_mode: Option<String>,
+    /// `Left` twice on an empty composer leaves to the agent hub.
+    pub left_opens_hub: Option<bool>,
+    /// Seconds between two polls of the agent hub while it is visible
+    /// (1 to 60).
+    pub hub_refresh_secs: Option<u32>,
+    /// Session ids pinned in the agent hub at start-up.
+    pub hub_pins: Vec<String>,
+    /// Keybinding overrides (`[[tui.keybindings]]`).
+    pub keybindings: Vec<TuiKeybinding>,
+    /// Custom themes (`[[tui.themes]]`).
+    pub themes: Vec<TuiTheme>,
+}
+
+/// One keybinding override (`[[tui.keybindings]]`).
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct TuiKeybinding {
+    /// `global`, `screen:<route>` or `component:<name>`.
+    pub scope: String,
+    /// Key chord, for example `ctrl+enter`.
+    pub chord: String,
+    /// Command id, or `none` to remove the binding.
+    pub command: String,
+}
+
+/// One custom theme (`[[tui.themes]]`).
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct TuiTheme {
+    /// Id of the new theme.
+    pub id: String,
+    /// Built-in theme to start from (default `dark`).
+    pub base: Option<String>,
+    /// Token overrides, for example `accent = "fg=#ff8800 bold"`.
+    pub tokens: BTreeMap<String, String>,
+}
+
+/// File snapshots for checkpoints and rewind (`[checkpoints]`, ADR 0021).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct CheckpointsConfig {
+    /// Record pre-images before file-mutating tool calls.
+    pub enabled: bool,
+    /// Files larger than this are recorded as not restorable.
+    pub max_file_bytes: u64,
+    /// Keep the snapshots of at most this many turns per session.
+    pub keep_turns: u32,
+    /// Keep at most this many pre-image bytes per session.
+    pub max_session_bytes: u64,
+    /// Record binary files as not restorable instead of storing them.
+    pub skip_binary: bool,
+    /// Directory names whose contents are never snapshotted.
+    pub ignored_dirs: Vec<String>,
+}
+
+impl Default for CheckpointsConfig {
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            max_file_bytes: 4 * 1024 * 1024,
+            keep_turns: 100,
+            max_session_bytes: 256 * 1024 * 1024,
+            skip_binary: false,
+            ignored_dirs: vec![".git".to_owned()],
         }
     }
 }

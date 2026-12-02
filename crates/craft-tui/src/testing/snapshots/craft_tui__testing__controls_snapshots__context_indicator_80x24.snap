@@ -1,0 +1,29 @@
+---
+source: crates/craft-tui/src/testing/controls_snapshots.rs
+assertion_line: 23
+expression: "h.screen(width, height)"
+---
+craft · Fix the bug
+
+
+
+
+
+
+
+
+
+                      No messages yet. Type below to start.
+
+
+
+
+
+
+
+
+
+
+────────────────────────────────────────────────────────────────────────────────
+❯ Message craft, / for commands, @ for paths
+idle · 14% context left · viewing (not attached) · connected     ? for shortcuts

@@ -356,6 +356,42 @@ impl CraftConfig {
         }
     }
 
+    fn validate_workers(&self, out: &mut Vec<Diagnostic>) {
+        let w = &self.execution.workers;
+        if !(1..=64).contains(&w.count) {
+            out.push(Diagnostic::error(
+                "execution.workers.count",
+                "must be between 1 and 64",
+            ));
+        }
+        if !(1..=256).contains(&w.capacity) {
+            out.push(Diagnostic::error(
+                "execution.workers.capacity",
+                "must be between 1 and 256",
+            ));
+        }
+        if !(10..=300_000).contains(&w.restart_backoff_ms) {
+            out.push(Diagnostic::error(
+                "execution.workers.restart_backoff_ms",
+                "must be between 10 and 300000",
+            ));
+        }
+        if !(1..=3600).contains(&w.reconnect_window_seconds) {
+            out.push(Diagnostic::error(
+                "execution.workers.reconnect_window_seconds",
+                "must be between 1 and 3600",
+            ));
+        }
+        if let Some(binary) = &w.binary
+            && !binary.is_absolute()
+        {
+            out.push(
+                Diagnostic::error("execution.workers.binary", "must be an absolute path")
+                    .with_hint("workers are spawned without a shell or PATH lookup"),
+            );
+        }
+    }
+
     fn validate_session_agent_execution_events(&self, out: &mut Vec<Diagnostic>) {
         if self.session.max_concurrent_turns_per_session == 0 {
             out.push(Diagnostic::error(
@@ -406,6 +442,7 @@ impl CraftConfig {
                 ));
             }
         }
+        self.validate_workers(out);
         if self.events.snapshot_interval == 0 {
             out.push(Diagnostic::error(
                 "events.snapshot_interval",
@@ -419,6 +456,16 @@ impl CraftConfig {
                     "\"allow\" runs unmatched operations without asking",
                 )
                 .with_hint("prefer \"ask\" and add explicit allow rules"),
+            );
+        }
+        if self.permissions.allow_bypass_mode {
+            out.push(
+                Diagnostic::warning(
+                    "permissions.allow_bypass_mode",
+                    "sessions may switch to the `bypass` permission mode, which runs every action \
+                     policy would ask about without approval",
+                )
+                .with_hint("keep it off unless the daemon runs in a disposable sandbox"),
             );
         }
         for (i, rule) in self.permissions.rules.iter().enumerate() {
@@ -741,6 +788,19 @@ impl CraftConfig {
                 "connection drain time exceeds the shutdown deadline",
             ));
         }
+        let cp = &self.checkpoints;
+        for (name, v) in [
+            ("max_file_bytes", cp.max_file_bytes),
+            ("keep_turns", u64::from(cp.keep_turns)),
+            ("max_session_bytes", cp.max_session_bytes),
+        ] {
+            if v == 0 {
+                out.push(Diagnostic::error(
+                    format!("checkpoints.{name}"),
+                    "must be at least 1",
+                ));
+            }
+        }
     }
 }
 
@@ -806,6 +866,36 @@ mod tests {
 
         c.server.auth.token = Some(CredentialRef::Env("CRAFT_TOKEN".into()));
         assert!(errors(&c).is_empty());
+    }
+
+    #[test]
+    fn worker_pool_settings_are_bounded() {
+        let mut c = CraftConfig::default();
+        assert_eq!(c.execution.workers.mode, crate::WorkerMode::InProcess);
+        c.execution.workers.mode = crate::WorkerMode::Process;
+        assert!(errors(&c).is_empty(), "process mode with defaults is valid");
+        c.execution.workers.count = 0;
+        c.execution.workers.capacity = 0;
+        c.execution.workers.restart_backoff_ms = 1;
+        c.execution.workers.reconnect_window_seconds = 0;
+        c.execution.workers.binary = Some("craft-worker".into());
+        let paths: Vec<String> = errors(&c).into_iter().map(|d| d.path).collect();
+        for p in [
+            "execution.workers.count",
+            "execution.workers.capacity",
+            "execution.workers.restart_backoff_ms",
+            "execution.workers.reconnect_window_seconds",
+            "execution.workers.binary",
+        ] {
+            assert!(paths.iter().any(|x| x == p), "{p} not reported: {paths:?}");
+        }
+        let toml = "[execution.workers]\nmode = \"process\"\ncount = 3\n";
+        let parsed: CraftConfig = toml::from_str(toml).unwrap();
+        assert_eq!(parsed.execution.workers.mode, crate::WorkerMode::Process);
+        assert_eq!(parsed.execution.workers.count, 3);
+        assert!(
+            toml::from_str::<CraftConfig>("[execution.workers]\nmode = \"threads\"\n").is_err()
+        );
     }
 
     #[test]

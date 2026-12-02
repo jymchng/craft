@@ -239,6 +239,21 @@ turn is active.
 * Backpressure: a slow UI slows the forwarder, which stops polling the
   subscription, which lets the SDK's slow-consumer policy apply. Nothing is
   dropped silently; the stream ending is reported (`StreamLink::Ended`).
+* A durable event of a known type whose payload this version cannot decode
+  (`SessionView::undecodable_events` grows) means the projection fell
+  behind the server. The dispatcher then asks for `event.snapshot`
+  (`ClientRequest::RefreshSnapshot`, at most one in flight, one more queued)
+  and `SessionView::refresh` reloads the durable state while keeping text
+  streamed live, so `stream.notify` deltas continue. A snapshot older than
+  the stream is not applied; a newer one is asked for. The daemon maps every
+  durable event to the payload type `docs/api/events.md` documents
+  (`crates/craft-server/tests/event_conformance.rs`), so this is a safety
+  net for a server newer than the TUI (a payload shape this version does not
+  know), not the normal path.
+* Live text may arrive before the durable `item.created` of its item (the
+  daemon records an assistant message when the model's reply is complete).
+  `SessionView::apply_live_delta` then shows it in a provisional in-progress
+  assistant item, which a refresh keeps and the recorded item replaces.
 * Reconnection and gap repair are the SDK's job. The TUI shows
   `Reconnecting`, counts `Reconnected`, and rebuilds the projection on
   `Resynced`; UI state (draft, scroll) survives.
@@ -268,13 +283,16 @@ destinations. `AppState::navigation_snapshot()` returns the restorable
 essence (route and session id); a host passes it back through
 `TuiOptions::with_restore`.
 
-Presentation is conversation-first: the conversation is the one
-`Presentation::Primary` screen; every other route is a temporary overlay
-panel. There is no sidebar.
+Presentation is conversation-first: the conversation and the agent hub are
+the two `Presentation::Primary` screens; every other route is a temporary
+overlay panel, drawn over the primary screen it was opened from
+(`layouts::base_route`: the current route when it is primary, else the most
+recent primary route on the back stack). There is no sidebar.
 
 | Route | Screen | Presentation |
 |---|---|---|
 | `conversation` | transcript, queued inputs, composer or approval prompt | primary |
+| `agents` | the agent hub: every session grouped by what it needs, peek, dispatch input (`docs/tui/design.md` §15) | primary |
 | `sessions` | session browser: filters, search, archive | overlay |
 | `new-session` | form: title, workspace, project, mode, first message | overlay |
 | `executions` | tasks: processes and child agents of the open session | overlay |
@@ -283,8 +301,18 @@ panel. There is no sidebar.
 | `settings` | status and the configuration in effect | overlay |
 | `help` | keys and commands, generated from the registries | overlay |
 
-Route ids still reserved: `home`, `workspaces`, `agents`, `artifacts`
+Route ids still reserved: `home`, `workspaces`, `artifacts`
 (`navigation::routes`).
+
+`Left` twice on an empty composer (`ClientAction::LeaveToHub`) detaches from
+the open session (`session.detach`, the subscription closes with its final
+acknowledgement), parks its presentation state and shows the hub; opening a
+row from the hub is the ordinary open path, so the parked state comes back.
+The hub polls (`session.list`, then `permission.list` per waiting session,
+then the peeked transcript) only while it is visible (`dispatch::hub`); its
+rows are a pure function of the cache and the hub's UI state
+(`state::hub::rows`). `TuiOptions::with_entry(Entry::Agents)` starts on the
+hub (`craft agents`).
 
 A child session opened from a delegation or from the tasks overlay pushes
 its parent on `ConversationUi::session_stack`; `/back` returns. The parked
@@ -493,11 +521,21 @@ Behaviour tests look for substrings in rendered text
 
 ## Protocol and SDK gaps found
 
+* Resolved: event payloads. The e2e work found the server passing domain
+  payloads through; the server now maps every durable event to its
+  documented wire payload on every delivery path (`docs/api/events.md`,
+  appendix; `crates/craft-server/tests/event_conformance.rs`). The
+  snapshot-refresh fallback above stays as a safety net.
+* Resolved: `permission.requested` is delivered to every subscriber
+  (durable events are session history), also to clients that do not declare
+  `interactive_approval`.
+
 * No server-wide notification stream: the session list and approvals of other
   sessions are polled (`refresh_secs`).
-* `ApprovalRequest` has no field for the scopes a server offers. The TUI
-  shows "allow for session" only when `request_payload_summary.offered_scopes`
-  contains `"session"`; a dedicated field would be better.
+* `ApprovalRequest.offered_scopes` now lists the grant scopes a server
+  offers; the TUI still reads the deprecated
+  `request_payload_summary.offered_scopes` convention (which the server keeps
+  sending for one release) and should move to the field.
 * The SDK exposes `connection_state()` but no way to await a change; the loop
   samples it on every tick.
 * `ItemTextTracker` cannot be seeded with the text of a snapshot item, so the

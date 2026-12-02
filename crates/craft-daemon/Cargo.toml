@@ -41,14 +41,18 @@ craft-artifacts = { workspace = true }
 craft-tools = { workspace = true }
 craft-mcp = { workspace = true }
 craft-runtime = { workspace = true }
+craft-replay = { workspace = true }
 craft-server = { workspace = true }
+craft-skills = { workspace = true }
 async-trait = { workspace = true }
 bytes = { workspace = true }
 chrono = { workspace = true }
 clap = { workspace = true }
 futures = { workspace = true }
+nix = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
+sha2 = { workspace = true }
 thiserror = { workspace = true }
 tokio = { workspace = true }
 tokio-util = { workspace = true, features = ["io"] }

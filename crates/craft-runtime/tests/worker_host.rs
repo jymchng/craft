@@ -36,6 +36,7 @@ fn assignment(worker: WorkerId) -> TurnAssignment {
             executor_id: craft_domain::ids::ExecutorId::new(),
         },
         resume: false,
+        activated_skills: Vec::new(),
     }
 }
 

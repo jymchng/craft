@@ -16,7 +16,10 @@ use super::artifact::ArtifactRef;
 use super::common::{ErrorInfo, Metadata, validate_label};
 use super::tool::ReplayPolicy;
 use crate::errors::{DomainResult, ValidationError};
-use crate::ids::{CheckpointId, ExecutionId, ItemId, ReplayId, SessionId, ToolExecutionId, UserId};
+use crate::ids::{
+    ApprovalId, CheckpointId, ExecutionId, ItemId, ProviderInvocationId, ReplayId, SessionId,
+    ToolExecutionId, TurnId, UserId,
+};
 use crate::names::{ModelId, ProviderId, ToolId};
 use crate::sequence::Sequence;
 use crate::state::{ReplayStatus, StateMachine};
@@ -103,6 +106,40 @@ pub enum DivergenceKind {
     ChildAgentBehavior,
     /// Different final result.
     FinalResult,
+    /// Different token usage (only when the comparison settings ask for it).
+    TokenUsage,
+    /// Latency difference beyond the configured tolerance.
+    Latency,
+    /// A different error (or an error on one side only).
+    Error,
+}
+
+/// One side of a [`Divergence`]: a short sanitized summary plus references to
+/// the exact records involved, so a client can navigate from the divergence to
+/// the request, response, transcript entry or tool invocation.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub struct DivergenceSide {
+    /// Sanitized one-line description (never full content).
+    pub summary: String,
+    /// Event sequence on this side, if known.
+    #[serde(default)]
+    pub event_sequence: Option<Sequence>,
+    /// Execution of this side.
+    #[serde(default)]
+    pub execution_id: Option<ExecutionId>,
+    /// Provider invocation involved.
+    #[serde(default)]
+    pub provider_invocation_id: Option<ProviderInvocationId>,
+    /// Tool invocation involved.
+    #[serde(default)]
+    pub tool_execution_id: Option<ToolExecutionId>,
+    /// Transcript item involved.
+    #[serde(default)]
+    pub item_id: Option<ItemId>,
+    /// Small sanitized value used in the comparison (finish reason, tool
+    /// name, status, token count). Never prompt or response text.
+    #[serde(default)]
+    pub value: Option<serde_json::Value>,
 }
 
 /// One detected divergence. Contains references and a short description,
@@ -125,6 +162,150 @@ pub struct Divergence {
     pub tool_execution_id: Option<ToolExecutionId>,
     /// Short human-readable description (no content).
     pub description: String,
+    /// Position among the replay's divergences (0-based, stable).
+    #[serde(default)]
+    pub index: u32,
+    /// The original side.
+    #[serde(default)]
+    pub original: Option<DivergenceSide>,
+    /// The replayed side.
+    #[serde(default)]
+    pub replayed: Option<DivergenceSide>,
+}
+
+impl Divergence {
+    /// A divergence of `kind` with a description and no references.
+    #[must_use]
+    pub fn new(kind: DivergenceKind, description: impl Into<String>) -> Self {
+        Self {
+            kind,
+            source_sequence: None,
+            replay_sequence: None,
+            item_id: None,
+            tool_execution_id: None,
+            description: description.into(),
+            index: 0,
+            original: None,
+            replayed: None,
+        }
+    }
+}
+
+/// How assistant text is compared (PRD 04 §11.7).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
+#[serde(tag = "mode", rename_all = "snake_case")]
+pub enum TextComparison {
+    /// Byte-for-byte equality.
+    Exact,
+    /// Equality after collapsing whitespace runs and trimming.
+    #[default]
+    NormalizedWhitespace,
+    /// Token-set similarity (Jaccard over whitespace-separated words, after
+    /// whitespace normalization) of at least `threshold_percent`.
+    Similarity {
+        /// Minimum similarity in percent (0..=100).
+        threshold_percent: u8,
+    },
+    /// Text is not compared.
+    Ignore,
+}
+
+/// Configurable structural comparison (PRD 04 §11.7). Every switch selects
+/// one dimension of the comparison; the defaults compare tool-call sequence
+/// and arguments, finish reasons, statuses and normalized assistant text.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ComparisonSettings {
+    /// Assistant text comparison.
+    pub text: TextComparison,
+    /// Compare tool-call sequence and arguments.
+    pub tool_calls: bool,
+    /// Compare provider finish reasons.
+    pub finish_reasons: bool,
+    /// Compare execution / tool / child statuses and errors.
+    pub statuses: bool,
+    /// Compare total token usage.
+    pub token_usage: bool,
+    /// Flag latency differences above this relative tolerance (percent).
+    pub latency_tolerance_percent: Option<u32>,
+    /// Argument field names ignored when comparing tool arguments (volatile
+    /// ids, timestamps).
+    pub ignore_fields: Vec<String>,
+}
+
+impl Default for ComparisonSettings {
+    fn default() -> Self {
+        Self {
+            text: TextComparison::NormalizedWhitespace,
+            tool_calls: true,
+            finish_reasons: true,
+            statuses: true,
+            token_usage: false,
+            latency_tolerance_percent: None,
+            ignore_fields: Vec::new(),
+        }
+    }
+}
+
+impl ComparisonSettings {
+    /// The settings implied by a legacy [`ComparisonPolicy`].
+    #[must_use]
+    pub fn from_policy(policy: ComparisonPolicy) -> Self {
+        match policy {
+            ComparisonPolicy::Structural => Self {
+                text: TextComparison::Ignore,
+                ..Self::default()
+            },
+            ComparisonPolicy::StructuralAndText => Self::default(),
+            ComparisonPolicy::RecordOnly => Self {
+                text: TextComparison::Ignore,
+                tool_calls: false,
+                finish_reasons: false,
+                statuses: false,
+                token_usage: false,
+                latency_tolerance_percent: None,
+                ignore_fields: Vec::new(),
+            },
+        }
+    }
+}
+
+/// References to every recorded input a replay depends on (PRD 04 §11.3).
+/// Captured when the manifest is created; the records themselves stay in
+/// their stores (they are immutable once terminal).
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub struct ReplayInputs {
+    /// The turn whose user input is replayed.
+    #[serde(default)]
+    pub trigger_turn_id: Option<TurnId>,
+    /// User message items of that turn (the replayed input).
+    #[serde(default)]
+    pub user_input_item_ids: Vec<ItemId>,
+    /// Items of earlier turns (ordinal strictly below this) form the
+    /// conversation prefix the replay starts from.
+    #[serde(default)]
+    pub prefix_before_ordinal: Option<u64>,
+    /// Provider invocation attempts of the source execution, in start order.
+    #[serde(default)]
+    pub provider_invocation_ids: Vec<ProviderInvocationId>,
+    /// Tool invocations of the source execution, in request order.
+    #[serde(default)]
+    pub tool_execution_ids: Vec<ToolExecutionId>,
+    /// Approvals decided during the source execution.
+    #[serde(default)]
+    pub approval_ids: Vec<ApprovalId>,
+    /// Provider of the first invocation (the original selection).
+    #[serde(default)]
+    pub original_provider: Option<ProviderId>,
+    /// Model of the first invocation.
+    #[serde(default)]
+    pub original_model: Option<ModelId>,
+    /// Runtime version recorded on the source execution.
+    #[serde(default)]
+    pub source_runtime_version: Option<String>,
+    /// Frozen configuration snapshot of the source execution, if captured.
+    #[serde(default)]
+    pub configuration_snapshot: Option<ArtifactRef>,
 }
 
 /// Replay parameters (PRD 04 §11.5): what may differ from the original run.
@@ -150,9 +331,46 @@ pub struct ReplayConfiguration {
     #[serde(default)]
     pub comparison: ComparisonPolicy,
     /// The requester explicitly acknowledges that this replay may cause
-    /// external side effects (provider calls, tool execution).
+    /// external side effects (provider calls, tool execution). Required by
+    /// [`ReplayManifest::start`] for modes that
+    /// [may cause external side effects](ReplayManifest::may_cause_external_side_effects).
     #[serde(default)]
     pub side_effects_acknowledged: bool,
+    /// Policy for tools without an entry in `tool_policies`; `None` means
+    /// each recorded invocation's own (effective) policy.
+    #[serde(default)]
+    pub default_tool_policy: Option<ReplayPolicy>,
+    /// Recorded tool invocations whose re-execution the requester approved
+    /// up front (`ReexecuteWithApproval` still asks the broker at run time).
+    #[serde(default)]
+    pub approved_tool_executions: Vec<ToolExecutionId>,
+    /// Re-executing a tool that may have external effects additionally needs
+    /// this flag (ToolReexecution / Branch).
+    #[serde(default)]
+    pub allow_side_effects: bool,
+    /// Replacement system instructions text (explicitly requested only;
+    /// provider-calling modes).
+    #[serde(default)]
+    pub system_instructions: Option<String>,
+    /// `Comparative` mode: the execution compared against the source.
+    #[serde(default)]
+    pub compare_with_execution_id: Option<ExecutionId>,
+    /// Detailed comparison settings (supersede `comparison` when present).
+    #[serde(default)]
+    pub comparison_settings: Option<ComparisonSettings>,
+    /// Preserve the recorded relative timing during simulation.
+    #[serde(default)]
+    pub preserve_timing: bool,
+}
+
+impl ReplayConfiguration {
+    /// The comparison settings in force.
+    #[must_use]
+    pub fn settings(&self) -> ComparisonSettings {
+        self.comparison_settings
+            .clone()
+            .unwrap_or_else(|| ComparisonSettings::from_policy(self.comparison))
+    }
 }
 
 /// Parameters for [`ReplayManifest::new`].
@@ -225,14 +443,23 @@ pub struct ReplayManifest {
     /// Failure details.
     #[serde(default)]
     pub error: Option<ErrorInfo>,
+    /// The session that hosts the replay's own history (`replay.*` events
+    /// and, for executing modes, the replay execution). Never the source
+    /// session: the source history is never written by a replay.
+    #[serde(default)]
+    pub replay_session_id: Option<SessionId>,
+    /// Captured input references.
+    #[serde(default)]
+    pub inputs: ReplayInputs,
+    /// Free-text label.
+    #[serde(default)]
+    pub label: Option<String>,
 }
 
 impl ReplayManifest {
     /// Create a manifest in `Created` status.
     ///
     /// Validation:
-    /// * a mode that [may cause external side effects](ReplayMode::may_cause_external_side_effects)
-    ///   requires `configuration.side_effects_acknowledged`;
     /// * `Branch` requires a source checkpoint;
     /// * provider overrides are only meaningful for `ProviderReexecution` and
     ///   `Branch`;
@@ -250,13 +477,6 @@ impl ReplayManifest {
             requested_by,
         } = params;
         validate_label("runtime_version", &runtime_version, 128)?;
-        if mode.may_cause_external_side_effects() && !configuration.side_effects_acknowledged {
-            return Err(ValidationError::new(
-                "side_effects_acknowledged",
-                format!("{mode:?} may cause external side effects and must be acknowledged"),
-            )
-            .into());
-        }
         if mode == ReplayMode::Branch && source_checkpoint_id.is_none() {
             return Err(ValidationError::new(
                 "source_checkpoint_id",
@@ -267,7 +487,8 @@ impl ReplayManifest {
         let has_provider_override = configuration.provider_override.is_some()
             || configuration.model_override.is_some()
             || !configuration.parameter_overrides.is_empty()
-            || configuration.instructions_override.is_some();
+            || configuration.instructions_override.is_some()
+            || configuration.system_instructions.is_some();
         if has_provider_override && !mode.needs_provider_access() {
             return Err(ValidationError::new(
                 "configuration",
@@ -308,7 +529,24 @@ impl ReplayManifest {
             completed_at: None,
             divergence_count: 0,
             error: None,
+            replay_session_id: None,
+            inputs: ReplayInputs::default(),
+            label: None,
         })
+    }
+
+    /// Whether running this replay may have effects outside the platform's
+    /// own storage (provider calls, tool execution, a live branch). Drives the
+    /// explicit confirmation required by `replay.start`.
+    #[must_use]
+    pub const fn may_cause_external_side_effects(&self) -> bool {
+        self.mode.may_cause_external_side_effects()
+    }
+
+    /// Record the requester's explicit acknowledgement of possible external
+    /// side effects (the `confirm_side_effects` flag of `replay.start`).
+    pub fn acknowledge_side_effects(&mut self) {
+        self.configuration.side_effects_acknowledged = true;
     }
 
     fn apply(&mut self, to: ReplayStatus, now: DateTime<Utc>) -> DomainResult<()> {
@@ -323,11 +561,24 @@ impl ReplayManifest {
     /// that will hold the replay's own history; it must differ from the
     /// source execution (the original is never overwritten). Modes that run
     /// nothing may pass `None`.
+    ///
+    /// A replay that [may cause external side effects](Self::may_cause_external_side_effects)
+    /// starts only after [`acknowledge_side_effects`](Self::acknowledge_side_effects).
     pub fn start(
         &mut self,
         target_execution_id: Option<ExecutionId>,
         now: DateTime<Utc>,
     ) -> DomainResult<()> {
+        if self.may_cause_external_side_effects() && !self.configuration.side_effects_acknowledged {
+            return Err(ValidationError::new(
+                "side_effects_acknowledged",
+                format!(
+                    "{:?} may cause external side effects and must be acknowledged",
+                    self.mode
+                ),
+            )
+            .into());
+        }
         if target_execution_id == Some(self.source_execution_id) {
             return Err(ValidationError::new(
                 "target_execution_id",
@@ -417,18 +668,36 @@ mod tests {
     }
 
     #[test]
-    fn side_effecting_modes_require_acknowledgement() {
+    fn side_effecting_modes_require_acknowledgement_to_start() {
         for m in ReplayMode::ALL {
-            let unacked = manifest(m, ReplayConfiguration::default(), true);
+            let mut unacked = manifest(m, ReplayConfiguration::default(), true).unwrap();
             assert_eq!(
-                unacked.is_err(),
+                unacked.start(None, test_epoch()).is_err(),
                 m.may_cause_external_side_effects(),
                 "{m:?}"
             );
             if m.may_cause_external_side_effects() {
+                assert_eq!(unacked.status, ReplayStatus::Created);
+                unacked.acknowledge_side_effects();
+                assert!(unacked.start(None, test_epoch()).is_ok(), "{m:?}");
                 assert!(manifest(m, ack(), true).is_ok(), "{m:?}");
             }
         }
+    }
+
+    #[test]
+    fn comparison_settings_follow_the_legacy_policy() {
+        let cfg = ReplayConfiguration::default();
+        assert_eq!(cfg.settings().text, TextComparison::Ignore);
+        let detailed = ReplayConfiguration {
+            comparison_settings: Some(ComparisonSettings::default()),
+            ..Default::default()
+        };
+        assert_eq!(
+            detailed.settings().text,
+            TextComparison::NormalizedWhitespace
+        );
+        assert!(!ComparisonSettings::from_policy(ComparisonPolicy::RecordOnly).tool_calls);
     }
 
     #[test]
@@ -445,9 +714,7 @@ mod tests {
         };
         assert!(manifest(ReplayMode::Inspection, cfg.clone(), false).is_err());
         assert!(manifest(ReplayMode::DeterministicSimulation, cfg.clone(), false).is_err());
-        let mut ok = cfg;
-        ok.side_effects_acknowledged = true;
-        assert!(manifest(ReplayMode::ProviderReexecution, ok, false).is_ok());
+        assert!(manifest(ReplayMode::ProviderReexecution, cfg, false).is_ok());
 
         let mut tp = ReplayConfiguration::default();
         tp.tool_policies.insert(

@@ -29,7 +29,8 @@ use std::time::Duration as StdDuration;
 use chrono::{DateTime, Duration, Utc};
 use craft_domain::clock::Clock;
 use craft_domain::entities::{
-    ApprovalRequest, Approver, DecisionKind, DecisionOutcome, NewApprovalRequest, PolicyEffect,
+    ApprovalRequest, Approver, DecisionKind, DecisionOutcome, NewApprovalRequest, PermissionMode,
+    PolicyEffect,
 };
 use craft_domain::ids::{ApprovalId, PolicyId};
 use craft_domain::state::ApprovalStatus;
@@ -40,7 +41,7 @@ use tokio_util::sync::CancellationToken;
 use crate::audit::{AuditKind, AuditRecord, AuditSink};
 use crate::engine::{Decision, Evaluation, PolicyEngine, ReasonKind};
 use crate::error::PermissionError;
-use crate::grant::{GrantError, GrantLimits, GrantSpec, build_grant_rules};
+use crate::grant::{GrantError, GrantLimits, GrantSpec, grant_rules_for_approval, offered_scopes};
 use crate::permit::{ExecutionPermit, PermitSource, request_fingerprint};
 use crate::request::{AuthContext, PermissionRequest, Target};
 use crate::sink::{
@@ -60,6 +61,9 @@ pub enum DenialCause {
     ApprovalExpired(ApprovalId),
     /// The approval was cancelled.
     ApprovalCancelled(ApprovalId),
+    /// The session's permission mode forbids the action (`plan` mode is
+    /// read-only).
+    PermissionMode(PermissionMode),
 }
 
 /// Result of [`PermissionBroker::authorize`].
@@ -187,6 +191,9 @@ pub struct BrokerConfig {
     pub poll_interval: StdDuration,
     /// Limits for grants created from approvals.
     pub grant_limits: GrantLimits,
+    /// Operator switch for [`PermissionMode::Bypass`]. Off by default: a
+    /// session whose stored mode is `bypass` is then evaluated as `default`.
+    pub allow_bypass_mode: bool,
 }
 
 impl Default for BrokerConfig {
@@ -196,6 +203,7 @@ impl Default for BrokerConfig {
             permit_ttl: Duration::minutes(5),
             poll_interval: StdDuration::from_millis(500),
             grant_limits: GrantLimits::default(),
+            allow_bypass_mode: false,
         }
     }
 }
@@ -342,8 +350,12 @@ impl PermissionBroker {
     ) -> Result<Authorization, PermissionError> {
         let now = self.clock.now();
         let rules = self.policies.rules_for(&req.scope).await?;
-        let engine =
-            PolicyEngine::new(self.config.default_policy, self.redactor.clone()).with_rules(rules);
+        // The mode is durable session state read from the control plane,
+        // never something the caller supplies; a failed read fails closed.
+        let mode = self.policies.permission_mode(&req.scope).await?;
+        let engine = PolicyEngine::new(self.config.default_policy, self.redactor.clone())
+            .with_rules(rules)
+            .with_mode(mode, self.config.allow_bypass_mode);
         let eval = engine.evaluate(&req, now);
 
         match eval.decision {
@@ -374,9 +386,14 @@ impl PermissionBroker {
                     None,
                 ))
                 .await;
+                let cause = if eval.reason_kind == ReasonKind::PermissionMode {
+                    DenialCause::PermissionMode(engine.effective_mode())
+                } else {
+                    DenialCause::Policy
+                };
                 Ok(Authorization::Denied {
                     evaluation: eval,
-                    cause: DenialCause::Policy,
+                    cause,
                 })
             }
             Decision::Ask => self.ask(&req, ctx, eval, now).await,
@@ -463,7 +480,7 @@ impl PermissionBroker {
             &self.redact(&format!("{target_summary} | {}", eval.reason)),
             MAX_PAYLOAD_CHARS,
         );
-        let request = ApprovalRequest::new(
+        let mut request = ApprovalRequest::new(
             NewApprovalRequest {
                 session_id: req.scope.session_id,
                 turn_id: ctx.turn_id,
@@ -495,6 +512,9 @@ impl PermissionBroker {
             workspace_root: req.workspace_root.clone(),
             grantable_target,
         };
+        // Offer exactly the grant scopes `resolve` would accept, so a client
+        // never shows an option that the broker then refuses.
+        request.offered_scopes = offered_scopes(&subject, &request.rule, &self.config.grant_limits);
         let record = ApprovalRecord {
             request: request.clone(),
             subject,
@@ -705,15 +725,9 @@ impl PermissionBroker {
         approver: Approver,
         now: DateTime<Utc>,
     ) -> Result<Vec<PolicyId>, GrantError> {
-        if record.request.rule.required_approvals() != 1 {
-            return Err(GrantError::NotGrantable(
-                "grants are only available for single-approver rules".into(),
-            ));
-        }
-        let rules = build_grant_rules(
-            &record.subject,
+        let rules = grant_rules_for_approval(
+            record,
             spec,
-            record.request.id,
             approver.user_id,
             now,
             &self.config.grant_limits,

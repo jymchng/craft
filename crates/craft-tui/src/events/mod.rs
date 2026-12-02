@@ -51,6 +51,12 @@ pub enum InputEvent {
     /// The mouse wheel: rows to scroll, negative is up. Only delivered when
     /// mouse reporting is enabled; every scroll also has a key.
     Scroll(i16),
+    /// A left click at `(column, row)` of the terminal. Only delivered when
+    /// mouse reporting is enabled; every click target also has a key.
+    Click(u16, u16),
+    /// The text the user wrote in the external editor, or why editing
+    /// failed (the draft is then unchanged).
+    Edited(Result<String, String>),
 }
 
 /// A piece of text that is being produced right now, outside the durable
@@ -246,6 +252,11 @@ pub struct TuiFailure {
     pub kind: FailureKind,
     /// Message for the user (never contains credentials).
     pub message: String,
+    /// JSON-RPC error code of a server refusal (`-32005`, ...).
+    pub rpc_code: Option<i64>,
+    /// The structured `details` of a server refusal (`details.code`,
+    /// `details.reason`, ...). Matching is on these, never on the message.
+    pub details: Option<serde_json::Value>,
 }
 
 impl TuiFailure {
@@ -256,7 +267,23 @@ impl TuiFailure {
             class,
             kind,
             message: message.into(),
+            rpc_code: None,
+            details: None,
         }
+    }
+
+    /// The same failure with the server's error code and details.
+    #[must_use]
+    pub fn with_rpc(mut self, code: i64, details: Option<serde_json::Value>) -> Self {
+        self.rpc_code = Some(code);
+        self.details = details;
+        self
+    }
+
+    /// `details.<field>` of a server refusal, when it is a string.
+    #[must_use]
+    pub fn detail(&self, field: &str) -> Option<&str> {
+        self.details.as_ref()?.get(field)?.as_str()
     }
 
     /// An application failure without a finer reason.

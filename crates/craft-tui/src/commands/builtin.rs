@@ -4,9 +4,11 @@
 //! extension would. Handlers only emit typed actions.
 //!
 //! Every slash name required by the product spec (PRD 07 §6.7) is registered.
-//! Those that map onto protocol methods work. Those that need a Craft
-//! capability that does not exist yet (`/model`, `/permissions`, `/plan`,
-//! `/compact`) are registered as *unavailable*
+//! Those that map onto protocol methods work; the session controls
+//! (`/model`, `/compact`, `/context`, `/usage`, `/diff`) live in
+//! [`super::controls`] and are offered when the server lists their methods.
+//! Those that need a Craft capability that does not exist yet
+//! (`/permissions`, `/plan`) are registered as *unavailable*
 //! ([`CommandDefinition::unavailable`]): they stay in the completion list,
 //! the palette and the help, dimmed, and say exactly which capability is
 //! missing. Nothing is faked.
@@ -170,6 +172,17 @@ fn definitions() -> Vec<CommandDefinition> {
         .describe("child agents of this session; Enter opens one")
         .available(need_session),
         CommandDefinition::simple(
+            "agents.show",
+            "Agent hub",
+            Cat::Navigation,
+            vec![TuiAction::Client(ClientAction::LeaveToHub)],
+        )
+        .slash("hub")
+        .describe(
+            "every session at a glance (Left twice on an empty composer); the open session \
+             keeps running",
+        ),
+        CommandDefinition::simple(
             "nav.conversation",
             "Back to the conversation",
             Cat::Navigation,
@@ -295,6 +308,20 @@ fn definitions() -> Vec<CommandDefinition> {
         .slash("archive")
         .describe("remove this session from the active listings (asks first)")
         .available(need_session),
+        CommandDefinition::new("session.rename", "Rename this session", Cat::Session, |ctx| {
+            let title = ctx.args.trim();
+            if title.is_empty() {
+                return Err("the new name is missing: /rename <name>".to_owned());
+            }
+            if title.chars().count() > 200 {
+                return Err("a session name has at most 200 characters".to_owned());
+            }
+            Ok(vec![TuiAction::App(AppCommand::Rename(title.to_owned()))])
+        })
+        .slash("rename")
+        .args("<name>")
+        .describe("give this session a new title (all clients see it)")
+        .available(need_session),
         CommandDefinition::new("session.fork", "Fork this session", Cat::Session, |ctx| {
             Ok(vec![TuiAction::App(AppCommand::Fork {
                 title: (!ctx.args.is_empty()).then(|| ctx.args.to_owned()),
@@ -303,6 +330,17 @@ fn definitions() -> Vec<CommandDefinition> {
         .slash("fork")
         .args("[title]")
         .describe("continue in a copy of this session")
+        .available(need_session),
+        CommandDefinition::new(
+            "session.rewind",
+            "Rewind to a prompt",
+            Cat::Session,
+            |_| Ok(vec![TuiAction::App(AppCommand::OpenRewind)]),
+        )
+        .slash("rewind")
+        .alias("checkpoint")
+        .alias("undo")
+        .describe("restore files and/or the conversation to before a prompt (also Esc Esc)")
         .available(need_session),
         CommandDefinition::new(
             "session.mode",
@@ -371,6 +409,38 @@ fn definitions() -> Vec<CommandDefinition> {
         )
         .slash("unqueue")
         .describe("remove every input that is still queued locally"),
+        CommandDefinition::new("transcript.copy", "Copy a response", Cat::Conversation, |ctx| {
+            let view = ctx.state.view().ok_or("no session is open")?;
+            let nth: usize = if ctx.args.is_empty() {
+                1
+            } else {
+                ctx.args
+                    .parse()
+                    .ok()
+                    .filter(|n| *n > 0)
+                    .ok_or_else(|| format!("`{}` is not a positive number", ctx.args))?
+            };
+            let text = view
+                .items
+                .iter()
+                .rev()
+                .filter(|item| item.item.kind == craft_protocol::dto::ItemKind::AssistantMessage)
+                .filter_map(|item| item.text())
+                .filter(|text| !text.trim().is_empty())
+                .nth(nth - 1)
+                .ok_or_else(|| {
+                    if nth == 1 {
+                        "there is no response to copy yet".to_owned()
+                    } else {
+                        format!("there are fewer than {nth} responses")
+                    }
+                })?;
+            Ok(vec![TuiAction::Ui(UiAction::Copy(text.to_owned()))])
+        })
+        .slash("copy")
+        .args("[N]")
+        .describe("copy the latest response (or the Nth latest) to the clipboard as Markdown")
+        .available(need_session),
         CommandDefinition::simple(
             "transcript.detail",
             "Toggle the detailed view",
@@ -465,13 +535,6 @@ fn definitions() -> Vec<CommandDefinition> {
         ),
         // ----- need a Craft capability that does not exist yet -----
         CommandDefinition::unavailable(
-            "model",
-            "Select the model",
-            "choose the model of this session",
-            "a durable session-level model change: `session.update` accepts only title, \
-             description, tags and metadata",
-        ),
-        CommandDefinition::unavailable(
             "permissions",
             "Permission rules",
             "list and edit permission rules",
@@ -484,12 +547,6 @@ fn definitions() -> Vec<CommandDefinition> {
             "plan first, execute after approval",
             "a plan mode enforced by the application: a session mode that denies write, shell \
              and git permissions and gates execution on approval",
-        ),
-        CommandDefinition::unavailable(
-            "compact",
-            "Compact the conversation",
-            "summarise older context",
-            "a protocol method that triggers compaction: the runtime compacts automatically",
         ),
         // ----- interface primitives (bound to keys) -----
         ui("ui.up", "Up", UiAction::Move(-1)),
@@ -548,10 +605,82 @@ fn definitions() -> Vec<CommandDefinition> {
             "Send to the running turn now",
             ComposerAction::Steer,
         ),
+        composer(
+            "conversation.leave_to_hub",
+            "Cursor left; twice on an empty composer: the agent hub",
+            ComposerAction::LeaveLeft,
+        ),
+        screen(
+            "agents.enter",
+            "Open the row, fold the group, or start the typed task",
+            "hub:enter",
+        ),
+        screen("agents.open", "Open the selected session", "hub:open"),
+        screen("agents.peek", "Peek at the selected session", "hub:peek"),
+        screen("agents.group_prev", "Previous group", "hub:group_prev"),
+        screen("agents.group_next", "Next group", "hub:group_next"),
+        screen("agents.pin", "Pin or unpin the session", "hub:pin"),
+        screen("agents.rename", "Rename the session", "hub:rename"),
+        screen("agents.find", "Filter the sessions", "hub:find"),
+        screen(
+            "agents.stop",
+            "Interrupt the session; again: archive",
+            "hub:stop",
+        ),
+        screen(
+            "agents.children",
+            "List the child sessions under the row",
+            "hub:children",
+        ),
+        screen("agents.help", "Help (input empty)", "hub:help"),
         screen(
             "composer.expand_pastes",
             "Show collapsed pastes",
             "expand_pastes",
+        ),
+        composer(
+            "composer.stash",
+            "Stash or restore the draft",
+            ComposerAction::Stash,
+        )
+        .describe("put the draft aside and bring it back (nothing to stash: browse sessions)"),
+        composer(
+            "composer.external_editor",
+            "Edit in $EDITOR",
+            ComposerAction::ExternalEditor,
+        )
+        .describe("edit the draft in $VISUAL or $EDITOR"),
+        composer(
+            "composer.shortcuts",
+            "Show shortcuts",
+            ComposerAction::Shortcuts,
+        )
+        .describe("the most used keys, under the composer"),
+        screen(
+            "composer.history_scope",
+            "Search this session, workspace or all",
+            "history_scope",
+        ),
+        screen(
+            "transcript.search",
+            "Search the transcript",
+            "transcript_search",
+        )
+        .describe("find text in the conversation; Enter goes to older matches"),
+        screen(
+            "transcript.search_next",
+            "Next (older) match",
+            "transcript_search_next",
+        ),
+        screen(
+            "transcript.prev_prompt",
+            "Jump to the previous prompt",
+            "prev_prompt",
+        ),
+        screen(
+            "transcript.next_prompt",
+            "Jump to the next prompt",
+            "next_prompt",
         ),
         screen(
             "transcript.focus_prev",
@@ -624,6 +753,7 @@ fn definitions() -> Vec<CommandDefinition> {
             })])
         }),
     ];
+    commands.extend(super::controls::definitions());
     for number in 1..=PROMPT_DIGITS {
         commands.push(ui(
             &format!("prompt.pick{number}"),
@@ -659,6 +789,9 @@ pub fn register_keybindings(keys: &mut KeybindingRegistry) {
     };
     let global = || KeyScope::Global;
     let composer = || KeyScope::component("composer");
+    let composer_empty = || KeyScope::component("composer-empty");
+    let history_search = || KeyScope::component("history-search");
+    let transcript_search = || KeyScope::component("transcript-search");
     let transcript = || KeyScope::component("transcript");
     let list = || KeyScope::component("list");
     let search = || KeyScope::component("search");
@@ -668,6 +801,7 @@ pub fn register_keybindings(keys: &mut KeybindingRegistry) {
     let palette = || KeyScope::component("palette");
     let form = || KeyScope::component("form");
     let sessions = || KeyScope::screen(routes::SESSIONS);
+    let hub = || KeyScope::screen(routes::AGENTS);
     let table: Vec<(KeyScope, KeyChord, &str)> = vec![
         // ----- global -----
         (global(), ctrl(Char('q')), "app.exit"),
@@ -700,10 +834,26 @@ pub fn register_keybindings(keys: &mut KeybindingRegistry) {
         (composer(), ctrl(Home), "ui.first"),
         (composer(), ctrl(End), "ui.last"),
         (composer(), ctrl(Char('o')), "transcript.detail"),
+        // Claude Code's keys; Ctrl+S and Ctrl+G keep their global meaning
+        // (sessions, palette) everywhere but the composer.
+        (composer(), ctrl(Char('s')), "composer.stash"),
+        (composer(), ctrl(Char('g')), "composer.external_editor"),
+        (composer(), ctrl(Char('f')), "transcript.search"),
+        (composer(), alt(Char('{')), "transcript.prev_prompt"),
+        (composer(), alt(Char('}')), "transcript.next_prompt"),
+        (composer_empty(), plain(Char('?')), "composer.shortcuts"),
+        (history_search(), ctrl(Char('s')), "composer.history_scope"),
+        (transcript_search(), plain(Enter), "transcript.search_next"),
+        (
+            transcript_search(),
+            ctrl(Char('f')),
+            "transcript.search_next",
+        ),
         (composer(), ctrl(Up), "transcript.focus_prev"),
         (composer(), ctrl(Down), "transcript.focus_next"),
         (composer(), alt(Char('k')), "transcript.focus_prev"),
         (composer(), alt(Char('j')), "transcript.focus_next"),
+        (composer(), plain(Left), "conversation.leave_to_hub"),
         // ----- a focused transcript item -----
         (transcript(), plain(Enter), "transcript.toggle"),
         (transcript(), plain(Tab), "transcript.open_child"),
@@ -727,6 +877,25 @@ pub fn register_keybindings(keys: &mut KeybindingRegistry) {
         (sessions(), plain(Char('/')), "ui.search"),
         (sessions(), plain(Char('n')), "nav.new-session"),
         (sessions(), plain(Char('x')), "ui.archive"),
+        // ----- agent hub (the dispatch input has the focus) -----
+        (hub(), plain(Up), "ui.up"),
+        (hub(), plain(Down), "ui.down"),
+        (hub(), plain(PageUp), "ui.page_up"),
+        (hub(), plain(PageDown), "ui.page_down"),
+        (hub(), plain(Home), "ui.first"),
+        (hub(), plain(End), "ui.last"),
+        (hub(), plain(Enter), "agents.enter"),
+        (hub(), plain(Right), "agents.open"),
+        (hub(), plain(Char(' ')), "agents.peek"),
+        (hub(), plain(Esc), "ui.cancel"),
+        (hub(), alt(Up), "agents.group_prev"),
+        (hub(), alt(Down), "agents.group_next"),
+        (hub(), alt(Char('p')), "agents.pin"),
+        (hub(), alt(Char('r')), "agents.rename"),
+        (hub(), ctrl(Char('f')), "agents.find"),
+        (hub(), alt(Char('x')), "agents.stop"),
+        (hub(), plain(Tab), "agents.children"),
+        (hub(), plain(Char('?')), "agents.help"),
         // ----- search field -----
         (search(), plain(Enter), "ui.activate"),
         (search(), plain(Esc), "ui.cancel"),
@@ -767,6 +936,7 @@ pub fn register_keybindings(keys: &mut KeybindingRegistry) {
     for (scope, chord, command) in table {
         keys.bind_default(scope, chord, command);
     }
+    super::controls::register_keybindings(keys);
     for number in 1..=PROMPT_DIGITS {
         let digit = char::from_digit(u32::try_from(number).unwrap_or(0), 10).unwrap_or('0');
         keys.bind_default(

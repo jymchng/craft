@@ -1,12 +1,15 @@
 //! Server configuration: listeners and limits from `[server]`, with the
-//! command-line overrides applied.
+//! command-line overrides applied, and the configuration-declared API tokens.
 
 use std::net::SocketAddr;
 use std::path::PathBuf;
+use std::sync::Arc;
 use std::time::Duration;
 
-use craft_config::{CraftConfig, CraftPaths};
-use craft_server::ServerConfig;
+use craft_config::{AuthMode, CraftConfig, CraftPaths};
+use craft_observability::Redactor;
+use craft_provider::{ChainResolver, CredentialResolver, CredentialSpec};
+use craft_server::{ConfigToken, ServerConfig};
 
 use crate::error::DaemonError;
 
@@ -57,6 +60,48 @@ pub fn config(
     Ok(server)
 }
 
+/// The configuration path of the server's bearer token reference.
+pub const AUTH_TOKEN_REFERENCE: &str = "server.auth.token";
+
+/// Resolve the token references declared in `[server.auth]` (`env` or
+/// `file`; the file must be private, `chmod 600`). The values are registered
+/// with `redactor` and are only ever handed to the token store, which keeps a
+/// salted digest; they are never logged.
+///
+/// # Errors
+///
+/// [`DaemonError::Config`] when `mode = "token"` and the reference cannot be
+/// resolved (missing variable, unreadable or public file, keyring). With
+/// `mode = "none"` an unresolvable reference is only warned about: no token
+/// is imported (a previously imported one is revoked by the import).
+pub async fn config_tokens(
+    config: &CraftConfig,
+    redactor: &Arc<Redactor>,
+) -> Result<Vec<ConfigToken>, DaemonError> {
+    let Some(reference) = &config.server.auth.token else {
+        return Ok(Vec::new());
+    };
+    let resolver = ChainResolver::standard(Some(Arc::clone(redactor)));
+    match resolver.resolve(&CredentialSpec::from(reference)).await {
+        Ok(secret) => Ok(vec![ConfigToken {
+            reference: AUTH_TOKEN_REFERENCE.to_owned(),
+            secret,
+        }]),
+        Err(e) if config.server.auth.mode == AuthMode::Token => Err(DaemonError::Config(format!(
+            "{AUTH_TOKEN_REFERENCE}: cannot resolve the token reference: {e}"
+        ))),
+        Err(e) => {
+            tracing::warn!(
+                component = "daemon",
+                reference = AUTH_TOKEN_REFERENCE,
+                error = %e,
+                "configured token reference cannot be resolved; it is not imported"
+            );
+            Ok(Vec::new())
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -81,6 +126,42 @@ mod tests {
 
         let custom = PathBuf::from("/tmp/elsewhere/craft.sock");
         assert_eq!(socket_path(&cfg, &paths, Some(&custom)), custom);
+    }
+
+    #[tokio::test]
+    async fn token_references_resolve_from_private_files_only() {
+        let dir = tempfile::tempdir().unwrap();
+        let redactor = Arc::new(Redactor::new().unwrap());
+        let mut cfg = CraftConfig::default();
+        assert!(config_tokens(&cfg, &redactor).await.unwrap().is_empty());
+
+        let path = dir.path().join("token");
+        std::fs::write(&path, "test-token-from-file\n").unwrap();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600)).unwrap();
+        }
+        cfg.server.auth.mode = AuthMode::Token;
+        cfg.server.auth.token = Some(craft_config::CredentialRef::File(path.clone()));
+        let tokens = config_tokens(&cfg, &redactor).await.unwrap();
+        assert_eq!(tokens.len(), 1);
+        assert_eq!(tokens[0].reference, AUTH_TOKEN_REFERENCE);
+        assert_eq!(tokens[0].secret.expose(), "test-token-from-file");
+        assert!(!format!("{tokens:?}").contains("test-token-from-file"));
+
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o644)).unwrap();
+            assert!(matches!(
+                config_tokens(&cfg, &redactor).await,
+                Err(DaemonError::Config(_))
+            ));
+            // Without token mode an unusable reference is skipped, not fatal.
+            cfg.server.auth.mode = AuthMode::None;
+            assert!(config_tokens(&cfg, &redactor).await.unwrap().is_empty());
+        }
     }
 
     #[test]

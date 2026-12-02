@@ -53,14 +53,36 @@ async fn execution_methods() {
         -32007,
     )
     .await;
-    // timeline has no backing projection yet
+    // the unified timeline is ordered by sequence and pages
     let t = fx
-        .err(
+        .ok(
             "execution.timeline",
-            json!({"session_id": s.id.to_string()}),
+            json!({"session_id": s.id.to_string(), "limit": 1}),
         )
         .await;
-    assert_eq!(t["data"]["details"]["not_implemented"], true);
+    let entries = t["entries"].as_array().unwrap();
+    assert_eq!(entries.len(), 1, "{t}");
+    assert_eq!(entries[0]["sequence"], 1);
+    assert!(t["head_event_sequence"].as_u64().unwrap() >= 1);
+    let filtered = fx
+        .ok(
+            "execution.timeline",
+            json!({"session_id": s.id.to_string(), "filter": {"types": ["session.*"]}}),
+        )
+        .await;
+    assert!(
+        filtered["entries"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|e| e["event_type"].as_str().unwrap().starts_with("session."))
+    );
+    fx.err_code(
+        "execution.timeline",
+        json!({"session_id": foreign.id.to_string()}),
+        -32004,
+    )
+    .await;
     fx.shutdown().await;
 }
 
@@ -200,10 +222,15 @@ async fn checkpoint_and_transcript_reads() {
     );
     fx.err_code("checkpoint.get", json!({"checkpoint_id": "ses_x"}), -32602)
         .await;
-    let e = fx
-        .err("checkpoint.create", json!({"session_id": s.id.to_string()}))
+    let created = fx
+        .ok(
+            "checkpoint.create",
+            json!({"session_id": s.id.to_string(), "label": "before refactor"}),
+        )
         .await;
-    assert_eq!(e["data"]["details"]["not_implemented"], true);
+    assert_eq!(created["checkpoint"]["trigger"], "explicit", "{created}");
+    assert_eq!(created["checkpoint"]["label"], "before refactor");
+    assert!(created["checkpoint"]["content_hash"].as_str().is_some());
     // transcript of a session with no entries is empty but well formed
     let t = fx
         .ok("transcript.get", json!({"session_id": s.id.to_string()}))
@@ -326,13 +353,16 @@ async fn agent_spawn_list_get_cancel_and_diagnostics() {
             fx.ok("agent.cancel", json!({"delegation_id": id})).await;
         }
     }
+    // `agent.delegate` is implemented (orchestration): a session is not a
+    // child of itself, so delegating to it is not found.
     let e = fx
-        .err(
+        .err_code(
             "agent.delegate",
             json!({"parent_session_id": s.id.to_string(), "child_session_id": s.id.to_string(), "task_description": "x"}),
+            -32004,
         )
         .await;
-    assert_eq!(e["data"]["details"]["not_implemented"], true);
+    assert_ne!(e["data"]["details"]["not_implemented"], true);
     fx.err_code(
         "agent.list",
         json!({"session_id": craft_domain::ids::SessionId::new().to_string()}),
@@ -353,5 +383,133 @@ async fn agent_spawn_list_get_cancel_and_diagnostics() {
     let admin = fx.token_conn(&["admin"], &[]).await;
     let r = admin.call("diagnostics.run", json!({})).await.unwrap();
     ns_dbg_support::conform("diagnostics.run", &r);
+    fx.shutdown().await;
+}
+
+#[tokio::test]
+async fn replay_lifecycle_traces_and_export_gating_over_the_wire() {
+    let fx = Fx::new().await;
+    let s = fx.session("replay").await;
+    let e = fx.execution(s.id).await;
+    let caps = [
+        "transcript.read",
+        "debug.inspect",
+        "trace.read",
+        "replay.create",
+        "replay.run",
+        "diagnostics.export",
+    ];
+    let c = fx.token_conn(&caps, &caps).await;
+
+    // Inspection executes nothing and completes at start.
+    let created = c
+        .call(
+            "replay.create",
+            json!({"session_id": s.id.to_string(), "mode": "inspection",
+                   "source": {"execution_id": e.id.to_string()}, "label": "look"}),
+        )
+        .await
+        .unwrap();
+    ns_dbg_support::conform("replay.create", &created);
+    assert_eq!(created["replay"]["status"], "created");
+    assert_eq!(created["replay"]["side_effects_possible"], false);
+    assert_eq!(created["replay"]["label"], "look");
+    let id = created["replay"]["id"].clone();
+    let started = c
+        .call("replay.start", json!({"replay_id": id}))
+        .await
+        .unwrap();
+    ns_dbg_support::conform("replay.start", &started);
+    assert_eq!(started["replay"]["status"], "completed");
+    let got = c
+        .call("replay.get", json!({"replay_id": id}))
+        .await
+        .unwrap();
+    ns_dbg_support::conform("replay.get", &got);
+    let cmp = c
+        .call("replay.compare", json!({"replay_id": id}))
+        .await
+        .unwrap();
+    ns_dbg_support::conform("replay.compare", &cmp);
+    assert_eq!(cmp["comparison"]["outcome"], "incomplete");
+    let tl = c
+        .call("replay.timeline", json!({"replay_id": id}))
+        .await
+        .unwrap();
+    ns_dbg_support::conform("replay.timeline", &tl);
+    // A finished replay cannot be cancelled.
+    let err = c
+        .call("replay.cancel", json!({"replay_id": id}))
+        .await
+        .unwrap_err();
+    assert_ne!(common::code(&err), -32603, "{err}");
+
+    // Provider re-execution needs the explicit confirmation ...
+    let pr = c
+        .call(
+            "replay.create",
+            json!({"session_id": s.id.to_string(), "mode": "provider_reexecution",
+                   "source": {"execution_id": e.id.to_string()}, "config": {"model": "other"}}),
+        )
+        .await
+        .unwrap();
+    assert_eq!(pr["replay"]["provider_calls_possible"], true);
+    let pid = pr["replay"]["id"].clone();
+    let err = c
+        .call("replay.start", json!({"replay_id": pid}))
+        .await
+        .unwrap_err();
+    assert_eq!(common::code(&err), -32028, "{err}");
+    // ... and a replay-capable runtime (this server has none).
+    let err = c
+        .call(
+            "replay.start",
+            json!({"replay_id": pid, "confirm_side_effects": true}),
+        )
+        .await
+        .unwrap_err();
+    assert_eq!(common::code(&err), -32009, "{err}");
+    // Inapplicable overrides are rejected, not ignored.
+    let err = c
+        .call(
+            "replay.create",
+            json!({"session_id": s.id.to_string(), "mode": "inspection",
+                   "source": {"execution_id": e.id.to_string()}, "config": {"model": "x"}}),
+        )
+        .await
+        .unwrap_err();
+    assert_ne!(common::code(&err), -32603, "{err}");
+    // A foreign session's execution is invisible.
+    let foreign = fx.foreign_session().await;
+    let err = c
+        .call(
+            "replay.create",
+            json!({"session_id": foreign.id.to_string(), "mode": "inspection",
+                   "source": {"execution_id": e.id.to_string()}}),
+        )
+        .await
+        .unwrap_err();
+    assert_eq!(common::code(&err), -32004, "{err}");
+
+    // Traces: unknown ids are not found.
+    let err = c
+        .call(
+            "trace.get",
+            json!({"trace_id": craft_domain::trace::TraceId::new().to_string()}),
+        )
+        .await
+        .unwrap_err();
+    assert_eq!(common::code(&err), -32004, "{err}");
+
+    // Raw export needs the separate grant.
+    let err = c
+        .call(
+            "diagnostics.export",
+            json!({"session_id": s.id.to_string(), "capture_level": "diagnostic",
+                   "include_raw": true, "reason": "investigating"}),
+        )
+        .await
+        .unwrap_err();
+    assert_eq!(common::code(&err), -32029, "{err}");
     fx.shutdown().await;
 }

@@ -54,7 +54,7 @@ fn main() -> std::process::ExitCode {
                 return error.code;
             }
         };
-        craft_cli::run(&mut ctx, cli.command).await
+        craft_cli::run_with(&mut ctx, cli.command, &cli.launch).await
     });
     // Blocking readers (stdin, a followed log file) must not keep the process
     // alive after the command finished.

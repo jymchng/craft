@@ -34,6 +34,14 @@ keep the newest one until the upgraded daemon has run for a while).
 Encrypt backups at rest if the database may contain sensitive transcripts. Session content is
 stored in clear text in the database file.
 
+API tokens (schema version 2, table `api_tokens`) are stored as salted SHA-256 digests only: a
+backup never contains a usable token. Restoring a backup restores the token **states** of that
+moment: a token revoked after the backup was taken is active again after the restore. Revoke such
+tokens again (`auth.token.list {"include_inactive": true}` shows what exists) or rotate the
+configured `[server.auth] token`, which is re-imported from the configuration at every start.
+Restoring a version 1 backup with a version 2 binary upgrades it on start (the table is created
+empty: every minted token must be re-created).
+
 ## Restore
 
 Restore is **offline**: stop the daemon first.

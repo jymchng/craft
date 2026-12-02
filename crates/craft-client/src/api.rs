@@ -213,6 +213,7 @@ api_namespaces! {
         authenticate => "auth.authenticate", AuthAuthenticate(m::AuthAuthenticateParams) -> m::AuthAuthenticateResult;
         token_create => "auth.token.create", AuthTokenCreate(m::AuthTokenCreateParams) -> m::AuthTokenCreateResult;
         token_revoke => "auth.token.revoke", AuthTokenRevoke(m::AuthTokenRevokeParams) -> m::AuthTokenRevokeResult;
+        token_list => "auth.token.list", AuthTokenList(m::AuthTokenListParams) -> m::AuthTokenListResult;
     }
     clients => ClientsApi, "client" {
         hello => "client.hello", ClientHello(m::ClientHelloParams) -> m::ClientHelloResult;
@@ -263,6 +264,12 @@ api_namespaces! {
         compact => "session.compact", SessionCompact(m::SessionCompactParams) -> m::SessionCompactResult;
         context => "session.context", SessionContext(m::SessionIdParams) -> m::SessionContextResult;
         usage => "session.usage", SessionUsage(m::SessionIdParams) -> m::SessionUsageResult;
+        set_permission_mode => "session.set_permission_mode", SessionSetPermissionMode(m::SessionSetPermissionModeParams) -> m::SessionResult;
+        rewind => "session.rewind", SessionRewind(m::SessionRewindParams) -> m::SessionRewindResult;
+        checkpoints_list => "session.checkpoints.list", SessionCheckpointsList(m::SessionCheckpointsListParams) -> m::SessionCheckpointsListResult;
+    }
+    files => FilesApi, "files" {
+        changed => "files.changed", FilesChanged(m::FilesChangedParams) -> m::FilesChangedResult;
     }
     turns => TurnsApi, "turn" {
         start => "turn.start", TurnStart(m::TurnStartParams) -> m::TurnStartResult;
@@ -282,6 +289,7 @@ api_namespaces! {
         approve => "permission.approve", PermissionApprove(m::PermissionApproveParams) -> m::PermissionDecisionResult;
         reject => "permission.reject", PermissionReject(m::PermissionRejectParams) -> m::PermissionDecisionResult;
         update_policy => "permission.update_policy", PermissionUpdatePolicy(m::PermissionUpdatePolicyParams) -> m::PermissionUpdatePolicyResult;
+        list_policies => "permission.list_policies", PermissionListPolicies(m::PermissionListPoliciesParams) -> m::PermissionListPoliciesResult;
     }
     runtimes => RuntimesApi, "runtime" {
         get => "runtime.get", RuntimeGet(m::RuntimeGetParams) -> m::RuntimeResult;

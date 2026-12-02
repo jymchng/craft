@@ -85,6 +85,15 @@ pub trait ReplayStore: Send + Sync {
         session: &SessionId,
         page: &PageRequest,
     ) -> PortResult<Page<ReplayManifest>>;
+
+    /// Replays in `status` ordered by `(created_at, id)`, at most `limit`
+    /// (clamped to the page maximum). Used by the replay reconciler to find
+    /// running replays after a restart.
+    async fn list_by_status(
+        &self,
+        status: ReplayStatus,
+        limit: u32,
+    ) -> PortResult<Vec<ReplayManifest>>;
 }
 
 /// Append-only redaction records. There is no update and no delete: a

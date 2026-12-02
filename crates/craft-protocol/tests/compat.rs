@@ -192,8 +192,19 @@ fn event_catalog_matches_prd_section_8_3() {
         "replay.failed",
         "replay.diverged",
     ];
-    assert_eq!(event_types::ALL.len(), prd.len() + prd04.len());
-    for t in prd.iter().chain(prd04.iter()) {
+    // craft additions after the PRD catalogs (see docs/api/compatibility.md):
+    // permission modes, then checkpoints and rewind (ADR 0021).
+    let craft = [
+        "session.permission_mode.changed",
+        "session.rewound",
+        "files.restored",
+        "snapshot.pruned",
+    ];
+    assert_eq!(
+        event_types::ALL.len(),
+        prd.len() + prd04.len() + craft.len()
+    );
+    for t in prd.iter().chain(prd04.iter()).chain(craft.iter()) {
         assert!(event_types::is_known(t), "{t} missing from the catalog");
     }
     let unique: std::collections::BTreeSet<_> = event_types::ALL.iter().collect();

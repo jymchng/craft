@@ -24,12 +24,15 @@
 //!   `session.created` and `session.deleted` carry enough to rebuild a DTO
 //!   (the deleted one has the deleting user as `owner_id`, an empty title and
 //!   status `archived`); the others are an error for that event.
-//! * `permission.evaluated` without a tool execution: the documented payload
-//!   requires `tool_invocation_id`; it is derived from the event id and
-//!   `tool_name` is the permission category.
-//! * `replay.*`: the server has no replay store yet, so the manifest is built
-//!   from the event alone (`replay.started` / `.completed` / `.failed` know
-//!   only the id and the status).
+//! * `permission.evaluated` without a tool execution: `tool_invocation_id`,
+//!   `tool_execution_id` and `tool_name` are absent (never invented); the
+//!   `category` says what was evaluated.
+//! * `replay.*`: the manifest is the stored one (current state, like every
+//!   other resource), with the status the event announces; only when the
+//!   manifest is gone (deleted session data) is it rebuilt from the event
+//!   alone. `replay.diverged` carries the structured divergence recorded with
+//!   the event; events written before that field existed get index 0 and no
+//!   sides.
 
 use chrono::{DateTime, Utc};
 use craft_domain::entities as d;
@@ -271,13 +274,16 @@ impl Ctx<'_> {
 
     // ---- permission ------------------------------------------------------
 
+    /// The stored approval, else the snapshot the event carries (events
+    /// written since snapshots exist), else one rebuilt from the event.
     fn approval(
         &self,
         id: &craft_domain::ids::ApprovalId,
+        snapshot: Option<&d::ApprovalRequest>,
         status: &str,
         extra: Value,
     ) -> HandlerResult<Value> {
-        let approval = match self.l.approvals.get(id) {
+        let approval = match self.l.approvals.get(id).or(snapshot) {
             Some(a) => permission_map::approval_request(a)?,
             None => {
                 let mut v = json!({
@@ -487,6 +493,17 @@ impl Ctx<'_> {
         status: &str,
         extra: Value,
     ) -> HandlerResult<Value> {
+        if let Some(m) = self.l.replays.get(id) {
+            let mut replay = super::super::debug::manifest(m)?;
+            if let Ok(s) = from_json::<w::ReplayStatus>(json!(status)) {
+                // The status this event announces (a cancelled replay stays
+                // `cancelled` on its failure event).
+                if !(status == "failed" && replay.status == w::ReplayStatus::Cancelled) {
+                    replay.status = s;
+                }
+            }
+            return to_value(&we::ReplayEventPayload { replay });
+        }
         let mut v = json!({
             "id": id.to_string(),
             "session_id": self.session_id(),
@@ -577,6 +594,16 @@ pub(super) fn payload(ev: &Event, l: &Loaded) -> HandlerResult<Value> {
         P::SessionExecutionModeChanged(p) => to_value(&we::ExecutionModeChangedPayload {
             from: Some(enum_to_wire(&p.from)?),
             to: enum_to_wire(&p.to)?,
+        }),
+        P::SessionPermissionModeChanged(p) => to_value(&we::PermissionModeChangedPayload {
+            from: enum_to_wire(&p.from)?,
+            to: enum_to_wire(&p.to)?,
+            changed_by: p
+                .changed_by
+                .as_ref()
+                .map(super::super::common::wire)
+                .transpose()?,
+            reason: p.reason.clone(),
         }),
         P::SessionAttached(p) => c.attachment(
             &p.attachment_id,
@@ -715,6 +742,7 @@ pub(super) fn payload(ev: &Event, l: &Loaded) -> HandlerResult<Value> {
         // ---- permission --------------------------------------------------
         P::PermissionRequested(p) => c.approval(
             &p.approval_id,
+            p.approval.as_deref(),
             "pending",
             json!({
                 "tool_execution_id": opt_str(p.tool_execution_id.as_ref()),
@@ -726,28 +754,40 @@ pub(super) fn payload(ev: &Event, l: &Loaded) -> HandlerResult<Value> {
                 "expires_at": p.expires_at,
             }),
         ),
-        P::PermissionApproved(p) => c.approval(&p.approval_id, "approved", Value::Null),
-        P::PermissionRejected(p) => c.approval(&p.approval_id, "rejected", Value::Null),
-        P::PermissionExpired(p) => c.approval(&p.approval_id, "expired", Value::Null),
+        P::PermissionApproved(p) => c.approval(
+            &p.approval_id,
+            p.approval.as_deref(),
+            "approved",
+            Value::Null,
+        ),
+        P::PermissionRejected(p) => c.approval(
+            &p.approval_id,
+            p.approval.as_deref(),
+            "rejected",
+            Value::Null,
+        ),
+        P::PermissionExpired(p) => c.approval(
+            &p.approval_id,
+            p.approval.as_deref(),
+            "expired",
+            Value::Null,
+        ),
         P::PermissionEvaluated(p) => {
+            // An evaluation is not always tied to a tool execution; the
+            // invocation id is then absent (never invented: it must resolve
+            // with `tool_invocation.get`).
             let row = p.tool_execution_id.as_ref().and_then(|id| l.tools.get(id));
-            let invocation = match &p.tool_execution_id {
-                Some(id) => tli(id)?,
-                // No tool execution exists for this evaluation: the id the
-                // documented payload requires is derived from the event id.
-                None => tli(&env.event_id)?,
-            };
             let outcome = match p.decision {
                 d::PolicyEffect::Allow => "allowed",
                 d::PolicyEffect::Deny => "denied",
                 d::PolicyEffect::Ask => "approval_required",
             };
             let payload: we::PermissionEvaluatedPayload = from_json(json!({
-                "tool_invocation_id": invocation,
-                "tool_name": row.map_or_else(
-                    || name(&p.category).as_str().unwrap_or("unknown").to_owned(),
-                    |t| t.tool_id.to_string(),
-                ),
+                "tool_invocation_id": p.tool_execution_id.as_ref().map(tli).transpose()?,
+                "tool_execution_id": opt_str(p.tool_execution_id.as_ref()),
+                "tool_name": row.map(|t| t.tool_id.to_string()),
+                "category": name(&p.category),
+                "requires_approval": p.requires_approval,
                 "decision": {
                     "outcome": outcome,
                     "policy_id": opt_str(p.policy_id.as_ref()),
@@ -1086,6 +1126,18 @@ pub(super) fn payload(ev: &Event, l: &Loaded) -> HandlerResult<Value> {
             "failed",
             json!({ "completed_at": c.at(), "error": to_value(&error_summary(&p.error))? }),
         ),
+        P::ReplayDiverged(p) if p.divergence.is_some() => {
+            let d = p
+                .divergence
+                .as_deref()
+                .map(super::super::debug::divergence)
+                .transpose()?;
+            let payload: we::ReplayDivergedPayload = from_json(json!({
+                "replay_id": p.replay_id.to_string(),
+                "divergence": d,
+            }))?;
+            to_value(&payload)
+        }
         P::ReplayDiverged(p) => {
             let payload: we::ReplayDivergedPayload = from_json(json!({
                 "replay_id": p.replay_id.to_string(),
@@ -1098,6 +1150,10 @@ pub(super) fn payload(ev: &Event, l: &Loaded) -> HandlerResult<Value> {
             }))?;
             to_value(&payload)
         }
+        // ---- checkpoints and rewind (ADR 0021): self-contained ------------
+        P::SessionRewound(p) => to_value(p),
+        P::FilesRestored(p) => to_value(p),
+        P::SnapshotPruned(p) => to_value(p),
         // ---- forward compatibility ---------------------------------------
         P::Unknown(raw) => Ok(raw.clone()),
     }

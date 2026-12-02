@@ -473,6 +473,7 @@ embedded resources). Payload schemas are versioned per event type through
 | `session.forked` | `SessionEventPayload` | Emitted on the new session (payload: new session) and on the source. |
 | `session.status.changed` | `SessionStatusChangedPayload` | Status transition. |
 | `session.execution_mode.changed` | `ExecutionModeChangedPayload` | Foreground/background/scheduled changed. |
+| `session.permission_mode.changed` | `PermissionModeChangedPayload` | The daemon-enforced permission mode changed (`from`, `to`, `changed_by`, `reason`). Applies to permission evaluations after the event; pending approvals are unaffected. |
 | `session.attached` | `SessionAttachmentPayload` | A client attached. |
 | `session.detached` | `SessionAttachmentPayload` | A client detached (never stops the session). |
 
@@ -527,11 +528,17 @@ embedded resources). Payload schemas are versioned per event type through
 
 | Event type | Payload type | Meaning |
 |---|---|---|
-| `permission.requested` | `PermissionEventPayload` | Approval request created (all authorized clients are notified). |
+| `permission.requested` | `PermissionEventPayload` | Approval request created. Delivered to **every** subscriber that may see the session, whatever capabilities it negotiated (it is session history; `interactive_approval` only governs the server-initiated `permission.request`). Whether the subscriber may decide is an authorization question answered by `permission.approve`. `approval.offered_scopes` lists the scopes an approver may choose. |
 | `permission.approved` | `PermissionEventPayload` | Approved. |
 | `permission.rejected` | `PermissionEventPayload` | Rejected. |
-| `permission.expired` | `PermissionEventPayload` | Expired; never implies approval. |
-| `permission.evaluated` | `PermissionEvaluatedPayload` | A policy was evaluated for a tool invocation: outcome, applicable policy, reason (needs `debug.inspect`). Never contains credentials. |
+| `permission.expired` | `PermissionEventPayload` | Expired; never implies approval. The waiting tool call resumes with a model-visible denial. |
+| `permission.evaluated` | `PermissionEvaluatedPayload` | A policy was evaluated for a tool invocation: outcome, applicable policy, reason (needs `debug.inspect`). `tool_invocation_id` and `tool_name` are optional (absent when no tool execution is recorded). Never contains credentials. |
+
+`permission.*` payloads carry `approval` only: the stored domain payload's
+flat fields (`approval_id`, `action_description`, ...) are not on the wire.
+For events stored before approval snapshots existed, the server rebuilds
+`approval` from the approval record, or from the event when the record is
+gone; fetch the full request with `permission.get`.
 
 ### `agent.*`
 
@@ -541,8 +548,8 @@ embedded resources). Payload schemas are versioned per event type through
 | `agent.delegated` | `AgentEventPayload` | Task delegated. |
 | `agent.started` | `AgentEventPayload` | Agent started. |
 | `agent.progress` | `AgentEventPayload` | Progress message. Live: a `stream.notify` update (`AgentProgressStreamPayload`), never sequenced. |
-| `agent.completed` | `AgentEventPayload` | Completed. |
-| `agent.failed` | `AgentEventPayload` | Failed. |
+| `agent.completed` | `AgentEventPayload` | A delegation completed: appended once (idempotency key `delegation-result:{delegation}:{attempt}`) to the **parent** log with a bounded summary; the full result is on the delegation (`AgentDelegation.result`). |
+| `agent.failed` | `AgentEventPayload` | A delegation failed or was cancelled (`error.code` `delegation.cancelled`, `delegation.invalid_output`, or the child turn's error code); appended once to the parent log. |
 
 ### `process.*`
 
@@ -619,6 +626,16 @@ plane grants, renews and revokes leases. All need `debug.inspect`.
 | `checkpoint.created` | `CheckpointEventPayload` | Checkpoint created (needs `debug.inspect`). |
 | `checkpoint.restored` | `CheckpointEventPayload` | Checkpoint restored (needs `debug.inspect`). |
 
+### Checkpoints and rewind (ADR 0021)
+
+Self-contained payloads (the domain payload as stored); none needs a capability.
+
+| Event type | Payload type | Meaning |
+|---|---|---|
+| `session.rewound` | `SessionRewoundPayload` | On the source session: a rewind was applied (`rewind_id`, `to_turn_id`, `boundary`, `mode`, `forked_session_id`, `files_restored`, `conflicts`, `forced`). |
+| `files.restored` | `FilesRestoredPayload` | On the source session after a code rewind: restored paths with their action (`rewritten`, `deleted`, `recreated`; at most 200 listed, `omitted` counts the rest), `not_restorable`, `forced_conflicts`, `shell_caveat`. |
+| `snapshot.pruned` | `SnapshotPrunedPayload` | Retention dropped the file snapshots of the oldest turns (`turn_ids`, `snapshots`, `bytes`, `reason`: `turn_limit` or `byte_limit`); those turns are no longer restorable. |
+
 ### `replay.*`
 
 All need `debug.inspect`. A replay never rewrites the original history; its events
@@ -630,7 +647,7 @@ belong to the replay's own execution.
 | `replay.started` | `ReplayEventPayload` | Replay started. |
 | `replay.completed` | `ReplayEventPayload` | Replay finished (divergences, if any, are reported separately). |
 | `replay.failed` | `ReplayEventPayload` | Replay failed. |
-| `replay.diverged` | `ReplayDivergedPayload` | A divergence from the original was detected. |
+| `replay.diverged` | `ReplayDivergedPayload` | A divergence from the original was detected. The wire `divergence` carries the index, kind, both sides and links (provider invocation, tool invocation, message) recorded with the event; events written before that was recorded have index 0 and no sides. Appended to the **replay session**, never to the source session. |
 
 ### PRD 04 names
 
@@ -663,7 +680,7 @@ conformance tests decode every row's payload from a real server.
 
 <!-- BEGIN EVENT PAYLOAD INVENTORY (generated by craft-server tests/event_conformance.rs) -->
 
-**85 event types: 83 did not conform before the fix, 2 did; all conform now.**
+**89 event types: 83 did not conform before the fix, 6 did; all conform now.**
 
 | Event type | Wire payload | Built from | Before the fix | Now |
 |---|---|---|---|---|
@@ -752,6 +769,10 @@ conformance tests decode every row's payload from a real server.
 | `replay.completed` | `ReplayEventPayload` | the event | **did not conform** (stored payload sent verbatim) | conforms |
 | `replay.failed` | `ReplayEventPayload` | the event | **did not conform** (stored payload sent verbatim) | conforms |
 | `replay.diverged` | `ReplayDivergedPayload` | the event | **did not conform** (stored payload sent verbatim) | conforms |
+| `session.permission_mode.changed` | `PermissionModeChangedPayload` | the event | conformed | conforms |
+| `session.rewound` | `SessionRewoundPayload` | the event | conformed | conforms |
+| `files.restored` | `FilesRestoredPayload` | the event | conformed | conforms |
+| `snapshot.pruned` | `SnapshotPrunedPayload` | the event | conformed | conforms |
 
 <!-- END EVENT PAYLOAD INVENTORY -->
 

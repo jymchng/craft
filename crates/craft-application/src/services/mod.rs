@@ -15,6 +15,7 @@ pub mod catalog;
 pub mod compaction;
 pub mod context;
 pub mod control;
+pub mod debug;
 pub mod diagnostics;
 pub mod error;
 pub mod event;
@@ -22,12 +23,15 @@ pub mod external;
 pub mod facade;
 pub mod hub;
 pub mod orchestration;
+pub mod permission;
 pub mod principal;
 pub mod project;
 pub mod recovery;
 pub mod relay;
+pub mod rewind;
 pub mod session;
 pub mod session_controls;
+pub mod settlement;
 pub mod snapshot;
 pub mod testing;
 pub mod transitions;
@@ -48,14 +52,19 @@ pub use context::{
     ServiceContext, ServiceLimits, SubscriptionLimits,
 };
 pub use control::StopOutcome;
+pub use debug::{
+    CreateReplay, DebugService, ExportRequest, ExportSection, ExportedBundle, ReplayService,
+    SpanView, TimelineQuery, TraceView,
+};
 pub use diagnostics::{
     ChildSummary, DiagnosticsService, Finding, InspectOptions, SessionInspection, Severity, Subject,
 };
 pub use error::{ErrorKind, ServiceError, ServiceResult};
 pub use event::{EventPage, EventService};
 pub use external::{
-    ApprovalPolicyEngine, ControlAck, DomainRulesOnly, PolicyVerdict, RuntimeControl, SteerInput,
-    TurnScheduler, WorkspaceOps, WorkspaceProvision, WorkspaceSource,
+    ApprovalPolicyEngine, ControlAck, DomainRulesOnly, EffectivePolicy, GrantOutcome, GrantRequest,
+    PolicySource, PolicyVerdict, RuntimeControl, SteerInput, TurnScheduler, WorkspaceOps,
+    WorkspaceProvision, WorkspaceSource,
 };
 pub use facade::{ServiceExtensions, Services};
 pub use hub::{
@@ -63,19 +72,26 @@ pub use hub::{
     SubscriptionFilter, SubscriptionFrame, SubscriptionHub,
 };
 pub use orchestration::{
-    ChildInspection, ChildStop, ChildView, CollectedResult, OrchestrationService, SpawnChild,
+    ChildInspection, ChildOutcome, ChildStop, ChildView, ChildWorktree, CollectedResult,
+    DelegateTask, InTurnResult, OrchestrationService, SpawnChild,
 };
+pub use permission::{MAX_MODE_REASON_CHARS, PermissionService, PolicyListing};
 pub use principal::{Grant, Principal, SessionAccess};
 pub use project::{
     CreateProject, CreateWorkspace, ProjectNeed, ProjectPatch, ProjectService, WorkspaceService,
 };
 pub use recovery::{REQUIRES_INTERVENTION_CODE, RecoveryReport, RecoveryService};
 pub use relay::{OutboxRelay, RelayHandle, RelaySink, ShutdownReport};
+pub use rewind::{
+    ChangedFile, FileChangeKind, FileRestore, FileRestoreStatus, FileSnapshotRecorder,
+    RewindOutcome, RewindRequest, RewindService, SnapshotDeps, SnapshotPolicy, TurnCheckpoint,
+};
 pub use session::{CreateSession, ForkRequest, SessionPatch, SessionService};
 pub use session_controls::{
     CompactionInfo, CompactionStarted, ContextReport, ControlsConfig, ModelChange, ModelSelection,
     ModelSource, ModelUsageTotals, SessionControlService, UsageReport,
 };
+pub use settlement::{ReactingSink, SettlementReactor};
 pub use snapshot::SessionSnapshotView;
 pub use turn::{
     MAX_INPUT_BYTES, StartDisposition, StartTurn, StartedTurn, SteerOutcome, TurnService,

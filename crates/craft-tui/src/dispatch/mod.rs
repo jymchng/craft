@@ -23,7 +23,13 @@
 //! processing: a key press and a server event are both a few microseconds of
 //! pure state transition.
 
+mod controls;
+#[cfg(test)]
+mod ergonomics_tests;
+mod hub;
 mod responses;
+
+pub use hub::{LEFT_HINT, dispatch_title};
 
 use std::collections::VecDeque;
 
@@ -40,6 +46,7 @@ use crate::app::registries::Registries;
 use crate::client::{ClientRequest, RequestId, SessionOp};
 use crate::commands::keybindings::{KeyChord, KeyScope};
 use crate::commands::{CommandError, CommandId, is_command_line};
+use crate::components::editor::HistoryContext;
 use crate::events::{
     ConnectionStatus, ErrorClass, ExtensionEvent, InputEvent, TerminalEvent, TuiEvent,
 };
@@ -48,7 +55,9 @@ use crate::layouts;
 use crate::navigation::routes;
 use crate::screens::conversation::completion::{self, Completion, CompletionKind};
 use crate::screens::conversation::prompt::{self, Decision};
-use crate::screens::{Presentation, Screen, UpdateContext};
+use crate::screens::rewind::{PickerOutcome, RewindPicker};
+use crate::screens::{Screen, UpdateContext};
+use crate::state::ui::StashedDraft;
 use crate::state::ui::{MAX_FIELD_CHARS, MAX_QUEUED_INPUTS, MAX_SESSION_STACK};
 use crate::state::{
     AppState, ApprovalPromptUi, Dialog, NOT_AVAILABLE, NoticeLevel, QueuedInput, StreamLink,
@@ -77,6 +86,8 @@ pub fn handle_event(state: &mut AppState, registries: &Registries, event: TuiEve
         }
         TuiEvent::Input(InputEvent::Paste(text)) => cx.push(UiAction::Paste(text)),
         TuiEvent::Input(InputEvent::Scroll(rows)) => cx.push(UiAction::Move(isize::from(rows))),
+        TuiEvent::Input(InputEvent::Click(column, row)) => cx.push(UiAction::Click(column, row)),
+        TuiEvent::Input(InputEvent::Edited(result)) => cx.edited(result),
         TuiEvent::Application(event) => responses::on_app_event(&mut cx, event),
         TuiEvent::Connection(status) => cx.on_connection(status),
         TuiEvent::Background(response) => responses::on_response(&mut cx, response),
@@ -97,8 +108,9 @@ pub fn handle_event(state: &mut AppState, registries: &Registries, event: TuiEve
         TuiEvent::Frame(delta) => cx.state.ui.animation.advance(delta),
         TuiEvent::Extension(event) => cx.on_extension_event(&event),
     }
-    let effects = cx.finish(popup_before);
-    if !quiet {
+    let (effects, unchanged) = cx.finish(popup_before);
+    // A background refresh that brought nothing new paints nothing.
+    if !quiet && !unchanged {
         state.ui.redraw = true;
     }
     effects
@@ -109,7 +121,7 @@ pub fn dispatch(state: &mut AppState, registries: &Registries, action: TuiAction
     let mut cx = Cx::new(state, registries);
     let popup_before = cx.popup_open();
     cx.queue.push_back(action);
-    let effects = cx.finish(popup_before);
+    let (effects, _) = cx.finish(popup_before);
     state.ui.redraw = true;
     effects
 }
@@ -134,7 +146,7 @@ pub fn start(
             session,
         )));
     }
-    let effects = cx.finish(false);
+    let (effects, _) = cx.finish(false);
     state.ui.redraw = true;
     effects
 }
@@ -146,6 +158,8 @@ struct Cx<'a> {
     fx: Vec<Effect>,
     queue: VecDeque<TuiAction>,
     steps: usize,
+    /// Set by a background answer that changed nothing on screen.
+    unchanged: bool,
 }
 
 impl<'a> Cx<'a> {
@@ -156,6 +170,7 @@ impl<'a> Cx<'a> {
             fx: Vec::new(),
             queue: VecDeque::new(),
             steps: 0,
+            unchanged: false,
         }
     }
 
@@ -163,7 +178,9 @@ impl<'a> Cx<'a> {
         self.queue.push_back(action.into());
     }
 
-    fn finish(mut self, popup_before: bool) -> Vec<Effect> {
+    /// Runs the queued actions and the invariants. Returns the effects and
+    /// whether the event changed nothing visible.
+    fn finish(mut self, popup_before: bool) -> (Vec<Effect>, bool) {
         self.drain();
         self.settle();
         self.drain();
@@ -171,7 +188,8 @@ impl<'a> Cx<'a> {
         if !popup_before && self.popup_open() {
             self.state.ui.conversation.completion.selected = 0;
         }
-        self.fx
+        let unchanged = self.unchanged;
+        (self.fx, unchanged)
     }
 
     fn on_conversation(&self) -> bool {
@@ -315,6 +333,7 @@ impl<'a> Cx<'a> {
         };
         let mut scopes = match &self.state.ui.overlays.dialog {
             Some(Dialog::Confirm { .. }) => vec![KeyScope::component("dialog")],
+            Some(Dialog::Rewind(_)) => vec![KeyScope::component("list")],
             // On the conversation the screen itself adds the prompt's scope
             // in front of the composer's; over another screen the prompt
             // has the keys to itself.
@@ -336,6 +355,10 @@ impl<'a> Cx<'a> {
         // Only an immediate second Ctrl+C leaves: any other key disarms.
         if chord != KeyChord::ctrl(KeyCode::Char('c')) {
             self.state.ui.conversation.quit_armed = None;
+        }
+        // Only an immediate second Left leaves to the hub.
+        if chord != KeyChord::plain(KeyCode::Left) {
+            self.disarm_left();
         }
         let scopes = self.key_scopes();
         match self.reg.keys.lookup(&scopes, chord) {
@@ -437,6 +460,7 @@ impl<'a> Cx<'a> {
     // ----- time and connection -----------------------------------------------------------------
 
     fn on_tick(&mut self, now: DateTime<Utc>) {
+        let before = self.state.now;
         let second_changed = now.timestamp() != self.state.now.timestamp();
         self.state.now = now;
         let toasts = self.state.ui.notifications.toasts.len();
@@ -462,9 +486,23 @@ impl<'a> Cx<'a> {
             .approvals
             .iter()
             .any(|a| a.expires_at.is_some());
-        if expired || disarmed || (second_changed && timed) {
+        let hub = &mut self.state.ui.hub;
+        let stop_expired = hub
+            .stop_armed
+            .as_ref()
+            .is_some_and(|(_, until)| now > *until);
+        if stop_expired {
+            hub.stop_armed = None;
+        }
+        if hub.left_armed.is_some_and(|until| now > until) {
+            hub.left_armed = None;
+        }
+        // The hub's age column: one redraw when a visible label changes.
+        let ages = self.hub_ages_changed(before, now);
+        if expired || disarmed || stop_expired || ages || (second_changed && timed) {
             self.state.ui.redraw = true;
         }
+        self.hub_tick(now);
         let interval = Duration::seconds(self.state.ui.prefs.refresh_secs.max(1));
         let due = self
             .state
@@ -646,6 +684,22 @@ impl<'a> Cx<'a> {
                 }
             }
             UiAction::ClearOrQuit => self.clear_or_quit(),
+            UiAction::Copy(text) => {
+                let lines = text.lines().count().max(1);
+                let cut = text.len() > crate::terminal::external::MAX_CLIPBOARD_BYTES;
+                let note = if !self.state.ui.terminal.capabilities.clipboard {
+                    " (sent with OSC 52; this terminal may not support it)"
+                } else if cut {
+                    " (cut to the first 100 KB)"
+                } else {
+                    ""
+                };
+                self.fx.push(Effect::Clipboard(text));
+                self.notify(
+                    NoticeLevel::Success,
+                    format!("Copied {lines} line(s) to the clipboard{note}"),
+                );
+            }
             generic => self.focused(&generic),
         }
     }
@@ -772,6 +826,9 @@ impl<'a> Cx<'a> {
     /// Routes a generic presentation action to the focused layer: the dialog
     /// when one is open, otherwise the current screen.
     fn focused(&mut self, action: &UiAction) {
+        if self.rewind_input(action) {
+            return;
+        }
         let confirming = matches!(self.state.ui.overlays.dialog, Some(Dialog::Confirm { .. }));
         if confirming {
             if matches!(action, UiAction::Cancel) {
@@ -806,6 +863,7 @@ impl<'a> Cx<'a> {
             theme: &theme,
             glyphs,
             page,
+            now: state.now,
         };
         let ui = &mut state.ui;
         match isolate(|| screen.update(ui, &context, action)) {
@@ -821,13 +879,11 @@ impl<'a> Cx<'a> {
     // ----- composer ------------------------------------------------------------------------------
 
     fn composer(&mut self, action: ComposerAction) {
-        let primary = self
-            .current_screen()
-            .is_some_and(|screen| screen.presentation() == Presentation::Primary);
-        if !primary {
+        if !self.on_conversation() {
             return;
         }
         match action {
+            ComposerAction::LeaveLeft => self.leave_left(),
             ComposerAction::Submit => self.enter(),
             ComposerAction::Newline => {
                 self.state.ui.conversation.search = None;
@@ -877,7 +933,101 @@ impl<'a> Cx<'a> {
                     self.notify(NoticeLevel::Info, "Nothing to send to the running turn");
                 }
             }
+            ComposerAction::Stash => self.stash(),
+            ComposerAction::ExternalEditor => {
+                let conversation = &mut self.state.ui.conversation;
+                conversation.search = None;
+                conversation.shortcuts = false;
+                // The editor sees the whole text, pastes included.
+                let text = conversation.expand_pastes(&conversation.composer.text());
+                self.fx.push(Effect::ExternalEditor(text));
+            }
+            ComposerAction::Shortcuts => {
+                let conversation = &mut self.state.ui.conversation;
+                conversation.shortcuts = !conversation.shortcuts;
+            }
         }
+    }
+
+    /// Ctrl+S: stash the draft, restore the stash, or swap the two; with
+    /// neither, open the session browser (the key's meaning elsewhere).
+    fn stash(&mut self) {
+        let conversation = &mut self.state.ui.conversation;
+        let draft = (!conversation.composer.is_empty()).then(|| StashedDraft {
+            text: conversation.composer.text(),
+            cursor: conversation.composer.cursor(),
+            pastes: std::mem::take(&mut conversation.pastes),
+        });
+        let previous = conversation.stash.take();
+        let restore = |conversation: &mut crate::state::ConversationUi, stashed: StashedDraft| {
+            conversation.composer.set_text(&stashed.text);
+            conversation
+                .composer
+                .set_cursor(stashed.cursor.0, stashed.cursor.1);
+            conversation.pastes = stashed.pastes;
+        };
+        conversation.search = None;
+        let text = match (draft, previous) {
+            (None, None) => {
+                self.push(TuiAction::navigate(routes::SESSIONS));
+                return;
+            }
+            (Some(draft), previous) => {
+                conversation.composer.clear();
+                conversation.stash = Some(draft);
+                match previous {
+                    Some(stashed) => {
+                        restore(conversation, stashed);
+                        "Draft stashed; the earlier stash is back in the composer"
+                    }
+                    None => "Draft stashed (Ctrl+S restores it)",
+                }
+            }
+            (None, Some(stashed)) => {
+                restore(conversation, stashed);
+                "Draft restored"
+            }
+        };
+        if let Some(vim) = conversation.vim.as_mut() {
+            vim.reset();
+        }
+        self.notify(NoticeLevel::Info, text);
+    }
+
+    /// The external editor returned.
+    fn edited(&mut self, result: Result<String, String>) {
+        match result {
+            Ok(text) => {
+                let conversation = &mut self.state.ui.conversation;
+                conversation.composer.begin_change();
+                conversation.pastes.clear();
+                conversation.composer.set_text(&text);
+                if let Some(vim) = conversation.vim.as_mut() {
+                    vim.reset();
+                }
+            }
+            Err(problem) => self.notify(NoticeLevel::Warn, format!("External editor: {problem}")),
+        }
+    }
+
+    /// Moves every queued input back into the composer for editing (after
+    /// the draft, if there is one). Returns how many there were.
+    fn unqueue_into_composer(&mut self) -> usize {
+        let conversation = &mut self.state.ui.conversation;
+        let queued: Vec<String> = conversation.queue.drain(..).map(|q| q.text).collect();
+        conversation.queue_paused = false;
+        if queued.is_empty() {
+            return 0;
+        }
+        let mut text = conversation.composer.text();
+        for item in &queued {
+            if !text.is_empty() {
+                text.push('\n');
+            }
+            text.push_str(item);
+        }
+        conversation.composer.set_text(&text);
+        queued.len()
     }
 
     /// Enter in the composer.
@@ -1027,6 +1177,17 @@ impl<'a> Cx<'a> {
             }));
             return;
         }
+        // Up on an empty composer takes queued input back first (Claude
+        // Code's behaviour), then browses the history.
+        let conversation = &self.state.ui.conversation;
+        if up
+            && conversation.composer.is_empty()
+            && !conversation.composer.browsing_history()
+            && !conversation.queue.is_empty()
+        {
+            self.push(UiAction::Composer(ComposerAction::EditQueued));
+            return;
+        }
         let code = if up { KeyCode::Up } else { KeyCode::Down };
         self.push(UiAction::Input(KeyChord::plain(code)));
     }
@@ -1039,6 +1200,15 @@ impl<'a> Cx<'a> {
             return;
         }
         let conversation = &mut self.state.ui.conversation;
+        // Vim: leave insert or visual mode first.
+        if let Some(vim) = conversation.vim.as_mut()
+            && vim.escape(&mut conversation.composer)
+        {
+            return;
+        }
+        if conversation.transcript_search.take().is_some() {
+            return;
+        }
         if let Some(search) = conversation.search.take() {
             conversation.composer.set_text(&search.saved);
             return;
@@ -1046,20 +1216,98 @@ impl<'a> Cx<'a> {
         if conversation.focus.take().is_some() {
             return;
         }
+        if std::mem::take(&mut conversation.shortcuts) {
+            return;
+        }
         // Errors stay until they are dismissed; Esc does that too.
         let dismissed = self.state.ui.notifications.dismiss_errors();
-        if self.state.view().is_some_and(|v| v.active_turn().is_some()) {
+        let busy = self.state.view().is_some_and(|v| v.active_turn().is_some());
+        // Queued input comes back into the composer to be edited instead of
+        // being sent after the interrupted turn.
+        let returned = if busy || self.state.ui.conversation.queue_paused {
+            self.unqueue_into_composer()
+        } else {
+            0
+        };
+        if returned > 0 {
+            self.notify(
+                NoticeLevel::Info,
+                format!("{returned} queued input(s) moved back to the composer"),
+            );
+        }
+        if busy {
+            // Esc while a turn runs interrupts it; it never arms the rewind
+            // picker.
+            self.state.ui.conversation.rewind_armed = None;
             self.push(AppCommand::Interrupt);
             return;
         }
-        if !dismissed {
+        if !dismissed && returned == 0 {
+            // Esc Esc on an empty composer with no running turn: the rewind
+            // picker (the first press arms it).
+            if self.rewind_on_double_escape() {
+                return;
+            }
             self.push(UiAction::Cancel);
         }
+    }
+
+    /// Esc Esc on an empty composer with no active turn opens the rewind
+    /// picker (Claude Code parity). Returns whether the second press did.
+    fn rewind_on_double_escape(&mut self) -> bool {
+        let now = self.state.now;
+        let idle = self.on_conversation()
+            && self.state.ui.overlays.dialog.is_none()
+            && self.state.ui.conversation.composer.is_empty()
+            && self.state.view().is_some_and(|v| v.active_turn().is_none());
+        let conversation = &mut self.state.ui.conversation;
+        if !idle {
+            conversation.rewind_armed = None;
+            return false;
+        }
+        if conversation.rewind_armed.is_some_and(|until| now <= until) {
+            conversation.rewind_armed = None;
+            self.push(AppCommand::OpenRewind);
+            return true;
+        }
+        conversation.rewind_armed = Some(now + chrono::Duration::milliseconds(800));
+        false
+    }
+
+    /// Routes a presentation action to the rewind picker when it is open.
+    fn rewind_input(&mut self, action: &UiAction) -> bool {
+        let Some(Dialog::Rewind(picker)) = self.state.ui.overlays.dialog.as_mut() else {
+            return false;
+        };
+        match picker.reduce(action) {
+            PickerOutcome::Stay => {}
+            PickerOutcome::Close => self.close_dialog(),
+            PickerOutcome::Rewind { to_turn_id, mode } => {
+                self.close_dialog();
+                self.push(AppCommand::Rewind {
+                    to_turn_id,
+                    mode,
+                    force: false,
+                });
+            }
+        }
+        true
     }
 
     /// Ctrl+C: clear the draft; with nothing to clear, ask before leaving.
     fn clear_or_quit(&mut self) {
         let now = self.state.now;
+        let on_hub = self.state.ui.navigation.current().as_str() == routes::AGENTS;
+        if on_hub && self.state.ui.overlays.dialog.is_none() && !self.state.ui.hub.input.is_empty()
+        {
+            let input = &mut self.state.ui.hub.input;
+            let text = input.text();
+            input.remember(&text);
+            input.clear();
+            self.state.ui.conversation.quit_armed = None;
+            self.notify(NoticeLevel::Info, "Input cleared (Up brings it back)");
+            return;
+        }
         let plain_conversation = self.on_conversation() && self.state.ui.overlays.dialog.is_none();
         let conversation = &mut self.state.ui.conversation;
         if plain_conversation && !conversation.composer.is_empty() {
@@ -1069,6 +1317,9 @@ impl<'a> Cx<'a> {
             conversation.pastes.clear();
             conversation.search = None;
             conversation.quit_armed = None;
+            if let Some(vim) = conversation.vim.as_mut() {
+                vim.reset();
+            }
             self.notify(NoticeLevel::Info, "Draft cleared (Up brings it back)");
             return;
         }
@@ -1089,6 +1340,13 @@ impl<'a> Cx<'a> {
     }
 
     fn submit(&mut self, text: &str) {
+        let conversation = &mut self.state.ui.conversation;
+        conversation.shortcuts = false;
+        if let Some(vim) = conversation.vim.as_mut()
+            && !text.trim().is_empty()
+        {
+            vim.reset();
+        }
         if is_command_line(text) {
             let conversation = &mut self.state.ui.conversation;
             conversation.composer.remember(text);
@@ -1112,7 +1370,14 @@ impl<'a> Cx<'a> {
                 self.state.ui.last_refresh = Some(self.state.now);
                 self.request(ClientRequest::ListSessions);
                 self.request(ClientRequest::ListApprovals);
+                if self.hub_visible() {
+                    self.state.ui.hub.last_poll = Some(self.state.now);
+                    self.refresh_peek(false);
+                }
             }
+            ClientAction::HubPoll => self.hub_poll(),
+            ClientAction::LeaveToHub => self.leave_to_hub(),
+            ClientAction::PeekSession(session) => self.peek_session(session),
             ClientAction::OpenSession(session) => self.open_session(session),
             ClientAction::OpenChild(session) => {
                 if let Some(parent) = self.open_id() {
@@ -1173,6 +1438,11 @@ impl<'a> Cx<'a> {
                     None => self.notify(NoticeLevel::Info, "Nothing to cancel"),
                 }
             }
+            action @ (ClientAction::LoadModels
+            | ClientAction::LoadContext
+            | ClientAction::LoadUsage
+            | ClientAction::LoadWorkspaceDiff
+            | ClientAction::LoadFileDiff(_)) => self.control_read(action),
             ClientAction::RetryLast => match self.state.client.last_failure.take() {
                 Some(failed) => {
                     let label = failed.request.label();
@@ -1219,6 +1489,7 @@ impl<'a> Cx<'a> {
             return;
         };
         let session_id = view.session.id;
+        controls::session_changed(self, None);
         let lost = self.state.ui.conversation.unsent();
         self.state.ui.conversation.park(&session_id);
         self.state.client.subscription = None;
@@ -1288,6 +1559,14 @@ impl<'a> Cx<'a> {
             self.decide(&command);
             return;
         }
+        match command {
+            AppCommand::Dispatch(text) => return self.hub_dispatch(text),
+            AppCommand::RenameSession { session_id, title } => {
+                return self.hub_rename(session_id, title);
+            }
+            AppCommand::Stop(session_id) => return self.hub_stop(session_id),
+            _ => {}
+        }
         let Some(session_id) = self.open_id() else {
             if let AppCommand::SendMessage(text) = &command {
                 // Do not lose what the user typed.
@@ -1300,6 +1579,26 @@ impl<'a> Cx<'a> {
             return;
         };
         let op = match command {
+            AppCommand::OpenRewind => {
+                self.state.ui.overlays.dialog = Some(Dialog::Rewind(Box::new(
+                    RewindPicker::loading(session_id.clone()),
+                )));
+                self.request(ClientRequest::ListCheckpoints { session_id });
+                return;
+            }
+            AppCommand::Rewind {
+                to_turn_id,
+                mode,
+                force,
+            } => {
+                self.request(ClientRequest::Rewind {
+                    session_id,
+                    to_turn_id,
+                    mode,
+                    force,
+                });
+                return;
+            }
             AppCommand::SendMessage(text) => return self.send_message(session_id, text),
             AppCommand::Steer(text) => return self.steer(session_id, text),
             AppCommand::Interrupt => {
@@ -1315,10 +1614,16 @@ impl<'a> Cx<'a> {
             AppCommand::SetMode(mode) => SessionOp::SetMode(mode),
             AppCommand::Attach => SessionOp::Attach,
             AppCommand::Detach => SessionOp::Detach,
+            AppCommand::Rename(title) => SessionOp::Rename { title },
+            AppCommand::SetModel(change) => return self.set_model(session_id, change),
+            AppCommand::Compact(instructions) => return self.compact(session_id, instructions),
             AppCommand::CreateSession(_)
             | AppCommand::Archive(_)
             | AppCommand::Approve { .. }
-            | AppCommand::Reject { .. } => return,
+            | AppCommand::Reject { .. }
+            | AppCommand::Dispatch(_)
+            | AppCommand::RenameSession { .. }
+            | AppCommand::Stop(_) => return,
         };
         self.request(ClientRequest::SessionOp { session_id, op });
     }
@@ -1372,6 +1677,16 @@ impl<'a> Cx<'a> {
             self.notify(
                 NoticeLevel::Warn,
                 "This client is attached without the right to decide approvals",
+            );
+            return;
+        }
+        // Never approve what is not shown in full (the hub's prompt shares
+        // its rows with the list).
+        if decision == DecisionKind::Approve && !self.hub_prompt_fits() {
+            self.notify(
+                NoticeLevel::Warn,
+                "The whole request does not fit here: open the session (Esc, then Enter) or \
+                 enlarge the terminal to read it before approving; r still rejects",
             );
             return;
         }
@@ -1564,6 +1879,33 @@ impl<'a> Cx<'a> {
         self.sync_approval_dialog();
         self.sync_prompt();
         self.flush_queue();
+        self.sync_history();
+        self.settle_listing();
+    }
+
+    /// Tags the composer history with the open session and its workspace,
+    /// and hands newly remembered inputs to the host's store.
+    fn sync_history(&mut self) {
+        let context = self
+            .state
+            .view()
+            .map(|view| HistoryContext {
+                workspace: view
+                    .session
+                    .workspace_id
+                    .as_ref()
+                    .map(ToString::to_string)
+                    .or_else(|| view.session.project_id.as_ref().map(ToString::to_string)),
+                session: Some(view.session.id.to_string()),
+            })
+            .unwrap_or_default();
+        let composer = &mut self.state.ui.conversation.composer;
+        composer.set_history_context(context);
+        let unsaved = composer.take_unsaved();
+        if self.state.ui.prefs.persist_history {
+            self.fx
+                .extend(unsaved.into_iter().map(Effect::RememberPrompt));
+        }
     }
 
     /// The prompt's selection and comment belong to one approval: when

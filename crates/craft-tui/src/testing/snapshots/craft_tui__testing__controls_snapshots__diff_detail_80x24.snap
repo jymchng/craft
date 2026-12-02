@@ -1,0 +1,28 @@
+---
+source: crates/craft-tui/src/testing/controls_snapshots.rs
+expression: "h.screen(width, height)"
+---
+craft · Fix the bug › Uncommitted changes (git diff HEAD)
+
+╭ Uncommitted changes (git diff HEAD) ─────────────────────────────────────────╮
+│M  src/lexer.rs  +3 -2                                                        │
+│@@ -10,4 +10,5 @@ impl Lexer {                                                │
+│10       fn next(&mut self) {                                                 │
+│11 −         self.pos += 1;                                                   │
+│12 −         self.peek()                                                      │
+│11 +         self.pos = self.pos.saturating_add(1);                           │
+│12 +         self.skip_whitespace();                                          │
+│13 +         self.peek()                                                      │
+│14       }                                                                    │
+│… diff truncated at the daemon's size cap                                     │
+│                                                                              │
+│                                                                              │
+│                                                                              │
+│                                                                              │
+│                                                                              │
+│                                                                              │
+│                                                                              │
+│  ↑/↓ scroll · ←/Esc back                                                     │
+╰──────────────────────────────────────────────────────────────────────────────╯
+❯ Message craft, / for commands, @ for paths
+idle · viewing (not attached) · connected                                F1 help

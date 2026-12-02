@@ -4,6 +4,7 @@
 
 pub mod faults;
 pub mod helpers;
+pub mod remote;
 pub mod runner;
 pub mod world;
 

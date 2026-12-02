@@ -7,11 +7,11 @@ agent work or opens the database. Everything about sessions, including the
 graceful stop (`system.shutdown`) and the readiness check (`system.health`),
 still goes through the public protocol.
 
-> **Status.** The management layer is implemented and tested against a fake
-> daemon that follows the contract below. The daemon executable itself
-> (`craft-daemon`) is built by the server integration wave; until it is on
-> your machine, `craft daemon start` reports that the executable was not
-> found.
+> **Status.** The management layer is tested against a fake daemon that
+> follows the contract below (`crates/craft-cli/tests/daemon.rs`) and, end to
+> end, against the real `craft-daemon` executable
+> (`crates/craft-e2e/tests/cli_real_daemon.rs`: `start`, a refused second
+> `start`, `status`, a graceful `stop`).
 
 Unix only. On Windows the commands compile and report `unsupported` (exit 7);
 see [Platform limits](#platform-limits).

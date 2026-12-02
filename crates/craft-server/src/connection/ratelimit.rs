@@ -2,6 +2,10 @@
 
 use std::time::{Duration, Instant};
 
+/// Longest wait ever reported: a tiny configured rate cannot produce an
+/// unrepresentable (panicking) `Duration`.
+const MAX_WAIT: Duration = Duration::from_secs(3600);
+
 /// A token bucket refilled continuously at `rate` tokens per second up to
 /// `capacity`.
 #[derive(Debug)]
@@ -42,7 +46,9 @@ impl TokenBucket {
             Ok(())
         } else {
             let missing = 1.0 - self.tokens;
-            Err(Duration::from_secs_f64((missing / self.rate).max(0.001)))
+            let wait =
+                Duration::try_from_secs_f64((missing / self.rate).max(0.001)).unwrap_or(MAX_WAIT);
+            Err(wait.min(MAX_WAIT))
         }
     }
 }
@@ -61,5 +67,16 @@ mod tests {
         let wait = b.try_take_at(t0).unwrap_err();
         assert!(wait <= Duration::from_millis(101) && wait >= Duration::from_millis(1));
         assert!(b.try_take_at(t0 + Duration::from_millis(150)).is_ok());
+    }
+
+    #[test]
+    fn extreme_rates_never_panic() {
+        let t0 = Instant::now();
+        for rate in [1e-300, f64::MIN_POSITIVE, 0.0] {
+            let mut b = TokenBucket::new(rate, 1);
+            assert!(b.try_take_at(t0).is_ok());
+            let wait = b.try_take_at(t0).unwrap_err();
+            assert!(wait <= MAX_WAIT, "{rate}: {wait:?}");
+        }
     }
 }

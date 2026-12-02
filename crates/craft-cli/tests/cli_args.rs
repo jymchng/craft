@@ -252,6 +252,7 @@ const VALID: &[&[&str]] = &[
     &["replay", "start", "rpl_1", "--confirm-side-effects"],
     &["replay", "cancel", "rpl_1", "--reason", "r"],
     &["completions", "bash"],
+    &["agents"],
 ];
 
 #[test]
@@ -376,6 +377,12 @@ fn usage_errors_exit_with_code_2() {
         &["--socket", "/a", "--url", "ws://b", "version"],
         &["--timeout", "soon", "version"],
         &["daemon", "logs", "-n", "many"],
+        &["a prompt without -p"],
+        &["--output-format", "json"],
+        &["-p", "x", "--output-format", "yaml"],
+        &["-p", "x", "--permission-mode", "yolo"],
+        &["-c", "-r", "ses_1"],
+        &["session", "list", "-p"],
     ];
     for args in invalid {
         match parse(args) {
@@ -395,6 +402,13 @@ fn a_token_can_never_be_passed_as_an_argument() {
         .collect();
     assert!(names.contains(&"token-file"));
     assert!(!names.contains(&"token"));
+}
+
+#[test]
+fn agents_opens_the_terminal_ui_on_the_hub() {
+    let cli = parse(&["agents"]).unwrap();
+    assert!(matches!(cli.command, Some(Command::Agents)));
+    assert!(parse(&["agents", "extra"]).is_err());
 }
 
 #[test]
@@ -540,5 +554,73 @@ fn completions_cover_the_command_tree() {
         for word in ["session", "daemon", "permission", "attach"] {
             assert!(script.contains(word), "{shell} script lacks `{word}`");
         }
+    }
+}
+
+#[test]
+fn launch_flags_parse_like_claude_code() {
+    use craft_cli::cli::{InputFormatArg, OutputFormatArg, PermissionModeArg};
+
+    let cli = parse(&[
+        "-p",
+        "fix it",
+        "--output-format",
+        "stream-json",
+        "--include-partial-messages",
+        "--permission-mode",
+        "acceptEdits",
+        "--allowedTools",
+        "Bash,Read",
+        "--allowedTools",
+        "Edit",
+        "--disallowedTools",
+        "WebFetch",
+        "--max-turns",
+        "3",
+        "--model",
+        "m",
+    ])
+    .unwrap();
+    assert!(cli.command.is_none());
+    let launch = &cli.launch;
+    assert!(launch.print);
+    assert_eq!(launch.prompt.as_deref(), Some("fix it"));
+    assert_eq!(launch.output_format, Some(OutputFormatArg::StreamJson));
+    assert!(launch.include_partial_messages);
+    assert_eq!(launch.permission_mode, Some(PermissionModeArg::AcceptEdits));
+    assert_eq!(launch.allowed_tools, vec!["Bash,Read", "Edit"]);
+    assert_eq!(launch.disallowed_tools, vec!["WebFetch"]);
+    assert_eq!(launch.max_turns, Some(3));
+    assert_eq!(launch.model.as_deref(), Some("m"));
+
+    // The prompt may come before or after the flags; -p may follow it.
+    let late = parse(&["explain", "-p", "--output-format", "json"]).unwrap();
+    assert_eq!(late.launch.prompt.as_deref(), Some("explain"));
+    assert_eq!(late.launch.output_format, Some(OutputFormatArg::Json));
+
+    let piped = parse(&["-p", "--input-format", "stream-json"]).unwrap();
+    assert_eq!(piped.launch.input_format, Some(InputFormatArg::StreamJson));
+    assert!(piped.launch.prompt.is_none());
+
+    // --resume takes an optional id; alone it means "the session picker".
+    let picker = parse(&["--resume"]).unwrap();
+    assert_eq!(picker.launch.resume.as_deref(), Some(""));
+    assert_eq!(picker.launch.resume_id(), None);
+    let by_id = parse(&["-r", "ses_1"]).unwrap();
+    assert_eq!(by_id.launch.resume_id(), Some("ses_1"));
+    let cont = parse(&["-c", "--model", "m"]).unwrap();
+    assert!(cont.launch.continue_session);
+    let modes = parse(&["-p", "x", "--permission-mode", "bypassPermissions"]).unwrap();
+    assert_eq!(
+        modes.launch.permission_mode,
+        Some(PermissionModeArg::BypassPermissions)
+    );
+
+    // Global flags still combine with subcommands; launch flags do not (a
+    // launch flag before a subcommand is rejected at run time, exit 2).
+    let plain = parse(&["--json", "session", "list"]).unwrap();
+    assert!(!plain.launch.any());
+    if let Ok(mixed) = parse(&["-p", "x", "session", "list"]) {
+        assert!(mixed.launch.any() && mixed.command.is_some());
     }
 }

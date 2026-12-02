@@ -8,11 +8,15 @@
 //! dispatcher is tested without a server and the runner without a UI.
 
 use craft_protocol::dto::{
-    ApprovalRequest, ApprovalScope, Attachment, DecisionKind, ExecutionMode, Process, Session,
-    SessionSnapshot, SessionTreeNode, TranscriptEntry, Turn, Workspace,
+    ApprovalRequest, ApprovalScope, Attachment, DecisionKind, ExecutionMode, ModelInfo, Process,
+    Session, SessionSnapshot, SessionTreeNode, TranscriptEntry, Turn, Workspace,
 };
 use craft_protocol::ids::{ApprovalId, SessionId, TurnId, WorkspaceId};
-use craft_protocol::methods::SessionCreateParams;
+use craft_protocol::methods::{
+    RewindMode, SessionCompactResult, SessionContextResult, SessionCreateParams,
+    SessionRewindResult, SessionSetModelResult, SessionUsageResult, TurnCheckpoint,
+    WorkspaceDiffResult, WorkspaceListFilesResult, WorkspaceStatusResult,
+};
 
 use crate::events::TuiFailure;
 
@@ -42,6 +46,11 @@ pub enum SessionOp {
     },
     /// `session.set_execution_mode`.
     SetMode(ExecutionMode),
+    /// `session.update` with a new title.
+    Rename {
+        /// The new title.
+        title: String,
+    },
 }
 
 impl SessionOp {
@@ -57,6 +66,7 @@ impl SessionOp {
             Self::Archive => "archive",
             Self::Fork { .. } => "fork",
             Self::SetMode(_) => "mode change",
+            Self::Rename { .. } => "rename",
         }
     }
 }
@@ -141,6 +151,121 @@ pub enum ClientRequest {
         /// The session.
         session_id: SessionId,
     },
+    /// `permission.list` of one session, pending only (the server requires
+    /// a session id).
+    ListSessionApprovals {
+        /// The session.
+        session_id: SessionId,
+    },
+    /// `transcript.get latest`: the newest entries, for the hub's peek.
+    PeekTranscript {
+        /// The session.
+        session_id: SessionId,
+    },
+    /// `session.create` from the hub's dispatch input; the first turn
+    /// follows as [`ClientRequest::DispatchTurn`].
+    DispatchSession {
+        /// What to create.
+        params: Box<SessionCreateParams>,
+        /// The first message.
+        text: String,
+        /// Idempotency key of the first turn.
+        key: String,
+    },
+    /// `turn.start` of a session dispatched from the hub.
+    DispatchTurn {
+        /// The session.
+        session_id: SessionId,
+        /// Idempotency key.
+        key: String,
+        /// The message.
+        text: String,
+    },
+    /// `session.update { title }`.
+    RenameSession {
+        /// The session.
+        session_id: SessionId,
+        /// The new title.
+        title: String,
+        /// Revision the rename was made against.
+        expected_revision: Option<u64>,
+    },
+    /// `event.snapshot` of the open session, to reload the projection after
+    /// the stream delivered an event this version could not decode.
+    RefreshSnapshot {
+        /// The session.
+        session_id: SessionId,
+    },
+    /// `session.checkpoints.list`: rewind points.
+    ListCheckpoints {
+        /// The session.
+        session_id: SessionId,
+    },
+    /// `session.rewind` with boundary `before` (Claude Code's semantics).
+    Rewind {
+        /// The session.
+        session_id: SessionId,
+        /// The picked turn.
+        to_turn_id: TurnId,
+        /// What to restore.
+        mode: RewindMode,
+        /// Overwrite files changed outside Craft.
+        force: bool,
+    },
+    /// `model.list`, every page (bounded).
+    ListModels,
+    /// `session.set_model`. Patch semantics: `None` leaves a field as it is,
+    /// `Some(None)` clears the override.
+    SetModel {
+        /// The session.
+        session_id: SessionId,
+        /// Provider.
+        provider: Option<Option<String>>,
+        /// Model.
+        model: Option<Option<String>>,
+        /// Reasoning effort.
+        effort: Option<Option<String>>,
+    },
+    /// `session.compact` with an idempotency key.
+    Compact {
+        /// The session.
+        session_id: SessionId,
+        /// Idempotency key.
+        key: String,
+        /// Guidance for the summary.
+        instructions: Option<String>,
+    },
+    /// `session.context`.
+    SessionContext {
+        /// The session.
+        session_id: SessionId,
+    },
+    /// `session.usage`.
+    SessionUsage {
+        /// The session.
+        session_id: SessionId,
+    },
+    /// `workspace.list_files` of the session's workspace (directories too).
+    ListFiles {
+        /// The session.
+        session_id: SessionId,
+        /// Path prefix (empty: everything).
+        prefix: String,
+        /// Continue from this cursor.
+        cursor: Option<String>,
+    },
+    /// `workspace.status`.
+    WorkspaceStatus {
+        /// The session.
+        session_id: SessionId,
+    },
+    /// `workspace.diff` (empty `paths`: the whole working tree).
+    WorkspaceDiff {
+        /// The session.
+        session_id: SessionId,
+        /// Restrict to these paths.
+        paths: Vec<String>,
+    },
 }
 
 impl ClientRequest {
@@ -161,6 +286,22 @@ impl ClientRequest {
             Self::ListWorkspaces => "workspaces",
             Self::ListProcesses { .. } => "processes",
             Self::SessionTree { .. } => "agents",
+            Self::ListSessionApprovals { .. } => "approvals",
+            Self::PeekTranscript { .. } => "peek",
+            Self::DispatchSession { .. } => "new session",
+            Self::DispatchTurn { .. } => "first message",
+            Self::RenameSession { .. } => "rename",
+            Self::RefreshSnapshot { .. } => "session",
+            Self::ListCheckpoints { .. } => "checkpoints",
+            Self::Rewind { .. } => "rewind",
+            Self::ListModels => "models",
+            Self::SetModel { .. } => "model change",
+            Self::Compact { .. } => "compaction",
+            Self::SessionContext { .. } => "context",
+            Self::SessionUsage { .. } => "usage",
+            Self::ListFiles { .. } => "files",
+            Self::WorkspaceStatus { .. } => "workspace status",
+            Self::WorkspaceDiff { .. } => "diff",
         }
     }
 
@@ -177,6 +318,16 @@ impl ClientRequest {
                 | Self::ListWorkspaces
                 | Self::ListProcesses { .. }
                 | Self::SessionTree { .. }
+                | Self::ListSessionApprovals { .. }
+                | Self::PeekTranscript { .. }
+                | Self::RefreshSnapshot { .. }
+                | Self::ListCheckpoints { .. }
+                | Self::ListModels
+                | Self::SessionContext { .. }
+                | Self::SessionUsage { .. }
+                | Self::ListFiles { .. }
+                | Self::WorkspaceStatus { .. }
+                | Self::WorkspaceDiff { .. }
         )
     }
 
@@ -192,6 +343,12 @@ impl ClientRequest {
                 | Self::ListWorkspaces
                 | Self::ListProcesses { .. }
                 | Self::SessionTree { .. }
+                | Self::ListSessionApprovals { .. }
+                | Self::PeekTranscript { .. }
+                | Self::RefreshSnapshot { .. }
+                | Self::SessionContext { .. }
+                | Self::SessionUsage { .. }
+                | Self::ListFiles { .. }
         )
     }
 }
@@ -247,6 +404,33 @@ pub enum ResponseData {
     Processes(Vec<Process>),
     /// `SessionTree`.
     Tree(Box<SessionTreeNode>),
+    /// `RefreshSnapshot`.
+    Snapshot(Box<SessionSnapshot>),
+    /// `ListCheckpoints`.
+    Checkpoints(Vec<TurnCheckpoint>),
+    /// `Rewind`.
+    Rewound(Box<SessionRewindResult>),
+    /// `ListModels`.
+    Models {
+        /// The models.
+        items: Vec<ModelInfo>,
+        /// More exist than were loaded.
+        truncated: bool,
+    },
+    /// `SetModel`.
+    ModelSet(Box<SessionSetModelResult>),
+    /// `Compact`.
+    Compaction(Box<SessionCompactResult>),
+    /// `SessionContext`.
+    Context(Box<SessionContextResult>),
+    /// `SessionUsage`.
+    Usage(Box<SessionUsageResult>),
+    /// `ListFiles`.
+    Files(Box<WorkspaceListFilesResult>),
+    /// `WorkspaceStatus`.
+    GitStatus(Box<WorkspaceStatusResult>),
+    /// `WorkspaceDiff`.
+    Diff(Box<WorkspaceDiffResult>),
 }
 
 /// The answer to a [`ClientRequest`].

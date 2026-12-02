@@ -198,6 +198,51 @@ pub struct AgentDelegation {
     /// When the delegation reached `Completed` or `Cancelled`.
     #[serde(default)]
     pub completed_at: Option<DateTime<Utc>>,
+    /// Structured result validated against the output contract (untrusted
+    /// child output).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub result_structured: Option<serde_json::Value>,
+    /// Artifacts the child produced for the parent.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub result_artifact_ids: Vec<ArtifactId>,
+    /// Error of a failed or cancelled delegation.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub result_error: Option<super::common::ErrorInfo>,
+    /// How the result reaches the parent.
+    #[serde(default)]
+    pub delivery: ResultDelivery,
+    /// Where the delegation came from (the parent turn and tool call of an
+    /// agent-initiated delegation).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub origin: Option<DelegationOrigin>,
+}
+
+/// How a delegation's result reaches the parent session.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ResultDelivery {
+    /// Only the explicit `agent.completed` / `agent.failed` event on the
+    /// parent; the parent's agent is not resumed (human-initiated
+    /// delegations, and records written before delivery modes existed).
+    #[default]
+    Notify,
+    /// The event, plus a new parent turn whose input is the result
+    /// (detached agent delegation: the parent need not stay executing).
+    WakeParent,
+    /// The delegating tool call waits for the result inside the parent's
+    /// turn; if that turn ends before the result was consumed there, the
+    /// result wakes the parent like [`ResultDelivery::WakeParent`].
+    AwaitInTurn,
+}
+
+/// The parent turn and tool call that created a delegation.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DelegationOrigin {
+    /// Parent turn.
+    pub turn_id: TurnId,
+    /// The `delegate` tool call, when the agent delegated.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tool_execution_id: Option<crate::ids::ToolExecutionId>,
 }
 
 impl AgentDelegation {
@@ -237,6 +282,11 @@ impl AgentDelegation {
             result_summary: None,
             created_at: now,
             completed_at: None,
+            result_structured: None,
+            result_artifact_ids: Vec::new(),
+            result_error: None,
+            delivery: ResultDelivery::Notify,
+            origin: None,
         })
     }
 
@@ -264,6 +314,9 @@ impl AgentDelegation {
         self.status = self.status.transition(DelegationStatus::Pending)?;
         self.attempt = self.attempt.saturating_add(1);
         self.result_summary = None;
+        self.result_structured = None;
+        self.result_artifact_ids.clear();
+        self.result_error = None;
         Ok(())
     }
 

@@ -37,7 +37,7 @@ pub mod routes {
     pub const CONVERSATION: &str = "conversation";
     /// Execution monitor of the open session.
     pub const EXECUTIONS: &str = "executions";
-    /// Agent hierarchy of the open session.
+    /// The agent hub: every session at a glance (a primary screen).
     pub const AGENTS: &str = "agents";
     /// Pending approvals of every session.
     pub const APPROVALS: &str = "approvals";
@@ -49,6 +49,12 @@ pub mod routes {
     pub const HELP: &str = "help";
     /// Command palette.
     pub const PALETTE: &str = "palette";
+    /// Model picker of the open session.
+    pub const MODEL: &str = "model";
+    /// Workspace diff of the open session.
+    pub const DIFF: &str = "diff";
+    /// Context and usage of the open session.
+    pub const USAGE: &str = "usage";
 }
 
 /// Unique identifier of a route.

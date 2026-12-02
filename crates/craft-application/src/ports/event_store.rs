@@ -18,10 +18,15 @@
 //!    [`PortError::Conflict`] and nothing is written.
 //! 4. **Optimistic append.** [`AppendOptions::expected_last_sequence`] makes
 //!    the append conditional on the current head.
-//! 5. **Durability classes.** Events whose type is
-//!    [`EventDurability::TelemetryOnly`] are rejected with
-//!    [`PortError::Constraint`]; they belong to the
-//!    [`TelemetrySink`](super::TelemetrySink).
+//! 5. **Durability classes.** Only [`EventDurability::Durable`] types (and
+//!    unknown types, which are carried through) are appended. A batch holding
+//!    an event whose type is [`EventDurability::TelemetryOnly`] (it belongs to
+//!    the [`TelemetrySink`](super::TelemetrySink)) or
+//!    [`EventDurability::EphemeralStream`] (it belongs to the
+//!    [`EphemeralSink`](super::EphemeralSink), ADR 0015) is rejected as a whole
+//!    with the [`PortError::Constraint`] built by [`not_appendable`]; nothing
+//!    is written. Reading is unaffected: historical logs written before this
+//!    rule may still contain ephemeral rows, and they replay unchanged.
 //! 6. **Transactional outbox.** Every appended event is also enqueued in the
 //!    [`OutboxStore`] *in the same atomic step*, so live fan-out and external
 //!    sinks can be driven from committed state only (ADR 0011): a crash can
@@ -34,7 +39,7 @@ use async_trait::async_trait;
 use chrono::{DateTime, Utc};
 use craft_domain::entities::{FencingToken, RetentionPeriod};
 use craft_domain::events::{
-    CursorResolution, Event, EventKind, EventType, NewEvent, resolve_cursor,
+    CursorResolution, Event, EventDurability, EventKind, EventType, NewEvent, resolve_cursor,
 };
 use craft_domain::idempotency::IdempotencyKey;
 use craft_domain::ids::{EventId, ExecutionId, SessionId, TurnId};
@@ -75,6 +80,43 @@ pub fn cursor_invalid(after: Sequence, head: Option<Sequence>) -> PortError {
 #[must_use]
 pub fn is_cursor_expired(e: &PortError) -> bool {
     matches!(e, PortError::Conflict { entity, .. } if *entity == EVENT_CURSOR_ENTITY)
+}
+
+/// Prefix of the message of every [`not_appendable`] error; see
+/// [`is_not_appendable`].
+const NOT_APPENDABLE: &str = "not appendable to the event log: ";
+
+/// Whether the event log accepts new events of type `t` (contract point 5):
+/// durable types only.
+#[must_use]
+pub const fn log_accepts(t: EventType) -> bool {
+    matches!(t.durability(), EventDurability::Durable)
+}
+
+/// The error [`EventStore::append`] returns for a batch that contains `event`
+/// when its type is not [`EventDurability::Durable`]; `None` when the log
+/// accepts it (durable and unknown types). Every backend calls this, so the
+/// rule and its message are the same everywhere.
+#[must_use]
+pub fn not_appendable(event: &NewEvent) -> Option<PortError> {
+    let t = event.known_type()?;
+    let why = match t.durability() {
+        EventDurability::Durable => return None,
+        EventDurability::TelemetryOnly => "it is telemetry-only and belongs to the telemetry sink",
+        EventDurability::EphemeralStream => {
+            "it is an ephemeral stream update and belongs to the ephemeral sink (ADR 0015)"
+        }
+    };
+    Some(PortError::Constraint(format!(
+        "{NOT_APPENDABLE}{} ({why})",
+        event.event_type
+    )))
+}
+
+/// Whether `e` is the durability-class rejection of [`not_appendable`].
+#[must_use]
+pub fn is_not_appendable(e: &PortError) -> bool {
+    matches!(e, PortError::Constraint(m) if m.starts_with(NOT_APPENDABLE))
 }
 
 /// Condition on the session head for an append.
@@ -129,7 +171,8 @@ pub struct EventFilter {
     pub turn_id: Option<TurnId>,
     /// Only events of this execution.
     pub execution_id: Option<ExecutionId>,
-    /// Drop `EphemeralStream` events (coalesced delta batches).
+    /// Drop non-durable events. New logs contain none; historical logs may
+    /// still hold `EphemeralStream` rows written before ADR 0015.
     pub exclude_ephemeral: bool,
 }
 
@@ -268,10 +311,11 @@ pub trait EventStore: Send + Sync {
         Ok(resolve_cursor(after, earliest, head))
     }
 
-    /// Whether `t` is accepted by the store at all.
+    /// Whether `t` is accepted by [`append`](Self::append) at all; see
+    /// [`log_accepts`].
     #[must_use]
     fn accepts(&self, t: EventType) -> bool {
-        t.durability().is_persistable()
+        log_accepts(t)
     }
 }
 

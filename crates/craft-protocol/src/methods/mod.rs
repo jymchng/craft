@@ -56,6 +56,7 @@ mod permission;
 mod process;
 mod project;
 mod replay;
+mod rewind;
 mod runtime;
 mod session;
 mod session_controls;
@@ -81,6 +82,7 @@ pub use permission::*;
 pub use process::*;
 pub use project::*;
 pub use replay::*;
+pub use rewind::*;
 pub use runtime::*;
 pub use session::*;
 pub use session_controls::*;
@@ -380,6 +382,8 @@ define_methods! {
     AuthTokenCreate => "auth.token.create", AuthTokenCreateParams, AuthTokenCreateResult, A::Authenticated, I::Keyed;
     /// `auth.token.revoke`: revoke an API token.
     AuthTokenRevoke => "auth.token.revoke", AuthTokenRevokeParams, AuthTokenRevokeResult, A::Authenticated, I::Natural;
+    /// `auth.token.list`: list API tokens (metadata only).
+    AuthTokenList => "auth.token.list", AuthTokenListParams, AuthTokenListResult, A::Authenticated, I::ReadOnly;
     // ---- client ----
     /// `client.hello`: register the client, negotiate version and capabilities.
     ClientHello => "client.hello", ClientHelloParams, ClientHelloResult, A::Public, I::Natural;
@@ -468,6 +472,14 @@ define_methods! {
     SessionContext => "session.context", SessionIdParams, SessionContextResult, A::Observer, I::ReadOnly;
     /// `session.usage`: token and cost totals of the session.
     SessionUsage => "session.usage", SessionIdParams, SessionUsageResult, A::Observer, I::ReadOnly;
+    /// `session.set_permission_mode`: the daemon-enforced permission mode.
+    SessionSetPermissionMode => "session.set_permission_mode", SessionSetPermissionModeParams, SessionResult, A::Editor, I::Natural;
+    /// `session.rewind`: restore files and/or the conversation to a turn boundary (ADR 0021).
+    SessionRewind => "session.rewind", SessionRewindParams, SessionRewindResult, A::Editor, I::Keyed;
+    /// `session.checkpoints.list`: user turns with change summaries (rewind picker).
+    SessionCheckpointsList => "session.checkpoints.list", SessionCheckpointsListParams, SessionCheckpointsListResult, A::Observer, I::ReadOnly;
+    /// `files.changed`: files changed by a session or one turn.
+    FilesChanged => "files.changed", FilesChangedParams, FilesChangedResult, A::Observer, I::ReadOnly;
     // ---- turn ----
     /// `turn.start`
     TurnStart => "turn.start", TurnStartParams, TurnStartResult, A::Editor, I::Keyed;
@@ -497,6 +509,8 @@ define_methods! {
     PermissionReject => "permission.reject", PermissionRejectParams, PermissionDecisionResult, A::Approver, I::Natural;
     /// `permission.update_policy`
     PermissionUpdatePolicy => "permission.update_policy", PermissionUpdatePolicyParams, PermissionUpdatePolicyResult, A::Owner, I::Natural;
+    /// `permission.list_policies`: read-only view of the rules in effect.
+    PermissionListPolicies => "permission.list_policies", PermissionListPoliciesParams, PermissionListPoliciesResult, A::Observer, I::ReadOnly;
     // ---- runtime ----
     /// `runtime.get`
     RuntimeGet => "runtime.get", RuntimeGetParams, RuntimeResult, A::Observer, I::ReadOnly;

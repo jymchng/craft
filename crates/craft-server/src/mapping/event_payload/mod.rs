@@ -105,6 +105,8 @@ pub(crate) struct Loaded {
     pub tools: HashMap<did::ToolExecutionId, d::ToolExecution>,
     pub checkpoints: HashMap<did::CheckpointId, d::Checkpoint>,
     pub attachments: HashMap<did::AttachmentId, d::Attachment>,
+    /// Replay manifests named by `replay.*` events.
+    pub replays: HashMap<did::ReplayId, d::ReplayManifest>,
     /// Byte offsets of sequenced stream chunks (logs written before ADR 0015),
     /// by event sequence.
     pub offsets: HashMap<u64, u64>,
@@ -126,6 +128,7 @@ struct Needs {
     tools: HashSet<did::ToolExecutionId>,
     checkpoints: HashSet<did::CheckpointId>,
     attachments: HashSet<did::AttachmentId>,
+    replays: HashSet<did::ReplayId>,
     legacy_stream: bool,
 }
 
@@ -301,6 +304,7 @@ impl Needs {
             // Self-contained payloads: nothing to load.
             P::SessionStatusChanged(_)
             | P::SessionExecutionModeChanged(_)
+            | P::SessionPermissionModeChanged(_)
             | P::ProviderRetryScheduled(_)
             | P::WorkerAssigned(_)
             | P::WorkerLeaseAcquired(_)
@@ -308,12 +312,23 @@ impl Needs {
             | P::WorkerLeaseExpired(_)
             | P::WorkerLost(_)
             | P::WorkerRecovered(_)
-            | P::ReplayCreated(_)
-            | P::ReplayStarted(_)
-            | P::ReplayCompleted(_)
-            | P::ReplayFailed(_)
-            | P::ReplayDiverged(_)
+            | P::SessionRewound(_)
+            | P::FilesRestored(_)
+            | P::SnapshotPruned(_)
             | P::Unknown(_) => {}
+            P::ReplayCreated(p) => {
+                self.replays.insert(p.replay_id);
+            }
+            P::ReplayStarted(p) => {
+                self.replays.insert(p.replay_id);
+            }
+            P::ReplayCompleted(p) => {
+                self.replays.insert(p.replay_id);
+            }
+            P::ReplayFailed(p) => {
+                self.replays.insert(p.replay_id);
+            }
+            P::ReplayDiverged(_) => {}
         }
     }
 }
@@ -406,6 +421,10 @@ async fn load(ports: &Ports, events: &[&Event]) -> Loaded {
         .await);
     load_each!(needs.attachments, out.attachments, |id| ports
         .attachments
+        .get(&id)
+        .await);
+    load_each!(needs.replays, out.replays, |id| ports
+        .replays
         .get(&id)
         .await);
     if needs.legacy_stream {

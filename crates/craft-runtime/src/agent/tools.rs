@@ -8,7 +8,10 @@
 //!   `ToolHost::begin` is idempotent per id.
 //! * Calls of one response run concurrently (bounded); results are appended to
 //!   the transcript **in call order** (a result is only appended once every
-//!   earlier call has one).
+//!   earlier call has one). The batch keeps driving the calls still running
+//!   while it appends results: a call suspended inside a store transaction
+//!   (the SQLite store has a single writer connection) must make progress, or
+//!   the append waiting for that writer would never finish.
 //! * `AwaitingApproval` parks the turn: the waiting state lives in the tool
 //!   host's durable record, the runner checkpoints and returns
 //!   `TurnEnd::AwaitingApproval`. `NeedsIntervention` stops the turn; a call is
@@ -17,6 +20,7 @@
 //!   rendered only as a tool-result message. It cannot change the tool list or
 //!   any permission, because neither is derived from model-visible text.
 
+use std::collections::VecDeque;
 use std::sync::Arc;
 
 use craft_application::ports::{
@@ -250,19 +254,28 @@ impl TurnRun<'_> {
         self.flush_results(&pending, &mut slots, &mut next_flush)
             .await?;
 
+        // Results that arrived while earlier results were being appended.
+        let mut ready = VecDeque::new();
+        let mut stream_done = false;
         loop {
-            let next = tokio::select! {
-                biased;
-                () = forced_deadline(&batch_cancel, grace) => {
-                    forced_out = true;
-                    break;
+            let next = if let Some(r) = ready.pop_front() {
+                Some(r)
+            } else if stream_done {
+                None
+            } else {
+                tokio::select! {
+                    biased;
+                    () = forced_deadline(&batch_cancel, grace) => {
+                        forced_out = true;
+                        break;
+                    }
+                    () = tokio::time::sleep_until(batch_deadline), if !timed_out => {
+                        timed_out = true;
+                        batch_cancel.cancel();
+                        continue;
+                    }
+                    r = stream.next() => r,
                 }
-                () = tokio::time::sleep_until(batch_deadline), if !timed_out => {
-                    timed_out = true;
-                    batch_cancel.cancel();
-                    continue;
-                }
-                r = stream.next() => r,
             };
             let Some((index, tool_name, result)) = next else {
                 break;
@@ -294,8 +307,25 @@ impl TurnRun<'_> {
                     ));
                 }
             }
-            self.flush_results(&pending, &mut slots, &mut next_flush)
-                .await?;
+            // Append what is in order now, and keep driving the calls still
+            // running meanwhile: one of them may hold the store's writer in a
+            // transaction, and the append needs that writer. Their results
+            // are queued and handled next, in arrival order.
+            let flush = self.flush_results(&pending, &mut slots, &mut next_flush);
+            tokio::pin!(flush);
+            loop {
+                tokio::select! {
+                    biased;
+                    r = &mut flush => {
+                        r?;
+                        break;
+                    }
+                    r = stream.next(), if !stream_done => match r {
+                        Some(r) => ready.push_back(r),
+                        None => stream_done = true,
+                    },
+                }
+            }
         }
         drop(stream);
 

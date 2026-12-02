@@ -16,5 +16,6 @@
 pub mod agent;
 pub mod context;
 pub mod seam;
+pub mod spans;
 pub mod supervisor;
 pub mod worker;

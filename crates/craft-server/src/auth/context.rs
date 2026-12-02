@@ -143,6 +143,9 @@ mod tests {
             scopes: BTreeSet::from(["transcript.read".to_owned()]),
             created_at: chrono::Utc::now(),
             expires_at: None,
+            source: super::super::token::TokenSource::Api,
+            revoked_at: None,
+            last_used_at: None,
         };
         let ctx = AuthContext::from_token(&info);
         assert!(ctx.has_grant("transcript.read"));
@@ -167,6 +170,9 @@ mod tests {
             scopes: BTreeSet::from(["transcript.read".to_owned()]),
             created_at: chrono::Utc::now(),
             expires_at: None,
+            source: super::super::token::TokenSource::Api,
+            revoked_at: None,
+            last_used_at: None,
         };
         let ctx = AuthContext::from_token(&info);
         assert!(ctx.can_grant(&BTreeSet::from(["transcript.read".to_owned()])));

@@ -36,6 +36,9 @@ pub enum Segment {
     Approvals,
     /// The model of the session.
     Model,
+    /// Context left in the model's window, once the last request filled
+    /// half of it (`session.context`).
+    Context,
     /// Inputs queued locally.
     Queue,
     /// Working directory and branch of the session's workspace.
@@ -59,11 +62,12 @@ pub enum Segment {
 }
 
 /// The default segments, most important first.
-pub const DEFAULT_SEGMENTS: [Segment; 15] = [
+pub const DEFAULT_SEGMENTS: [Segment; 16] = [
     Segment::State,
     Segment::Elapsed,
     Segment::Approvals,
     Segment::Model,
+    Segment::Context,
     Segment::Queue,
     Segment::Workspace,
     Segment::Processes,
@@ -87,6 +91,7 @@ impl Segment {
             Self::Elapsed => "elapsed",
             Self::Approvals => "approvals",
             Self::Model => "model",
+            Self::Context => "context",
             Self::Queue => "queue",
             Self::Workspace => "workspace",
             Self::Processes => "processes",
@@ -175,6 +180,40 @@ pub fn model(state: &AppState) -> Option<String> {
                 .and_then(|model| model.as_str())
                 .map(str::to_owned)
         })
+}
+
+/// Share of the window the last request filled from which the context
+/// segment is shown.
+pub const CONTEXT_SHOWN_FROM: u64 = 50;
+/// Share from which it warns when the daemon reports no threshold.
+pub const CONTEXT_WARN_FROM: u64 = 80;
+
+/// The context left in the open session's window as a percentage, and
+/// whether it is low, from the measured size of the last request
+/// (`session.context`). `None` while less than [`CONTEXT_SHOWN_FROM`] percent
+/// is used or a value is unknown: nothing is estimated.
+#[must_use]
+pub fn context_left(state: &AppState) -> Option<(u64, bool)> {
+    let context = state.app.controls.context.as_ref()?;
+    if state.session_id() != Some(&context.session_id) {
+        return None;
+    }
+    let window = crate::screens::usage::effective_window(context);
+    let used = crate::screens::usage::percent(context.last_input_tokens, window)?.min(100);
+    if used < CONTEXT_SHOWN_FROM {
+        return None;
+    }
+    // The daemon compacts at a fraction of the input budget, which is
+    // smaller than the window: reaching that fraction of the window is late.
+    let share = f64::from(u32::try_from(used).unwrap_or(100)) / 100.0;
+    let warn = match context
+        .compaction_threshold
+        .filter(|t| t.is_finite() && *t > 0.0 && *t <= 1.0)
+    {
+        Some(threshold) => share >= threshold,
+        None => used >= CONTEXT_WARN_FROM,
+    };
+    Some((100 - used, warn))
 }
 
 fn short_path(path: &str) -> String {
@@ -269,6 +308,11 @@ pub fn segment(ctx: &RenderContext<'_>, segment: Segment) -> Option<(String, Sty
             (count > 0).then(|| (format!("{count} approval(s)"), theme.badge))
         }
         Segment::Model => Some((model(state)?, theme.status)),
+        Segment::Context => {
+            let (left, warn) = context_left(state)?;
+            let style = if warn { theme.warn } else { theme.status };
+            Some((format!("{left}% context left"), style))
+        }
         Segment::Queue => {
             let queued = state.ui.conversation.unsent();
             (queued > 0).then(|| (format!("{queued} queued"), theme.status))
@@ -381,6 +425,36 @@ pub fn parts(ctx: &RenderContext<'_>) -> Vec<(Segment, String, Style)> {
     parts
 }
 
+/// The help hint at the right end of the status row: Claude Code's
+/// `? for shortcuts` while the composer is empty, else the help key.
+fn help_hint(ctx: &RenderContext<'_>) -> String {
+    use crate::commands::CommandId;
+    use crate::commands::keybindings::KeyScope;
+    let state = ctx.state;
+    let conversation = &state.ui.conversation;
+    let composing = state.ui.navigation.current().as_str()
+        == crate::navigation::routes::CONVERSATION
+        && state.ui.overlays.dialog.is_none()
+        && conversation.composer.is_empty()
+        && conversation.search.is_none()
+        && conversation.transcript_search.is_none();
+    let shortcuts = composing
+        .then(|| {
+            ctx.keys.chord_for(
+                &CommandId::from("composer.shortcuts"),
+                &[KeyScope::component("composer-empty")],
+            )
+        })
+        .flatten();
+    match shortcuts {
+        Some(chord) => format!("{} for shortcuts", chord.hint()),
+        None => ctx
+            .keys
+            .chord_for(&CommandId::from("nav.help"), &[KeyScope::Global])
+            .map_or_else(|| "/help".to_owned(), |chord| format!("{chord} help")),
+    }
+}
+
 /// The status row at `width` cells: as many segments as fit, dropped from
 /// the right, then a help hint when there is room for it.
 #[must_use]
@@ -395,7 +469,16 @@ pub fn line(ctx: &RenderContext<'_>, width: usize) -> Line<'static> {
             .sum::<usize>()
             + separator_width * parts.len().saturating_sub(1)
     };
-    let hint = "F1 help";
+    let mut hint = help_hint(ctx);
+    // Data wins over the hint's wording: when the long form would push a
+    // segment out, `? for shortcuts` shortens to `? help`.
+    if let Some(short) = hint
+        .strip_suffix(" for shortcuts")
+        .map(|key| format!("{key} help"))
+        && total(&parts) + hint.len() + 2 > width
+    {
+        hint = short;
+    }
     // The hint keeps its place at the right edge; the segments share the rest.
     let room = if width >= 30 {
         width - hint.len() - 2

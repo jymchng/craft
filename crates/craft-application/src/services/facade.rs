@@ -41,6 +41,7 @@
 //!             text: "say hi".into(),
 //!             idempotency_key: None,
 //!             queue_if_busy: false,
+//!             skills: Vec::new(),
 //!         },
 //!     )
 //!     .await
@@ -62,15 +63,18 @@ use super::approval::{ApprovalService, ApprovalSweeper, SweeperHandle};
 use super::attachment::{AttachmentService, ServerCapabilities};
 use super::catalog::{CatalogService, ModelCatalog, NoModelCatalog};
 use super::context::ServiceContext;
+use super::debug::{DebugService, ReplayService};
 use super::diagnostics::DiagnosticsService;
 use super::event::EventService;
 use super::hub::SubscriptionHub;
 use super::orchestration::OrchestrationService;
+use super::permission::PermissionService;
 use super::project::{ProjectService, WorkspaceService};
 use super::recovery::RecoveryService;
 use super::relay::{OutboxRelay, RelayHandle};
 use super::session::SessionService;
 use super::session_controls::{ControlsConfig, SessionControlService};
+use super::settlement::{ReactingSink, SettlementReactor};
 use super::turn::TurnService;
 use super::workspace_view::{NoWorkspaceInspector, WorkspaceInspector, WorkspaceViewService};
 use crate::ports::UsageRepo;
@@ -96,6 +100,8 @@ pub struct Services {
     pub hub: Arc<SubscriptionHub>,
     /// Approvals.
     pub approvals: ApprovalService,
+    /// Permission modes and the policy listing.
+    pub permissions: PermissionService,
     /// Parent / child sessions.
     pub orchestration: OrchestrationService,
     /// Startup recovery.
@@ -108,6 +114,10 @@ pub struct Services {
     pub controls: SessionControlService,
     /// Workspace files, git status and diff.
     pub workspace_view: WorkspaceViewService,
+    /// Replay manifests, execution and comparison (PRD 04 §11).
+    pub replay: ReplayService,
+    /// Timelines, traces, explicit checkpoints and diagnostic export.
+    pub debug: DebugService,
 }
 
 /// The out-call ports of the session controls, wired by the composition root.
@@ -174,9 +184,12 @@ impl Services {
             attachments: AttachmentService::with_capabilities(Arc::clone(&ctx), capabilities),
             events: EventService::new(Arc::clone(&ctx), Arc::clone(&hub)),
             approvals: ApprovalService::new(Arc::clone(&ctx)),
+            permissions: PermissionService::new(Arc::clone(&ctx)),
             orchestration: OrchestrationService::new(Arc::clone(&ctx)),
             recovery: RecoveryService::new(Arc::clone(&ctx)),
             diagnostics: DiagnosticsService::new(Arc::clone(&ctx)),
+            replay: ReplayService::new(Arc::clone(&ctx)),
+            debug: DebugService::new(Arc::clone(&ctx)),
             hub,
             ctx,
         }
@@ -196,13 +209,51 @@ impl Services {
         self
     }
 
-    /// Start the outbox relay that feeds the hub from the durable outbox.
+    /// Start the outbox relay that feeds the hub from the durable outbox and
+    /// then applies the durable follow-ups of ended turns and sessions (child
+    /// result reporting, parent wake-ups, cascading cancellation, late
+    /// steering; see [`SettlementReactor`]).
     ///
     /// The caller owns the handle: call
     /// [`RelayHandle::shutdown`] (bounded by a deadline) during daemon shutdown.
     #[must_use]
     pub fn start_relay(&self) -> RelayHandle {
-        OutboxRelay::start(Arc::clone(&self.ctx), Arc::clone(&self.hub))
+        OutboxRelay::start_with_sink(
+            Arc::clone(&self.ctx),
+            Arc::new(ReactingSink::new(
+                Arc::clone(&self.hub),
+                self.settlement_reactor(),
+            )),
+        )
+    }
+
+    /// The reactor applied by [`start_relay`](Self::start_relay).
+    #[must_use]
+    pub fn settlement_reactor(&self) -> SettlementReactor {
+        SettlementReactor::new(self.orchestration.clone(), self.turns.clone())
+    }
+
+    /// Install the debugging collaborators: the execution plane's replay
+    /// capability, the export sanitizer and the artifact store bundles are
+    /// written to. Compositions that install the replay-aware turn runner
+    /// call this; without it executing replay modes are refused.
+    #[must_use]
+    pub fn with_debugging(
+        mut self,
+        runtime: Option<Arc<dyn crate::ports::ReplayRuntime>>,
+        sanitizer: Option<Arc<dyn crate::ports::PayloadSanitizer>>,
+        artifacts: Option<Arc<dyn crate::ports::ArtifactStore>>,
+    ) -> Self {
+        if let Some(r) = runtime {
+            self.replay = self.replay.with_runtime(r);
+        }
+        if let Some(s) = sanitizer {
+            self.debug = self.debug.with_sanitizer(s);
+        }
+        if let Some(a) = artifacts {
+            self.debug = self.debug.with_artifacts(a);
+        }
+        self
     }
 
     /// Start the approval-expiry sweeper. The caller owns the handle.

@@ -24,12 +24,9 @@ use craft_application::services::{Ports, Services};
 use craft_config::CraftConfig;
 use craft_domain::clock::Clock;
 use craft_execution::ProcessManager;
-use craft_observability::{MetricsRegistry, Redactor, RetryPolicy};
-use craft_runtime::agent::{AgentProfile, AgentRegistry, AgentRunner, RunnerConfig};
-use craft_runtime::context::{
-    ContextConfig, ContextEngine, ConversationSource, ProjectInstructions,
-};
-use craft_runtime::seam::TurnRunner;
+use craft_observability::{MetricsRegistry, Redactor};
+use craft_runtime::context::SkillProvider;
+use craft_runtime::spans::SpanRecordingGateway;
 use craft_runtime::supervisor::{
     RuntimeSupervisor, SupervisorConfig, SupervisorDeps, SupervisorMetrics,
 };
@@ -40,9 +37,8 @@ use craft_runtime::worker::{
 
 use super::execution::Execution;
 use super::providers::ProviderStack;
-use crate::adapters::{
-    AdmittingRunner, RepoConversationSource, StoreUsageSink, UsageAccountingGateway,
-};
+use super::stack::{self, StackExecution, StackPorts, StackShared};
+use crate::adapters::UsageAccountingGateway;
 use crate::error::DaemonError;
 
 /// Supervisor settings from `[server.background]` and `[shutdown]`.
@@ -80,8 +76,8 @@ pub struct WorkerParts<'a> {
     pub config: &'a CraftConfig,
     /// Application ports.
     pub ports: &'a Ports,
-    /// Application services (the gateway's live-delivery sink lives there).
-    pub services: &'a Services,
+    /// The fenced gateway (see [`store_gateway`]).
+    pub gateway: StoreGateway,
     /// Usage records (not part of [`Ports`]).
     pub usage: Arc<dyn UsageRepo>,
     /// Domain clock.
@@ -96,6 +92,8 @@ pub struct WorkerParts<'a> {
     pub providers: &'a ProviderStack,
     /// The tool host.
     pub tools: Arc<dyn ToolHost>,
+    /// The ports the runner reads and writes through (store-backed).
+    pub stack_ports: &'a StackPorts,
     /// Executors and admission.
     pub execution: &'a Execution,
     /// The supervisor the worker reports to.
@@ -106,6 +104,8 @@ pub struct WorkerParts<'a> {
     pub capacity: u32,
     /// Optional wrapper around the turn runner (embedding hook).
     pub runner_decorator: Option<super::RunnerDecorator>,
+    /// Agent Skills (catalog and activated skills in the turn context).
+    pub skills: Arc<dyn SkillProvider>,
 }
 
 impl std::fmt::Debug for WorkerParts<'_> {
@@ -116,117 +116,89 @@ impl std::fmt::Debug for WorkerParts<'_> {
     }
 }
 
-/// The default agent profile: the built-in one, bound to the configured
-/// default provider and model.
-fn default_profile(
-    config: &CraftConfig,
-    providers: &ProviderStack,
-) -> Result<AgentProfile, DaemonError> {
-    let mut profile = AgentRegistry::builtin_default_profile()
-        .map_err(|e| DaemonError::compose("the default agent profile", e))?;
-    if providers.is_configured() {
-        profile = profile.with_model(providers.default_model.clone());
-    }
-    if let Some(name) = config.agent.default_provider.as_deref()
-        && let Ok(id) = craft_domain::names::ProviderId::new(name)
-        && providers.registry.get(&id).is_some()
-    {
-        profile = profile.with_provider(id);
-    }
-    Ok(profile)
-}
-
-/// Build the worker's only way to the control plane: the fenced
-/// [`StoreGateway`], decorated with turn usage accounting.
+/// The fenced [`StoreGateway`] over the application ports, with the
+/// application's subscription hub as its live-delivery sink.
 ///
-/// This is the single place the gateway is constructed. `services` is passed
-/// so that the live-delivery sink (the application's subscription hub) can be
-/// attached here without touching any caller.
+/// This is the single place the gateway is constructed. The same value (its
+/// clones share one ephemeral router and one fence cache) backs both the
+/// worker ([`build_gateway`]) and the tool layer's live output
+/// (`StoreEventPublisher::with_live_path`), so tool output is fenced and
+/// sequenced exactly like the agent loop's own stream updates.
 #[must_use]
-pub fn build_gateway(
+pub fn store_gateway(
     ports: &Ports,
     services: &Services,
-    factory: &EventFactory,
+    clock: &Arc<dyn Clock>,
+    ids: &Arc<dyn IdGenerator>,
     lease_ttl: chrono::Duration,
-    usage: Arc<dyn UsageRepo>,
-) -> Arc<dyn WorkerGateway> {
-    // Ephemeral stream frames (`item.delta`, ...) go to live subscribers
-    // through the subscription hub; they are never written to the event store
-    // (ADR 0015).
+) -> StoreGateway {
+    // Ephemeral stream frames (`item.delta`, `tool.execution.output`, ...) go
+    // to live subscribers through the subscription hub; they are never
+    // written to the event store (ADR 0015).
     let sink: Arc<dyn EphemeralSink> = services.events.hub().clone();
-    let store_gateway = StoreGateway::new(
+    StoreGateway::new(
         ports.clone(),
-        factory.clone(),
+        EventFactory::new(Arc::clone(clock), Arc::clone(ids)),
         GatewayConfig {
             lease_ttl,
             ..GatewayConfig::default()
         },
     )
-    .with_ephemeral_sink(sink);
-    Arc::new(UsageAccountingGateway::new(Arc::new(store_gateway), usage))
+    .with_ephemeral_sink(sink)
 }
 
-/// Build the agent runner, the fenced gateway and the in-process worker host,
-/// and make the worker schedulable (step 4 of the construction order).
-///
-/// The context engine's tunables. One function so that the engine and the
-/// facts reported by `session.context` (compaction threshold) agree.
+/// The worker's only way to the control plane: `gateway` (see
+/// [`store_gateway`]), with turn and provider spans recorded into the local
+/// trace store and turn usage accounting. The worker channel serves the same
+/// decorated gateway to worker processes.
 #[must_use]
-pub fn context_config() -> ContextConfig {
-    ContextConfig::default()
+pub fn build_gateway(
+    gateway: StoreGateway,
+    ports: &Ports,
+    clock: &Arc<dyn Clock>,
+    usage: Arc<dyn UsageRepo>,
+) -> Arc<dyn WorkerGateway> {
+    let traced = SpanRecordingGateway::new(
+        Arc::new(gateway),
+        Arc::clone(&ports.spans),
+        Arc::clone(clock),
+    );
+    Arc::new(UsageAccountingGateway::new(Arc::new(traced), usage))
 }
 
+pub use super::stack::context_config;
+
+/// Build the agent runner ([`stack::runner`]), the fenced gateway and the
+/// in-process worker host, and make the worker schedulable (step 4 of the
+/// construction order).
+///
 /// # Errors
 ///
 /// When the runner cannot be built or the worker cannot register.
 pub async fn worker(parts: WorkerParts<'_>) -> Result<Arc<WorkerHost>, DaemonError> {
-    let source: Arc<dyn ConversationSource> = Arc::new(RepoConversationSource::new(
-        parts.ports.clone(),
-        Arc::clone(&parts.execution.executors),
-    ));
-    let context = ContextEngine::default()
-        .with_config(context_config())
-        .with_contributor(Arc::new(ProjectInstructions::new(Arc::clone(&source))));
-
-    let mut runner_config = RunnerConfig::new(parts.providers.default_model.clone());
-    // The loop owns retries (durable attempt records); the router does not
-    // retry (see `compose::providers`).
-    runner_config.retry = RetryPolicy::from_config(&parts.config.retry);
-    runner_config.runtime_version = env!("CARGO_PKG_VERSION").to_owned();
-
-    let runner = AgentRunner::builder()
-        .provider(Arc::clone(&parts.providers.provider))
-        .tools(parts.tools)
-        .conversation_source(source)
-        .context(context)
-        .agents(AgentRegistry::new(default_profile(
-            parts.config,
-            parts.providers,
-        )?))
-        .clock(Arc::clone(parts.clock))
-        .id_generator(Arc::clone(parts.ids))
-        .config(runner_config)
-        .redactor(Arc::clone(parts.redactor))
-        .usage_sink(Arc::new(StoreUsageSink::new(Arc::clone(&parts.usage))))
-        .metrics(parts.metrics.clone())
-        .build()
-        .map_err(|e| DaemonError::compose("the agent runner", e))?;
-    let mut runner: Arc<dyn TurnRunner> = Arc::new(AdmittingRunner::new(
-        Arc::new(runner),
-        parts.execution.admission.clone(),
-    ));
-    if let Some(decorate) = &parts.runner_decorator {
-        runner = decorate(runner);
-    }
+    let runner = stack::runner(
+        parts.config,
+        parts.providers,
+        parts.tools,
+        parts.stack_ports,
+        &StackExecution {
+            executor: Arc::clone(&parts.execution.executor),
+            executor_id: parts.execution.executor_id,
+            executors: Arc::clone(&parts.execution.executors),
+            process_manager: Some(Arc::clone(&parts.execution.process_manager)),
+        },
+        &StackShared {
+            clock: Arc::clone(parts.clock),
+            ids: Arc::clone(parts.ids),
+            redactor: Arc::clone(parts.redactor),
+            metrics: parts.metrics.clone(),
+        },
+        parts.skills,
+        parts.runner_decorator.as_ref(),
+    )?;
 
     let factory = EventFactory::new(Arc::clone(parts.clock), Arc::clone(parts.ids));
-    let gateway = build_gateway(
-        parts.ports,
-        parts.services,
-        &factory,
-        parts.supervisor_config.lease_ttl,
-        parts.usage,
-    );
+    let gateway = build_gateway(parts.gateway, parts.ports, parts.clock, parts.usage);
 
     let host = WorkerHost::start(
         HostDeps {

@@ -30,12 +30,14 @@ missed from durable history.
 | `craft-tools` | Tool registry and permission-gated tool lifecycle. |
 | `craft-mcp` | Model Context Protocol client: stdio/HTTP servers whose tools run through the tool lifecycle ([guide](docs/extensions/mcp.md)). |
 | `craft-runtime` | Agent loop and context engine. |
+| `craft-skills` | Agent Skills (`SKILL.md`, as installed by `npx skills add`): discovery, validation, lock-file integrity, progressive disclosure. See [docs/extensions/skills.md](docs/extensions/skills.md). |
+| `craft-replay` | Replay execution plane: recorded provider and tool hosts, the replay-aware turn runner ([docs](docs/architecture/replay.md)). |
 | `craft-client` | The Rust SDK for the protocol: transports, typed API, replayable subscriptions. |
 | `craft-cli` | The `craft` executable: a protocol client plus daemon management and local diagnostics. |
 | `craft-tui` | Terminal UI client. Skeleton only: `run()` reports that it is not implemented. |
+| `craft-worker` | The optional worker-process executable (`[execution.workers] mode = "process"`), see [docs/deployment/workers.md](docs/deployment/workers.md). |
 
-Not built yet: the daemon executable (`craft-daemon`, from the server
-integration wave) and the worker executable. See [docs/roadmap.md](docs/roadmap.md).
+See [docs/roadmap.md](docs/roadmap.md) for what is not built yet.
 
 ## The `craft` command line
 
@@ -45,8 +47,15 @@ craft init                                # directories and a default config
 craft config validate                     # explain configuration problems
 craft doctor                              # check the installation
 craft daemon start                        # needs the daemon executable
-craft                                     # terminal UI (not implemented yet)
+craft                                     # terminal UI
+craft agents                              # terminal UI on the agent hub: every session at a glance
+craft -p "explain this repository"        # one headless turn (starts the daemon if needed)
+craft -c                                  # reopen the latest session of this directory
+craft -r ses_...                          # open a session by id (-r alone: session picker)
 ```
+
+Headless mode (`-p`, output formats, exit codes, approvals):
+[docs/getting-started/headless.md](docs/getting-started/headless.md).
 
 Works today without a daemon: `craft init`, `craft config
 show|validate|migrate`, `craft doctor --local`, `craft completions <shell>`,
@@ -68,7 +77,8 @@ codes.
 
 * Getting started: [installation](docs/getting-started/installation.md),
   [quickstart](docs/getting-started/quickstart.md),
-  [configuration](docs/getting-started/configuration.md)
+  [configuration](docs/getting-started/configuration.md),
+  [headless `craft -p`](docs/getting-started/headless.md)
 * Running the daemon: [docs/deployment/daemon.md](docs/deployment/daemon.md)
 * Protocol: [protocol](docs/api/protocol.md), [requests](docs/api/requests.md),
   [events](docs/api/events.md), [errors](docs/api/errors.md),

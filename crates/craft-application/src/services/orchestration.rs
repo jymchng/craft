@@ -38,13 +38,21 @@
 //! Execution of a child is handed to the
 //! [`TurnScheduler`](super::TurnScheduler): this service creates the child's
 //! first turn in `queued` state and enqueues it, nothing more.
+//!
+//! How a child's outcome travels back to the parent (result events, waking
+//! the parent, exactly-once under restarts) is described in [`report`].
+
+pub mod report;
+
+pub use report::{ChildOutcome, InTurnResult};
 
 use std::sync::Arc;
 
 use craft_domain::authz::Operation;
 use craft_domain::entities::{
-    AgentDelegation, DelegationContext, ErrorInfo, ExecutionMode, Item, ItemPayload, NewSession,
-    OutputContract, Session, SessionConfig, Turn, UserMessage,
+    AgentDelegation, DelegationContext, DelegationOrigin, EnvironmentConfiguration, ErrorInfo,
+    ExecutionMode, Item, ItemPayload, NewSession, OutputContract, ResultDelivery, Session,
+    SessionConfig, Turn, UserMessage,
 };
 use craft_domain::events::payloads::{
     AgentCompletedPayload, AgentDelegatedPayload, AgentFailedPayload, ItemCreatedPayload,
@@ -52,7 +60,7 @@ use craft_domain::events::payloads::{
 };
 use craft_domain::events::{EventPayload, NewEvent};
 use craft_domain::idempotency::IdempotencyKey;
-use craft_domain::ids::{DelegationId, SessionId, WorkspaceId};
+use craft_domain::ids::{ArtifactId, DelegationId, SessionId, WorkspaceId};
 use craft_domain::names::AgentId;
 use craft_domain::sequence::Ordinal;
 use craft_domain::state::{DelegationStatus, SessionStatus, TurnStatus};
@@ -60,7 +68,9 @@ use craft_domain::state::{DelegationStatus, SessionStatus, TurnStatus};
 use super::context::{CommandCtx, ServiceContext};
 use super::error::{ServiceError, ServiceResult};
 use super::external::ControlAck;
+use super::external::WorkspaceSource;
 use super::principal::Principal;
+use super::project::{CreateWorkspace, WorkspaceService};
 use super::transitions::move_session;
 use crate::ports::{
     AppendOptions, MAX_PAGE_LIMIT, PageRequest, Precondition, Versioned, WriteBatch,
@@ -92,6 +102,36 @@ pub struct SpawnChild {
     pub execution_mode: Option<ExecutionMode>,
     /// When set, queue the child's first turn with this input immediately.
     pub start_turn_input: Option<String>,
+    /// How the result reaches the parent (default: event only).
+    pub delivery: ResultDelivery,
+    /// The parent turn / tool call delegating (agent-initiated delegation).
+    /// A repeated spawn with the same `tool_execution_id` returns the
+    /// existing delegation instead of creating a second child.
+    pub origin: Option<DelegationOrigin>,
+    /// Give the child its own Git worktree of the parent's repository
+    /// (ignored when `workspace_id` is set).
+    pub worktree: Option<ChildWorktree>,
+}
+
+/// A Git worktree provisioned for a child (see [`SpawnChild::worktree`]).
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct ChildWorktree {
+    /// Branch to create; derived from the delegation when absent.
+    pub branch: Option<String>,
+}
+
+/// Parameters of [`OrchestrationService::delegate_existing`]: a new task for
+/// an existing child session.
+#[derive(Debug, Clone, PartialEq)]
+pub struct DelegateTask {
+    /// What the child must do (also the input of its new turn).
+    pub task_description: String,
+    /// Context handed to the child.
+    pub input_context: DelegationContext,
+    /// What the child must hand back.
+    pub output_contract: OutputContract,
+    /// How the result reaches the parent.
+    pub delivery: ResultDelivery,
 }
 
 impl SpawnChild {
@@ -108,6 +148,9 @@ impl SpawnChild {
             workspace_id: None,
             execution_mode: None,
             start_turn_input: None,
+            delivery: ResultDelivery::Notify,
+            origin: None,
+            worktree: None,
         }
     }
 }
@@ -140,6 +183,8 @@ pub struct CollectedResult {
     /// Structured result; when the output contract has a `schema` this must be
     /// an object containing the schema's `required` keys.
     pub structured: Option<serde_json::Value>,
+    /// Artifacts produced for the parent.
+    pub artifact_ids: Vec<ArtifactId>,
 }
 
 /// What a stop request did to a child.
@@ -184,6 +229,26 @@ impl OrchestrationService {
                 self.ctx
                     .authorize_session(principal, parent_id, Operation::SubmitInput)
                     .await?;
+                if let Some(existing) = self.find_by_origin(parent_id, req.origin).await? {
+                    // A replayed tool call: never a second child.
+                    if existing.status == DelegationStatus::Pending
+                        && let Some(input) = req.start_turn_input
+                    {
+                        return self
+                            .start_delegation_inner(&cmd, parent_id, &existing.id, Some(input))
+                            .await;
+                    }
+                    return self.view(existing).await;
+                }
+                let mut req = req;
+                if req.workspace_id.is_none()
+                    && let Some(wt) = req.worktree.clone()
+                {
+                    req.workspace_id = Some(
+                        self.provision_worktree(principal, parent_id, &req, &wt)
+                            .await?,
+                    );
+                }
                 let (child, delegation) = self
                     .ctx
                     .retry_races(|| self.spawn_attempt(&cmd, parent_id, &req))
@@ -258,7 +323,7 @@ impl OrchestrationService {
             &ctx.limits.delegation,
             ctx.now(),
         )?;
-        let delegation = AgentDelegation::new(
+        let mut delegation = AgentDelegation::new(
             parent.value.id,
             child.id,
             req.agent_id.clone(),
@@ -267,6 +332,8 @@ impl OrchestrationService {
             req.output_contract.clone(),
             ctx.now(),
         )?;
+        delegation.delivery = req.delivery;
+        delegation.origin = req.origin;
         let created = ctx.event(
             cmd,
             child.id,
@@ -374,7 +441,7 @@ impl OrchestrationService {
         }
         let text = input.unwrap_or_else(|| d.task_description.clone());
         let turn = self
-            .queue_turn(cmd, &d.child_session_id, &text, d.attempt)
+            .queue_turn(cmd, &d.child_session_id, &d.id, &text, d.attempt)
             .await?;
         d.transition(DelegationStatus::Running, self.ctx.now())?;
         self.ctx
@@ -407,11 +474,12 @@ impl OrchestrationService {
         &self,
         cmd: &CommandCtx,
         child: &SessionId,
+        delegation: &DelegationId,
         text: &str,
         attempt: u32,
     ) -> ServiceResult<Turn> {
         let ctx = &self.ctx;
-        let key = IdempotencyKey::new(format!("delegation-turn:{child}:{attempt}"))?;
+        let key = IdempotencyKey::new(report::delegation_turn_key(delegation, attempt))?;
         ctx.retry_races(|| {
             let key = key.clone();
             async move {
@@ -662,6 +730,11 @@ impl OrchestrationService {
                 }
                 let expected = d.status;
                 d.transition(DelegationStatus::Cancelled, self.ctx.now())?;
+                d.result_summary = reason.map(str::to_owned);
+                d.result_error = Some(ErrorInfo::new(
+                    report::CANCELLED_CODE,
+                    reason.unwrap_or("delegation was cancelled"),
+                ));
                 self.ctx
                     .ports
                     .delegations
@@ -756,7 +829,7 @@ impl OrchestrationService {
                 self.ctx
                     .authorize_session(principal, parent, Operation::SubmitInput)
                     .await?;
-                let mut d = self.load_delegation(parent, delegation).await?;
+                let d = self.load_delegation(parent, delegation).await?;
                 validate_result(&d.output_contract, &result)?;
                 let expected = d.status;
                 if expected != DelegationStatus::Running {
@@ -764,14 +837,7 @@ impl OrchestrationService {
                         "delegation is {expected}; only a running delegation can complete"
                     )));
                 }
-                d.complete(result.summary, self.ctx.now())?;
-                self.ctx
-                    .ports
-                    .delegations
-                    .update(d.clone(), expected)
-                    .await?;
-                self.append_result_event(&cmd, &d, None).await?;
-                self.view(d).await
+                self.settle(&cmd, d, ChildOutcome::Completed(result)).await
             })
             .await
     }
@@ -792,18 +858,11 @@ impl OrchestrationService {
                 self.ctx
                     .authorize_session(principal, parent, Operation::SubmitInput)
                     .await?;
-                let mut d = self.load_delegation(parent, delegation).await?;
-                let expected = d.status;
-                d.transition(DelegationStatus::Failed, self.ctx.now())?;
-                d.result_summary = Some(error.message.clone());
-                self.ctx
-                    .ports
-                    .delegations
-                    .update(d.clone(), expected)
-                    .await?;
-                self.append_result_event(&cmd, &d, Some(&error.message))
-                    .await?;
-                self.view(d).await
+                let d = self.load_delegation(parent, delegation).await?;
+                // Validates the transition before anything is written.
+                d.clone()
+                    .transition(DelegationStatus::Failed, self.ctx.now())?;
+                self.settle(&cmd, d, ChildOutcome::Failed(error)).await
             })
             .await
     }
@@ -909,6 +968,143 @@ impl OrchestrationService {
             )
             .await?;
         Ok(())
+    }
+
+    /// The delegation of `parent` created by the tool call in `origin`.
+    async fn find_by_origin(
+        &self,
+        parent: &SessionId,
+        origin: Option<DelegationOrigin>,
+    ) -> ServiceResult<Option<AgentDelegation>> {
+        let Some(call) = origin.and_then(|o| o.tool_execution_id) else {
+            return Ok(None);
+        };
+        Ok(self
+            .ctx
+            .ports
+            .delegations
+            .list_by_parent(parent)
+            .await?
+            .into_iter()
+            .find(|d| d.origin.and_then(|o| o.tool_execution_id) == Some(call)))
+    }
+
+    /// Create a Git worktree workspace of the parent's repository for a new
+    /// child (through [`WorkspaceService`], i.e. the `WorkspaceOps` port).
+    async fn provision_worktree(
+        &self,
+        principal: &Principal,
+        parent_id: &SessionId,
+        req: &SpawnChild,
+        wt: &ChildWorktree,
+    ) -> ServiceResult<WorkspaceId> {
+        let parent = self.ctx.ports.sessions.get(parent_id).await?.value;
+        let ws = self.ctx.ports.workspaces.get(&parent.workspace_id).await?;
+        let repository_root = ws
+            .repository_root
+            .clone()
+            .unwrap_or_else(|| ws.working_directory.clone());
+        let id = DelegationId::new().to_string();
+        let suffix = id.get(id.len().saturating_sub(8)..).unwrap_or(&id);
+        let branch = match &wt.branch {
+            Some(b) => b.clone(),
+            None => format!("craft/{}-{suffix}", req.agent_id),
+        };
+        let name = format!("child-{}-{suffix}", req.agent_id);
+        let created = WorkspaceService::new(Arc::clone(&self.ctx))
+            .create(
+                principal,
+                &parent.project_id,
+                CreateWorkspace {
+                    name,
+                    source: WorkspaceSource::GitWorktree {
+                        repository_root,
+                        branch,
+                        base_ref: ws.git_branch.clone(),
+                    },
+                    executor_id: ws.executor_id,
+                    environment: EnvironmentConfiguration::default(),
+                },
+            )
+            .await?;
+        Ok(created.id)
+    }
+
+    /// Delegate a new task to an **existing** child of `parent` (a new
+    /// delegation record on the same child session, its turn queued at once).
+    /// Refused while the child has another active delegation, or when it is
+    /// cancelled or archived.
+    pub async fn delegate_existing(
+        &self,
+        principal: &Principal,
+        parent: &SessionId,
+        child: &SessionId,
+        task: DelegateTask,
+    ) -> ServiceResult<ChildView> {
+        let cmd = self
+            .ctx
+            .command(principal, "orchestration.delegate_existing");
+        self.ctx
+            .traced(&cmd, Some(*parent), async {
+                self.ctx
+                    .authorize_session(principal, parent, Operation::SubmitInput)
+                    .await?;
+                let child_session = self.ctx.ports.sessions.get(child).await?.value;
+                if child_session.parent_session_id != Some(*parent) {
+                    return Err(ServiceError::not_found("child session", child));
+                }
+                if child_session.status == SessionStatus::Cancelled {
+                    return Err(ServiceError::conflict("child session is cancelled"));
+                }
+                if child_session.is_archived() {
+                    return Err(ServiceError::conflict("child session is archived"));
+                }
+                let busy = self
+                    .ctx
+                    .ports
+                    .delegations
+                    .list_active_by_parent(parent)
+                    .await?
+                    .into_iter()
+                    .any(|d| d.child_session_id == *child);
+                if busy {
+                    return Err(ServiceError::conflict(
+                        "the child already works on an active delegation",
+                    ));
+                }
+                let agent =
+                    child_session.config.agent_profile.clone().ok_or_else(|| {
+                        ServiceError::conflict("child session has no agent profile")
+                    })?;
+                let mut d = AgentDelegation::new(
+                    *parent,
+                    *child,
+                    agent.clone(),
+                    task.task_description.clone(),
+                    task.input_context,
+                    task.output_contract,
+                    self.ctx.now(),
+                )?;
+                d.delivery = task.delivery;
+                let delegated = self.ctx.event(
+                    &cmd,
+                    *parent,
+                    EventPayload::AgentDelegated(AgentDelegatedPayload {
+                        delegation_id: d.id,
+                        child_session_id: *child,
+                        assigned_agent_id: agent,
+                        task_summary: summarize(&task.task_description),
+                    }),
+                )?;
+                self.ctx.ports.delegations.create(d.clone()).await?;
+                self.ctx
+                    .ports
+                    .events
+                    .append(parent, vec![delegated], AppendOptions::default())
+                    .await?;
+                self.start_delegation_inner(&cmd, parent, &d.id, None).await
+            })
+            .await
     }
 
     async fn load_delegation(

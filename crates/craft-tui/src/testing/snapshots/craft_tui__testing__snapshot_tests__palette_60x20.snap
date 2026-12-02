@@ -13,12 +13,12 @@ craft · api-server · Fix the flaky login test › Commands
 │  Pending approvals                                       │
 │  Background tasks                                        │
 │  Child agents                                            │
+│  Agent hub                                               │
 │  Back to the conversation                                │
 │  Go back                                                 │
 │  New session                                             │
 │  Start over                                              │
 │  Interrupt the active turn                               │
-│  Cancel active and queued tur…                           │
 ╰──────────────────────────────────────────────────────────╯
 ❯ Message craft, / for commands, @ for paths
 completed · craft-large                              F1 help

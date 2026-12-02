@@ -3,9 +3,10 @@
 use serde::{Deserialize, Serialize};
 
 use crate::dto::{
-    Artifact, ArtifactContent, ModelInfo, ProviderInfo, SkillInfo, ToolInfo, WorkflowInfo,
+    Artifact, ArtifactContent, MissingSkillInfo, ModelInfo, ProviderInfo, ShadowedSkillInfo,
+    SkillInfo, SkillProblemInfo, ToolInfo, WorkflowInfo,
 };
-use crate::ids::{ArtifactId, ProjectId, SessionId, TurnId};
+use crate::ids::{ArtifactId, ProjectId, SessionId, TurnId, WorkspaceId};
 use crate::pagination::{PageInfo, PageRequest};
 
 /// Result of `provider.list`.
@@ -52,18 +53,42 @@ pub struct ToolListResult {
 }
 
 /// Params of `skill.list` and `workflow.list`.
+///
+/// Project-level skills are read from a workspace: pass `session_id` (its
+/// workspace) or `workspace_id`. Without either only user-level and built-in
+/// definitions are listed.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct CatalogScopeParams {
     /// Include project-level definitions of this project.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub project_id: Option<ProjectId>,
+    /// Include project-level definitions of this workspace.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub workspace_id: Option<WorkspaceId>,
+    /// Include project-level definitions of this session's workspace.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub session_id: Option<SessionId>,
 }
 
 /// Result of `skill.list`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SkillListResult {
-    /// Skills.
+    /// Skills, sorted by name.
     pub items: Vec<SkillInfo>,
+    /// Skills hidden by another skill of the same name.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub shadowed: Vec<ShadowedSkillInfo>,
+    /// Lock entries whose skill is not installed (the CLI's `missing`).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub missing: Vec<MissingSkillInfo>,
+    /// Problems found while loading (invalid `SKILL.md`, integrity
+    /// mismatches, ignored symlinks, ...).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub problems: Vec<SkillProblemInfo>,
+    /// Whether the workspace's project skills are trusted (absent without a
+    /// workspace).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub workspace_trusted: Option<bool>,
 }
 
 /// Result of `workflow.list`.

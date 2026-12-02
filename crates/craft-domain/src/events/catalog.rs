@@ -48,6 +48,10 @@ pub enum EventCategory {
     Checkpoint,
     /// `replay.*` (PRD 04)
     Replay,
+    /// `files.*`: workspace files restored by a rewind (ADR 0021).
+    Files,
+    /// `snapshot.*`: file snapshot retention (ADR 0021).
+    Snapshot,
 }
 
 /// How an event type is persisted and delivered (PRD 04 §4.3).
@@ -64,10 +68,13 @@ pub enum EventDurability {
     /// dropped. A runtime action is complete only after the event commits.
     Durable,
     /// Per-chunk stream updates (`item.delta`, `tool.execution.output`,
-    /// `process.output`, `agent.progress`). Delivered live; persisted only as
-    /// **coalesced batches** under the capture/partial-stream policy, and
-    /// compactable once the finalizing durable event exists. Consumers must be
-    /// able to reconstruct state from the finalizing event alone.
+    /// `process.output`, `agent.progress`). Delivered **live only** through the
+    /// ephemeral sink (`stream.notify` on the wire, ADR 0015); never appended
+    /// to the event log and never assigned a session sequence: the event
+    /// store rejects them. The durable truth is the item snapshot and the
+    /// finalizing durable event, from which consumers must be able to
+    /// reconstruct state alone. Historical logs written before ADR 0015 may
+    /// still contain rows of these types; they stay readable.
     EphemeralStream,
     /// Best-effort operational telemetry (`runtime.heartbeat`). Never written
     /// to the event log: the event store rejects it. Durable liveness lives
@@ -76,7 +83,11 @@ pub enum EventDurability {
 }
 
 impl EventDurability {
-    /// Whether the event store accepts events of this class.
+    /// Whether stored history may contain events of this class: everything
+    /// but [`TelemetryOnly`](Self::TelemetryOnly). Historical logs may hold
+    /// [`EphemeralStream`](Self::EphemeralStream) rows and they stay readable,
+    /// but new appends accept [`Durable`](Self::Durable) types only (the event
+    /// store contract in `craft-application`).
     #[must_use]
     pub const fn is_persistable(self) -> bool {
         !matches!(self, Self::TelemetryOnly)
@@ -359,6 +370,14 @@ define_events! {
     ReplayCompleted => ("replay.completed", ReplayCompletedPayload, Replay),
     ReplayFailed => ("replay.failed", ReplayFailedPayload, Replay),
     ReplayDiverged => ("replay.diverged", ReplayDivergedPayload, Replay),
+    // craft additions (after PRD 01 / PRD 04)
+    SessionPermissionModeChanged => (
+        "session.permission_mode.changed", SessionPermissionModeChangedPayload, Session
+    ),
+    // Checkpoints and rewind (ADR 0021)
+    SessionRewound => ("session.rewound", SessionRewoundPayload, Session),
+    FilesRestored => ("files.restored", FilesRestoredPayload, Files),
+    SnapshotPruned => ("snapshot.pruned", SnapshotPrunedPayload, Snapshot),
 }
 
 impl EventType {
@@ -490,18 +509,29 @@ mod tests {
         "replay.diverged",
     ];
 
+    /// Event types craft added after the PRD catalogs (documented in
+    /// `docs/architecture/event-model.md` and `docs/api/events.md`).
+    const CRAFT_EVENT_NAMES: &[&str] = &["session.permission_mode.changed"];
+    /// The checkpoint-and-rewind additions (ADR 0021), after the PRD 04 set.
+    const REWIND_EVENT_NAMES: &[&str] = &["session.rewound", "files.restored", "snapshot.pruned"];
+
     #[test]
     fn catalog_matches_prd_exactly() {
         let catalog: Vec<&str> = EventType::ALL.iter().map(|t| t.as_str()).collect();
         let expected: Vec<&str> = PRD_EVENT_NAMES
             .iter()
             .chain(PRD04_EVENT_NAMES)
+            .chain(CRAFT_EVENT_NAMES)
+            .chain(REWIND_EVENT_NAMES)
             .copied()
             .collect();
         assert_eq!(catalog, expected);
         assert_eq!(PRD_EVENT_NAMES.len(), 50);
         assert_eq!(PRD04_EVENT_NAMES.len(), 35);
-        assert_eq!(EventType::ALL.len(), 85);
+        assert_eq!(
+            EventType::ALL.len(),
+            85 + CRAFT_EVENT_NAMES.len() + REWIND_EVENT_NAMES.len()
+        );
     }
 
     #[test]
@@ -574,6 +604,8 @@ mod tests {
                 EventCategory::Worker => "worker.",
                 EventCategory::Checkpoint => "checkpoint.",
                 EventCategory::Replay => "replay.",
+                EventCategory::Files => "files.",
+                EventCategory::Snapshot => "snapshot.",
             }));
         }
     }

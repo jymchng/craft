@@ -10,14 +10,18 @@
 //! | Clients | [`ClientRepo`], [`AttachmentRepo`] |
 //! | Permissions | [`ApprovalRepo`], [`PolicyRepo`], [`DelegationRepo`] |
 //! | History | [`EventStore`], [`OutboxStore`], [`UnitOfWork`] |
-//! | Recovery and debugging | [`CheckpointStore`], [`SnapshotStore`], [`ReplayStore`], [`RedactionStore`] |
+//! | Recovery and debugging | [`CheckpointStore`], [`SnapshotStore`], [`ReplayStore`], [`RedactionStore`], [`SpanStore`] |
+//! | Replay and export seams | [`ReplayRuntime`], [`PayloadSanitizer`] |
+//! | Credentials | [`ApiTokenRepo`] (API token digests; never tokens) |
 //! | Cross-cutting | [`UsageRepo`], [`ConfigStore`], [`IdempotencyStore`], [`ArtifactStore`], [`TelemetrySink`], [`IdGenerator`], `Clock` |
 //! | Runtime-facing | [`ApprovalSink`], [`WorkerGateway`], [`EventPublisher`], [`ProviderUsageSink`], [`ToolHost`] |
 //! | Live-only delivery | [`EphemeralSink`] (ephemeral stream updates; never persisted) |
+//! | Extensions | [`SkillCatalog`] (installed Agent Skills) |
 //!
 //! All async traits use `async_trait` and are **dyn-compatible**: services hold
 //! `Arc<dyn Port>`. Every fallible method returns [`PortResult`].
 
+mod api_token;
 mod approval;
 mod artifact;
 mod attachment;
@@ -25,20 +29,25 @@ mod ephemeral;
 mod error;
 mod event_store;
 mod execution;
+mod file_snapshot;
 mod gateway;
 mod ids;
 mod misc;
 mod page;
 mod recovery;
+mod replay;
 mod runtime;
 mod session;
+mod skills;
 mod telemetry;
 mod tenancy;
 mod tool_host;
+mod trace;
 mod transcript;
 mod turn;
 mod uow;
 
+pub use api_token::{ApiTokenRecord, ApiTokenRepo, ApiTokenSource};
 pub use approval::{ApprovalRepo, DelegationRepo, PolicyRepo};
 pub use artifact::{ArtifactStore, BlobInfo, ByteStream, ContentHash, PutOutcome};
 pub use attachment::{AttachmentRepo, ClientRepo};
@@ -50,8 +59,14 @@ pub use error::{PortError, PortErrorKind, PortResult};
 pub use event_store::{
     AppendOptions, ArchiveReceipt, EVENT_CURSOR_ENTITY, EventFilter, EventStore, ExpectedSequence,
     OutboxEntry, OutboxId, OutboxStore, cursor_expired, cursor_invalid, is_cursor_expired,
+    is_not_appendable, log_accepts, not_appendable,
 };
 pub use execution::{ExecutionRepo, ProcessRepo, ProviderInvocationRepo, ToolExecutionRepo};
+pub use file_snapshot::{
+    FileEffect, FileMutation, FileMutationHook, FileSnapshot, FileSnapshotRepo, FileState,
+    NewFileSnapshot, PreImage, RewindRecord, RewindStatus, ShellCaveat, SnapshotBlobStore,
+    WorkspaceFiles,
+};
 pub use gateway::{
     ApprovalSink, EventPublisher, ProviderUsageSink, ResumeContext, TurnOutcome, WorkerGateway,
 };
@@ -65,9 +80,17 @@ pub use page::{
     Versioned,
 };
 pub use recovery::{CheckpointStore, RedactionStore, ReplayStore, SnapshotStore};
+pub use replay::{
+    KeyNameSanitizer, NoReplayRuntime, PayloadSanitizer, REDACTED_MARKER, ReplayPlan,
+    ReplayRecords, ReplayRuntime, is_sensitive_key,
+};
 pub use runtime::{LeaseRepo, RuntimeRepo, WorkerRepo};
 pub use session::{
     ArchivedFilter, ParentFilter, SessionFilter, SessionQuery, SessionRepo, SessionSortKey,
+};
+pub use skills::{
+    MissingSkill, ShadowedSkill, SkillCatalog, SkillListing, SkillProblem, SkillProvenance,
+    SkillReload, SkillSummary,
 };
 #[cfg(feature = "observability")]
 pub use telemetry::RedactingTelemetrySink;
@@ -79,6 +102,7 @@ pub use tool_host::{
     ToolCallRequest, ToolContent, ToolDisposition, ToolHost, ToolHostError, ToolInvocationContext,
     ToolOutcome, ToolOutcomeStatus, ToolPrincipal, ToolScope, ToolSpec, ToolWorkspace,
 };
+pub use trace::SpanStore;
 pub use transcript::{
     ItemRepo, TranscriptAnchor, TranscriptFilter, TranscriptPage, TranscriptStore,
 };

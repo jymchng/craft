@@ -81,6 +81,7 @@ pins the list to the two PRDs.
 | `session.forked` | `SessionForkedPayload` |
 | `session.status.changed` | `SessionStatusChangedPayload` |
 | `session.execution_mode.changed` | `SessionExecutionModeChangedPayload` |
+| `session.permission_mode.changed` | `SessionPermissionModeChangedPayload` (craft addition after the PRD catalogs; appended at the end of `EventType::ALL`) |
 | `session.attached` | `SessionAttachedPayload` |
 | `session.detached` | `SessionDetachedPayload` |
 
@@ -215,6 +216,14 @@ pins the list to the two PRDs.
 | `checkpoint.created` | `CheckpointCreatedPayload` |
 | `checkpoint.restored` | `CheckpointRestoredPayload` |
 
+### Checkpoint-and-rewind events (ADR 0021)
+
+| Wire name | Payload |
+|---|---|
+| `session.rewound` | `SessionRewoundPayload` |
+| `files.restored` | `FilesRestoredPayload` |
+| `snapshot.pruned` | `SnapshotPrunedPayload` |
+
 ### Replay events (PRD 04)
 
 | Event type | Payload struct |
@@ -259,7 +268,7 @@ and each maps onto exactly one wire event (or is explicitly non-durable):
 | Class | Meaning | Types |
 |---|---|---|
 | `durable` | sequenced, persisted in the same transaction as the state change, replayable, never dropped | every type not listed below |
-| `ephemeral_stream` | delivered live per chunk; **never appended by the worker gateway** (ADR 0015: it routes them to the `EphemeralSink`, outside the sequence space). The store still accepts the class so that logs written earlier (coalesced batches) stay readable and compactable; state must be reconstructible from the item snapshot and the finalizing durable event alone | `item.delta`, `tool.execution.output`, `process.output`, `agent.progress` |
+| `ephemeral_stream` | delivered live per chunk through the `EphemeralSink`, outside the sequence space (ADR 0015); **never appended**: `EventStore::append` refuses the class with a typed `Constraint` error (`not_appendable`). Logs written earlier (coalesced batches) stay readable and replayable; state must be reconstructible from the item snapshot and the finalizing durable event alone | `item.delta`, `tool.execution.output`, `process.output`, `agent.progress` |
 | `telemetry_only` | best-effort operational telemetry; **never written to the event log** (the `EventStore` rejects it) | `runtime.heartbeat` |
 
 A runtime component must never treat "broadcast to clients" as "persisted": the

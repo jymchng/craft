@@ -22,14 +22,19 @@
 //! The screens here are intentionally plain; the visual phase restyles them
 //! behind the same contract.
 
+pub mod agents;
 pub mod approvals;
 pub mod conversation;
+pub mod diff;
 pub mod help;
 pub mod info;
+pub mod model;
 pub mod new_session;
 pub mod palette;
+pub mod rewind;
 pub mod sessions;
 pub mod tasks;
+pub mod usage;
 
 use std::sync::Arc;
 
@@ -89,6 +94,8 @@ pub struct UpdateContext<'a> {
     pub glyphs: Glyphs,
     /// Rows that fit in the screen's area (for paging).
     pub page: usize,
+    /// The wall clock of the state (double-press windows).
+    pub now: chrono::DateTime<chrono::Utc>,
 }
 
 /// A destination of the navigation registry. See the module documentation.
@@ -160,7 +167,7 @@ impl ScreenRegistry {
             .map(|(_, screen)| screen)
     }
 
-    /// The primary screen (the conversation).
+    /// The default primary screen (the conversation: the first registered).
     #[must_use]
     pub fn primary(&self) -> Option<&Arc<dyn Screen>> {
         self.screens
@@ -175,6 +182,7 @@ impl ScreenRegistry {
 pub fn builtin() -> Vec<Arc<dyn Screen>> {
     vec![
         Arc::new(conversation::ConversationScreen),
+        Arc::new(agents::AgentsScreen),
         Arc::new(sessions::SessionsScreen),
         Arc::new(approvals::ApprovalsScreen),
         Arc::new(help::HelpScreen),
@@ -182,6 +190,9 @@ pub fn builtin() -> Vec<Arc<dyn Screen>> {
         Arc::new(tasks::TasksScreen),
         Arc::new(new_session::NewSessionScreen),
         Arc::new(info::InfoScreen),
+        Arc::new(model::ModelScreen),
+        Arc::new(diff::DiffScreen),
+        Arc::new(usage::UsageScreen),
     ]
 }
 

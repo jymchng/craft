@@ -156,6 +156,16 @@ validated revisions, argv only). Limitation: `GitRepo::discover` resolves the ro
 host, so git tools need a workspace path that exists locally (local executor, or a bind-mounted
 container).
 
+### File snapshots (checkpoints and rewind)
+
+`Tool::file_effect(args, workspace_root)` says what a validated call does to workspace files:
+`fs_write` and `fs_edit` return the path they change, `shell_run` and `shell_bg_start` return
+`Unrestorable`, every other tool `None` (the default). When the runtime was built with
+`ToolRuntimeBuilder::file_mutation_hook`, `run_granted` calls the hook's `before_mutation` right
+before the body and `after_mutation` right after it, whatever the outcome. This is the single
+pre-image hook of the file-mutation path; the hook is fail-open and never changes the call's
+outcome. The daemon installs `FileSnapshotRecorder`; see `checkpoints-and-rewind.md` and ADR 0021.
+
 ## 7. Threat notes
 
 | Threat | Mitigation |

@@ -4,8 +4,10 @@
 //!   `UnixStream::peer_cred`) equals the daemon owner's uid may present the
 //!   `local_owner` credential. With [`crate::AuthPolicy::LocalOwnerOnly`]
 //!   loopback TCP peers may too (the default developer setup).
-//! * **API tokens** — bearer secrets minted by `auth.token.create` (see
-//!   [`token`]); required for every non-local peer. Presented as
+//! * **API tokens** — bearer secrets minted by `auth.token.create`, or
+//!   declared in the configuration and imported at startup (see [`token`]);
+//!   stored as salted digests, durable with [`DurableTokenStore`]; required
+//!   for every non-local peer. Presented as
 //!   `Authorization: Bearer <token>` on HTTP/WebSocket/SSE requests
 //!   (authenticating the connection up front) or as an `api_token`
 //!   credential of `auth.authenticate`.
@@ -24,4 +26,7 @@ pub mod token;
 
 pub use audit::AuthAudit;
 pub use context::{AuthContext, AuthMethod, scopes};
-pub use token::{CreatedToken, MemoryTokenStore, NewToken, TokenError, TokenInfo, TokenStore};
+pub use token::{
+    ConfigImport, ConfigToken, CreatedToken, DurableTokenStore, MemoryTokenStore, NewToken,
+    TokenError, TokenInfo, TokenSource, TokenStore,
+};

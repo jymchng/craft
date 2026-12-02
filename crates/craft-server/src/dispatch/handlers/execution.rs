@@ -1,5 +1,6 @@
-//! `execution.*` handlers (`execution.timeline` is answered as not implemented
-//! by the dispatcher).
+//! `execution.*` handlers. `execution.timeline` is the unified timeline of a
+//! session (`DebugService::execution_timeline`), ordered by event sequence and
+//! paged by an opaque cursor (the last scanned sequence).
 //!
 //! The execution repository pages by session; the status/kind/agent filters are
 //! applied to each repository page, so a filtered page can be shorter than
@@ -9,7 +10,9 @@
 
 use craft_domain::authz::Operation;
 use craft_domain::ids::{ExecutionId, SessionId};
-use craft_protocol::methods::{ExecutionGetResult, ExecutionListResult, Request, Response};
+use craft_protocol::methods::{
+    ExecutionGetResult, ExecutionListResult, ExecutionTimelineResult, Request, Response,
+};
 use craft_protocol::pagination::SortDirection;
 
 use super::Call;
@@ -64,10 +67,33 @@ pub(crate) async fn handle(call: &Call<'_>, request: Request) -> HandlerResult<R
                 execution: map::execution(&e.value)?,
             })
         }
+        Request::ExecutionTimeline(p) => {
+            let sid: SessionId = dom(p.session_id.as_str(), "session_id")?;
+            let query = crate::mapping::debug::timeline_query(
+                &p.filter,
+                p.after_sequence,
+                matches!(p.order, Some(SortDirection::Desc)),
+                &p.page,
+            )?;
+            let page = call
+                .svc
+                .debug
+                .execution_timeline(&call.principal, &sid, &query)
+                .await?;
+            Response::ExecutionTimeline(ExecutionTimelineResult {
+                entries: page
+                    .entries
+                    .iter()
+                    .map(crate::mapping::debug::timeline_entry)
+                    .collect::<HandlerResult<_>>()?,
+                head_event_sequence: page.head_sequence.map_or(0, |s| s.get()),
+                page: craft_protocol::pagination::PageInfo {
+                    next_cursor: page.next_cursor,
+                },
+            })
+        }
         other => {
-            return Err(
-                not_implemented(other.method().as_str(), "no timeline projection yet").into(),
-            );
+            return Err(not_implemented(other.method().as_str(), "not an execution method").into());
         }
     })
 }

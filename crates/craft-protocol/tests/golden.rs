@@ -65,6 +65,56 @@ fn golden_frame(name: &str) -> Message {
 }
 
 #[test]
+fn skill_fixtures_roundtrip() {
+    use craft_protocol::methods::{CatalogScopeParams, SkillListResult};
+    let params: CatalogScopeParams = golden("skill_list_params");
+    assert!(params.session_id.is_some() && params.workspace_id.is_none());
+    let result: SkillListResult = golden("skill_list_result");
+    assert_eq!(result.items.len(), 3);
+    assert!(!result.items[0].trusted);
+    assert!(result.items[1].user_invocable_only);
+    assert!(!result.items[2].available);
+    assert_eq!(result.shadowed.len(), 1);
+    assert_eq!(result.missing.len(), 1);
+    assert_eq!(result.items[0].integrity.as_deref(), Some("tracked"));
+    assert_eq!(result.items[0].lock_source_type.as_deref(), Some("github"));
+    assert_eq!(result.workspace_trusted, Some(false));
+    // The pre-skills shape (name, description, scope) still decodes, with
+    // the defaults of the added fields.
+    let old: SkillListResult = serde_json::from_value(serde_json::json!({
+        "items": [{"name": "x", "description": "d", "scope": "user"}]
+    }))
+    .unwrap();
+    assert!(old.items[0].trusted && old.items[0].available);
+    assert!(old.shadowed.is_empty() && old.workspace_trusted.is_none());
+    let empty: CatalogScopeParams = serde_json::from_value(serde_json::json!({})).unwrap();
+    assert_eq!(empty, CatalogScopeParams::default());
+}
+
+#[test]
+fn turn_start_with_skills_roundtrips_and_stays_optional() {
+    use craft_protocol::methods::TurnStartParams;
+    let p: TurnStartParams = golden("turn_start_params_skills");
+    assert_eq!(p.skills.len(), 2);
+    assert_eq!(p.skills[0].name, "release-check");
+    assert_eq!(p.skills[0].arguments.as_deref(), Some("v1.2.0"));
+    assert!(p.skills[1].arguments.is_none());
+    // Without `skills` the field defaults to empty and is not serialized.
+    let plain: TurnStartParams = serde_json::from_value(serde_json::json!({
+        "session_id": "ses_01JSESSION",
+        "input": {"text": "hi"}
+    }))
+    .unwrap();
+    assert!(plain.skills.is_empty());
+    assert!(
+        serde_json::to_value(&plain)
+            .unwrap()
+            .get("skills")
+            .is_none()
+    );
+}
+
+#[test]
 fn dto_fixtures_roundtrip() {
     let session: Session = golden("session");
     assert_eq!(session.last_event_sequence, 104);

@@ -136,6 +136,17 @@ events inside `event.notify`. They are now delivered **only** live, in
 A golden fixture (`rpc_notification_stream_notify.json`) and forward-compatibility
 tests (`crates/craft-protocol/tests/stream.rs`) cover the new message.
 
+## Additive revision: checkpoints and rewind (ADR 0021)
+
+Added **within protocol version 1**: `PROTOCOL_VERSION` is unchanged.
+
+| Addition | Compatibility notes |
+|---|---|
+| Methods `session.rewind`, `session.checkpoints.list`, `files.changed` (new namespace `files`) | New methods; older servers answer `method_not_found`, and a server without a snapshot store answers `unsupported_capability`. Clients check `system.capabilities.methods`. |
+| Events `session.rewound`, `files.restored`, `snapshot.pruned` | New durable event types; receivers skip types they do not know. |
+| Wire enums `RewindMode`, `RewindBoundary`, `FileRestoreAction`, `FileRestoreStatus`, `FileChangeKind` | Each has an `unknown` catch-all, so values added later decode. |
+| `session.fork` lineage | A fork's model context now includes the source's items up to the fork point (the documented intent of `session.fork`; previously forks started with an empty context). |
+
 ## Server conformance fix: durable event payloads
 
 A **server bug fix towards the documented contract**, not a protocol change.
@@ -173,6 +184,44 @@ unless the event is the snapshot notice of a streaming message
 Semantics worth knowing when upgrading a client: resource payloads carry the
 resource as stored **at delivery time** (current state in a replay), see
 [events.md](events.md#payloads-are-wire-types-and-they-carry-state).
+
+## Additive revision: permission modes, grants and policy listing
+
+Added **within protocol version 1**: `PROTOCOL_VERSION` is unchanged.
+
+| Addition | Compatibility notes |
+|---|---|
+| Methods `session.set_permission_mode`, `permission.list_policies` | New methods; consult `system.capabilities`. |
+| Event type `session.permission_mode.changed` (`PermissionModeChangedPayload`) | New type; old clients skip it. |
+| `Session.permission_mode` | Optional field; absent from older servers (treat as `default`). |
+| `ApprovalRequest.offered_scopes` | Optional field (`["once", ...]`); absent from older servers (treat as `["once"]`). |
+| `PermissionDecisionResult.grant` (`GrantResult`) | Optional field; present only when a non-`once` scope was requested. |
+| `permission.approve` with `scope` other than `once` | Previously always `unsupported_capability`; now accepted when the scope is offered, `validation_error` otherwise. |
+| `PermissionEvaluatedPayload.tool_invocation_id` and `tool_name` | Now optional (were required; for an evaluation without a tool execution the server derived `tool_invocation_id` from the event id and put the category in `tool_name`, an identifier that resolved to nothing). They are now absent in that case. Rust note: the fields are `Option<_>`; struct literals and reads must adapt. New optional `tool_execution_id`, `category`, `requires_approval`. |
+| `permission.*` event payloads carry the approval's snapshot | Newer `permission.*` events store a snapshot of the approval, so the documented `PermissionEventPayload { approval }` keeps `offered_scopes` and the decision even when the approval record is gone. The wire payload is exactly the documented type (see the durable event payload conformance fix above). |
+| `PolicyScope::Global`, `PermissionMode`, `PolicySource` wire enums | New enum values/enums; unknown values deserialize to `unknown`. |
+| `permission.requested` no longer withheld from clients without `interactive_approval` | Durable events are session history; a client that does not decide approvals simply shows them. |
+
+**Deprecated (one release):** when grant scopes are offered,
+`ApprovalRequest.request_payload_summary` is an object
+`{"summary": <text>, "offered_scopes": [...]}` (the convention some clients
+read before `offered_scopes` existed); otherwise it stays the plain text. Read
+`offered_scopes`; the next release returns `request_payload_summary` to plain
+text.
+
+## Additive revision: delegation results and `agent.delegate`
+
+All additions are optional members; nothing was removed or renamed.
+
+| Change | Old clients | Old servers |
+|---|---|---|
+| `AgentDelegation.result` (`summary`, `structured`, `artifact_ids`, `error`) and `AgentDelegation.delivery` (`notify` / `wake_parent` / `await_in_turn`) | ignore the members | never send them (treat as `notify`, no result) |
+| `AgentResultPayload` (item) gains `status`, `structured`, `artifact_ids` | ignore them; `success` and `summary` keep their meaning | never send them |
+| `AgentDelegateParams.child_session_id` is now optional (absent = new child); new `agent_id`, `resume_parent` | requests that always send `child_session_id` keep their meaning | answered `agent.delegate` with not-implemented |
+| `agent.inspect` fills `recent_items` and `pending_approvals` | the members existed (were empty) | empty arrays |
+| `agent.spawn` accepts `new_worktree` / `branch` | the members existed (were rejected) | validation error |
+| `AgentNode.activity` (description, agent type, model, depth, run, tokens, cost, started / last activity, worktree, active children) | ignore it | never send it |
+| `DelegationStatus` gains `needs_input` (derived: running child waiting for approval or input) and `timed_out` (reserved) | read `unknown` (the enum's catch-all) | never send them |
 
 ## Obligations on receivers (what makes additions safe)
 

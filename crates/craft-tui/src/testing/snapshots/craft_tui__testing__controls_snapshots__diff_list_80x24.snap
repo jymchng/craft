@@ -1,0 +1,28 @@
+---
+source: crates/craft-tui/src/testing/controls_snapshots.rs
+expression: "h.screen(width, height)"
+---
+craft · Fix the bug › Uncommitted changes (git diff HEAD)
+
+╭ Uncommitted changes (git diff HEAD) ─────────────────────────────────────────╮
+│main ↑2 · 3 files changed · +4 -2                                             │
+│▶ A  assets/logo.png  binary                                                  │
+│  ?  notes.txt  untracked  +1                                                 │
+│  M  src/lexer.rs  +3 -2                                                      │
+│                                                                              │
+│                                                                              │
+│                                                                              │
+│                                                                              │
+│                                                                              │
+│                                                                              │
+│                                                                              │
+│                                                                              │
+│                                                                              │
+│                                                                              │
+│                                                                              │
+│                                                                              │
+│                                                                              │
+│  ↑/↓ select · Enter view · Esc close                                         │
+╰──────────────────────────────────────────────────────────────────────────────╯
+❯ Message craft, / for commands, @ for paths
+idle · viewing (not attached) · connected                                F1 help

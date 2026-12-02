@@ -224,6 +224,48 @@ pub fn client_info() -> ClientInfo {
     }
 }
 
+/// The identity the TUI announces: a `tui` client named `craft-tui`.
+#[must_use]
+pub fn tui_client_info() -> ClientInfo {
+    ClientInfo {
+        client_type: ClientType::Tui,
+        name: Some("craft-tui".to_owned()),
+        version: env!("CARGO_PKG_VERSION").to_owned(),
+    }
+}
+
+/// Who is connecting: the identity and the capabilities it declares.
+#[derive(Debug, Clone)]
+pub struct ClientProfile {
+    /// Sent in `client.hello`.
+    pub info: ClientInfo,
+    /// Declared capabilities.
+    pub capabilities: CapabilitySet,
+}
+
+impl ClientProfile {
+    /// The command-line client ([`client_info`], [`client_capabilities`]).
+    #[must_use]
+    pub fn cli() -> Self {
+        Self {
+            info: client_info(),
+            capabilities: client_capabilities(),
+        }
+    }
+
+    /// The terminal UI: a `tui` client with the capabilities the TUI
+    /// recommends (`craft_tui::recommended_capabilities`), so the server
+    /// sends it what its screens render (rich diffs, terminal output,
+    /// notifications) and nothing it does not.
+    #[must_use]
+    pub fn tui() -> Self {
+        Self {
+            info: tui_client_info(),
+            capabilities: craft_tui::recommended_capabilities(),
+        }
+    }
+}
+
 /// How long-lived the connection is.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ConnectionKind {
@@ -235,7 +277,12 @@ pub enum ConnectionKind {
     Streaming,
 }
 
-fn base_options(endpoint: Endpoint, timeout: Duration, kind: ConnectionKind) -> ConnectOptions {
+fn base_options(
+    endpoint: Endpoint,
+    timeout: Duration,
+    kind: ConnectionKind,
+    profile: ClientProfile,
+) -> ConnectOptions {
     let reconnect = match kind {
         ConnectionKind::OneShot => ReconnectPolicy::disabled(),
         ConnectionKind::Streaming => ReconnectPolicy {
@@ -244,8 +291,8 @@ fn base_options(endpoint: Endpoint, timeout: Duration, kind: ConnectionKind) -> 
         },
     };
     ConnectOptions::new(endpoint)
-        .with_client_info(client_info())
-        .with_capabilities(client_capabilities())
+        .with_client_info(profile.info)
+        .with_capabilities(profile.capabilities)
         .with_request_timeout(timeout)
         .with_connect_timeout(timeout.min(Duration::from_secs(10)))
         .with_reconnect(reconnect)
@@ -276,6 +323,15 @@ pub async fn connect_as(
     ctx: &mut Ctx,
     kind: ConnectionKind,
 ) -> Result<(Client, ResolvedEndpoint), CliError> {
+    connect_with(ctx, kind, ClientProfile::cli()).await
+}
+
+/// Like [`connect_as`], announcing `profile` instead of the CLI's identity.
+pub async fn connect_with(
+    ctx: &mut Ctx,
+    kind: ConnectionKind,
+    profile: ClientProfile,
+) -> Result<(Client, ResolvedEndpoint), CliError> {
     let config = ctx.config_or_default();
     let resolved = resolve_endpoint(ctx, &config);
     let token = resolve_token(ctx, &config)?;
@@ -293,7 +349,7 @@ pub async fn connect_as(
         (None, Target::Unix(_)) => Auth::LocalOwnerSocket,
         (None, Target::Url(_)) => Auth::None,
     };
-    let options = base_options(endpoint, ctx.request_timeout(), kind).with_auth(auth);
+    let options = base_options(endpoint, ctx.request_timeout(), kind, profile).with_auth(auth);
     tracing::debug!(endpoint = %resolved.describe(), "connecting to the daemon");
     let client = Client::connect(options).await.map_err(|e| {
         let mut error = CliError::from(e);
@@ -321,6 +377,7 @@ pub async fn probe(socket: &Path, timeout: Duration) -> Result<Client, ClientErr
         Endpoint::Unix(socket.to_path_buf()),
         timeout,
         ConnectionKind::OneShot,
+        ClientProfile::cli(),
     )
     .with_auth(Auth::None);
     Client::connect(options).await
@@ -333,6 +390,7 @@ pub async fn connect_local_owner(socket: &Path, timeout: Duration) -> Result<Cli
         Endpoint::Unix(socket.to_path_buf()),
         timeout,
         ConnectionKind::OneShot,
+        ClientProfile::cli(),
     )
     .with_auth(Auth::LocalOwnerSocket);
     Client::connect(options).await
@@ -468,6 +526,15 @@ mod tests {
             "file-token",
             "--token-file beats the environment"
         );
+    }
+
+    #[test]
+    fn the_tui_announces_itself_with_its_own_capabilities() {
+        let tui = ClientProfile::tui();
+        assert_eq!(tui.info.client_type, ClientType::Tui);
+        assert_eq!(tui.capabilities, craft_tui::recommended_capabilities());
+        assert!(tui.capabilities.contains(names::STREAMING));
+        assert_eq!(ClientProfile::cli().info.client_type, ClientType::Cli);
     }
 
     #[test]

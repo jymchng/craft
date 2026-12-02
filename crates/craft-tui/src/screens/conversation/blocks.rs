@@ -18,9 +18,11 @@ use ratatui::style::{Modifier, Style};
 use ratatui::text::{Line, Span};
 use serde_json::Value;
 
+use crate::commands::keybindings::KeyChord;
 use crate::components::markdown::{self, RenderOptions, StreamState};
 use crate::components::transcript::{BlockMeta, Pulse};
 use crate::components::{ansi, diff, rich};
+use crate::state::controls::CompactionMarker;
 use crate::state::{ActivityState, ItemView, LogKey, SessionView, TextPhase};
 use crate::themes::{Glyphs, Theme};
 
@@ -56,6 +58,8 @@ pub struct BlockContext<'a> {
     pub preview: usize,
     /// Detailed view: hidden entries are shown.
     pub detailed: bool,
+    /// The key of the detailed view, for `(ctrl+o to expand)` hints.
+    pub expand_key: Option<KeyChord>,
 }
 
 /// The lines of one block and what the screen needs to know about it.
@@ -157,6 +161,12 @@ fn count(n: u64) -> String {
     }
 }
 
+/// A token count as `356`, `1.2k` or `3.4M`.
+#[must_use]
+pub fn token_count(n: u64) -> String {
+    count(n)
+}
+
 /// Token counts as `1.2k in / 356 out`.
 #[must_use]
 pub fn tokens_label(input: u64, output: u64) -> String {
@@ -255,6 +265,19 @@ impl BlockContext<'_> {
             .max(1)
     }
 
+    /// `… +N lines (ctrl+o to expand)`, Claude Code's wording, naming the
+    /// key that is really bound.
+    fn more_lines(&self, hidden: usize) -> String {
+        match self.expand_key {
+            Some(key) => format!(
+                "{} +{hidden} lines ({} to expand)",
+                self.glyphs.ellipsis,
+                key.hint()
+            ),
+            None => format!("{} +{hidden} lines", self.glyphs.ellipsis),
+        }
+    }
+
     fn note(&self, text: String) -> Line<'static> {
         Line::from(rich::truncate(
             vec![Span::styled(text, self.theme.dim)],
@@ -310,7 +333,7 @@ impl BlockContext<'_> {
                     self.glyphs.ellipsis
                 )
             } else {
-                format!("{} +{hidden} lines", self.glyphs.ellipsis)
+                self.more_lines(hidden)
             }));
         }
         if clipped {
@@ -356,7 +379,13 @@ impl BlockContext<'_> {
                 Span::styled(format!("sent by {}", one_line(author)), theme.dim),
             ]));
         }
-        Rendered::lines(lines)
+        Rendered {
+            lines,
+            meta: BlockMeta {
+                prompt: true,
+                ..BlockMeta::default()
+            },
+        }
     }
 
     /// Assistant text: a dot and Markdown. While the item is still being
@@ -401,6 +430,25 @@ impl BlockContext<'_> {
             body.push(Vec::new());
         }
         let mut lines = self.marked(self.glyphs.dot, theme.assistant, body);
+        if self.detailed {
+            // Claude Code's detailed transcript stamps each message with its
+            // time and model (server time, UTC).
+            let model = item
+                .item
+                .payload
+                .get("model")
+                .and_then(Value::as_str)
+                .map(one_line);
+            let mut stamp = item.item.created_at.format("%H:%M:%SZ").to_string();
+            if let Some(model) = model.filter(|m| !m.is_empty()) {
+                stamp.push_str(self.glyphs.middot);
+                stamp.push_str(&model);
+            }
+            lines.push(Line::from(vec![
+                Span::raw("  "),
+                Span::styled(stamp, theme.dim),
+            ]));
+        }
         if matches!(item.phase, TextPhase::NeedsRefetch | TextPhase::Capped) {
             lines.push(Line::from(vec![
                 Span::raw("  "),
@@ -694,7 +742,14 @@ impl BlockContext<'_> {
                 format!("ran {searches} {noun}")
             });
         }
-        let mut lines = vec![self.header(state, &parts.join(", "), "", Vec::new())];
+        let facts = match (expanded, self.expand_key) {
+            (false, Some(key)) => vec![Span::styled(
+                format!("({} to expand)", key.hint()),
+                self.theme.dim,
+            )],
+            _ => Vec::new(),
+        };
+        let mut lines = vec![self.header(state, &parts.join(", "), "", facts)];
         if expanded {
             let mut body: Vec<Line<'static>> = rows
                 .iter()
@@ -773,7 +828,11 @@ impl BlockContext<'_> {
             rendered.truncate(limit);
             body.extend(rendered);
             if hidden > 0 {
-                body.push(self.note(format!("{} +{hidden} lines", self.glyphs.ellipsis)));
+                body.push(self.note(if expanded {
+                    format!("{} +{hidden} lines", self.glyphs.ellipsis)
+                } else {
+                    self.more_lines(hidden)
+                }));
             }
         }
         let expandable = body.len() > 1;
@@ -1001,6 +1060,79 @@ impl BlockContext<'_> {
             .map(|l| l.spans)
             .collect();
         Rendered::lines(self.marked(self.glyphs.bullet, theme.dim, body))
+    }
+
+    /// A compaction marker item: the input of a compaction turn
+    /// (`/compact`, shown as a system line, never as a user message) or the
+    /// summary that replaced older conversation in the model view
+    /// (`✻ Conversation compacted`, with the token estimates before and
+    /// after from the `context.compacted` event or the summary itself).
+    pub fn compaction(&self, item: &ItemView, marker: &CompactionMarker) -> Rendered {
+        let theme = self.theme;
+        let glyphs = self.glyphs;
+        let arrow = if glyphs.up == "↑" { "→" } else { "->" };
+        let line = |text: String, style: Style| {
+            let body = rich::hard_wrap(&text, style, self.body_width());
+            self.marked(glyphs.compacted, theme.accent, body)
+        };
+        match marker {
+            CompactionMarker::Request { instructions } => {
+                let mut text = "Compaction requested".to_owned();
+                if let Some(focus) = instructions {
+                    text.push_str(&format!(": {}", one_line(focus)));
+                }
+                let mut lines = line(text, theme.dim);
+                let skipped = self.view.compactions.iter().rev().find(|note| {
+                    note.skipped && note.turn_id.is_some() && note.turn_id == item.item.turn_id
+                });
+                if let Some(note) = skipped {
+                    let reason = note
+                        .reason
+                        .clone()
+                        .unwrap_or_else(|| "nothing to compact".to_owned());
+                    lines.extend(self.result(vec![Line::styled(
+                        format!("Compaction skipped: {}", one_line(&reason)),
+                        theme.dim,
+                    )]));
+                }
+                Rendered::lines(lines)
+            }
+            CompactionMarker::Summary {
+                trigger,
+                tokens_before,
+                tokens_after,
+                covered_items,
+            } => {
+                let id = item.item.id.as_str();
+                let note = self
+                    .view
+                    .compactions
+                    .iter()
+                    .rev()
+                    .find(|note| !note.skipped && note.item_id.as_deref() == Some(id));
+                let before = note.and_then(|n| n.tokens_before).or(*tokens_before);
+                let after = note.and_then(|n| n.tokens_after).or(*tokens_after);
+                let trigger = note
+                    .and_then(|n| n.trigger.clone())
+                    .or_else(|| trigger.clone());
+                let mut text = "Conversation compacted".to_owned();
+                if let (Some(before), Some(after)) = (before, after) {
+                    text.push_str(&format!(
+                        "{}{} {arrow} {} tokens",
+                        glyphs.middot,
+                        count(before),
+                        count(after)
+                    ));
+                }
+                if let Some(items) = covered_items {
+                    text.push_str(&format!("{}{items} items summarised", glyphs.middot));
+                }
+                if trigger.as_deref() == Some("automatic") {
+                    text.push_str(&format!("{}automatic", glyphs.middot));
+                }
+                Rendered::lines(line(text, theme.base))
+            }
+        }
     }
 
     /// An entry this client has no native presentation for: its raw kind

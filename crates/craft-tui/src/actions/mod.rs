@@ -18,6 +18,7 @@ use craft_protocol::methods::SessionCreateParams;
 use crate::client::{ClientRequest, RequestId};
 use crate::commands::CommandId;
 use crate::commands::keybindings::KeyChord;
+use crate::components::editor::HistoryEntry;
 use crate::navigation::RouteId;
 use crate::state::NoticeLevel;
 use crate::themes::ThemeId;
@@ -108,6 +109,17 @@ pub enum ComposerAction {
     /// Send the composer text (or, when it is empty, the oldest queued
     /// input) to the running turn instead of queueing it.
     Steer,
+    /// Left: a cursor movement, except on an empty composer where a first
+    /// press arms and a second press within the window leaves to the agent
+    /// hub (the session keeps running).
+    LeaveLeft,
+    /// Ctrl+S: put the draft aside, or bring the stashed draft back (with
+    /// nothing to stash or restore: the session browser).
+    Stash,
+    /// Edit the draft in the external editor (`$VISUAL`, `$EDITOR`).
+    ExternalEditor,
+    /// Show or hide the shortcuts panel (`?` on an empty composer).
+    Shortcuts,
 }
 
 /// Actions of the approval prompt.
@@ -149,6 +161,10 @@ pub enum UiAction {
     Input(KeyChord),
     /// Pasted text for the focused input.
     Paste(String),
+    /// A left click at `(column, row)` of the terminal.
+    Click(u16, u16),
+    /// Put text on the clipboard (`/copy`).
+    Copy(String),
     /// A presentation command defined by the current screen (by name), such
     /// as `"search"`, `"follow"` or `"filter"`.
     Screen(String),
@@ -214,6 +230,45 @@ pub enum ClientAction {
     CancelPending,
     /// Repeat the last failed request.
     RetryLast,
+    /// Poll what the agent hub shows (session list, then the approvals of
+    /// waiting sessions; the peeked transcript when it changed).
+    HubPoll,
+    /// Detach from the open session (it keeps running), park its draft and
+    /// show the agent hub.
+    LeaveToHub,
+    /// Load what the hub's peek panel shows about a session.
+    PeekSession(SessionId),
+    /// Load the model catalog (`model.list`).
+    LoadModels,
+    /// Refresh the context accounting of the open session
+    /// (`session.context`).
+    LoadContext,
+    /// Refresh the usage totals of the open session (`session.usage`).
+    LoadUsage,
+    /// Load the workspace status and diff of the open session.
+    LoadWorkspaceDiff,
+    /// Load the diff of one file that the whole-tree diff left out.
+    LoadFileDiff(String),
+}
+
+/// A model change for `session.set_model`. Patch semantics: `None` leaves
+/// a field as it is, `Some(None)` clears the override.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct ModelChange {
+    /// Provider.
+    pub provider: Option<Option<String>>,
+    /// Model.
+    pub model: Option<Option<String>>,
+    /// Reasoning effort.
+    pub effort: Option<Option<String>>,
+}
+
+impl ModelChange {
+    /// Nothing would change.
+    #[must_use]
+    pub const fn is_empty(&self) -> bool {
+        self.provider.is_none() && self.model.is_none() && self.effort.is_none()
+    }
 }
 
 /// Application command actions: they ask Craft to change something. The
@@ -233,6 +288,17 @@ pub enum AppCommand {
     Resume,
     /// Archive a session.
     Archive(SessionId),
+    /// Open the rewind picker for the open session.
+    OpenRewind,
+    /// `session.rewind` of the open session, to before `to_turn_id`.
+    Rewind {
+        /// The picked turn.
+        to_turn_id: craft_protocol::ids::TurnId,
+        /// What to restore.
+        mode: craft_protocol::methods::RewindMode,
+        /// Overwrite files changed outside Craft.
+        force: bool,
+    },
     /// Fork the open session.
     Fork {
         /// Title of the fork.
@@ -240,6 +306,8 @@ pub enum AppCommand {
     },
     /// Change the execution mode of the open session.
     SetMode(ExecutionMode),
+    /// Give the open session a new title.
+    Rename(String),
     /// Attach this client to the open session.
     Attach,
     /// Detach from the open session and close it locally.
@@ -262,6 +330,25 @@ pub enum AppCommand {
         /// Optional comment for the audit trail.
         comment: Option<String>,
     },
+    /// Start a new background session with `text` as its first turn (the
+    /// hub's dispatch input). A line starting with `/` runs that command.
+    Dispatch(String),
+    /// Rename any session from the agent hub (`session.update`, guarded by
+    /// its revision). [`AppCommand::Rename`] renames the open session.
+    RenameSession {
+        /// The session.
+        session_id: SessionId,
+        /// The new title.
+        title: String,
+    },
+    /// Interrupt the active turn of any session (the session and its
+    /// runtime stay).
+    Stop(SessionId),
+    /// Change the model of the open session (from the next turn).
+    SetModel(ModelChange),
+    /// Summarise older conversation of the open session, with optional
+    /// guidance for the summary.
+    Compact(Option<String>),
 }
 
 /// An action addressed to an extension's own handler.
@@ -405,4 +492,11 @@ pub enum Effect {
     Bell,
     /// Leave the event loop.
     Quit,
+    /// Hand the terminal to the user's editor (`$VISUAL`, `$EDITOR`) to edit
+    /// this text; the result comes back as [`InputEvent::Edited`](crate::events::InputEvent::Edited).
+    ExternalEditor(String),
+    /// Put the text on the system clipboard (OSC 52).
+    Clipboard(String),
+    /// Give a remembered input to the host's prompt history store.
+    RememberPrompt(HistoryEntry),
 }

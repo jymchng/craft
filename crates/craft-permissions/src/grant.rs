@@ -19,9 +19,11 @@
 
 use chrono::{DateTime, Duration, Utc};
 use craft_domain::entities::{
-    CategoryFilter, PermissionPolicy, PolicyEffect, PolicyScope, RiskLevel, TargetFilter,
+    ApprovalRule, CategoryFilter, PermissionPolicy, PolicyEffect, PolicyScope, RiskLevel,
+    TargetFilter,
 };
 use craft_domain::ids::{ApprovalId, PolicyId, UserId};
+use craft_domain::state::ApprovalStatus;
 use serde::{Deserialize, Serialize};
 
 use crate::engine::PolicyRule;
@@ -30,19 +32,10 @@ use crate::matcher::{
     canonical_command, normalize_path, parse_command,
 };
 use crate::request::Target;
-use crate::sink::ApprovalSubject;
+use crate::sink::{ApprovalRecord, ApprovalSubject};
 
-/// How widely a grant applies.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum GrantScope {
-    /// Only the approving session.
-    Session,
-    /// Every session in the workspace.
-    Workspace,
-    /// Every session in the project.
-    Project,
-}
+/// How widely a grant applies (the domain type, re-exported).
+pub use craft_domain::entities::GrantScope;
 
 /// What a grant allows.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -103,6 +96,8 @@ pub struct GrantLimits {
     pub max_risk: RiskLevel,
     /// Longest allowed lifetime; also applied when the spec has none.
     pub max_ttl: Option<Duration>,
+    /// Widest scope a grant may have (default `Project`, i.e. every scope).
+    pub max_scope: GrantScope,
 }
 
 impl Default for GrantLimits {
@@ -110,6 +105,7 @@ impl Default for GrantLimits {
         Self {
             max_risk: RiskLevel::High,
             max_ttl: None,
+            max_scope: GrantScope::Project,
         }
     }
 }
@@ -136,6 +132,30 @@ pub enum GrantError {
     /// Requested lifetime is zero, negative or above the limit.
     #[error("invalid grant lifetime")]
     InvalidTtl,
+    /// The scope is wider than the operator allows.
+    #[error("grant scope `{0}` is wider than allowed")]
+    ScopeNotAllowed(&'static str),
+    /// The approval is not (or not yet) approved.
+    #[error("only an approved request can be remembered")]
+    NotApproved,
+}
+
+impl GrantError {
+    /// Stable machine-readable code (`grant.<reason>`), safe to show to
+    /// clients.
+    #[must_use]
+    pub const fn code(&self) -> &'static str {
+        match self {
+            Self::RiskTooHigh(_) => "grant.risk_too_high",
+            Self::NotGrantable(_) => "grant.not_grantable",
+            Self::PatternDoesNotCover => "grant.pattern_does_not_cover",
+            Self::PatternTooBroad(_) => "grant.pattern_too_broad",
+            Self::InvalidPattern(_) => "grant.invalid_pattern",
+            Self::InvalidTtl => "grant.invalid_ttl",
+            Self::ScopeNotAllowed(_) => "grant.scope_not_allowed",
+            Self::NotApproved => "grant.not_approved",
+        }
+    }
 }
 
 fn not_grantable(msg: &str) -> GrantError {
@@ -151,6 +171,9 @@ pub fn build_grant_rules(
     now: DateTime<Utc>,
     limits: &GrantLimits,
 ) -> Result<Vec<PolicyRule>, GrantError> {
+    if spec.scope > limits.max_scope {
+        return Err(GrantError::ScopeNotAllowed(spec.scope.as_str()));
+    }
     if subject.risk_level > limits.max_risk {
         return Err(GrantError::RiskTooHigh(subject.risk_level));
     }
@@ -308,4 +331,69 @@ pub fn build_grant_rules(
         }
     }
     Ok(rules)
+}
+
+/// The rules implementing `spec` for an **approved**, single-approver
+/// `record`: the checks [`PermissionBroker::resolve`] applies before it
+/// persists a grant, shared with control planes that record the decision
+/// themselves and create the grant afterwards.
+///
+/// [`PermissionBroker::resolve`]: crate::PermissionBroker::resolve
+///
+/// # Errors
+///
+/// [`GrantError::NotApproved`] unless the approval is `Approved`;
+/// [`GrantError::NotGrantable`] for multi-approver rules; otherwise as
+/// [`build_grant_rules`].
+pub fn grant_rules_for_approval(
+    record: &ApprovalRecord,
+    spec: &GrantSpec,
+    approver: UserId,
+    now: DateTime<Utc>,
+    limits: &GrantLimits,
+) -> Result<Vec<PolicyRule>, GrantError> {
+    if record.request.status != ApprovalStatus::Approved {
+        return Err(GrantError::NotApproved);
+    }
+    if record.request.rule.required_approvals() != 1 {
+        return Err(GrantError::NotGrantable(
+            "grants are only available for single-approver rules".into(),
+        ));
+    }
+    build_grant_rules(
+        &record.subject,
+        spec,
+        record.request.id,
+        approver,
+        now,
+        limits,
+    )
+}
+
+/// The scopes an approver may choose for an exact "allow for ..." grant of
+/// `subject` under `rule`: exactly the scopes [`build_grant_rules`] would
+/// accept (narrowest first). Empty for multi-approver rules and for subjects
+/// that cannot be granted at all (too risky, hazards, redacted targets).
+#[must_use]
+pub fn offered_scopes(
+    subject: &ApprovalSubject,
+    rule: &ApprovalRule,
+    limits: &GrantLimits,
+) -> Vec<GrantScope> {
+    if rule.required_approvals() != 1 {
+        return Vec::new();
+    }
+    // Dry run: identifiers and time do not influence acceptance.
+    let probe = |scope: GrantScope| {
+        build_grant_rules(
+            subject,
+            &GrantSpec::exact(scope),
+            ApprovalId::new(),
+            UserId::new(),
+            DateTime::<Utc>::UNIX_EPOCH,
+            limits,
+        )
+        .is_ok()
+    };
+    GrantScope::ALL.into_iter().filter(|s| probe(*s)).collect()
 }

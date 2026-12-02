@@ -33,6 +33,21 @@
 //! Paths are normalised lexically. A path outside the workspace root is never
 //! allowed by a *category-wide* policy; only a policy with an explicit path
 //! pattern can allow it (everything else becomes `Ask`).
+//!
+//! # Permission modes
+//!
+//! The session's [`PermissionMode`] is applied **after** policy resolution
+//! and can only move a decision within its documented set:
+//!
+//! | Mode | Effect |
+//! |---|---|
+//! | `default` | none |
+//! | `accept_edits` | `FilesystemWrite` on a path inside the workspace root whose `Ask` came from the default policy becomes `Allow` |
+//! | `plan` | every mutating category (see [`PermissionCategory::is_mutating`]) becomes `Deny` |
+//! | `bypass` | every `Ask` becomes `Allow`, only when the engine was built with bypass enabled; otherwise it behaves as `default` |
+//!
+//! A policy `Deny` is never changed by any mode, and explicit `Ask` rules are
+//! honoured by `accept_edits` (they are operator guard rails).
 
 use std::collections::BTreeSet;
 use std::fmt::Write as _;
@@ -40,8 +55,8 @@ use std::sync::Arc;
 
 use chrono::{DateTime, Utc};
 use craft_domain::entities::{
-    PermissionCategory, PermissionContext, PermissionPolicy, PolicyEffect, RiskLevel,
-    resolve_policies,
+    PermissionCategory, PermissionContext, PermissionMode, PermissionPolicy, PolicyEffect,
+    RiskLevel, resolve_policies,
 };
 use craft_domain::ids::PolicyId;
 use craft_domain::names::ToolId;
@@ -143,6 +158,9 @@ pub enum ReasonKind {
     ApprovalGranted,
     /// An approval was rejected, expired or cancelled.
     ApprovalDenied,
+    /// The session's permission mode decided (plan mode denied a mutation,
+    /// accept-edits or bypass pre-approved an action policy would ask about).
+    PermissionMode,
 }
 
 /// Evaluation of one unit (a sub-command, a path, a URL).
@@ -278,7 +296,13 @@ pub struct PolicyEngine {
     rules: Vec<PolicyRule>,
     default: Decision,
     redactor: Arc<Redactor>,
+    mode: PermissionMode,
+    bypass_enabled: bool,
 }
+
+/// The model-visible reason of a plan-mode denial.
+pub const PLAN_MODE_REASON: &str =
+    "plan mode: read-only; this session's permission mode does not allow changes";
 
 const MAX_SUMMARY_CHARS: usize = 256;
 
@@ -301,6 +325,27 @@ impl PolicyEngine {
             rules: Vec::new(),
             default: default.into(),
             redactor,
+            mode: PermissionMode::Default,
+            bypass_enabled: false,
+        }
+    }
+
+    /// Evaluate in the session's permission `mode`. `bypass_enabled` is the
+    /// operator switch: without it `Bypass` behaves as `Default`.
+    #[must_use]
+    pub const fn with_mode(mut self, mode: PermissionMode, bypass_enabled: bool) -> Self {
+        self.mode = mode;
+        self.bypass_enabled = bypass_enabled;
+        self
+    }
+
+    /// The mode actually applied (`Bypass` without the operator switch is
+    /// `Default`).
+    #[must_use]
+    pub const fn effective_mode(&self) -> PermissionMode {
+        match self.mode {
+            PermissionMode::Bypass if !self.bypass_enabled => PermissionMode::Default,
+            m => m,
         }
     }
 
@@ -398,7 +443,74 @@ impl PolicyEngine {
         out.tool_id = req.tool_id.clone();
         out.evaluated_at = now;
         out.risk_level = out.risk_level.max(req.base_risk());
-        out
+        self.apply_mode(req, out)
+    }
+
+    /// Apply the permission mode to a policy evaluation. Never touches a
+    /// `Deny`.
+    fn apply_mode(&self, req: &PermissionRequest, mut e: Evaluation) -> Evaluation {
+        if e.decision == Decision::Deny {
+            return e;
+        }
+        let mode = self.effective_mode();
+        let set = |e: &mut Evaluation, decision: Decision, reason: &str| {
+            e.decision = decision;
+            e.reason_kind = ReasonKind::PermissionMode;
+            reason.clone_into(&mut e.reason);
+            if decision != Decision::Allow {
+                e.expires_at = None;
+            }
+            for p in e.parts.iter_mut().filter(|p| !p.extracted) {
+                p.decision = decision;
+            }
+        };
+        match mode {
+            PermissionMode::Default => {}
+            PermissionMode::Plan => {
+                if mode.forbids(req.category) {
+                    e.matched_policy_ids.clear();
+                    set(&mut e, Decision::Deny, PLAN_MODE_REASON);
+                }
+            }
+            PermissionMode::AcceptEdits => {
+                if e.decision == Decision::Ask
+                    && e.reason_kind == ReasonKind::DefaultPolicy
+                    && req.category == PermissionCategory::FilesystemWrite
+                    && Self::inside_workspace(req)
+                {
+                    set(
+                        &mut e,
+                        Decision::Allow,
+                        "accept-edits mode: file edit inside the workspace approved automatically",
+                    );
+                }
+            }
+            PermissionMode::Bypass => {
+                if e.decision == Decision::Ask {
+                    set(
+                        &mut e,
+                        Decision::Allow,
+                        "bypass mode: approval skipped (enabled by the operator)",
+                    );
+                }
+            }
+        }
+        e
+    }
+
+    /// The request targets a path lexically inside a known workspace root.
+    fn inside_workspace(req: &PermissionRequest) -> bool {
+        let Target::Path(raw) = &req.target else {
+            return false;
+        };
+        let Some(root) = req
+            .workspace_root
+            .as_deref()
+            .and_then(|r| normalize_path(r, None).ok())
+        else {
+            return false;
+        };
+        normalize_path(raw, Some(&root)).is_ok_and(|p| p.is_within(&root))
     }
 
     fn blank(&self, decision: Decision, kind: ReasonKind, reason: String) -> Evaluation {

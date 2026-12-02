@@ -90,6 +90,55 @@ end loop
 * **Reasoning.** Raw model reasoning is never persisted (domain rule). Providers that require
   signed thinking blocks to be echoed back during tool use are a known gap (§10).
 
+### 3.1 Steering (`turn.steer`)
+
+Steering is user input for the turn that is **already running**. It is durable before it is
+delivered, and delivery is only a wake-up hint:
+
+1. `TurnService::steer` records a completed `UserMessage` item **attached to the active turn**
+   plus `item.created`, in one batch (ordinal collisions with the runner's own items are retried).
+   Every attached client sees it through its subscription like any other item.
+2. It then sends `SteerMessage::Input` to the turn's bounded `SteerInbox` through
+   supervisor -> worker host (`turn.steer` result: `delivered`). A full inbox or a missing runtime
+   loses only the hint, never the input.
+3. The loop (`agent/steer.rs`, `AgentRunner::run_with_inbox`) consumes input only at **safe
+   boundaries**, never between persisting tool calls and their results:
+   * the top of every iteration (before the first model call, after each **completed** tool
+     batch): if the inbox announced input, the transcript is re-read and user messages of this
+     turn that the loop has not seen are appended to its view;
+   * the final text-only answer: the loop always re-reads once (this covers a dropped hint or a
+     runner started after the input was recorded) and, if input arrived, makes **one more model
+     call in the same turn** instead of completing. This is subject to the normal iteration and
+     budget limits.
+
+   The loop's view keeps the order in which the model saw items, so input recorded while the
+   model was answering follows that answer. A transcript reloaded in ordinal order (restart) can
+   place a steer item between a tool call and its result; the context view (`build_groups`)
+   defers a user message of the same turn until the open response (assistant text, calls and all
+   their results) is closed, so the provider never receives input inside a tool exchange.
+4. **The turn ended before it consumed the input** (recorded after the loop's last re-read, e.g.
+   while the final answer was still being persisted). Input is *consumed* when a completed
+   assistant message or tool call of the same turn has a higher ordinal.
+   `TurnService::follow_up_steers(turn_id)` then queues a **follow-up turn** whose input item is
+   the last unconsumed steer item (idempotency key `steer-followup:<item id>`, bypassing the
+   queue policy because the input was already accepted). Both `steer` (re-reads the turn after
+   recording; a turn that is no longer executing triggers the check) and the control plane's
+   turn-end reaction call it; whichever observes the other's write creates the turn, the key
+   makes a double observation harmless. No follow-up is created when another turn is already
+   executing or queued (it sees the input), for a cancelled or archived session, or when the
+   turn did not complete: an **interrupted** turn sees the input when it is resumed (the resumed
+   loop reloads the transcript); a **failed or cancelled** turn leaves it in the transcript,
+   where the next turn sees it.
+5. **No active turn**: `turn.steer` answers `session_conflict` ("no active turn to steer"); the
+   input is not recorded, so nothing is silently dropped. Use `turn.start` (optionally queued).
+6. **Daemon restart**: the item is already durable. A turn that was running is resumed by
+   recovery and its loop reloads the transcript, so the input is seen; a turn that completed is
+   covered by step 4.
+
+Attribution: the item and its `item.created` event carry the command's correlation id; the
+domain item and envelope have no author field, so the sending user or client is only recorded in
+the request's trace (a known gap).
+
 ## 4. Provider attempts (PRD 04 §3.7, §7.4)
 
 Every attempt is its own `ProviderInvocation`, created *before* the request is sent (status
@@ -144,7 +193,10 @@ outcome.
 ## 6. Tool batches, approvals, intervention
 
 Calls of one response run concurrently (bounded by `max_parallel_tools`), each with a child
-cancellation token. Dispositions:
+cancellation token. While the runner appends the results that are in order, it keeps driving
+the calls still running: a call may be suspended inside a store transaction (the SQLite store
+has one writer connection), and an append that waits for that writer while the call is not
+polled would never finish. Dispositions:
 
 | `ToolDisposition` | Loop |
 |---|---|
@@ -210,6 +262,10 @@ Without a `CostEstimator` the cost budget is not enforced.
    that says they are user-authored and cannot grant permissions (`docs/extensions/skills-hook.md`).
    `ProjectInstructions` reads `AGENTS.md`, `CLAUDE.md` and `.craft/instructions.md` through the
    `ConversationSource`.
+   The daemon's `SkillProvider` serves Agent Skills (`craft-skills`): an always-on catalog plus
+   the bodies of skills activated for the turn (`TurnAssignment::activated_skills`) or by the
+   profile; activated skills' `allowed-tools` can only narrow `tool_specs` (fixed at turn start).
+   See `docs/extensions/skills.md`.
 
 Token counting is a trait (`TokenCounter`): `chars / 4` by default, wrapped by
 `CalibratedCounter` which learns the ratio from provider-reported input tokens.

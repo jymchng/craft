@@ -114,7 +114,8 @@ request never undoes persisted effects; to stop agent work use `session.interrup
 |---|---|---|---|---|---|
 | `auth.authenticate` | `AuthAuthenticateParams` | `AuthAuthenticateResult` | none | `natural` | Credentials: `local_owner`, `api_token` or `session`. Secrets are never logged. |
 | `auth.token.create` | `AuthTokenCreateParams` | `AuthTokenCreateResult` | authenticated | `keyed` | The token secret is returned exactly once. |
-| `auth.token.revoke` | `AuthTokenRevokeParams` | `AuthTokenRevokeResult` | authenticated | `natural` |  |
+| `auth.token.revoke` | `AuthTokenRevokeParams` | `AuthTokenRevokeResult` | authenticated | `natural` | Own tokens; admins any. Live connections using the token are closed. |
+| `auth.token.list` | `AuthTokenListParams` | `AuthTokenListResult` | authenticated | `read_only` | Metadata only (never secrets or digests). Own tokens; admins every user's. `include_inactive` adds revoked and expired ones. |
 
 ### `client.*`
 
@@ -177,12 +178,21 @@ request never undoes persisted effects; to stop agent work use `session.interrup
 | `session.compact` | `SessionCompactParams` | `SessionCompactResult` | session editor | `keyed` | Queues a *compaction turn* that summarizes older history through the runtime (fenced, interruptible, resumable). Refused with `-32005` while a turn is active or queued. Outcome: `context.compacted` (`trigger: "manual"`, `tokens_before`, `tokens_after`) or `context.compaction_skipped`; history is never deleted. `instructions` (at most 4 KiB) steer the summary. |
 | `session.context` | `SessionIdParams` | `SessionContextResult` | session observer | `read_only` | Context-window usage: model (and where it comes from), context window, max output, last request's input tokens, compaction strategy and threshold, active summary. Unknown values are absent, never estimated. |
 | `session.usage` | `SessionIdParams` | `SessionUsageResult` | session observer | `read_only` | Token and cost totals from the durable usage records, overall and per provider/model. |
+| `session.set_permission_mode` | `SessionSetPermissionModeParams` | `SessionResult` | session editor | `natural` | Durable, daemon-enforced permission mode (`default`, `accept_edits`, `plan`, `bypass`) for subsequent tool permission evaluations; pending approvals are unaffected. `accept_edits`/`bypass` also need approval rights (owner); `bypass` needs `permissions.allow_bypass_mode` (else `unsupported_capability`). Emits `session.permission_mode.changed`; repeating the current mode changes nothing. |
+| `session.rewind` | `SessionRewindParams` | `SessionRewindResult` | session editor | `keyed` | Restore files (`mode: code`), the conversation (`conversation`, a non-destructive fork) or both to a turn boundary (`boundary: after` keeps the target turn, `before` undoes it too). Refused with `session_conflict` while a turn runs unless `interrupt: true`. Files changed outside Craft since the snapshot are reported as conflicts and nothing is applied (`applied: false`) unless `force: true`; a symlink or directory at a path is never written. `dry_run: true` returns the plan only. Emits `session.rewound` and, for code, `files.restored`. See `docs/architecture/checkpoints-and-rewind.md`. |
+| `session.checkpoints.list` | `SessionCheckpointsListParams` | `SessionCheckpointsListResult` | session observer | `read_only` | User turns, oldest first, with prompt preview, per-turn file change counts, not-restorable counts and the shell caveat (the rewind picker). |
+
+### `files.*`
+
+| Method | Params | Result | Auth / access | Idempotency | Notes |
+|---|---|---|---|---|---|
+| `files.changed` | `FilesChangedParams` | `FilesChangedResult` | session observer | `read_only` | Net file changes (created, modified, deleted) recorded by file tools for the session or one `turn_id`, sorted by path; `shell_caveat` when a reported turn ran a shell command (its changes are not tracked). |
 
 ### `turn.*`
 
 | Method | Params | Result | Auth / access | Idempotency | Notes |
 |---|---|---|---|---|---|
-| `turn.start` | `TurnStartParams` | `TurnStartResult` | session editor | `keyed` | Fails with `session_conflict` when another turn is active unless `queue_if_busy`. Send an idempotency key. |
+| `turn.start` | `TurnStartParams` | `TurnStartResult` | session editor | `keyed` | Fails with `session_conflict` when another turn is active unless `queue_if_busy`. Send an idempotency key. Optional `skills: [{name, arguments?}]` (at most 16, no duplicates) activates installed Agent Skills for this turn; stored on the turn; unknown names are logged and ignored (`docs/extensions/skills.md`). |
 | `turn.get` | `TurnGetParams` | `TurnResult` | session observer | `read_only` |  |
 | `turn.list` | `TurnListParams` | `TurnListResult` | session observer | `read_only` |  |
 | `turn.interrupt` | `TurnInterruptParams` | `TurnResult` | session editor | `natural` |  |
@@ -202,9 +212,10 @@ request never undoes persisted effects; to stop agent work use `session.interrup
 |---|---|---|---|---|---|
 | `permission.list` | `PermissionListParams` | `PermissionListResult` | session observer | `read_only` |  |
 | `permission.get` | `PermissionGetParams` | `PermissionResult` | session observer | `read_only` |  |
-| `permission.approve` | `PermissionApproveParams` | `PermissionDecisionResult` | session approver | `natural` | Atomic: exactly one decision is ever applied; identical repeat returns `applied: false`; conflicting or late decisions fail with `session_conflict`. |
+| `permission.approve` | `PermissionApproveParams` | `PermissionDecisionResult` | session approver | `natural` | Atomic: exactly one decision is ever applied; identical repeat returns `applied: false`; conflicting or late decisions fail with `session_conflict`. `scope` other than `once` must be one of the approval's `offered_scopes` (else `validation_error`, nothing decided) and creates an "allow for ..." grant; `expires_at` bounds that grant. The result's `grant` says whether it was created or why it was refused; a refused grant never undoes the approval. |
 | `permission.reject` | `PermissionRejectParams` | `PermissionDecisionResult` | session approver | `natural` | Same atomicity rules as approve. |
 | `permission.update_policy` | `PermissionUpdatePolicyParams` | `PermissionUpdatePolicyResult` | owner | `natural` | Upserts/removes explicit, auditable rules for a session, workspace, project or user scope. |
+| `permission.list_policies` | `PermissionListPoliciesParams` | `PermissionListPoliciesResult` | session observer | `read_only` | Read-only view for a `/permissions` screen: the session's `permission_mode`, whether `bypass` is enabled, and the rules in effect (`EffectivePolicyRule`: scope, category, tool/command/pattern, effect, `source` `config`/`grant`/`session`, expiry). Expired rules only with `include_expired`. No secrets. Paginated. |
 
 ### `runtime.*`
 
@@ -222,10 +233,10 @@ request never undoes persisted effects; to stop agent work use `session.interrup
 |---|---|---|---|---|---|
 | `agent.list` | `AgentListParams` | `AgentListResult` | session observer | `read_only` |  |
 | `agent.get` | `AgentGetParams` | `AgentResult` | session observer | `read_only` |  |
-| `agent.spawn` | `AgentSpawnParams` | `AgentResult` | session editor | `keyed` | Creates a child session (a genuine durable session) and delegates a task. |
-| `agent.delegate` | `AgentDelegateParams` | `AgentResult` | session editor | `keyed` | Delegates to an existing child session. |
+| `agent.spawn` | `AgentSpawnParams` | `AgentResult` | session editor | `keyed` | Creates a child session (a genuine durable session) and delegates a task; `new_worktree` (+ optional `branch`) gives it its own Git worktree. |
+| `agent.delegate` | `AgentDelegateParams` | `AgentResult` | session editor | `keyed` | Human-initiated delegation: a new task for an existing child (`child_session_id`, refused while it has an active delegation) or, without it, a new child that starts at once. `resume_parent: true` resumes the parent agent with the result (a new parent turn); otherwise the parent only gets `agent.completed` / `agent.failed`. |
 | `agent.cancel` | `AgentGetParams` | `AgentResult` | session editor | `natural` |  |
-| `agent.inspect` | `AgentGetParams` | `AgentInspectResult` | session observer | `read_only` |  |
+| `agent.inspect` | `AgentGetParams` | `AgentInspectResult` | session observer | `read_only` | The child's last 20 items, last 20 events and its pending approvals. |
 
 ### `process.*`
 
@@ -261,7 +272,7 @@ request never undoes persisted effects; to stop agent work use `session.interrup
 
 | Method | Params | Result | Auth / access | Idempotency | Notes |
 |---|---|---|---|---|---|
-| `skill.list` | `CatalogScopeParams` | `SkillListResult` | authenticated | `read_only` |  |
+| `skill.list` | `CatalogScopeParams` | `SkillListResult` | authenticated | `read_only` | Installed Agent Skills (`docs/extensions/skills.md`). `session_id` or `workspace_id` adds that workspace's project skills; rescans on every call. Returns `items` (with `scope`, `trusted`, `available`, `integrity`, `argument_hint`, ...), `shadowed`, `problems`, `workspace_trusted`. |
 
 ### `workflow.*`
 

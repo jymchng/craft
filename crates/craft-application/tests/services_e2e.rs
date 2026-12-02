@@ -85,6 +85,7 @@ async fn two_subscribers_approval_from_the_second_and_late_joiner_replay() {
                 text: "refactor the parser".into(),
                 idempotency_key: Some("e2e-1".parse().unwrap()),
                 queue_if_busy: false,
+                skills: Vec::new(),
             },
         )
         .await
@@ -161,6 +162,7 @@ async fn two_subscribers_approval_from_the_second_and_late_joiner_replay() {
                         request_payload_summary: approval.request_payload_summary.clone(),
                         rule: approval.rule.clone(),
                         expires_at: approval.expires_at,
+                        approval: Some(Box::new(approval.clone())),
                     }),
                 )
                 .unwrap(),

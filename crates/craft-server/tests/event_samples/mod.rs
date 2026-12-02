@@ -14,7 +14,7 @@ use craft_domain::authz::AccessLevel;
 use craft_domain::entities::{
     ApprovalDecision, ApprovalRule, ArtifactRef, DecisionKind, DivergenceKind, ErrorInfo,
     ExecutionKind, ExecutionMode, FinishReason, ItemKind, ItemPayload, PermissionCategory,
-    PolicyEffect, ProviderUsage, ReplayMode, ResourceUsage, RetryReason, RiskLevel,
+    PermissionMode, PolicyEffect, ProviderUsage, ReplayMode, ResourceUsage, RetryReason, RiskLevel,
     StatusUpdatePayload, TokenUsage, TranscriptEntryKind,
 };
 use craft_domain::events::payloads::*;
@@ -197,12 +197,14 @@ pub fn sample(t: EventType) -> EventPayload {
             request_payload_summary: "cargo test".into(),
             rule: ApprovalRule::MultipleRequired { required: 2 },
             expires_at: ts(),
+            approval: None,
         }),
         T::PermissionApproved => P::PermissionApproved(resolved()),
         T::PermissionRejected => P::PermissionRejected(resolved()),
         T::PermissionExpired => P::PermissionExpired(PermissionExpiredPayload {
             approval_id: ApprovalId::new(),
             expired_at: ts(),
+            approval: None,
         }),
         T::AgentSpawned => P::AgentSpawned(AgentSpawnedPayload {
             agent_execution_id: AgentExecutionId::new(),
@@ -462,13 +464,51 @@ pub fn sample_prd04(t: EventType) -> EventPayload {
             replay_id: ReplayId::new(),
             error: ErrorInfo::new("replay.cancelled", "user"),
         }),
+        T::SessionRewound => P::SessionRewound(SessionRewoundPayload {
+            rewind_id: "rwd_1".into(),
+            to_turn_id: TurnId::new(),
+            boundary: RewindBoundary::Before,
+            mode: RewindMode::Both,
+            forked_session_id: Some(SessionId::new()),
+            files_restored: 2,
+            conflicts: 0,
+            forced: false,
+        }),
+        T::FilesRestored => P::FilesRestored(FilesRestoredPayload {
+            rewind_id: "rwd_1".into(),
+            to_turn_id: TurnId::new(),
+            files: vec![RestoredFile {
+                path: "src/main.rs".into(),
+                action: FileRestoreAction::Rewritten,
+            }],
+            omitted: 0,
+            not_restorable: 1,
+            forced_conflicts: 0,
+            shell_caveat: true,
+        }),
+        T::SnapshotPruned => P::SnapshotPruned(SnapshotPrunedPayload {
+            turn_ids: vec![TurnId::new()],
+            snapshots: 3,
+            bytes: 1024,
+            reason: SnapshotPruneReason::TurnLimit,
+        }),
         T::ReplayDiverged => P::ReplayDiverged(ReplayDivergedPayload {
             replay_id: ReplayId::new(),
             kind: DivergenceKind::ToolCallSequence,
             source_sequence: Some(Sequence::new(7).unwrap()),
             replay_sequence: Some(Sequence::new(7).unwrap()),
             description: "different tool order".into(),
+            divergence: None,
         }),
+        // craft additions after PRD 04.
+        T::SessionPermissionModeChanged => {
+            P::SessionPermissionModeChanged(SessionPermissionModeChangedPayload {
+                from: PermissionMode::Default,
+                to: PermissionMode::Plan,
+                changed_by: Some(UserId::new()),
+                reason: Some("read-only review".into()),
+            })
+        }
         // The original 50 types are handled by `sample`.
         T::SessionCreated
         | T::SessionUpdated
@@ -535,5 +575,6 @@ fn resolved() -> PermissionResolvedPayload {
             reason: Some("ok".into()),
             decided_at: ts(),
         }],
+        approval: None,
     }
 }

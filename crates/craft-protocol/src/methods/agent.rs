@@ -81,13 +81,19 @@ pub struct AgentSpawnParams {
     pub branch: Option<String>,
 }
 
-/// Params of `agent.delegate`: assign a task to an existing child session.
+/// Params of `agent.delegate`: a human-initiated delegation, either a new
+/// task for an **existing** child session of the parent (`child_session_id`)
+/// or, without it, a new child session whose first turn starts at once.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct AgentDelegateParams {
     /// Delegating (parent) session.
     pub parent_session_id: SessionId,
-    /// Existing child session.
-    pub child_session_id: SessionId,
+    /// Existing child session; absent to create a new child.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub child_session_id: Option<SessionId>,
+    /// Agent profile of a new child (ignored for an existing child).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub agent_id: Option<AgentId>,
     /// Task description.
     pub task_description: String,
     /// Context passed to the child.
@@ -96,6 +102,11 @@ pub struct AgentDelegateParams {
     /// Expected result shape.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub output_contract: Option<Value>,
+    /// When `true`, the parent's agent is resumed with the result (a new
+    /// parent turn) once the child finishes; otherwise the parent only gets
+    /// the `agent.completed` / `agent.failed` event.
+    #[serde(default)]
+    pub resume_parent: bool,
 }
 
 /// Result of `agent.inspect`.

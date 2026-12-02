@@ -147,6 +147,14 @@ impl Tool for ShellBgStart {
         )
     }
 
+    fn file_effect(
+        &self,
+        _args: &Value,
+        _workspace_root: &std::path::Path,
+    ) -> Option<craft_application::ports::FileEffect> {
+        Some(crate::tool::shell_effect())
+    }
+
     async fn execute(&self, args: Value, ctx: &ToolExecContext) -> Result<ToolOutput, ToolError> {
         let a: StartArgs = parse_args(&args)?;
         let input = CommandInput::from_args(a.command, a.argv, self.policy)?;

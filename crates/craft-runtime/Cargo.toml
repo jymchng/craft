@@ -33,6 +33,9 @@ tracing = { workspace = true }
 # Append further dependencies below (one line each) under your marker.
 # --- agent/context ---
 # --- supervisor/worker ---
+# worker channel (ADR 0018): artifact payloads, blob bytes.
+base64 = { workspace = true }
+bytes = { workspace = true }
 
 [dev-dependencies]
 craft-application = { workspace = true, features = ["memory", "contract-tests"] }

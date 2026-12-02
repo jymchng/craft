@@ -1,5 +1,6 @@
 ---
 source: crates/craft-tui/src/testing/snapshot_tests.rs
+assertion_line: 164
 expression: ascii
 ---
 craft - api-server - Fix the flaky login test
@@ -25,4 +26,4 @@ craft - api-server - Fix the flaky login test
 
 --------------------------------------------------------------------------------
 > Message craft, / for commands, @ for paths
-completed - craft-large - src/api-server (fix/login)                     F1 help
+completed - craft-large - src/api-server (fix/login)                      ? help

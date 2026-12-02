@@ -1,0 +1,29 @@
+---
+source: crates/craft-tui/src/testing/snapshot_tests.rs
+assertion_line: 30
+expression: "h.screen(*width, *height)"
+---
+craft · api-server · Fix the flaky login test
+❯ Refactor the session store.
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+◇ queued 1: also update the docs
+◇ queued 2: and run the tests  (Up edits, Esc edits all, /unqueue drops)
+── esc to interrupt · enter queues · ctrl+enter sends now ──────────────────────
+❯ Message craft, / for commands, @ for paths
+⠋ waiting for model · 0s · craft-large · 2 queued                         ? help

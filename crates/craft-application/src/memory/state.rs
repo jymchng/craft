@@ -27,7 +27,7 @@ use craft_domain::sequence::Sequence;
 
 use crate::ports::{
     AppendOptions, ConfigScope, ExpectedSequence, IdempotencyRecord, IdempotencyScope, PortError,
-    PortResult, Revision, cursor_expired, cursor_invalid,
+    PortResult, Revision, cursor_expired, cursor_invalid, not_appendable,
 };
 
 /// A record with its revision.
@@ -119,6 +119,10 @@ pub(super) struct State {
     pub checkpoints: HashMap<CheckpointId, Checkpoint>,
     pub snapshots: HashMap<SnapshotId, (Snapshot, SessionSnapshot)>,
     pub replays: HashMap<ReplayId, ReplayManifest>,
+    pub spans: HashMap<
+        (craft_domain::trace::TraceId, craft_domain::trace::SpanId),
+        craft_domain::entities::SpanRecord,
+    >,
     pub redactions: Vec<RedactionRecord>,
     pub usage: Vec<UsageRecord>,
     pub usage_invocations: HashSet<ProviderInvocationId>,
@@ -128,6 +132,7 @@ pub(super) struct State {
     pub event_ids: HashMap<EventId, (SessionId, Sequence)>,
     pub outbox: BTreeMap<u64, OutboxRow>,
     pub next_outbox: u64,
+    pub api_tokens: BTreeMap<String, crate::ports::ApiTokenRecord>,
 }
 
 pub(super) fn conflict_from(c: ConflictError) -> PortError {
@@ -167,6 +172,20 @@ impl State {
         options: &AppendOptions,
         now: DateTime<Utc>,
     ) -> PortResult<AppendPlan> {
+        self.plan_append_checked(session, events, options, now, true)
+    }
+
+    /// [`State::plan_append`]; `durable_only = false` skips only the
+    /// durability-class rule (contract point 5), to seed logs written before
+    /// ADR 0015 in tests.
+    fn plan_append_checked(
+        &self,
+        session: &SessionId,
+        events: &[NewEvent],
+        options: &AppendOptions,
+        now: DateTime<Utc>,
+        durable_only: bool,
+    ) -> PortResult<AppendPlan> {
         if events.is_empty() {
             return Ok(AppendPlan::Empty);
         }
@@ -179,11 +198,8 @@ impl State {
                 )));
             }
             e.validate().map_err(PortError::from)?;
-            if !e.is_persistable() {
-                return Err(PortError::Constraint(format!(
-                    "{} is telemetry-only and must not be written to the event log",
-                    e.event_type
-                )));
+            if durable_only && let Some(rejected) = not_appendable(e) {
+                return Err(rejected);
             }
             if !seen.insert(e.event_id) {
                 return Err(PortError::Constraint(format!(
@@ -339,6 +355,19 @@ impl State {
     ) -> PortResult<Vec<Event>> {
         let plan = self.plan_append(session, &events, options, now)?;
         Ok(self.apply_append(session, events, options, plan, now))
+    }
+
+    /// [`State::append`] without the durability-class rule: what a version
+    /// before ADR 0015 wrote (test seeding only).
+    pub(super) fn append_historical(
+        &mut self,
+        session: &SessionId,
+        events: Vec<NewEvent>,
+        now: DateTime<Utc>,
+    ) -> PortResult<Vec<Event>> {
+        let options = AppendOptions::default();
+        let plan = self.plan_append_checked(session, &events, &options, now, false)?;
+        Ok(self.apply_append(session, events, &options, plan, now))
     }
 
     /// Reject reads of history that is gone or not there yet.

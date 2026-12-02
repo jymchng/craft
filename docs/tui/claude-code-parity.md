@@ -23,7 +23,7 @@
 
 **Priority**: P0 core interaction every user hits daily · P1 expected by Claude Code users, without which parity is visibly missing · P2 nice to have · P3 skip or later. The reason is in the last column of each row (short).
 
-Craft architecture facts that shape many rows: sessions, turns, approvals, processes and agents are daemon-owned and survive any client; every client uses the same protocol; the TUI is an alternate-screen application (no scrollback renderer); queued input is kept locally in the TUI (design §4); `@` completes only paths seen in the session because no workspace listing method exists.
+Craft architecture facts that shape many rows: sessions, turns, approvals, processes and agents are daemon-owned and survive any client; every client uses the same protocol; the TUI is an alternate-screen application (no scrollback renderer); queued input is kept locally in the TUI (design §4); `@` lists the session's workspace through the daemon (`workspace.list_files`).
 
 ## 2. Matrix
 
@@ -32,13 +32,13 @@ Craft architecture facts that shape many rows: sessions, turns, approvals, proce
 | Feature | Evidence | Craft today | What Craft needs | Pri · reason |
 |---|---|---|---|---|
 | Start in a conversation straight away (no home screen) | UX §1, Doc(agent-view) | has — `craft` opens a conversation (owner direction, wave plan) | — | P0 · core |
-| Continue most recent / resume by id or name at launch (`-c`, `-r`) | Help, Doc(sessions) | partial — `/resume`, sessions overlay, `session.list/resume`; **no** `--resume`/`--continue` flags in `craft-cli` | CLI flags that open the TUI on a session | P0 · daily use |
+| Continue most recent / resume by id or name at launch (`-c`, `-r`) | Help, Doc(sessions) | partial — `craft -c` (latest session of the cwd workspace), `craft -r <id>`, `craft -r` (session picker) open the TUI on the session (WP8; `TuiOptions.open_session` / `restore`); unknown id or no session exit 5 before the TUI starts (`craft-cli/tests/headless.rs`: `resume_of_an_unknown_session_is_a_clear_not_found`, `continue_without_a_session_or_workspace_is_not_found`); resume **by name** is not offered | resume by session title; an interactive test of the TUI open path | P0 · daily use |
 | Name a session at launch; `/rename` | Help, T-MISC-01 | partial — `session.update{title}` exists; no `/rename` command or CLI `session rename` | TUI + CLI command | P1 · common |
 | Fork on resume (`--fork-session`), `/branch` | Help, T-EDIT-01 | partial — `/fork` and `session.fork` exist (fork at turn/checkpoint and into a new worktree exist in protocol and CLI, not in the TUI command) | TUI: arguments for the fork point | P1 · common |
 | Workspace trust dialog before loading project config | T-LAUNCH-01, UX §10.2 | missing | Daemon: workspace trust record; TUI dialog (needed once project hooks, rules, MCP load) | P1 · security |
 | Trust dialog enumerates pre-approved rules, hooks, MCP servers | T-LAUNCH-01 | missing | Daemon: read-only listing of project policy and extensions | P1 · security |
 | Project MCP server approval dialog | T-MCP-01 | missing (MCP client in flight) | Daemon: per-workspace server approval | P2 · with MCP |
-| Start in a permission mode (`--permission-mode`) | Help, Doc(permission-modes) | missing (durable modes in flight) | Daemon: session approval mode; CLI flag | P1 · common |
+| Start in a permission mode (`--permission-mode`) | Help, Doc(permission-modes) | partial — `craft -p --permission-mode default\|acceptEdits\|bypassPermissions\|dontAsk` is a client-side approval mapping (`headless/policy.rs`; tests `an_approval_nobody_can_give_fails_fast_with_exit_11`, `allowed_tools_and_bypass_approve_through_the_protocol`, `dont_ask_declines_and_lets_the_turn_finish`); `plan` exits 7; no TUI flag (durable modes in flight) | Daemon: session approval mode; forward the flag; TUI flag | P1 · common |
 | Safe mode / bare mode / restricted mode | Help, Doc(headless) | missing | CLI flag + daemon extension gating | P2 · after extensions |
 | Worktree session (`--worktree`) | Help, Doc(worktrees) | missing | Daemon: worktree isolation per session (owner requirement for subagents) | P2 · ties to subagent isolation |
 | Background start (`--bg`) | Help, Doc(agent-view) | has — `session.set_execution_mode`, `/background`, `/mode`; sessions are daemon-owned so detaching is the default | — | P2 · small |
@@ -49,13 +49,13 @@ Craft architecture facts that shape many rows: sessions, turns, approvals, proce
 | Classic inline renderer (scrollback-based) | UX §2 | n.a. — Craft chose alternate screen only | — | P3 · design choice |
 | `/tui` switch command | T-FS-01 | n.a. — single renderer | — | P3 |
 | In-app scrolling (PgUp/PgDn, Ctrl+Home/End), auto-follow, jump to bottom | T-FS-01 | has — PgUp/PgDn, Ctrl+Home/End, wheel; follow state in transcript | pill with new-message count if missing | P0 · core |
-| Mouse: wheel scroll | T-FS-01 | partial — wheel scrolls but mouse capture is opt-in (`mouse`, default off) | enable by default or auto-detect | P0 |
-| Mouse: click to expand a collapsed item, click to place cursor, select and copy | T-FS-01, Doc(fullscreen) | missing — no click, drag, selection or copy action; keyboard focus (Ctrl+Up/Down) and Enter expand one item | TUI | P1 · parity with fullscreen |
-| Clipboard: OSC 52, native tool, tmux buffer; copy on select | Doc(fullscreen) | missing — clipboard capability is detected in `terminal/mod.rs`, no copy command exists | TUI | P1 · needed because the alt screen blocks native selection |
-| Transcript mode with search (`/`, `n/N`), `{ }` prompt jumps, write to scrollback, open in `$EDITOR` | T-FS-01, Doc(fullscreen) | partial — Ctrl+O detail view and item focus exist; no search, prompt jumps or export | TUI | P1 · long sessions |
+| Mouse: wheel scroll | T-FS-01 | has (WP6) — mouse reporting is on by default (`mouse = false` turns it off); native selection then needs Shift+drag | — | P0 |
+| Mouse: click to expand a collapsed item, click to place cursor, select and copy | T-FS-01, Doc(fullscreen) | partial (WP6) — a click expands or collapses the entry under it; no click-to-place-cursor, drag selection or copy on select | TUI: in-app selection | P1 · parity with fullscreen |
+| Clipboard: OSC 52, native tool, tmux buffer; copy on select | Doc(fullscreen) | partial (WP6) — `/copy [N]` puts a response's Markdown source on the clipboard with OSC 52 (works over SSH and in tmux with `set-clipboard on`); no native tool, no copy on select | TUI: selection | P1 · needed because the alt screen blocks native selection |
+| Transcript mode with search (`/`, `n/N`), `{ }` prompt jumps, write to scrollback, open in `$EDITOR` | T-FS-01, Doc(fullscreen) | partial (WP6) — Ctrl+O detail view, item focus, Ctrl+F search with highlighted, wrapping older matches, Alt+{ / Alt+} prompt jumps; no write to scrollback (alt screen only) or transcript in `$EDITOR` | TUI: export | P1 · long sessions |
 | Sticky header with the last prompt | Doc(fullscreen) | missing | TUI | P2 |
 | Focus view (`/focus`) | T-FS-01 | missing | TUI | P2 |
-| Side diff panel with per-turn sources (`/diff`) | T-EDIT-01, Doc(interactive-mode) | partial — per-tool `FileChange` diffs render in the transcript; no workspace diff method or panel (in flight: `workspace.diff/status`) | Daemon: `workspace.diff`; TUI panel | P1 · review loop |
+| Side diff panel with per-turn sources (`/diff`) | T-EDIT-01, Doc(interactive-mode) | partial — `/diff` overlay from `workspace.status` + `workspace.diff` (file list, numbered diffs, untracked as additions); no side panel beside the conversation, no per-turn sources (tests: `src/dispatch/controls/tests.rs`, `tests/controls.rs`, snapshots `diff_list`, `diff_detail`) | Daemon: per-turn change sources; TUI side panel | P1 · review loop |
 | Resize handling, minimum size | UX §8.3, Anim §4.9 | has — responsive rules, 60x20 snapshots | — | P0 |
 | Force redraw (Ctrl+L) | Doc(interactive-mode) | has — `app.refresh` on Ctrl+L | — | P2 |
 | Synchronized output / flicker control | Claim(S15, S18) | missing — not confirmed in code | TUI: synchronized output when supported | P2 |
@@ -70,13 +70,13 @@ Craft architecture facts that shape many rows: sessions, turns, approvals, proce
 |---|---|---|---|---|
 | Enter submits; Ctrl+J, Alt+Enter, `\`+Enter, Shift+Enter newline | UX §11.2 | has — design §4 | — | P0 |
 | Emacs editing keys, kill ring, undo | UX §7 | has — design §4 (kill, yank, undo) | — | P0 |
-| Kill and yank (Ctrl+K/U/W/Y); kill-ring cycle (Alt+Y) | Doc(interactive-mode) | partial — kill and yank exist, no ring cycling | TUI | P3 |
+| Kill and yank (Ctrl+K/U/W/Y); kill-ring cycle (Alt+Y) | Doc(interactive-mode) | has (WP6) — 16-entry kill ring; Alt+Y right after Ctrl+Y cycles | — | P3 |
 | Bounded composer height with internal scroll | UX §11.1 | has — grows to max(3, rows/3) then scrolls | — | P0 |
-| History per workspace, Up/Down | UX §11.3 | has — Ctrl+P/N and history at first/last line | — | P0 |
-| Reverse history search (Ctrl+R) with scope cycling | T-COMPOSER-01 | partial — Ctrl+R search exists; no scope cycling (session, project, all) | TUI | P1 |
-| Stash and restore draft (Ctrl+S) | T-COMPOSER-01 | missing — Ctrl+S opens the sessions overlay; drafts are parked per session automatically (design §4), which covers most of the need | TUI: stash on another key | P2 |
+| History per workspace, Up/Down | UX §11.3 | has (WP6) — entries tagged with workspace and session; Up/Down browse this workspace and never lose the draft (property test); kept across runs when the host passes a `PromptHistoryStore` (the CLI does not yet) | CLI: a store | P0 |
+| Reverse history search (Ctrl+R) with scope cycling | T-COMPOSER-01 | has (WP6) — `search prompts (<scope>): <query>`; Ctrl+S cycles this workspace / this session / all sessions | — | P1 |
+| Stash and restore draft (Ctrl+S) | T-COMPOSER-01 | has (WP6) — Ctrl+S in the composer stashes (with cursor and pastes), restores on an empty composer, swaps when both exist; with neither it still opens the sessions overlay | — | P2 |
 | Recover a cleared draft | Doc(interactive-mode) | has — Ctrl+C clears and Up brings it back | — | P1 |
-| Paste collapse to a placeholder; expand | T-COMPOSER-01 | has — `[paste #n: N lines]`, Alt+V expands | — | P1 |
+| Paste collapse to a placeholder; expand | T-COMPOSER-01 | has (WP6) — Claude Code's `[Pasted text #N +L lines]` above 8 lines or 800 bytes, expanded on send, Alt+V expands in place | — | P1 |
 | Image paste as chips | Doc(interactive-mode) | missing — the server rejects `artifact_ids` inputs ("not supported yet") | Daemon: image input; TUI | P2 |
 | Invisible-character stripping on paste | Doc(interactive-mode) | has — paste is sanitised (design §4) | — | P2 |
 | `/` command completion, two columns, descriptions | UX §11.5 | has | — | P0 |
@@ -84,29 +84,29 @@ Craft architecture facts that shape many rows: sessions, turns, approvals, proce
 | "Did you mean" for unknown commands | UX §11.5 | has | — | P1 |
 | Mid-prompt `/` completion | Doc(interactive-mode) | missing | TUI | P3 |
 | Argument hint after Tab | T-MCP-02 | partial — synopsis shown in the list | TUI | P3 |
-| `@` file mention | T-COMPOSER-01 | partial — completes only paths seen in the session | Daemon: `workspace.list_files` (in flight); TUI | P0 · daily use |
+| `@` file mention | T-COMPOSER-01 | has — fuzzy completion from `workspace.list_files` (prefix, directories, debounce, pages); sent as text (tests: `src/dispatch/controls/tests.rs`, `tests/controls.rs`, snapshot `at_completion`) | Protocol: a file-reference input kind on `turn.start` (gap) | P0 · daily use |
 | `@` agent mention, `@` MCP resource | T-MCP-04 | missing | Daemon: agents/MCP resources | P2 |
 | `!` shell mode | T-BANG-01 | missing | Daemon: run a user shell command into context | P1 · common |
 | `#` memory shortcut | Claim(S50) | n.a. — removed upstream | — | P3 |
 | Emoji shortcodes | Doc(interactive-mode) | missing | TUI | P3 |
-| `?` shortcut panel | UX §7 | has — F1 help generated from the registry (`?` itself not bound) | optional `?` alias | P1 |
-| External editor (Ctrl+G, Ctrl+X Ctrl+E) | Doc(interactive-mode) | missing — Ctrl+G is the palette | TUI: bind another key | P1 · long prompts |
+| `?` shortcut panel | UX §7 | has (WP6) — `?` on an empty composer toggles a panel generated from the registry; the status line says `? for shortcuts`; F1 remains the full help | — | P1 |
+| External editor (Ctrl+G, Ctrl+X Ctrl+E) | Doc(interactive-mode) | has (WP6) — Ctrl+G in the composer (the palette keeps F2, and Ctrl+G elsewhere) opens `$VISUAL`/`$EDITOR` through an effect; no Ctrl+X chord (chords are not supported) | — | P1 · long prompts |
 | Prompt suggestions | Doc(interactive-mode) | missing | Daemon: suggestion call | P3 |
 | Spell check | Doc(interactive-mode) | missing | TUI | P3 |
 | Voice dictation | Doc(voice-dictation) | n.a. — account feature | — | P3 |
-| Vim editing mode | T-CFG-01 | missing | TUI: modal editor in the composer | P2 · loyal users |
+| Vim editing mode | T-CFG-01 | has (WP6) — `editor_mode = "vim"`: insert, normal, visual; `-- INSERT --`, `-- NORMAL --`, `-- VISUAL --` on the composer rule; Esc leaves insert mode instead of interrupting | CLI: map `editorMode` | P2 · loyal users |
 | Queue while busy; list of queued input | UX §11.4 | has — local queue shown above the composer | — | P0 |
-| Take back queued input | UX §11.4 | has — Alt+Up edit, `/unqueue` | — | P1 |
+| Take back queued input | UX §11.4 | has (WP6) — Up on an empty composer takes the newest back (Alt+Up too); Esc interrupts and moves every queued input back into the composer; `/unqueue` | — | P1 |
 | Send now / steer the running turn | Doc(interactive-mode) | partial — Alt+S and `turn.steer` exist; daemon runner ignored the steer inbox (in flight) | Daemon: honour steer | P1 |
 | Queue-only submit; mid-turn injection | Doc(keybindings) | partial — local queue sends one by one | TUI | P2 |
 | Interrupt (Esc) | UX §7 | has | — | P0 |
 | Double-press Ctrl+C to leave | UX §7 | has — 800 ms window | — | P0 |
 | Per-session prompt colour and name on the rule | T-MISC-01 | missing | TUI + session metadata | P3 |
-| Footer hints that change with state | UX §12.1 | has — status line, toasts | — | P1 |
+| Footer hints that change with state | UX §12.1 | has (WP6) — `? for shortcuts` while idle, `esc to interrupt · enter queues · alt+s sends now` while a turn runs, `Showing detailed transcript · ctrl+o to toggle`; keys come from the registry | — | P1 |
 
 ### 2.3 Slash commands
 
-Craft's commands on `main` (design §7): `/help /sessions /resume /approvals /tasks /agents /new /clear /back /interrupt /cancel /steer /archive /fork /mode /background /foreground /attach /detach /history /unqueue /theme /status /config /refresh /stop /retry /exit`; `/model /permissions /plan /compact` are registered but unavailable with the missing capability named. Rows below give Claude Code's command first.
+Craft's commands on `main` (design §7): `/help /sessions /resume /approvals /tasks /agents /new /clear /back /interrupt /cancel /steer /archive /fork /mode /background /foreground /attach /detach /history /unqueue /theme /status /config /refresh /stop /retry /exit`; `/permissions /plan` are registered but unavailable with the missing capability named; `/model /compact /context /usage /cost /diff` work when the server lists their methods. Rows below give Claude Code's command first.
 
 | Command | Evidence | Craft today | What Craft needs | Pri · reason |
 |---|---|---|---|---|
@@ -115,23 +115,23 @@ Craft's commands on `main` (design §7): `/help /sessions /resume /approvals /ta
 | `/exit` (`/quit`) | T-EXIT-01 | has — detaches | — | P0 |
 | `/resume [session]` | UX §13.1 | has — `/resume` with picker | picker preview and rename keys | P0 |
 | `/status` | T-MISC-01 | has — connection, session, notifications | add model, base URL, MCP count when available | P0 |
-| `/model [name]` | T-MISC-01 | partial — listed, unavailable | Daemon: durable session-level model change, `model.list` (in flight) | P0 · model choice is basic |
-| `/effort [level]` | T-MISC-01 | missing | Daemon: session effort setting | P1 |
+| `/model [name]` | T-MISC-01 | has — picker from `model.list` (provider, window, tags, current marked, effort ←/→), `/model [provider/]model [effort]`, `session.set_model` with structured errors, "applies from the next turn" (tests: `src/dispatch/controls/tests.rs`, `tests/controls.rs`, snapshot `model_picker`) | — | P0 · model choice is basic |
+| `/effort [level]` | T-MISC-01 | partial — effort is chosen in the `/model` picker (←/→) or `/model <model> <effort>`; no separate `/effort` command or slider | TUI: `/effort` command | P1 |
 | `/fast` | Doc(fast-mode) | n.a. — Anthropic pricing mode | — | P3 |
 | `/permissions` | T-PERM-01 | partial — listed, unavailable | Daemon: read-only policy listing (in flight) | P1 |
 | `/plan [text]` | T-PLAN-01 | partial — listed, unavailable | Daemon: plan mode enforced by the application (in flight: durable permission modes) | P0 · core workflow |
-| `/compact [focus]` | UX §1.6 | partial — listed, unavailable | Daemon: `session.compact` (in flight) | P1 |
+| `/compact [focus]` | UX §1.6 | has — `session.compact` with an idempotency key and focus text; busy (`-32005`) explained; request and `✻ Conversation compacted · before → after` lines (tests: `src/dispatch/controls/tests.rs`, `tests/controls.rs`, snapshot `compaction_lines`) | — | P1 |
 | `/autocompact` | Doc(commands) | missing | Daemon: compaction threshold setting | P2 |
-| `/context [all]` | T-MEM-01 | missing — no context segment (model window not exposed) | Daemon: context accounting (in flight: `session.usage`, context usage) | P1 |
-| `/usage` (`/cost`, `/stats`) | T-MISC-01 | partial — per-turn tokens and a status-line segment exist; cost is empty because no pricing is wired; no `session.usage` | Daemon: `session.usage`, pricing (in flight); TUI dialog | P1 · cost visibility |
-| `/rewind` (`/checkpoint`, `/undo`) | T-EDIT-01 | missing — runtime recovery checkpoints exist (`checkpoint.list/get`); `checkpoint.create` and `workspace.snapshot/restore` are not yet; no file restore | Daemon: file snapshots and restore (`craft-git` snapshot code exists unwired); TUI menu | P1 |
+| `/context [all]` | T-MEM-01 | partial — `/context` tab from `session.context` (window, last request share, cache, threshold, last summary) and a context-left status segment; no per-category grid (tests: `src/dispatch/controls/tests.rs`, `tests/controls.rs`, snapshot `context_indicator`) | Daemon: per-category accounting | P1 |
+| `/usage` (`/cost`, `/stats`) | T-MISC-01 | partial — `/usage` and `/cost` from `session.usage` (cost, requests, tokens, cache share, per model); no API vs wall time, lines changed or cache TTL; zero cost is flagged as unpriced (tests: `src/dispatch/controls/tests.rs`, `tests/controls.rs`) | Daemon: durations, lines changed, unpriced marker | P1 · cost visibility |
+| `/rewind` (`/checkpoint`, `/undo`) | T-EDIT-01 | has — `/rewind` with aliases `/checkpoint`, `/undo` opens the rewind picker over `session.checkpoints.list`; restore runs `session.rewind` (ADR 0021; `crates/craft-tui/src/screens/rewind.rs`, `crates/craft-daemon/tests/e2e_rewind.rs`) | — | P1 |
 | `/branch [name]` | T-EDIT-01 | partial — `/fork` exists | alias and naming | P1 |
 | `/fork [prompt]` (copy to a background session) | Doc(agent-view) | partial — `/fork` + `/background` | combine | P2 |
 | `/background` (`/bg`) | T-BG-01 | has — `/background`, `/mode` | — | P1 |
 | `/rename [name]` | T-MISC-01 | partial — `session.update{title}` exists, no command | TUI over `session.update` | P1 |
 | `/export [file]` | T-EDIT-01 | partial — CLI `session transcript` prints a transcript; `diagnostics.export` not yet; no TUI command | TUI: render items to text | P2 |
 | `/copy [N]` | Doc(commands) | missing | TUI + clipboard | P1 |
-| `/diff` | T-EDIT-01 | partial — diff component, no workspace diff | Daemon: `workspace.diff/status` (in flight) | P1 |
+| `/diff` | T-EDIT-01 | has — overlay from `workspace.status`/`workspace.diff`; Enter/→ open, ←/Esc back; truncation and binary marked; non-git reason shown (tests: `src/dispatch/controls/tests.rs`, `tests/controls.rs`) | — | P1 |
 | `/tasks` (`/bashes`) | T-MON-02, T-MON-08 | partial — overlay of processes and child agents, read-only (no stop key); `process.logs` not yet; `process.start/stop` need a backend | Daemon: `process.logs`, stop wiring; TUI stop key and output view | P0 |
 | `/agents`, `/list-agents` (`/peers`) | UX §9.4 | has — `/agents` overlay over `session.tree` | child result reporting (in flight) | P1 |
 | `/subtask <task>` | Doc(commands) | missing | Daemon: `agent.delegate` (not yet) | P2 |
@@ -160,7 +160,7 @@ Craft's commands on `main` (design §7): `/help /sessions /resume /approvals /ta
 | Skill stacking `/a /b text` | Doc(commands) | missing | with skills | P3 |
 | Unknown command handled locally | UX §11.5 | has | — | P0 |
 | Command palette over all commands | (Craft design) | has — F2 / Ctrl+G; Claude Code has none | — | P1 |
-| Commands run while a turn is busy (`/status`, `/tasks`, `/usage`, `/model`) | Doc(interactive-mode) | partial — overlays open during turns; model/usage absent | with those commands | P1 |
+| Commands run while a turn is busy (`/status`, `/tasks`, `/usage`, `/model`) | Doc(interactive-mode) | has — overlays open during turns; `/model` applies from the next turn | — | P1 |
 | Dialog dismissal leaves a transcript line | T-HOOK-02 | n.a. — style choice | — | P3 |
 
 ### 2.4 Keybindings
@@ -171,7 +171,7 @@ Craft's commands on `main` (design §7): `/help /sessions /resume /approvals /ta
 | Mode cycle (Shift+Tab) and footer indicator | T-MODE-02 | missing — no approval modes yet | Daemon: modes; TUI key | P0 · tied to modes |
 | Detail view toggle (Ctrl+O) | UX §7 | has | — | P0 |
 | Task list (Ctrl+T) | UX §7 | has — Ctrl+T opens background tasks (Claude Code: checklist) | todo checklist surface | P1 |
-| Model picker key (Alt+P), thinking toggle (Alt+T), fast (Alt+O) | Doc(keybindings) | missing — `SessionConfig.reasoning_effort` is set at create only | with `/model`, `/effort` | P2 |
+| Model picker key (Alt+P), thinking toggle (Alt+T), fast (Alt+O) | Doc(keybindings) | partial — Alt+P opens the model picker; no thinking or fast toggles | Daemon: thinking/fast settings | P2 |
 | Background the running command (Ctrl+B) | T-BG-02 | missing | Daemon: move a foreground tool execution to a managed process | P1 |
 | Stop all agents (Ctrl+X Ctrl+K ×2) | Doc(keybindings) | partial — `agent.cancel` exists | TUI binding | P2 |
 | Footer navigation (Down to focus counters, Enter, `x` stop) | T-MON-02 | partial — Ctrl+T overlay and sessions overlay with keys; no footer focus | TUI | P1 |
@@ -181,7 +181,7 @@ Craft's commands on `main` (design §7): `/help /sessions /resume /approvals /ta
 | Bind a key to a slash command (`command:<name>`) | T-KEY-01 | partial — keys resolve to command ids that also have slash names | expose in the override file | P2 |
 | Reserved and invalid bindings are reported | T-KEY-01 | missing — not confirmed | TUI: warn (Claude Code fails silently) | P2 |
 | Dialog keys: tabs, list paging, `j/k`, number picks | UX §10.4 | has — list and approval scopes | — | P1 |
-| Transcript-mode keys (search, jump prompts, page) | T-FS-01 | partial — item focus, page and top/bottom keys; no search or prompt jumps | TUI | P1 |
+| Transcript-mode keys (search, jump prompts, page) | T-FS-01 | has (WP6) — item focus, page and top/bottom keys, Ctrl+F search, Alt+{ / Alt+} prompt jumps (no separate transcript mode, so the keys are modified) | — | P1 |
 | Selection and copy keys | Doc(keybindings) | missing | TUI | P1 |
 | Ctrl+Z suspend | Doc(interactive-mode) | missing — Ctrl+Z is undo in the composer | TUI: another key | P3 |
 | Single help overlay generated from the registry | UX §7 | has — F1 | — | P1 |
@@ -194,14 +194,14 @@ Craft's commands on `main` (design §7): `/help /sessions /resume /approvals /ta
 | Syntax highlighting in code and diffs | UX §8.2 | has — `syntect` off the render path | toggle (Ctrl+T in `/theme`) | P1 |
 | Streaming text with caret | Anim §4.6 | has — `stream.notify` deltas through `client/intake.rs` | — | P0 |
 | Tool call row: glyph, name, argument, state, duration | UX §9.1 | has | — | P0 |
-| Three-line preview with `… +N lines` and expand | UX §9.1 | has — `tool_preview_lines`, Ctrl+O, Enter on focus | full output on demand needs a tool-execution to invocation lookup | P0 |
+| Three-line preview with `… +N lines` and expand | UX §9.1 | has (WP6: `… +N lines (ctrl+o to expand)`, `Read 3 files (ctrl+o to expand)`) — `tool_preview_lines`, Ctrl+O, Enter on focus, click | full output on demand needs a tool-execution to invocation lookup | P0 |
 | Numbered diffs with word-level emphasis | UX §9.1 | has — `components/diff.rs`; word emphasis to confirm | — | P0 |
 | Grouping of reads and searches into one line | UX §9.2 | has — "Read 3 files, ran 1 search" | — | P1 |
 | Live tail of a running command | UX §9.3 | partial — `tool.execution.output` events exist; live frames are not rendered (intake handles deltas only) | TUI: render output frames; Daemon: live tool output to the hub (in flight) | P0 · long commands look hung |
 | Reasoning summary line | UX §8.1 | has — `∴` line | — | P1 |
 | Thinking time escalation wording | Anim §4.3 | has — animation system | — | P2 |
 | Turn summary (duration, tokens, cost) | UX §8.1 | has — cost empty without pricing | Daemon: pricing | P1 |
-| Detailed transcript with time and model stamps | UX §9.2 | partial — Ctrl+O expands everything; stamps not confirmed | TUI | P1 |
+| Detailed transcript with time and model stamps | UX §9.2 | has (WP6) — Ctrl+O expands everything and stamps each response `HH:MM:SSZ · <model>` (server time, UTC) | — | P1 |
 | Task checklist (todo list) | Doc(interactive-mode) | missing — no todo tool or item kind | Daemon: todo/plan item kind + tool; TUI panel | P1 · visible progress |
 | AskUserQuestion dialog (options, free text, "chat about this") | T-PLAN-01 | missing — no question tool or item | Daemon: question/elicitation request + response method; TUI dialog | P1 · plan mode depends on it |
 | Skill load line, MCP call line, scheduled-task line | T-SKILL-01, T-MCP-03, T-LOOP-01 | missing | with skills, MCP, scheduling | P2 |
@@ -249,14 +249,14 @@ Craft's commands on `main` (design §7): `/help /sessions /resume /approvals /ta
 | Session picker: search, preview, rename, filters by branch/worktree/all projects | UX §13.1 | partial — tabs recent/active/waiting/background, search, open, new, archive; no preview or rename | TUI | P0 |
 | New-session form | (Craft design) | has | — | P1 |
 | Fork / branch | T-EDIT-01 | partial — see §2.3 | TUI | P1 |
-| Rewind conversation to a prompt | T-EDIT-01 | missing | Daemon: truncate or branch from an item; TUI menu | P1 |
-| Rewind file changes | T-EDIT-01 | missing | Daemon: file snapshots and restore | P1 |
-| Rewind menu actions incl. "summarize from/up to here" | T-EDIT-01 | missing | Daemon: ranged compaction | P2 |
-| Esc Esc opens the rewind menu | UX §13.1 | missing | TUI | P1 |
-| Automatic compaction, never deletes history | UX §14.10 | has — runtime summariser, `context.compacted` event | TUI marker | P1 |
-| Manual compaction with focus text | UX §1.6 | partial — listed, unavailable | Daemon: `session.compact` (in flight) | P1 |
-| Context usage grid and breakdown | T-MEM-01 | missing | Daemon: model window + accounting (in flight) | P1 |
-| Usage dialog: cost, time, tokens, cache hit rate | T-MISC-01 | partial — see `/usage` | Daemon: `session.usage`, cache stats | P1 |
+| Rewind conversation to a prompt | T-EDIT-01 | has — `session.rewind` mode `conversation` forks at the turn boundary (non-destructive; the source keeps its history), the fork's model context ends at the boundary (lineage resolution in the daemon), the prompt returns to the composer (`e2e_rewind.rs`) | the fork's transcript view does not show the inherited prefix yet | P1 |
+| Rewind file changes | T-EDIT-01 | has — pre-image snapshots of `fs_write`/`fs_edit` (content-addressed, git-free, size cap and per-session retention), restore with conflict detection (`force` to overwrite), symlink-safe writes; shell turns flagged as not restorable like Claude Code's warning (ADR 0021, `services_rewind.rs`, `e2e_rewind.rs`) | — | P1 |
+| Rewind menu actions incl. "summarize from/up to here" | T-EDIT-01 | partial — restore code and conversation / conversation / code / never mind; the two summarize actions are not offered | Daemon: ranged compaction | P2 |
+| Esc Esc opens the rewind menu | UX §13.1 | has — Esc Esc on an empty composer with no active turn (within 0.8 s) opens the picker | — | P1 |
+| Automatic compaction, never deletes history | UX §14.10 | has — runtime summariser, `context.compacted` event, `✻ Conversation compacted` marker with `automatic` | — | P1 |
+| Manual compaction with focus text | UX §1.6 | has — `/compact [instructions]` (see the `/compact` row) | — | P1 |
+| Context usage grid and breakdown | T-MEM-01 | partial — totals and share of the window in `/context`; no grid or categories | Daemon: per-category accounting | P1 |
+| Usage dialog: cost, time, tokens, cache hit rate | T-MISC-01 | partial — cost, tokens, cache share per model in `/usage`; no time | Daemon: durations | P1 |
 | Rate-limit and plan-limit display | Doc(costs) | n.a. — account feature; provider rate-limit retry is separate | — | P3 |
 | Usage-limit wait and auto-continue | Doc(interactive-mode) | n.a. | — | P3 |
 | Overview of all sessions grouped by state; peek and reply without attaching | Doc(agent-view) | partial — sessions overlay filters by state; hub screen queued; see `docs/tui/agent-hub-research.md` | TUI hub (other study) | P1 |
@@ -327,7 +327,7 @@ Craft's commands on `main` (design §7): `/help /sessions /resume /approvals /ta
 | Mods: UI extensions (band above prompt, panes) with built-in guard | Doc(plugins/mods/*) | partial — in-process `TuiExtension` registers commands, keys, screens, themes (compile time) | TUI: dynamic extension loading is a design question | P3 |
 | Plugin supply-chain controls (trust prompt, no auto-approve, allow-list) | Claim(S12–S14) | missing | design in from the start | P1 when plugins land |
 | Bundled skills (`/code-review`, `/simplify`, `/run`, …) | T-CMD-01 | missing | content | P3 |
-| Custom status line fields: model, context, cost, vim mode | T-STATUS-01 | partial — segments `model tokens cost mode`; no context | Daemon context usage | P2 |
+| Custom status line fields: model, context, cost, vim mode | T-STATUS-01 | partial — segments `model context tokens cost mode`; no user status command | TUI: user status command (WP7) | P2 |
 | IDE integration (`/ide`, selection context, diagnostics) | Doc(vs-code) | missing | Protocol is the path: IDE client | P3 |
 | Chrome integration | Doc(chrome) | n.a. | — | P3 |
 | LSP code intelligence | Doc(tools-reference) | missing | Daemon: LSP tool | P3 |
@@ -336,10 +336,10 @@ Craft's commands on `main` (design §7): `/help /sessions /resume /approvals /ta
 
 | Feature | Evidence | Craft today | What Craft needs | Pri · reason |
 |---|---|---|---|---|
-| One-shot prompt `claude -p "…"` with text / json / stream-json output | T-HEAD-01 | partial — `craft session send <id> … --wait --json` streams NDJSON, but needs an existing session; no `-p`/`exec` | CLI: `craft -p` (create session, send, print, exit) with `--output-format`, `--model`, `--permission-mode` | P0 · scripting and CI |
-| Resume or continue in headless runs | Doc(headless) | missing | CLI flags | P1 |
-| Structured output (`--json-schema`), budget cap, tool allow-list flags | Doc(headless) | missing | CLI + daemon limits | P2 |
-| Stream events: init, status, hook, partial deltas, result with denials | T-HEAD-01 | partial — protocol events and `stream.notify` carry equivalent data | CLI mapping | P1 |
+| One-shot prompt `claude -p "…"` with text / json / stream-json output | T-HEAD-01 | has — `craft -p` (WP8): autostarts the daemon, registers the cwd workspace, creates a session, streams, exits with documented codes (0/10/11/12/130); `--output-format text\|json\|stream-json`, stdin prompt, `--input-format stream-json`, `--model`, `--max-turns`; `docs/getting-started/headless.md`; tests in `craft-cli/tests/headless.rs` (`text_output_registers_the_directory_and_prints_only_the_answer`, `json_output_is_one_result_object`, `stream_json_is_a_stable_ndjson_event_stream`, `piped_stdin_is_the_prompt_or_precedes_it`, `max_turns_interrupts_the_next_model_call`, `ctrl_c_interrupts_the_turn_through_the_protocol`) | — | P0 · scripting and CI |
+| Resume or continue in headless runs | Doc(headless) | has — `craft -p -c`, `craft -p -r <id>` (with `--model` switching the session's model) (tests `continue_picks_the_latest_session_of_the_workspace`, `resume_by_id_switches_the_model_and_runs_there`) | — | P1 |
+| Structured output (`--json-schema`), budget cap, tool allow-list flags | Doc(headless) | partial — `--allowedTools` (auto-approve), `--disallowedTools` / `--tools` (session `tool_permissions`), Claude tool names mapped; no `--json-schema`, no budget cap | CLI + daemon limits | P2 |
+| Stream events: init, status, hook, partial deltas, result with denials | T-HEAD-01 | has — `stream-json` lines `system/init`, `system/status`, `user`, `assistant`, `tool_use`, `tool_result`, `permission/*`, `stream_event` (`--include-partial-messages`), `result` with `permission_denials`; schema pinned by `stream_json_lines_are_stable`; no hook lines (no hooks in Craft) | — | P1 |
 | Permission prompt tool for unattended runs | Doc(headless) | missing | Daemon: delegated approver client | P2 |
 | Print mode waits for background work at exit | Doc(headless) | missing | CLI behaviour with monitors | P2 |
 | SDK for external clients | Doc(headless) | has — `craft-client` over JSON-RPC (unix socket, WebSocket, HTTP, SSE) | — | P0 |
@@ -349,7 +349,7 @@ Craft's commands on `main` (design §7): `/help /sessions /resume /approvals /ta
 | Debug log, `--debug` flags | Help | partial — `--log-level` | — | P3 |
 | Multiple model providers / gateway | T-MISC-01 | has — Anthropic and OpenAI-compatible adapters | — | P0 |
 | Model aliases, `opusplan`, fallback model | Doc(model-config) | missing | Daemon: model routing policy | P2 |
-| Effort levels and `ultrathink` keyword | Doc(model-config) | partial — `reasoning_effort` at session create | Daemon: per-session/turn effort | P1 |
+| Effort levels and `ultrathink` keyword | Doc(model-config) | partial — per-session effort through `session.set_model` (`/model` ←/→); no `ultrathink` keyword | Daemon: per-turn effort | P1 |
 | Fast mode | Doc(fast-mode) | n.a. | — | P3 |
 | Advisor second model | Doc(advisor) | n.a. | — | P3 |
 | Git worktree creation per session | Doc(worktrees) | has — `craft-git` worktrees, fork into worktree | TUI option | P2 |
@@ -370,7 +370,7 @@ These come from the trials and should not be copied.
 | Monitor bursts collapse to the first line in the collapsed row and truncate near 200 lines | T-MON-04 | Show a count (`+N lines`) in the row; keep the full output in the process log |
 | Reserved or invalid key bindings fail silently | T-KEY-01 | Report in the help overlay and the status log |
 | Unavailable commands are invisible or error out | T-CMD-01 | Craft lists them dimmed with the missing capability (keep) |
-| `/diff` shows nothing for untracked files | T-EDIT-01 | Show new files as additions |
+| `/diff` shows nothing for untracked files | T-EDIT-01 | Show new files as additions (done: `workspace.diff` includes untracked files; the overlay badges them) |
 | `/plugin` detail omits some component kinds; uninstall leaves a cache copy | T-PLUG-06, T-PLUG-07 | List every component; delete on uninstall |
 | `MCP` prompt label differs from the accepted command name | T-MCP-02 | One name everywhere |
 | Plan mode needs a server-side classifier for subagent calls | T-PLAN-01 | Enforce plan mode in the application, no model-based gate |
@@ -387,28 +387,27 @@ Rows in §2 (a row may stand for several commands or keys; the bundled-skill and
 
 | Craft today | Rows | of which P0 | P1 | P2 | P3 |
 |---|---|---|---|---|---|
-| has | 65 | 35 | 23 | 6 | 1 |
-| partial | 77 | 11 | 42 | 16 | 8 |
-| missing | 118 | 4 | 38 | 44 | 32 |
+| has | 86 | 39 | 37 | 8 | 2 |
+| partial | 73 | 7 | 40 | 19 | 7 |
+| missing | 101 | 4 | 26 | 39 | 32 |
 | n.a. | 18 | 0 | 0 | 0 | 18 |
 | **Total** | **278** | **50** | **103** | **66** | **59** |
 
-Reading: of 50 P0 rows Craft has 35, and 15 are open (11 partial, 4 missing). Of 103 P1 rows Craft has 23 and 80 are open. The strongest areas are transcript rendering, approval prompt, queue and steer, palette, themes, animation and durable detach and reattach. The weakest are approval modes and plan mode, context and model control, rewind, Monitor-style triggers, customisation (nothing reaches the TUI from a config file) and the whole extension family.
+The counts are recomputed from §2 after WP8 (`craft -p` and the launch flags), WP4 (the rewind rows of ADR 0021) and the WP2/WP3 TUI wiring (2026-12-02), which flipped `@`, `/model`, `/compact`, `/diff`, busy-time commands and the compaction rows to `has` and several others to `partial`; the one P2–P3 row is counted under P2. Reading: of 50 P0 rows Craft has 39, and 11 are open (7 partial, 4 missing). Of 103 P1 rows Craft has 37 and 66 are open. The strongest areas are transcript rendering, approval prompt, queue and steer, palette, themes, animation and durable detach and reattach. The weakest are approval modes and plan mode, context and model control, Monitor-style triggers, customisation (nothing reaches the TUI from a config file) and the whole extension family.
 
-### 4.2 The 15 open P0 rows
+### 4.2 The 11 open P0 rows
 
 | Row | Needed |
 |---|---|
-| Resume or continue at launch | CLI flags that open the TUI on a session |
+| Resume or continue at launch | resume by name (flags by id, `-c` and the picker exist, WP8) |
 | Mouse wheel (opt-in today) | on by default or auto-detected |
-| `@` file mention (session paths only) | `workspace.list_files` |
-| `/model` | durable model switch, `model.list` |
+| ~~`@` file mention (session paths only)~~ | done: `workspace.list_files` wired in the TUI |
+| ~~`/model`~~ | done: `session.set_model`, `model.list` wired in the TUI |
 | `/plan`, plan mode, permission modes, mode cycle key and indicator (5 rows) | approval modes and plan mode in the application |
 | Approve for session or project | grant scopes on `permission.approve` |
 | `/tasks` view, list with live output and stop | `process.logs`, stop wiring, TUI keys |
 | Live tail of a running command | render `tool.execution.output` frames |
 | Session picker preview and rename | TUI |
-| One-shot headless prompt | `craft -p` |
 
 ### 4.3 P0 and P1 gaps grouped into work packages
 
@@ -419,9 +418,9 @@ Order is by dependency and user value. "Daemon first" means the TUI row stays `u
 | **WP1 Approval modes, plan mode, grants** | permission modes; Shift+Tab cycle and footer indicator; "approve and switch mode"; plan mode enforced in the application with a plan item and approval dialog; plan file editable externally; `AskUserQuestion`-style question dialog; grant scopes on approve (`session`, `workspace`, `project`) and refusal reason; "don't ask again" persisted as a rule; read-only rule listing (`/permissions`); protected-path defaults; workspace trust record and dialog | Daemon first, then TUI | P0 |
 | **WP2 Workspace services** | `workspace.list_files` for `@`; `workspace.diff/status` for `/diff` and a review panel (include untracked files); `!` user shell command whose output enters context; instruction-file chain (parent walk, user file, path rules, imports) with `/memory` listing and `/init` | Daemon + TUI | P0 (`@`), P1 |
 | **WP3 Model, context, usage** | durable model and effort switch (`/model`, `/effort`); manual `session.compact` with focus text; context accounting (model window, categories) and `/context`; `session.usage`, pricing for cost, cache stats and `/usage` | Daemon + TUI | P0 (`/model`), P1 |
-| **WP4 Rewind and branching** | file snapshots and restore (`checkpoint.create`, `workspace.snapshot/restore`); conversation rewind; Esc Esc menu with the six actions; ranged compaction for "summarize from/up to"; `/branch` with fork point; `/rename`; `/export` | Daemon + TUI | P1 |
+| **WP4 Rewind and branching** | ~~file snapshots and restore; conversation rewind; Esc Esc menu~~ (done, ADR 0021: `session.rewind`, four of the six actions); ranged compaction for "summarize from/up to"; `/branch` with fork point; `/rename`; `/export` | Daemon + TUI | P1 |
 | **WP5 Background work and Monitor** | `process.logs` and stop wiring; tasks overlay with live output, stop and signal keys; footer focus; process-exit and output-line triggers that start or queue a turn; durable monitor record with deadline, expiry event, end states; batching with per-event cap; line filter; Monitor permission = shell permission; promote a running tool to the background (Ctrl+B) | Daemon + TUI | P0 (list, output, stop), P1 |
-| **WP6 Transcript and composer ergonomics (TUI only)** | live tool-output tail; click to expand; selection, copy and OSC 52 clipboard; transcript search and prompt jumps; reverse-search scope cycling; external editor on a free key; `?` alias for help; mouse on by default; session picker preview and rename; resume dialogs; todo checklist panel once a todo item exists | TUI | P0 (tail, wheel, picker), P1 |
+| **WP6 Transcript and composer ergonomics (TUI only)** | **done (2026-12-02):** click to expand; `/copy` with OSC 52; transcript search and prompt jumps; reverse-search scope cycling; per-workspace history with a host store; stash; external editor (Ctrl+G); vim mode; `?` shortcuts panel and state hints; mouse on by default; kill-ring cycle; `(ctrl+o to expand)` hints; detailed-view stamps; queue take-back with Up/Esc. **Open:** live tool-output tail already renders durable `tool.execution.output` (the `stream.notify` channel is daemon work, WP5); drag selection and copy on select; session picker preview and rename (`/rename` needs a `session.update` request in the client runner); resume dialogs; todo checklist (daemon item kind); `!` shell mode (daemon, WP2); `#` memory (n.a.) | TUI | P0 (tail, wheel, picker), P1 |
 | **WP7 Customisation wiring** | pass `TuiConfig` from the config file to the TUI (`HOOK(tui-config)`); theme picker and theme files; keybindings file with hot reload and warnings; `/keybindings`; read-write `/config`; custom command files shared through the daemon; user status command | CLI + TUI (+ daemon for commands) | P1 |
 | **WP8 Headless and launch flags** | `craft -p` with `--output-format text|json|stream-json`, `--model`, `--permission-mode`, `--resume/--continue`; open the TUI on a session; stream mapping; print mode waits for background work | CLI | P0 (`-p`, resume), P1 |
 | **WP9 Agents** | model-facing delegate tool and `agent.delegate`; child result to parent; per-child usage; file-based agent definitions; agent hub screen (see `docs/tui/agent-hub-research.md`); steer honoured by the runner | Daemon + TUI | P1 |
@@ -435,13 +434,13 @@ Order is by dependency and user value. "Daemon first" means the TUI row stays `u
 | Grant scopes and refusal reason on `permission.approve`; rule listing | WP1 | missing; server rejects non-`once` |
 | Question request and answer (`AskUserQuestion`) | WP1 | missing |
 | Workspace trust record | WP1 | missing |
-| `workspace.list_files`, `workspace.diff/status` | WP2 | missing (in flight) |
+| `workspace.list_files`, `workspace.diff/status` | WP2 | has (daemon and TUI) |
 | User shell command into session context | WP2 | missing |
 | Instruction-file discovery chain and listing | WP2 | partial |
-| Durable model and effort switch, `model.list` | WP3 | missing (in flight) |
-| `session.compact` and context accounting | WP3 | missing (in flight) |
-| `session.usage`, pricing | WP3 | missing (in flight); no `CostEstimator` wired |
-| File snapshots and restore; conversation rewind | WP4 | missing; `craft-git` snapshot code unwired |
+| Durable model and effort switch, `model.list` | WP3 | has (daemon and TUI) |
+| `session.compact` and context accounting | WP3 | has (daemon and TUI); no per-category accounting |
+| `session.usage`, pricing | WP3 | `session.usage` has (daemon and TUI); pricing depends on the configured price table |
+| File snapshots and restore; conversation rewind | WP4 | has — `session.rewind`, `session.checkpoints.list`, `files.changed` (ADR 0021); `checkpoint.create` and `workspace.snapshot/restore` stay not yet |
 | `process.logs`, `ProcessControl` backend for stop and signal | WP5 | not yet / partial |
 | Event-triggered turns (process exit, output line) with batching | WP5 | missing |
 | Durable monitor record with deadline | WP5 | missing |

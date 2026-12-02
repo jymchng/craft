@@ -2,7 +2,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::dto::{Item, SessionConfig, Turn, TurnStatus};
+use crate::dto::{Item, SessionConfig, SkillActivation, Turn, TurnStatus};
 use crate::ids::{ArtifactId, SessionId, TurnId};
 use crate::pagination::{PageInfo, PageRequest, SortDirection};
 
@@ -33,6 +33,12 @@ pub struct TurnStartParams {
     /// Queue the turn when another is active instead of failing.
     #[serde(default)]
     pub queue_if_busy: bool,
+    /// Skills the user explicitly activates for this turn (at most 16, no
+    /// duplicates). Their instructions are added to the turn's context; they
+    /// never grant tools or permissions. Unknown names are reported in the
+    /// daemon log and ignored.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub skills: Vec<SkillActivation>,
 }
 
 /// Result of `turn.start`.

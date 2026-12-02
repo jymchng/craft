@@ -37,8 +37,20 @@ const PAGE_SIZE: u64 = 4096;
 /// The migrations shipped with this build, in order. Each file in `migrations/` is embedded with
 /// `include_str!` (so the set is fixed at compile time, versioned and checksummed by sqlx). The
 /// `embedded_set_matches_directory` test fails if a file is added without being listed here.
-const EMBEDDED: &[(i64, &str, &str)] =
-    &[(1, "initial", include_str!("../migrations/0001_initial.sql"))];
+const EMBEDDED: &[(i64, &str, &str)] = &[
+    (1, "initial", include_str!("../migrations/0001_initial.sql")),
+    (
+        2,
+        "api_tokens",
+        include_str!("../migrations/0002_api_tokens.sql"),
+    ),
+    (3, "spans", include_str!("../migrations/0003_spans.sql")),
+    (
+        4,
+        "file_snapshots",
+        include_str!("../migrations/0004_file_snapshots.sql"),
+    ),
+];
 
 /// The migrator for this build's schema.
 #[must_use]
@@ -286,7 +298,11 @@ impl SqliteStore {
 
     // ------------------------------------------------------------------ migrations
 
-    async fn applied_max_version(pool: &SqlitePool) -> Result<Option<i64>, StorageError> {
+    /// The successfully applied migration versions; `None` for a database that was never
+    /// migrated.
+    async fn applied_versions(
+        pool: &SqlitePool,
+    ) -> Result<Option<std::collections::BTreeSet<i64>>, StorageError> {
         let exists: Option<i64> = sqlx::query_scalar(
             "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = '_sqlx_migrations'",
         )
@@ -296,19 +312,41 @@ impl SqliteStore {
         if exists.is_none() {
             return Ok(None);
         }
-        sqlx::query_scalar("SELECT MAX(version) FROM _sqlx_migrations WHERE success = 1")
-            .fetch_one(pool)
-            .await
-            .map_err(|e| open_err(&e))
+        let versions: Vec<i64> =
+            sqlx::query_scalar("SELECT version FROM _sqlx_migrations WHERE success = 1")
+                .fetch_all(pool)
+                .await
+                .map_err(|e| open_err(&e))?;
+        Ok(Some(versions.into_iter().collect()))
+    }
+
+    /// Embedded versions the database has not applied, ascending. Decided per version, not by
+    /// comparing with the highest applied one: migrations developed on parallel branches may
+    /// land with a lower number than one already applied (a database at `{1, 3}` still needs
+    /// `2`), and SQLx applies every missing version in ascending order.
+    fn pending_versions(
+        applied: &std::collections::BTreeSet<i64>,
+        migrator: &Migrator,
+    ) -> Vec<i64> {
+        let mut pending: Vec<i64> = migrator
+            .iter()
+            .filter(|m| !m.migration_type.is_down_migration())
+            .map(|m| m.version)
+            .filter(|v| !applied.contains(v))
+            .collect();
+        pending.sort_unstable();
+        pending.dedup();
+        pending
     }
 
     async fn ensure_up_to_date(pool: &SqlitePool, migrator: &Migrator) -> Result<(), StorageError> {
-        let applied = Self::applied_max_version(pool).await?.unwrap_or(0);
-        let latest = migrator.iter().map(|m| m.version).max().unwrap_or(0);
-        if applied < latest {
+        let applied = Self::applied_versions(pool).await?.unwrap_or_default();
+        let pending = Self::pending_versions(&applied, migrator);
+        if !pending.is_empty() {
+            let at = applied.iter().next_back().copied().unwrap_or(0);
             return Err(StorageError::Migration(format!(
-                "database is at schema version {applied} but this build needs {latest}; \
-                 open it read-write once to migrate"
+                "database is at schema version {at} but this build still needs migration(s) \
+                 {pending:?}; open it read-write once to migrate"
             )));
         }
         Ok(())
@@ -321,8 +359,9 @@ impl SqliteStore {
     ) -> Result<(), StorageError> {
         if config.backup_before_migration
             && let Some(path) = config.path()
-            && let Some(applied) = Self::applied_max_version(pool).await?
-            && migrator.iter().any(|m| m.version > applied)
+            && let Some(versions) = Self::applied_versions(pool).await?
+            && let Some(applied) = versions.iter().next_back().copied()
+            && !Self::pending_versions(&versions, migrator).is_empty()
         {
             let mut name = path.as_os_str().to_owned();
             name.push(format!(".pre-migration-v{applied}.bak"));

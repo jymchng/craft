@@ -61,10 +61,19 @@ const AGENT: &[(&str, Node)] = &[
     ("default_provider", Node::Leaf),
     ("default_model", Node::Leaf),
 ];
+const WORKERS: &[(&str, Node)] = &[
+    ("mode", Node::Leaf),
+    ("count", Node::Leaf),
+    ("capacity", Node::Leaf),
+    ("restart_backoff_ms", Node::Leaf),
+    ("reconnect_window_seconds", Node::Leaf),
+    ("binary", Node::Leaf),
+];
 const EXECUTION: &[(&str, Node)] = &[
     ("default_executor", Node::Leaf),
     ("command_timeout_seconds", Node::Leaf),
     ("env_passthrough", Node::Leaf),
+    ("workers", Node::Table(WORKERS)),
 ];
 const EVENTS: &[(&str, Node)] = &[
     ("retention_days", Node::Leaf),
@@ -78,6 +87,7 @@ const PERMISSION_RULE: &[(&str, Node)] = &[
 const PERMISSIONS: &[(&str, Node)] = &[
     ("default_policy", Node::Leaf),
     ("rules", Node::TableArray(PERMISSION_RULE)),
+    ("allow_bypass_mode", Node::Leaf),
 ];
 const REDACTION: &[(&str, Node)] = &[("enabled", Node::Leaf), ("extra_patterns", Node::Leaf)];
 const OBSERVABILITY: &[(&str, Node)] = &[
@@ -145,6 +155,53 @@ const SHUTDOWN: &[(&str, Node)] = &[
     ("process_policy", Node::Leaf),
 ];
 
+const TUI_KEYBINDING: &[(&str, Node)] = &[
+    ("scope", Node::Leaf),
+    ("chord", Node::Leaf),
+    ("command", Node::Leaf),
+];
+const TUI_THEME: &[(&str, Node)] = &[
+    ("id", Node::Leaf),
+    ("base", Node::Leaf),
+    ("tokens", Node::StringMap),
+];
+const TUI: &[(&str, Node)] = &[
+    ("theme", Node::Leaf),
+    ("animations", Node::Leaf),
+    ("reduced_motion", Node::Leaf),
+    ("mouse", Node::Leaf),
+    ("bell", Node::Leaf),
+    ("status_line", Node::Leaf),
+    ("default_screen", Node::Leaf),
+    ("ascii", Node::Leaf),
+    ("color", Node::Leaf),
+    ("toast_secs", Node::Leaf),
+    ("refresh_secs", Node::Leaf),
+    ("markdown", Node::Leaf),
+    ("syntax_highlighting", Node::Leaf),
+    ("expand_tool_output", Node::Leaf),
+    ("tool_preview_lines", Node::Leaf),
+    ("text_measure", Node::Leaf),
+    ("composer_max_rows", Node::Leaf),
+    ("paste_collapse_lines", Node::Leaf),
+    ("alternate_screen", Node::Leaf),
+    ("keyboard_enhancement", Node::Leaf),
+    ("editor_mode", Node::Leaf),
+    ("left_opens_hub", Node::Leaf),
+    ("hub_refresh_secs", Node::Leaf),
+    ("hub_pins", Node::Leaf),
+    ("keybindings", Node::TableArray(TUI_KEYBINDING)),
+    ("themes", Node::TableArray(TUI_THEME)),
+];
+const CHECKPOINTS: &[(&str, Node)] = &[
+    ("enabled", Node::Leaf),
+    ("max_file_bytes", Node::Leaf),
+    ("keep_turns", Node::Leaf),
+    ("max_session_bytes", Node::Leaf),
+    ("skip_binary", Node::Leaf),
+    ("ignored_dirs", Node::Leaf),
+];
+
 pub(crate) const ROOT: &[(&str, Node)] = &[
     ("config_version", Node::Leaf),
     ("server", Node::Table(SERVER)),
@@ -160,6 +217,8 @@ pub(crate) const ROOT: &[(&str, Node)] = &[
     ("retry", Node::Table(RETRY)),
     ("circuit_breaker", Node::Table(CIRCUIT_BREAKER)),
     ("shutdown", Node::Table(SHUTDOWN)),
+    ("tui", Node::Table(TUI)),
+    ("checkpoints", Node::Table(CHECKPOINTS)),
 ];
 
 /// A deprecated configuration key.
@@ -563,6 +622,7 @@ mod tests {
         cfg.agent.default_provider = Some("p".into());
         cfg.agent.default_model = Some("m".into());
         cfg.observability.log_dir = Some("/l".into());
+        cfg.execution.workers.binary = Some("/w".into());
         cfg.providers.push(ProviderConfig {
             base_url: Some("u".into()),
             api_key: Some(CredentialRef::Env("K".into())),
@@ -581,6 +641,37 @@ mod tests {
             tool: Some("shell_run".into()),
             ..Default::default()
         });
+        cfg.tui = TuiSettings {
+            theme: Some("dark".into()),
+            animations: Some("full".into()),
+            reduced_motion: Some(false),
+            mouse: Some(false),
+            bell: Some(false),
+            status_line: Some(vec!["state".into()]),
+            default_screen: Some("conversation".into()),
+            ascii: Some(false),
+            color: Some(true),
+            toast_secs: Some(4),
+            refresh_secs: Some(5),
+            markdown: Some(true),
+            syntax_highlighting: Some(true),
+            expand_tool_output: Some(false),
+            tool_preview_lines: Some(3),
+            text_measure: Some(100),
+            composer_max_rows: Some(8),
+            paste_collapse_lines: Some(8),
+            alternate_screen: Some(true),
+            keyboard_enhancement: Some(true),
+            editor_mode: Some("normal".into()),
+            left_opens_hub: Some(true),
+            hub_refresh_secs: Some(2),
+            hub_pins: vec!["ses_00000000-0000-7000-8000-000000000000".into()],
+            keybindings: vec![TuiKeybinding::default()],
+            themes: vec![TuiTheme {
+                base: Some("dark".into()),
+                ..Default::default()
+            }],
+        };
 
         let json = serde_json::to_value(&cfg).unwrap();
         let mut model = Vec::new();

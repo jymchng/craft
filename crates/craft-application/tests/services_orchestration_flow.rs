@@ -371,6 +371,7 @@ async fn collect_result_validates_the_output_contract() {
             CollectedResult {
                 summary: "  ".into(),
                 structured: None,
+                artifact_ids: Vec::new(),
             },
         )
         .await
@@ -384,6 +385,7 @@ async fn collect_result_validates_the_output_contract() {
             CollectedResult {
                 summary: "done".into(),
                 structured: Some(serde_json::json!({"other": 1})),
+                artifact_ids: Vec::new(),
             },
         )
         .await
@@ -405,6 +407,7 @@ async fn collect_result_validates_the_output_contract() {
             CollectedResult {
                 summary: "all good".into(),
                 structured: Some(serde_json::json!({"findings": []})),
+                artifact_ids: Vec::new(),
             },
         )
         .await
@@ -423,6 +426,7 @@ async fn collect_result_validates_the_output_contract() {
             CollectedResult {
                 summary: "x".into(),
                 structured: Some(serde_json::json!({"findings": []})),
+                artifact_ids: Vec::new(),
             },
         )
         .await
@@ -470,6 +474,7 @@ async fn retry_reuses_the_child_with_a_new_attempt_and_turn() {
         CollectedResult {
             summary: "ok".into(),
             structured: None,
+            artifact_ids: Vec::new(),
         },
     )
     .await

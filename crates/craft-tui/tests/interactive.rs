@@ -173,7 +173,8 @@ async fn queued_input_steering_and_interrupting() {
     assert_eq!(server.requests("turn.steer")[0]["params"]["text"], "second");
     assert_eq!(app.state().ui.conversation.queue.len(), 1);
 
-    // Esc interrupts the running turn and nothing else.
+    // Esc interrupts the running turn; the queued input comes back into the
+    // composer to be edited (Claude Code's behaviour), nothing is lost.
     app.handle(key(KeyCode::Esc));
     assert!(
         server
@@ -181,13 +182,8 @@ async fn queued_input_steering_and_interrupting() {
             .await
     );
     assert!(!app.state().should_quit);
-    assert_eq!(
-        app.state().ui.conversation.queue.len(),
-        1,
-        "interrupting does not drop the queue"
-    );
-    command(&mut app, "/unqueue");
     assert!(app.state().ui.conversation.queue.is_empty());
+    assert_eq!(app.state().ui.conversation.composer.text(), "third");
     app.shutdown(Duration::from_secs(3)).await;
 }
 
@@ -357,10 +353,8 @@ async fn commands_that_wait_for_a_capability_say_which_one() {
     app.start();
     open(&mut app, &session).await;
     for (line, missing) in [
-        ("/model", "durable session-level model change"),
         ("/permissions", "read-only way to list policy rules"),
         ("/plan", "plan mode enforced by the application"),
-        ("/compact", "protocol method that triggers compaction"),
     ] {
         command(&mut app, line);
         let notice = last_notice(&app);
@@ -384,7 +378,7 @@ async fn commands_that_wait_for_a_capability_say_which_one() {
     command(&mut app, "/help");
     let help = render_to_string(app.state(), app.registries(), 160, 300);
     assert!(
-        help.contains("/compact") && help.contains("Craft needs a protocol method"),
+        help.contains("/plan") && help.contains("Craft needs a plan mode"),
         "{help}"
     );
     assert!(

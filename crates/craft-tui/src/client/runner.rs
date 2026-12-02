@@ -31,9 +31,10 @@ use craft_protocol::error::ErrorKind;
 use craft_protocol::ids::{IdempotencyKey, SessionId};
 use craft_protocol::methods::{
     EventSnapshotParams, ForkPoint, PermissionApproveParams, PermissionListParams,
-    PermissionRejectParams, ProcessListParams, SessionAttachParams, SessionCancelParams,
-    SessionDetachParams, SessionForkParams, SessionIdParams, SessionInterruptParams,
-    SessionListParams, SessionResumeParams, SessionSetExecutionModeParams, SessionTreeParams,
+    PermissionRejectParams, ProcessListParams, RewindBoundary, SessionAttachParams,
+    SessionCancelParams, SessionCheckpointsListParams, SessionDetachParams, SessionForkParams,
+    SessionIdParams, SessionInterruptParams, SessionListParams, SessionResumeParams,
+    SessionRewindParams, SessionSetExecutionModeParams, SessionTreeParams, SessionUpdateParams,
     TranscriptGetParams, TurnInput, TurnStartParams, TurnSteerParams, WorkspaceGetParams,
     WorkspaceListParams,
 };
@@ -44,16 +45,21 @@ use tokio::sync::mpsc;
 use tokio::task::{AbortHandle, JoinSet};
 use tokio_util::sync::CancellationToken;
 
-use super::intake;
 use super::request::{
     ClientRequest, ClientResponse, HistoryPage, Opened, RequestId, ResponseData, SessionOp,
 };
+use super::{controls, intake};
 use crate::events::{
     AppEvent, ConnectionStatus, ErrorClass, FailureKind, StreamEvent, TuiEvent, TuiFailure,
 };
 
 /// Rows requested per list call.
 const LIST_LIMIT: u32 = 200;
+/// Pages of `session.list` followed per refresh (the cache keeps
+/// `state::MAX_SESSIONS` rows; more pages would be dropped anyway).
+const SESSION_PAGES: usize = 3;
+/// Transcript entries fetched for the hub's peek.
+const PEEK_ENTRIES: u32 = 8;
 
 /// Executes client requests and owns the session subscription.
 #[derive(Debug)]
@@ -219,11 +225,85 @@ fn page() -> PageRequest {
 async fn perform(client: &Client, request: ClientRequest) -> Result<ResponseData, ClientError> {
     Ok(match request {
         ClientRequest::ListSessions => {
-            let params = SessionListParams {
+            // Paginated with a cap: at most `SESSION_PAGES` pages.
+            let mut items = Vec::new();
+            let mut cursor = None;
+            for _ in 0..SESSION_PAGES {
+                let params = SessionListParams {
+                    page: PageRequest {
+                        cursor: cursor.take(),
+                        limit: Some(LIST_LIMIT),
+                    },
+                    ..SessionListParams::default()
+                };
+                let result = client.sessions().list(params).await?;
+                items.extend(result.items);
+                match result.page.next_cursor {
+                    Some(next) if items.len() < crate::state::MAX_SESSIONS => cursor = Some(next),
+                    _ => break,
+                }
+            }
+            ResponseData::Sessions(items)
+        }
+        ClientRequest::ListSessionApprovals { session_id } => {
+            let params = PermissionListParams {
+                session_id: Some(session_id),
+                status: vec![ApprovalStatus::Pending],
                 page: page(),
-                ..SessionListParams::default()
             };
-            ResponseData::Sessions(client.sessions().list(params).await?.items)
+            ResponseData::Approvals(client.permissions().list(params).await?.items)
+        }
+        ClientRequest::PeekTranscript { session_id } => {
+            let mut params = TranscriptGetParams::new(session_id);
+            params.latest = true;
+            params.page.limit = Some(PEEK_ENTRIES);
+            let result = client.transcripts().get(params).await?;
+            ResponseData::History(HistoryPage {
+                entries: result.entries,
+                has_more_before: result.has_more_before,
+                cursor: result.prev_cursor,
+            })
+        }
+        ClientRequest::DispatchSession { params, .. } => {
+            ResponseData::Session(Box::new(client.sessions().create(*params).await?.session))
+        }
+        ClientRequest::DispatchTurn {
+            session_id,
+            key: idempotency,
+            text,
+        } => {
+            let params = TurnStartParams {
+                session_id,
+                input: TurnInput {
+                    text,
+                    artifact_ids: Vec::new(),
+                },
+                configuration: None,
+                queue_if_busy: true,
+                skills: Vec::new(),
+            };
+            let result = client
+                .turns()
+                .start(params)
+                .idempotency_key(key(&idempotency)?)
+                .await?;
+            ResponseData::Turn(Box::new(result.turn))
+        }
+        ClientRequest::RenameSession {
+            session_id,
+            title,
+            expected_revision,
+        } => {
+            let params = SessionUpdateParams {
+                session_id,
+                expected_revision,
+                title: Some(title),
+                description: None,
+                tags: None,
+                metadata: craft_protocol::dto::JsonObject::default(),
+                configuration: None,
+            };
+            ResponseData::Session(Box::new(client.sessions().update(params).await?.session))
         }
         ClientRequest::ListApprovals => {
             let params = PermissionListParams {
@@ -236,6 +316,14 @@ async fn perform(client: &Client, request: ClientRequest) -> Result<ResponseData
         ClientRequest::OpenSession { .. } => {
             return Err(ClientError::Config("open is handled separately".to_owned()));
         }
+        request @ (ClientRequest::ListModels
+        | ClientRequest::SetModel { .. }
+        | ClientRequest::Compact { .. }
+        | ClientRequest::SessionContext { .. }
+        | ClientRequest::SessionUsage { .. }
+        | ClientRequest::ListFiles { .. }
+        | ClientRequest::WorkspaceStatus { .. }
+        | ClientRequest::WorkspaceDiff { .. }) => return controls::perform(client, request).await,
         ClientRequest::LoadHistory {
             session_id,
             cursor,
@@ -267,6 +355,7 @@ async fn perform(client: &Client, request: ClientRequest) -> Result<ResponseData
                 },
                 configuration: None,
                 queue_if_busy: true,
+                skills: Vec::new(),
             };
             let result = client
                 .turns()
@@ -292,6 +381,14 @@ async fn perform(client: &Client, request: ClientRequest) -> Result<ResponseData
             ResponseData::Session(Box::new(client.sessions().create(*params).await?.session))
         }
         ClientRequest::SessionOp { session_id, op } => session_op(client, session_id, op).await?,
+        ClientRequest::RefreshSnapshot { session_id } => {
+            let params = EventSnapshotParams {
+                session_id,
+                max_turns: None,
+                max_items: None,
+            };
+            ResponseData::Snapshot(Box::new(client.events().snapshot(params).await?.snapshot))
+        }
         ClientRequest::DecideApproval {
             approval_id,
             decision,
@@ -350,6 +447,27 @@ async fn perform(client: &Client, request: ClientRequest) -> Result<ResponseData
                 max_depth: Some(4),
             };
             ResponseData::Tree(Box::new(client.sessions().tree(params).await?.root))
+        }
+        ClientRequest::ListCheckpoints { session_id } => {
+            let params = SessionCheckpointsListParams { session_id };
+            ResponseData::Checkpoints(client.sessions().checkpoints_list(params).await?.items)
+        }
+        ClientRequest::Rewind {
+            session_id,
+            to_turn_id,
+            mode,
+            force,
+        } => {
+            let params = SessionRewindParams {
+                session_id,
+                to_turn_id,
+                mode,
+                boundary: RewindBoundary::Before,
+                force,
+                interrupt: false,
+                dry_run: false,
+            };
+            ResponseData::Rewound(Box::new(client.sessions().rewind(params).await?))
         }
     })
 }
@@ -429,6 +547,20 @@ async fn session_op(
                     session_id,
                     execution_mode,
                     schedule: None,
+                })
+                .await?
+                .session
+        }
+        SessionOp::Rename { title } => {
+            sessions
+                .update(SessionUpdateParams {
+                    session_id,
+                    expected_revision: None,
+                    title: Some(title),
+                    description: None,
+                    tags: None,
+                    metadata: craft_protocol::dto::JsonObject::default(),
+                    configuration: None,
                 })
                 .await?
                 .session
@@ -592,5 +724,12 @@ fn failure_of(error: &ClientError) -> TuiFailure {
         }
         _ => (ErrorClass::Application, FailureKind::Other),
     };
-    TuiFailure::new(class, kind, message)
+    let failure = TuiFailure::new(class, kind, message);
+    match error {
+        ClientError::Rpc(rpc) => failure.with_rpc(
+            rpc.code.as_i64(),
+            rpc.error_data().and_then(|data| data.details),
+        ),
+        _ => failure,
+    }
 }

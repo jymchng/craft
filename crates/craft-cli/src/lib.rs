@@ -45,7 +45,18 @@ pub use error::{CliError, ExitCode};
 /// Runs one parsed command, printing its result or its failure, and returns
 /// the exit code.
 pub async fn run(ctx: &mut Ctx, command: Option<cli::Command>) -> ExitCode {
-    match commands::dispatch(ctx, command).await {
+    run_with(ctx, command, &cli::LaunchArgs::default()).await
+}
+
+/// Runs one parsed invocation including its launch flags (`-p`,
+/// `--continue`, `--resume`, ...), printing its result or its failure, and
+/// returns the exit code.
+pub async fn run_with(
+    ctx: &mut Ctx,
+    command: Option<cli::Command>,
+    launch: &cli::LaunchArgs,
+) -> ExitCode {
+    match commands::dispatch_launch(ctx, command, launch).await {
         Ok(()) => ExitCode::Ok,
         Err(error) if output::is_broken_pipe(&error) => ExitCode::Ok,
         Err(error) => {

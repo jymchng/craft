@@ -3,7 +3,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use super::{SessionSummary, default_schema_version};
-use crate::ids::{AgentId, DelegationId, SessionId};
+use crate::ids::{AgentId, ArtifactId, DelegationId, SessionId};
 
 wire_enum!(
     /// State of a delegation.
@@ -18,8 +18,63 @@ wire_enum!(
         Failed => "failed",
         /// Cancelled by the parent or a client.
         Cancelled => "cancelled",
+        /// Running, but the child waits for an approval or for input
+        /// (reported by servers that know it; older clients read `unknown`).
+        NeedsInput => "needs_input",
+        /// Stopped by its wall-clock budget (reserved: not produced yet).
+        TimedOut => "timed_out",
     }
 );
+
+/// Live facts about a child for rendering a running agent row
+/// (`AgentNode.activity`). Every member is optional so older servers and
+/// partial knowledge stay valid.
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+pub struct AgentActivity {
+    /// Short label of the delegation (the child's title).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub description: Option<String>,
+    /// Agent type (profile) of the child.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub agent_type: Option<String>,
+    /// Model override of the child, when it has one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub model: Option<String>,
+    /// Depth below the root session (1 = direct child of a root).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub depth: Option<u32>,
+    /// Run counter of the delegation (1 for the first run, +1 per retry).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub run: Option<u32>,
+    /// Tokens used by the child's turns so far.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub total_tokens: Option<u64>,
+    /// Cost of the child's turns so far, in micro-USD.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cost_micro_usd: Option<u64>,
+    /// When the delegated work started running.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub started_at: Option<DateTime<Utc>>,
+    /// Last change of the child session (activity clock).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last_activity_at: Option<DateTime<Utc>>,
+    /// The child's own Git worktree, when it has one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub worktree: Option<AgentWorktree>,
+    /// Non-terminal delegations of the child (its own children).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub active_children: Option<u32>,
+}
+
+/// A child's Git worktree.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AgentWorktree {
+    /// Directory.
+    pub path: String,
+    /// Branch, when known.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub branch: Option<String>,
+}
 
 /// A task delegated from a parent session to a child session (PRD §14.2).
 /// Every child is a genuine durable session.
@@ -53,6 +108,43 @@ pub struct AgentDelegation {
     /// Completion time.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub completed_at: Option<DateTime<Utc>>,
+    /// How the result reaches the parent (absent from older servers: treat
+    /// as `notify`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub delivery: Option<ResultDelivery>,
+    /// The child's result once the delegation is completed, failed or
+    /// cancelled. All text in it is untrusted child output.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub result: Option<DelegationResult>,
+}
+
+wire_enum!(
+    /// How a delegation's result reaches the parent session.
+    ResultDelivery {
+        /// Only the `agent.completed` / `agent.failed` event on the parent.
+        Notify => "notify",
+        /// The event plus a new parent turn whose input is the result.
+        WakeParent => "wake_parent",
+        /// The delegating tool call waits inside the parent's turn; the parent
+        /// is woken only if that turn ended before the result arrived.
+        AwaitInTurn => "await_in_turn",
+    }
+);
+
+/// Result of a finished delegation (`AgentDelegation.result`).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct DelegationResult {
+    /// Summary: the child's final message, or the failure reason.
+    pub summary: String,
+    /// Structured result validated against the output contract's schema.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub structured: Option<Value>,
+    /// Artifacts produced by the child (diffs, reports).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub artifact_ids: Vec<ArtifactId>,
+    /// Why the delegation failed or was cancelled.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub error: Option<super::ErrorSummary>,
 }
 
 /// A delegation together with its child session summary (`agent.list`,
@@ -64,6 +156,9 @@ pub struct AgentNode {
     /// The child session, when it exists.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub session: Option<SessionSummary>,
+    /// Live facts for rendering the child (absent from older servers).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub activity: Option<AgentActivity>,
 }
 
 /// A node of the session tree (PRD §14.5). `children` is bounded by the

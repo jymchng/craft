@@ -124,6 +124,13 @@ pub fn payload(p: &DPayload) -> HandlerResult<Value> {
             child_session_id: Some(wire::<SessionId>(&r.child_session_id)?),
             success: r.status == DelegationStatus::Completed,
             summary: r.summary.clone(),
+            status: enum_to_wire(&r.status).ok(),
+            structured: r.structured.clone(),
+            artifact_ids: r
+                .artifact_ids
+                .iter()
+                .map(wire)
+                .collect::<HandlerResult<Vec<_>>>()?,
         }),
         DPayload::SearchResult(s) => to_value(&SearchResultPayload {
             query: s.query.clone(),

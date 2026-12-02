@@ -32,7 +32,7 @@
 use std::sync::Arc;
 
 use craft_domain::authz::Operation;
-use craft_domain::entities::{FencingToken, Item, ItemPayload, Turn, UserMessage};
+use craft_domain::entities::{FencingToken, Item, ItemPayload, SkillActivation, Turn, UserMessage};
 use craft_domain::events::EventPayload;
 use craft_domain::events::payloads::{
     ErrorPayload, ItemCreatedPayload, ReasonPayload, TurnCompletedPayload, TurnCreatedPayload,
@@ -49,6 +49,8 @@ use super::error::{ServiceError, ServiceResult};
 use super::external::{ControlAck, SteerInput};
 use super::principal::Principal;
 use super::transitions::move_session;
+mod followup;
+
 use crate::ports::{
     AppendOptions, IdempotencyScope, IdempotencyState, Page, PageRequest, Precondition,
     TurnOutcome, Versioned, WriteBatch,
@@ -72,6 +74,9 @@ pub struct StartTurn {
     pub idempotency_key: Option<IdempotencyKey>,
     /// Allow queueing behind an active turn (subject to configuration).
     pub queue_if_busy: bool,
+    /// Skills the user explicitly activates for this turn (recorded on the
+    /// turn; the runner adds their instructions to the context).
+    pub skills: Vec<SkillActivation>,
 }
 
 /// Whether `start` created the turn or replayed an earlier identical command.
@@ -106,6 +111,9 @@ pub struct SteerOutcome {
     /// The runtime acknowledged delivery. `false` means the input is durable
     /// and the runtime will see it when it (re)loads the transcript.
     pub delivered: bool,
+    /// The turn ended before it could consume the input, so a follow-up turn
+    /// was started for it (see [`TurnService::follow_up_steers`]).
+    pub follow_up_turn_id: Option<TurnId>,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -145,6 +153,8 @@ impl TurnService {
                     .authorize_session(principal, &session_id, Operation::SubmitInput)
                     .await?;
                 validate_input(&req.text)?;
+                SkillActivation::validate_list(&req.skills)
+                    .map_err(|e| ServiceError::validation("skills", e.to_string()))?;
                 let stored_key = match &req.idempotency_key {
                     Some(k) => Some(scoped_key(principal, k)?),
                     None => None,
@@ -222,11 +232,16 @@ impl TurnService {
             principal.user_id.to_string(),
             format!("turn.start:{}", req.session_id),
         );
-        let fingerprint = fingerprint(&[
-            req.session_id.to_string().as_bytes(),
-            req.text.as_bytes(),
-            &[u8::from(req.queue_if_busy)],
-        ]);
+        let session = req.session_id.to_string();
+        let queue = [u8::from(req.queue_if_busy)];
+        let mut parts: Vec<&[u8]> = vec![session.as_bytes(), req.text.as_bytes(), &queue];
+        // Only turns that activate skills hash them, so fingerprints of
+        // earlier requests are unchanged.
+        for s in &req.skills {
+            parts.push(s.name.as_str().as_bytes());
+            parts.push(s.arguments.as_deref().unwrap_or("").as_bytes());
+        }
+        let fingerprint = fingerprint(&parts);
         for attempt in 0..256u32 {
             match self
                 .ctx
@@ -339,6 +354,7 @@ impl TurnService {
             .map_or(Ordinal::FIRST, |t| t.value.ordinal.next());
         let now = ctx.now();
         let mut turn = Turn::new(req.session_id, ordinal, None, stored_key, now);
+        turn.activated_skills = req.skills.clone();
         let item_ordinal = ctx.ports.items.next_ordinal(&req.session_id).await?;
         let mut item = Item::new(
             req.session_id,
@@ -400,6 +416,14 @@ impl TurnService {
 
     /// Add input to the **active** turn (steering). The input is recorded as a
     /// durable item first, then delivered to the runtime.
+    ///
+    /// Delivery is a hint: the agent loop merges the item at its next safe
+    /// boundary (see `docs/architecture/agent-runtime.md`, "Steering"). If the
+    /// turn ended before the loop could see the item, a follow-up turn is
+    /// started ([`TurnService::follow_up_steers`]). The settlement reactor runs
+    /// the same check when it sees the turn end; whichever side observes the
+    /// other's write starts the follow-up, and its idempotency key makes a
+    /// double observation harmless.
     pub async fn steer(
         &self,
         principal: &Principal,
@@ -413,47 +437,17 @@ impl TurnService {
                     .authorize_session(principal, session_id, Operation::SubmitInput)
                     .await?;
                 validate_input(&text)?;
-                let Some(turn) = self.ctx.ports.turns.active_turn(session_id).await? else {
-                    return Err(ServiceError::conflict("no active turn to steer"));
-                };
-                let now = self.ctx.now();
-                let ordinal = self.ctx.ports.items.next_ordinal(session_id).await?;
-                let mut item = Item::new(
-                    *session_id,
-                    turn.value.id,
-                    ordinal,
-                    ItemPayload::UserMessage(UserMessage { text: text.clone() }),
-                    now,
-                );
-                item.complete(None, now)?;
-                let ev = self
+                // Ordinal collisions with the runner's own items are races:
+                // re-read and retry.
+                let (turn_id, item_id) = self
                     .ctx
-                    .event(
-                        &cmd,
-                        *session_id,
-                        EventPayload::ItemCreated(ItemCreatedPayload {
-                            item_id: item.id,
-                            ordinal: item.ordinal,
-                            kind: item.kind(),
-                            payload: item.payload.clone(),
-                        }),
-                    )?
-                    .with_turn(turn.value.id);
-                let item_id = item.id;
-                self.ctx
-                    .ports
-                    .uow
-                    .commit(WriteBatch::new().item(item).append_events(
-                        *session_id,
-                        vec![ev],
-                        AppendOptions::default(),
-                    ))
+                    .retry_races(|| self.record_steer(&cmd, session_id, &text))
                     .await?;
                 let delivered = match self
                     .ctx
                     .collab
                     .runtime_control
-                    .deliver_input(session_id, &turn.value.id, &SteerInput { text })
+                    .deliver_input(session_id, &turn_id, &SteerInput { text })
                     .await
                 {
                     Ok(ControlAck::Delivered) => true,
@@ -463,9 +457,75 @@ impl TurnService {
                         false
                     }
                 };
-                Ok(SteerOutcome { item_id, delivered })
+                // Two-sided check: the item is committed; if the turn ended
+                // meanwhile, the loop may never have seen it.
+                let mut follow_up_turn_id = None;
+                let after = self.ctx.ports.turns.get(&turn_id).await?;
+                if !after.value.status.is_executing() {
+                    match self.follow_up_steers(&turn_id).await {
+                        Ok(t) => follow_up_turn_id = t,
+                        Err(e) => warn(
+                            &cmd,
+                            "steer follow-up failed; the turn-end reactor retries it",
+                            &e,
+                        ),
+                    }
+                }
+                Ok(SteerOutcome {
+                    item_id,
+                    delivered,
+                    follow_up_turn_id,
+                })
             })
             .await
+    }
+
+    /// One attempt of recording steering input on the active turn.
+    async fn record_steer(
+        &self,
+        cmd: &super::CommandCtx,
+        session_id: &SessionId,
+        text: &str,
+    ) -> ServiceResult<(TurnId, ItemId)> {
+        let Some(turn) = self.ctx.ports.turns.active_turn(session_id).await? else {
+            return Err(ServiceError::conflict("no active turn to steer"));
+        };
+        let now = self.ctx.now();
+        let ordinal = self.ctx.ports.items.next_ordinal(session_id).await?;
+        let mut item = Item::new(
+            *session_id,
+            turn.value.id,
+            ordinal,
+            ItemPayload::UserMessage(UserMessage {
+                text: text.to_owned(),
+            }),
+            now,
+        );
+        item.complete(None, now)?;
+        let ev = self
+            .ctx
+            .event(
+                cmd,
+                *session_id,
+                EventPayload::ItemCreated(ItemCreatedPayload {
+                    item_id: item.id,
+                    ordinal: item.ordinal,
+                    kind: item.kind(),
+                    payload: item.payload.clone(),
+                }),
+            )?
+            .with_turn(turn.value.id);
+        let item_id = item.id;
+        self.ctx
+            .ports
+            .uow
+            .commit(WriteBatch::new().item(item).append_events(
+                *session_id,
+                vec![ev],
+                AppendOptions::default(),
+            ))
+            .await?;
+        Ok((turn.value.id, item_id))
     }
 
     /// Interrupt the turn: stop it, keep it resumable. Idempotent.

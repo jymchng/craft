@@ -123,6 +123,7 @@ async fn capacity_and_queue_limits_apply_backpressure() {
                     text: format!("t{i}"),
                     idempotency_key: None,
                     queue_if_busy: true,
+                    skills: Vec::new(),
                 },
             )
             .await
@@ -266,13 +267,21 @@ async fn a_runner_that_ignores_cancellation_is_terminated_after_the_grace_period
         waited >= Duration::from_secs(5),
         "the runner got its grace period"
     );
-    assert!(
-        waited < Duration::from_secs(7),
-        "and was then terminated: {waited:?}"
-    );
+    // In process the runner is dropped before the ack; behind the worker
+    // channel (`CRAFT_TEST_REMOTE_WORKERS=1`) the worker drops it when the
+    // termination reaches it, just after. Either way it is gone well before
+    // the grace period plus two seconds.
+    while !dropped.load(Ordering::SeqCst) && started.elapsed() < Duration::from_secs(7) {
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    let terminated = started.elapsed();
     assert!(
         dropped.load(Ordering::SeqCst),
         "the runner future was dropped"
+    );
+    assert!(
+        terminated < Duration::from_secs(7),
+        "and was then terminated: {terminated:?}"
     );
     stack.wait_turn(turn, TurnStatus::Interrupted).await;
     stack.shutdown_all().await;

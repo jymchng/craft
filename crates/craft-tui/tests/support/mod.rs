@@ -79,7 +79,31 @@ struct State {
     workspaces: Vec<Value>,
     /// Who the server says decided the next approval (another client).
     decider: Option<String>,
+    /// Methods announced at the handshake (`ServerCapabilities::methods`).
+    methods: Vec<String>,
+    /// `model.list`.
+    models: Vec<Value>,
+    /// `session.context` (the `session_id` is filled in per call).
+    context: Value,
+    /// `session.usage`.
+    usage: Value,
+    /// Workspace entries for `workspace.list_files`, sorted by path.
+    files: Vec<Value>,
+    /// `workspace.status` and `workspace.diff`; `None`: not a git repository.
+    git: Option<(Value, Value)>,
 }
+
+/// The session-control methods this fake implements.
+pub const CONTROL_METHODS: [&str; 8] = [
+    "model.list",
+    "session.set_model",
+    "session.compact",
+    "session.context",
+    "session.usage",
+    "workspace.list_files",
+    "workspace.status",
+    "workspace.diff",
+];
 
 impl State {
     fn next(&mut self) -> u64 {
@@ -105,7 +129,7 @@ impl State {
 
     /// Appends a durable event and pushes it live to every subscriber.
     fn emit(&mut self, session: &str, event_type: &str, payload: Value) -> u64 {
-        let model = self.sessions.get_mut(session).unwrap();
+        let model = &self.sessions[session];
         let sequence = model.events.len() as u64 + 1;
         let envelope = json!({
             "event_id": format!("evt_{session}_{sequence}"),
@@ -116,6 +140,14 @@ impl State {
             "correlation_id": "cor-test",
             "payload": payload,
         });
+        self.push_event(session, envelope);
+        sequence
+    }
+
+    /// Appends `envelope` and pushes it live to every subscriber.
+    fn push_event(&mut self, session: &str, envelope: Value) {
+        let model = self.sessions.get_mut(session).unwrap();
+        let sequence = envelope["sequence"].as_u64().unwrap();
         model.events.push(envelope.clone());
         model.session["last_event_sequence"] = json!(sequence);
         for conn in &self.conns {
@@ -137,7 +169,23 @@ impl State {
                 }
             }
         }
-        sequence
+    }
+
+    /// [`Self::emit`] with the envelope's `turn_id` set.
+    fn emit_in_turn(&mut self, session: &str, event_type: &str, payload: Value, turn: &Value) {
+        let model = self.sessions.get_mut(session).unwrap();
+        let sequence = model.events.len() as u64 + 1;
+        let envelope = json!({
+            "event_id": format!("evt_{session}_{sequence}"),
+            "event_type": event_type,
+            "sequence": sequence,
+            "session_id": session,
+            "turn_id": turn,
+            "timestamp": TS,
+            "correlation_id": "cor-test",
+            "payload": payload,
+        });
+        self.push_event(session, envelope);
     }
 
     fn set_status(&mut self, session: &str, status: &str) {
@@ -222,6 +270,9 @@ impl FakeServer {
         let (connector, acceptor) = memory_pair();
         let state = Arc::new(Mutex::new(State {
             features,
+            methods: CONTROL_METHODS.iter().map(ToString::to_string).collect(),
+            context: json!({"compaction_strategy": "summarize", "summary_active": false}),
+            usage: json!({"tokens": {"input_tokens": 0, "output_tokens": 0}, "cost_micros": 0, "requests": 0}),
             ..State::default()
         }));
         let mut tasks = JoinSet::new();
@@ -546,6 +597,104 @@ impl FakeServer {
         state.sessions.get_mut(session).unwrap().earliest = head + 1;
     }
 
+    // ----- scripting: session controls ---------------------------------------------------
+
+    /// Announces only `methods` at the next handshake (and refuses the
+    /// other session-control methods).
+    pub fn set_methods(&self, methods: &[&str]) {
+        self.state().methods = methods.iter().map(ToString::to_string).collect();
+    }
+
+    /// Lists a model: `(provider, id, context window, capabilities)`.
+    pub fn add_model(&self, provider: &str, id: &str, window: u64, capabilities: &[&str]) {
+        self.state().models.push(json!({
+            "id": id, "provider_id": provider, "name": id,
+            "context_window": window, "capabilities": capabilities,
+        }));
+    }
+
+    /// What `session.context` answers (merged over the defaults).
+    pub fn set_context(&self, context: Value) {
+        let mut state = self.state();
+        for (key, value) in context.as_object().cloned().unwrap_or_default() {
+            state.context[key] = value;
+        }
+    }
+
+    /// What `session.usage` answers.
+    pub fn set_usage(&self, usage: Value) {
+        self.state().usage = usage;
+    }
+
+    /// Adds workspace files (directories are derived).
+    pub fn add_files(&self, paths: &[&str]) {
+        let mut state = self.state();
+        for path in paths {
+            state.files.push(json!({"path": path, "kind": "file"}));
+        }
+        state
+            .files
+            .sort_by(|a, b| a["path"].as_str().cmp(&b["path"].as_str()));
+    }
+
+    /// Makes the workspace a git repository with this status and diff.
+    pub fn set_git(&self, status: Value, diff: Value) {
+        self.state().git = Some((status, diff));
+    }
+
+    /// Finishes the queued compaction turn: a summary item, the
+    /// `context.compacted` event and `turn.completed`.
+    pub fn finish_compaction(&self, session: &str, before: u64, after: u64) {
+        let mut state = self.state();
+        let turn = state.sessions[session].turns.last().cloned().unwrap();
+        let summary = json!({
+            "covers_from": 1, "covers_through": 4, "covered_items": 4, "summary": "s",
+            "trigger": "manual", "tokens_before": before, "tokens_after": after,
+        });
+        let message = format!(
+            "Earlier conversation compacted (items 1-4).\n<!--craft.context.summary/v1 {summary} -->"
+        );
+        let item = state.new_item(
+            session,
+            "status_update",
+            "completed",
+            json!({"message": message}),
+        );
+        let payload = json!({
+            "item_id": item["id"], "trigger": "manual", "covered_items": 4,
+            "tokens_before": before, "tokens_after": after,
+        });
+        state.emit_in_turn(session, "context.compacted", payload, &turn["id"]);
+        let mut done = turn;
+        done["status"] = json!("completed");
+        let model = state.sessions.get_mut(session).unwrap();
+        *model.turns.last_mut().unwrap() = done.clone();
+        state.emit(session, "turn.completed", json!({"turn": done}));
+    }
+
+    /// Ends the queued compaction turn with `context.compaction_skipped`.
+    pub fn skip_compaction(&self, session: &str) {
+        let mut state = self.state();
+        let turn = state.sessions[session].turns.last().cloned().unwrap();
+        state.emit_in_turn(
+            session,
+            "context.compaction_skipped",
+            json!({"trigger": "manual", "reason": "nothing_to_compact",
+                   "message": "the conversation is too short to compact", "tokens": 120}),
+            &turn["id"],
+        );
+        let mut done = turn;
+        done["status"] = json!("completed");
+        *state
+            .sessions
+            .get_mut(session)
+            .unwrap()
+            .turns
+            .last_mut()
+            .unwrap() = done.clone();
+        state.emit(session, "turn.completed", json!({"turn": done}));
+    }
+
     // ----- scripting: faults and inspection ------------------------------------------------
 
     /// Closes every connection (the SDK reconnects).
@@ -733,6 +882,7 @@ fn respond(
                     "protocol": params["protocol"],
                     "server_version": "fake-0",
                     "features": offered,
+                    "methods": state.methods,
                     "limits": {"max_page_size": 500, "max_event_batch": 500, "max_frame_bytes": 4194304}
                 },
                 "auth": {"required": false, "credential_types": []}
@@ -941,12 +1091,32 @@ fn respond(
             }
         }
         "permission.list" => {
+            // Like the server: one session when a session id is given.
+            let wanted = params["session_id"].as_str();
             let items: Vec<Value> = state
                 .sessions
-                .values()
-                .flat_map(|m| m.approvals.iter().cloned())
+                .iter()
+                .filter(|(id, _)| wanted.is_none_or(|w| w == id.as_str()))
+                .flat_map(|(_, m)| m.approvals.iter().cloned())
                 .collect();
             Ok(json!({"items": items, "page": {}}))
+        }
+        "session.update" => {
+            let model = state.sessions.get_mut(&session).unwrap();
+            let revision = model.session["revision"].as_u64().unwrap_or(0);
+            if let Some(expected) = params["expected_revision"].as_u64()
+                && expected != revision
+            {
+                return Some(Err(RpcError::from_kind(
+                    ErrorKind::SessionConflict,
+                    "revision mismatch",
+                )));
+            }
+            if let Some(title) = params["title"].as_str() {
+                model.session["title"] = json!(title);
+            }
+            model.session["revision"] = json!(revision + 1);
+            Ok(json!({"session": model.session}))
         }
         "permission.approve" | "permission.reject" => {
             let found = state.sessions.iter().find_map(|(id, m)| {
@@ -987,10 +1157,185 @@ fn respond(
                 }
             }
         }
+        method if CONTROL_METHODS.contains(&method) => {
+            if !state.methods.iter().any(|m| m == method) {
+                return Some(Err(RpcError::method_not_found(method)));
+            }
+            controls(state, method, &session, params, message)
+        }
         "transcript.get" => Ok(json!({
             "entries": [], "head_event_sequence": state.head(&session),
             "has_more_before": false, "has_more_after": false, "page": {}
         })),
         other => Err(RpcError::method_not_found(other)),
     })
+}
+
+/// The session-control methods of the fake.
+fn controls(
+    state: &mut State,
+    method: &str,
+    session: &str,
+    params: &Value,
+    message: &Value,
+) -> Result<Value, RpcError> {
+    match method {
+        "model.list" => Ok(json!({"items": state.models, "page": {}})),
+        "session.set_model" => {
+            let model_id = params["model"].clone();
+            let known = model_id.is_null() || state.models.iter().any(|m| m["id"] == model_id);
+            if !known {
+                return Err(RpcError::from_kind(
+                    ErrorKind::Validation,
+                    format!("unknown model {model_id}"),
+                )
+                .with_details(json!({"code": "unknown_model", "field": "model"})));
+            }
+            let entry = state
+                .sessions
+                .get_mut(session)
+                .ok_or_else(|| not_found("session"))?;
+            if entry.session.get("configuration").is_none() {
+                entry.session["configuration"] = json!({});
+            }
+            for field in ["provider", "model", "reasoning_effort"] {
+                if let Some(value) = params.get(field) {
+                    entry.session["configuration"][field] = value.clone();
+                }
+            }
+            let revision = entry.session["revision"].as_u64().unwrap_or(0) + 1;
+            entry.session["revision"] = json!(revision);
+            let updated = entry.session.clone();
+            state.emit(
+                session,
+                "session.updated",
+                json!({"session": updated, "changed_fields": ["config.model"]}),
+            );
+            Ok(json!({"session": updated}))
+        }
+        "session.compact" => {
+            let key = message["meta"]["idempotency_key"]
+                .as_str()
+                .unwrap_or_default()
+                .to_owned();
+            if let Some(previous) = state.turn_keys.get(&key) {
+                return Ok(previous.clone());
+            }
+            let busy = state.sessions[session]
+                .turns
+                .iter()
+                .any(|t| matches!(t["status"].as_str(), Some("running" | "queued")));
+            if busy {
+                return Err(RpcError::from_kind(
+                    ErrorKind::SessionConflict,
+                    "a turn is active or queued",
+                ));
+            }
+            let n = state.next();
+            let model = state.sessions.get_mut(session).unwrap();
+            let turn = json!({
+                "id": format!("trn_{n}"), "session_id": session,
+                "sequence": model.turns.len() + 1, "status": "queued", "created_at": TS,
+            });
+            model.turns.push(turn.clone());
+            let request = json!({"instructions": params["instructions"]});
+            let prefix = if params["instructions"].is_null() {
+                "Compaction requested."
+            } else {
+                "Compaction requested (with instructions)."
+            };
+            state.emit(session, "turn.created", json!({"turn": turn}));
+            let text = format!("{prefix}\n<!--craft.context.compact_request/v1 {request} -->");
+            state.new_item(
+                session,
+                "status_update",
+                "completed",
+                json!({"message": text}),
+            );
+            let result = json!({"session": state.sessions[session].session, "turn": turn});
+            if !key.is_empty() {
+                state.turn_keys.insert(key, result.clone());
+            }
+            Ok(result)
+        }
+        "session.context" => {
+            let mut context = state.context.clone();
+            context["session_id"] = json!(session);
+            Ok(context)
+        }
+        "session.usage" => {
+            let mut usage = state.usage.clone();
+            usage["session_id"] = json!(session);
+            Ok(usage)
+        }
+        "workspace.list_files" => {
+            let prefix = params["prefix"].as_str().unwrap_or_default();
+            let limit = usize::try_from(params["limit"].as_u64().unwrap_or(200)).unwrap();
+            let start: usize = params["cursor"]
+                .as_str()
+                .and_then(|c| c.parse().ok())
+                .unwrap_or(0);
+            let mut entries: Vec<Value> = state.files.clone();
+            if params["include_directories"].as_bool().unwrap_or(false) {
+                let mut dirs: Vec<String> = Vec::new();
+                for file in &state.files {
+                    let path = file["path"].as_str().unwrap_or_default();
+                    for (at, _) in path.match_indices('/') {
+                        let dir = path[..at].to_owned();
+                        if !dirs.contains(&dir) {
+                            dirs.push(dir);
+                        }
+                    }
+                }
+                entries.extend(
+                    dirs.into_iter()
+                        .map(|d| json!({"path": d, "kind": "directory"})),
+                );
+                entries.sort_by(|a, b| a["path"].as_str().cmp(&b["path"].as_str()));
+            }
+            let matching: Vec<Value> = entries
+                .into_iter()
+                .filter(|e| e["path"].as_str().unwrap_or_default().starts_with(prefix))
+                .collect();
+            let page: Vec<Value> = matching.iter().skip(start).take(limit).cloned().collect();
+            let next = (start + limit < matching.len()).then(|| (start + limit).to_string());
+            Ok(json!({"items": page, "next_cursor": next, "source": "git"}))
+        }
+        "workspace.status" | "workspace.diff" => match &state.git {
+            None => Err(RpcError::from_kind(
+                ErrorKind::UnsupportedCapability,
+                "not a git repository",
+            )
+            .with_details(json!({"reason": "the workspace is not a git repository"}))),
+            Some((status, _)) if method == "workspace.status" => Ok(status.clone()),
+            Some((_, diff)) => {
+                let paths: Vec<&str> = params["paths"]
+                    .as_array()
+                    .map(|p| p.iter().filter_map(Value::as_str).collect())
+                    .unwrap_or_default();
+                if paths.is_empty() {
+                    return Ok(diff.clone());
+                }
+                let mut one = diff.clone();
+                let files: Vec<Value> = diff["files"]
+                    .as_array()
+                    .cloned()
+                    .unwrap_or_default()
+                    .into_iter()
+                    .filter(|f| paths.contains(&f["path"].as_str().unwrap_or_default()))
+                    .map(|mut f| {
+                        // Fetched alone, the file fits the budget.
+                        if f["diff"].is_null() && f["binary"] != json!(true) {
+                            f["diff"] = json!("@@ -1 +1 @@\n-old\n+fetched alone");
+                            f["truncated"] = json!(false);
+                        }
+                        f
+                    })
+                    .collect();
+                one["files"] = json!(files);
+                Ok(one)
+            }
+        },
+        other => Err(RpcError::method_not_found(other)),
+    }
 }

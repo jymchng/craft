@@ -1,6 +1,8 @@
 # Craft TUI configuration
 
-The TUI reads no files and no environment variables for its configuration.
+The TUI reads no files and no environment variables for its configuration
+(the external editor's `$VISUAL`/`$EDITOR` are read when Ctrl+G is pressed,
+see below).
 The host that starts it (the `craft` CLI) loads the user's configuration and
 maps it into `craft_tui::TuiConfig`, which is passed through
 `TuiOptions::with_config`. This document describes that struct.
@@ -9,6 +11,38 @@ Configuration is validated when it is applied. An invalid value never stops
 the TUI from starting: it produces a `ConfigIssue { field, problem }` with an
 actionable message, the default is used instead, and the issues are shown as
 notifications. `/config` shows the configuration in effect.
+
+## In the configuration file
+
+`craft` reads the `[tui]` section of the user configuration
+(`~/.config/craft/config.toml`, or `--config`) and maps it onto `TuiConfig`
+(`crates/craft-cli/src/commands/tui.rs`). Every key is optional; an unset key
+keeps the default below. Keys have the names of the fields, except that
+custom themes are `[[tui.themes]]` and key overrides `[[tui.keybindings]]`.
+`--no-color` forces `color = false`. Before the interface opens, `craft`
+prints each problem the TUI will report (`warning: config
+\`tui.status_line[1]\`: unknown segment ...`) on stderr, so it is still
+readable after leaving the TUI. The section is ignored by the daemon and may
+not be set by project or workspace configuration files.
+
+```toml
+[tui]
+theme = "solarized"
+animations = "reduced"        # full | reduced | off
+mouse = true
+status_line = ["state", "elapsed", "approvals", "model", "tokens"]
+refresh_secs = 10
+
+[[tui.keybindings]]
+scope = "component:composer"
+chord = "ctrl+enter"
+command = "composer.submit"
+
+[[tui.themes]]
+id = "solarized"
+base = "dark"
+tokens = { accent = "fg=#268bd2 bold", user = "fg=#2aa198" }
+```
 
 ## Settings
 
@@ -20,7 +54,8 @@ notifications. `/config` shows the configuration in effect.
 | `default_screen` | string | `conversation` | route shown at start-up | must exist and need no session |
 | `ascii` | bool | detected from the locale | force ASCII (`true`) or Unicode glyphs | |
 | `color` | bool | detected (`NO_COLOR`, `TERM`) | force colour on or off | |
-| `mouse` | bool | `false` | enable mouse reporting (wheel scrolling) | ignored when the terminal has no mouse support |
+| `mouse` | bool | `true` | mouse reporting: wheel scrolling, click to expand an entry; while it is on, the terminal's own selection usually needs Shift held while dragging | ignored when the terminal has no mouse support |
+| `editor_mode` | `normal` \| `vim` | `normal` | composer editing: readline keys, or vim modes (Claude Code's `editorMode`) | other values are reported; `normal` is used |
 | `bell` | bool | `false` | ring the bell on warnings and errors | |
 | `reduced_motion` | bool | `false` | at most `animations = reduced` | |
 | `animations` | `full` \| `reduced` \| `off` | `full` | motion (see below) | other values are reported |
@@ -37,6 +72,13 @@ notifications. `/config` shows the configuration in effect.
 | `alternate_screen` | bool | when the terminal has one | use the alternate screen | |
 | `keyboard_enhancement` | bool | when the terminal supports it | ask for distinct modified keys (Shift+Enter as a new line) | |
 | `extensions` | map of id to value | none | initial state of registered extensions | unknown ids are reported |
+| `left_opens_hub` | bool | `true` | `Left` twice on an empty composer leaves to the agent hub (the session keeps running) | |
+| `hub_refresh_secs` | 1..=60 | 2 | poll interval of the agent hub while it is visible (10 s while the terminal is unfocused; doubling up to 30 s after failures) | out of range: default |
+| `hub_pins` | list of session ids | none | sessions pinned in the agent hub at start-up (pins are client-local; `App::hub_pins` returns the current ones for the host to keep) | invalid ids are reported and skipped |
+
+The start screen is chosen by the host with `TuiOptions::with_entry`:
+`Entry::Conversation` (`craft`) or `Entry::Agents` (`craft agents`, the agent
+hub without a conversation).
 
 ## Status-line segments
 
@@ -51,17 +93,18 @@ value is omitted. A connection problem is always shown first.
 | 2 | `elapsed` |
 | 3 | `approvals` |
 | 4 | `model` |
-| 5 | `queue` |
-| 6 | `workspace` |
-| 7 | `processes` |
-| 8 | `agents` |
-| 9 | `tokens` |
-| 10 | `cost` |
-| 11 | `mode` |
-| 12 | `attachment` |
-| 13 | `clients` |
-| 14 | `loading` |
-| 15 | `connection` |
+| 5 | `context` |
+| 6 | `queue` |
+| 7 | `workspace` |
+| 8 | `processes` |
+| 9 | `agents` |
+| 10 | `tokens` |
+| 11 | `cost` |
+| 12 | `mode` |
+| 13 | `attachment` |
+| 14 | `clients` |
+| 15 | `loading` |
+| 16 | `connection` |
 <!-- /generated:segments -->
 
 What each segment shows and where it comes from is in
@@ -110,5 +153,34 @@ without colour or Unicode. The timings are listed in
   enabled on entry and restored on every exit path (normal exit, error,
   panic, SIGINT/SIGTERM/SIGHUP).
 * The kitty keyboard protocol is enabled only when the terminal answers the
-  query; mouse reporting only when `mouse` is set.
-* Nothing but the renderer writes to the terminal while the TUI is active.
+  query; mouse reporting unless `mouse` is `false`.
+* Nothing but the renderer writes to the terminal while the TUI is active,
+  with two deliberate exceptions, both run by the event loop for an effect:
+  `/copy` writes one OSC 52 sequence (the terminal puts the text on the
+  clipboard; over SSH and in tmux with `set-clipboard on` too), and Ctrl+G
+  hands the terminal to the external editor.
+
+## External editor
+
+Ctrl+G in the composer opens the draft (collapsed pastes expanded) in
+`$VISUAL`, else `$EDITOR`, else `vi`. These two variables are the only
+environment the TUI reads, and only when the key is pressed. The command is
+split on whitespace (`code --wait` works) and started directly, never
+through a shell. The draft is written to a new file in the temporary
+directory (created exclusively, mode 0600, removed afterwards); while the
+editor runs the TUI stops reading the keyboard and leaves the alternate
+screen. When the editor exits successfully the file's text replaces the
+draft (one undo step); otherwise the draft is unchanged and a warning says
+why.
+
+## Prompt history
+
+Submitted inputs are remembered (500 entries) with the workspace and the
+session they were sent to. Up and Down browse the inputs of the open
+session's workspace; Ctrl+R searches them and Ctrl+S in the search switches
+between this workspace, this session and all sessions.
+
+The history lives in memory unless the host passes a store:
+`TuiOptions::with_prompt_history(Arc<dyn PromptHistoryStore>)`. The TUI calls
+`load()` once at start-up and `append(&entry)` on a blocking worker for each
+new input; the store owns the file format and its location.

@@ -27,9 +27,9 @@ use super::principal::{Principal, SessionAccess};
 use crate::ports::{
     ApprovalRepo, AttachmentRepo, CheckpointStore, ClientRepo, DelegationRepo, EventStore,
     ExecutionRepo, IdGenerator, IdempotencyStore, ItemRepo, LeaseRepo, NoopTelemetrySink,
-    OutboxStore, ProcessRepo, ProjectRepo, ProviderInvocationRepo, RuntimeRepo, SessionRepo,
-    TelemetrySink, ToolExecutionRepo, TranscriptStore, TurnRepo, UnitOfWork, UserRepo, Versioned,
-    WorkerRepo, WorkspaceRepo,
+    OutboxStore, ProcessRepo, ProjectRepo, ProviderInvocationRepo, ReplayStore, RuntimeRepo,
+    SessionRepo, SpanStore, TelemetrySink, ToolExecutionRepo, TranscriptStore, TurnRepo,
+    UnitOfWork, UserRepo, Versioned, WorkerRepo, WorkspaceRepo,
 };
 
 /// What to do with a turn started while another is active.
@@ -194,6 +194,10 @@ pub struct Ports {
     pub uow: Arc<dyn UnitOfWork>,
     pub idempotency: Arc<dyn IdempotencyStore>,
     pub checkpoints: Arc<dyn CheckpointStore>,
+    /// Replay manifests (PRD 04 §11).
+    pub replays: Arc<dyn ReplayStore>,
+    /// Locally recorded trace spans (PRD 04 §6.2).
+    pub spans: Arc<dyn SpanStore>,
 }
 
 impl fmt::Debug for Ports {
@@ -231,6 +235,8 @@ impl Ports {
             + UnitOfWork
             + IdempotencyStore
             + CheckpointStore
+            + ReplayStore
+            + SpanStore
             + 'static,
     {
         Self {
@@ -256,7 +262,9 @@ impl Ports {
             outbox: backend.clone(),
             uow: backend.clone(),
             idempotency: backend.clone(),
-            checkpoints: backend,
+            checkpoints: backend.clone(),
+            replays: backend.clone(),
+            spans: backend,
         }
     }
 }

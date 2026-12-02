@@ -11,16 +11,30 @@
 //! executor's path guard confines the read to the workspace root, resolves
 //! symlinks and applies the sensitive-path rules. The relative name is also
 //! checked lexically here (no absolute path, no `..`).
+//!
+//! # Fork lineage
+//!
+//! A session created by `session.fork` (or by a conversation rewind, ADR
+//! 0021) starts with no items of its own. Its `metadata["forked_from"]`
+//! names the source session and the fork point; `items` prepends the source's
+//! items up to that point (inclusive, or exclusive when the lineage says
+//! `exclusive`), recursively for forks of forks, and renumbers the ordinals of
+//! the combined view `1..`. The inherited prefix never changes, so the view is
+//! stable across calls.
 
+use std::collections::HashMap;
 use std::path::{Component, Path};
 use std::sync::Arc;
 
 use async_trait::async_trait;
-use craft_application::ports::{PortError, PortResult, TranscriptAnchor, TranscriptFilter};
+use craft_application::ports::{
+    MAX_PAGE_LIMIT, PageRequest, PortError, PortResult, TranscriptAnchor, TranscriptFilter,
+};
 use craft_application::services::Ports;
-use craft_domain::entities::{ApprovalRule, CapturePolicy, Item, ProviderInvocation};
+use craft_domain::entities::{ApprovalRule, CapturePolicy, Item, ProviderInvocation, Session};
+use craft_domain::events::payloads::ForkPoint;
 use craft_domain::ids::{SessionId, TurnId};
-use craft_domain::sequence::Sequence;
+use craft_domain::sequence::{Ordinal, Sequence};
 use craft_execution::{Actor, ExecContext, ExecutionError, ExecutorExt, ExecutorRegistry};
 use craft_runtime::context::source::truncate_to_bytes;
 use craft_runtime::context::{ConversationSource, SessionInfo};
@@ -93,26 +107,10 @@ impl ConversationSource for RepoConversationSource {
     }
 
     async fn items(&self, session: &SessionId) -> PortResult<Vec<Item>> {
-        // Page backwards from the newest item; the result is in ordinal order.
-        let mut all: Vec<Item> = Vec::new();
-        let mut anchor = TranscriptAnchor::Latest;
-        loop {
-            let page = self
-                .ports
-                .transcript
-                .page(session, anchor, ITEM_PAGE, &TranscriptFilter::default())
-                .await?;
-            let first = page.first_ordinal();
-            let more = page.has_more_before;
-            let mut items = page.items;
-            items.extend(all);
-            all = items;
-            match (more, first) {
-                (true, Some(f)) => anchor = TranscriptAnchor::Before(f),
-                _ => break,
-            }
-        }
-        Ok(all)
+        let own = self.own_items(session).await?;
+        let record = self.ports.sessions.get(session).await?.value;
+        let inherited = self.inherited_items(&record, MAX_LINEAGE_DEPTH).await?;
+        Ok(splice_lineage(inherited, own))
     }
 
     async fn head_sequence(&self, session: &SessionId) -> PortResult<Option<Sequence>> {
@@ -138,15 +136,226 @@ impl ConversationSource for RepoConversationSource {
         relative: &str,
         max_bytes: usize,
     ) -> PortResult<Option<String>> {
+        self.read_project_file_impl(workspace, relative, max_bytes)
+            .await
+    }
+}
+
+/// Forks nest at most this deep when their lineage is resolved.
+const MAX_LINEAGE_DEPTH: u32 = 8;
+
+/// The fork lineage recorded in `metadata["forked_from"]` by `session.fork`.
+#[derive(Debug, serde::Deserialize)]
+struct Lineage {
+    session_id: String,
+    fork_point: ForkPoint,
+    #[serde(default)]
+    exclusive: bool,
+}
+
+/// Inherited items first, then the session's own; ordinals are renumbered
+/// `1..` so the view is in strict ordinal order (stable across calls, since
+/// the inherited prefix never changes).
+fn splice_lineage(inherited: Vec<Item>, own: Vec<Item>) -> Vec<Item> {
+    if inherited.is_empty() {
+        return own;
+    }
+    let mut all = inherited;
+    all.extend(own);
+    for (i, item) in all.iter_mut().enumerate() {
+        if let Ok(o) = Ordinal::new(i as u64 + 1) {
+            item.ordinal = o;
+        }
+    }
+    all
+}
+
+impl RepoConversationSource {
+    /// Items of the conversation `session` was forked from, up to its fork
+    /// point (recursively, bounded). A session that is not a fork, or whose
+    /// lineage cannot be read, inherits nothing.
+    fn inherited_items<'a>(
+        &'a self,
+        session: &'a Session,
+        depth: u32,
+    ) -> futures::future::BoxFuture<'a, PortResult<Vec<Item>>> {
+        Box::pin(async move {
+            let Some(raw) = session.metadata.get("forked_from") else {
+                return Ok(Vec::new());
+            };
+            let Ok(lineage) = serde_json::from_value::<Lineage>(raw.clone()) else {
+                return Ok(Vec::new());
+            };
+            let Ok(source_id) = lineage.session_id.parse::<SessionId>() else {
+                return Ok(Vec::new());
+            };
+            if depth == 0 || source_id == session.id {
+                return Ok(Vec::new());
+            }
+            let source = match self.ports.sessions.get(&source_id).await {
+                Ok(s) => s.value,
+                Err(PortError::NotFound { .. }) => return Ok(Vec::new()),
+                Err(e) => return Err(e),
+            };
+            let own = self.own_items(&source_id).await?;
+            let cut = self
+                .cut_items(&source_id, own, &lineage, session.created_at)
+                .await?;
+            let upstream = self.inherited_items(&source, depth - 1).await?;
+            let mut all = upstream;
+            all.extend(cut);
+            Ok(all)
+        })
+    }
+
+    /// The source's own items up to the fork point.
+    async fn cut_items(
+        &self,
+        source: &SessionId,
+        items: Vec<Item>,
+        lineage: &Lineage,
+        forked_at: chrono::DateTime<chrono::Utc>,
+    ) -> PortResult<Vec<Item>> {
+        Ok(match lineage.fork_point {
+            ForkPoint::Turn(t) => {
+                let turns = self.turn_ordinals(source).await?;
+                let Some(limit) = turns.get(&t).copied() else {
+                    return Ok(Vec::new());
+                };
+                items
+                    .into_iter()
+                    .filter(|i| {
+                        turns.get(&i.turn_id).is_some_and(|o| {
+                            if lineage.exclusive {
+                                *o < limit
+                            } else {
+                                *o <= limit
+                            }
+                        })
+                    })
+                    .collect()
+            }
+            ForkPoint::Item(id) => {
+                let Some(limit) = items.iter().find(|i| i.id == id).map(|i| i.ordinal) else {
+                    return Ok(Vec::new());
+                };
+                items
+                    .into_iter()
+                    .filter(|i| {
+                        if lineage.exclusive {
+                            i.ordinal < limit
+                        } else {
+                            i.ordinal <= limit
+                        }
+                    })
+                    .collect()
+            }
+            ForkPoint::EntireConversation | ForkPoint::Checkpoint(_) => items
+                .into_iter()
+                .filter(|i| i.created_at <= forked_at)
+                .collect(),
+        })
+    }
+
+    async fn turn_ordinals(&self, session: &SessionId) -> PortResult<HashMap<TurnId, u64>> {
+        let mut out = HashMap::new();
+        let mut page = PageRequest::first(MAX_PAGE_LIMIT);
+        loop {
+            let p = self.ports.turns.list_by_session(session, &page).await?;
+            for t in p.items {
+                out.insert(t.value.id, t.value.ordinal.get());
+            }
+            match p.next_cursor {
+                Some(c) => page = PageRequest::after(c, MAX_PAGE_LIMIT),
+                None => break,
+            }
+        }
+        Ok(out)
+    }
+
+    async fn own_items(&self, session: &SessionId) -> PortResult<Vec<Item>> {
+        // Page backwards from the newest item; the result is in ordinal order.
+        let mut all: Vec<Item> = Vec::new();
+        let mut anchor = TranscriptAnchor::Latest;
+        loop {
+            let page = self
+                .ports
+                .transcript
+                .page(session, anchor, ITEM_PAGE, &TranscriptFilter::default())
+                .await?;
+            let first = page.first_ordinal();
+            let more = page.has_more_before;
+            let mut items = page.items;
+            items.extend(all);
+            all = items;
+            match (more, first) {
+                (true, Some(f)) => anchor = TranscriptAnchor::Before(f),
+                _ => break,
+            }
+        }
+        Ok(all)
+    }
+
+    async fn read_project_file_impl(
+        &self,
+        workspace: &WorkspaceRef,
+        relative: &str,
+        max_bytes: usize,
+    ) -> PortResult<Option<String>> {
+        read_project_file(&self.executors, workspace, relative, max_bytes).await
+    }
+}
+
+/// Project instruction files read through the local executors. The daemon's
+/// [`RepoConversationSource`] and an out-of-process worker (whose durable
+/// reads go over the worker channel) share this.
+#[derive(Clone)]
+pub struct ExecutorProjectFiles {
+    executors: Arc<ExecutorRegistry>,
+}
+
+impl std::fmt::Debug for ExecutorProjectFiles {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("ExecutorProjectFiles")
+            .finish_non_exhaustive()
+    }
+}
+
+impl ExecutorProjectFiles {
+    /// Read through `executors`.
+    #[must_use]
+    pub fn new(executors: Arc<ExecutorRegistry>) -> Self {
+        Self { executors }
+    }
+}
+
+#[async_trait]
+impl craft_runtime::worker::remote::ProjectFileReader for ExecutorProjectFiles {
+    async fn read_project_file(
+        &self,
+        workspace: &WorkspaceRef,
+        relative: &str,
+        max_bytes: usize,
+    ) -> PortResult<Option<String>> {
+        read_project_file(&self.executors, workspace, relative, max_bytes).await
+    }
+}
+
+async fn read_project_file(
+    executors: &ExecutorRegistry,
+    workspace: &WorkspaceRef,
+    relative: &str,
+    max_bytes: usize,
+) -> PortResult<Option<String>> {
+    {
         if !safe_relative(relative) {
             return Err(PortError::Constraint(
                 "project file names must be workspace-relative".to_owned(),
             ));
         }
-        let executor = match self.executors.get(&workspace.executor_id) {
+        let executor = match executors.get(&workspace.executor_id) {
             Ok(e) => e,
-            Err(_) => self
-                .executors
+            Err(_) => executors
                 .default_executor()
                 .map_err(|e| PortError::Unavailable(format!("no executor: {e}")))?,
         };

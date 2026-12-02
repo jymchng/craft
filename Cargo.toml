@@ -25,10 +25,12 @@ craft-permissions = { path = "crates/craft-permissions" }
 craft-artifacts = { path = "crates/craft-artifacts" }
 craft-tools = { path = "crates/craft-tools" }
 craft-runtime = { path = "crates/craft-runtime" }
+craft-replay = { path = "crates/craft-replay" }
 craft-server = { path = "crates/craft-server" }
 craft-client = { path = "crates/craft-client" }
 craft-tui = { path = "crates/craft-tui" }
 craft-mcp = { path = "crates/craft-mcp" }
+craft-skills = { path = "crates/craft-skills" }
 
 # --- external ---
 anyhow = "1.0"
@@ -54,6 +56,9 @@ regex = "1"
 reqwest = { version = "0.13", default-features = false, features = ["json", "stream", "rustls"] }
 serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"
+# YAML front matter of Agent Skills (ADR 0016): pure safe Rust, panic-free
+# parsing with resource budgets. Only the deserializer is compiled.
+serde-saphyr = { version = "2.2", default-features = false, features = ["deserialize"] }
 sha2 = "0.10"
 similar = "2.7"
 sqlx = { version = "0.9", default-features = false, features = ["runtime-tokio", "sqlite", "migrate", "chrono"] }
@@ -78,6 +83,9 @@ pulldown-cmark = { version = "0.13", default-features = false }
 syntect = { version = "5.3", default-features = false, features = ["parsing", "default-syntaxes", "regex-fancy"] }
 unicode-segmentation = "1.12"
 unicode-width = "0.2"
+# --- end-to-end terminal tests (ADR 0013; dev-only, `craft-e2e`) ---
+portable-pty = "0.9"
+vt100 = "0.18"
 
 [workspace.lints.rust]
 unsafe_code = "forbid"

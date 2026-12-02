@@ -44,8 +44,6 @@ impl Status {
     }
 }
 
-const NO_REPLAY: &str = "no replay service yet (runtime wave)";
-const NO_TRACE: &str = "no trace store yet";
 const NO_CATALOG: &str = "backed by a later crate (provider/tool/skill/workflow catalog)";
 
 /// The status of `method`.
@@ -56,8 +54,8 @@ pub const fn method_status(method: Method) -> Status {
     match method {
         // system, auth, client
         SystemHealth | SystemInfo | SystemVersion | SystemCapabilities | AuthAuthenticate
-        | AuthTokenCreate | AuthTokenRevoke | ClientHello | ClientBye | ClientList
-        | ClientUpdatePresence => Implemented,
+        | AuthTokenCreate | AuthTokenRevoke | AuthTokenList | ClientHello | ClientBye
+        | ClientList | ClientUpdatePresence => Implemented,
         SystemShutdown => Partial("stops accepting and drains; process exit is the daemon's job"),
         // project / workspace
         ProjectCreate | ProjectGet | ProjectList | ProjectUpdate | ProjectDelete
@@ -88,7 +86,11 @@ pub const fn method_status(method: Method) -> Status {
         | SessionSetModel
         | SessionCompact
         | SessionContext
-        | SessionUsage => Implemented,
+        | SessionUsage
+        | SessionSetPermissionMode => Implemented,
+        SessionRewind | SessionCheckpointsList | FilesChanged => {
+            Partial("needs a file snapshot store attached (the daemon attaches one)")
+        }
         SessionSubscribe | SessionUnsubscribe => Partial(
             "bidirectional transports only (WebSocket, unix socket); use GET /sse/... over HTTP",
         ),
@@ -96,7 +98,11 @@ pub const fn method_status(method: Method) -> Status {
         TurnStart | TurnGet | TurnList | TurnInterrupt | TurnCancel | TurnSteer | ItemGet
         | ItemList => Implemented,
         // permission
-        PermissionList | PermissionGet | PermissionApprove | PermissionReject => Implemented,
+        PermissionList
+        | PermissionGet
+        | PermissionApprove
+        | PermissionReject
+        | PermissionListPolicies => Implemented,
         PermissionUpdatePolicy => NotYet("no policy store service yet"),
         // runtime
         RuntimeGet | RuntimeList | RuntimeInspect | RuntimeStop => Implemented,
@@ -104,10 +110,8 @@ pub const fn method_status(method: Method) -> Status {
             Partial("stop followed by resume; generation fencing is the runtime wave's job")
         }
         // agent
-        AgentList | AgentGet | AgentSpawn | AgentCancel => Implemented,
-        AgentInspect => Partial("recent_items and pending_approvals are not filled"),
-        AgentDelegate => {
-            NotYet("OrchestrationService cannot delegate to an existing child session")
+        AgentList | AgentGet | AgentSpawn | AgentCancel | AgentInspect | AgentDelegate => {
+            Implemented
         }
         // process
         ProcessList | ProcessGet => Implemented,
@@ -117,7 +121,10 @@ pub const fn method_status(method: Method) -> Status {
         }
         // catalogs
         ProviderList | ModelList => Implemented,
-        ToolList | SkillList | WorkflowList => NotYet(NO_CATALOG),
+        ToolList | WorkflowList => NotYet(NO_CATALOG),
+        SkillList => Partial(
+            "needs a SkillCatalog (the daemon attaches one); reads skills from the daemon host's file system",
+        ),
         // artifacts
         ArtifactGet | ArtifactList | ArtifactRead => {
             NotYet("no artifact service in the application layer yet")
@@ -126,7 +133,9 @@ pub const fn method_status(method: Method) -> Status {
         EventReplay | EventList | EventAck | EventSnapshot => Implemented,
         // diagnostics
         DiagnosticsRun | DiagnosticsSession => Implemented,
-        DiagnosticsExport => NotYet("no export service yet"),
+        DiagnosticsExport => Partial(
+            "needs an artifact store (the daemon attaches one); read the bundle with artifact.read",
+        ),
         // debugging
         TranscriptGet
         | TranscriptGetMessage
@@ -137,13 +146,21 @@ pub const fn method_status(method: Method) -> Status {
         | ToolInvocationList
         | ToolInvocationGet
         | CheckpointList
-        | CheckpointGet => Implemented,
-        ExecutionTimeline => NotYet("no timeline projection yet"),
-        CheckpointCreate => NotYet("checkpoint creation needs the runtime wave"),
-        TraceGet | SpanGet => NotYet(NO_TRACE),
-        ReplayCreate | ReplayGet | ReplayTimeline | ReplayStart | ReplayCancel | ReplayCompare => {
-            NotYet(NO_REPLAY)
-        }
+        | CheckpointGet
+        | ExecutionTimeline
+        | TraceGet
+        | SpanGet
+        | ReplayCreate
+        | ReplayGet
+        | ReplayTimeline
+        | ReplayCancel
+        | ReplayCompare => Implemented,
+        CheckpointCreate => Partial(
+            "control-plane checkpoint of durable state; a running runtime's in-memory state is not captured",
+        ),
+        ReplayStart => Partial(
+            "executing modes need the replay-aware runtime (the daemon installs it); inspection and comparative always work",
+        ),
         RetentionGet | RetentionSet | RedactionRequest => {
             NotYet("no retention/redaction service yet")
         }

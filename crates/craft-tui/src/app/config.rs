@@ -33,8 +33,13 @@ pub struct TuiConfig {
     pub ascii: Option<bool>,
     /// Force colour off (`Some(false)`) or on instead of detecting.
     pub color: Option<bool>,
-    /// Enable mouse reporting when the terminal supports it.
-    pub mouse: bool,
+    /// Mouse reporting (wheel scrolling, click to expand) when the terminal
+    /// supports it. Default: on. While it is on, the terminal's own text
+    /// selection usually needs Shift held while dragging.
+    pub mouse: Option<bool>,
+    /// Composer editing: `normal` (default, readline keys) or `vim`
+    /// (Claude Code's `editorMode`).
+    pub editor_mode: Option<String>,
     /// Ring the terminal bell on warnings and errors.
     pub bell: bool,
     /// Avoid animation.
@@ -74,6 +79,15 @@ pub struct TuiConfig {
     pub keyboard_enhancement: Option<bool>,
     /// Initial private state of extensions, keyed by extension id.
     pub extensions: BTreeMap<String, serde_json::Value>,
+    /// `Left` twice on an empty composer opens the agent hub (default: on).
+    pub left_opens_hub: Option<bool>,
+    /// Seconds between two polls of the agent hub while it is visible (1 to
+    /// 60, default 2; 10 while the terminal is unfocused).
+    pub hub_refresh_secs: Option<u32>,
+    /// Sessions pinned in the agent hub at start-up (session ids). Pins are
+    /// client-local until Craft stores per-user preferences; a host can read
+    /// the current pins back with `App::hub_pins` to keep them.
+    pub hub_pins: Vec<String>,
 }
 
 /// One problem found while applying a [`TuiConfig`].

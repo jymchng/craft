@@ -128,6 +128,16 @@ fn animation_specs() -> String {
                 s.spinner.reduced_unicode, s.spinner.reduced_ascii
             ),
         ),
+        (
+            "Agent hub row spinner",
+            format!(
+                "{} Unicode, {} ASCII, {} unfocused; at most {} rows",
+                ms(s.hub_spinner.interval),
+                ms(s.hub_spinner.ascii_interval),
+                ms(s.hub_spinner.unfocused_interval),
+                craft_tui::state::hub::MAX_ANIMATED_ROWS
+            ),
+        ),
         ("Sweep width", format!("{} cells", s.sweep.band)),
         (
             "Sweep speed, 24-bit colour",

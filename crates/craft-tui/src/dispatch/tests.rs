@@ -518,7 +518,8 @@ fn overlays_open_close_and_preserve_conversation_context() {
     h.open_default();
     h.events(typed("half written"));
     h.state.ui.conversation.scroll = 3;
-    h.event(ctrl(KeyCode::Char('s')));
+    // Ctrl+S with a draft stashes it; F-keys and commands open overlays.
+    h.action(TuiAction::navigate(routes::SESSIONS));
     assert_eq!(h.route(), routes::SESSIONS);
     assert!(
         h.take_request(|r| matches!(r, ClientRequest::ListSessions))
@@ -1673,7 +1674,9 @@ fn renders_at_every_required_size_without_overlap() {
                 "{name} {width}x{height}: status line\n{screen}"
             );
             assert!(
-                status.ends_with("F1 help"),
+                status.ends_with("F1 help")
+                    || status.ends_with("? for shortcuts")
+                    || status.ends_with("? help"),
                 "{name} {width}x{height}: {status}"
             );
             if *name == "approval" {
@@ -1766,7 +1769,12 @@ fn file_item(n: u64, kind: &str, path: &str) -> serde_json::Value {
 
 #[test]
 fn at_completes_paths_seen_in_the_session_and_says_so() {
-    let mut h = Harness::new();
+    // A server that cannot list workspace files (`workspace.list_files`).
+    let caps = Caps {
+        controls: crate::state::ControlCaps::default(),
+        ..Caps::all()
+    };
+    let mut h = Harness::with_registries(crate::app::Registries::builtin(), caps);
     h.open_default();
     h.emit(
         "item.created",
@@ -1851,7 +1859,10 @@ fn history_search_finds_older_inputs_and_can_be_cancelled() {
     h.event(ctrl(KeyCode::Char('r')));
     h.events(typed("run"));
     assert_eq!(h.composer(), "run clippy", "the newest match");
-    assert!(h.screen(100, 30).contains("history search: run_"));
+    assert!(
+        h.screen(120, 30)
+            .contains("search prompts (this workspace): run_")
+    );
     h.event(ctrl(KeyCode::Char('r')));
     assert_eq!(
         h.composer(),
@@ -1881,8 +1892,8 @@ fn large_pastes_collapse_to_a_placeholder_and_expand_on_send() {
         .join("\n");
     h.events(typed("see: "));
     h.event(TuiEvent::Input(InputEvent::Paste(pasted.clone())));
-    assert_eq!(h.composer(), "see: [paste #1: 20 lines]");
-    assert!(h.last_notice().contains("Pasted 20 lines"));
+    assert_eq!(h.composer(), "see: [Pasted text #1 +20 lines]");
+    assert!(h.last_notice().contains("is sent in full"));
     h.event(key(KeyCode::Enter));
     assert_eq!(
         start_turn(&h).map(|(_, text)| text),
@@ -1957,7 +1968,7 @@ fn the_palette_searches_runs_and_remembers_commands() {
     );
     h.event(key(KeyCode::Esc));
     // Recently used commands come first for an empty query.
-    h.event(ctrl(KeyCode::Char('g')));
+    h.event(key(KeyCode::F(2)));
     let rows =
         crate::screens::palette::rows(&h.registries.commands, &h.registries.keys, &h.state, "");
     assert_eq!(rows[0].id.0, "nav.approvals");
@@ -2014,6 +2025,190 @@ fn live_deltas_outside_the_event_log_update_the_text_without_advancing_the_seque
         h.state.view().unwrap().items[0].text(),
         Some("Hello, world.")
     );
+}
+
+/// The daemon's durable payloads may not decode into this version's typed
+/// views (for example `item.created` as `{item_id, kind, ordinal, payload}`
+/// instead of `{item}`). The projection then reloads the authoritative
+/// snapshot, keeps text streamed live, and live deltas continue.
+#[test]
+fn an_undecodable_payload_reloads_the_snapshot_and_keeps_streaming() {
+    let is_refresh = |r: &ClientRequest| matches!(r, ClientRequest::RefreshSnapshot { .. });
+    let mut h = Harness::new();
+    h.open_default();
+    h.emit(
+        "item.created",
+        json!({"item_id": "itm_1", "kind": "assistant_message", "ordinal": 1,
+               "payload": {"type": "assistant_message", "text": ""}}),
+    );
+    // A second undecodable event while the first refresh is in flight asks
+    // for one more after it, not for a parallel one.
+    h.emit("turn.started", json!({}));
+    let refreshes: Vec<_> = h
+        .requests()
+        .into_iter()
+        .filter(|(_, r)| is_refresh(r))
+        .collect();
+    assert_eq!(refreshes.len(), 1, "one refresh in flight: {refreshes:?}");
+    let (id, _) = h.take_request(is_refresh).unwrap();
+
+    let mut fresh = snapshot(session(SES, "Fix the bug", "running"), 2);
+    fresh.items = vec![
+        serde_json::from_value(item(
+            SES,
+            "itm_1",
+            1,
+            "assistant_message",
+            "in_progress",
+            json!({"text": ""}),
+        ))
+        .unwrap(),
+    ];
+    h.respond(id, ResponseData::Snapshot(Box::new(fresh.clone())));
+    let view = h.state.view().unwrap();
+    assert_eq!(view.last_sequence, 2);
+    assert_eq!(view.session.status.as_str(), "running");
+    assert_eq!(h.state.client.subscription.as_ref().unwrap().refreshes, 1);
+    let (again, _) = h
+        .take_request(is_refresh)
+        .expect("the wanted second refresh");
+
+    // Live text streams into the reloaded item and survives the next refresh.
+    for (offset, delta) in [(0u64, "Hello"), (5, " world")] {
+        h.stream(
+            &sid(SES),
+            crate::client::intake::live_delta("itm_1".parse().unwrap(), "text", offset, delta),
+        );
+    }
+    h.respond(again, ResponseData::Snapshot(Box::new(fresh)));
+    assert_eq!(h.state.view().unwrap().items[0].text(), Some("Hello world"));
+    assert!(h.screen(80, 24).contains("Hello world"));
+    assert!(
+        h.take_request(is_refresh).is_none(),
+        "nothing more was wanted"
+    );
+
+    // A snapshot older than the stream is not applied; another is asked for.
+    h.emit(
+        "item.completed",
+        json!({"item_id": "itm_1", "payload": {"text": "Hello world!"}}),
+    );
+    let (id, _) = h.take_request(is_refresh).unwrap();
+    let stale = snapshot(session(SES, "Fix the bug", "running"), 1);
+    h.respond(id, ResponseData::Snapshot(Box::new(stale)));
+    assert_eq!(h.state.view().unwrap().last_sequence, 3);
+    let (id, _) = h
+        .take_request(is_refresh)
+        .expect("a newer snapshot is requested");
+    let mut done = snapshot(session(SES, "Fix the bug", "completed"), 3);
+    done.items = vec![
+        serde_json::from_value(item(
+            SES,
+            "itm_1",
+            1,
+            "assistant_message",
+            "completed",
+            json!({"text": "Hello world!"}),
+        ))
+        .unwrap(),
+    ];
+    h.respond(id, ResponseData::Snapshot(Box::new(done)));
+    assert_eq!(
+        h.state.view().unwrap().items[0].text(),
+        Some("Hello world!")
+    );
+}
+
+/// `permission.approved` naming the approval only by id (the daemon's own
+/// payload) still closes the prompt and says who decided.
+#[test]
+fn an_approval_resolved_by_id_closes_the_prompt_and_names_the_decider() {
+    let mut fresh = snapshot(session(SES, "Fix the bug", "waiting_for_approval"), 0);
+    fresh.pending_approvals = vec![approval_dto(SES, "apr_1", "Run the tests")];
+    let mut h = Harness::new();
+    h.open(fresh);
+    assert!(h.screen(80, 24).contains("Approve once"));
+    h.emit(
+        "permission.approved",
+        json!({"approval_id": "apr_1", "decisions": [{
+            "approval_id": "apr_1", "decided_by": "usr_alice", "client_id": "cli_1",
+            "decision": "approve", "decided_at": TS
+        }]}),
+    );
+    let view = h.state.view().unwrap();
+    assert!(view.pending_approvals.is_empty());
+    assert_eq!(view.undecodable_events, 0);
+    assert!(!h.screen(80, 24).contains("Approve once"));
+    assert!(
+        h.notices()
+            .iter()
+            .any(|n| n.contains("approved by usr_alice")),
+        "{:?}",
+        h.notices()
+    );
+}
+
+/// Live text can arrive before the durable `item.created` of its item: it
+/// is shown in a provisional item, survives a refresh, and the recorded
+/// item replaces it.
+#[test]
+fn text_streamed_before_its_item_exists_is_shown_and_then_replaced() {
+    let mut h = Harness::new();
+    h.open_default();
+    for (offset, delta) in [(0u64, "Early "), (6, "words")] {
+        h.stream(
+            &sid(SES),
+            crate::client::intake::live_delta("itm_7".parse().unwrap(), "text", offset, delta),
+        );
+    }
+    assert_eq!(h.state.view().unwrap().items[0].text(), Some("Early words"));
+    assert!(h.screen(80, 24).contains("Early words"));
+    // A refresh before the item is recorded keeps it.
+    h.emit("turn.started", json!({}));
+    let (id, _) = h
+        .take_request(|r| matches!(r, ClientRequest::RefreshSnapshot { .. }))
+        .unwrap();
+    h.respond(
+        id,
+        ResponseData::Snapshot(Box::new(snapshot(
+            session(SES, "Fix the bug", "running"),
+            1,
+        ))),
+    );
+    assert_eq!(h.state.view().unwrap().items[0].text(), Some("Early words"));
+    // The recorded item is authoritative.
+    h.emit(
+        "item.created",
+        json!({"item": item(SES, "itm_7", 3, "assistant_message", "completed", json!({"text": "Early words, final."}))}),
+    );
+    let view = h.state.view().unwrap();
+    assert_eq!(view.items.len(), 1);
+    assert_eq!(view.items[0].text(), Some("Early words, final."));
+}
+
+/// A session that starts waiting for an approval this client has not seen
+/// reloads the snapshot, which carries the pending request.
+#[test]
+fn waiting_for_an_unseen_approval_reloads_the_snapshot() {
+    let is_refresh = |r: &ClientRequest| matches!(r, ClientRequest::RefreshSnapshot { .. });
+    let mut h = Harness::new();
+    h.open_default();
+    h.emit(
+        "session.status.changed",
+        json!({"from": "running", "to": "waiting_for_approval"}),
+    );
+    let (id, _) = h.take_request(is_refresh).expect("a refresh");
+    let mut fresh = snapshot(session(SES, "Fix the bug", "waiting_for_approval"), 1);
+    fresh.pending_approvals = vec![approval_dto(SES, "apr_1", "Run the tests")];
+    h.respond(id, ResponseData::Snapshot(Box::new(fresh)));
+    assert_eq!(h.state.view().unwrap().pending_approvals.len(), 1);
+    assert!(h.screen(80, 24).contains("Approve once"));
+    // Known already: no further refresh.
+    h.emit(
+        "session.status.changed",
+        json!({"from": "running", "to": "waiting_for_approval"}),
+    );
+    assert!(h.take_request(is_refresh).is_none());
 }
 
 #[test]
@@ -2191,4 +2386,149 @@ proptest! {
         prop_assert_eq!(state_a, state_b);
         prop_assert_eq!(effects_a, effects_b);
     }
+}
+
+// ----- rewind (ADR 0021) ----------------------------------------------------------------------
+
+fn checkpoint(n: u64, prompt: &str, files: u32) -> craft_protocol::methods::TurnCheckpoint {
+    craft_protocol::methods::TurnCheckpoint {
+        turn_id: format!("trn_01926f1c-3b7a-7d2e-8c11-5a4b9e0f7d{n:02}")
+            .parse()
+            .unwrap(),
+        ordinal: n,
+        status: craft_protocol::dto::TurnStatus::Completed,
+        prompt: Some(prompt.to_owned()),
+        created_at: now(),
+        files_changed: files,
+        files_created: 0,
+        files_deleted: 0,
+        not_restorable: 0,
+        shell_caveat: false,
+    }
+}
+
+fn rewind_result(applied: bool, conflicts: u32) -> craft_protocol::methods::SessionRewindResult {
+    craft_protocol::methods::SessionRewindResult {
+        rewind_id: applied.then(|| "rwd_1".to_owned()),
+        applied,
+        forked_session_id: None,
+        files: vec![craft_protocol::methods::FileRestore {
+            path: "a.txt".to_owned(),
+            action: Some(craft_protocol::methods::FileRestoreAction::Rewritten),
+            status: if applied {
+                craft_protocol::methods::FileRestoreStatus::Restored
+            } else {
+                craft_protocol::methods::FileRestoreStatus::Conflict
+            },
+            reason: None,
+        }],
+        conflicts,
+        shell_caveat: false,
+        prompt: Some("second prompt".to_owned()),
+    }
+}
+
+#[test]
+fn esc_esc_on_an_empty_idle_composer_opens_the_rewind_picker_and_restores_code() {
+    let mut h = Harness::new();
+    h.open_default();
+    h.event(key(KeyCode::Esc));
+    assert!(
+        h.requests()
+            .iter()
+            .all(|(_, r)| !matches!(r, ClientRequest::ListCheckpoints { .. })),
+        "one Esc does not open the picker"
+    );
+    h.event(key(KeyCode::Esc));
+    let (id, _) = h
+        .take_request(|r| matches!(r, ClientRequest::ListCheckpoints { .. }))
+        .expect("the second Esc lists checkpoints");
+    assert!(matches!(
+        h.state.ui.overlays.dialog,
+        Some(Dialog::Rewind(_))
+    ));
+    h.respond(
+        id,
+        ResponseData::Checkpoints(vec![
+            checkpoint(1, "first prompt", 1),
+            checkpoint(2, "second prompt", 2),
+        ]),
+    );
+    // The newest prompt is selected; Enter shows the choices; Down Down picks
+    // "Restore code".
+    h.event(key(KeyCode::Enter));
+    h.event(key(KeyCode::Down));
+    h.event(key(KeyCode::Down));
+    h.event(key(KeyCode::Enter));
+    assert!(h.state.ui.overlays.dialog.is_none(), "the picker closes");
+    let (id, request) = h
+        .take_request(|r| matches!(r, ClientRequest::Rewind { .. }))
+        .expect("session.rewind");
+    let ClientRequest::Rewind {
+        to_turn_id,
+        mode,
+        force,
+        ..
+    } = request
+    else {
+        unreachable!()
+    };
+    assert_eq!(
+        to_turn_id.as_str(),
+        "trn_01926f1c-3b7a-7d2e-8c11-5a4b9e0f7d02"
+    );
+    assert_eq!(mode, craft_protocol::methods::RewindMode::Code);
+    assert!(!force);
+    h.respond(id, ResponseData::Rewound(Box::new(rewind_result(true, 0))));
+    assert!(
+        h.last_notice().contains("Restored 1 file(s)"),
+        "{}",
+        h.last_notice()
+    );
+    assert_eq!(
+        h.state.ui.conversation.composer.text(),
+        "second prompt",
+        "the prompt returns to the composer"
+    );
+}
+
+#[test]
+fn rewind_conflicts_ask_before_forcing_and_a_draft_blocks_esc_esc() {
+    let mut h = Harness::new();
+    h.open_default();
+    h.command("/rewind");
+    let (id, _) = h
+        .take_request(|r| matches!(r, ClientRequest::ListCheckpoints { .. }))
+        .unwrap();
+    h.respond(
+        id,
+        ResponseData::Checkpoints(vec![checkpoint(1, "only prompt", 1)]),
+    );
+    h.event(key(KeyCode::Enter));
+    h.event(key(KeyCode::Enter));
+    let (id, _) = h
+        .take_request(|r| matches!(r, ClientRequest::Rewind { .. }))
+        .unwrap();
+    h.respond(id, ResponseData::Rewound(Box::new(rewind_result(false, 1))));
+    assert!(matches!(
+        h.state.ui.overlays.dialog,
+        Some(Dialog::Confirm { .. })
+    ));
+    h.event(char_key('y'));
+    let (_, request) = h
+        .take_request(|r| matches!(r, ClientRequest::Rewind { .. }))
+        .expect("forced rewind");
+    assert!(matches!(request, ClientRequest::Rewind { force: true, .. }));
+
+    // With text in the composer Esc Esc never opens the picker.
+    let mut h = Harness::new();
+    h.open_default();
+    h.event(char_key('x'));
+    h.event(key(KeyCode::Esc));
+    h.event(key(KeyCode::Esc));
+    assert!(
+        h.requests()
+            .iter()
+            .all(|(_, r)| !matches!(r, ClientRequest::ListCheckpoints { .. }))
+    );
 }

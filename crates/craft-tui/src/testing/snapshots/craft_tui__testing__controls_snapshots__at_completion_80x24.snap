@@ -1,0 +1,28 @@
+---
+source: crates/craft-tui/src/testing/controls_snapshots.rs
+expression: "h.screen(width, height)"
+---
+craft · Fix the bug
+
+
+
+
+
+
+
+
+
+                      No messages yet. Type below to start.
+
+
+
+
+
+
+▶ src/level/          directory
+  src/lexer.rs
+  src/lexer_tests.rs
+  workspace files (.gitignore applies)
+────────────────────────────────────────────────────────────────────────────────
+❯ explain @src/le
+idle · viewing (not attached) · connected                                F1 help

@@ -25,6 +25,7 @@ use ratatui::text::Line;
 
 use super::blocks::{BlockContext, Rendered};
 use crate::components::transcript::{Block, Pulse, RenderCache, Transcript};
+use crate::state::controls::{compaction_marker, strip_markers};
 use crate::state::{ConversationUi, ItemView, LogKey, SessionView, UiPrefs};
 use crate::themes::{Glyphs, Theme};
 
@@ -213,6 +214,10 @@ fn signature(view: &SessionView, entry: &Entry<'_>, expanded: bool, extra: u64) 
         Entry::Item(view_item) => {
             2u8.hash(&mut h);
             item(&mut h, view_item);
+            // Compaction lines change with the compaction events.
+            if view_item.item.kind == ItemKind::StatusUpdate {
+                view.compactions.len().hash(&mut h);
+            }
             // Approval items change with the pending approvals.
             if matches!(
                 view_item.item.kind,
@@ -335,9 +340,13 @@ fn render_entry(
                 _ => context.other(item),
             },
             ItemKind::StatusUpdate => match item.item.typed_payload() {
-                Ok(ItemPayload::StatusUpdate(p)) => {
-                    context.system(p.phase.as_deref().unwrap_or_default(), &p.message)
-                }
+                Ok(ItemPayload::StatusUpdate(p)) => match compaction_marker(&p.message) {
+                    Some(marker) => context.compaction(item, &marker),
+                    None => context.system(
+                        p.phase.as_deref().unwrap_or_default(),
+                        &strip_markers(&p.message),
+                    ),
+                },
                 _ => context.other(item),
             },
             _ => context.other(item),
@@ -362,6 +371,7 @@ pub fn ensure<'c>(
     params.color.hash(&mut layout);
     (prefs.markdown, prefs.highlighting, prefs.expand_tools).hash(&mut layout);
     (prefs.preview_lines, prefs.measure).hash(&mut layout);
+    prefs.expand_key.hash(&mut layout);
     conversation.detailed.hash(&mut layout);
     let layout = layout.finish();
 
@@ -395,6 +405,7 @@ pub fn ensure<'c>(
         highlighter: prefs.highlighting.then_some(highlighter),
         preview: usize::from(prefs.preview_lines),
         detailed: conversation.detailed,
+        expand_key: prefs.expand_key,
     };
     let waiting: HashSet<String> = transcript
         .blocks()

@@ -118,10 +118,12 @@ was already documented in `application-services.md`; nothing here widens that wi
 * A rejected, expired or cancelled approval never produces a permit: the broker derives the
   authorization from the row's status, and `ApprovalStatus` has no edge from `Expired` to
   `Approved`.
-* "Allow for this session / project" grants are supported by the broker and persisted by
-  `StoredPolicyStore`, but `permission.approve` does not yet pass a grant specification to the
-  broker (`ApprovalService::approve` takes none). Follow-up: carry `scope` from
-  `PermissionApproveParams` into a `GrantSpec`.
+* "Allow for this session / workspace / project" grants are supported by the broker and persisted
+  by `StoredPolicyStore`. `permission.approve {scope}` carries the scope through
+  `ApprovalService::decide_with_grant` to `ApprovalPolicyEngine::create_grant`, implemented by
+  the daemon's `PolicyAdmin` with the broker's own grant rules over the stored subject (amendment,
+  see `permissions-and-approvals.md`, "Grants through the protocol"). The broker advertises the
+  acceptable scopes in `ApprovalRequest::offered_scopes`.
 * Multi-approver rules are enforced by the repository's atomic `decide`; the broker's own
   `resolve` entry point is not reachable from the protocol and is kept only for embedding.
 

@@ -381,6 +381,9 @@ pub struct SessionView {
     pub undecodable_events: u64,
     /// Items evicted locally because of [`MAX_ITEMS`].
     pub evicted_items: u64,
+    /// `context.compacted` / `context.compaction_skipped` events seen while
+    /// the view was open, oldest first (bounded).
+    pub compactions: Vec<super::controls::CompactionNote>,
     revision: u64,
 }
 
@@ -432,6 +435,7 @@ impl SessionView {
             unknown_events: 0,
             undecodable_events: 0,
             evicted_items: 0,
+            compactions: Vec::new(),
             revision: 0,
         };
         view.load(snapshot);
@@ -444,6 +448,34 @@ impl SessionView {
         self.history.clear();
         self.history_cursor = None;
         self.load(snapshot);
+    }
+
+    /// Replaces the durable part of the model with a fresh snapshot of the
+    /// same session, keeping what was streamed live: an item the snapshot
+    /// still has keeps its streamed text unless the snapshot's is final or
+    /// longer (the same rule as a durable item update), so live deltas
+    /// continue where they were.
+    ///
+    /// Used when the stream delivered an event this version could not
+    /// decode: the snapshot is the server's authoritative state.
+    pub fn refresh(&mut self, snapshot: SessionSnapshot) {
+        let previous = std::mem::take(&mut self.items);
+        self.rebuild(snapshot);
+        for view in &mut self.items {
+            if let Some(old) = previous.iter().find(|old| old.item.id == view.item.id) {
+                let mut merged = old.clone();
+                merged.replace(view.item.clone());
+                *view = merged;
+            }
+        }
+        // Items still streaming that the server has not recorded yet stay.
+        let streaming: Vec<ItemView> = previous
+            .into_iter()
+            .filter(|old| !old.item.status.is_final())
+            .filter(|old| !self.items.iter().any(|v| v.item.id == old.item.id))
+            .collect();
+        self.items.extend(streaming);
+        self.trim_items();
     }
 
     /// Changes whenever anything in the view changes. Renderers compare it
@@ -470,8 +502,8 @@ impl SessionView {
     /// Applies a live text delta that is not part of the durable event log
     /// (the SDK's unsequenced stream updates). It never advances
     /// [`Self::last_sequence`]; the durable `item.completed` remains
-    /// authoritative. Returns false when the item is unknown or `field` is
-    /// not `text`.
+    /// authoritative. An unknown item becomes a provisional in-progress
+    /// assistant message. Returns false when `field` is not `text`.
     pub fn apply_live_delta(
         &mut self,
         item_id: &ItemId,
@@ -482,12 +514,45 @@ impl SessionView {
         if field != "text" {
             return false;
         }
+        if !self.items.iter().any(|i| &i.item.id == item_id) {
+            // Text can stream before the durable `item.created` of its item
+            // (the live path is shorter, `docs/api/events.md`; the daemon
+            // records the item when the model's reply is complete). Show it
+            // in a provisional assistant item; the durable item replaces it.
+            let Some(provisional) = self.provisional_item(item_id) else {
+                return false;
+            };
+            self.items.push(ItemView::new(provisional));
+            self.trim_items();
+        }
         let Some(view) = self.items.iter_mut().rev().find(|i| &i.item.id == item_id) else {
             return false;
         };
         view.apply_delta(offset, delta);
         self.touch();
         true
+    }
+
+    /// An empty in-progress assistant message with id `item_id`, placed
+    /// after everything known.
+    fn provisional_item(&self, item_id: &ItemId) -> Option<Item> {
+        let next = self
+            .items
+            .last()
+            .map_or(0, |i| i.item.sequence)
+            .max(self.last_sequence)
+            .saturating_add(1);
+        serde_json::from_value(serde_json::json!({
+            "id": item_id,
+            "session_id": self.session.id,
+            "turn_id": self.session.current_turn_id,
+            "kind": "assistant_message",
+            "status": "in_progress",
+            "sequence": next,
+            "created_at": self.session.last_activity_at.unwrap_or(self.session.updated_at),
+            "payload": {"type": "assistant_message", "text": ""},
+        }))
+        .ok()
     }
 
     fn load(&mut self, snapshot: SessionSnapshot) {
@@ -823,7 +888,7 @@ impl SessionView {
             | et::PERMISSION_REJECTED
             | et::PERMISSION_EXPIRED => {
                 let Ok(payload) = event.payload_as::<PermissionEventPayload>() else {
-                    return false;
+                    return self.resolve_by_id(event, notices);
                 };
                 let approval = payload.approval;
                 self.pending_approvals.retain(|a| a.id != approval.id);
@@ -892,10 +957,55 @@ impl SessionView {
                 self.log_mut(LogKey::Tool(payload.tool_execution_id.to_string()))
                     .append(&payload.chunk);
             }
+            super::controls::CONTEXT_COMPACTED | super::controls::CONTEXT_COMPACTION_SKIPPED => {
+                if let Some(note) = super::controls::CompactionNote::from_event(event) {
+                    if self.compactions.len() >= super::controls::MAX_COMPACTION_NOTES {
+                        self.compactions.remove(0);
+                    }
+                    self.compactions.push(note);
+                }
+            }
             // Everything else (tool/execution/provider/worker/checkpoint/replay
             // lifecycle, future event types) only feeds the activity timeline.
             _ => {}
         }
+        true
+    }
+
+    /// The outcome of an approval from a payload that names it only by id:
+    /// `{approval_id, decisions: [{decided_by, client_id, ...}]}` for
+    /// `permission.approved|rejected`, `{approval_id, expired_at}` for
+    /// `permission.expired` (the daemon's own payloads). Enough to close the
+    /// request and say who decided. False when even that is missing.
+    fn resolve_by_id(&mut self, event: &EventEnvelope, notices: &mut Vec<Notice>) -> bool {
+        let status = match event.event_type.as_str() {
+            et::PERMISSION_APPROVED => ApprovalStatus::Approved,
+            et::PERMISSION_REJECTED => ApprovalStatus::Rejected,
+            et::PERMISSION_EXPIRED => ApprovalStatus::Expired,
+            _ => return false,
+        };
+        let Some(approval_id) = event
+            .payload
+            .get("approval_id")
+            .and_then(serde_json::Value::as_str)
+            .and_then(|id| id.parse::<ApprovalId>().ok())
+        else {
+            return false;
+        };
+        let decided_by = event
+            .payload
+            .get("decisions")
+            .and_then(serde_json::Value::as_array)
+            .and_then(|decisions| decisions.last())
+            .and_then(|last| last.get("decided_by").or_else(|| last.get("client_id")))
+            .and_then(serde_json::Value::as_str)
+            .map(str::to_owned);
+        self.pending_approvals.retain(|a| a.id != approval_id);
+        notices.push(Notice::ApprovalResolved {
+            approval_id,
+            status,
+            decided_by,
+        });
         true
     }
 

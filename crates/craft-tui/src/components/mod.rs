@@ -38,4 +38,5 @@ pub mod markdown;
 pub mod rich;
 pub mod text;
 pub mod transcript;
+pub mod vim;
 pub mod widgets;

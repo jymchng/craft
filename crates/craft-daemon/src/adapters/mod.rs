@@ -19,29 +19,37 @@
 //! | [`ManagedProcessControl`] | `craft_server::ProcessControl` | `craft_execution::ProcessManager` |
 //! | [`ProcessEventRecorder`] | (owned task) | `ProcessRepo`, `EventStore` |
 //! | [`RegistryModelCatalog`] | `craft_application::services::ModelCatalog` | `craft_provider::ProviderRegistry` |
+//! | [`SkillsAdapter`] | `craft_runtime::context::SkillProvider`, `craft_application::ports::SkillCatalog` | `craft_skills::SkillRegistry` |
 
 mod admission;
 mod approval;
 mod artifact_store;
 mod catalog;
 mod conversation;
+mod delegation;
 mod executors;
 mod process;
 mod publisher;
+mod skills;
+mod snapshot_files;
 mod usage;
 mod workspace_inspector;
 mod workspace_ops;
 
 pub use admission::{AdmittingRunner, WORKSPACE_UNAVAILABLE_CODE, WorkspaceAdmission};
 pub use approval::{
-    DurableApprovalSink, LogAuditSink, StoredPolicyStore, configured_rules, default_effect,
+    DurableApprovalSink, LogAuditSink, PolicyAdmin, StoredPolicyStore, configured_rules,
+    default_effect,
 };
 pub use artifact_store::FsArtifactStore;
 pub use catalog::RegistryModelCatalog;
-pub use conversation::RepoConversationSource;
+pub use conversation::{ExecutorProjectFiles, RepoConversationSource};
+pub use delegation::OrchestrationBackend;
 pub use executors::WorkspaceExecutor;
 pub use process::{ManagedProcessControl, ProcessEventRecorder};
 pub use publisher::StoreEventPublisher;
+pub use skills::SkillsAdapter;
+pub use snapshot_files::{FsSnapshotBlobs, LocalWorkspaceFiles};
 pub use usage::{StoreUsageSink, UsageAccountingGateway};
 pub use workspace_inspector::ExecutorWorkspaceInspector;
 pub use workspace_ops::GitWorkspaceOps;

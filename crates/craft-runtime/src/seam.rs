@@ -9,7 +9,7 @@ use std::sync::Arc;
 
 use async_trait::async_trait;
 use craft_application::ports::WorkerGateway;
-use craft_domain::entities::FencingToken;
+use craft_domain::entities::{FencingToken, SkillActivation};
 use craft_domain::ids::{ApprovalId, ExecutionId, ExecutorId, TurnId, WorkspaceId};
 use serde::{Deserialize, Serialize};
 use tokio::sync::mpsc;
@@ -42,6 +42,9 @@ pub struct TurnAssignment {
     /// load its resume context (checkpoint + later events) and must NEVER
     /// re-execute side-effecting tool calls that already started.
     pub resume: bool,
+    /// Skills the user explicitly activated for this turn (from the durable
+    /// turn record, so a resumed turn sees the same activation).
+    pub activated_skills: Vec<SkillActivation>,
 }
 
 /// How a turn ended from the runner's point of view. The worker host

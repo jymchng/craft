@@ -258,12 +258,20 @@ mod tests {
         std::fs::write(&file, "be terse").unwrap();
         let path = file.to_str().unwrap();
         assert!(check_local_file(path).is_ok());
-        assert!(check_local_file("CLAUDE.md").unwrap_err().contains("absolute"));
+        assert!(
+            check_local_file("CLAUDE.md")
+                .unwrap_err()
+                .contains("absolute")
+        );
         assert!(check_local_file("-rf").unwrap_err().contains("absolute"));
         let dotted = format!("{}/../CLAUDE.md", dir.path().display());
         assert!(check_local_file(&dotted).unwrap_err().contains("leaves"));
         let missing = format!("{}/missing.md", dir.path().display());
-        assert!(check_local_file(&missing).unwrap_err().contains("not on this machine"));
+        assert!(
+            check_local_file(&missing)
+                .unwrap_err()
+                .contains("not on this machine")
+        );
         assert!(
             check_local_file(dir.path().to_str().unwrap())
                 .unwrap_err()

@@ -1,0 +1,28 @@
+---
+source: crates/craft-tui/src/testing/memory_snapshots.rs
+expression: "h.screen(width, height)"
+---
+craft · Fix the bug
+❯ How do we deploy?
+
+● Reading the docs first.
+
+• Loaded docs/CLAUDE.md
+
+• Recalled 2 memories
+
+• Saved memory: deploy-steps (project)
+
+
+
+
+
+
+
+
+
+
+
+────────────────────────────────────────────────────────────────────────────────
+❯ Message craft, / for commands, @ for paths
+idle · viewing (not attached) · connected                        ? for shortcuts

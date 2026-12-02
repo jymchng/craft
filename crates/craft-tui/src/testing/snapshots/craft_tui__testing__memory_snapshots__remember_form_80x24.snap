@@ -1,0 +1,28 @@
+---
+source: crates/craft-tui/src/testing/memory_snapshots.rs
+expression: "h.screen(width, height)"
+---
+craft · Fix the bug › Remember
+
+╭ Remember ────────────────────────────────────────────────────────────────────╮
+│  Remember  Deploys go through make release, never by hand                    │
+│  Type      feedback  (how you want the agent to work)                        │
+│  Scope     project  (every session of this project)                          │
+│  Name      deploys-go-through-make-release-never  (from the text)            │
+│▶ Save      press Enter to save                                               │
+│                                                                              │
+│Up/Down or Tab moves, Enter next field / save, Esc cancels. The agent sees th…│
+│                                                                              │
+│                                                                              │
+│                                                                              │
+│                                                                              │
+│                                                                              │
+│                                                                              │
+│                                                                              │
+│                                                                              │
+│                                                                              │
+│                                                                              │
+│                                                                              │
+╰──────────────────────────────────────────────────────────────────────────────╯
+❯ Message craft, / for commands, @ for paths
+idle · viewing (not attached) · connected                                F1 help

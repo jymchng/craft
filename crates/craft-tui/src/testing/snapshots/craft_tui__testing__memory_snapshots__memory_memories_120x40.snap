@@ -1,0 +1,44 @@
+---
+source: crates/craft-tui/src/testing/memory_snapshots.rs
+expression: "h.screen(width, height)"
+---
+craft · Fix the bug › Memory
+
+            ╭ Memory ──────────────────────────────────────────────────────────────────────────────────────╮
+            │ Instructions (5)   Memories (3)    Tab switches, Esc closes                                  │
+            │                                                                                              │
+            │Scope: all · Type: all · Deleted: hidden                                                      │
+            │▶  deploy-steps               project   project   r3   3 days   Deploys go through make relea…│
+            │  !review-style               feedback  project   r1   3 days   Prefer small PRs with a test …│
+            │   prefers-terse              user      user      r1   3 days   Wants terse answers           │
+            │                                                                                              │
+            │                                                                                              │
+            │                                                                                              │
+            │                                                                                              │
+            │                                                                                              │
+            │                                                                                              │
+            │                                                                                              │
+            │                                                                                              │
+            │                                                                                              │
+            │                                                                                              │
+            │                                                                                              │
+            │                                                                                              │
+            │                                                                                              │
+            │                                                                                              │
+            │                                                                                              │
+            │                                                                                              │
+            │                                                                                              │
+            │                                                                                              │
+            │                                                                                              │
+            │                                                                                              │
+            │                                                                                              │
+            │                                                                                              │
+            │                                                                                              │
+            │                                                                                              │
+            │                                                                                              │
+            │                                                                                              │
+            │                                                                                              │
+            │Enter open · e edit · d delete · s scope · t type · h deleted · Tab instructions              │
+────────────╰──────────────────────────────────────────────────────────────────────────────────────────────╯────────────
+❯ Message craft, / for commands, @ for paths
+idle · viewing (not attached) · connected                                                                        F1 help

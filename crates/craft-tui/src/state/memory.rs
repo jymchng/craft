@@ -738,7 +738,10 @@ mod tests {
 
     #[test]
     fn names_and_descriptions_are_derived_from_the_text() {
-        assert_eq!(slugify("Run `make ci` before PRs!"), "run-make-ci-before-prs");
+        assert_eq!(
+            slugify("Run `make ci` before PRs!"),
+            "run-make-ci-before-prs"
+        );
         assert_eq!(slugify("---"), "");
         assert_eq!(slugify(&"x".repeat(100)).len(), MAX_NAME_CHARS);
         let form = RememberUi {

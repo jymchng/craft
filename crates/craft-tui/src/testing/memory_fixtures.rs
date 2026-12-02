@@ -61,7 +61,15 @@ pub fn listing() -> ResponseData {
                 "Deploys go through make release; never by hand"
             ),
             tainted,
-            summary_json(ME, "prefers-terse", "user", "user", 1, 4, "Wants terse answers"),
+            summary_json(
+                ME,
+                "prefers-terse",
+                "user",
+                "user",
+                1,
+                4,
+                "Wants terse answers"
+            ),
             old,
         ])),
         truncated: false,

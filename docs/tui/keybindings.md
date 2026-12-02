@@ -36,6 +36,8 @@ when this file and the code disagree
 | Every session at a glance (agent hub) | Left twice on an empty composer, `/hub`, `craft agents` |
 | Choose the model | Alt+P or `/model` (Left/Right change the effort) |
 | Review uncommitted changes | `/diff` (Enter or Right opens a file, Left or Esc goes back) |
+| Instruction files and memories | `/memory` (Tab switches; Enter opens a file in `$EDITOR` or a memory; `e` edit, `d` delete, `r` restore a revision, `s` / `t` / `h` filters) |
+| Remember something | `/remember [type] <text>` (one Enter saves to the project) |
 | Any command | F2 (Ctrl+G outside the composer) |
 | Shortcuts, help | `?` on an empty composer, F1 |
 
@@ -55,7 +57,7 @@ when this file and the code disagree
 | `component:list` | an overlay with a list has the focus |
 | `component:search` | the search field of the session browser |
 | `component:palette` | the command palette |
-| `component:form` | the new-session form |
+| `component:form` | the new-session and `/remember` forms |
 | `screen:agents` | the agent hub (its dispatch input has the focus: no `component:list`, so printable keys are text) |
 | `screen:<route>` | that overlay is open |
 
@@ -183,6 +185,14 @@ A key that no binding claims is text for the focused input.
 | screen:agents | Up | `ui.up` | Up |
 | screen:diff | Right | `ui.next_tab` | Next tab or choice |
 | screen:diff | Left | `ui.prev_tab` | Previous tab or choice |
+| screen:memory | d | `memory.delete` | Delete the memory |
+| screen:memory | h | `memory.deleted` | Show or hide deleted memories |
+| screen:memory | e | `memory.edit` | Edit the memory (or open the file) |
+| screen:memory | r | `memory.restore` | Restore the selected revision |
+| screen:memory | s | `memory.scope` | Filter by scope |
+| screen:memory | t | `memory.type` | Filter by type |
+| screen:memory | Right | `ui.next_tab` | Next tab or choice |
+| screen:memory | Left | `ui.prev_tab` | Previous tab or choice |
 | screen:model | Right | `ui.next_tab` | Next tab or choice |
 | screen:model | Left | `ui.prev_tab` | Previous tab or choice |
 | screen:sessions | n | `nav.new-session` | New session form |
@@ -228,6 +238,9 @@ Notes:
   between focused transcript items when one is focused, and in the text
   otherwise (history at the first and last line). Up on an empty composer
   first takes back the newest queued input.
+* In `/memory` the letter keys act on the Memories tab (`s`, `t` and `h`
+  switch to it); on the Instructions tab `e` is the same as Enter: open the
+  selected file in `$EDITOR`. Delete and restore always ask first.
 
 ## Editing text in the composer
 

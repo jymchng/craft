@@ -24,10 +24,10 @@
 //! pure state transition.
 
 mod controls;
-mod memory;
 #[cfg(test)]
 mod ergonomics_tests;
 mod hub;
+mod memory;
 mod responses;
 
 pub use hub::{LEFT_HINT, dispatch_title};

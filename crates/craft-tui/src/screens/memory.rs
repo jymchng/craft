@@ -398,16 +398,13 @@ fn selected_revision(cache: &MemoryCache, detail: &MemoryDetailUi) -> Option<u32
 /// the selected row.
 fn target(ui: &MemoryUi, cache: &MemoryCache) -> Option<(MemorySummary, bool)> {
     if let Some(detail) = &ui.detail {
-        let summary = cache
-            .entry(&detail.memory_id)
-            .cloned()
-            .or_else(|| {
-                cache
-                    .detail
-                    .as_ref()
-                    .filter(|d| d.summary.memory_id == detail.memory_id)
-                    .map(|d| d.summary.clone())
-            })?;
+        let summary = cache.entry(&detail.memory_id).cloned().or_else(|| {
+            cache
+                .detail
+                .as_ref()
+                .filter(|d| d.summary.memory_id == detail.memory_id)
+                .map(|d| d.summary.clone())
+        })?;
         return Some((summary, true));
     }
     ui.selected_entry(cache).map(|e| (e.clone(), false))
@@ -427,7 +424,11 @@ impl MemoryScreen {
     }
 
     #[allow(clippy::too_many_lines)]
-    fn memories_update(ui: &mut UiState, ctx: &UpdateContext<'_>, action: &UiAction) -> Vec<TuiAction> {
+    fn memories_update(
+        ui: &mut UiState,
+        ctx: &UpdateContext<'_>,
+        action: &UiAction,
+    ) -> Vec<TuiAction> {
         let cache = &ctx.app.memory;
         let len = ui.memory.visible(cache).len();
         match action {
@@ -457,7 +458,10 @@ impl MemoryScreen {
             },
             UiAction::Last => match ui.memory.detail.as_mut() {
                 Some(detail) => {
-                    detail.revision = cache.revisions.as_ref().map_or(0, |r| r.len().saturating_sub(1));
+                    detail.revision = cache
+                        .revisions
+                        .as_ref()
+                        .map_or(0, |r| r.len().saturating_sub(1));
                 }
                 None => ui.memory.selected = len.saturating_sub(1),
             },
@@ -628,7 +632,8 @@ impl MemoryScreen {
         let theme = ctx.theme;
         let memory = &state.app.memory;
         if !state.client.caps.memory.instructions {
-            let text = format!("Listing instruction files is {NOT_AVAILABLE} (instructions.resolve)");
+            let text =
+                format!("Listing instruction files is {NOT_AVAILABLE} (instructions.resolve)");
             widgets::empty_state(frame, area, &text, theme);
             return;
         }
@@ -641,12 +646,21 @@ impl MemoryScreen {
             return;
         };
         let width = usize::from(area.width);
-        let mut lines = vec![text_line(&instruction_header(result), theme.accent, width, ctx.glyphs)];
+        let mut lines = vec![text_line(
+            &instruction_header(result),
+            theme.accent,
+            width,
+            ctx.glyphs,
+        )];
         if area.height < 4 {
             frame.render_widget(Paragraph::new(lines), area);
             return;
         }
-        let selected = state.ui.memory.instruction.min(result.entries.len().saturating_sub(1));
+        let selected = state
+            .ui
+            .memory
+            .instruction
+            .min(result.entries.len().saturating_sub(1));
         let detail = result
             .entries
             .get(selected)
@@ -672,7 +686,10 @@ impl MemoryScreen {
         };
         let detail_rows = (detail.len() + 1).min(height.saturating_sub(diag_rows + 3));
         let list_rows = height.saturating_sub(1 + detail_rows + diag_rows).max(1);
-        frame.render_widget(Paragraph::new(std::mem::take(&mut lines)), Rect { height: 1, ..area });
+        frame.render_widget(
+            Paragraph::new(std::mem::take(&mut lines)),
+            Rect { height: 1, ..area },
+        );
         let list_area = Rect {
             y: area.y + 1,
             height: u16::try_from(list_rows).unwrap_or(1),
@@ -771,7 +788,8 @@ impl MemoryScreen {
             let selected = ui.selected.min(rows.len().saturating_sub(1));
             widgets::list(frame, list_area, &rows, selected, theme, ctx.glyphs);
         }
-        let hint = "Enter open · e edit · d delete · s scope · t type · h deleted · Tab instructions";
+        let hint =
+            "Enter open · e edit · d delete · s scope · t type · h deleted · Tab instructions";
         frame.render_widget(
             Paragraph::new(vec![text_line(hint, theme.dim, width, ctx.glyphs)]),
             Rect {
@@ -841,7 +859,10 @@ impl MemoryScreen {
         }
         if body.len() > start + body_rows {
             lines.push(text_line(
-                &format!("  ... {} more line(s): PageDown", body.len() - start - body_rows),
+                &format!(
+                    "  ... {} more line(s): PageDown",
+                    body.len() - start - body_rows
+                ),
                 theme.dim,
                 width,
                 glyphs,
@@ -903,7 +924,10 @@ fn tab_spans(state: &AppState, theme: &Theme) -> Vec<Span<'static>> {
         .entries
         .as_ref()
         .map(|e| {
-            let active = e.iter().filter(|m| m.status == MemoryStatus::Active).count();
+            let active = e
+                .iter()
+                .filter(|m| m.status == MemoryStatus::Active)
+                .count();
             format!(" ({active})")
         })
         .unwrap_or_default();
@@ -963,7 +987,9 @@ impl Screen for MemoryScreen {
         }
         match ui.memory.tab {
             MemoryTab::Instructions => match action {
-                UiAction::Screen(name) if matches!(name.as_str(), "edit" | "delete" | "restore") => {
+                UiAction::Screen(name)
+                    if matches!(name.as_str(), "edit" | "delete" | "restore") =>
+                {
                     // Memory keys on the Instructions tab: Enter edits a file.
                     if name == "edit" {
                         return Self::instructions_update(ui, ctx, &UiAction::Activate);

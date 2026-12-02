@@ -166,7 +166,13 @@ impl Screen for RememberScreen {
                 field.extend(
                     pasted
                         .chars()
-                        .map(|c| if c == '\n' && field_index == NAME { ' ' } else { c })
+                        .map(|c| {
+                            if c == '\n' && field_index == NAME {
+                                ' '
+                            } else {
+                                c
+                            }
+                        })
                         .filter(|c| *c == '\n' || !c.is_control())
                         .take(room),
                 );
@@ -295,7 +301,11 @@ impl Screen for RememberScreen {
                 lines.push(Line::from(rich::truncate(
                     vec![
                         Span::styled(
-                            format!("{pointer} {} ({kind}, {scope}, r{})", one_line(&duplicate.name, 64), duplicate.revision),
+                            format!(
+                                "{pointer} {} ({kind}, {scope}, r{})",
+                                one_line(&duplicate.name, 64),
+                                duplicate.revision
+                            ),
                             style,
                         ),
                         Span::styled(
@@ -357,7 +367,10 @@ mod tests {
         assert_eq!(draft.memory_type.as_str(), "project");
         assert_eq!(draft.scope.as_str(), "project");
         assert_eq!(draft.description, "Deploys go through `make release`");
-        assert_eq!(draft.body, "Deploys go through `make release`\nnever by hand");
+        assert_eq!(
+            draft.body,
+            "Deploys go through `make release`\nnever by hand"
+        );
         assert!(super::draft(&RememberUi::default()).is_err());
     }
 }

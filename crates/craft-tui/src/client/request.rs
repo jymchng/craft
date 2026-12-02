@@ -14,9 +14,10 @@ use craft_protocol::dto::{
 use craft_protocol::dto::{Memory, MemoryRevisionInfo, MemorySummary};
 use craft_protocol::ids::{ApprovalId, MemoryId, SessionId, TurnId, WorkspaceId};
 use craft_protocol::methods::{
-    InstructionsResolveResult, MemoryChangesResult, MemorySaveResult, RewindMode, SessionCompactResult, SessionContextResult, SessionCreateParams,
-    SessionRewindResult, SessionSetModelResult, SessionUsageResult, TurnCheckpoint,
-    WorkspaceDiffResult, WorkspaceListFilesResult, WorkspaceStatusResult,
+    InstructionsResolveResult, MemoryChangesResult, MemorySaveResult, RewindMode,
+    SessionCompactResult, SessionContextResult, SessionCreateParams, SessionRewindResult,
+    SessionSetModelResult, SessionUsageResult, TurnCheckpoint, WorkspaceDiffResult,
+    WorkspaceListFilesResult, WorkspaceStatusResult,
 };
 
 use crate::events::TuiFailure;

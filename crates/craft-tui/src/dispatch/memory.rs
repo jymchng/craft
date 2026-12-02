@@ -345,7 +345,12 @@ fn same_session(cx: &Cx<'_>, session: &SessionId) -> bool {
 
 /// The open entry's id, if `/memory` shows one.
 fn open_detail(cx: &Cx<'_>) -> Option<MemoryId> {
-    cx.state.ui.memory.detail.as_ref().map(|d| d.memory_id.clone())
+    cx.state
+        .ui
+        .memory
+        .detail
+        .as_ref()
+        .map(|d| d.memory_id.clone())
 }
 
 /// After a write: the entry goes into the list and, when it is open, the
@@ -390,7 +395,10 @@ pub(super) fn on_success(
                 memory.instructions_error = None;
             }
         }
-        (ClientRequest::ListMemories { session_id }, ResponseData::Memories { items, truncated }) => {
+        (
+            ClientRequest::ListMemories { session_id },
+            ResponseData::Memories { items, truncated },
+        ) => {
             if same_session(cx, &session_id) {
                 cx.state.app.memory.set_entries(items, truncated);
                 let visible = cx.state.ui.memory.visible(&cx.state.app.memory).len();
@@ -413,8 +421,8 @@ pub(super) fn on_success(
                 cx.state.app.memory.upsert(&memory.summary);
             }
             let wanted = open_detail(cx).as_ref() == Some(&memory_id);
-            let edit = revision.is_none()
-                && cx.state.app.memory.pending_edit.as_ref() == Some(&memory_id);
+            let edit =
+                revision.is_none() && cx.state.app.memory.pending_edit.as_ref() == Some(&memory_id);
             if edit {
                 cx.state.app.memory.pending_edit = None;
                 if memory.summary.status == MemoryStatus::Deleted {
@@ -515,10 +523,7 @@ pub(super) fn on_success(
             );
             written(cx, &memory);
         }
-        (
-            ClientRequest::RestoreMemory { from_revision, .. },
-            ResponseData::Memory(memory),
-        ) => {
+        (ClientRequest::RestoreMemory { from_revision, .. }, ResponseData::Memory(memory)) => {
             cx.notify(
                 NoticeLevel::Success,
                 format!(
@@ -560,7 +565,10 @@ pub(super) fn on_failure(
             let reason = if missing(failure) {
                 format!("Listing instruction files is {NOT_AVAILABLE}")
             } else {
-                format!("The instruction files could not be resolved: {}", failure.message)
+                format!(
+                    "The instruction files could not be resolved: {}",
+                    failure.message
+                )
             };
             cx.state.app.memory.instructions_error = Some(reason);
             cx.state.ui.notifications.log_only(level, message, now);
@@ -576,7 +584,8 @@ pub(super) fn on_failure(
             cx.state.ui.notifications.log_only(level, message, now);
             failure.is_retryable()
         }
-        ClientRequest::GetMemory { memory_id, .. } | ClientRequest::MemoryRevisions { memory_id, .. } => {
+        ClientRequest::GetMemory { memory_id, .. }
+        | ClientRequest::MemoryRevisions { memory_id, .. } => {
             if cx.state.app.memory.pending_edit.as_ref() == Some(memory_id) {
                 cx.state.app.memory.pending_edit = None;
             }

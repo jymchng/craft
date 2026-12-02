@@ -382,6 +382,8 @@ synopsis, completer, availability condition and handler.
 | `/context` | context window, last request size and compaction of this session | available |
 | `/usage, /cost` | tokens, requests and cost of this session, per model | available |
 | `/diff` | the workspace's uncommitted changes against HEAD, file by file | available |
+| `/memory [instructions\|memories]` | instruction files (CLAUDE.md, AGENTS.md, rules) and saved memories | available |
+| `/remember [type] <text>` | save a memory yourself: pick its scope (project by default) and type | available |
 <!-- /generated:commands -->
 
 Unknown commands produce `unknown command … (did you mean /x?)`.

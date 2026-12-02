@@ -57,7 +57,8 @@ pub struct Written {
 fn conflict(reason: &str, details: Value) -> RpcError {
     let mut details = details;
     details["reason"] = json!(reason);
-    RpcError::from_kind(ErrorKind::SessionConflict, format!("memory {reason}")).with_details(details)
+    RpcError::from_kind(ErrorKind::SessionConflict, format!("memory {reason}"))
+        .with_details(details)
 }
 
 fn summary(memory: &Value) -> Value {
@@ -78,7 +79,10 @@ impl FakeMemory {
 
     fn find(&self, params: &Value) -> Option<usize> {
         if let Some(id) = params["memory_id"].as_str() {
-            return self.entries.iter().position(|e| e.current["memory_id"] == id);
+            return self
+                .entries
+                .iter()
+                .position(|e| e.current["memory_id"] == id);
         }
         let name = params["name"].as_str()?;
         self.entries
@@ -130,7 +134,14 @@ impl FakeMemory {
     }
 
     /// Creates an entry (no session event: another client wrote it).
-    pub fn add(&mut self, name: &str, kind: &str, scope: &str, description: &str, body: &str) -> String {
+    pub fn add(
+        &mut self,
+        name: &str,
+        kind: &str,
+        scope: &str,
+        description: &str,
+        body: &str,
+    ) -> String {
         let id = self.id();
         self.entries.push(Entry {
             current: json!({
@@ -216,8 +227,11 @@ impl FakeMemory {
             }
             "memory.revisions" => {
                 let at = self.find(params).ok_or_else(not_found)?;
-                let items: Vec<Value> =
-                    self.entries[at].history.iter().map(|(i, _)| i.clone()).collect();
+                let items: Vec<Value> = self.entries[at]
+                    .history
+                    .iter()
+                    .map(|(i, _)| i.clone())
+                    .collect();
                 Ok((json!({"items": items}), None))
             }
             "memory.changes" => {
@@ -266,7 +280,10 @@ impl FakeMemory {
                     })
                     .collect();
                 if !clash.is_empty() {
-                    return Err(conflict("already_exists", json!({"near_duplicates": clash})));
+                    return Err(conflict(
+                        "already_exists",
+                        json!({"near_duplicates": clash}),
+                    ));
                 }
                 let id = self.id();
                 self.entries.push(Entry {

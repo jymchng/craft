@@ -14,8 +14,8 @@
 
 pub mod builtin;
 pub mod controls;
-pub mod memory;
 pub mod keybindings;
+pub mod memory;
 #[cfg(test)]
 mod tests;
 

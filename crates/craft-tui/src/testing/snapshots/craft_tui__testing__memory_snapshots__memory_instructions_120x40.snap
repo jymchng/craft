@@ -1,0 +1,44 @@
+---
+source: crates/craft-tui/src/testing/memory_snapshots.rs
+expression: "h.screen(width, height)"
+---
+craft · Fix the bug › Memory
+
+            ╭ Memory ──────────────────────────────────────────────────────────────────────────────────────╮
+            │ Instructions (5)   Memories (3)    Tab switches, Esc closes                                  │
+            │                                                                                              │
+            │5 files in the model's context · 5.2 KB of 40.0 KB budget                                     │
+            │  user     /home/dev/.claude/CLAUDE.md  812 B                                                 │
+            │▶ project  CLAUDE.md  3.4 KB                                                                  │
+            │  project    └ @docs/style.md  600 B                                                          │
+            │  project  docs/CLAUDE.md  300 B  [on demand, untrusted]                                      │
+            │  managed  /etc/craft/managed.md  118 B                                                       │
+            │                                                                                              │
+            │                                                                                              │
+            │                                                                                              │
+            │                                                                                              │
+            │                                                                                              │
+            │                                                                                              │
+            │                                                                                              │
+            │                                                                                              │
+            │                                                                                              │
+            │                                                                                              │
+            │                                                                                              │
+            │                                                                                              │
+            │                                                                                              │
+            │                                                                                              │
+            │                                                                                              │
+            │                                                                                              │
+            │                                                                                              │
+            │                                                                                              │
+            │                                                                                              │
+            │                                                                                              │
+            │                                                                                              │
+            │Label     project instructions, checked into the codebase                                     │
+            │Trust     trusted repository · 3.4 KB injected of 3.4 KB on disk                              │
+            │Enter opens it in $EDITOR on this machine                                                     │
+            │Skipped or cut (1)                                                                            │
+            │! depth_exceeded  /repo/docs/depth5.md: imports nest at most four levels deep                 │
+────────────╰──────────────────────────────────────────────────────────────────────────────────────────────╯────────────
+❯ Message craft, / for commands, @ for paths
+idle · viewing (not attached) · connected                                                                        F1 help

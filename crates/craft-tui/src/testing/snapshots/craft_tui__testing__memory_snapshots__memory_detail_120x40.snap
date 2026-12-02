@@ -1,0 +1,44 @@
+---
+source: crates/craft-tui/src/testing/memory_snapshots.rs
+expression: "h.screen(width, height)"
+---
+craft · Fix the bug › Memory
+
+            ╭ Memory ──────────────────────────────────────────────────────────────────────────────────────╮
+            │ Instructions (5)   Memories (3)    Tab switches, Esc closes                                  │
+            │                                                                                              │
+            │deploy-steps · project · project scope · revision 3                                           │
+            │Deploys go through make release; never by hand                                                │
+            │Written by model in session ses_1 on 2026-11-28 09:30                                         │
+            │Links: release-checklist (related)                                                            │
+            │Claims: Makefile found, --skip-tests missing                                                  │
+            │Body                                                                                          │
+            │  Run `make release` from a clean main.                                                       │
+            │  It tags, builds and uploads; see [[release-checklist]].                                     │
+            │  Never use --skip-tests.                                                                     │
+            │                                                                                              │
+            │                                                                                              │
+            │                                                                                              │
+            │                                                                                              │
+            │                                                                                              │
+            │                                                                                              │
+            │                                                                                              │
+            │                                                                                              │
+            │                                                                                              │
+            │                                                                                              │
+            │                                                                                              │
+            │                                                                                              │
+            │                                                                                              │
+            │                                                                                              │
+            │                                                                                              │
+            │                                                                                              │
+            │                                                                                              │
+            │                                                                                              │
+            │History (Enter view · r restore · e edit · d delete · Esc back)                               │
+            │  r3   updated   model  2026-11-23 09:00                                                      │
+            │▶ r2   updated   user   2026-11-22 09:00                                                      │
+            │  r1   created   model  2026-11-21 09:00                                                      │
+            │                                                                                              │
+────────────╰──────────────────────────────────────────────────────────────────────────────────────────────╯────────────
+❯ Message craft, / for commands, @ for paths
+idle · viewing (not attached) · connected                                                                        F1 help

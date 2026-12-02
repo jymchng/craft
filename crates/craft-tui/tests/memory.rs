@@ -219,7 +219,10 @@ async fn remember_saves_and_offers_the_duplicate_for_update() {
     app.handle(key(KeyCode::Down));
     app.handle(key(KeyCode::Enter));
     screen_shows(&mut app, "Already remembered").await;
-    assert_eq!(app.state().ui.navigation.current().as_str(), routes::REMEMBER);
+    assert_eq!(
+        app.state().ui.navigation.current().as_str(),
+        routes::REMEMBER
+    );
     app.handle(key(KeyCode::Enter));
     until(&mut app, "the update instead", |s| {
         s.ui.notifications
@@ -260,7 +263,11 @@ async fn the_list_follows_other_writers_and_resyncs_after_pruning() {
         .iter()
         .map(|r| r["params"]["since"].as_u64().unwrap())
         .collect();
-    assert_eq!(since.last(), Some(&3), "continued from resync_from: {since:?}");
+    assert_eq!(
+        since.last(),
+        Some(&3),
+        "continued from resync_from: {since:?}"
+    );
     app.shutdown(Duration::from_secs(3)).await;
 }
 

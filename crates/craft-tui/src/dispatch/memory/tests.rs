@@ -19,8 +19,7 @@ use crate::state::{Caps, ControlCaps, Dialog, MemoryCaps};
 use crate::testing::fixtures::{Harness, SES, item, now, sid};
 use crate::testing::key;
 use crate::testing::memory_fixtures::{
-    BODY, DEPLOY, OLD, answer, from, memory, memory_json, memory_open, revisions, rpc_failure,
-    take,
+    BODY, DEPLOY, OLD, answer, from, memory, memory_json, memory_open, revisions, rpc_failure, take,
 };
 
 fn open_detail(h: &mut Harness) {
@@ -87,7 +86,10 @@ fn enter_opens_owned_instruction_files_and_never_managed_ones() {
         path: "/repo/CLAUDE.md".to_owned(),
         result: Ok(()),
     }));
-    assert!(h.last_notice().contains("the next model request reads it again"));
+    assert!(
+        h.last_notice()
+            .contains("the next model request reads it again")
+    );
     assert!(
         h.take_request(|r| matches!(r, ClientRequest::ResolveInstructions { .. }))
             .is_some()
@@ -100,7 +102,10 @@ fn enter_opens_owned_instruction_files_and_never_managed_ones() {
     h.event(key(KeyCode::Enter));
     assert!(!h.effects.iter().any(|e| matches!(e, Effect::OpenFile(_))));
     assert_eq!(h.last_notice(), "Managed policy files are read-only here");
-    assert!(h.screen(120, 40).contains("A managed policy file: read-only here"));
+    assert!(
+        h.screen(120, 40)
+            .contains("A managed policy file: read-only here")
+    );
     // A failed editor is reported, nothing else happens.
     h.event(TuiEvent::Input(InputEvent::FileEdited {
         path: "/x".to_owned(),
@@ -226,12 +231,7 @@ fn edit_sends_the_new_body_against_the_revision_it_was_made_from() {
             .is_some(),
         "the history is read again"
     );
-    let listed = h
-        .state
-        .app
-        .memory
-        .entry(&DEPLOY.parse().unwrap())
-        .unwrap();
+    let listed = h.state.app.memory.entry(&DEPLOY.parse().unwrap()).unwrap();
     assert_eq!(listed.revision, 4);
 }
 
@@ -462,7 +462,10 @@ fn a_near_duplicate_is_offered_for_update_instead() {
             ]}),
         ),
     );
-    assert!(h.last_notice().contains("pick it below to update it instead"));
+    assert!(
+        h.last_notice()
+            .contains("pick it below to update it instead")
+    );
     assert_eq!(h.route(), routes::REMEMBER, "the form stays");
     let screen = h.screen(120, 40);
     assert!(
@@ -544,7 +547,11 @@ fn changes(items: serde_json::Value, next: u64, more: bool) -> ResponseData {
 #[test]
 fn the_list_stays_live_through_the_change_feed() {
     let mut h = memory_open();
-    assert_eq!(h.state.app.memory.cursor, Some(9), "the newest listed change");
+    assert_eq!(
+        h.state.app.memory.cursor,
+        Some(9),
+        "the newest listed change"
+    );
     // A memory event of this session asks the feed.
     h.emit(
         "memory.deleted",

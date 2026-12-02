@@ -60,9 +60,7 @@ pub fn definitions() -> Vec<CommandDefinition> {
                     "" | "instructions" => "instructions",
                     "memories" | "memory" => "memories",
                     other => {
-                        return Err(format!(
-                            "`{other}` is not a tab (instructions, memories)"
-                        ));
+                        return Err(format!("`{other}` is not a tab (instructions, memories)"));
                     }
                 };
                 Ok(vec![
@@ -92,7 +90,12 @@ pub fn definitions() -> Vec<CommandDefinition> {
         .slash("remember")
         .args("[type] <text>")
         .describe("save a memory yourself: pick its scope (project by default) and type")
-        .completer(|_, _| REMEMBER_TYPES.iter().map(|t| t.as_str().to_owned()).collect())
+        .completer(|_, _| {
+            REMEMBER_TYPES
+                .iter()
+                .map(|t| t.as_str().to_owned())
+                .collect()
+        })
         .available(|state| {
             need_session(state).and_then(|()| {
                 if state.client.caps.memory.save {

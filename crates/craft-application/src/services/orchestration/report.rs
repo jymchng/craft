@@ -913,6 +913,20 @@ fn extract_json(text: &str) -> Option<serde_json::Value> {
     (start < end).then(|| parse(&text[start..=end])).flatten()
 }
 
+/// The error of a delegation stopped by its timeout.
+pub(super) fn timeout_error(d: &AgentDelegation) -> ErrorInfo {
+    let limit = d
+        .timeout_secs
+        .map_or_else(|| "its".to_owned(), |s| format!("its {s} s"));
+    ErrorInfo::new(
+        TIMED_OUT_CODE,
+        format!(
+            "the delegated agent did not finish within {limit} time limit and was stopped; \
+             its partial work stays in the child session"
+        ),
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -950,18 +964,4 @@ mod tests {
         assert_eq!(truncate("abc", 3), "abc");
         assert_eq!(truncate("abcd", 3), "abc\n[truncated]");
     }
-}
-
-/// The error of a delegation stopped by its timeout.
-pub(super) fn timeout_error(d: &AgentDelegation) -> ErrorInfo {
-    let limit = d
-        .timeout_secs
-        .map_or_else(|| "its".to_owned(), |s| format!("its {s} s"));
-    ErrorInfo::new(
-        TIMED_OUT_CODE,
-        format!(
-            "the delegated agent did not finish within {limit} time limit and was stopped; \
-             its partial work stays in the child session"
-        ),
-    )
 }

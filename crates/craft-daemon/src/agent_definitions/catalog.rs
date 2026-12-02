@@ -139,7 +139,7 @@ impl FsAgentCatalog {
 
         for d in &cfg.builtins {
             effective.insert(
-                key(&d.id.to_string()),
+                key(d.id.as_str()),
                 CatalogAgent {
                     definition: d.clone(),
                     source: AgentSource::Builtin,

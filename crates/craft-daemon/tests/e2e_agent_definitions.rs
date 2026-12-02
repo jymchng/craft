@@ -114,7 +114,8 @@ async fn a_custom_agent_runs_with_its_restricted_tools() {
         .as_ref()
         .map(ToString::to_string)
         .unwrap_or_default();
-    assert!(assigned.ends_with("reviewer"), "{assigned}");
+    // Wire agent ids carry the `agt_` prefix over the definition name.
+    assert_eq!(assigned, "agt_reviewer");
     let activity = node.activity.as_ref().unwrap();
     assert_eq!(activity.color.as_deref(), Some("purple"));
     assert_eq!(

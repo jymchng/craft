@@ -226,7 +226,7 @@ request never undoes persisted effects; to stop agent work use `session.interrup
 | `agent.delegate` | `AgentDelegateParams` | `AgentResult` | session editor | `keyed` | Human-initiated delegation: a new task for an existing child (`child_session_id`, refused while it has an active delegation) or, without it, a new child that starts at once. `resume_parent: true` resumes the parent agent with the result (a new parent turn); otherwise the parent only gets `agent.completed` / `agent.failed`. `timeout_secs` as for `agent.spawn`. |
 | `agent.cancel` | `AgentGetParams` | `AgentResult` | session editor | `natural` |  |
 | `agent.inspect` | `AgentGetParams` | `AgentInspectResult` | session observer | `read_only` | The child's last 20 items, last 20 events and its pending approvals. |
-| `agent.definitions.list` | `AgentDefinitionsListParams` | `AgentDefinitionsListResult` | authenticated (session observer with `session_id`) | `read_only` | Built-in, user and project agent definitions visible from the session's workspace (`agents`), hidden or refused ones (`shadowed`), loader `diagnostics` and `workspace_trusted`. The system prompt is not sent (`prompt_bytes`). See `docs/extensions/agents.md`. |
+| `agent.definitions.list` | `AgentDefinitionsListParams` | `AgentDefinitionsListResult` | authenticated | `read_only` | With `session_id`, the caller must also observe that session. Built-in, user and project agent definitions visible from the session's workspace (`agents`), hidden or refused ones (`shadowed`), loader `diagnostics` and `workspace_trusted`. The system prompt is not sent (`prompt_bytes`). See `docs/extensions/agents.md`. |
 
 ### `process.*`
 

@@ -351,12 +351,16 @@ stateDiagram-v2
     Running --> Completed
     Running --> Failed
     Running --> Cancelled
+    Running --> TimedOut
     Failed --> Pending
     Completed --> [*]
     Cancelled --> [*]
+    TimedOut --> [*]
 ```
 
 `failed -> pending` is "retry failed delegation" (attempt counter incremented).
+`running -> timed_out` is a per-delegation wall-clock timeout: the child is cancelled and the
+parent receives a `timed_out` result.
 Delegation depth and fan-out are bounded by `DelegationLimits`
 (default depth 3, 20 children, 20 live descendants per root); a child's budgets are its own.
 

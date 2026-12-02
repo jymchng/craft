@@ -65,10 +65,13 @@ fn tui(home: &CraftHome, name: &str, cols: u16, rows: u16) -> Terminal {
     )
 }
 
-/// Waits for the first frame: the empty conversation and the status line.
+/// Waits for the first frame: the empty conversation and the status line,
+/// which ends with the help hint (`? for shortcuts` while the composer is
+/// empty, `? help` when the row is narrow, else `F1 help`).
 fn first_frame(term: &Terminal) {
     term.wait_for("the first frame", WAIT, |s| {
-        s.contains("No session open") && s.contains("F1 help")
+        s.contains("No session open")
+            && (s.contains("? for shortcuts") || s.contains("? help") || s.contains("F1 help"))
     });
 }
 

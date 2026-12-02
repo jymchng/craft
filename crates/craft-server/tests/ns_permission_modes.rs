@@ -150,15 +150,24 @@ async fn a_tui_client_receives_the_approval_prompt_with_offered_scopes() {
         ev["payload"]["approval"]["request_payload_summary"]["offered_scopes"],
         json!(["once", "session"])
     );
-    // Legacy flat fields are still there.
-    assert_eq!(ev["payload"]["approval_id"], json!(first.id.to_string()));
+    // The payload is exactly the documented `PermissionEventPayload`: no
+    // domain payload field (such as the flat `approval_id`) is on the wire
+    // (event conformance, `docs/api/events.md`).
+    assert_eq!(
+        ev["payload"]
+            .as_object()
+            .unwrap()
+            .keys()
+            .collect::<Vec<_>>(),
+        ["approval"]
+    );
 
     // Live path: a second request while subscribed.
     let second = seed(&fx, &sid, &turn, vec![]).await;
     request_event(&fx, &second).await;
     let ev = loop {
         let ev = wait_for(&tui, "permission.requested").await;
-        if ev["payload"]["approval_id"] == json!(second.id.to_string()) {
+        if ev["payload"]["approval"]["id"] == json!(second.id.to_string()) {
             break ev;
         }
     };

@@ -214,6 +214,52 @@ async fn tool_cycle_persists_call_before_running_and_feeds_the_result_back() {
     assert_eq!(w.invocations().await.len(), 2);
 }
 
+/// Regression: appending a finished call's result must not starve a call
+/// that is still running. The second call holds the store's writer across a
+/// suspension point (a transaction in progress); the first call's result
+/// needs that writer. The batch has to keep driving the second call while it
+/// appends, or the turn deadlocks.
+#[tokio::test]
+async fn appending_a_result_keeps_driving_a_call_that_holds_the_writer() {
+    let provider = MockedProvider::builder()
+        .scenario()
+        .respond_with_tool_calls([
+            MockToolCall::new("c1", "first").arguments(json!({"n": 1})),
+            MockToolCall::new("c2", "holder").arguments(json!({"n": 2})),
+        ])
+        .scenario()
+        .respond_with_text("done")
+        .build()
+        .unwrap();
+    let host = ScriptedToolHost::new()
+        .with_tool(
+            "first",
+            Behavior::Slow(std::time::Duration::from_millis(10), "first-result".into()),
+            SideEffectClass::PureReadOnly,
+        )
+        .with_tool(
+            "holder",
+            Behavior::HoldsWriter(std::time::Duration::from_millis(200), "held-result".into()),
+            SideEffectClass::PureReadOnly,
+        );
+    let w = World::new(provider.clone(), host).await;
+    w.user_says("go").await;
+    let end = tokio::time::timeout(std::time::Duration::from_secs(20), w.run())
+        .await
+        .expect("the batch deadlocked on the writer");
+    assert_eq!(end, TurnEnd::Completed);
+    let results: Vec<String> = w
+        .items()
+        .await
+        .iter()
+        .filter_map(|i| match &i.payload {
+            ItemPayload::ToolResult(r) => Some(r.output.clone()),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(results, vec!["first-result", "held-result"]);
+}
+
 #[tokio::test]
 async fn several_calls_in_one_response_run_and_append_in_call_order() {
     let provider = MockedProvider::builder()
@@ -372,8 +418,8 @@ async fn long_streams_are_coalesced_and_snapshotted_not_per_token() {
     // Deltas are contiguous from 1 and reproduce the text.
     let mut joined = String::new();
     let mut expected_index = 1;
-    for e in w.events() {
-        if let EventPayload::ItemDelta(d) = &e.envelope.payload {
+    for e in w.stream_events() {
+        if let EventPayload::ItemDelta(d) = &e.payload {
             assert_eq!(d.delta_index, expected_index);
             expected_index += 1;
             joined.push_str(&d.text);

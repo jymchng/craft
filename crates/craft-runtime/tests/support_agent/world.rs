@@ -14,7 +14,7 @@ use craft_domain::entities::{
     ProviderInvocation, Runtime, Session, StreamingText, ToolCallPayload, ToolResultPayload,
     UserMessage,
 };
-use craft_domain::events::{Event, EventType};
+use craft_domain::events::{Event, EventType, NewEvent};
 use craft_domain::ids::{
     ExecutionId, ExecutorId, ItemId, SessionId, ToolExecutionId, TurnId, WorkerId,
 };
@@ -101,7 +101,10 @@ impl World {
         .await
         .unwrap();
 
-        let gateway = Arc::new(TestGateway::new(store.clone(), Arc::clone(&clock)));
+        let gateway = Arc::new(
+            TestGateway::new(store.clone(), Arc::clone(&clock))
+                .with_writer(Arc::clone(&host.writer)),
+        );
         let source = Arc::new(StoreSource::new(
             store.clone(),
             session.id,
@@ -323,14 +326,35 @@ impl World {
         self.source.items(&self.session.id).await.unwrap()
     }
 
+    /// The durable events of the session (the event log).
     pub fn events(&self) -> Vec<Event> {
         self.store.all_events(&self.session.id)
     }
 
-    pub fn event_types(&self) -> Vec<EventType> {
-        self.events()
+    /// The ephemeral stream updates of the session (`item.delta`, ...), in
+    /// publish order; the event log never holds them (ADR 0015).
+    pub fn stream_events(&self) -> Vec<NewEvent> {
+        self.gateway
+            .stream
+            .lock()
+            .unwrap()
             .iter()
-            .filter_map(|e| e.envelope.known_type())
+            .filter(|e| e.session_id == self.session.id)
+            .cloned()
+            .collect()
+    }
+
+    /// The durable events, then the stream updates.
+    pub fn envelopes(&self) -> Vec<NewEvent> {
+        let mut all: Vec<NewEvent> = self.events().into_iter().map(|e| e.envelope).collect();
+        all.extend(self.stream_events());
+        all
+    }
+
+    pub fn event_types(&self) -> Vec<EventType> {
+        self.envelopes()
+            .iter()
+            .filter_map(NewEvent::known_type)
             .collect()
     }
 

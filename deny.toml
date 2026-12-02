@@ -1,0 +1,74 @@
+# cargo-deny configuration (docs/development/ci.md, job `deny`).
+#
+# Written for cargo-deny 0.20 (the version CI installs). Reproduce locally with
+#   cargo deny --all-features check
+#
+# Policy:
+# * licenses: only the permissive licenses the dependency graph already uses
+#   are allowed. Copyleft licenses (MPL, LGPL, GPL, AGPL) are not on the list,
+#   so a crate that is available *only* under one of them fails the check. A
+#   crate that offers a choice (`MIT OR MPL-2.0`) passes through the
+#   permissive alternative, which is the license `craft` uses it under.
+# * advisories: every RustSec advisory fails; yanked versions warn.
+# * bans: duplicate versions are reported as warnings (they cost build time
+#   but are not a correctness problem); wildcard version requirements on
+#   registry crates are errors.
+# * sources: crates.io only.
+
+[graph]
+# Empty: evaluate the graph for every target, so Windows- and macOS-only
+# dependencies are checked too.
+targets = []
+all-features = true
+
+[output]
+feature-depth = 1
+
+[advisories]
+ignore = []
+
+[licenses]
+allow = [
+    "Apache-2.0",
+    "Apache-2.0 WITH LLVM-exception",
+    "BSD-3-Clause",
+    "ISC",
+    "MIT",
+    "MIT-0",
+    "Unicode-3.0",
+    "Unicode-DFS-2016",
+    "Zlib",
+]
+confidence-threshold = 0.93
+# Licenses accepted for one crate only, each reviewed when it was added.
+exceptions = [
+    # Mozilla's CA bundle data, as packaged by the rustls project.
+    { allow = ["CDLA-Permissive-2.0"], crate = "webpki-root-certs" },
+    # terminfo database parser used by the TUI stack; WTFPL is permissive but
+    # not OSI-approved, so it is not allowed globally.
+    { allow = ["WTFPL"], crate = "terminfo" },
+]
+
+[licenses.private]
+# Workspace crates are `publish = false`; their own license is still checked.
+ignore = false
+registries = []
+
+[bans]
+multiple-versions = "warn"
+wildcards = "deny"
+# Path dependencies between workspace crates have no version requirement.
+allow-wildcard-paths = true
+highlight = "all"
+workspace-default-features = "allow"
+external-default-features = "allow"
+allow = []
+deny = []
+skip = []
+skip-tree = []
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"
+allow-registry = ["https://github.com/rust-lang/crates.io-index"]
+allow-git = []

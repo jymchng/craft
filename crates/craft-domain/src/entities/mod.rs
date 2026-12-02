@@ -105,7 +105,7 @@ pub use retention::{
 pub use runtime::Runtime;
 pub use session::{
     AttachmentState, Budgets, CompactionStrategy, ContextSettings, ExecutionMode, NewSession,
-    Session, SessionConfig, SessionStatusView, ToolPermissions,
+    Session, SessionConfig, SessionStatusView, TitleSource, ToolPermissions,
 };
 pub use snapshot::{SESSION_SNAPSHOT_SCHEMA_VERSION, SessionSnapshot, Snapshot, SnapshotKind};
 pub use tenancy::{

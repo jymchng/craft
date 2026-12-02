@@ -22,6 +22,7 @@ pub mod external;
 pub mod facade;
 pub mod hub;
 pub mod orchestration;
+pub mod overview;
 pub mod principal;
 pub mod project;
 pub mod recovery;
@@ -61,6 +62,10 @@ pub use facade::{ServiceExtensions, Services};
 pub use hub::{
     CloseReason, EphemeralEvent, EphemeralStats, ResyncReason, SubscribeRequest, Subscription,
     SubscriptionFilter, SubscriptionFrame, SubscriptionHub,
+};
+pub use overview::{
+    ApprovalPage, FeedFilter, FeedFrame, FeedPage, FeedSubscription, GroupMode, HubPreferences,
+    OverviewService, PreferencesView, SeenResult, SessionOverview,
 };
 pub use orchestration::{
     ChildInspection, ChildStop, ChildView, CollectedResult, OrchestrationService, SpawnChild,

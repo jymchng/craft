@@ -43,6 +43,7 @@ use crate::ports::{BlobInfo, ContentHash, PageCursor, PageRequest, SortDirection
 mod approvals;
 mod artifacts;
 mod events;
+mod hub;
 mod misc;
 mod records;
 mod runtime;
@@ -63,6 +64,7 @@ struct BlobState {
 struct Shared {
     state: Mutex<State>,
     blobs: Mutex<BlobState>,
+    hub: Mutex<hub::HubMem>,
     clock: Arc<dyn Clock>,
 }
 
@@ -94,6 +96,7 @@ impl MemoryStore {
             shared: Arc::new(Shared {
                 state: Mutex::new(State::default()),
                 blobs: Mutex::new(BlobState::default()),
+                hub: Mutex::new(hub::HubMem::default()),
                 clock,
             }),
             partial_stream_policy: PartialStreamPolicy::default(),

@@ -26,6 +26,7 @@ mod error;
 mod event_store;
 mod execution;
 mod gateway;
+mod hub_state;
 mod ids;
 mod misc;
 mod page;
@@ -52,6 +53,11 @@ pub use event_store::{
     OutboxEntry, OutboxId, OutboxStore, cursor_expired, cursor_invalid, is_cursor_expired,
 };
 pub use execution::{ExecutionRepo, ProcessRepo, ProviderInvocationRepo, ToolExecutionRepo};
+pub use hub_state::{
+    ActivityKind, Attention, FEED_CURSOR_ENTITY, FeedBounds, FeedData, FeedEntry, FeedKind,
+    FeedScope, HubStateStore, NewFeedEntry, SeenMarker, SessionActivity, SessionHubState,
+    SessionUsage, StoredPreferences, feed_cursor_expired,
+};
 pub use gateway::{
     ApprovalSink, EventPublisher, ProviderUsageSink, ResumeContext, TurnOutcome, WorkerGateway,
 };

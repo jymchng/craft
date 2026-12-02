@@ -68,12 +68,13 @@ use super::hub::SubscriptionHub;
 use super::orchestration::OrchestrationService;
 use super::project::{ProjectService, WorkspaceService};
 use super::recovery::RecoveryService;
-use super::relay::{OutboxRelay, RelayHandle};
+use super::overview::{FanoutSink, OverviewService};
+use super::relay::{OutboxRelay, RelayHandle, RelaySink};
 use super::session::SessionService;
 use super::session_controls::{ControlsConfig, SessionControlService};
 use super::turn::TurnService;
 use super::workspace_view::{NoWorkspaceInspector, WorkspaceInspector, WorkspaceViewService};
-use crate::ports::UsageRepo;
+use crate::ports::{HubStateStore, UsageRepo};
 
 /// Every service, wired over one context and one subscription hub.
 #[derive(Debug, Clone)]
@@ -108,6 +109,10 @@ pub struct Services {
     pub controls: SessionControlService,
     /// Workspace files, git status and diff.
     pub workspace_view: WorkspaceViewService,
+    /// Agent-hub capabilities: feed, attention, preferences, activity and
+    /// usage, cross-session approvals. Disabled until
+    /// [`with_hub_state`](Self::with_hub_state) provides a store.
+    pub overview: OverviewService,
 }
 
 /// The out-call ports of the session controls, wired by the composition root.
@@ -177,9 +182,19 @@ impl Services {
             orchestration: OrchestrationService::new(Arc::clone(&ctx)),
             recovery: RecoveryService::new(Arc::clone(&ctx)),
             diagnostics: DiagnosticsService::new(Arc::clone(&ctx)),
+            overview: OverviewService::disabled(Arc::clone(&ctx)),
             hub,
             ctx,
         }
+    }
+
+    /// Enable the agent-hub capabilities over `store` (the daemon passes its
+    /// SQLite store). Must be called before [`start_relay`](Self::start_relay)
+    /// so the relay also drives the hub projection.
+    #[must_use]
+    pub fn with_hub_state(mut self, store: Arc<dyn HubStateStore>) -> Self {
+        self.overview = OverviewService::new(Arc::clone(&self.ctx), store);
+        self
     }
 
     /// Replace the session-control ports (catalog, usage, inspector).
@@ -200,9 +215,26 @@ impl Services {
     ///
     /// The caller owns the handle: call
     /// [`RelayHandle::shutdown`] (bounded by a deadline) during daemon shutdown.
+    ///
+    /// With a hub store ([`with_hub_state`](Self::with_hub_state)) the relay
+    /// delivers each batch to the hub first and then to the hub projection
+    /// ([`FanoutSink`]).
     #[must_use]
     pub fn start_relay(&self) -> RelayHandle {
-        OutboxRelay::start(Arc::clone(&self.ctx), Arc::clone(&self.hub))
+        OutboxRelay::start_with_sink(Arc::clone(&self.ctx), self.relay_sink())
+    }
+
+    /// The sink [`start_relay`](Self::start_relay) delivers into (also for
+    /// manual relays in tests).
+    #[must_use]
+    pub fn relay_sink(&self) -> Arc<dyn RelaySink> {
+        match self.overview.projector() {
+            Some(projector) => Arc::new(FanoutSink {
+                primary: Arc::clone(&self.hub) as Arc<dyn RelaySink>,
+                projector,
+            }),
+            None => Arc::clone(&self.hub) as Arc<dyn RelaySink>,
+        }
     }
 
     /// Start the approval-expiry sweeper. The caller owns the handle.

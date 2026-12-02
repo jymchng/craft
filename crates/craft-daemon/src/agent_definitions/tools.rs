@@ -71,7 +71,12 @@ pub fn claude_tool(name: &str) -> Option<&'static [&'static str]> {
         "Glob" => &["fs_glob"],
         "Grep" => &["fs_grep"],
         "LS" => &["fs_list"],
-        "Bash" => &["shell_run", "shell_bg_start", "shell_bg_logs", "shell_bg_stop"],
+        "Bash" => &[
+            "shell_run",
+            "shell_bg_start",
+            "shell_bg_logs",
+            "shell_bg_stop",
+        ],
         "BashOutput" => &["shell_bg_logs"],
         "KillShell" | "KillBash" => &["shell_bg_stop"],
         "WebFetch" => &["http_fetch"],
@@ -172,7 +177,12 @@ mod tests {
         let m = map_tool_list(&["Bash".into()]);
         assert_eq!(
             ids(&m),
-            vec!["shell_bg_logs", "shell_bg_start", "shell_bg_stop", "shell_run"]
+            vec![
+                "shell_bg_logs",
+                "shell_bg_start",
+                "shell_bg_stop",
+                "shell_run"
+            ]
         );
     }
 

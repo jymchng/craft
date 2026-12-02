@@ -7,10 +7,12 @@
 
 ## 0. Implemented behaviour
 
-Code: `craft-application::services::orchestration` (+ `orchestration/report.rs`),
+Code: `craft-application::services::orchestration` (+ `orchestration/report.rs`,
+`activity.rs`, `timeout.rs`), `services::agent_catalog` (the definitions port),
 `services::settlement` (the reactor), `craft-tools::delegation` (model-facing tools),
 `craft-daemon::adapters::delegation` (tools over the services),
-`craft-server` `agent.*` handlers.
+`craft-daemon::agent_definitions` (the `.claude/agents` loader), `craft-server` `agent.*`
+handlers.
 
 ### 0.1 Delegations and delivery modes
 
@@ -101,25 +103,40 @@ deliveries, a new turn; its status, turns and items are otherwise untouched.
 
 | Tool | Arguments | Behaviour |
 |---|---|---|
-| `delegate` | `prompt` (required), `description` (3-5 word label = child title), `subagent_type`, `model`, `isolation: "worktree"` (+ `branch`), `budget`, `output_schema`, `expected_output`, `run_in_background`, `wait_timeout_secs` | background by default (Claude Code parity): returns the ids at once and the report arrives as a wake turn; `run_in_background: false` waits (<= 1500 s) and returns the final report |
+| `delegate` | `prompt` (required), `description` (3-5 word label = child title), `subagent_type`, `model`, `isolation: "worktree"` (+ `branch`), `budget` (the child's own), `output_schema`, `expected_output`, `run_in_background`, `wait_timeout_secs`, `timeout_secs` (hard limit, see 0.9) | background by default (Claude Code parity): returns the ids at once and the report arrives as a wake turn; `run_in_background: false` waits (<= 1500 s) and returns the final report |
 | `delegation_status` | `delegation_id?` | status, usage (tokens, cost) and final report of one or all children |
 | `delegation_message` | `delegation_id`, `message` | two explicit outcomes: `queued` (working child: durable steer, read at its next tool round) or `resumed` (finished child: a new `wake_parent` delegation on the same child). A cancelled child is refused |
 
-Agent types: `default` plus the built-ins `general-purpose`, `explore` and `plan`
-(read-only tool allow-lists) from `AgentRegistry::builtin_agent_types`; unknown types
-are rejected with the list of valid ones. The child sees only its prompt (context
-isolation), runs with its type's instructions and tools, a budget clamped to the
-parent's **remaining** budget, and the depth / fan-out limits of `DelegationLimits`.
+Agent types: `default`, the built-ins `general-purpose`, `explore` and `plan`
+(read-only tool allow-lists) and the **custom definitions** of the parent's workspace
+(`.agents/agents/*.md`, `.claude/agents/*.md`, `~/.agents/agents`, `~/.claude/agents`; user
+guide `docs/extensions/agents.md`), resolved through the `AgentCatalog` port at call time
+(exact name, else a unique case-insensitive match); unknown types are rejected with the list
+of valid ones. The resolved `AgentDefinition` is **snapshotted** onto the child
+(`SessionConfig.agent_definition`): the runtime builds the child's profile from it (prompt,
+`tools` / `disallowedTools`, model, effort, `maxTurns`), so the child keeps the definition of
+its first run across edits and restarts (Claude Code A42) and remote workers never read agent
+files. The child sees only its prompt (context
+isolation), runs with its type's instructions and tools and its own budget (never clamped to
+the parent's), within the depth / fan-out / live-descendant limits of `DelegationLimits`.
 All three tools need the `AgentDelegation` permission (approval per configuration).
 A repeated `delegate` call (same tool execution) returns the existing delegation.
 
 ### 0.7 What clients get to render a child
 
 * `AgentNode.activity` (`agent.list`, `agent.get`, `agent.spawn`, `agent.delegate`,
-  `agent.inspect`): `description` (child title), `agent_type`, `model`, `depth`, `run`
-  (delegation attempt), `total_tokens` / `cost_micro_usd` (sum over the child's turns),
+  `agent.inspect`), computed by `OrchestrationService::child_activity` from durable state:
+  `description` (child title), `agent_type`, `model`, `depth`, `run` (delegation attempt),
+  `total_tokens` / `cost_micro_usd` (sum over the child's turns), `tree_total_tokens` /
+  `tree_cost_micro_usd` (the child **and all its descendants**), `descendants` /
+  `active_descendants`, `tool_call_count` (durable `tool.execution.started` count),
+  `last_tool`, `last_activity_text` (first line of the child's last assistant message,
+  sanitized, at most 160 characters), `color` (definition), `deadline` (timeout),
   `started_at`, `last_activity_at`, `worktree {path, branch}`, `active_children`. All
   optional; older servers omit the member.
+* `SessionSummary.child_count` / `active_children` on `agent.*` nodes and `session.tree`
+  nodes; `session.usage { include_children: true }` adds `children {total_tokens,
+  cost_micros, sessions, active_sessions}` (the session's own totals never include them).
 * `AgentDelegation.status` is reported as `needs_input` while the delegation runs and
   the child session waits for an approval or input (the stored status stays `running`;
   the `agent.list` status filter matches stored statuses). Older clients read `unknown`.
@@ -131,28 +148,58 @@ A repeated `delegate` call (same tool execution) returns the existing delegation
   a user message), rendered to the model under a header that says the report is data
   without authority.
 
-### 0.8 Known gaps (remaining work)
+### 0.8 `agent.progress`: explicitly ephemeral, sequenced per delegation
 
-* Custom agent definitions from `.claude/agents/*.md` and `.agents/` (frontmatter
-  `name`, `description`, `tools`, `model`) are not loaded yet: `AgentDefinition` and
-  `AgentProfile::from(&AgentDefinition)` exist, the loader and its registration in
-  both the runner's registry and the tool's agent types do not.
-* `DelegationLimits` (depth 2, fan-out 8, 16 live descendants) are `ServiceLimits`
-  defaults, not yet exposed in `craft-config` (Claude Code: depth 3, 20 concurrent,
-  both configurable); there is no global cap on concurrent child runtimes beyond worker
-  capacity.
-* Per-child usage is in `activity` and `delegation_status`; there is no roll-up of all
-  descendants' tokens / cost onto the parent (`SessionSummary` has no usage and no
-  child counts).
-* `activity` has no tool-call count, last tool name or model-written progress line;
-  `agent.progress` is still an unsequenced stream update. Clients subscribe to the
-  child for live detail.
-* `timed_out` exists on the wire but nothing enforces a delegation wall-clock limit
-  yet; `needs_input` is derived, not stored.
+`agent.progress` stays an **ephemeral** stream update (ADR 0015, `stream.notify`), produced by
+the control plane: when a child's durable `tool.execution.started` leaves the outbox, the
+settlement sink offers `agent.progress {delegation_id, message, tool_call_count, last_tool}` to
+the live watchers of the **parent** session. Its per-delegation `stream_seq` is the child's
+durable count of started tool calls, so it is monotonic, gap-free while a watcher keeps up,
+identical for a redelivered outbox batch (receivers drop the duplicate) and stable across daemon
+restarts. A client that sees a gap, or reconnects, re-reads `agent.list`, whose `activity` is
+derived from the same durable state. Justification: a durable progress event per child tool
+call would multiply the parent's event log by the fan-out; durable lifecycle facts already are
+events (`agent.delegated`, `agent.completed`, `agent.failed`).
+
+### 0.9 Limits and timeouts
+
+`[agent.delegation]` (validated by `craft-config`): `max_depth` (default 3: three layers of
+children, depth 4 is refused), `max_children` (20 live direct children), `max_live_descendants`
+(20 live sessions in the whole tree of a root; the spawn transaction touches the root's
+revision so the check is race-free), `default_timeout_seconds`, `max_timeout_seconds`,
+`sweep_interval_seconds`. Refusals are `delegation_limit_exceeded` conflicts whose message
+tells the model not to retry (Claude Code A34).
+
+A delegation may carry `timeout_secs` (the `delegate` tool's `timeout_secs`, `agent.spawn` /
+`agent.delegate` `timeout_secs`, the child budget's `max_duration_secs`, or the configured
+default, capped by the maximum). Its deadline is fixed when the attempt starts running and
+stored on the delegation. The daemon's `DelegationSweeper` times out overdue delegations:
+it cancels the child session (and asks its runtime to stop), then settles the delegation; a
+cancelled child whose attempt is overdue derives the outcome `timed_out`, so the parent gets
+`agent.failed` with code `delegation.timed_out`, a wake turn (or the waiting `delegate` call)
+gets an `agent_result` with status `timed_out`. Both steps are idempotent.
+
+### 0.10 Steering authors
+
+A steering item records its author (`UserMessage.author`, wire `UserMessagePayload.author`):
+`user {user_id}` for `turn.steer`, `agent {session_id, delegation_id}` for the parent agent's
+`delegation_message`.
+
+### 0.11 Known gaps (remaining work)
+
+* Forked children (`fork: true`: a child that starts with a copy of the parent's transcript,
+  Claude Code A37) are not offered: the session fork machinery records lineage only
+  (`metadata.forked_from`) and no reader resolves a transcript through it, so a fork child
+  would need item copying or a lineage-aware context source.
+* `permissionMode` of a definition is recorded and listed but not applied; `hooks`,
+  `mcpServers`, `memory`, `background`, `initialPrompt` and similar fields are ignored.
+* A definition's `model` alias (`sonnet`) is passed as a model id; it is not resolved through
+  the model catalog.
+* Child counts are on `SessionSummary` (tree and agent nodes), not on the full `Session` of
+  `session.list`; the hub needs `session.tree` or `agent.list` for them.
 * A foreground `delegate` call whose parent worker crashes is classified like any
   side-effecting tool call (requires intervention); the child keeps running and its
   report wakes the parent.
-* Forked children (child that sees the parent transcript) are not offered.
 
 ## 1. Model
 
@@ -245,16 +292,19 @@ can resolve a child's approval from any client attached to the tree.
 
 ## 4. Isolation and configuration of children
 
-A child session is configurable independently (PRD 14.3):
+A child session is an **equivalent session** (owner decision): it is configured independently
+(PRD 14.3), inherits every setting it does not set itself, and is **never clamped or narrowed
+against its parent**. The only things bounded by the tree are the resource limits of section 5
+(depth, fan-out, live descendants).
 
 | Setting | Default | Notes |
 |---|---|---|
-| Workspace | Same project; **new git worktree and branch** when the child may write | Read-only children (research) may share the parent's workspace read-only |
-| Model and provider | Inherited unless the agent definition overrides | Capability checked against the task |
-| Tool permissions | **Subset of the parent's effective permissions** (attenuation only) | A child can never gain a permission its parent lacks; `AgentDelegation` for the child is off by default |
-| Execution backend | Inherited | Can be set to a container for riskier work |
+| Workspace | Same project; a **new git worktree and branch** on request or when the agent definition says `isolation: worktree` | Otherwise the parent's workspace |
+| Model and provider | The request's, else the agent definition's, else inherited from the parent | Capability checked against the task |
+| Tool permissions | The child's own configuration if it sets one, else inherited from the parent | Not intersected with the parent's. An agent definition's `tools` / `disallowedTools` (and the read-only `explore` / `plan` built-ins) are that agent type's own tool set, applied by the runtime from the snapshot |
+| Execution backend | The child's own if set, else inherited | |
 | Context | Only `input_context` supplied by the parent (fresh context), not the parent's whole history | Matches OpenCode's fresh child context (Verified) |
-| Budget | Reserved from the parent's remaining budget | See section 5 |
+| Budget | The child's own (the `delegate` tool's `budget`, or `configuration` of `agent.spawn`); each unset dimension inherits the parent's configured value | Never clamped to the parent's configured or remaining budget |
 
 Child permission requests are **not** auto-approved by the parent agent. They create approvals
 in the child's session, surfaced to the root session's approvers.
@@ -266,12 +316,12 @@ are configuration with safe defaults (values tentative):
 
 | Limit | Default | Enforced by |
 |---|---|---|
-| Maximum depth | 2 below the root (root = 0) | Orchestrator on `delegate` |
-| Maximum direct children per parent | 8 | Orchestrator |
-| Maximum live descendants per root session | 16 | Orchestrator |
+| Maximum depth | 3 below the root (root = 0) | Orchestrator on `delegate` |
+| Maximum direct children per parent | 20 | Orchestrator |
+| Maximum live descendants per root session | 20 | Orchestrator |
 | Maximum concurrent child runtimes (global) | From scheduler capacity | Scheduler |
-| Token and cost budget | Carved from the parent's remaining budget; unused part refunded on completion | Resource manager |
-| Wall-clock budget | Child deadline = min(parent deadline, requested) | Supervisor timers |
+| Token and cost budget | The child's own budget (inherits unset dimensions from the parent); not carved from the parent | Agent loop of the child |
+| Wall-clock limit of a delegation | `timeout_secs` of the request / the child's `max_duration_secs` / `[agent.delegation] default_timeout_seconds`, capped by `max_timeout_seconds` | Control plane (`DelegationSweeper`) |
 | Tool-call budget | Per delegation | Agent loop + gateway |
 
 Exceeding a limit returns a typed error to the parent's tool call (`delegation_limit_exceeded`)
@@ -320,7 +370,7 @@ authorisation as the root.
 |---|---|
 | Parent spawns several children; they execute independently and in separate worktrees | AC-012, AC-020 |
 | Child failure does not corrupt parent state | AC-012 |
-| Depth, fan-out and budget limits enforced; attenuation of permissions verified | AC-012, AC-018 |
+| Depth, fan-out and live-descendant limits enforced; a child keeps exactly the budget and tool permissions it asked for | AC-012, AC-018 |
 | Cascading cancellation and parent termination leave no untracked descendants | AC-012 |
 | Daemon restart while a parent is parked: parent resumes after child completes | AC-008, AC-012 |
 | Final scenario (PRD 36): researcher and implementer children with approvals and restart | AC-012, plus PRD 36 |

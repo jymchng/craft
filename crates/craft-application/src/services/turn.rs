@@ -350,7 +350,8 @@ impl TurnService {
             turn.id,
             item_ordinal,
             ItemPayload::UserMessage(UserMessage {
-                text: req.text.clone(), author: None,
+                text: req.text.clone(),
+                author: None,
             }),
             now,
         );

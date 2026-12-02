@@ -5,7 +5,32 @@ All notable changes to this project are documented here, following
 
 ## [Unreleased]
 
+### Changed
+- Child sessions are **equivalent sessions** (owner decision): a child inherits the settings it
+  does not set (model, provider, tool lists, budgets, ...) and is never narrowed against its
+  parent. Its budgets are no longer clamped to the parent's configured budgets
+  (`Session::new_child`, `SessionConfig::overlay_on`) or to the parent's remaining budget (the
+  `delegate` tool's `budget` is the child's own budget, as given). Depth, fan-out and
+  live-descendant limits still apply.
+
 ### Added
+- Custom agent definitions (`docs/extensions/agents.md`): `.claude/agents/*.md` and
+  `.agents/agents/*.md` (project), `~/.claude/agents` and `~/.agents/agents` (user), parsed
+  with budgeted `serde-saphyr` YAML; Claude Code tool names mapped to Craft tools; project over
+  user over built-in, with untrusted projects unable to shadow or to keep non-read-only tools;
+  the resolved definition is snapshotted onto the child session (`SessionConfig.agent_definition`).
+  New method `agent.definitions.list`; `[agent.definitions]` configuration.
+- `[agent.delegation]`: `max_depth` (3), `max_children` (20), `max_live_descendants` (20 per
+  root), delegation timeouts (`timeout_secs` on `delegate`, `agent.spawn`, `agent.delegate`;
+  `DelegationStatus::timed_out`, error `delegation.timed_out`, enforced by the daemon's
+  `DelegationSweeper`).
+- Usage roll-up: `AgentActivity.tree_total_tokens` / `tree_cost_micro_usd` / `descendants` /
+  `active_descendants`, `session.usage { include_children }`, `SessionSummary.child_count` /
+  `active_children`; activity `tool_call_count`, `last_tool`, `last_activity_text`, `color`,
+  `deadline`.
+- `agent.progress` is produced by the control plane for each child tool call, on the parent's
+  live stream, with `stream_seq` = the child's durable tool-call count.
+- Steering items record their author (`UserMessage.author`, wire `UserMessagePayload.author`).
 - Workspace scaffolding.
 - Ephemeral stream delivery (ADR 0015): `stream.notify` notification (`StreamUpdate`,
   `StreamNotifyParams`, `StreamSequencer`), `EphemeralSink` port implemented by the subscription

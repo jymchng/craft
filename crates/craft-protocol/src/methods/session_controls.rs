@@ -184,6 +184,30 @@ pub struct ModelUsage {
     pub requests: u64,
 }
 
+/// Params of `session.usage`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SessionUsageParams {
+    /// Session.
+    pub session_id: SessionId,
+    /// Also return the roll-up of every descendant session (children,
+    /// grandchildren, ...) in `children`. Default `false`.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub include_children: bool,
+}
+
+/// Usage rolled up over the descendants of a session.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ChildrenUsage {
+    /// Tokens of every descendant's turns.
+    pub total_tokens: u64,
+    /// Cost of every descendant's turns, in micro-USD.
+    pub cost_micros: u64,
+    /// Descendant sessions counted.
+    pub sessions: u32,
+    /// Of those, the ones still working.
+    pub active_sessions: u32,
+}
+
 /// Result of `session.usage`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SessionUsageResult {
@@ -198,4 +222,8 @@ pub struct SessionUsageResult {
     /// The same totals per provider and model, sorted by provider then model.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub by_model: Vec<ModelUsage>,
+    /// Roll-up of the descendants (only with `include_children`). The
+    /// session's own totals above never include them.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub children: Option<ChildrenUsage>,
 }

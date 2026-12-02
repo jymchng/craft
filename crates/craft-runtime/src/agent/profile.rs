@@ -328,7 +328,10 @@ mod tests {
         d.max_turns = Some(3);
         let p = AgentProfile::from(&d);
         assert_eq!(p.tool_allow_list, Some(BTreeSet::new()));
-        assert!(p.tool_deny_list.contains(&ToolId::new("shell_run").unwrap()));
+        assert!(
+            p.tool_deny_list
+                .contains(&ToolId::new("shell_run").unwrap())
+        );
         assert_eq!(p.max_iterations, Some(3));
     }
 }

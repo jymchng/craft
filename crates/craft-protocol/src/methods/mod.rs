@@ -467,7 +467,7 @@ define_methods! {
     /// `session.context`: context-window usage of the session.
     SessionContext => "session.context", SessionIdParams, SessionContextResult, A::Observer, I::ReadOnly;
     /// `session.usage`: token and cost totals of the session.
-    SessionUsage => "session.usage", SessionIdParams, SessionUsageResult, A::Observer, I::ReadOnly;
+    SessionUsage => "session.usage", SessionUsageParams, SessionUsageResult, A::Observer, I::ReadOnly;
     // ---- turn ----
     /// `turn.start`
     TurnStart => "turn.start", TurnStartParams, TurnStartResult, A::Editor, I::Keyed;
@@ -521,6 +521,8 @@ define_methods! {
     AgentCancel => "agent.cancel", AgentGetParams, AgentResult, A::Editor, I::Natural;
     /// `agent.inspect`
     AgentInspect => "agent.inspect", AgentGetParams, AgentInspectResult, A::Observer, I::ReadOnly;
+    /// `agent.definitions.list`: built-in, user and project agent definitions.
+    AgentDefinitionsList => "agent.definitions.list", AgentDefinitionsListParams, AgentDefinitionsListResult, A::Authenticated, I::ReadOnly;
     // ---- process ----
     /// `process.list`
     ProcessList => "process.list", ProcessListParams, ProcessListResult, A::Observer, I::ReadOnly;

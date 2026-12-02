@@ -167,6 +167,32 @@ No provider or model is built in.
 | `default_provider` | string | unset | Name of a `[[providers]]` entry. |
 | `default_model` | string | unset | Model identifier understood by that provider. |
 
+### `[agent.delegation]`
+
+Limits of child agents (Claude Code defaults). A refused spawn is a `delegation_limit_exceeded`
+error telling the model not to retry. Children are equivalent sessions: nothing here narrows
+their tools or budgets.
+
+| Key | Type | Default | Description |
+|-----|------|---------|-------------|
+| `max_depth` | integer 1..=16 | `3` | Deepest child below the root session (root = 0); depth 4 is refused by default. |
+| `max_children` | integer ≥ 1 | `20` | Live direct children of one session. |
+| `max_live_descendants` | integer ≥ 1 | `20` | Live delegated agents in one session tree. |
+| `default_timeout_seconds` | integer | `0` | Wall-clock limit of a delegation that names none (`0` = none). |
+| `max_timeout_seconds` | integer | `0` | Cap of any requested timeout (`0` = no cap); `default_timeout_seconds` must not exceed it. |
+| `sweep_interval_seconds` | integer ≥ 1 | `5` | How often overdue delegations are timed out. |
+
+### `[agent.definitions]`
+
+Custom agent definitions (`docs/extensions/agents.md`).
+
+| Key | Type | Default | Description |
+|-----|------|---------|-------------|
+| `enabled` | bool | `true` | Load user and project definitions (built-in types always load). |
+| `user_dirs` | list of paths | `[]` | User directories, highest precedence first. Empty: the `craft-daemon` binary uses `~/.agents/agents` and `~/.claude/agents`; an embedded daemon reads none. |
+| `trust_projects` | bool | `false` | Trust every workspace's `.agents/agents` / `.claude/agents`. |
+| `trusted_workspaces` | list of absolute paths | `[]` | Trust exactly these workspace roots. |
+
 ### `[execution]`
 
 | Key | Type | Default | Description |

@@ -96,8 +96,8 @@ pub struct SpawnChild {
     pub output_contract: OutputContract,
     /// Child title (derived from the task when absent).
     pub title: Option<String>,
-    /// Config overrides, overlaid on the parent's; budgets are clamped to the
-    /// parent's.
+    /// Config overrides, overlaid on the parent's: what is set here wins,
+    /// what is unset is inherited (nothing is clamped or narrowed).
     pub config: SessionConfig,
     /// Workspace of the child (defaults to the parent's; must belong to the
     /// same project).
@@ -545,7 +545,8 @@ impl OrchestrationService {
                     turn.id,
                     item_ordinal,
                     ItemPayload::UserMessage(UserMessage {
-                        text: text.to_owned(), author: None,
+                        text: text.to_owned(),
+                        author: None,
                     }),
                     now,
                 );
@@ -1171,7 +1172,9 @@ impl OrchestrationService {
         let session = self.ctx.ports.sessions.get(parent).await?.value;
         let root = super::agent_catalog::workspace_root(&self.ctx, &session.workspace_id).await?;
         let listing = self.ctx.agents.list(Some(&root)).await;
-        Ok(listing.resolve(agent.as_str()).map(|a| a.definition.clone()))
+        Ok(listing
+            .resolve(agent.as_str())
+            .map(|a| a.definition.clone()))
     }
 
     async fn load_delegation(

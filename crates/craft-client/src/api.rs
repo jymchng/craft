@@ -262,7 +262,7 @@ api_namespaces! {
         set_model => "session.set_model", SessionSetModel(m::SessionSetModelParams) -> m::SessionSetModelResult;
         compact => "session.compact", SessionCompact(m::SessionCompactParams) -> m::SessionCompactResult;
         context => "session.context", SessionContext(m::SessionIdParams) -> m::SessionContextResult;
-        usage => "session.usage", SessionUsage(m::SessionIdParams) -> m::SessionUsageResult;
+        usage => "session.usage", SessionUsage(m::SessionUsageParams) -> m::SessionUsageResult;
     }
     turns => TurnsApi, "turn" {
         start => "turn.start", TurnStart(m::TurnStartParams) -> m::TurnStartResult;
@@ -297,6 +297,7 @@ api_namespaces! {
         delegate => "agent.delegate", AgentDelegate(m::AgentDelegateParams) -> m::AgentResult;
         cancel => "agent.cancel", AgentCancel(m::AgentGetParams) -> m::AgentResult;
         inspect => "agent.inspect", AgentInspect(m::AgentGetParams) -> m::AgentInspectResult;
+        definitions => "agent.definitions.list", AgentDefinitionsList(m::AgentDefinitionsListParams) -> m::AgentDefinitionsListResult;
     }
     processes => ProcessesApi, "process" {
         list => "process.list", ProcessList(m::ProcessListParams) -> m::ProcessListResult;

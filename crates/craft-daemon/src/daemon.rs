@@ -16,7 +16,8 @@
 //!    runs `RecoveryService::recover`): fence what the previous incarnation
 //!    left, keep pending approvals pending, mark interrupted side effects for
 //!    intervention, resume what is safe;
-//! 7. start the outbox relay and the approval sweeper;
+//! 7. start the outbox relay, the approval sweeper and the delegation
+//!    timeout sweeper;
 //! 8. bind and serve (unix socket, optional TCP);
 //! 9. write the pid file (only now: its presence means "serving").
 //!
@@ -55,7 +56,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use chrono::Utc;
-use craft_application::services::{RelayHandle, SweeperHandle};
+use craft_application::services::{DelegationSweeperHandle, RelayHandle, SweeperHandle};
 use craft_config::{CraftConfig, CraftPaths};
 use craft_observability::{MetricsRegistry, Redactor};
 use craft_runtime::supervisor::StartupReport;
@@ -263,6 +264,7 @@ impl Daemon {
             composition: Some(composition),
             relay: None,
             sweeper: None,
+            delegation_sweeper: None,
             server: None,
             pid: None,
             lock: Some(lock),
@@ -381,6 +383,8 @@ impl Daemon {
         composition.mcp.start_eager();
         running.relay = Some(composition.services.start_relay());
         running.sweeper = Some(composition.services.start_approval_sweeper());
+        // Times out delegations past their wall-clock limit.
+        running.delegation_sweeper = Some(composition.services.start_delegation_sweeper());
 
         // 8. serve.
         let server = Server::builder()
@@ -451,7 +455,8 @@ pub struct ShutdownReport {
     pub supervisor: Option<craft_runtime::supervisor::ShutdownReport>,
     /// Whether the outbox relay stopped by itself.
     pub relay_graceful: bool,
-    /// Whether the approval sweeper stopped by itself.
+    /// Whether the approval and delegation timeout sweepers stopped by
+    /// themselves.
     pub sweeper_graceful: bool,
     /// Whether storage was checkpointed and closed in time.
     pub storage_closed: bool,
@@ -466,6 +471,7 @@ struct Running {
     composition: Option<Composition>,
     relay: Option<RelayHandle>,
     sweeper: Option<SweeperHandle>,
+    delegation_sweeper: Option<DelegationSweeperHandle>,
     server: Option<ServerHandle>,
     pid: Option<PidFile>,
     lock: Option<DaemonLock>,
@@ -602,6 +608,18 @@ impl Running {
                     .unwrap_or(false);
             } else {
                 report.sweeper_graceful = true;
+            }
+            if let Some(sweeper) = self.delegation_sweeper.take() {
+                let budget = remaining(STORAGE_RESERVE);
+                let graceful = self
+                    .bounded(
+                        "delegation timeout sweeper",
+                        budget + FAST_STEP_GRACE,
+                        sweeper.shutdown(budget),
+                    )
+                    .await
+                    .unwrap_or(false);
+                report.sweeper_graceful &= graceful;
             }
 
             // 5. executors.

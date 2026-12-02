@@ -145,6 +145,7 @@ pub fn config_from_wire(c: &dto::SessionConfig) -> HandlerResult<SessionConfig> 
             max_duration_secs: c.max_duration_secs,
         },
         context,
+        agent_definition: None,
     })
 }
 
@@ -221,6 +222,8 @@ pub fn summary(s: &Session) -> HandlerResult<SessionSummary> {
             .last_event_sequence
             .map_or(0, craft_domain::sequence::Sequence::get),
         updated_at: s.updated_at,
+        child_count: None,
+        active_children: None,
     })
 }
 

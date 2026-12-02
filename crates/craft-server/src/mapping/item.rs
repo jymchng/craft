@@ -30,6 +30,38 @@ fn to_value<T: serde::Serialize>(p: &T) -> HandlerResult<Value> {
         .map_err(|e| HandlerError::Rpc(crate::error_map::internal_error(&e.to_string(), None)))
 }
 
+fn message_author(
+    a: &craft_domain::entities::MessageAuthor,
+) -> HandlerResult<craft_protocol::dto::MessageAuthor> {
+    use craft_domain::entities::MessageAuthor as A;
+    Ok(match a {
+        A::User { user_id } => craft_protocol::dto::MessageAuthor {
+            kind: "user".to_owned(),
+            user_id: Some(wire(user_id)?),
+            session_id: None,
+            delegation_id: None,
+        },
+        A::Agent {
+            session_id,
+            delegation_id,
+        } => craft_protocol::dto::MessageAuthor {
+            kind: "agent".to_owned(),
+            user_id: None,
+            session_id: Some(wire::<SessionId>(session_id)?),
+            delegation_id: delegation_id
+                .as_ref()
+                .map(wire::<DelegationId>)
+                .transpose()?,
+        },
+        A::System => craft_protocol::dto::MessageAuthor {
+            kind: "system".to_owned(),
+            user_id: None,
+            session_id: None,
+            delegation_id: None,
+        },
+    })
+}
+
 fn status_to_wire(s: ItemStatus) -> WireStatus {
     match s {
         ItemStatus::Created => WireStatus::Pending,
@@ -50,7 +82,13 @@ pub fn payload(p: &DPayload) -> HandlerResult<Value> {
         DPayload::UserMessage(m) => to_value(&UserMessagePayload {
             text: m.text.clone(),
             artifact_ids: Vec::new(),
-            author_id: None,
+            author_id: match m.author {
+                Some(craft_domain::entities::MessageAuthor::User { user_id }) => {
+                    Some(wire(&user_id)?)
+                }
+                _ => None,
+            },
+            author: m.author.as_ref().map(message_author).transpose()?,
         }),
         DPayload::AssistantMessage(m) => to_value(&AssistantMessagePayload {
             text: m.content.text().to_owned(),

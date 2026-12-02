@@ -316,7 +316,19 @@ impl SessionService {
                                 s.description = d;
                                 changed.push("description".to_owned());
                             }
-                            if let Some(c) = patch.config
+                            // The agent definition snapshot of a delegated
+                            // child is control-plane state, never part of a
+                            // client's configuration: keep it while the
+                            // agent profile stays the same.
+                            let patch_config = patch.config.map(|mut c| {
+                                if c.agent_definition.is_none()
+                                    && c.agent_profile == s.config.agent_profile
+                                {
+                                    c.agent_definition.clone_from(&s.config.agent_definition);
+                                }
+                                c
+                            });
+                            if let Some(c) = patch_config
                                 && c != s.config
                             {
                                 s.update_config(c, now)?;

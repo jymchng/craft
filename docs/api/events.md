@@ -317,7 +317,7 @@ Rust: `StreamNotifyParams { subscription_id?, session_id, updates: [StreamUpdate
 | `item.delta` | `ItemDeltaPayload` | `item_id` | Text (or tool-call-argument) fragment at a byte `offset`. |
 | `tool.execution.output` | `ToolOutputPayload` | `tool_execution_id` | Output chunk (`LogChunk`: `offset`, `stream`, `text`). |
 | `process.output` | `ProcessOutputPayload` | `process_id` | Output chunk of a managed process. |
-| `agent.progress` | `AgentProgressStreamPayload` | `delegation_id` | Progress message of a delegated agent (`message`, `percent?`). |
+| `agent.progress` | `AgentProgressStreamPayload` | `delegation_id` | Progress of a delegated agent, offered on the **parent** session when the child starts a tool (`message`, `percent?`, `tool_call_count?`, `last_tool?`). `stream_seq` equals the child's durable count of started tool calls: monotonic, stable across restarts, a redelivery repeats it. On a gap or reconnect re-read `agent.list` (`activity`). |
 
 ### Who receives them
 
@@ -540,7 +540,7 @@ embedded resources). Payload schemas are versioned per event type through
 | `agent.spawned` | `AgentEventPayload` | Child session spawned. |
 | `agent.delegated` | `AgentEventPayload` | Task delegated. |
 | `agent.started` | `AgentEventPayload` | Agent started. |
-| `agent.progress` | `AgentEventPayload` | Progress message. Live: a `stream.notify` update (`AgentProgressStreamPayload`), never sequenced. |
+| `agent.progress` | `AgentEventPayload` | Progress message. Live only: a `stream.notify` update (`AgentProgressStreamPayload`) with a per-delegation `stream_seq`; never part of durable history (ADR 0015). |
 | `agent.completed` | `AgentEventPayload` | A delegation completed: appended once (idempotency key `delegation-result:{delegation}:{attempt}`) to the **parent** log with a bounded summary; the full result is on the delegation (`AgentDelegation.result`). |
 | `agent.failed` | `AgentEventPayload` | A delegation failed or was cancelled (`error.code` `delegation.cancelled`, `delegation.invalid_output`, or the child turn's error code); appended once to the parent log. |
 

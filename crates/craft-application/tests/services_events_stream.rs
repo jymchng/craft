@@ -246,6 +246,8 @@ async fn overflow_evicts_the_oldest_overall_and_marks_the_entity_that_lost() {
                     delegation_id: delegation,
                     message: format!("step {n}"),
                     percent: None,
+                    tool_call_count: None,
+                    last_tool: None,
                 }),
             )
             .unwrap()

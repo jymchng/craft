@@ -70,8 +70,8 @@ use super::project::{ProjectService, WorkspaceService};
 use super::recovery::RecoveryService;
 use super::relay::{OutboxRelay, RelayHandle};
 use super::session::SessionService;
-use super::settlement::{ReactingSink, SettlementReactor};
 use super::session_controls::{ControlsConfig, SessionControlService};
+use super::settlement::{ReactingSink, SettlementReactor};
 use super::turn::TurnService;
 use super::workspace_view::{NoWorkspaceInspector, WorkspaceInspector, WorkspaceViewService};
 use crate::ports::UsageRepo;
@@ -225,5 +225,16 @@ impl Services {
     #[must_use]
     pub fn start_approval_sweeper(&self) -> SweeperHandle {
         ApprovalSweeper::start(Arc::clone(&self.ctx))
+    }
+
+    /// Start the delegation timeout sweeper (times out overdue delegations
+    /// every `limits.delegation_timeouts.sweep_interval`). The caller owns
+    /// the handle and shuts it down with a deadline.
+    #[must_use]
+    pub fn start_delegation_sweeper(&self) -> super::orchestration::DelegationSweeperHandle {
+        super::orchestration::DelegationSweeper::start(
+            Arc::clone(&self.ctx),
+            self.ctx.limits.delegation_timeouts.sweep_interval,
+        )
     }
 }

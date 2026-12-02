@@ -25,6 +25,9 @@ const TREE_SESSIONS: usize = 500;
 const RECENT_ITEMS: u32 = 16;
 /// Longest progress line.
 const ACTIVITY_TEXT_CHARS: usize = 160;
+/// Page size and page bound when counting a child's tool calls.
+const PROGRESS_PAGE: u32 = 500;
+const PROGRESS_PAGES: u32 = 200;
 
 /// Token and cost usage of a set of sessions.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -55,6 +58,10 @@ pub struct ChildActivity {
     pub worktree: Option<(String, Option<String>)>,
     /// Non-terminal delegations of the child.
     pub active_children: u32,
+    /// Direct child sessions of the child.
+    pub child_count: u32,
+    /// Of those, the ones still working.
+    pub live_children: u32,
     /// Tool executions the child started (all its turns).
     pub tool_call_count: u64,
     /// Name of the child's most recent tool call.
@@ -164,6 +171,10 @@ impl OrchestrationService {
                 .len(),
         )
         .unwrap_or(u32::MAX);
+        let direct = ctx.ports.sessions.descendants(&child.id, Some(1)).await?;
+        out.child_count = u32::try_from(direct.len()).unwrap_or(u32::MAX);
+        out.live_children =
+            u32::try_from(direct.iter().filter(|s| is_live(s.status)).count()).unwrap_or(u32::MAX);
         let below = descendants_usage(ctx, &child.id).await?;
         out.tree = TreeUsage {
             total_tokens: out.total_tokens.saturating_add(below.total_tokens),
@@ -218,6 +229,83 @@ impl OrchestrationService {
     pub async fn descendants_usage(&self, session: &SessionId) -> ServiceResult<TreeUsage> {
         descendants_usage(&self.ctx, session).await
     }
+
+    /// The `agent.progress` update for a child's durable
+    /// `tool.execution.started` event (`None` when the session is not the
+    /// child of an active delegation).
+    ///
+    /// # Contract (explicitly ephemeral, ADR 0015)
+    ///
+    /// `agent.progress` is **not** durable: it is offered to the live
+    /// watchers of the **parent** session through `stream.notify` and
+    /// forgotten. Its `stream_seq` (per delegation) is the child's durable
+    /// count of started tool calls at that point, so it is monotonic, has no
+    /// holes while a watcher keeps up, survives daemon restarts and repeats
+    /// for a redelivered outbox batch (receivers drop the duplicate). A gap
+    /// tells the client to re-read `agent.list`, whose `activity` is
+    /// derived from the same durable state. Durable lifecycle facts stay
+    /// durable events (`agent.delegated`, `agent.completed`, `agent.failed`).
+    pub async fn progress_for(
+        &self,
+        event: &craft_domain::events::Event,
+    ) -> ServiceResult<Option<crate::ports::EphemeralEvent>> {
+        let craft_domain::events::EventPayload::ToolExecutionStarted(p) = event.payload() else {
+            return Ok(None);
+        };
+        let child = event.session_id();
+        let Some(d) = self.ctx.ports.delegations.find_by_child(&child).await? else {
+            return Ok(None);
+        };
+        if !d.is_active() {
+            return Ok(None);
+        }
+        let count = self.tool_starts_through(&child, event.sequence).await?;
+        let payload = craft_domain::events::EventPayload::AgentProgress(
+            craft_domain::events::payloads::AgentProgressPayload {
+                delegation_id: d.id,
+                message: format!("Running {}", p.tool_id),
+                percent: None,
+                tool_call_count: Some(count),
+                last_tool: Some(p.tool_id.to_string()),
+            },
+        );
+        let cmd = self.ctx.system_command("orchestration.progress");
+        let ev = self.ctx.event(&cmd, d.parent_session_id, payload)?;
+        Ok(Some(crate::ports::EphemeralEvent::new(ev, count.max(1))))
+    }
+
+    /// The child's started tool calls up to and including `through` (the
+    /// position of a `tool.execution.started`), so a redelivered event gets
+    /// the same number. Falls back to the current total when older events
+    /// are no longer in hot storage.
+    async fn tool_starts_through(
+        &self,
+        child: &SessionId,
+        through: craft_domain::sequence::Sequence,
+    ) -> ServiceResult<u64> {
+        let filter = EventFilter {
+            types: vec![EventKind::Known(EventType::ToolExecutionStarted)],
+            ..EventFilter::default()
+        };
+        let events = &self.ctx.ports.events;
+        let mut after = None;
+        let mut n = 0u64;
+        for _ in 0..PROGRESS_PAGES {
+            let page = match events
+                .read_range(child, after, Some(through), PROGRESS_PAGE, &filter)
+                .await
+            {
+                Ok(p) => p,
+                Err(_) => return Ok(events.count(child, &filter).await?),
+            };
+            n = n.saturating_add(u64::try_from(page.len()).unwrap_or(u64::MAX));
+            match page.last() {
+                Some(last) if page.len() == PROGRESS_PAGE as usize => after = Some(last.sequence),
+                _ => return Ok(n),
+            }
+        }
+        Ok(n)
+    }
 }
 
 #[cfg(test)]
@@ -226,7 +314,10 @@ mod tests {
 
     #[test]
     fn first_line_is_trimmed_cleaned_and_bounded() {
-        assert_eq!(first_line("\n\n  Reading files\nmore").as_deref(), Some("Reading files"));
+        assert_eq!(
+            first_line("\n\n  Reading files\nmore").as_deref(),
+            Some("Reading files")
+        );
         assert_eq!(first_line("a\u{1b}[31mb").as_deref(), Some("a[31mb"));
         assert_eq!(first_line(&"x".repeat(500)).unwrap().chars().count(), 160);
         assert_eq!(first_line("  \n "), None);

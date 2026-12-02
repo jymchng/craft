@@ -385,7 +385,11 @@ impl OrchestrationService {
 
     // ---- settling ---------------------------------------------------------
 
-    pub(super) async fn settle_if_final(&self, cmd: &CommandCtx, d: AgentDelegation) -> ServiceResult<bool> {
+    pub(super) async fn settle_if_final(
+        &self,
+        cmd: &CommandCtx,
+        d: AgentDelegation,
+    ) -> ServiceResult<bool> {
         let Some(outcome) = self.derive_outcome(&d).await? else {
             return Ok(false);
         };

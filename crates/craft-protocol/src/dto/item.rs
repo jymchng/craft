@@ -246,6 +246,26 @@ pub struct UserMessagePayload {
     /// Author.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub author_id: Option<UserId>,
+    /// Who wrote the message, when recorded: a user, the agent of a parent
+    /// session steering this child, or the system.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub author: Option<MessageAuthor>,
+}
+
+/// The author of a user-role message.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MessageAuthor {
+    /// `user`, `agent` or `system` (other values from newer servers).
+    pub kind: String,
+    /// The user, for `user`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub user_id: Option<UserId>,
+    /// The parent session whose agent wrote it, for `agent`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub session_id: Option<crate::ids::SessionId>,
+    /// The delegation, for `agent`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub delegation_id: Option<crate::ids::DelegationId>,
 }
 
 /// Payload of [`ItemKind::AssistantMessage`].

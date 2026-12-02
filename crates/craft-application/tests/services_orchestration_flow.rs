@@ -10,10 +10,12 @@ use craft_application::services::orchestration::{
 use craft_application::services::testing::{ControlCall, Harness};
 use craft_application::services::{ControlAck, ErrorKind, ServiceLimits};
 use craft_domain::authz::AccessLevel;
-use craft_domain::entities::{Budgets, ErrorInfo, OutputContract, Session, SessionConfig};
+use craft_domain::entities::{
+    Budgets, ErrorInfo, OutputContract, Session, SessionConfig, ToolPermissions,
+};
 use craft_domain::events::{EventPayload, EventType};
 use craft_domain::hierarchy::DelegationLimits;
-use craft_domain::names::AgentId;
+use craft_domain::names::{AgentId, ToolId};
 use craft_domain::state::{DelegationStatus, SessionStatus, TurnStatus};
 use services_ops_support::{drive, events_of, seed_running_turn, seed_runtime};
 
@@ -222,8 +224,11 @@ async fn concurrent_spawns_respect_the_fan_out_limit() {
     assert_eq!((ok, err), (2, 2));
 }
 
+/// A child is an equivalent session: it gets exactly the budget and tool
+/// permissions it asks for, even above its parent's, and inherits only what
+/// it leaves unset.
 #[tokio::test]
-async fn child_budgets_are_clamped_to_the_parent() {
+async fn a_child_gets_exactly_its_requested_budget_and_tools() {
     let h = Harness::new().await;
     let parent = parent_running(&h).await;
     let cur = SessionRepo::get(&h.store, &parent.id).await.unwrap();
@@ -233,30 +238,47 @@ async fn child_budgets_are_clamped_to_the_parent() {
         max_cost_micro_usd: None,
         max_duration_secs: Some(60),
     };
+    p.config.tool_permissions = ToolPermissions {
+        allow: vec![ToolId::new("fs_read").unwrap()],
+        deny: vec![ToolId::new("shell_run").unwrap()],
+    };
     SessionRepo::update(&h.store, p, cur.revision, vec![])
         .await
         .unwrap();
     let svc = OrchestrationService::new(h.ctx.clone());
-    let mut greedy = SpawnChild::new(agent(), "g");
-    greedy.config = SessionConfig {
+    let mut wide = SpawnChild::new(agent(), "g");
+    let wanted_tools = ToolPermissions {
+        allow: vec![
+            ToolId::new("shell_run").unwrap(),
+            ToolId::new("fs_write").unwrap(),
+        ],
+        deny: vec![],
+    };
+    wide.config = SessionConfig {
         budgets: Budgets {
             max_tokens: Some(50_000),
             max_cost_micro_usd: Some(5),
             max_duration_secs: None,
         },
+        tool_permissions: wanted_tools.clone(),
         ..SessionConfig::default()
     };
-    let v = svc.spawn_child(&h.owner, &parent.id, greedy).await.unwrap();
-    let b = v.child.value.config.budgets;
-    assert_eq!(b.max_tokens, Some(1000));
-    assert_eq!(b.max_duration_secs, Some(60));
-    assert_eq!(b.max_cost_micro_usd, Some(5));
-    // Unspecified budgets inherit the parent's ceiling.
+    let v = svc.spawn_child(&h.owner, &parent.id, wide).await.unwrap();
+    let c = &v.child.value.config;
+    assert_eq!(c.budgets.max_tokens, Some(50_000));
+    assert_eq!(c.budgets.max_cost_micro_usd, Some(5));
+    assert_eq!(c.budgets.max_duration_secs, Some(60), "unset: inherited");
+    assert_eq!(c.tool_permissions, wanted_tools);
+    // Unspecified settings inherit the parent's.
     let v = svc
         .spawn_child(&h.owner, &parent.id, SpawnChild::new(agent(), "n"))
         .await
         .unwrap();
     assert_eq!(v.child.value.config.budgets.max_tokens, Some(1000));
+    assert_eq!(
+        v.child.value.config.tool_permissions.deny,
+        vec![ToolId::new("shell_run").unwrap()]
+    );
 }
 
 #[tokio::test]

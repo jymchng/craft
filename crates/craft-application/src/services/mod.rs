@@ -28,8 +28,8 @@ pub mod project;
 pub mod recovery;
 pub mod relay;
 pub mod session;
-pub mod settlement;
 pub mod session_controls;
+pub mod settlement;
 pub mod snapshot;
 pub mod testing;
 pub mod transitions;
@@ -80,11 +80,11 @@ pub use project::{
 pub use recovery::{REQUIRES_INTERVENTION_CODE, RecoveryReport, RecoveryService};
 pub use relay::{OutboxRelay, RelayHandle, RelaySink, ShutdownReport};
 pub use session::{CreateSession, ForkRequest, SessionPatch, SessionService};
-pub use settlement::{ReactingSink, SettlementReactor};
 pub use session_controls::{
     CompactionInfo, CompactionStarted, ContextReport, ControlsConfig, ModelChange, ModelSelection,
     ModelSource, ModelUsageTotals, SessionControlService, UsageReport,
 };
+pub use settlement::{ReactingSink, SettlementReactor};
 pub use snapshot::SessionSnapshotView;
 pub use turn::{
     MAX_INPUT_BYTES, StartDisposition, StartTurn, StartedTurn, SteerOutcome, TurnService,

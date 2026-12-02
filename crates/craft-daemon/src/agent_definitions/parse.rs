@@ -115,7 +115,11 @@ pub fn validate_name(name: &str) -> Result<(), String> {
     if name.chars().count() > MAX_NAME_CHARS {
         return Err(format!("must be at most {MAX_NAME_CHARS} characters"));
     }
-    if !name.chars().next().is_some_and(|c| c.is_ascii_alphanumeric()) {
+    if !name
+        .chars()
+        .next()
+        .is_some_and(|c| c.is_ascii_alphanumeric())
+    {
         return Err("must start with an ASCII letter or digit".to_owned());
     }
     if let Some(c) = name
@@ -277,12 +281,12 @@ pub fn parse_agent_md(
     limits: &DefinitionLimits,
 ) -> Result<ParsedAgent, Vec<AgentDiagnostic>> {
     let text = text.strip_prefix('\u{feff}').unwrap_or(text);
-    let (fm, body) = split_frontmatter(text).map_err(|(code, msg)| {
-        vec![
-            AgentDiagnostic::error(code, path, msg)
-                .with_hint("start the file with `---`, then `name:` and `description:`, then `---`"),
-        ]
-    })?;
+    let (fm, body) =
+        split_frontmatter(text).map_err(|(code, msg)| {
+            vec![AgentDiagnostic::error(code, path, msg).with_hint(
+                "start the file with `---`, then `name:` and `description:`, then `---`",
+            )]
+        })?;
     if fm.len() > limits.max_frontmatter_bytes {
         return Err(vec![AgentDiagnostic::error(
             "frontmatter_too_large",
@@ -337,7 +341,9 @@ pub fn parse_agent_md(
             if let Err(why) = validate_name(&s) {
                 errors.push(
                     AgentDiagnostic::error("invalid_name", path, format!("`name` {why}"))
-                        .with_hint("use lowercase letters, digits and hyphens, e.g. `code-reviewer`"),
+                        .with_hint(
+                            "use lowercase letters, digits and hyphens, e.g. `code-reviewer`",
+                        ),
                 );
             }
             Some(s)
@@ -492,7 +498,10 @@ pub fn parse_agent_md(
                 warnings.push(AgentDiagnostic::warning(
                     "invalid_permission_mode",
                     path,
-                    format!("`permissionMode` must be one of {}", PERMISSION_MODES.join(", ")),
+                    format!(
+                        "`permissionMode` must be one of {}",
+                        PERMISSION_MODES.join(", ")
+                    ),
                 ));
                 None
             }
@@ -612,7 +621,8 @@ mod tests {
 
     #[test]
     fn minimal_definition() {
-        let p = parse("---\nname: reviewer\ndescription: Reviews code\n---\nYou review.\n").unwrap();
+        let p =
+            parse("---\nname: reviewer\ndescription: Reviews code\n---\nYou review.\n").unwrap();
         assert_eq!(p.definition.id.as_str(), "reviewer");
         assert_eq!(p.definition.instructions, "You review.");
         assert!(!p.definition.tools_restricted);
@@ -667,8 +677,8 @@ mod tests {
 
     #[test]
     fn only_unknown_tools_means_no_tools_not_all_tools() {
-        let p = parse("---\nname: a\ndescription: d\ntools: WebSearch, NotebookEdit\n---\n")
-            .unwrap();
+        let p =
+            parse("---\nname: a\ndescription: d\ntools: WebSearch, NotebookEdit\n---\n").unwrap();
         assert!(p.definition.tools_restricted);
         assert!(p.definition.allowed_tools.is_empty());
         assert!(codes(&p.warnings).contains(&"unknown_tool"));
@@ -676,16 +686,18 @@ mod tests {
 
     #[test]
     fn front_matter_errors() {
-        assert_eq!(codes(&parse("no front matter").unwrap_err()), vec![
-            "missing_frontmatter"
-        ]);
+        assert_eq!(
+            codes(&parse("no front matter").unwrap_err()),
+            vec!["missing_frontmatter"]
+        );
         assert_eq!(
             codes(&parse("---\nname: a\n").unwrap_err()),
             vec!["unterminated_frontmatter"]
         );
-        assert_eq!(codes(&parse("---\n- a\n---\n").unwrap_err()), vec![
-            "frontmatter_not_a_map"
-        ]);
+        assert_eq!(
+            codes(&parse("---\n- a\n---\n").unwrap_err()),
+            vec!["frontmatter_not_a_map"]
+        );
         let e = parse("---\ndescription: d\n---\n").unwrap_err();
         assert_eq!(codes(&e), vec!["missing_name"]);
         let e = parse("---\nname: bad name!\ndescription: \"\"\n---\n").unwrap_err();
@@ -700,7 +712,8 @@ mod tests {
 
     #[test]
     fn alias_bomb_is_refused() {
-        let mut y = String::from("---\nname: a\ndescription: d\na0: &a0 [x, x, x, x, x, x, x, x]\n");
+        let mut y =
+            String::from("---\nname: a\ndescription: d\na0: &a0 [x, x, x, x, x, x, x, x]\n");
         for i in 1..12 {
             let p = i - 1;
             y.push_str(&format!(

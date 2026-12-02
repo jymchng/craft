@@ -78,8 +78,8 @@ pub struct AgentType {
     pub description: String,
 }
 
-/// Budget requested for the child; the backend clamps it to the parent's
-/// remaining budget.
+/// The child's own budget, as requested (a child is an equivalent session;
+/// its budget is not derived from the parent's).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct DelegationBudget {
     /// Token budget.
@@ -450,7 +450,7 @@ impl Delegate {
                         "max_duration_secs": {"type": "integer", "minimum": 1}
                     },
                     "additionalProperties": false,
-                    "description": "Child budget; clamped to what this session has left."
+                    "description": "The child's own budget (a dimension left out inherits this session's setting)."
                 },
                 "output_schema": {"type": "object", "description": "JSON Schema of a structured result; the child must end with a JSON object containing its `required` keys."},
                 "expected_output": {"type": "string", "maxLength": 2000, "description": "What the child should report back."},

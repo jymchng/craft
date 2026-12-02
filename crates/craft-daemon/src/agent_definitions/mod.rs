@@ -31,8 +31,9 @@ use craft_runtime::agent::AgentRegistry;
 pub fn builtin_definitions() -> Result<Vec<AgentDefinition>, ValidationError> {
     let mut out = Vec::new();
     for p in AgentRegistry::builtin_agent_types()? {
-        let mut d = AgentDefinition::new(p.id.clone(), p.name.clone(), p.description, p.instructions)
-            .map_err(|e| ValidationError::new("agent", e.to_string()))?;
+        let mut d =
+            AgentDefinition::new(p.id.clone(), p.name.clone(), p.description, p.instructions)
+                .map_err(|e| ValidationError::new("agent", e.to_string()))?;
         if let Some(tools) = p.tool_allow_list {
             d.allowed_tools = tools.into_iter().collect();
             d.tools_restricted = true;
@@ -40,8 +41,8 @@ pub fn builtin_definitions() -> Result<Vec<AgentDefinition>, ValidationError> {
         d.default_model = p.model;
         d.default_provider = p.provider;
         d.reasoning_effort = p.reasoning_effort;
-        d.can_delegate = d.allowed_tools.iter().any(|t| t.as_str() == "delegate")
-            || !d.tools_restricted;
+        d.can_delegate =
+            d.allowed_tools.iter().any(|t| t.as_str() == "delegate") || !d.tools_restricted;
         d.skills = p.skills;
         out.push(d);
     }

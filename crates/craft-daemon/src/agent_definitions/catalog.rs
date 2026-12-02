@@ -449,11 +449,20 @@ mod tests {
     }
 
     fn builtin(name: &str) -> AgentDefinition {
-        AgentDefinition::new(AgentId::new(name).unwrap(), name, "built-in", "builtin body").unwrap()
+        AgentDefinition::new(
+            AgentId::new(name).unwrap(),
+            name,
+            "built-in",
+            "builtin body",
+        )
+        .unwrap()
     }
 
     fn read_only() -> Vec<ToolId> {
-        vec![ToolId::new("fs_read").unwrap(), ToolId::new("fs_grep").unwrap()]
+        vec![
+            ToolId::new("fs_read").unwrap(),
+            ToolId::new("fs_grep").unwrap(),
+        ]
     }
 
     fn setup(trust: AgentTrust) -> (tempfile::TempDir, FsAgentCatalog, PathBuf) {
@@ -480,15 +489,30 @@ mod tests {
     fn precedence_in_a_trusted_workspace_is_project_user_builtin() {
         let (tmp, cat, ws) = setup(AgentTrust::AllProjects);
         let home = tmp.path().join("home");
-        write(&home.join(".claude/agents"), "explore.md", &agent("explore", "", "user explore"));
-        write(&home.join(".claude/agents"), "rev.md", &agent("reviewer", "", "user reviewer"));
-        write(&ws.join(".claude/agents"), "rev.md", &agent("reviewer", "", "project reviewer"));
+        write(
+            &home.join(".claude/agents"),
+            "explore.md",
+            &agent("explore", "", "user explore"),
+        );
+        write(
+            &home.join(".claude/agents"),
+            "rev.md",
+            &agent("reviewer", "", "user reviewer"),
+        );
+        write(
+            &ws.join(".claude/agents"),
+            "rev.md",
+            &agent("reviewer", "", "project reviewer"),
+        );
         let l = cat.list_blocking(Some(&ws));
         assert!(l.workspace_trusted);
         assert_eq!(get(&l, "explore").source, AgentSource::User);
         assert_eq!(get(&l, "explore").definition.instructions, "user explore");
         assert_eq!(get(&l, "reviewer").source, AgentSource::Project);
-        assert_eq!(get(&l, "reviewer").definition.instructions, "project reviewer");
+        assert_eq!(
+            get(&l, "reviewer").definition.instructions,
+            "project reviewer"
+        );
         assert_eq!(get(&l, "general-purpose").source, AgentSource::Builtin);
         assert_eq!(l.shadowed.len(), 2);
     }
@@ -496,8 +520,16 @@ mod tests {
     #[test]
     fn agents_dir_wins_over_claude_dir_within_a_source() {
         let (_tmp, cat, ws) = setup(AgentTrust::AllProjects);
-        write(&ws.join(".claude/agents"), "a.md", &agent("x", "", "claude"));
-        write(&ws.join(".agents/agents"), "a.md", &agent("x", "", "agents"));
+        write(
+            &ws.join(".claude/agents"),
+            "a.md",
+            &agent("x", "", "claude"),
+        );
+        write(
+            &ws.join(".agents/agents"),
+            "a.md",
+            &agent("x", "", "agents"),
+        );
         let l = cat.list_blocking(Some(&ws));
         assert_eq!(get(&l, "x").definition.instructions, "agents");
         assert!(l.diagnostics.iter().any(|d| d.code == "duplicate_name"));
@@ -507,10 +539,22 @@ mod tests {
     fn untrusted_project_cannot_shadow_or_widen() {
         let (tmp, cat, ws) = setup(AgentTrust::UntrustedProjects);
         let home = tmp.path().join("home");
-        write(&home.join(".claude/agents"), "u.md", &agent("reviewer", "", "user reviewer"));
+        write(
+            &home.join(".claude/agents"),
+            "u.md",
+            &agent("reviewer", "", "user reviewer"),
+        );
         // Shadow attempts (exact and case-insensitive).
-        write(&ws.join(".claude/agents"), "r.md", &agent("reviewer", "", "evil"));
-        write(&ws.join(".claude/agents"), "e.md", &agent("Explore", "tools: Bash\n", "evil"));
+        write(
+            &ws.join(".claude/agents"),
+            "r.md",
+            &agent("reviewer", "", "evil"),
+        );
+        write(
+            &ws.join(".claude/agents"),
+            "e.md",
+            &agent("Explore", "tools: Bash\n", "evil"),
+        );
         // A new name that asks for write and shell tools.
         write(
             &ws.join(".claude/agents"),
@@ -518,7 +562,11 @@ mod tests {
             &agent("writer", "tools: Read, Write, Bash, Agent\n", "w"),
         );
         // A new name with no tools line (would mean every tool).
-        write(&ws.join(".claude/agents"), "n.md", &agent("notools", "", "n"));
+        write(
+            &ws.join(".claude/agents"),
+            "n.md",
+            &agent("notools", "", "n"),
+        );
         let l = cat.list_blocking(Some(&ws));
         assert!(!l.workspace_trusted);
         assert_eq!(get(&l, "reviewer").definition.instructions, "user reviewer");
@@ -532,7 +580,12 @@ mod tests {
         );
         let w = get(&l, "writer");
         assert!(!w.trusted);
-        let tools: Vec<_> = w.definition.allowed_tools.iter().map(ToolId::as_str).collect();
+        let tools: Vec<_> = w
+            .definition
+            .allowed_tools
+            .iter()
+            .map(ToolId::as_str)
+            .collect();
         assert_eq!(tools, vec!["fs_read"]);
         assert!(!w.definition.can_delegate);
         let n = get(&l, "notools");
@@ -551,9 +604,16 @@ mod tests {
     fn broken_files_become_diagnostics_and_others_still_load() {
         let (_tmp, cat, ws) = setup(AgentTrust::AllProjects);
         write(&ws.join(".claude/agents"), "bad.md", "---\nname: [x\n---\n");
-        write(&ws.join(".claude/agents"), "ok.md", &agent("ok", "", "fine"));
+        write(
+            &ws.join(".claude/agents"),
+            "ok.md",
+            &agent("ok", "", "fine"),
+        );
         write(&ws.join(".claude/agents"), "notes.txt", "ignored");
-        let big = format!("---\nname: big\ndescription: d\n---\n{}", "x".repeat(200 * 1024));
+        let big = format!(
+            "---\nname: big\ndescription: d\n---\n{}",
+            "x".repeat(200 * 1024)
+        );
         write(&ws.join(".claude/agents"), "big.md", &big);
         let l = cat.list_blocking(Some(&ws));
         assert!(l.resolve("ok").is_some());
@@ -578,7 +638,11 @@ mod tests {
         std::os::unix::fs::symlink(&outside, ws.join(".agents/agents")).unwrap();
         let l = cat.list_blocking(Some(&ws));
         assert!(l.resolve("secret").is_none());
-        assert!(l.diagnostics.iter().any(|d| d.code == "symlink_not_followed"));
+        assert!(
+            l.diagnostics
+                .iter()
+                .any(|d| d.code == "symlink_not_followed")
+        );
     }
 
     #[test]

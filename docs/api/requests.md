@@ -176,7 +176,7 @@ request never undoes persisted effects; to stop agent work use `session.interrup
 | `session.set_model` | `SessionSetModelParams` | `SessionSetModelResult` | session editor | `natural` | Provider / model / reasoning-effort override with patch semantics (`null` clears). Validated against the provider registry: `-32003` with `details.code` = `unknown_provider`, `unknown_model` or `reasoning_unsupported`. Persisted in `configuration`, emits `session.updated` (`changed_fields` include `config.model` ...), applies from the **next** turn (a running turn keeps its model). `expected_revision` guards it. |
 | `session.compact` | `SessionCompactParams` | `SessionCompactResult` | session editor | `keyed` | Queues a *compaction turn* that summarizes older history through the runtime (fenced, interruptible, resumable). Refused with `-32005` while a turn is active or queued. Outcome: `context.compacted` (`trigger: "manual"`, `tokens_before`, `tokens_after`) or `context.compaction_skipped`; history is never deleted. `instructions` (at most 4 KiB) steer the summary. |
 | `session.context` | `SessionIdParams` | `SessionContextResult` | session observer | `read_only` | Context-window usage: model (and where it comes from), context window, max output, last request's input tokens, compaction strategy and threshold, active summary. Unknown values are absent, never estimated. |
-| `session.usage` | `SessionIdParams` | `SessionUsageResult` | session observer | `read_only` | Token and cost totals from the durable usage records, overall and per provider/model. |
+| `session.usage` | `SessionUsageParams` | `SessionUsageResult` | session observer | `read_only` | Token and cost totals from the durable usage records, overall and per provider/model. `include_children: true` (default `false`) adds `children {total_tokens, cost_micros, sessions, active_sessions}`, the roll-up of every descendant session; the session's own totals never include them. |
 
 ### `turn.*`
 
@@ -220,12 +220,13 @@ request never undoes persisted effects; to stop agent work use `session.interrup
 
 | Method | Params | Result | Auth / access | Idempotency | Notes |
 |---|---|---|---|---|---|
-| `agent.list` | `AgentListParams` | `AgentListResult` | session observer | `read_only` |  |
+| `agent.list` | `AgentListParams` | `AgentListResult` | session observer | `read_only` | Each `AgentNode` carries `activity` (tokens, cost, tool-call count, last tool, last activity line, descendants' roll-up `tree_total_tokens` / `tree_cost_micro_usd`, `color`, `deadline`, ...) and `session.child_count` / `active_children`, all derived from durable state. |
 | `agent.get` | `AgentGetParams` | `AgentResult` | session observer | `read_only` |  |
-| `agent.spawn` | `AgentSpawnParams` | `AgentResult` | session editor | `keyed` | Creates a child session (a genuine durable session) and delegates a task; `new_worktree` (+ optional `branch`) gives it its own Git worktree. |
-| `agent.delegate` | `AgentDelegateParams` | `AgentResult` | session editor | `keyed` | Human-initiated delegation: a new task for an existing child (`child_session_id`, refused while it has an active delegation) or, without it, a new child that starts at once. `resume_parent: true` resumes the parent agent with the result (a new parent turn); otherwise the parent only gets `agent.completed` / `agent.failed`. |
+| `agent.spawn` | `AgentSpawnParams` | `AgentResult` | session editor | `keyed` | Creates a child session (a genuine durable session) and delegates a task; `new_worktree` (+ optional `branch`) gives it its own Git worktree. `agent_id` names a built-in or custom agent definition (`agent.definitions.list`), snapshotted onto the child. The child is an equivalent session: `configuration` wins, unset settings are inherited, nothing is clamped to the parent. `timeout_secs` sets a wall-clock limit (status `timed_out` on expiry). Depth, child and live-descendant limits refuse with `delegation_limit_exceeded`. |
+| `agent.delegate` | `AgentDelegateParams` | `AgentResult` | session editor | `keyed` | Human-initiated delegation: a new task for an existing child (`child_session_id`, refused while it has an active delegation) or, without it, a new child that starts at once. `resume_parent: true` resumes the parent agent with the result (a new parent turn); otherwise the parent only gets `agent.completed` / `agent.failed`. `timeout_secs` as for `agent.spawn`. |
 | `agent.cancel` | `AgentGetParams` | `AgentResult` | session editor | `natural` |  |
 | `agent.inspect` | `AgentGetParams` | `AgentInspectResult` | session observer | `read_only` | The child's last 20 items, last 20 events and its pending approvals. |
+| `agent.definitions.list` | `AgentDefinitionsListParams` | `AgentDefinitionsListResult` | authenticated (session observer with `session_id`) | `read_only` | Built-in, user and project agent definitions visible from the session's workspace (`agents`), hidden or refused ones (`shadowed`), loader `diagnostics` and `workspace_trusted`. The system prompt is not sent (`prompt_bytes`). See `docs/extensions/agents.md`. |
 
 ### `process.*`
 

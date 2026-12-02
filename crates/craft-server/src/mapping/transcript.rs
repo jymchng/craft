@@ -68,6 +68,7 @@ fn child_status(s: DelegationStatus) -> w::ExecutionStatus {
         DelegationStatus::Completed => w::ExecutionStatus::Completed,
         DelegationStatus::Failed => w::ExecutionStatus::Failed,
         DelegationStatus::Cancelled => w::ExecutionStatus::Interrupted,
+        DelegationStatus::TimedOut => w::ExecutionStatus::Failed,
     }
 }
 

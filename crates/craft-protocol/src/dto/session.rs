@@ -191,6 +191,12 @@ pub struct SessionSummary {
     pub last_event_sequence: u64,
     /// Last modification time.
     pub updated_at: DateTime<Utc>,
+    /// Number of direct child sessions (absent from older servers).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub child_count: Option<u32>,
+    /// Of those, the ones still working (absent from older servers).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub active_children: Option<u32>,
 }
 
 /// A client's attachment to a session (PRD §5.9).

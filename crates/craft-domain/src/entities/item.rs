@@ -1022,7 +1022,10 @@ mod tests {
             SessionId::new(),
             TurnId::new(),
             Ordinal::FIRST,
-            ItemPayload::UserMessage(UserMessage { text: "hi".into(), author: None }),
+            ItemPayload::UserMessage(UserMessage {
+                text: "hi".into(),
+                author: None,
+            }),
             test_epoch(),
         );
         i.complete(None, test_epoch()).unwrap();
@@ -1132,7 +1135,8 @@ mod tests {
             TurnId::new(),
             Ordinal::FIRST,
             ItemPayload::UserMessage(UserMessage {
-                text: "my password is hunter2".into(), author: None,
+                text: "my password is hunter2".into(),
+                author: None,
             }),
             test_epoch(),
         );

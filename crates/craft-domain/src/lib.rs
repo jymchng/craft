@@ -50,7 +50,9 @@
 //!    pass timestamps from a [`Clock`](clock::Clock).
 //! 8. **Bounded delegation.** Child-session creation is validated against
 //!    [`DelegationLimits`](hierarchy::DelegationLimits) (depth, fan-out,
-//!    cycles); child budgets are clamped to the parent's.
+//!    cycles, live descendants). A child is otherwise an equivalent session:
+//!    its configuration and budgets are its own, never clamped to the
+//!    parent's.
 //!
 //! See `docs/architecture/domain-model.md`, `session-lifecycle.md` and
 //! `event-model.md` for the long-form description.

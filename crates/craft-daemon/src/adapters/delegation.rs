@@ -11,10 +11,9 @@
 //!   for the parent's workspace (built-in, user, project `.claude/agents`)
 //!   is accepted; an unknown name is a model-visible error listing the
 //!   valid ones. The application snapshots the definition onto the child.
-//! * Budget: a requested child budget is clamped to what the parent has
-//!   **left** (its configured budget minus its recorded usage); an unlimited
-//!   request inherits that remainder. `OrchestrationService` then clamps to
-//!   the parent's configured budgets once more.
+//! * Budget: the `budget` parameter is the child's own budget, as given (a
+//!   child is an equivalent session, not a fraction of its parent); a
+//!   dimension left unset inherits the parent's configured value.
 //! * Follow-up messages steer a working child (`turn.steer` semantics) or
 //!   start a new delegation on an idle one (`agent.delegate` semantics).
 
@@ -35,8 +34,8 @@ use craft_domain::ids::DelegationId;
 use craft_domain::names::{AgentId, ModelId};
 use craft_tools::ToolError;
 use craft_tools::delegation::{
-    AgentType, DelegationBackend, DelegationBudget, DelegationCaller, DelegationPoll,
-    DelegationReport, DelegationRequest, DelegationTicket, MessageOutcome,
+    AgentType, DelegationBackend, DelegationCaller, DelegationPoll, DelegationReport,
+    DelegationRequest, DelegationTicket, MessageOutcome,
 };
 
 /// Agent profile of a child when the model names none.
@@ -62,7 +61,7 @@ impl std::fmt::Debug for OrchestrationBackend {
 
 impl OrchestrationBackend {
     /// A backend over the services of `ctx`; `usage` gives the sessions'
-    /// consumption (budget clamping, per-child accounting); `agent_types` are
+    /// consumption (per-child accounting); `agent_types` are
     /// the names a delegation may use (empty = any name).
     #[must_use]
     pub fn new(
@@ -90,25 +89,6 @@ impl OrchestrationBackend {
             .value;
         let principal = Principal::user(session.owner_id);
         Ok((session, principal))
-    }
-
-    /// The parent's remaining budget (`None` per dimension = unlimited).
-    async fn remaining(&self, parent: &Session) -> Budgets {
-        let limits = parent.config.budgets;
-        let used = self
-            .usage
-            .totals_for_session(&parent.id)
-            .await
-            .unwrap_or_default();
-        Budgets {
-            max_tokens: limits
-                .max_tokens
-                .map(|m| m.saturating_sub(used.tokens.total())),
-            max_cost_micro_usd: limits
-                .max_cost_micro_usd
-                .map(|m| m.saturating_sub(used.cost_micro_usd)),
-            max_duration_secs: limits.max_duration_secs,
-        }
     }
 
     /// The agent id for `requested`: `default`, or a definition the catalog
@@ -155,7 +135,6 @@ impl OrchestrationBackend {
         &self,
         caller: &DelegationCaller,
         principal: &Principal,
-        parent: &Session,
         agent: AgentId,
         request: DelegationRequest,
     ) -> ServiceResult<ChildView> {
@@ -171,7 +150,11 @@ impl OrchestrationBackend {
                     .map_err(|e| ServiceError::validation("model", e.message))?,
             );
         }
-        spawn.config.budgets = clamp(request.budget, self.remaining(parent).await);
+        spawn.config.budgets = Budgets {
+            max_tokens: request.budget.max_tokens,
+            max_cost_micro_usd: request.budget.max_cost_micro_usd,
+            max_duration_secs: request.budget.max_duration_secs,
+        };
         spawn.delivery = if request.wait {
             ResultDelivery::AwaitInTurn
         } else {
@@ -204,22 +187,6 @@ impl OrchestrationBackend {
     }
 }
 
-fn min_opt(a: Option<u64>, b: Option<u64>) -> Option<u64> {
-    match (a, b) {
-        (Some(x), Some(y)) => Some(x.min(y)),
-        (x, None) => x,
-        (None, y) => y,
-    }
-}
-
-fn clamp(requested: DelegationBudget, remaining: Budgets) -> Budgets {
-    Budgets {
-        max_tokens: min_opt(requested.max_tokens, remaining.max_tokens),
-        max_cost_micro_usd: min_opt(requested.max_cost_micro_usd, remaining.max_cost_micro_usd),
-        max_duration_secs: min_opt(requested.max_duration_secs, remaining.max_duration_secs),
-    }
-}
-
 /// A service error as a model-visible tool failure.
 fn tool_error(e: &ServiceError) -> ToolError {
     let code = match e.kind() {
@@ -243,9 +210,7 @@ fn report(view: &ChildView, outcome: Option<&ChildOutcome>) -> DelegationReport 
             r.artifact_ids.iter().map(ToString::to_string).collect(),
             None,
         ),
-        Some(
-            ChildOutcome::Failed(e) | ChildOutcome::Cancelled(e) | ChildOutcome::TimedOut(e),
-        ) => (
+        Some(ChildOutcome::Failed(e) | ChildOutcome::Cancelled(e) | ChildOutcome::TimedOut(e)) => (
             Some(e.message.clone()),
             None,
             Vec::new(),
@@ -283,7 +248,7 @@ impl DelegationBackend for OrchestrationBackend {
         let agent = self.agent(&parent, request.agent.as_deref()).await?;
         let worktree = request.worktree;
         let view = self
-            .spawn(caller, &principal, &parent, agent, request)
+            .spawn(caller, &principal, agent, request)
             .await
             .map_err(|e| tool_error(&e))?;
         let worktree = if worktree {
@@ -419,34 +384,5 @@ impl DelegationBackend for OrchestrationBackend {
             child_session_id: child,
             worktree: None,
         }))
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn budgets_clamp_to_the_remainder() {
-        let remaining = Budgets {
-            max_tokens: Some(1000),
-            max_cost_micro_usd: None,
-            max_duration_secs: Some(60),
-        };
-        let b = clamp(
-            DelegationBudget {
-                max_tokens: Some(5000),
-                max_cost_micro_usd: Some(10),
-                max_duration_secs: None,
-            },
-            remaining,
-        );
-        assert_eq!(b.max_tokens, Some(1000));
-        assert_eq!(b.max_cost_micro_usd, Some(10));
-        assert_eq!(b.max_duration_secs, Some(60));
-        assert_eq!(
-            clamp(DelegationBudget::default(), Budgets::default()),
-            Budgets::default()
-        );
     }
 }

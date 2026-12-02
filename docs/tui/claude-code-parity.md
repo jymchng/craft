@@ -296,7 +296,7 @@ Craft's commands on `main` (design §7): `/help /sessions /resume /approvals /ta
 | Cloud scheduled tasks | Doc(scheduled-tasks) | n.a. | — | P3 |
 | `/goal`: evaluator checks a condition after every turn | T-GOAL-01 | missing | Daemon: goal condition evaluated between turns by a small model; result item | P2 |
 | Subagents: foreground and background, switcher, child transcript | T-AGENT-01 | partial — `agent.spawn/list/get/cancel`, `session.tree`, `/agents`; no model-facing delegate tool; child result not returned to parent (in flight) | Daemon: delegate tool, result reporting, per-child usage | P1 · owner requirement |
-| Subagent file definitions (`.claude/agents/*.md`) | T-AGENT-01 | partial — `AgentProfile` exists; no file loader | Daemon: loader | P1 |
+| Subagent file definitions (`.claude/agents/*.md`) | T-AGENT-01 | has (daemon) — loader for `.claude/agents` / `.agents/agents` (project) and `~/.claude/agents` / `~/.agents/agents` (user), Claude tool-name mapping, project-over-user-over-built-in precedence with the skills trust rule, snapshot onto the child, `agent.definitions.list`; evidence `crates/craft-daemon/src/agent_definitions/`, `tests/e2e_agent_definitions.rs`, `docs/extensions/agents.md` | TUI: `/agents` list and hub Tab popup over `agent.definitions.list` | P1 |
 | Subagent outlives its turn while it waits on a shell | T-BG-04 | partial — children are durable sessions | with delegation | P2 |
 | Agent teams | Doc(agent-teams) | missing | Daemon: cross-session messaging | P3 |
 | Workflows (`/workflows`, `/batch`, `/deep-research`) | Doc(workflows) | missing — `craft-workflows` absent (Wave 7) | Daemon | P3 |
@@ -312,7 +312,7 @@ Craft's commands on `main` (design §7): `/help /sessions /resume /approvals /ta
 | Hook handler types `http`, `prompt`, `agent`, `mcp_tool` | Doc(hooks) | missing | later | P3 |
 | Skills: `SKILL.md`, model-loaded by description, `/name` | T-SKILL-01 | partial — trait and profile field; `craft-skills` in flight (reads `.agents/skills/`) | Daemon: registry, activation tool, listing | P1 |
 | Custom slash commands / prompt templates with `$ARGUMENTS` | T-CMD-02 | missing — only compile-time `TuiExtension` | Daemon: template registry shared by every client | P1 |
-| Custom subagents (frontmatter files) | T-AGENT-01 | partial | see §2.8 | P1 |
+| Custom subagents (frontmatter files) | T-AGENT-01 | has (daemon) — see the subagent file definitions row | TUI listing | P1 |
 | MCP servers: tools, prompts, resources, approval, scopes, OAuth | T-MCP-01…05 | missing — config schema only; `craft-mcp` in flight | Daemon: MCP client, `mcp` tool category in permissions, approval per server; TUI `/mcp` | P1 · ecosystem |
 | MCP elicitation, channels, `list_changed`, tool search | Doc(mcp) | missing | with MCP | P3 |
 | Output styles | T-STYLE-01 | missing | Daemon: session prompt profile | P2 |
@@ -449,7 +449,7 @@ Order is by dependency and user value. "Daemon first" means the TUI row stays `u
 | Live tool output to the hub (`stream.notify`) | WP5, WP6 | missing (in flight) |
 | Todo item kind and tool | WP6 | missing |
 | Prompt-template (custom command) registry | WP7 | missing |
-| `agent.delegate`, delegate tool, child result reporting | WP9 | not yet (in flight) |
+| `agent.delegate`, delegate tool, child result reporting | WP9 | has (orchestration branch): custom definitions, `[agent.delegation]` limits (depth 3, 20 live), usage roll-up (`activity.tree_*`, `session.usage { include_children }`, `SessionSummary.child_count`), ephemeral sequenced `agent.progress`, `timed_out`, steering authors; forked children missing (`docs/architecture/orchestration.md` §0) |
 | Skills registry, `skill.list`; MCP client | WP10 | missing (in flight) |
 | Hook runner; scheduler (`/loop`); goal evaluator; output-style profile | P2 items | missing |
 | Image input | P2 | server rejects |

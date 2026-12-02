@@ -79,7 +79,8 @@ impl Gen {
         match op {
             Op::User(n) => self.push(
                 ItemPayload::UserMessage(UserMessage {
-                    text: format!("u{} {}", self.next, "w".repeat(*n)), author: None,
+                    text: format!("u{} {}", self.next, "w".repeat(*n)),
+                    author: None,
                 }),
                 ItemStatus::Completed,
             ),

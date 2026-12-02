@@ -264,7 +264,21 @@ pub fn usage(r: &UsageReport) -> HandlerResult<SessionUsageResult> {
             .iter()
             .map(|m| model_usage(&m.provider, &m.model, &m.totals))
             .collect(),
+        children: None,
     })
+}
+
+/// The descendants' roll-up of `session.usage { include_children }`.
+#[must_use]
+pub fn children_usage(
+    t: &craft_application::services::TreeUsage,
+) -> craft_protocol::methods::ChildrenUsage {
+    craft_protocol::methods::ChildrenUsage {
+        total_tokens: t.total_tokens,
+        cost_micros: t.cost_micro_usd,
+        sessions: t.sessions,
+        active_sessions: t.active_sessions,
+    }
 }
 
 // ---- workspace views ----------------------------------------------------------------

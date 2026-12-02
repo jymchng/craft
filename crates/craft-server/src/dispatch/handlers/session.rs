@@ -397,7 +397,21 @@ async fn build_tree(
             })
             .transpose()?
             .unwrap_or_default();
-        let summary: SessionSummary = map::summary(s)?;
+        let mut summary: SessionSummary = map::summary(s)?;
+        if let Some(c) = children.get(&s.id) {
+            summary.child_count = u32::try_from(c.len()).ok();
+            summary.active_children = u32::try_from(
+                c.iter()
+                    .filter(|c| {
+                        craft_application::services::orchestration::activity::is_live(c.status)
+                    })
+                    .count(),
+            )
+            .ok();
+        } else {
+            summary.child_count = Some(0);
+            summary.active_children = Some(0);
+        }
         Ok(SessionTreeNode {
             session: summary,
             delegation: delegations

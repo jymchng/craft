@@ -803,3 +803,35 @@ pub(crate) async fn teardown(link: &Arc<Link>, tasks: &mut JoinSet<()>) {
         tracing::warn!(aborted, "link tasks did not stop in time and were aborted");
     }
 }
+
+#[cfg(test)]
+mod feed_notice_tests {
+    use serde_json::json;
+
+    use super::feed_resync;
+    use crate::client::FeedStreamItem;
+
+    #[test]
+    fn only_the_feeds_resync_notice_becomes_a_stream_item() {
+        let notice = json!({
+            "kind": "resync_required", "subscription_id": "sub_1", "feed": true,
+            "after_feed_sequence": 42, "reason": "slow consumer",
+        });
+        match feed_resync(Some(&notice)) {
+            Some(FeedStreamItem::ResyncRequired {
+                subscription_id,
+                after_feed_sequence,
+            }) => {
+                assert_eq!(subscription_id.unwrap().as_str(), "sub_1");
+                assert_eq!(after_feed_sequence, 42);
+            }
+            other => panic!("{other:?}"),
+        }
+        // A session subscription's notice, or another kind, is not the feed's.
+        let session = json!({"kind": "resync_required", "subscription_id": "sub_2"});
+        assert_eq!(feed_resync(Some(&session)), None);
+        let other = json!({"kind": "maintenance", "feed": true});
+        assert_eq!(feed_resync(Some(&other)), None);
+        assert_eq!(feed_resync(None), None);
+    }
+}

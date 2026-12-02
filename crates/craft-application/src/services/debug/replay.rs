@@ -70,6 +70,9 @@ pub const REPLAY_SESSION_TAG: &str = "replay";
 pub const MAX_DIVERGENCE_EVENTS: usize = 100;
 /// Error code of a cancelled replay.
 pub const REPLAY_CANCELLED: &str = "replay.cancelled";
+/// Seconds a claimed replay may run without its execution before a reconcile
+/// declares the start failed (`replay.execution_missing`).
+pub const START_GRACE_SECS: i64 = 60;
 
 /// Parameters of [`ReplayService::create`].
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -864,6 +867,14 @@ impl ReplayService {
         let exec = match ctx.ports.executions.get(&target).await {
             Ok(e) => e.value,
             Err(e) if e.kind() == crate::ports::PortErrorKind::NotFound => {
+                // `start` claims the manifest before it commits the execution:
+                // a reconcile in between sees no execution yet. Only a claim
+                // older than the grace period without its execution is a
+                // failed start.
+                let claimed = m.started_at.unwrap_or(m.created_at);
+                if ctx.now() - claimed < chrono::Duration::seconds(START_GRACE_SECS) {
+                    return Ok(m);
+                }
                 return self
                     .fail(
                         &cmd,

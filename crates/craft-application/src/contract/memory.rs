@@ -23,9 +23,9 @@ use craft_domain::names::{AgentId, ToolId};
 
 use super::new_clock;
 use crate::ports::{
-    CursorProblem, MemoryChangeFilter, MemoryChanges, MemoryDelete, MemoryFeedBounds,
-    MemoryQuery, MemoryRepository, MemoryRestore, MemoryStatusFilter, MemoryUpdate, NewMemory,
-    PageRequest, PortErrorKind,
+    CursorProblem, MemoryChangeFilter, MemoryChanges, MemoryDelete, MemoryFeedBounds, MemoryQuery,
+    MemoryRepository, MemoryRestore, MemoryStatusFilter, MemoryUpdate, NewMemory, PageRequest,
+    PortErrorKind,
 };
 
 /// A repository under test plus the clock it was built with.
@@ -118,7 +118,12 @@ pub fn new_memory(clock: &ManualClock, scope: &MemoryScope, name: &str) -> NewMe
     }
 }
 
-fn update(clock: &ManualClock, e: &MemoryEntry, c: MemoryContent, expected: Option<u32>) -> MemoryUpdate {
+fn update(
+    clock: &ManualClock,
+    e: &MemoryEntry,
+    c: MemoryContent,
+    expected: Option<u32>,
+) -> MemoryUpdate {
     MemoryUpdate {
         id: e.id,
         expected_revision: expected,
@@ -250,7 +255,11 @@ pub async fn create_get_and_find_round_trip_every_field(fx: MemoryFixture) {
 pub async fn names_are_unique_among_active_entries_of_a_scope(fx: MemoryFixture) {
     let a = project_scope();
     let b = project_scope();
-    let first = fx.repo.create(new_memory(&fx.clock, &a, "x")).await.unwrap();
+    let first = fx
+        .repo
+        .create(new_memory(&fx.clock, &a, "x"))
+        .await
+        .unwrap();
     let before = head(fx.repo.as_ref()).await;
     let err = fx
         .repo
@@ -264,8 +273,15 @@ pub async fn names_are_unique_among_active_entries_of_a_scope(fx: MemoryFixture)
         fx.repo.create(same_id).await.unwrap_err().kind(),
         PortErrorKind::AlreadyExists
     );
-    assert_eq!(head(fx.repo.as_ref()).await, before, "failed creates wrote nothing");
-    fx.repo.create(new_memory(&fx.clock, &b, "x")).await.unwrap();
+    assert_eq!(
+        head(fx.repo.as_ref()).await,
+        before,
+        "failed creates wrote nothing"
+    );
+    fx.repo
+        .create(new_memory(&fx.clock, &b, "x"))
+        .await
+        .unwrap();
 }
 
 /// Revisions increase by one; a stale `expected_revision` is `Conflict`;
@@ -273,12 +289,24 @@ pub async fn names_are_unique_among_active_entries_of_a_scope(fx: MemoryFixture)
 /// updating a tombstone is `Conflict`.
 pub async fn update_checks_revision_status_and_name(fx: MemoryFixture) {
     let scope = project_scope();
-    let e = fx.repo.create(new_memory(&fx.clock, &scope, "a")).await.unwrap();
-    fx.repo.create(new_memory(&fx.clock, &scope, "b")).await.unwrap();
+    let e = fx
+        .repo
+        .create(new_memory(&fx.clock, &scope, "a"))
+        .await
+        .unwrap();
+    fx.repo
+        .create(new_memory(&fx.clock, &scope, "b"))
+        .await
+        .unwrap();
     fx.clock.advance(Duration::seconds(5));
     let v2 = fx
         .repo
-        .update(update(&fx.clock, &e, content("a", "second", "Two.", &[]), Some(1)))
+        .update(update(
+            &fx.clock,
+            &e,
+            content("a", "second", "Two.", &[]),
+            Some(1),
+        ))
         .await
         .unwrap();
     assert_eq!(v2.revision, 2);
@@ -290,12 +318,20 @@ pub async fn update_checks_revision_status_and_name(fx: MemoryFixture) {
     let before = head(fx.repo.as_ref()).await;
     let stale = fx
         .repo
-        .update(update(&fx.clock, &e, content("a", "stale", "x", &[]), Some(1)))
+        .update(update(
+            &fx.clock,
+            &e,
+            content("a", "stale", "x", &[]),
+            Some(1),
+        ))
         .await
         .unwrap_err();
     assert_eq!(stale.kind(), PortErrorKind::Conflict);
     assert_eq!(head(fx.repo.as_ref()).await, before);
-    assert_eq!(fx.repo.get(&e.id).await.unwrap().content.description, "second");
+    assert_eq!(
+        fx.repo.get(&e.id).await.unwrap().content.description,
+        "second"
+    );
 
     let v3 = fx
         .repo
@@ -306,13 +342,23 @@ pub async fn update_checks_revision_status_and_name(fx: MemoryFixture) {
 
     let clash = fx
         .repo
-        .update(update(&fx.clock, &e, content("b", "rename", "x", &[]), None))
+        .update(update(
+            &fx.clock,
+            &e,
+            content("b", "rename", "x", &[]),
+            None,
+        ))
         .await
         .unwrap_err();
     assert_eq!(clash.kind(), PortErrorKind::AlreadyExists);
     let renamed = fx
         .repo
-        .update(update(&fx.clock, &e, content("c", "rename", "x", &[]), Some(3)))
+        .update(update(
+            &fx.clock,
+            &e,
+            content("c", "rename", "x", &[]),
+            Some(3),
+        ))
         .await
         .unwrap();
     assert_eq!(renamed.content.name, mname("c"));
@@ -324,10 +370,18 @@ pub async fn update_checks_revision_status_and_name(fx: MemoryFixture) {
             .is_none()
     );
 
-    fx.repo.delete(delete(&fx.clock, &renamed, None)).await.unwrap();
+    fx.repo
+        .delete(delete(&fx.clock, &renamed, None))
+        .await
+        .unwrap();
     let dead = fx
         .repo
-        .update(update(&fx.clock, &e, content("c", "zombie", "x", &[]), None))
+        .update(update(
+            &fx.clock,
+            &e,
+            content("c", "zombie", "x", &[]),
+            None,
+        ))
         .await
         .unwrap_err();
     assert_eq!(dead.kind(), PortErrorKind::Conflict);
@@ -353,15 +407,31 @@ pub async fn update_checks_revision_status_and_name(fx: MemoryFixture) {
 /// for a new entry, and cannot be repeated.
 pub async fn tombstone_frees_the_name_and_keeps_history(fx: MemoryFixture) {
     let scope = project_scope();
-    let e = fx.repo.create(new_memory(&fx.clock, &scope, "gone")).await.unwrap();
-    let stale = fx.repo.delete(delete(&fx.clock, &e, Some(9))).await.unwrap_err();
+    let e = fx
+        .repo
+        .create(new_memory(&fx.clock, &scope, "gone"))
+        .await
+        .unwrap();
+    let stale = fx
+        .repo
+        .delete(delete(&fx.clock, &e, Some(9)))
+        .await
+        .unwrap_err();
     assert_eq!(stale.kind(), PortErrorKind::Conflict);
-    let d = fx.repo.delete(delete(&fx.clock, &e, Some(1))).await.unwrap();
+    let d = fx
+        .repo
+        .delete(delete(&fx.clock, &e, Some(1)))
+        .await
+        .unwrap();
     assert_eq!(d.status, MemoryStatus::Deleted);
     assert_eq!(d.revision, 2);
     assert_eq!(d.content, e.content);
     assert_eq!(
-        fx.repo.delete(delete(&fx.clock, &d, None)).await.unwrap_err().kind(),
+        fx.repo
+            .delete(delete(&fx.clock, &d, None))
+            .await
+            .unwrap_err()
+            .kind(),
         PortErrorKind::Conflict
     );
     assert!(
@@ -390,11 +460,29 @@ pub async fn tombstone_frees_the_name_and_keeps_history(fx: MemoryFixture) {
         status,
         ..MemoryQuery::default()
     };
-    let active = fx.repo.list(&q(MemoryStatusFilter::Active), &PageRequest::default()).await.unwrap();
-    assert_eq!(active.items.iter().map(|x| x.id).collect::<Vec<_>>(), [again.id]);
-    let deleted = fx.repo.list(&q(MemoryStatusFilter::Deleted), &PageRequest::default()).await.unwrap();
-    assert_eq!(deleted.items.iter().map(|x| x.id).collect::<Vec<_>>(), [e.id]);
-    let any = fx.repo.list(&q(MemoryStatusFilter::Any), &PageRequest::default()).await.unwrap();
+    let active = fx
+        .repo
+        .list(&q(MemoryStatusFilter::Active), &PageRequest::default())
+        .await
+        .unwrap();
+    assert_eq!(
+        active.items.iter().map(|x| x.id).collect::<Vec<_>>(),
+        [again.id]
+    );
+    let deleted = fx
+        .repo
+        .list(&q(MemoryStatusFilter::Deleted), &PageRequest::default())
+        .await
+        .unwrap();
+    assert_eq!(
+        deleted.items.iter().map(|x| x.id).collect::<Vec<_>>(),
+        [e.id]
+    );
+    let any = fx
+        .repo
+        .list(&q(MemoryStatusFilter::Any), &PageRequest::default())
+        .await
+        .unwrap();
     assert_eq!(any.items.len(), 2);
 }
 
@@ -403,10 +491,19 @@ pub async fn tombstone_frees_the_name_and_keeps_history(fx: MemoryFixture) {
 /// revisions.
 pub async fn restore_copies_an_older_revision(fx: MemoryFixture) {
     let scope = project_scope();
-    let e = fx.repo.create(new_memory(&fx.clock, &scope, "r")).await.unwrap();
+    let e = fx
+        .repo
+        .create(new_memory(&fx.clock, &scope, "r"))
+        .await
+        .unwrap();
     let v2 = fx
         .repo
-        .update(update(&fx.clock, &e, content("r", "changed", "New.", &[]), None))
+        .update(update(
+            &fx.clock,
+            &e,
+            content("r", "changed", "New.", &[]),
+            None,
+        ))
         .await
         .unwrap();
     let back = fx
@@ -431,7 +528,11 @@ pub async fn restore_copies_an_older_revision(fx: MemoryFixture) {
     assert_eq!(revs[2].change, MemoryChangeKind::Restored);
 
     // Undelete.
-    let d = fx.repo.delete(delete(&fx.clock, &back, None)).await.unwrap();
+    let d = fx
+        .repo
+        .delete(delete(&fx.clock, &back, None))
+        .await
+        .unwrap();
     let undeleted = fx
         .repo
         .restore(MemoryRestore {
@@ -447,8 +548,15 @@ pub async fn restore_copies_an_older_revision(fx: MemoryFixture) {
     assert_eq!(undeleted.content.description, "changed");
 
     // The name is taken by another entry while this one is deleted.
-    let d2 = fx.repo.delete(delete(&fx.clock, &undeleted, None)).await.unwrap();
-    fx.repo.create(new_memory(&fx.clock, &scope, "r")).await.unwrap();
+    let d2 = fx
+        .repo
+        .delete(delete(&fx.clock, &undeleted, None))
+        .await
+        .unwrap();
+    fx.repo
+        .create(new_memory(&fx.clock, &scope, "r"))
+        .await
+        .unwrap();
     let taken = fx
         .repo
         .restore(MemoryRestore {
@@ -486,25 +594,53 @@ pub async fn links_and_backlinks(fx: MemoryFixture) {
     let mut c = new_memory(&fx.clock, &other, "c");
     c.content = content("c", "links", "[[b]]", &["b"]);
     let c = fx.repo.create(c).await.unwrap();
-    fx.repo.create(new_memory(&fx.clock, &scope, "b")).await.unwrap();
+    fx.repo
+        .create(new_memory(&fx.clock, &scope, "b"))
+        .await
+        .unwrap();
 
-    let back = fx.repo.backlinks(&[scope.clone()], &mname("b")).await.unwrap();
+    let back = fx
+        .repo
+        .backlinks(std::slice::from_ref(&scope), &mname("b"))
+        .await
+        .unwrap();
     assert_eq!(back.iter().map(|e| e.id).collect::<Vec<_>>(), [a.id]);
     let both = fx.repo.backlinks(&[], &mname("b")).await.unwrap();
     assert_eq!(both.len(), 2);
     assert_eq!(
-        fx.repo.backlinks(&[scope.clone()], &mname("future")).await.unwrap().len(),
+        fx.repo
+            .backlinks(std::slice::from_ref(&scope), &mname("future"))
+            .await
+            .unwrap()
+            .len(),
         1
     );
     // Removing the link in a new revision removes the backlink.
     fx.repo
-        .update(update(&fx.clock, &a, content("a", "no links", "none", &[]), None))
+        .update(update(
+            &fx.clock,
+            &a,
+            content("a", "no links", "none", &[]),
+            None,
+        ))
         .await
         .unwrap();
-    assert!(fx.repo.backlinks(&[scope.clone()], &mname("b")).await.unwrap().is_empty());
+    assert!(
+        fx.repo
+            .backlinks(std::slice::from_ref(&scope), &mname("b"))
+            .await
+            .unwrap()
+            .is_empty()
+    );
     // A tombstone has no backlinks.
     fx.repo.delete(delete(&fx.clock, &c, None)).await.unwrap();
-    assert!(fx.repo.backlinks(&[], &mname("b")).await.unwrap().is_empty());
+    assert!(
+        fx.repo
+            .backlinks(&[], &mname("b"))
+            .await
+            .unwrap()
+            .is_empty()
+    );
     // The old revision still records its links.
     let r1 = fx.repo.revision(&a.id, 1).await.unwrap();
     assert_eq!(r1.content.links.len(), 2);
@@ -513,7 +649,11 @@ pub async fn links_and_backlinks(fx: MemoryFixture) {
 /// Claim checks apply to the current revision only.
 pub async fn claim_checks_follow_the_current_revision(fx: MemoryFixture) {
     let scope = project_scope();
-    let e = fx.repo.create(new_memory(&fx.clock, &scope, "c")).await.unwrap();
+    let e = fx
+        .repo
+        .create(new_memory(&fx.clock, &scope, "c"))
+        .await
+        .unwrap();
     let claim = e.content.claims[0].clone();
     let check = |result| MemoryClaimCheck {
         claim: claim.clone(),
@@ -571,15 +711,30 @@ pub async fn claim_checks_follow_the_current_revision(fx: MemoryFixture) {
 pub async fn change_feed_is_ordered_and_matches_entries(fx: MemoryFixture) {
     let a = project_scope();
     let b = project_scope();
-    assert_eq!(fx.repo.feed_bounds().await.unwrap(), MemoryFeedBounds::default());
-    let x = fx.repo.create(new_memory(&fx.clock, &a, "x")).await.unwrap();
-    let y = fx.repo.create(new_memory(&fx.clock, &b, "y")).await.unwrap();
+    assert_eq!(
+        fx.repo.feed_bounds().await.unwrap(),
+        MemoryFeedBounds::default()
+    );
+    let x = fx
+        .repo
+        .create(new_memory(&fx.clock, &a, "x"))
+        .await
+        .unwrap();
+    let y = fx
+        .repo
+        .create(new_memory(&fx.clock, &b, "y"))
+        .await
+        .unwrap();
     let x2 = fx
         .repo
         .update(update(&fx.clock, &x, content("x", "v2", "x", &[]), None))
         .await
         .unwrap();
-    let xv = fx.repo.mark_verified(&x.id, 2, fx.clock.now()).await.unwrap();
+    let xv = fx
+        .repo
+        .mark_verified(&x.id, 2, fx.clock.now())
+        .await
+        .unwrap();
     assert_eq!(xv.revision, 2, "verification is not a revision");
     assert_eq!(xv.verified_at, Some(fx.clock.now()));
     assert_eq!(
@@ -600,7 +755,11 @@ pub async fn change_feed_is_ordered_and_matches_entries(fx: MemoryFixture) {
         .unwrap()
         .into_page()
         .unwrap();
-    let kinds: Vec<_> = page.changes.iter().map(|c| (c.seq, c.kind, c.revision)).collect();
+    let kinds: Vec<_> = page
+        .changes
+        .iter()
+        .map(|c| (c.seq, c.kind, c.revision))
+        .collect();
     assert_eq!(
         kinds,
         [
@@ -613,7 +772,11 @@ pub async fn change_feed_is_ordered_and_matches_entries(fx: MemoryFixture) {
     );
     assert_eq!(page.changes[1].memory_id, y.id);
     assert_eq!(
-        (page.changes[2].seq, page.changes[2].revision, page.changes[2].memory_id),
+        (
+            page.changes[2].seq,
+            page.changes[2].revision,
+            page.changes[2].memory_id
+        ),
         (x2.change_seq, x2.revision, x2.id)
     );
     assert_eq!((page.next_since, page.head, page.has_more), (5, 5, false));
@@ -623,7 +786,13 @@ pub async fn change_feed_is_ordered_and_matches_entries(fx: MemoryFixture) {
     // Filter by scope: cursors stay global and advance to the head.
     let only_b = fx
         .repo
-        .changes(0, &MemoryChangeFilter { scopes: vec![b.clone()] }, 100)
+        .changes(
+            0,
+            &MemoryChangeFilter {
+                scopes: vec![b.clone()],
+            },
+            100,
+        )
         .await
         .unwrap()
         .into_page()
@@ -680,7 +849,10 @@ pub async fn cursors_outside_the_window_resync(fx: MemoryFixture) {
     let MemoryChanges::Resync(r) = ahead else {
         panic!("a cursor ahead of the head must resync");
     };
-    assert_eq!((r.problem, r.resync_from, r.since), (CursorProblem::Invalid, 5, 6));
+    assert_eq!(
+        (r.problem, r.resync_from, r.since),
+        (CursorProblem::Invalid, 5, 6)
+    );
 
     let bounds = fx.repo.prune_changes(3).await.unwrap();
     assert_eq!(bounds, MemoryFeedBounds { floor: 3, head: 5 });
@@ -706,11 +878,17 @@ pub async fn cursors_outside_the_window_resync(fx: MemoryFixture) {
         .unwrap()
         .into_page()
         .unwrap();
-    assert_eq!(at_floor.changes.iter().map(|c| c.seq).collect::<Vec<_>>(), [4, 5]);
+    assert_eq!(
+        at_floor.changes.iter().map(|c| c.seq).collect::<Vec<_>>(),
+        [4, 5]
+    );
     // Revisions survive pruning.
     assert_eq!(
         fx.repo
-            .list(&MemoryQuery::active_in(vec![scope.clone()]), &PageRequest::default())
+            .list(
+                &MemoryQuery::active_in(vec![scope.clone()]),
+                &PageRequest::default()
+            )
             .await
             .unwrap()
             .items
@@ -722,7 +900,11 @@ pub async fn cursors_outside_the_window_resync(fx: MemoryFixture) {
         fx.repo.prune_changes(100).await.unwrap(),
         MemoryFeedBounds { floor: 5, head: 5 }
     );
-    let next = fx.repo.create(new_memory(&fx.clock, &scope, "after")).await.unwrap();
+    let next = fx
+        .repo
+        .create(new_memory(&fx.clock, &scope, "after"))
+        .await
+        .unwrap();
     assert_eq!(next.change_seq, 6);
     let p = fx
         .repo
@@ -762,7 +944,10 @@ pub async fn list_filters_and_pages(fx: MemoryFixture) {
     assert_eq!(got, ids);
     let in_a = fx
         .repo
-        .list(&MemoryQuery::active_in(vec![a.clone()]), &PageRequest::default())
+        .list(
+            &MemoryQuery::active_in(vec![a.clone()]),
+            &PageRequest::default(),
+        )
         .await
         .unwrap();
     assert_eq!(in_a.items.len(), 4);
@@ -793,8 +978,16 @@ pub async fn list_filters_and_pages(fx: MemoryFixture) {
 /// `list_as_of` returns what was active at a watermark, at that revision.
 pub async fn list_as_of_rebuilds_a_past_index(fx: MemoryFixture) {
     let scope = project_scope();
-    let a = fx.repo.create(new_memory(&fx.clock, &scope, "a")).await.unwrap(); // 1
-    let b = fx.repo.create(new_memory(&fx.clock, &scope, "b")).await.unwrap(); // 2
+    let a = fx
+        .repo
+        .create(new_memory(&fx.clock, &scope, "a"))
+        .await
+        .unwrap(); // 1
+    let b = fx
+        .repo
+        .create(new_memory(&fx.clock, &scope, "b"))
+        .await
+        .unwrap(); // 2
     let watermark = head(fx.repo.as_ref()).await;
     fx.clock.advance(Duration::hours(1));
     fx.repo
@@ -802,30 +995,65 @@ pub async fn list_as_of_rebuilds_a_past_index(fx: MemoryFixture) {
         .await
         .unwrap(); // 3
     fx.repo.delete(delete(&fx.clock, &b, None)).await.unwrap(); // 4
-    fx.repo.create(new_memory(&fx.clock, &scope, "c")).await.unwrap(); // 5
+    fx.repo
+        .create(new_memory(&fx.clock, &scope, "c"))
+        .await
+        .unwrap(); // 5
 
-    let past = fx.repo.list_as_of(&[scope.clone()], watermark).await.unwrap();
+    let past = fx
+        .repo
+        .list_as_of(std::slice::from_ref(&scope), watermark)
+        .await
+        .unwrap();
     assert_eq!(past.len(), 2);
-    let past_a = past.iter().find(|e| e.id == a.id).expect("a at the watermark");
+    let past_a = past
+        .iter()
+        .find(|e| e.id == a.id)
+        .expect("a at the watermark");
     assert_eq!(past_a.content, a.content);
     assert_eq!(past_a.revision, 1);
     assert_eq!(past_a.modified_at, a.modified_at);
     assert!(past.iter().any(|e| e.id == b.id && e.is_active()));
-    let now = fx.repo.list_as_of(&[scope.clone()], 5).await.unwrap();
+    let now = fx
+        .repo
+        .list_as_of(std::slice::from_ref(&scope), 5)
+        .await
+        .unwrap();
     assert_eq!(now.len(), 2, "b deleted, c created");
-    assert!(fx.repo.list_as_of(&[scope.clone()], 0).await.unwrap().is_empty());
-    assert!(fx.repo.list_as_of(&[project_scope()], 5).await.unwrap().is_empty());
+    assert!(
+        fx.repo
+            .list_as_of(std::slice::from_ref(&scope), 0)
+            .await
+            .unwrap()
+            .is_empty()
+    );
+    assert!(
+        fx.repo
+            .list_as_of(&[project_scope()], 5)
+            .await
+            .unwrap()
+            .is_empty()
+    );
 }
 
 /// N writers expecting the same revision: exactly one succeeds, the rest get
 /// `Conflict`, and the history has exactly one new revision.
 pub async fn concurrent_writers_with_one_expected_revision_one_wins(fx: MemoryFixture) {
     let scope = project_scope();
-    let e = fx.repo.create(new_memory(&fx.clock, &scope, "hot")).await.unwrap();
+    let e = fx
+        .repo
+        .create(new_memory(&fx.clock, &scope, "hot"))
+        .await
+        .unwrap();
     let mut tasks = Vec::new();
     for i in 0..8 {
         let repo = Arc::clone(&fx.repo);
-        let u = update(&fx.clock, &e, content("hot", &format!("writer {i}"), "x", &[]), Some(1));
+        let u = update(
+            &fx.clock,
+            &e,
+            content("hot", &format!("writer {i}"), "x", &[]),
+            Some(1),
+        );
         tasks.push(tokio::spawn(async move { repo.update(u).await }));
     }
     let mut ok = 0;

@@ -370,7 +370,14 @@ impl MemoryRepository for SqliteStore {
                 r.at,
                 seq,
             );
-            persist(&mut tx, &entry, Some(&rev), MemoryChangeKind::Restored, r.at).await?;
+            persist(
+                &mut tx,
+                &entry,
+                Some(&rev),
+                MemoryChangeKind::Restored,
+                r.at,
+            )
+            .await?;
             Ok(entry)
         }
         .await;
@@ -506,13 +513,12 @@ impl MemoryRepository for SqliteStore {
     async fn revisions(&self, id: &MemoryId) -> PortResult<Vec<MemoryRevision>> {
         let mut c = self.read_conn().await?;
         require_entry(&mut c, id).await?;
-        let rows = sqlx::query(
-            "SELECT doc FROM memory_revisions WHERE memory_id = ? ORDER BY revision",
-        )
-        .bind(id.to_db())
-        .fetch_all(&mut *c)
-        .await
-        .map_err(db)?;
+        let rows =
+            sqlx::query("SELECT doc FROM memory_revisions WHERE memory_id = ? ORDER BY revision")
+                .bind(id.to_db())
+                .fetch_all(&mut *c)
+                .await
+                .map_err(db)?;
         rows.iter()
             .map(|r| {
                 let doc: String = r.try_get("doc").map_err(db)?;

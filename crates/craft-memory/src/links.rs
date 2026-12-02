@@ -12,7 +12,11 @@ use crate::slug::slugify;
 
 /// Visit the prose of `body`: every line segment outside fenced code blocks
 /// and inline code spans, in order. `on_code` receives the inline code spans.
-pub(crate) fn walk_prose(body: &str, mut on_prose: impl FnMut(&str), mut on_code: impl FnMut(&str)) {
+pub(crate) fn walk_prose(
+    body: &str,
+    mut on_prose: impl FnMut(&str),
+    mut on_code: impl FnMut(&str),
+) {
     let mut fence: Option<(char, usize)> = None;
     for line in body.split('\n') {
         let trimmed = line.trim_start();
@@ -144,7 +148,10 @@ mod tests {
             names("See [[build-cmd]] and [[Deploy Steps]], again [[build-cmd]]."),
             ["build-cmd", "deploy-steps"]
         );
-        assert_eq!(names("[[feedback_push-after-commit]]"), ["feedback-push-after-commit"]);
+        assert_eq!(
+            names("[[feedback_push-after-commit]]"),
+            ["feedback-push-after-commit"]
+        );
         assert_eq!(names("[[a|the a note]] [[]] [[ ]] [[!!]]"), ["a"]);
         assert_eq!(names("unclosed [[x and [y]]"), Vec::<String>::new());
     }

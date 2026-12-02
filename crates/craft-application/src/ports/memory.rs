@@ -627,7 +627,10 @@ mod tests {
         assert_eq!((e.problem, e.resync_from), (CursorProblem::Expired, 9));
         let i = MemoryChanges::check_cursor(10, b).unwrap_or_else(|| unreachable!());
         assert_eq!(i.problem, CursorProblem::Invalid);
-        assert_eq!(MemoryChanges::check_cursor(0, MemoryFeedBounds::default()), None);
+        assert_eq!(
+            MemoryChanges::check_cursor(0, MemoryFeedBounds::default()),
+            None
+        );
         assert_eq!(clamp_change_limit(0), 1);
         assert_eq!(clamp_change_limit(9999), 500);
     }

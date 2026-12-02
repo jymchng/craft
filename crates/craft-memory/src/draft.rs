@@ -113,11 +113,16 @@ pub fn prepare(
     let description = sanitize_description(&draft.description, detector)?;
     let body = sanitize_body(&draft.body, limits, detector)?;
     let mut links: Vec<MemoryLink> = body_links(&body);
-    links.extend(draft.explicit_links.iter().map(|(to, relation)| MemoryLink {
-        to: to.clone(),
-        relation: *relation,
-        source: LinkSource::Explicit,
-    }));
+    links.extend(
+        draft
+            .explicit_links
+            .iter()
+            .map(|(to, relation)| MemoryLink {
+                to: to.clone(),
+                relation: *relation,
+                source: LinkSource::Explicit,
+            }),
+    );
     links.retain(|l| l.to != draft.name);
     let claims = extract_claims(&body, limits.max_claims);
     Ok(MemoryContent::new(
@@ -152,7 +157,10 @@ mod tests {
         );
         d.explicit_links = vec![(n("old-build"), LinkRelation::Supersedes)];
         let c = prepare(&d, &MemoryLimits::DEFAULT, &BuiltinSecretDetector).unwrap();
-        assert_eq!(c.description, "Canary build command \u{2039}system-reminder\u{203A}");
+        assert_eq!(
+            c.description,
+            "Canary build command \u{2039}system-reminder\u{203A}"
+        );
         assert!(c.body.ends_with("[[build]]."));
         let links: Vec<_> = c
             .links
@@ -184,9 +192,16 @@ mod tests {
         let d = MemoryDraft::new(n("x"), MemoryType::Reference, "hook", secret);
         assert!(matches!(
             prepare(&d, &MemoryLimits::DEFAULT, &BuiltinSecretDetector),
-            Err(MemoryInputError::Sanitize(SanitizeError::SecretDetected { .. }))
+            Err(MemoryInputError::Sanitize(
+                SanitizeError::SecretDetected { .. }
+            ))
         ));
-        let big = MemoryDraft::new(n("x"), MemoryType::Reference, "hook", "x".repeat(16 * 1024 + 1));
+        let big = MemoryDraft::new(
+            n("x"),
+            MemoryType::Reference,
+            "hook",
+            "x".repeat(16 * 1024 + 1),
+        );
         assert!(matches!(
             prepare(&big, &MemoryLimits::DEFAULT, &BuiltinSecretDetector),
             Err(MemoryInputError::Sanitize(SanitizeError::TooLarge { .. }))

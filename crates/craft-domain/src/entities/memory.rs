@@ -426,16 +426,21 @@ impl ApplicableScopes {
             MemoryScopeKind::Workspace => self
                 .workspace
                 .map(|workspace_id| MemoryScope::Workspace { workspace_id }),
-            MemoryScopeKind::Session => self
-                .sessions
-                .first()
-                .map(|session_id| MemoryScope::Session {
-                    session_id: *session_id,
-                }),
-            MemoryScopeKind::Agent => self.agent.as_ref().map(|(agent, owner)| MemoryScope::Agent {
-                agent: agent.clone(),
-                owner: *owner,
-            }),
+            MemoryScopeKind::Session => {
+                self.sessions
+                    .first()
+                    .map(|session_id| MemoryScope::Session {
+                        session_id: *session_id,
+                    })
+            }
+            MemoryScopeKind::Agent => {
+                self.agent
+                    .as_ref()
+                    .map(|(agent, owner)| MemoryScope::Agent {
+                        agent: agent.clone(),
+                        owner: *owner,
+                    })
+            }
         }
     }
 
@@ -607,7 +612,9 @@ impl MemoryClaim {
             .into());
         }
         if value.chars().any(char::is_control) {
-            return Err(ValidationError::new("claim", "must not contain control characters").into());
+            return Err(
+                ValidationError::new("claim", "must not contain control characters").into(),
+            );
         }
         Ok(Self { kind, value })
     }

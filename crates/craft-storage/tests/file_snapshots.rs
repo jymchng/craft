@@ -155,7 +155,8 @@ async fn exercise(store: &SqliteStore) -> SessionId {
 #[tokio::test]
 async fn fresh_database_round_trips_and_survives_a_reopen() {
     let env = common::file_env().await;
-    assert_eq!(latest_schema_version(), 4);
+    // Version 4 is not the newest any more (0020_memory); it must be applied.
+    assert!(latest_schema_version() >= 4);
     let s = exercise(&env.store).await;
     env.store.close().await;
     let reopened = SqliteStore::open_with_clock(StorageConfig::file(&env.path), env.clock.clone())
@@ -197,7 +198,10 @@ async fn upgrade_from_version_1_keeps_data_and_adds_the_tables() {
         SqliteStore::open_with_migrator(StorageConfig::file(&path), clock, embedded_migrator())
             .await
             .unwrap();
-    assert_eq!(upgraded.health().await.unwrap().schema_version, 4);
+    assert_eq!(
+        upgraded.health().await.unwrap().schema_version,
+        latest_schema_version()
+    );
     assert_eq!(
         common::ports(&upgraded)
             .sessions

@@ -43,16 +43,24 @@ impl MemoriesState {
             .ok_or_else(|| PortError::not_found(MEMORY_ENTITY, id))
     }
 
-    fn name_taken(&self, scope: &MemoryScope, name: &MemoryName, except: Option<&MemoryId>) -> bool {
+    fn name_taken(
+        &self,
+        scope: &MemoryScope,
+        name: &MemoryName,
+        except: Option<&MemoryId>,
+    ) -> bool {
         self.entries.values().any(|e| {
-            e.is_active()
-                && &e.scope == scope
-                && &e.content.name == name
-                && Some(&e.id) != except
+            e.is_active() && &e.scope == scope && &e.content.name == name && Some(&e.id) != except
         })
     }
 
-    fn apply(&mut self, entry: MemoryEntry, revision: Option<MemoryRevision>, kind: MemoryChangeKind, at: DateTime<Utc>) -> MemoryEntry {
+    fn apply(
+        &mut self,
+        entry: MemoryEntry,
+        revision: Option<MemoryRevision>,
+        kind: MemoryChangeKind,
+        at: DateTime<Utc>,
+    ) -> MemoryEntry {
         self.head = entry.change_seq;
         self.changes.push(entry.change_record(kind, at));
         if let Some(r) = revision {
@@ -217,7 +225,10 @@ impl MemoryRepository for MemoryStore {
         let s = self.lock_memories();
         let mut items: Vec<MemoryEntry> = s
             .entries
-            .range(after.map_or(std::ops::Bound::Unbounded, std::ops::Bound::Excluded)..)
+            .range((
+                after.map_or(std::ops::Bound::Unbounded, std::ops::Bound::Excluded),
+                std::ops::Bound::Unbounded,
+            ))
             .map(|(_, e)| e)
             .filter(|e| query.matches(e))
             .take(limit + 1)
@@ -317,7 +328,10 @@ impl MemoryRepository for MemoryStore {
                 bad.claim.kind.as_str()
             )));
         }
-        let slot = s.checks.entry(*id).or_insert_with(|| (revision, BTreeMap::new()));
+        let slot = s
+            .checks
+            .entry(*id)
+            .or_insert_with(|| (revision, BTreeMap::new()));
         if slot.0 != revision {
             *slot = (revision, BTreeMap::new());
         }

@@ -104,17 +104,6 @@ pub enum Field {
     Verbatim(String),
 }
 
-impl Field {
-    fn key(&self) -> Option<&str> {
-        match self {
-            Self::Scalar { key, .. } | Self::Block { key, .. } | Self::Raw { key, .. } => {
-                Some(key)
-            }
-            Self::Verbatim(_) => None,
-        }
-    }
-}
-
 /// Ordered frontmatter fields.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Frontmatter {
@@ -202,8 +191,24 @@ fn needs_quotes(v: &str) -> bool {
     let first = v.chars().next().unwrap_or(' ');
     let reserved_start = matches!(
         first,
-        '-' | '?' | ':' | ',' | '[' | ']' | '{' | '}' | '#' | '&' | '*' | '!' | '|' | '>' | '\''
-            | '"' | '%' | '@' | '`'
+        '-' | '?'
+            | ':'
+            | ','
+            | '['
+            | ']'
+            | '{'
+            | '}'
+            | '#'
+            | '&'
+            | '*'
+            | '!'
+            | '|'
+            | '>'
+            | '\''
+            | '"'
+            | '%'
+            | '@'
+            | '`'
     );
     let special = matches!(
         v.to_ascii_lowercase().as_str(),
@@ -357,12 +362,13 @@ fn parse_fields(lines: &[&str], first_line_no: usize) -> Result<Vec<Field>, Code
                 value: unquote(rest, line_no)?,
             });
         } else if rest.is_empty()
-            && children
-                .iter()
-                .all(|c| indent_of(c) == 2 && (split_field(&c[2..]).is_some() || is_comment_or_blank(c)))
+            && children.iter().all(|c| {
+                indent_of(c) == 2 && (split_field(&c[2..]).is_some() || is_comment_or_blank(c))
+            })
             && children.iter().all(|c| {
                 // A nested key line must not open a deeper block.
-                split_field(c.trim_start()).is_none_or(|(_, r)| !r.is_empty() || is_comment_or_blank(c))
+                split_field(c.trim_start())
+                    .is_none_or(|(_, r)| !r.is_empty() || is_comment_or_blank(c))
             })
         {
             let mut fields = Vec::with_capacity(children.len());
@@ -678,7 +684,10 @@ In this project, the canary build command is `make probe-7731`. The user prefers
     #[test]
     fn capture_05_parses_and_renders_byte_for_byte() {
         let f = MemoryFile::parse(CAPTURE_05).unwrap();
-        assert_eq!(f.frontmatter.get("name"), Some("probe-command-and-answer-style"));
+        assert_eq!(
+            f.frontmatter.get("name"),
+            Some("probe-command-and-answer-style")
+        );
         assert_eq!(f.frontmatter.get_in("metadata", "type"), Some("project"));
         assert_eq!(
             f.frontmatter.get_in("metadata", "modified"),
@@ -740,7 +749,10 @@ In this project, the canary build command is `make probe-7731`. The user prefers
         assert_eq!(observed[0].title, line.title);
         assert_eq!(observed[0].file, line.file);
         assert_eq!(format!("{}\n", observed[0].render()), CAPTURE_05_INDEX);
-        assert_eq!(render_memory_md(&[entry.clone()]), format!("{}\n", line.render()));
+        assert_eq!(
+            render_memory_md(std::slice::from_ref(&entry)),
+            format!("{}\n", line.render())
+        );
         let mut deleted = entry;
         deleted.status = MemoryStatus::Deleted;
         assert_eq!(render_memory_md(&[deleted]), "");
@@ -766,12 +778,16 @@ In this project, the canary build command is `make probe-7731`. The user prefers
         };
         let text = f.render();
         assert!(text.contains("a: C# is fine\n"), "{text}");
-        assert!(text.contains("description: \"use # sparingly: really #1\"\n"), "{text}");
+        assert!(
+            text.contains("description: \"use # sparingly: really #1\"\n"),
+            "{text}"
+        );
         assert!(text.contains("b: \"true\"\n"));
         assert_eq!(MemoryFile::parse(&text).unwrap(), f);
         // Plain values drop YAML comments; quoted ones keep `#`.
-        let g = MemoryFile::parse("---\nname: x # comment\ndescription: 'it''s # here'\n---\nbody\n")
-            .unwrap();
+        let g =
+            MemoryFile::parse("---\nname: x # comment\ndescription: 'it''s # here'\n---\nbody\n")
+                .unwrap();
         assert_eq!(g.frontmatter.get("name"), Some("x"));
         assert_eq!(g.frontmatter.get("description"), Some("it's # here"));
     }
@@ -807,8 +823,14 @@ body\n";
 
     #[test]
     fn missing_and_malformed() {
-        assert_eq!(MemoryFile::parse("no frontmatter"), Err(CodecError::MissingFrontmatter));
-        assert_eq!(MemoryFile::parse("---\nname: x\n"), Err(CodecError::Unterminated));
+        assert_eq!(
+            MemoryFile::parse("no frontmatter"),
+            Err(CodecError::MissingFrontmatter)
+        );
+        assert_eq!(
+            MemoryFile::parse("---\nname: x\n"),
+            Err(CodecError::Unterminated)
+        );
         assert_eq!(
             MemoryFile::parse("---\nnot a field\n---\n"),
             Err(CodecError::BadLine { line: 2 })
@@ -820,15 +842,24 @@ body\n";
         let only = MemoryFile::parse("---\n---\n").unwrap();
         assert!(only.frontmatter.fields.is_empty() && only.body.is_empty());
         let f = MemoryFile::parse("---\nname: x\n---\n").unwrap();
-        assert_eq!(f.to_import(None), Err(CodecError::MissingField("description")));
+        assert_eq!(
+            f.to_import(None),
+            Err(CodecError::MissingField("description"))
+        );
         let f = MemoryFile::parse("---\ndescription: d\nmetadata:\n  type: user\n---\n").unwrap();
         assert_eq!(
-            f.to_import(Some("feedback_push-after-commit")).unwrap().name.as_str(),
+            f.to_import(Some("feedback_push-after-commit"))
+                .unwrap()
+                .name
+                .as_str(),
             "feedback-push-after-commit"
         );
         assert_eq!(f.to_import(None), Err(CodecError::MissingField("name")));
         let f = MemoryFile::parse("---\nname: x\ndescription: d\ntype: other\n---\n").unwrap();
-        assert!(matches!(f.to_import(None), Err(CodecError::InvalidField { field: "type", .. })));
+        assert!(matches!(
+            f.to_import(None),
+            Err(CodecError::InvalidField { field: "type", .. })
+        ));
         // CRLF files parse.
         let crlf = MemoryFile::parse("---\r\nname: x\r\n---\r\n\r\nb\r\n").unwrap();
         assert_eq!(crlf.body, "b");

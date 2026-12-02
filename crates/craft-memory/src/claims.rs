@@ -26,11 +26,63 @@ use crate::links::walk_prose;
 
 /// File extensions that make a single-segment token a path claim.
 const EXTENSIONS: &[&str] = &[
-    "rs", "toml", "md", "py", "js", "mjs", "cjs", "ts", "tsx", "jsx", "go", "java", "kt", "c",
-    "h", "cc", "cpp", "hpp", "cs", "rb", "php", "swift", "sh", "bash", "zsh", "fish", "json",
-    "yaml", "yml", "sql", "lock", "txt", "cfg", "ini", "conf", "proto", "graphql", "html",
-    "css", "scss", "vue", "svelte", "lua", "zig", "ex", "exs", "erl", "hs", "ml", "scala",
-    "gradle", "xml", "env", "mk", "nix", "tf", "dockerfile",
+    "rs",
+    "toml",
+    "md",
+    "py",
+    "js",
+    "mjs",
+    "cjs",
+    "ts",
+    "tsx",
+    "jsx",
+    "go",
+    "java",
+    "kt",
+    "c",
+    "h",
+    "cc",
+    "cpp",
+    "hpp",
+    "cs",
+    "rb",
+    "php",
+    "swift",
+    "sh",
+    "bash",
+    "zsh",
+    "fish",
+    "json",
+    "yaml",
+    "yml",
+    "sql",
+    "lock",
+    "txt",
+    "cfg",
+    "ini",
+    "conf",
+    "proto",
+    "graphql",
+    "html",
+    "css",
+    "scss",
+    "vue",
+    "svelte",
+    "lua",
+    "zig",
+    "ex",
+    "exs",
+    "erl",
+    "hs",
+    "ml",
+    "scala",
+    "gradle",
+    "xml",
+    "env",
+    "mk",
+    "nix",
+    "tf",
+    "dockerfile",
 ];
 
 fn strip_punctuation(token: &str) -> &str {
@@ -226,7 +278,10 @@ mod tests {
             paths("Edit crates/craft-memory/src/lib.rs:42, then ./docs/x.md and (Cargo.toml)."),
             ["Cargo.toml", "crates/craft-memory/src/lib.rs", "docs/x.md"]
         );
-        assert_eq!(paths("see `crates/craft-storage/migrations/`"), ["crates/craft-storage/migrations"]);
+        assert_eq!(
+            paths("see `crates/craft-storage/migrations/`"),
+            ["crates/craft-storage/migrations"]
+        );
         for not_path in [
             "https://example.com/a/b.md",
             "example.com/docs/page",
@@ -242,7 +297,11 @@ mod tests {
             "[[link/x.md]]",
             "--flag/x.rs",
         ] {
-            assert!(paths(not_path).is_empty(), "{not_path}: {:?}", paths(not_path));
+            assert!(
+                paths(not_path).is_empty(),
+                "{not_path}: {:?}",
+                paths(not_path)
+            );
         }
         assert_eq!(paths("a/b/c"), ["a/b/c"]);
     }
@@ -251,9 +310,23 @@ mod tests {
     fn symbol_rules() {
         assert_eq!(
             symbols("Use `SqliteStore::open`, `run()`, `MemoryRepo`, `--no-verify=1`, `x.y`."),
-            ["--no-verify", "MemoryRepo", "SqliteStore::open", "run", "x.y"]
+            [
+                "--no-verify",
+                "MemoryRepo",
+                "SqliteStore::open",
+                "run",
+                "x.y"
+            ]
         );
-        for not_symbol in ["`make`", "`make probe`", "`Foo`", "`42`", "`a-b`", "`--`", "`--9`"] {
+        for not_symbol in [
+            "`make`",
+            "`make probe`",
+            "`Foo`",
+            "`42`",
+            "`a-b`",
+            "`--`",
+            "`--9`",
+        ] {
             assert!(symbols(not_symbol).is_empty(), "{not_symbol}");
         }
         // Bare prose identifiers are not claims (too noisy).
@@ -263,7 +336,10 @@ mod tests {
     #[test]
     fn fenced_code_is_skipped_and_output_is_capped() {
         assert!(claims("```\nsrc/a.rs `b_c`\n```").is_empty());
-        let body = (0..100).map(|i| format!("src/f{i}.rs")).collect::<Vec<_>>().join(" ");
+        let body = (0..100)
+            .map(|i| format!("src/f{i}.rs"))
+            .collect::<Vec<_>>()
+            .join(" ");
         assert_eq!(extract_claims(&body, 10).len(), 10);
     }
 }

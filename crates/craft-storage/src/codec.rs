@@ -11,9 +11,9 @@ use chrono::{DateTime, Utc};
 use craft_application::ports::{PortError, PortResult};
 use craft_domain::ids::{
     ApprovalId, ArtifactId, AttachmentId, CausationId, CheckpointId, ClientId, ConnectionId,
-    CorrelationId, DelegationId, EventId, ExecutionId, ExecutorId, ItemId, OrganizationId,
-    PolicyId, ProcessId, ProjectId, ProviderInvocationId, RedactionId, ReplayId, RuntimeId,
-    SessionId, SnapshotId, ToolExecutionId, TurnId, UserId, WorkerId, WorkspaceId,
+    CorrelationId, DelegationId, EventId, ExecutionId, ExecutorId, ItemId, MemoryId,
+    OrganizationId, PolicyId, ProcessId, ProjectId, ProviderInvocationId, RedactionId, ReplayId,
+    RuntimeId, SessionId, SnapshotId, ToolExecutionId, TurnId, UserId, WorkerId, WorkspaceId,
 };
 use serde::Serialize;
 use serde::de::DeserializeOwned;

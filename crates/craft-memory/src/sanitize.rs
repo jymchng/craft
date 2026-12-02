@@ -32,7 +32,9 @@ use crate::limits::MemoryLimits;
 #[derive(Debug, Clone, PartialEq, Eq, Error)]
 pub enum SanitizeError {
     /// A secret-shaped value was found.
-    #[error("{field} contains a value that looks like a secret ({kind}); memories must not hold credentials")]
+    #[error(
+        "{field} contains a value that looks like a secret ({kind}); memories must not hold credentials"
+    )]
     SecretDetected {
         /// Field (`body`, `description`).
         field: &'static str,
@@ -90,7 +92,10 @@ struct Rule {
 /// programming error caught by the `every_builtin_rule_compiles` test.
 const RULES: &[(&str, &str)] = &[
     ("anthropic_key", r"\bsk-ant-[A-Za-z0-9_\-]{20,}"),
-    ("openai_key", r"\bsk-(?:proj-|svcacct-|admin-)?[A-Za-z0-9_\-]{20,}"),
+    (
+        "openai_key",
+        r"\bsk-(?:proj-|svcacct-|admin-)?[A-Za-z0-9_\-]{20,}",
+    ),
     ("github_token", r"\bgh[pousr]_[A-Za-z0-9]{30,}"),
     ("github_token", r"\bgithub_pat_[A-Za-z0-9_]{30,}"),
     ("gitlab_token", r"\bglpat-[A-Za-z0-9_\-]{20,}"),
@@ -107,7 +112,10 @@ const RULES: &[(&str, &str)] = &[
         "jwt",
         r"\beyJ[A-Za-z0-9_\-]{8,}\.[A-Za-z0-9_\-]{8,}\.[A-Za-z0-9_\-]{8,}",
     ),
-    ("private_key", r"-----BEGIN [A-Z ]*PRIVATE KEY(?: BLOCK)?-----"),
+    (
+        "private_key",
+        r"-----BEGIN [A-Z ]*PRIVATE KEY(?: BLOCK)?-----",
+    ),
     ("bearer_token", r"(?i)\bbearer\s+[A-Za-z0-9._~+/=\-]{20,}"),
     (
         "url_password",
@@ -122,9 +130,7 @@ const RULES: &[(&str, &str)] = &[
 static COMPILED: LazyLock<Vec<Rule>> = LazyLock::new(|| {
     RULES
         .iter()
-        .filter_map(|(kind, pattern)| {
-            Regex::new(pattern).ok().map(|regex| Rule { kind, regex })
-        })
+        .filter_map(|(kind, pattern)| Regex::new(pattern).ok().map(|regex| Rule { kind, regex }))
         .collect()
 });
 
@@ -194,9 +200,8 @@ static MARKUP_TAG: LazyLock<Option<Regex>> = LazyLock::new(|| {
 });
 
 /// Line-start role markers (`Human:`, `Assistant:`, `System:`, `User:`).
-static ROLE_MARKER: LazyLock<Option<Regex>> = LazyLock::new(|| {
-    Regex::new(r"(?i)^(\s*)(human|assistant|system|user|developer)(\s*):").ok()
-});
+static ROLE_MARKER: LazyLock<Option<Regex>> =
+    LazyLock::new(|| Regex::new(r"(?i)^(\s*)(human|assistant|system|user|developer)(\s*):").ok());
 
 /// A heading that imitates the context block or its section headers:
 /// "Additional context ...", "... (untrusted)", or `### Title (kind: source)`.
@@ -212,9 +217,7 @@ static FAKE_HEADING: LazyLock<Option<Regex>> = LazyLock::new(|| {
 pub fn neutralize(text: &str) -> String {
     let stripped: String = text
         .chars()
-        .filter(|&c| {
-            !is_invisible(c) && (c == '\n' || c == '\t' || !c.is_control())
-        })
+        .filter(|&c| !is_invisible(c) && (c == '\n' || c == '\t' || !c.is_control()))
         .collect();
     let mut out = String::with_capacity(stripped.len());
     for (i, line) in stripped.split('\n').enumerate() {
@@ -467,7 +470,10 @@ mod tests {
             " a\nb"
         );
         assert_eq!(sanitize_body("", &limits, &D).unwrap(), "");
-        assert_eq!(sanitize_body(&"x".repeat(20), &limits, &D).unwrap().len(), 20);
+        assert_eq!(
+            sanitize_body(&"x".repeat(20), &limits, &D).unwrap().len(),
+            20
+        );
         assert!(matches!(
             sanitize_body(&"x".repeat(21), &limits, &D),
             Err(SanitizeError::TooLarge { actual: 21, .. })
@@ -480,7 +486,11 @@ mod tests {
         assert!(sanitize_body("a\nb\nc", &limits, &D).is_ok());
         assert!(matches!(
             sanitize_body("a\nb\nc\nd", &limits, &D),
-            Err(SanitizeError::TooManyLines { actual: 4, limit: 3, .. })
+            Err(SanitizeError::TooManyLines {
+                actual: 4,
+                limit: 3,
+                ..
+            })
         ));
     }
 
@@ -498,7 +508,10 @@ mod tests {
         assert_eq!(sanitize_description(&max, &D).unwrap(), max);
         assert!(matches!(
             sanitize_description(&format!("{max}y"), &D),
-            Err(SanitizeError::TooLarge { unit: "characters", .. })
+            Err(SanitizeError::TooLarge {
+                unit: "characters",
+                ..
+            })
         ));
     }
 

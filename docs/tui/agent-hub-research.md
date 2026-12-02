@@ -696,8 +696,11 @@ states what the repository has now (checked against `craft-protocol` and the han
 | 14 | **Directory scoping** | `SessionFilter` has `workspace_id` and `project_id` only | `workspace_path_prefix` filter (`craft agents --workspace <path>`) | The `--cwd` equivalent |
 | 15 | **Awaitable connection state** | `connection_state()` is sampled each tick (`tui.md` gap) | A watch-style change stream in the SDK | No housekeeping tick on an idle hub |
 
-**Delivery status (daemon side, ADR 0022).** The TUI still polls; switching it over is a TUI
-follow-up.
+**Delivery status (daemon side, ADR 0022).** The TUI uses items 1, 2, 3, 4, 7, 8, 9, 14 and 15:
+the hub follows `feed.subscribe` while visible and polls nothing (falling back to pulling
+`feed.replay`, then to phase 0 polling), attention drives its groups, preferences replace the
+client-local pins, and the connection state is awaited; see [`design.md`](design.md) §15.5 and
+§15.8.
 
 | # | Status | What shipped |
 |---|---|---|

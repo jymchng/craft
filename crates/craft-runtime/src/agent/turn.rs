@@ -215,6 +215,8 @@ impl<'a> TurnRun<'a> {
                     agent_id: profile.id.clone(),
                     latest_user_text: String::new(),
                     requested_skills: assignment.activated_skills.clone(),
+                    turn_id: Some(assignment.turn_id),
+                    turn_started_at: started_at,
                 },
                 &profile.skills,
             )
@@ -424,6 +426,8 @@ impl<'a> TurnRun<'a> {
                     agent_id: self.profile.id.clone(),
                     latest_user_text: self.latest_user_text(),
                     requested_skills: self.assignment.activated_skills.clone(),
+                    turn_id: Some(self.assignment.turn_id),
+                    turn_started_at: self.started_at,
                 },
                 &self.profile.skills,
             )

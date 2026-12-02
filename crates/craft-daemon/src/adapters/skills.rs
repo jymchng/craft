@@ -287,6 +287,8 @@ mod tests {
                     arguments: None,
                 })
                 .collect(),
+            turn_id: None,
+            turn_started_at: craft_domain::clock::test_epoch(),
         }
     }
 

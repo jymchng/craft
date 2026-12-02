@@ -757,6 +757,36 @@ const fn effect_of(effect: ConfiguredEffect) -> PolicyEffect {
     }
 }
 
+/// The daemon's built-in rules: the `memory` tool's categories
+/// (`memory_read`, `memory_write`) are allowed everywhere, as Claude Code
+/// writes its memory files without a prompt. They are ordinary global rules,
+/// so a configured `deny` rule wins over them and a configured global `ask`
+/// rule ties and wins (`ask` beats `allow`); permission modes leave them alone
+/// (the categories are not mutating).
+#[must_use]
+pub fn builtin_rules(created_by: UserId, now: DateTime<Utc>) -> Vec<PolicyRule> {
+    [
+        PermissionCategory::MemoryRead,
+        PermissionCategory::MemoryWrite,
+    ]
+    .into_iter()
+    .map(|category| PolicyRule {
+        policy: PermissionPolicy {
+            id: PolicyId::new(),
+            scope: PolicyScope::Global,
+            category: CategoryFilter::Only(category),
+            target: TargetFilter::Any,
+            effect: PolicyEffect::Allow,
+            expires_at: None,
+            reason: Some("built-in (the memory tool; docs/architecture/memory.md)".to_owned()),
+            created_by,
+            created_at: now,
+        },
+        pattern: None,
+    })
+    .collect()
+}
+
 /// Turn `[[permissions.rules]]` into installation-wide policy rules.
 ///
 /// # Errors

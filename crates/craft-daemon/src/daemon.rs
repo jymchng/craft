@@ -157,6 +157,14 @@ impl DaemonBuilder {
         self
     }
 
+    /// The agentic memory service (see [`compose::memory`]); without one no
+    /// session gets the memory tool or index.
+    #[must_use]
+    pub fn memory_service(mut self, factory: compose::memory::MemoryServiceFactory) -> Self {
+        self.compose.memory_service = Some(factory);
+        self
+    }
+
     /// Wrap the turn runner (embedding hook; see [`RunnerDecorator`]).
     #[must_use]
     pub fn runner_decorator(mut self, decorator: RunnerDecorator) -> Self {

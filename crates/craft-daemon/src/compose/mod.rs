@@ -21,6 +21,7 @@
 pub mod checkpoints;
 pub mod execution;
 pub mod mcp;
+pub mod memory;
 pub mod providers;
 pub mod runtime;
 pub mod server;
@@ -71,6 +72,9 @@ pub struct ComposeOptions {
     /// Agent Skills locations, trust and limits. The default has no user
     /// locations and trusts no workspace (see [`skills`]).
     pub skills: craft_skills::SkillsConfig,
+    /// The agentic memory service (see [`memory`]). `None`: sessions get no
+    /// memory tool and no memory index.
+    pub memory_service: Option<memory::MemoryServiceFactory>,
 }
 
 impl Default for ComposeOptions {
@@ -81,6 +85,7 @@ impl Default for ComposeOptions {
             metrics: None,
             runner_decorator: None,
             skills: craft_skills::SkillsConfig::default(),
+            memory_service: None,
         }
     }
 }
@@ -91,6 +96,7 @@ impl std::fmt::Debug for ComposeOptions {
             .field("worker_capacity", &self.worker_capacity)
             .field("runner_decorator", &self.runner_decorator.is_some())
             .field("skills", &self.skills)
+            .field("memory_service", &self.memory_service.is_some())
             .finish_non_exhaustive()
     }
 }
@@ -230,6 +236,7 @@ pub async fn build(
         &ids,
         supervisor_config.lease_ttl,
     );
+    let memory = memory::build(config, &storage, &clock, options.memory_service.as_ref());
     let tools = tools::build(
         config,
         &ctx,
@@ -241,6 +248,7 @@ pub async fn build(
         Arc::new(services.replay.clone()),
         Arc::new(gateway.clone()),
         checkpoints.hook.clone(),
+        memory,
     )?;
     let mcp = mcp::build(config, &tools.registry, &redactor)?;
 

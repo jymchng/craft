@@ -19,6 +19,7 @@ craft-application = { workspace = true }
 craft-domain = { workspace = true }
 craft-execution = { workspace = true }
 craft-git = { workspace = true }
+craft-memory = { workspace = true }
 craft-observability = { workspace = true }
 craft-permissions = { workspace = true }
 futures = { workspace = true }
@@ -36,6 +37,6 @@ tracing = { workspace = true }
 url = { workspace = true }
 
 [dev-dependencies]
-craft-application = { workspace = true, features = ["memory"] }
+craft-application = { workspace = true, features = ["memory", "contract-tests"] }
 tempfile = { workspace = true }
 tokio = { workspace = true, features = ["test-util"] }

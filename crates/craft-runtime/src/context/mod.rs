@@ -9,6 +9,7 @@
 //! | [`strategies`] | tool-result pruning and truncation (deterministic, no provider) |
 //! | [`compaction`] | summarization into a *new* record, pinned facts, [`Summarizer`] |
 //! | [`contributors`] | project instructions, relevant files, skills hooks |
+//! | [`memory`] | the memory index and auto-recall contributors (WP12) |
 //! | [`engine`] | [`ContextEngine`] tying them together |
 //!
 //! See `docs/architecture/agent-runtime.md` for the full design.
@@ -20,6 +21,7 @@ pub mod compaction;
 pub mod contributors;
 pub mod engine;
 pub mod groups;
+pub mod memory;
 pub mod source;
 pub mod strategies;
 pub mod tokens;
@@ -29,8 +31,8 @@ pub use compaction::{
     SummaryRequest, TRIGGER_AUTOMATIC, TRIGGER_MANUAL,
 };
 pub use contributors::{
-    ContextContributor, ContextSnippet, ContributionContext, ProjectInstructions, SkillProvider,
-    SnippetKind, render_snippets,
+    ContextContributor, ContextSnippet, ContributionContext, MEMORY_SNIPPETS_MAX_BYTES,
+    ProjectInstructions, SkillProvider, SnippetKind, render_snippets,
 };
 pub use engine::{
     Applied, BuiltContext, ContextConfig, ContextEngine, ContextInput, ManualCompaction,
@@ -40,6 +42,7 @@ pub use groups::{
     Group, GroupKind, ToolDirectory, build_groups, call_id_for, groups_to_messages,
     sanitize_tool_name,
 };
+pub use memory::{MemoryIndexContributor, RecallConfig, RecallContributor};
 pub use source::{ConversationSource, InMemoryConversationSource, SessionInfo};
 pub use tokens::{CalibratedCounter, EstimatingCounter, TokenCounter};
 

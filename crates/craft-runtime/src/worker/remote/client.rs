@@ -19,6 +19,7 @@
 //! | `ReplayRecords` | [`RemoteReplayRecords`] | plans and records of assigned sessions |
 //! | `FileMutationHook` (checkpoints) | [`RemoteFileMutationHook`] | pre/post-images recorded by the control plane |
 //! | `DelegationBackend` (tools) | [`RemoteDelegationBackend`] | the delegation tools' control-plane side |
+//! | `SessionMemory` (memory tool, memory contributors) | [`RemoteSessionMemory`] | the memory service of the control plane |
 //! | `ProviderUsageSink` | [`RemoteUsageSink`] | |
 //! | `WorkspaceRepo` | [`RemoteWorkspaces`] | `get` only |
 
@@ -64,7 +65,8 @@ use crate::context::{ConversationSource, SessionInfo};
 use crate::seam::WorkspaceRef;
 use crate::worker::{WorkerDirectory, WorkerSpec};
 use craft_application::ports::{
-    EventPublisher, FileMutation, FileMutationHook, ReplayPlan, ReplayRecords, SpanStore,
+    EventPublisher, FileMutation, FileMutationHook, MemoryCallContext, MemoryRequest,
+    MemoryResponse, ReplayPlan, ReplayRecords, SessionMemory, SessionMemoryError, SpanStore,
 };
 use craft_domain::entities::{PermissionMode, SpanRecord};
 use craft_domain::ids::DelegationId;
@@ -1182,6 +1184,56 @@ impl DelegationBackend for RemoteDelegationBackend {
             message,
         })
         .await
+    }
+}
+
+// ---- memory --------------------------------------------------------------------
+
+/// [`SessionMemory`] over the channel: the `memory` tool and the memory
+/// context contributors run in the worker; the memory store, scope resolution
+/// and provenance stay in the control plane, which checks that the session is
+/// assigned to this worker and that a tool call belongs to its running turn.
+#[derive(Clone)]
+pub struct RemoteSessionMemory {
+    link: Arc<dyn ControlLink>,
+}
+
+impl fmt::Debug for RemoteSessionMemory {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("RemoteSessionMemory")
+            .finish_non_exhaustive()
+    }
+}
+
+impl RemoteSessionMemory {
+    /// Forward through `link`.
+    #[must_use]
+    pub fn new(link: Arc<dyn ControlLink>) -> Self {
+        Self { link }
+    }
+}
+
+#[async_trait]
+impl SessionMemory for RemoteSessionMemory {
+    async fn call(
+        &self,
+        ctx: &MemoryCallContext,
+        request: MemoryRequest,
+    ) -> Result<MemoryResponse, SessionMemoryError> {
+        let channel = |e: WireError| {
+            SessionMemoryError::unavailable(format!("the control plane could not be reached: {e}"))
+        };
+        let value = self
+            .link
+            .call(WorkerRequest::Memory {
+                ctx: ctx.clone(),
+                request: Box::new(request),
+            })
+            .await
+            .map_err(channel)?;
+        let answer: Result<MemoryResponse, SessionMemoryError> =
+            from_value(value).map_err(channel)?;
+        answer
     }
 }
 

@@ -12,6 +12,7 @@
 //! | `git_status`, `git_diff`, `git_log` | git | `FilesystemRead` | `PureReadOnly` | recorded result |
 //! | `git_commit` | git | `GitMutation` | `SideEffecting` | never |
 //! | `http_fetch` | http | `NetworkAccess` | `Recordable` | recorded result |
+//! | `memory` (registered with [`register_memory_tool`]) | agent | `MemoryRead` / `MemoryWrite` | `SideEffecting` | recorded result |
 //!
 //! None of them uses `std::fs` or `std::process`: files and processes go
 //! through the workspace's [`Executor`](craft_execution::Executor), git through
@@ -23,6 +24,8 @@ mod fs;
 mod git;
 mod git_runner;
 pub mod http;
+pub mod memory;
+mod memory_probe;
 mod search;
 mod shell;
 mod support;
@@ -34,6 +37,8 @@ pub use fs::{FsEdit, FsList, FsRead, FsWrite};
 pub use git::{GitCommit, GitDiff, GitLog, GitStatus, GitToolConfig};
 pub use git_runner::ExecutorGitRunner;
 pub use http::{HostResolver, HttpFetch, HttpFetchConfig, SystemResolver, blocked_reason};
+pub use memory::{MEMORY_RULES, MEMORY_TOOL, MemoryTool, index_header, register_memory_tool};
+pub use memory_probe::{ExecutorClaimProbe, ProbeBudget, RegistryClaimProbe, check_claims};
 pub use search::{FsGlob, FsGrep};
 pub use shell::{ShellPolicy, ShellRun};
 

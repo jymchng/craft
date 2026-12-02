@@ -103,6 +103,7 @@ pub fn pool(parts: PoolParts<'_>) -> Result<WorkerPool, DaemonError> {
         usage: Arc::clone(&parts.stack_ports.usage),
         replay: Some(Arc::clone(&parts.stack_ports.replay)),
         delegation: Some(Arc::clone(&parts.stack_ports.delegation)),
+        memory: parts.stack_ports.memory.clone(),
         file_hook: parts.stack_ports.file_hook.clone(),
     });
     let binary = match &workers.binary {

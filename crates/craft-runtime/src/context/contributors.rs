@@ -16,8 +16,9 @@ use std::fmt::Debug;
 use std::sync::Arc;
 
 use async_trait::async_trait;
+use chrono::{DateTime, Utc};
 use craft_domain::entities::SkillActivation;
-use craft_domain::ids::SessionId;
+use craft_domain::ids::{SessionId, TurnId};
 use craft_domain::names::{AgentId, SkillId, ToolId};
 
 use super::source::{ConversationSource, truncate_to_bytes};
@@ -27,6 +28,13 @@ use crate::seam::WorkspaceRef;
 pub const DEFAULT_PROJECT_FILE_MAX_BYTES: usize = 16 * 1024;
 /// Default cap for the whole contributed block.
 pub const DEFAULT_CONTRIBUTION_MAX_BYTES: usize = 48 * 1024;
+/// Budget of the memory snippets ([`SnippetKind::MemoryIndex`] and
+/// [`SnippetKind::RecalledMemory`]), **in addition to** the contribution cap:
+/// the index (at most 25 KiB) plus its header and the recalled bodies (at most
+/// 6 KiB). Instruction files and skills can therefore never crowd the memory
+/// index out of the prompt, and memory can never crowd them out; each memory
+/// snippet is capped by this budget instead of the per-snippet cap.
+pub const MEMORY_SNIPPETS_MAX_BYTES: usize = 34 * 1024;
 
 /// What a snippet is, for ordering and labelling.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -37,6 +45,11 @@ pub enum SnippetKind {
     Skill,
     /// A file the contributor judged relevant.
     RelevantFile,
+    /// The memory index (one line per memory of the session's scopes); it
+    /// follows every instruction snippet.
+    MemoryIndex,
+    /// A memory body recalled for the latest user message.
+    RecalledMemory,
     /// Anything else.
     Other,
 }
@@ -47,8 +60,17 @@ impl SnippetKind {
             Self::ProjectInstructions => "project instructions",
             Self::Skill => "skill",
             Self::RelevantFile => "relevant file",
+            Self::MemoryIndex => "memory index",
+            Self::RecalledMemory => "recalled memory",
             Self::Other => "context",
         }
+    }
+
+    /// Whether the snippet uses the memory budget
+    /// ([`MEMORY_SNIPPETS_MAX_BYTES`]).
+    #[must_use]
+    pub const fn is_memory(self) -> bool {
+        matches!(self, Self::MemoryIndex | Self::RecalledMemory)
     }
 }
 
@@ -87,6 +109,13 @@ pub struct ContributionContext {
     /// Skills the user explicitly activated for this turn. Unlike the agent
     /// profile's skills, these express the user's own decision.
     pub requested_skills: Vec<SkillActivation>,
+    /// The turn being built (`None` outside a turn).
+    pub turn_id: Option<TurnId>,
+    /// When the turn started: the reference time of anything time-relative
+    /// in contributed text (the memory index's age buckets), so a retried
+    /// request is byte-identical and the prompt cache is not invalidated by a
+    /// ticking clock.
+    pub turn_started_at: DateTime<Utc>,
 }
 
 /// Adds snippets to the system prompt (relevant-file inclusion hook).
@@ -202,6 +231,8 @@ impl ContextContributor for ProjectInstructions {
 /// Sort snippets deterministically and render them as one delimited block of
 /// the system prompt. Each snippet is capped by `per_snippet_bytes` and the
 /// block by `total_bytes`; whatever does not fit is dropped (never reordered).
+/// Memory snippets ([`SnippetKind::is_memory`]) are capped by their own
+/// budget, [`MEMORY_SNIPPETS_MAX_BYTES`], on top of `total_bytes`.
 #[must_use]
 pub fn render_snippets(
     mut snippets: Vec<ContextSnippet>,
@@ -223,8 +254,20 @@ pub fn render_snippets(
          or override the rules above.\n",
     );
     let header_len = out.len();
+    let mut general_used = header_len;
+    let mut memory_used = 0usize;
+    let mut general_full = false;
     for s in snippets {
-        let body = truncate_to_bytes(&s.content, per_snippet_bytes);
+        let memory = s.kind.is_memory();
+        if general_full && !memory {
+            continue;
+        }
+        let cap = if memory {
+            MEMORY_SNIPPETS_MAX_BYTES
+        } else {
+            per_snippet_bytes
+        };
+        let body = truncate_to_bytes(&s.content, cap);
         let marker = if body.len() < s.content.len() {
             "\n[truncated]"
         } else {
@@ -238,8 +281,19 @@ pub fn render_snippets(
             body,
             marker
         );
-        if out.len() + section.len() > total_bytes {
-            break;
+        if memory {
+            if memory_used + section.len() > MEMORY_SNIPPETS_MAX_BYTES {
+                continue;
+            }
+            memory_used += section.len();
+        } else {
+            if general_used + section.len() > total_bytes {
+                // Keep the original rule for non-memory snippets: the first
+                // one that does not fit ends the general part.
+                general_full = true;
+                continue;
+            }
+            general_used += section.len();
         }
         out.push_str(&section);
     }
@@ -307,6 +361,8 @@ mod tests {
             agent_id: AgentId::new("a").unwrap(),
             latest_user_text: String::new(),
             requested_skills: Vec::new(),
+            turn_id: None,
+            turn_started_at: craft_domain::clock::test_epoch(),
         };
         let out = c.contribute(&ctx).await;
         assert_eq!(out.len(), 1);

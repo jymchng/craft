@@ -237,6 +237,7 @@ pub fn services(
         usage: Arc::new(NoUsage),
         replay: None,
         delegation: None,
+        memory: None,
         file_hook: None,
     })
 }

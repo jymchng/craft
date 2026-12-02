@@ -10,7 +10,7 @@ use std::sync::Arc;
 
 use chrono::{DateTime, Utc};
 use craft_application::ports::{
-    ConfigStore, FileMutationHook, ReplayRecords, ToolHost, UsageRepo, WorkerGateway,
+    ConfigStore, FileMutationHook, ReplayRecords, SessionMemory, ToolHost, UsageRepo, WorkerGateway,
 };
 use craft_application::services::ServiceContext;
 use craft_config::CraftConfig;
@@ -24,7 +24,7 @@ use super::stack::{self, StackExecution, StackPorts, StackShared, grant_limits};
 use super::storage::Storage;
 use crate::adapters::{
     DurableApprovalSink, OrchestrationBackend, PolicyAdmin, RepoConversationSource,
-    StoreEventPublisher, StoreUsageSink, StoredPolicyStore, configured_rules,
+    StoreEventPublisher, StoreUsageSink, StoredPolicyStore, builtin_rules, configured_rules,
 };
 use crate::error::DaemonError;
 
@@ -54,8 +54,9 @@ pub fn policy_store(
     now: DateTime<Utc>,
 ) -> Result<StoredPolicyStore, DaemonError> {
     let documents: Arc<dyn ConfigStore> = Arc::new(storage.store.clone());
-    let rules =
-        configured_rules(&config.permissions, UserId::new(), now).map_err(DaemonError::Config)?;
+    let owner = UserId::new();
+    let mut rules = builtin_rules(owner, now);
+    rules.extend(configured_rules(&config.permissions, owner, now).map_err(DaemonError::Config)?);
     Ok(StoredPolicyStore::new(rules, documents).with_sessions(Arc::clone(&storage.ports.sessions)))
 }
 
@@ -94,6 +95,7 @@ pub fn build(
     replay: Arc<dyn ReplayRecords>,
     live: Arc<dyn WorkerGateway>,
     file_hook: Option<Arc<dyn FileMutationHook>>,
+    memory: Option<Arc<dyn SessionMemory>>,
 ) -> Result<Tools, DaemonError> {
     let documents: Arc<dyn ConfigStore> = Arc::new(storage.store.clone());
     let approvals: Arc<dyn ApprovalSink> = Arc::new(DurableApprovalSink::new(
@@ -124,6 +126,7 @@ pub fn build(
             stack::delegation_agent_types()?,
         )),
         file_hook,
+        memory,
     };
     let built = stack::tools(
         config,

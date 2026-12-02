@@ -36,6 +36,9 @@ use craft_application::ports::{
     ArtifactStore, ContentHash, PortError, PortResult, ProviderUsageSink, WorkerGateway, WriteBatch,
 };
 use craft_application::ports::{FileMutation, FileMutationHook, ReplayRecords};
+use craft_application::ports::{
+    MemoryCallContext, MemoryResponse, SessionMemory, SessionMemoryError,
+};
 use craft_application::services::Ports;
 use craft_domain::clock::Clock;
 use craft_domain::entities::FencingToken;
@@ -83,6 +86,9 @@ pub struct ControlServices {
     pub replay: Option<Arc<dyn ReplayRecords>>,
     /// The delegation tools' control-plane operations (`None`: refused).
     pub delegation: Option<Arc<dyn DelegationBackend>>,
+    /// The memory service of the sessions' `memory` tool and memory context
+    /// contributors (`None`: refused with `memory is disabled`).
+    pub memory: Option<Arc<dyn SessionMemory>>,
     /// Checkpoints: the file-mutation recorder (`None`: snapshots are
     /// disabled; the calls succeed and record nothing).
     pub file_hook: Option<Arc<dyn FileMutationHook>>,
@@ -800,6 +806,14 @@ impl ConnectionHandler {
                         .map_err(WireToolError::from),
                 )
             }
+            // -- memory --
+            WorkerRequest::Memory { ctx, request } => {
+                let Some(memory) = s.memory.as_ref() else {
+                    return to_value(&Err::<MemoryResponse, _>(SessionMemoryError::Disabled));
+                };
+                self.memory_caller(&ctx).await?;
+                to_value(&memory.call(&ctx, *request).await)
+            }
             // -- usage --
             WorkerRequest::UsageRecord { record, invocation } => {
                 b.check_session(&record.session_id)?;
@@ -855,6 +869,38 @@ impl ConnectionHandler {
             ));
         }
         Ok(s.file_hook.as_ref())
+    }
+
+    /// Check a memory call: the session is assigned to this worker and, for a
+    /// tool call, the invocation is recorded for that session and its running
+    /// turn (the control plane then resolves scopes and provenance itself).
+    async fn memory_caller(&self, ctx: &MemoryCallContext) -> Result<(), WireError> {
+        let b = &self.binding;
+        let s = &b.services;
+        let ep = b.check_session(&ctx.session_id)?;
+        if let Some(turn) = ctx.turn_id
+            && ep
+                .assigned_turn(&ctx.session_id)
+                .is_some_and(|(running, _)| running != turn)
+        {
+            return Err(WireError::fenced(
+                "the memory call does not belong to the running turn",
+            ));
+        }
+        if let Some(call) = ctx.tool_execution_id {
+            let record = s
+                .ports
+                .tool_executions
+                .get(&call)
+                .await
+                .map_err(WireError::from)?;
+            if record.session_id != ctx.session_id || Some(record.turn_id) != ctx.turn_id {
+                return Err(WireError::fenced(
+                    "the calling tool invocation does not belong to the named session and turn",
+                ));
+            }
+        }
+        Ok(())
     }
 
     /// The delegation backend, for a call made by `caller`: a tool

@@ -44,9 +44,10 @@ use craft_observability::{MetricsRegistry, Redactor};
 use craft_runtime::worker::remote::{
     ControlLink, Hello, PeerConfig, RemoteApprovalSink, RemoteArtifacts, RemoteConversationSource,
     RemoteDelegationBackend, RemoteDirectory, RemoteEventPublisher, RemoteFileMutationHook,
-    RemoteGateway, RemotePolicyStore, RemoteReplayRecords, RemoteSpanStore, RemoteToolCommits,
-    RemoteToolExecutions, RemoteUsageSink, RemoteWorkspaces, ReportForwarder, RpcPeer, Secret,
-    SwitchableLink, VersionRange, Welcome, WorkerAgent, WorkerSettings, worker_handshake,
+    RemoteGateway, RemotePolicyStore, RemoteReplayRecords, RemoteSessionMemory, RemoteSpanStore,
+    RemoteToolCommits, RemoteToolExecutions, RemoteUsageSink, RemoteWorkspaces, ReportForwarder,
+    RpcPeer, Secret, SwitchableLink, VersionRange, Welcome, WorkerAgent, WorkerSettings,
+    worker_handshake,
 };
 use craft_runtime::worker::{EventFactory, HostConfig, HostDeps, WorkerEndpoint, WorkerHost};
 use tokio::net::UnixStream;
@@ -303,6 +304,13 @@ async fn start(
         // Checkpoints: the daemon records pre-images (unless it disabled
         // them, then the calls record nothing).
         file_hook: Some(Arc::new(RemoteFileMutationHook::new(Arc::clone(&control)))),
+        // Memory: the daemon serves it (and answers `disabled` when it has
+        // none); the tool and the index are offered when the configuration
+        // the daemon handed over enables memory.
+        memory: config
+            .memory
+            .enabled
+            .then(|| Arc::new(RemoteSessionMemory::new(Arc::clone(&control))) as _),
     };
     let execution = StackExecution {
         executor,

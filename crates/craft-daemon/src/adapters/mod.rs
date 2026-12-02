@@ -38,8 +38,8 @@ mod workspace_ops;
 
 pub use admission::{AdmittingRunner, WORKSPACE_UNAVAILABLE_CODE, WorkspaceAdmission};
 pub use approval::{
-    DurableApprovalSink, LogAuditSink, PolicyAdmin, StoredPolicyStore, configured_rules,
-    default_effect,
+    DurableApprovalSink, LogAuditSink, PolicyAdmin, StoredPolicyStore, builtin_rules,
+    configured_rules, default_effect,
 };
 pub use artifact_store::FsArtifactStore;
 pub use catalog::RegistryModelCatalog;

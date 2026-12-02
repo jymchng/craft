@@ -93,7 +93,9 @@ pub mod runtime;
 pub mod schema;
 pub mod tool;
 
-pub use builtin::{BuiltinConfig, builtin_tools, register_builtins};
+pub use builtin::{
+    BuiltinConfig, MemoryTool, builtin_tools, register_builtins, register_memory_tool,
+};
 pub use delegation::{DelegationBackend, register_delegation_tools};
 pub use error::{RegistryError, ToolError};
 pub use registry::{RegisteredTool, ToolRegistry};

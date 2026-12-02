@@ -16,8 +16,9 @@ use std::sync::Arc;
 
 use craft_application::ports::{
     ArtifactStore, EventPublisher, FileMutationHook, IdGenerator, ProviderUsageSink, ReplayRecords,
-    SpanStore, ToolExecutionRepo, ToolHost, UnitOfWork, WorkspaceRepo,
+    SessionMemory, SpanStore, ToolExecutionRepo, ToolHost, UnitOfWork, WorkspaceRepo,
 };
+use craft_application::services::MemoryVerifier;
 use craft_config::CraftConfig;
 use craft_domain::clock::Clock;
 use craft_domain::ids::ExecutorId;
@@ -26,14 +27,16 @@ use craft_observability::{MetricsRegistry, Redactor, RetryPolicy};
 use craft_permissions::{ApprovalSink, BrokerConfig, GrantLimits, PermissionBroker, PolicyStore};
 use craft_runtime::agent::{AgentProfile, AgentRegistry, AgentRunner, RunnerConfig};
 use craft_runtime::context::{
-    ContextConfig, ContextEngine, ConversationSource, ProjectInstructions, SkillProvider,
+    ContextConfig, ContextEngine, ConversationSource, MemoryIndexContributor, ProjectInstructions,
+    RecallConfig, RecallContributor, SkillProvider,
 };
 use craft_runtime::seam::TurnRunner;
 use craft_runtime::spans::SpanRecordingToolHost;
+use craft_tools::builtin::RegistryClaimProbe;
 use craft_tools::delegation::{AgentType, DelegationBackend};
 use craft_tools::{
     BuiltinConfig, ToolRegistry, ToolRuntime, ToolRuntimeDeps, register_builtins,
-    register_delegation_tools,
+    register_delegation_tools, register_memory_tool,
 };
 
 use super::RunnerDecorator;
@@ -75,6 +78,10 @@ pub struct StackPorts {
     /// Checkpoints: pre-images recorded around file-mutating tool calls
     /// (`None`: `[checkpoints] enabled = false`).
     pub file_hook: Option<Arc<dyn FileMutationHook>>,
+    /// Agentic memory of the sessions: the `memory` tool and the memory
+    /// context contributors (`None`: memory is off or not composed; no
+    /// session gets the tool or the index).
+    pub memory: Option<Arc<dyn SessionMemory>>,
 }
 
 impl std::fmt::Debug for StackPorts {
@@ -201,6 +208,11 @@ pub fn tools(
         .map_err(|e| DaemonError::compose("the built-in tools", e))?;
     register_delegation_tools(&registry, Arc::clone(&ports.delegation))
         .map_err(|e| DaemonError::compose("the delegation tools", e))?;
+    // Every session gets the same memory tool (no per-agent narrowing).
+    if let Some(memory) = &ports.memory {
+        register_memory_tool(&registry, Arc::clone(memory), Arc::clone(&shared.clock))
+            .map_err(|e| DaemonError::compose("the memory tool", e))?;
+    }
 
     let mut builder = ToolRuntime::builder(ToolRuntimeDeps {
         registry: Arc::clone(&registry),
@@ -288,12 +300,32 @@ pub fn runner(
     skills: Arc<dyn SkillProvider>,
     decorator: Option<&RunnerDecorator>,
 ) -> Result<Arc<dyn TurnRunner>, DaemonError> {
-    let context = ContextEngine::default()
+    let mut context = ContextEngine::default()
         .with_config(context_config())
         .with_contributor(Arc::new(ProjectInstructions::new(Arc::clone(
             &ports.conversation,
         ))))
         .with_skill_provider(skills);
+    // Memory: the index in every request of every session; recall when
+    // configured. Claim checks run here, through this host's executors.
+    if let Some(memory) = &ports.memory {
+        context =
+            context.with_contributor(Arc::new(MemoryIndexContributor::new(Arc::clone(memory))));
+        if config.memory.auto_recall {
+            let verifier = MemoryVerifier::new(
+                Arc::new(RegistryClaimProbe::new(Arc::clone(&execution.executors))),
+                Arc::clone(&shared.clock),
+            );
+            context = context.with_contributor(Arc::new(RecallContributor::new(
+                Arc::clone(memory),
+                verifier,
+                RecallConfig {
+                    max_entries: config.memory.recall_entries(),
+                    max_bytes: config.memory.recall_bytes(),
+                },
+            )));
+        }
+    }
 
     let mut runner_config = RunnerConfig::new(providers.default_model.clone());
     // The loop owns retries (durable attempt records); the router does not

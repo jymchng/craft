@@ -19,7 +19,8 @@ use std::time::Duration;
 
 use chrono::{DateTime, Utc};
 use craft_application::ports::{
-    AppendOptions, BlobInfo, ExpectedSequence, FileMutation, PutOutcome, ResumeContext, TurnOutcome,
+    AppendOptions, BlobInfo, ExpectedSequence, FileMutation, MemoryCallContext, MemoryRequest,
+    PutOutcome, ResumeContext, TurnOutcome,
 };
 use craft_domain::entities::SpanRecord;
 use craft_domain::entities::{
@@ -535,6 +536,16 @@ pub enum WorkerRequest {
         /// Message.
         message: String,
     },
+    // -- memory --
+    /// `SessionMemory::call` (the `memory` tool and the memory context
+    /// contributors of a session assigned to this worker). Answered with a
+    /// `Result<MemoryResponse, SessionMemoryError>`.
+    Memory {
+        /// Session, turn and (for the tool) the calling tool invocation.
+        ctx: MemoryCallContext,
+        /// The call.
+        request: Box<MemoryRequest>,
+    },
     // -- usage --
     /// `ProviderUsageSink::record_usage`.
     UsageRecord {
@@ -601,6 +612,7 @@ impl WorkerRequest {
             Self::DelegationTakeResult { .. } => "delegation_take_result",
             Self::DelegationStatus { .. } => "delegation_status",
             Self::DelegationMessage { .. } => "delegation_message",
+            Self::Memory { .. } => "memory",
             Self::UsageRecord { .. } => "usage_record",
             Self::UsageSessionTotals { .. } => "usage_session_totals",
             Self::WorkspaceGet { .. } => "workspace_get",

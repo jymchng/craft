@@ -238,6 +238,37 @@ pub enum ClientAction {
     LeaveToHub,
     /// Load what the hub's peek panel shows about a session.
     PeekSession(SessionId),
+    /// Load the model catalog (`model.list`).
+    LoadModels,
+    /// Refresh the context accounting of the open session
+    /// (`session.context`).
+    LoadContext,
+    /// Refresh the usage totals of the open session (`session.usage`).
+    LoadUsage,
+    /// Load the workspace status and diff of the open session.
+    LoadWorkspaceDiff,
+    /// Load the diff of one file that the whole-tree diff left out.
+    LoadFileDiff(String),
+}
+
+/// A model change for `session.set_model`. Patch semantics: `None` leaves
+/// a field as it is, `Some(None)` clears the override.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct ModelChange {
+    /// Provider.
+    pub provider: Option<Option<String>>,
+    /// Model.
+    pub model: Option<Option<String>>,
+    /// Reasoning effort.
+    pub effort: Option<Option<String>>,
+}
+
+impl ModelChange {
+    /// Nothing would change.
+    #[must_use]
+    pub const fn is_empty(&self) -> bool {
+        self.provider.is_none() && self.model.is_none() && self.effort.is_none()
+    }
 }
 
 /// Application command actions: they ask Craft to change something. The
@@ -313,6 +344,11 @@ pub enum AppCommand {
     /// Interrupt the active turn of any session (the session and its
     /// runtime stay).
     Stop(SessionId),
+    /// Change the model of the open session (from the next turn).
+    SetModel(ModelChange),
+    /// Summarise older conversation of the open session, with optional
+    /// guidance for the summary.
+    Compact(Option<String>),
 }
 
 /// An action addressed to an extension's own handler.

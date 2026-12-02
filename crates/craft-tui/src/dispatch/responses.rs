@@ -73,6 +73,7 @@ fn on_stream(cx: &mut Cx<'_>, session_id: &SessionId, event: StreamEvent) {
                     session_notice(cx, notice);
                 }
             }
+            super::controls::after_event(cx, &envelope.event_type, live);
         }
         StreamEvent::Delta(delta) => {
             view.apply_live_delta(&delta.item_id, &delta.field, delta.offset, &delta.delta);
@@ -345,6 +346,9 @@ fn on_failure(cx: &mut Cx<'_>, request: ClientRequest, failure: TuiFailure) {
             retryable = false;
             cx.notify(level, message);
         }
+        request if super::controls::is_control(request) => {
+            retryable = super::controls::on_failure(cx, request, &failure, level, message);
+        }
         ClientRequest::CreateSession(_) => {
             // The first message typed into the form is not lost.
             let conversation = &mut cx.state.ui.conversation;
@@ -444,6 +448,7 @@ fn opened(cx: &mut Cx<'_>, session_id: &SessionId, opened: Opened) {
     } else {
         cx.state.app.open = Some(SessionView::from_snapshot(snapshot));
         cx.state.app.tree = None;
+        super::controls::session_changed(cx, Some(session_id.clone()));
         cx.state.ui.conversation.unpark(session_id);
         if let Some(text) = cx.state.ui.conversation.pending_initial.take() {
             cx.push(AppCommand::SendMessage(text));
@@ -484,6 +489,9 @@ fn close_if_open(cx: &mut Cx<'_>, session_id: &SessionId) {
 
 #[allow(clippy::too_many_lines)]
 fn on_success(cx: &mut Cx<'_>, request: ClientRequest, data: ResponseData) {
+    let Some((request, data)) = super::controls::on_success(cx, request, data) else {
+        return;
+    };
     match (request, data) {
         (ClientRequest::ListSessions, ResponseData::Sessions(mut sessions)) => {
             sessions.truncate(MAX_SESSIONS);

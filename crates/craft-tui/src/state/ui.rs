@@ -716,6 +716,8 @@ pub struct UiState {
     pub info: InfoUi,
     /// The agent hub.
     pub hub: HubUi,
+    /// Model picker, diff, context and usage overlays, `@` listing debounce.
+    pub controls: super::controls::ControlsUi,
     /// Dialogs.
     pub overlays: OverlayState,
     /// Toasts and the notification log.
@@ -778,6 +780,7 @@ impl UiState {
             new_session: NewSessionUi::default(),
             info: InfoUi::default(),
             hub: HubUi::default(),
+            controls: super::controls::ControlsUi::default(),
             status_segments: Vec::new(),
             recent_commands: Vec::new(),
             config_view: Vec::new(),

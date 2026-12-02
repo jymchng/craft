@@ -6,6 +6,7 @@
 use chrono::{DateTime, Utc};
 use craft_protocol::capabilities::{CapabilitySet, names};
 use craft_protocol::ids::{AttachmentId, SessionId};
+use craft_protocol::methods::Method;
 
 use super::session::StreamLink;
 use crate::client::{ClientRequest, RequestId};
@@ -38,6 +39,65 @@ pub struct Caps {
     pub transcript_read: bool,
     /// `debug.inspect`: timeline and invocation inspectors.
     pub debug_inspect: bool,
+    /// Session controls the server implements (from its method list).
+    pub controls: ControlCaps,
+}
+
+/// Session-control methods the server lists in `ServerCapabilities::methods`
+/// (`system.capabilities`, also announced at the handshake). A command is
+/// offered only when its method is listed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[allow(clippy::struct_excessive_bools)]
+pub struct ControlCaps {
+    /// `model.list`.
+    pub model_list: bool,
+    /// `session.set_model`.
+    pub set_model: bool,
+    /// `session.compact`.
+    pub compact: bool,
+    /// `session.context`.
+    pub context: bool,
+    /// `session.usage`.
+    pub usage: bool,
+    /// `workspace.list_files`.
+    pub list_files: bool,
+    /// `workspace.status`.
+    pub workspace_status: bool,
+    /// `workspace.diff`.
+    pub workspace_diff: bool,
+}
+
+impl ControlCaps {
+    /// The flags for a server that lists `methods`.
+    #[must_use]
+    pub fn from_methods<S: AsRef<str>>(methods: &[S]) -> Self {
+        let has = |method: Method| methods.iter().any(|m| m.as_ref() == method.as_str());
+        Self {
+            model_list: has(Method::ModelList),
+            set_model: has(Method::SessionSetModel),
+            compact: has(Method::SessionCompact),
+            context: has(Method::SessionContext),
+            usage: has(Method::SessionUsage),
+            list_files: has(Method::WorkspaceListFiles),
+            workspace_status: has(Method::WorkspaceStatus),
+            workspace_diff: has(Method::WorkspaceDiff),
+        }
+    }
+
+    /// Everything listed (tests, demos).
+    #[must_use]
+    pub const fn all() -> Self {
+        Self {
+            model_list: true,
+            set_model: true,
+            compact: true,
+            context: true,
+            usage: true,
+            list_files: true,
+            workspace_status: true,
+            workspace_diff: true,
+        }
+    }
 }
 
 impl Caps {
@@ -54,7 +114,15 @@ impl Caps {
             terminal: set.contains(names::TERMINAL),
             transcript_read: set.contains(names::TRANSCRIPT_READ),
             debug_inspect: set.contains(names::DEBUG_INSPECT),
+            controls: ControlCaps::default(),
         }
+    }
+
+    /// Adds the session controls the server's method list names.
+    #[must_use]
+    pub fn with_methods<S: AsRef<str>>(mut self, methods: &[S]) -> Self {
+        self.controls = ControlCaps::from_methods(methods);
+        self
     }
 
     /// Everything enabled (tests, demos).
@@ -70,6 +138,7 @@ impl Caps {
             terminal: true,
             transcript_read: true,
             debug_inspect: true,
+            controls: ControlCaps::all(),
         }
     }
 }
@@ -307,7 +376,22 @@ mod tests {
     fn recommended_capabilities_are_valid_names() {
         let set = recommended_capabilities();
         assert!(set.contains(names::SESSION_SUBSCRIBE));
-        assert_eq!(Caps::from_set(&set), Caps::all());
+        let all_methods: Vec<&str> = Method::ALL.iter().map(|m| m.as_str()).collect();
+        assert_eq!(Caps::from_set(&set).with_methods(&all_methods), Caps::all());
         assert_eq!(Caps::from_set(&CapabilitySet::new()), Caps::default());
+    }
+
+    #[test]
+    fn session_controls_follow_the_method_list() {
+        let caps = Caps::from_set(&recommended_capabilities()).with_methods(&[
+            "session.set_model",
+            "model.list",
+            "workspace.diff",
+        ]);
+        assert!(caps.controls.set_model && caps.controls.model_list);
+        assert!(caps.controls.workspace_diff && !caps.controls.workspace_status);
+        assert!(!caps.controls.compact && !caps.controls.list_files);
+        let none: [&str; 0] = [];
+        assert_eq!(ControlCaps::from_methods(&none), ControlCaps::default());
     }
 }

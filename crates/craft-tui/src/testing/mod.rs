@@ -8,6 +8,8 @@
 //! compare whole screens, so that restyling does not break behaviour tests.
 
 #[cfg(test)]
+mod controls_snapshots;
+#[cfg(test)]
 pub(crate) mod fixtures;
 #[cfg(test)]
 mod snapshot_tests;

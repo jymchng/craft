@@ -1,0 +1,28 @@
+---
+source: crates/craft-tui/src/testing/controls_snapshots.rs
+expression: "h.screen(width, height)"
+---
+craft · Fix the bug › Select model
+
+╭ Select model ────────────────────────────────────────────────────────────────╮
+│    anthropic/craft-large  Craft Large · 200.0k context · tools streaming vis…│
+│▶   anthropic/craft-think  Craft Think · 1.0M context · tools reasoning       │
+│    openai/gpt-local       context unknown · tools                            │
+│                                                                              │
+│                                                                              │
+│                                                                              │
+│                                                                              │
+│                                                                              │
+│                                                                              │
+│                                                                              │
+│                                                                              │
+│                                                                              │
+│                                                                              │
+│                                                                              │
+│                                                                              │
+│  Effort  < medium >  (←/→ to adjust)                                         │
+│  Applies from the next turn                                                  │
+│  ↑/↓ select · ←/→ effort · Enter set · Esc keep                              │
+╰──────────────────────────────────────────────────────────────────────────────╯
+❯ Message craft, / for commands, @ for paths
+idle · viewing (not attached) · connected                                F1 help

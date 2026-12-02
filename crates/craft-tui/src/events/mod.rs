@@ -252,6 +252,11 @@ pub struct TuiFailure {
     pub kind: FailureKind,
     /// Message for the user (never contains credentials).
     pub message: String,
+    /// JSON-RPC error code of a server refusal (`-32005`, ...).
+    pub rpc_code: Option<i64>,
+    /// The structured `details` of a server refusal (`details.code`,
+    /// `details.reason`, ...). Matching is on these, never on the message.
+    pub details: Option<serde_json::Value>,
 }
 
 impl TuiFailure {
@@ -262,7 +267,23 @@ impl TuiFailure {
             class,
             kind,
             message: message.into(),
+            rpc_code: None,
+            details: None,
         }
+    }
+
+    /// The same failure with the server's error code and details.
+    #[must_use]
+    pub fn with_rpc(mut self, code: i64, details: Option<serde_json::Value>) -> Self {
+        self.rpc_code = Some(code);
+        self.details = details;
+        self
+    }
+
+    /// `details.<field>` of a server refusal, when it is a string.
+    #[must_use]
+    pub fn detail(&self, field: &str) -> Option<&str> {
+        self.details.as_ref()?.get(field)?.as_str()
     }
 
     /// An application failure without a finer reason.

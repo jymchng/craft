@@ -152,7 +152,10 @@ impl App {
             .instance
             .clone()
             .unwrap_or_else(|| format!("tui-{}", IdempotencyKey::generate()));
-        let mut client_state = ClientState::new(Caps::from_set(&info.capabilities), instance);
+        let mut client_state = ClientState::new(
+            Caps::from_set(&info.capabilities).with_methods(&info.server.methods),
+            instance,
+        );
         client_state.server_version = info.server.server_version.clone();
 
         let mut problems: Vec<String> = registries.problems.clone();

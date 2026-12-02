@@ -34,6 +34,8 @@ when this file and the code disagree
 | Copy the last response | `/copy` (`/copy 2` the one before) |
 | Sessions, tasks, approvals | Ctrl+S (empty composer, nothing stashed), Ctrl+T, Alt+A |
 | Every session at a glance (agent hub) | Left twice on an empty composer, `/hub`, `craft agents` |
+| Choose the model | Alt+P or `/model` (Left/Right change the effort) |
+| Review uncommitted changes | `/diff` (Enter or Right opens a file, Left or Esc goes back) |
 | Any command | F2 (Ctrl+G outside the composer) |
 | Shortcuts, help | `?` on an empty composer, F1 |
 
@@ -108,6 +110,7 @@ A key that no binding claims is text for the focused input.
 | component:composer | Enter | `composer.submit` | Send / run |
 | component:composer | Up | `composer.up` | Up (popup, focus, text) |
 | component:composer | Left | `conversation.leave_to_hub` | Cursor left; twice on an empty composer: the agent hub |
+| component:composer | Alt+p | `session.model` | Select the model |
 | component:composer | Ctrl+o | `transcript.detail` | Toggle the detailed view |
 | component:composer | Alt+j | `transcript.focus_next` | Focus the next item |
 | component:composer | Ctrl+Down | `transcript.focus_next` | Focus the next item |
@@ -158,6 +161,8 @@ A key that no binding claims is text for the focused input.
 | component:search | Esc | `ui.cancel` | Cancel / close |
 | component:transcript | Tab | `transcript.open_child` | Open the child session |
 | component:transcript | Enter | `transcript.toggle` | Expand / collapse the focused item |
+| component:transcript-search | Ctrl+f | `transcript.search_next` | Next (older) match |
+| component:transcript-search | Enter | `transcript.search_next` | Next (older) match |
 | screen:agents | Tab | `agents.children` | List the child sessions under the row |
 | screen:agents | Enter | `agents.enter` | Open the row, fold the group, or start the typed task |
 | screen:agents | Ctrl+f | `agents.find` | Filter the sessions |
@@ -176,11 +181,15 @@ A key that no binding claims is text for the focused input.
 | screen:agents | PageDown | `ui.page_down` | Page down |
 | screen:agents | PageUp | `ui.page_up` | Page up |
 | screen:agents | Up | `ui.up` | Up |
-| component:transcript-search | Ctrl+f | `transcript.search_next` | Next (older) match |
-| component:transcript-search | Enter | `transcript.search_next` | Next (older) match |
+| screen:diff | Right | `ui.next_tab` | Next tab or choice |
+| screen:diff | Left | `ui.prev_tab` | Previous tab or choice |
+| screen:model | Right | `ui.next_tab` | Next tab or choice |
+| screen:model | Left | `ui.prev_tab` | Previous tab or choice |
 | screen:sessions | n | `nav.new-session` | New session form |
 | screen:sessions | x | `ui.archive` | Archive selected |
 | screen:sessions | / | `ui.search` | Search |
+| screen:usage | Right | `ui.next_tab` | Next tab or choice |
+| screen:usage | Left | `ui.prev_tab` | Previous tab or choice |
 <!-- /generated:keybindings -->
 
 Notes:

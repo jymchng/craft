@@ -13,6 +13,7 @@
 //! unavailable commands produce helpful [`CommandError`]s.
 
 pub mod builtin;
+pub mod controls;
 pub mod keybindings;
 #[cfg(test)]
 mod tests;

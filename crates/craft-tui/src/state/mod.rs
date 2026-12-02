@@ -14,6 +14,7 @@
 
 pub mod activity;
 pub mod client;
+pub mod controls;
 pub mod hub;
 pub mod ring;
 pub mod session;
@@ -25,9 +26,10 @@ use craft_protocol::ids::{ApprovalId, SessionId, WorkspaceId};
 
 pub use activity::{Activity, ActivityKind, ActivityState};
 pub use client::{
-    Caps, ClientState, ClientStats, FailedRequest, PendingRequest, SubscriptionState,
+    Caps, ClientState, ClientStats, ControlCaps, FailedRequest, PendingRequest, SubscriptionState,
     recommended_capabilities,
 };
+pub use controls::{ControlsCache, ControlsUi};
 pub use ring::RingBuffer;
 pub use session::{
     ItemView, LogBuffer, LogKey, Notice as SessionNotice, Projection, SessionView, StreamLink,
@@ -84,6 +86,8 @@ pub struct ApplicationCache {
     pub tree: Option<SessionTreeNode>,
     /// What the hub's peek panel shows about the peeked session.
     pub hub_peek: hub::HubPeekData,
+    /// Model catalog, context, usage and workspace views (session controls).
+    pub controls: controls::ControlsCache,
 }
 
 impl ApplicationCache {

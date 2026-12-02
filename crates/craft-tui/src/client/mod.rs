@@ -7,6 +7,7 @@
 //! owns the session subscription. An architecture test enforces that no
 //! other module names the SDK.
 
+mod controls;
 pub mod intake;
 mod request;
 pub mod runner;

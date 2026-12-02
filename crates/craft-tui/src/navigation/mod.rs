@@ -49,6 +49,12 @@ pub mod routes {
     pub const HELP: &str = "help";
     /// Command palette.
     pub const PALETTE: &str = "palette";
+    /// Model picker of the open session.
+    pub const MODEL: &str = "model";
+    /// Workspace diff of the open session.
+    pub const DIFF: &str = "diff";
+    /// Context and usage of the open session.
+    pub const USAGE: &str = "usage";
 }
 
 /// Unique identifier of a route.

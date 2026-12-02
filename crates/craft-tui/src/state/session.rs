@@ -381,6 +381,9 @@ pub struct SessionView {
     pub undecodable_events: u64,
     /// Items evicted locally because of [`MAX_ITEMS`].
     pub evicted_items: u64,
+    /// `context.compacted` / `context.compaction_skipped` events seen while
+    /// the view was open, oldest first (bounded).
+    pub compactions: Vec<super::controls::CompactionNote>,
     revision: u64,
 }
 
@@ -432,6 +435,7 @@ impl SessionView {
             unknown_events: 0,
             undecodable_events: 0,
             evicted_items: 0,
+            compactions: Vec::new(),
             revision: 0,
         };
         view.load(snapshot);
@@ -952,6 +956,14 @@ impl SessionView {
                 };
                 self.log_mut(LogKey::Tool(payload.tool_execution_id.to_string()))
                     .append(&payload.chunk);
+            }
+            super::controls::CONTEXT_COMPACTED | super::controls::CONTEXT_COMPACTION_SKIPPED => {
+                if let Some(note) = super::controls::CompactionNote::from_event(event) {
+                    if self.compactions.len() >= super::controls::MAX_COMPACTION_NOTES {
+                        self.compactions.remove(0);
+                    }
+                    self.compactions.push(note);
+                }
             }
             // Everything else (tool/execution/provider/worker/checkpoint/replay
             // lifecycle, future event types) only feeds the activity timeline.

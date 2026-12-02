@@ -1,6 +1,5 @@
 ---
 source: crates/craft-tui/src/testing/snapshot_tests.rs
-assertion_line: 30
 expression: "h.screen(*width, *height)"
 ---
 craft · api-server · Fix the flaky login test
@@ -19,8 +18,7 @@ craft · api-server · Fix the flaky login test
   /agents
   /hub
   /new [title]
-  /clear
-  ↓ 26 more
+  ↓ 31 more
 ────────────────────────────────────────────────────────────
 ❯ /
 completed · craft-large                              F1 help

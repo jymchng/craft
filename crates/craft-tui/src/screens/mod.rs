@@ -25,13 +25,16 @@
 pub mod agents;
 pub mod approvals;
 pub mod conversation;
+pub mod diff;
 pub mod help;
 pub mod info;
+pub mod model;
 pub mod new_session;
 pub mod palette;
 pub mod rewind;
 pub mod sessions;
 pub mod tasks;
+pub mod usage;
 
 use std::sync::Arc;
 
@@ -187,6 +190,9 @@ pub fn builtin() -> Vec<Arc<dyn Screen>> {
         Arc::new(tasks::TasksScreen),
         Arc::new(new_session::NewSessionScreen),
         Arc::new(info::InfoScreen),
+        Arc::new(model::ModelScreen),
+        Arc::new(diff::DiffScreen),
+        Arc::new(usage::UsageScreen),
     ]
 }
 

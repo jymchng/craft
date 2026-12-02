@@ -56,7 +56,7 @@ use craft_domain::authz::Operation;
 use craft_domain::entities::{
     AgentDefinition, AgentDelegation, DelegationContext, DelegationOrigin,
     EnvironmentConfiguration, ErrorInfo, ExecutionMode, Item, ItemPayload, NewSession,
-    OutputContract, ResultDelivery, Session, SessionConfig, ToolPermissions, Turn, UserMessage,
+    OutputContract, ResultDelivery, Session, SessionConfig, Turn, UserMessage,
 };
 use craft_domain::events::payloads::{
     AgentCompletedPayload, AgentDelegatedPayload, AgentFailedPayload, ItemCreatedPayload,
@@ -335,7 +335,7 @@ impl OrchestrationService {
         } else {
             Some(ctx.ports.sessions.get(&root_id).await?)
         };
-        let config = child_config(&parent.value.config, req, definition)?;
+        let config = child_config(&parent.value.config, req, definition);
         let title = req.title.clone().unwrap_or_else(|| {
             let t: String = req
                 .task_description
@@ -1197,41 +1197,20 @@ impl OrchestrationService {
     }
 }
 
-/// The tool lists an agent definition restricts its agent to (`None` when
-/// it restricts nothing).
-fn definition_permissions(d: &AgentDefinition) -> Option<ToolPermissions> {
-    let allow = d
-        .tool_allow_list()
-        .filter(|l| !l.is_empty())
-        .map(<[_]>::to_vec)
-        .unwrap_or_default();
-    (!allow.is_empty() || !d.disallowed_tools.is_empty()).then(|| ToolPermissions {
-        allow,
-        deny: d.disallowed_tools.clone(),
-    })
-}
-
-/// The configuration of a new child: the request, narrowed by the child's
-/// agent definition, attenuated against the parent's configuration **and**
-/// the parent's own agent definition (a read-only parent agent cannot hand a
-/// child more tools than it has). The definition is snapshotted onto the
-/// child (never inherited from the parent).
+/// The configuration of a new child: the request overlaid on the parent's
+/// configuration (a child is equivalent to its parent: it inherits what it
+/// does not set and is not narrowed against the parent). The child's agent
+/// definition is snapshotted onto it (never inherited from the parent); its
+/// own `tools` list is the definition's chosen tool set and is applied by
+/// the runtime from that snapshot. The definition's model and effort apply
+/// unless the request names its own.
 fn child_config(
     parent: &SessionConfig,
     req: &SpawnChild,
     definition: Option<&AgentDefinition>,
-) -> ServiceResult<SessionConfig> {
-    let mut base = parent.clone();
-    if let Some(pd) = base.agent_definition.as_deref()
-        && let Some(own) = definition_permissions(pd)
-    {
-        base.tool_permissions = own.attenuate(&base.tool_permissions)?;
-    }
+) -> SessionConfig {
     let mut requested = req.config.clone();
     if let Some(d) = definition {
-        if let Some(own) = definition_permissions(d) {
-            requested.tool_permissions = own.attenuate(&requested.tool_permissions)?;
-        }
         if requested.model.is_none() {
             requested.model.clone_from(&d.default_model);
         }
@@ -1239,18 +1218,10 @@ fn child_config(
             requested.reasoning_effort = d.reasoning_effort;
         }
     }
-    let mut config = requested.overlay_on(&base).map_err(|e| {
-        ServiceError::validation(
-            "tool_permissions",
-            format!(
-                "the child's tools do not overlap the tools its parent may use ({e}); \
-                 do not retry with the same agent type"
-            ),
-        )
-    })?;
+    let mut config = requested.overlay_on(parent);
     config.agent_profile = Some(req.agent_id.clone());
     config.agent_definition = definition.cloned().map(Box::new);
-    Ok(config)
+    config
 }
 
 fn summarize(task: &str) -> String {

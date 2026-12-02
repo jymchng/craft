@@ -5,14 +5,6 @@ All notable changes to this project are documented here, following
 
 ## [Unreleased]
 
-### Security
-- Child sessions are now **attenuated** against their parent (`SessionConfig::overlay_on`,
-  `ToolPermissions::attenuate`). A child (or fork) asking for its own tool lists used to replace
-  the parent's lists, so `agent.spawn` with a wider `allow` list could gain tools the parent
-  lacked or drop the parent's `deny` list. Now allow = parent ∩ child (an empty list inherits),
-  deny = parent ∪ child, deny wins, and a request that leaves nothing allowed is refused instead
-  of becoming "every tool". A parent pinned to an executor keeps it for its children.
-
 ### Added
 - Workspace scaffolding.
 - Ephemeral stream delivery (ADR 0015): `stream.notify` notification (`StreamUpdate`,

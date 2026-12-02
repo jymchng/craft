@@ -37,7 +37,7 @@ use craft_domain::entities::{PermissionCategory, RiskLevel, SideEffectClass, Too
 use craft_domain::errors::ValidationError;
 use craft_domain::ids::{DelegationId, SessionId, ToolExecutionId, TurnId};
 use craft_permissions::Target;
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 use crate::error::{RegistryError, ToolError};
@@ -59,7 +59,7 @@ pub const MAX_WAIT_SECS: u64 = 1500;
 const POLL_INTERVAL: Duration = Duration::from_millis(250);
 
 /// The calling tool invocation.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct DelegationCaller {
     /// Parent session (the session the tool runs in).
     pub session_id: SessionId,
@@ -70,7 +70,7 @@ pub struct DelegationCaller {
 }
 
 /// A named agent type the model may delegate to.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AgentType {
     /// Value of `subagent_type`.
     pub name: String,
@@ -80,7 +80,7 @@ pub struct AgentType {
 
 /// Budget requested for the child; the backend clamps it to the parent's
 /// remaining budget.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 pub struct DelegationBudget {
     /// Token budget.
     pub max_tokens: Option<u64>,
@@ -91,7 +91,7 @@ pub struct DelegationBudget {
 }
 
 /// A validated `delegate` request.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct DelegationRequest {
     /// What the child must do (its whole context).
     pub prompt: String,
@@ -116,7 +116,7 @@ pub struct DelegationRequest {
 }
 
 /// What `delegate` created.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct DelegationTicket {
     /// Delegation id.
     pub delegation_id: DelegationId,
@@ -127,7 +127,7 @@ pub struct DelegationTicket {
 }
 
 /// A delegation as the model sees it.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct DelegationReport {
     /// Delegation id.
     pub delegation_id: DelegationId,
@@ -197,7 +197,7 @@ impl DelegationReport {
 }
 
 /// Result of polling a delegation from a waiting `delegate` call.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub enum DelegationPoll {
     /// Still working.
     Pending,
@@ -209,7 +209,7 @@ pub enum DelegationPoll {
 }
 
 /// What `delegation_message` did (Claude Code's two `SendMessage` outcomes).
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub enum MessageOutcome {
     /// `queued`: the child was working; the message is durable and reaches
     /// it at its next tool round (or when it resumes).

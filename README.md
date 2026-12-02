@@ -35,9 +35,9 @@ missed from durable history.
 | `craft-client` | The Rust SDK for the protocol: transports, typed API, replayable subscriptions. |
 | `craft-cli` | The `craft` executable: a protocol client plus daemon management and local diagnostics. |
 | `craft-tui` | Terminal UI client. Skeleton only: `run()` reports that it is not implemented. |
+| `craft-worker` | The optional worker-process executable (`[execution.workers] mode = "process"`), see [docs/deployment/workers.md](docs/deployment/workers.md). |
 
-Not built yet: the daemon executable (`craft-daemon`, from the server
-integration wave) and the worker executable. See [docs/roadmap.md](docs/roadmap.md).
+See [docs/roadmap.md](docs/roadmap.md) for what is not built yet.
 
 ## The `craft` command line
 

@@ -24,8 +24,10 @@ pub mod providers;
 pub mod runtime;
 pub mod server;
 pub mod skills;
+pub mod stack;
 pub mod storage;
 pub mod tools;
+pub mod workers;
 
 use std::sync::Arc;
 
@@ -33,7 +35,7 @@ use craft_application::ports::{IdGenerator, RandomIdGenerator, UsageRepo};
 use craft_application::services::{
     Collaborators, ControlsConfig, ServiceContext, ServiceExtensions, ServiceLimits, Services,
 };
-use craft_config::{CraftConfig, CraftPaths};
+use craft_config::{CraftConfig, CraftPaths, WorkerMode};
 use craft_domain::clock::{Clock, SystemClock};
 use craft_execution::{ExecutorRegistry, ProcessManager};
 use craft_observability::{MetricsRegistry, Redactor};
@@ -100,8 +102,10 @@ pub struct Composition {
     pub services: Services,
     /// The runtime supervisor.
     pub supervisor: Arc<RuntimeSupervisor>,
-    /// The in-process worker.
-    pub worker: Arc<WorkerHost>,
+    /// The in-process worker (`execution.workers.mode = "in-process"`).
+    pub worker: Option<Arc<WorkerHost>>,
+    /// The worker processes (`execution.workers.mode = "process"`).
+    pub worker_pool: Option<crate::workers::WorkerPool>,
     /// Executors (shut down after the supervisor).
     pub executors: Arc<ExecutorRegistry>,
     /// Managed processes (shut down by the supervisor per policy).
@@ -215,29 +219,59 @@ pub async fn build(
         );
 
     let tools = tools::build(
-        config, &ctx, &storage, &execution, &redactor, &metrics, policies,
+        config,
+        &ctx,
+        &storage,
+        &execution,
+        &redactor,
+        &metrics,
+        policies,
+        Arc::new(services.replay.clone()),
     )?;
     let mcp = mcp::build(config, &tools.registry, &redactor)?;
 
-    let worker = runtime::worker(runtime::WorkerParts {
-        config,
-        ports: &storage.ports,
-        services: &services,
-        usage,
-        clock: &clock,
-        ids: &ids,
-        redactor: &redactor,
-        metrics: &metrics,
-        providers: &providers,
-        tools: tools.host,
-        execution: &execution,
-        supervisor: &supervisor,
-        supervisor_config: &supervisor_config,
-        capacity: options.worker_capacity,
-        runner_decorator: options.runner_decorator,
-        skills: Arc::new(skills.clone()),
-    })
-    .await?;
+    let (worker, worker_pool) = match config.execution.workers.mode {
+        WorkerMode::InProcess => {
+            let worker = runtime::worker(runtime::WorkerParts {
+                config,
+                ports: &storage.ports,
+                services: &services,
+                usage,
+                clock: &clock,
+                ids: &ids,
+                redactor: &redactor,
+                metrics: &metrics,
+                providers: &providers,
+                tools: tools.host,
+                stack_ports: &tools.ports,
+                execution: &execution,
+                supervisor: &supervisor,
+                supervisor_config: &supervisor_config,
+                capacity: options.worker_capacity,
+                runner_decorator: options.runner_decorator,
+                skills: Arc::new(skills.clone()),
+            })
+            .await?;
+            (Some(worker), None)
+        }
+        WorkerMode::Process => {
+            let pool = workers::pool(workers::PoolParts {
+                config,
+                paths,
+                ports: &storage.ports,
+                services: &services,
+                usage,
+                clock: &clock,
+                ids: &ids,
+                stack_ports: &tools.ports,
+                execution: &execution,
+                supervisor: &supervisor,
+                supervisor_config: &supervisor_config,
+                skills: &options.skills,
+            })?;
+            (None, Some(pool))
+        }
+    };
 
     let process_control: Arc<dyn ProcessControl> = Arc::new(ManagedProcessControl::new(
         Arc::clone(&ctx),
@@ -251,6 +285,7 @@ pub async fn build(
         services,
         supervisor,
         worker,
+        worker_pool,
         executors: execution.executors,
         process_manager: execution.process_manager,
         process_recorder,

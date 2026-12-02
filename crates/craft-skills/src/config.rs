@@ -12,7 +12,8 @@ use crate::limits::SkillLimits;
 /// The default is [`Warn`](Self::Warn) (owner decision): editing an installed
 /// skill by hand is a normal workflow, so a modified skill is reported as
 /// `modified` with a warning but stays usable.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum IntegrityPolicy {
     /// The skill is unavailable (listed with the reason).
     Enforce,
@@ -28,7 +29,8 @@ pub enum IntegrityPolicy {
 /// the model's context, neither in the catalog nor through the agent profile,
 /// unless the user explicitly activates one for a turn. User and built-in
 /// skills are always trusted.
-#[derive(Debug, Clone, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum SkillTrust {
     /// No workspace is trusted. Default.
     #[default]
@@ -63,8 +65,10 @@ impl SkillTrust {
     }
 }
 
-/// Everything the registry needs.
-#[derive(Debug, Clone, PartialEq, Eq, Default)]
+/// Everything the registry needs. Serializable so that the daemon can hand
+/// its configuration to worker processes.
+#[derive(Debug, Clone, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
+#[serde(default)]
 pub struct SkillsConfig {
     /// Locations.
     pub discovery: DiscoveryConfig,

@@ -3,7 +3,8 @@
 //! partially loaded.
 
 /// Resource limits for discovery, parsing, hashing and rendering.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(default)]
 pub struct SkillLimits {
     /// Largest accepted `SKILL.md` (front matter plus body), in bytes.
     pub max_skill_md_bytes: u64,

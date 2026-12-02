@@ -42,7 +42,7 @@ pub use approval::{
 };
 pub use artifact_store::FsArtifactStore;
 pub use catalog::RegistryModelCatalog;
-pub use conversation::RepoConversationSource;
+pub use conversation::{ExecutorProjectFiles, RepoConversationSource};
 pub use delegation::OrchestrationBackend;
 pub use executors::WorkspaceExecutor;
 pub use process::{ManagedProcessControl, ProcessEventRecorder};

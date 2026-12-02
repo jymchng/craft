@@ -465,6 +465,8 @@ pub struct ShutdownReport {
     pub server: Option<craft_server::ShutdownReport>,
     /// The supervisor's report (`None`: the step was cut short).
     pub supervisor: Option<craft_runtime::supervisor::ShutdownReport>,
+    /// The worker processes' report (`None`: in-process worker).
+    pub workers: Option<crate::workers::PoolShutdownReport>,
     /// Whether the outbox relay stopped by itself.
     pub relay_graceful: bool,
     /// Whether the approval sweeper stopped by itself.
@@ -544,6 +546,7 @@ impl Running {
                 store,
                 supervisor,
                 worker,
+                worker_pool,
                 executors,
                 process_recorder,
                 mcp,
@@ -562,6 +565,11 @@ impl Running {
             {
                 Some(r) => report.supervisor = Some(r),
                 None => cut = true,
+            }
+            // 2b. worker processes (asked to stop by the supervisor): wait
+            // for them within the budget, kill stragglers (ADR 0018).
+            if let Some(pool) = worker_pool {
+                report.workers = Some(pool.shutdown(remaining(STORAGE_RESERVE)).await);
             }
 
             // 2b. MCP servers: close connections, kill stdio servers that do
@@ -697,7 +705,8 @@ impl Running {
             && report
                 .supervisor
                 .as_ref()
-                .is_none_or(|s| !s.timed_out && s.leaked_tasks == 0);
+                .is_none_or(|s| !s.timed_out && s.leaked_tasks == 0)
+            && report.workers.as_ref().is_none_or(|w| w.leaked_tasks == 0);
         tracing::info!(
             component = "daemon",
             clean = report.clean,

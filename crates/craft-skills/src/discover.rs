@@ -58,7 +58,8 @@ pub const CLAUDE_SKILLS_DIR: &str = ".claude/skills";
 pub const MAX_LEVELS: usize = 3;
 
 /// Where to look for skills.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(default)]
 pub struct DiscoveryConfig {
     /// Extra project directories (relative to the workspace root), searched
     /// after `.agents/skills/` in this order. Default: `.claude/skills`.

@@ -1,27 +1,28 @@
-//! Permissions and tools: the broker over the durable approval sink, the tool
-//! registry with the built-in tools, and the `ToolRuntime` (the `ToolHost`).
+//! Permissions and tools: the policy store shared with the application, the
+//! broker over the durable approval sink, the tool registry with the built-in
+//! and delegation tools, and the `ToolRuntime` (the `ToolHost`).
+//!
+//! The construction itself is shared with the worker process
+//! ([`super::stack::tools`]); this module supplies the daemon's store-backed
+//! ports, which the worker channel also serves to worker processes.
 
 use std::sync::Arc;
 
 use chrono::{DateTime, Utc};
-use craft_application::ports::{ConfigStore, ToolHost, UsageRepo};
+use craft_application::ports::{ConfigStore, ReplayRecords, ToolHost, UsageRepo};
 use craft_application::services::ServiceContext;
 use craft_config::CraftConfig;
 use craft_domain::ids::UserId;
 use craft_observability::{MetricsRegistry, Redactor};
-use craft_permissions::{BrokerConfig, GrantLimits, PermissionBroker};
-use craft_runtime::agent::AgentRegistry;
-use craft_tools::delegation::AgentType;
-use craft_tools::{
-    BuiltinConfig, ToolRegistry, ToolRuntime, ToolRuntimeDeps, register_builtins,
-    register_delegation_tools,
-};
+use craft_permissions::{ApprovalSink, PermissionBroker};
+use craft_tools::ToolRegistry;
 
 use super::execution::Execution;
+use super::stack::{self, StackExecution, StackPorts, StackShared, grant_limits};
 use super::storage::Storage;
 use crate::adapters::{
-    DurableApprovalSink, LogAuditSink, OrchestrationBackend, PolicyAdmin, StoreEventPublisher,
-    StoredPolicyStore, configured_rules, default_effect,
+    DurableApprovalSink, OrchestrationBackend, PolicyAdmin, RepoConversationSource,
+    StoreEventPublisher, StoreUsageSink, StoredPolicyStore, configured_rules,
 };
 use crate::error::DaemonError;
 
@@ -34,11 +35,9 @@ pub struct Tools {
     pub registry: Arc<ToolRegistry>,
     /// The permission broker.
     pub broker: Arc<PermissionBroker>,
-}
-
-/// The grant limits shared by the broker and [`PolicyAdmin`].
-fn grant_limits() -> GrantLimits {
-    GrantLimits::default()
+    /// The ports the tool runtime and the runner use (store-backed). The
+    /// worker channel serves the same instances to worker processes.
+    pub ports: StackPorts,
 }
 
 /// The policy store: `[[permissions.rules]]` plus persisted grants, and the
@@ -73,11 +72,13 @@ pub fn policy_admin(
     )
 }
 
-/// Build broker, registry and tool runtime over `policies`.
+/// Build broker, registry and tool runtime over `policies` (the store the
+/// application's [`PolicyAdmin`] also uses) and the daemon's ports.
 ///
 /// # Errors
 ///
 /// [`DaemonError::Compose`] when a built-in tool or the runtime is refused.
+#[allow(clippy::too_many_arguments)]
 pub fn build(
     config: &CraftConfig,
     ctx: &Arc<ServiceContext>,
@@ -86,81 +87,57 @@ pub fn build(
     redactor: &Arc<Redactor>,
     metrics: &MetricsRegistry,
     policies: StoredPolicyStore,
+    replay: Arc<dyn ReplayRecords>,
 ) -> Result<Tools, DaemonError> {
     let documents: Arc<dyn ConfigStore> = Arc::new(storage.store.clone());
-    let broker = Arc::new(PermissionBroker::new(
-        Arc::new(DurableApprovalSink::new(
-            Arc::clone(ctx),
-            Arc::clone(&documents),
-        )),
-        Arc::new(policies),
-        Arc::new(LogAuditSink),
-        Arc::clone(&ctx.clock),
-        Arc::clone(redactor),
-        BrokerConfig {
-            default_policy: default_effect(&config.permissions),
-            grant_limits: grant_limits(),
-            allow_bypass_mode: config.permissions.allow_bypass_mode,
-            ..BrokerConfig::default()
-        },
+    let approvals: Arc<dyn ApprovalSink> = Arc::new(DurableApprovalSink::new(
+        Arc::clone(ctx),
+        Arc::clone(&documents),
     ));
-
-    let registry = Arc::new(ToolRegistry::new());
-    register_builtins(&registry, &BuiltinConfig::default())
-        .map_err(|e| DaemonError::compose("the built-in tools", e))?;
     let usage: Arc<dyn UsageRepo> = Arc::new(storage.store.clone());
-    register_delegation_tools(
-        &registry,
-        Arc::new(OrchestrationBackend::new(
-            Arc::clone(ctx),
-            usage,
-            delegation_agent_types()?,
+    let ports = StackPorts {
+        conversation: Arc::new(RepoConversationSource::new(
+            ctx.ports.clone(),
+            Arc::clone(&execution.executors),
         )),
-    )
-    .map_err(|e| DaemonError::compose("the delegation tools", e))?;
-
-    let runtime = ToolRuntime::builder(ToolRuntimeDeps {
-        registry: Arc::clone(&registry),
-        broker: Arc::clone(&broker),
-        executors: Arc::clone(&execution.executors),
         tool_executions: Arc::clone(&ctx.ports.tool_executions),
         uow: Arc::clone(&ctx.ports.uow),
         artifacts: Arc::clone(&storage.artifacts) as _,
-    })
-    .clock(Arc::clone(&ctx.clock))
-    .redactor(Arc::clone(redactor))
-    .metrics(Arc::new(metrics.clone()))
-    .event_publisher(Arc::new(StoreEventPublisher::new(Arc::clone(
-        &ctx.ports.events,
-    ))))
-    .build()
-    .map_err(|e| DaemonError::compose("the tool runtime", e))?;
-    runtime.register_process_manager(
-        execution.executor_id,
-        Arc::clone(&execution.process_manager),
-    );
-
+        approvals,
+        policies: Arc::new(policies),
+        usage: Arc::new(StoreUsageSink::new(Arc::clone(&usage))),
+        workspaces: Arc::clone(&ctx.ports.workspaces),
+        events: Some(Arc::new(StoreEventPublisher::new(Arc::clone(
+            &ctx.ports.events,
+        )))),
+        spans: Arc::clone(&ctx.ports.spans),
+        replay,
+        delegation: Arc::new(OrchestrationBackend::new(
+            Arc::clone(ctx),
+            usage,
+            stack::delegation_agent_types()?,
+        )),
+    };
+    let built = stack::tools(
+        config,
+        &ports,
+        &StackExecution {
+            executor: Arc::clone(&execution.executor),
+            executor_id: execution.executor_id,
+            executors: Arc::clone(&execution.executors),
+            process_manager: Some(Arc::clone(&execution.process_manager)),
+        },
+        &StackShared {
+            clock: Arc::clone(&ctx.clock),
+            ids: Arc::clone(&ctx.ids),
+            redactor: Arc::clone(redactor),
+            metrics: metrics.clone(),
+        },
+    )?;
     Ok(Tools {
-        host: Arc::new(runtime),
-        registry,
-        broker,
+        host: built.host,
+        registry: built.registry,
+        broker: built.broker,
+        ports,
     })
-}
-
-/// The agent types the `delegate` tool offers: the default agent and the
-/// built-in types of the runner's registry (custom `.claude/agents` / `.agents`
-/// definitions are not loaded yet).
-fn delegation_agent_types() -> Result<Vec<AgentType>, DaemonError> {
-    let builtin = AgentRegistry::builtin_agent_types()
-        .map_err(|e| DaemonError::compose("the built-in agent types", e))?;
-    let mut types = vec![AgentType {
-        name: "default".to_owned(),
-        description: "The session's own agent configuration (all tools the session allows)."
-            .to_owned(),
-    }];
-    types.extend(builtin.into_iter().map(|p| AgentType {
-        name: p.id.to_string(),
-        description: p.description,
-    }));
-    Ok(types)
 }

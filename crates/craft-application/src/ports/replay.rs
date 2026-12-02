@@ -45,8 +45,9 @@ impl ReplayRuntime for NoReplayRuntime {
 /// Everything the execution plane needs to run one replay execution: the
 /// manifest, the conversation prefix the replay starts from and the recorded
 /// records of the source execution (provider attempts, tool invocations and
-/// transcript items). Read-only; produced by the control plane.
-#[derive(Debug, Clone, PartialEq)]
+/// transcript items). Read-only; produced by the control plane. Serializable:
+/// a worker process receives it over the worker channel.
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct ReplayPlan {
     /// The replay.
     pub manifest: ReplayManifest,

@@ -12,7 +12,8 @@
 | `RuntimeSupervisor` | control | Scheduling, runtime and lease records, monitoring, recovery, shutdown. Implements `TurnScheduler` and `RuntimeControl`. Owns **no** durable state | `supervisor/` |
 | `StoreGateway` | control (called by workers) | The production `WorkerGateway`: fences every worker write against the durable lease and runtime | `worker/gateway.rs` |
 | `WorkerHost` | execution | In-process worker: registers, heartbeats, runs one supervised task per turn, maps `TurnEnd` to durable transitions **through the gateway only** | `worker/host.rs` |
-| `WorkerEndpoint`, `HostEvent` | boundary | The transport-agnostic interface between supervisor and worker. The future out-of-process `craft-worker` implements the same interface over the protocol | `worker/endpoint.rs` |
+| `WorkerEndpoint`, `HostEvent` | boundary | The transport-agnostic interface between supervisor and worker. Implemented by `WorkerHost` (in-process) and `RemoteWorkerEndpoint` (a `craft-worker` process, section 15) | `worker/endpoint.rs` |
+| Worker channel | boundary | Internal, versioned protocol between the daemon and `craft-worker` processes: framing, handshake, `RemoteGateway` and the other remote ports, the control-side server, `RemoteWorkerEndpoint` (ADR 0018) | `worker/remote/` |
 | `WorkerDirectory` | boundary | Worker registration and idle liveness (a worker has a life outside any turn) | `worker/directory.rs` |
 | `TurnRunner` | execution | The agent loop (another workstream). The supervisor drives *any* runner; tests use scripted fakes | `seam.rs` |
 
@@ -327,6 +328,9 @@ Found while building the supervisor against the application ports (not changed h
 
 | Behaviour | Test |
 |---|---|
+| Worker channel: auth, identity binding, fencing across the wire, read scope, worker loss and zombie fencing, hostile bytes (proptest) | `tests/worker_remote.rs`, `worker::remote` unit tests |
+| The gateway contract and fencing suites against the remote gateway | `CRAFT_TEST_REMOTE_WORKERS=1 cargo test -p craft-runtime --test worker_gateway --test worker_contract` |
+| Real `craft-worker` processes: turn end to end, `kill -9` during a side-effecting tool (AC-007), during a provider call, stopped zombie, shutdown deadline, default in-process | `crates/craft-worker/tests/e2e_worker_process.rs` |
 | Turn runs with no client (AC-002/006), event set, gapless sequences | `tests/supervisor_basic.rs` |
 | Gateway fencing, boundaries, cross-session, monotonic records, outage is not fenced | `tests/worker_gateway.rs` |
 | Error and acceptance contract with the agent loop (Conflict = fenced, AlreadyExists, Sent create, unknown/ephemeral events) | `tests/worker_contract.rs` |
@@ -349,9 +353,10 @@ Found while building the supervisor against the application ports (not changed h
   supervisor's state. A token authorizes exactly one session, one runtime generation and one
   worker; every method checks all four and the lease.
 * **Stale and impersonating writers** are rejected by generation and worker identity. The
-  in-process transport trusts whoever holds the token; the out-of-process transport must
-  authenticate the worker connection and bind it to its `worker_id` (the gateway already rejects a
-  token whose worker is not the runtime's worker).
+  in-process transport trusts whoever holds the token; the out-of-process transport
+  authenticates the worker connection (peer uid and a per-spawn secret) and binds it to its
+  `worker_id`: a token, heartbeat or report naming another worker is refused as fenced, on top
+  of the gateway's own check that the token's worker is the runtime's worker (section 15).
 * **Model and tool output is untrusted.** The supervisor never interprets it. A panic message is
   logged (bounded to 200 characters) but never persisted; the durable error is the fixed
   `runtime.panic` code.
@@ -361,3 +366,59 @@ Found while building the supervisor against the application ports (not changed h
   that bounded in practice (see the checkpoint cadence of PRD 7.5).
 * **Replay.** A lease token cannot be replayed after release or expiry; events are de-duplicated
   by event id, so a retried publish after a lost reply never duplicates history.
+
+## 15. Worker processes (ADR 0018)
+
+With `[execution.workers] mode = "process"` the daemon starts `count` `craft-worker` processes
+instead of the in-process host. Nothing in the supervisor changes: each process is one
+`RemoteWorkerEndpoint` registered like any worker.
+
+```mermaid
+sequenceDiagram
+    participant P as WorkerPool (daemon)
+    participant W as craft-worker
+    participant B as WorkerBinding (daemon)
+    participant S as RuntimeSupervisor
+    participant G as StoreGateway
+
+    P->>W: spawn argv-only, secret on stdin
+    W->>B: Hello{slot, secret, versions}
+    B-->>W: Welcome{config, executor id, heartbeat, lease}
+    W->>B: register (WorkerHost::start via RemoteDirectory)
+    B->>S: register_worker(RemoteWorkerEndpoint)
+    S->>W: assign(TurnAssignment) over the channel
+    loop the turn
+        W->>B: gateway calls (token) / tool commits / reads
+        B->>G: fenced write (token worker == bound worker)
+    end
+    W->>B: turn_ended(report)
+    B->>S: HostEvent::TurnEnded
+```
+
+| Piece | Side | Code |
+|---|---|---|
+| frames, messages, versions, typed errors | both | `worker/remote/{frame,wire,error}.rs` |
+| `RpcPeer` (bounded, concurrent requests both ways) | both | `worker/remote/peer.rs` |
+| handshake, `WorkerBinding`, call authorization, `accept` | control | `worker/remote/{handshake,server}.rs` |
+| `RemoteWorkerEndpoint` | control | `worker/remote/endpoint.rs` |
+| `RemoteGateway` and the other remote ports, `SwitchableLink` | worker | `worker/remote/{client,link}.rs` |
+| `WorkerAgent` (commands), `ReportForwarder` (reports) | worker | `worker/remote/agent.rs` |
+| process supervisor, socket, spawn | daemon | `craft-daemon/src/workers/` |
+| worker process main | worker | `craft-daemon/src/worker_process.rs`, `crates/craft-worker` |
+
+**Losing a worker.** The endpoint tracks the turns it handed out. When the pool sees the process
+exit it revokes the slot: the endpoint reports every tracked turn as `PersistFailed`, which the
+supervisor handles like any lost runtime (fence, classify, resume or require intervention). A
+worker that is alive but silent is caught by lease expiry (section 7). A stopped worker that
+wakes up is fenced by the replaced lease and the bumped generation; its next heartbeat sees the
+fenced answer and it goes quiet.
+
+**Reads are scoped to assigned turns.** Conversation reads, tool record reads, approvals, usage
+and workspace lookups are allowed only for sessions the endpoint currently tracks. When the
+supervisor abandons a turn (`CancelMode::Abandon`) the session leaves that set before the stop
+request is even sent.
+
+**Shutdown.** `RuntimeSupervisor::shutdown` asks each endpoint to shut down; the worker stops its
+host (turns settle `ShutdownInterrupted`), delivers its reports, answers, and exits when the
+daemon closes the channel. The daemon's shutdown then waits for the processes
+(`WorkerPool::shutdown`) and kills what is left at the deadline.

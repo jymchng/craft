@@ -1,0 +1,39 @@
+[package]
+name = "craft-worker"
+description = "The craft worker process: runs turns for the daemon that spawned it, reaching durable state only through the fenced worker channel (ADR 0018)."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[lib]
+name = "craft_worker"
+
+[[bin]]
+name = "craft-worker"
+path = "src/main.rs"
+
+# Dependency rule (ADR 0007, ADR 0018): a composition root like
+# `craft-daemon`, whose composition code it shares (`craft_daemon::compose::stack`,
+# `craft_daemon::worker_process`). Nothing depends on this crate; it never
+# depends on a client crate outside `[dev-dependencies]`.
+[dependencies]
+craft-daemon = { path = "../craft-daemon" }
+tokio = { workspace = true }
+
+[dev-dependencies]
+craft-application = { workspace = true, features = ["memory", "contract-tests"] }
+craft-client = { workspace = true }
+craft-config = { workspace = true }
+craft-domain = { workspace = true }
+craft-provider-testing = { path = "../craft-provider-testing" }
+futures = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+tempfile = { workspace = true }
+tokio = { workspace = true, features = ["test-util"] }

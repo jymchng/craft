@@ -10,8 +10,12 @@
 and the only one that names concrete implementations. It contains no session logic. It also owns
 the *process*: the instance lock, the pid file, signal handling and the ordered shutdown.
 
-Nothing depends on `craft-daemon`. A client (TUI, CLI, SDK, web) reaches it only through the
+No library depends on `craft-daemon`. A client (TUI, CLI, SDK, web) reaches it only through the
 public protocol served by `craft-server`; the runtime never learns which client started a turn.
+The one dependent is `craft-worker`, the worker-process executable, which shares the execution
+stack composition (`compose::stack`) and its process logic (`worker_process`) instead of
+duplicating them (ADR 0018). With `[execution.workers] mode = "process"` the daemon composes a
+`WorkerPool` (`workers/`) instead of the in-process worker; see `docs/deployment/workers.md`.
 
 ## 1. Composition
 
@@ -82,9 +86,9 @@ late binding, no global and no `unsafe`.
 | 4 | `compose` | `ServiceContext` | ports, supervisor (as `TurnScheduler` + `RuntimeControl`), workspace ops |
 | 5 | `compose::providers` | `ProviderRegistry`, `ProviderRouter` | configuration, redactor |
 | 5a | `compose` | `Services` with `ServiceExtensions` (`RegistryModelCatalog`, `UsageRepo`, `ExecutorWorkspaceInspector`, compaction threshold from `runtime::context_config`) | service context, providers, executor |
-| 6 | `compose::tools` | `PermissionBroker` over `DurableApprovalSink`, `ToolRegistry` with the built-ins, `ToolRuntime` | service context, executors, artifacts |
+| 6 | `compose::tools` | the store-backed `StackPorts` (conversation, tool records, artifacts, `DurableApprovalSink`, the shared `StoredPolicyStore`, usage, workspaces, spans, replay records, `OrchestrationBackend`) and, through `compose::stack::tools`, the `PermissionBroker`, the `ToolRegistry` with the built-in and delegation tools and the `ToolRuntime` | service context, services (replay records), executors, artifacts, policy store |
 | 6b | `compose::mcp` | `McpManager` over `[[mcp.servers]]` (nothing started; see `docs/extensions/mcp.md`) | tool registry, redactor, provider credential resolvers |
-| 7 | `compose::runtime::worker` | `AgentRunner`, `StoreGateway`, `WorkerHost`; registers the worker | providers, tools, supervisor |
+| 7 | `compose::runtime::worker` (in-process mode) or `compose::workers::pool` (process mode) | in-process: the runner from `compose::stack::runner` (context engine with skills, agent registry with the delegation types, span-recording tool host, replay-aware runner, workspace admission), `StoreGateway` with span recording and usage accounting, `WorkerHost`; process mode: the worker channel's `ControlServices` over the same `StackPorts` and gateway, and the `WorkerPool` | providers, tools, supervisor, skills |
 | 8 | `compose` | `ProcessEventRecorder`, `ManagedProcessControl` | service context, process manager |
 
 The apparent cycle "services need the supervisor, the supervisor needs the services" does not
@@ -339,8 +343,8 @@ The full table, with honest status per criterion, is `docs/development/acceptanc
 * **Shutdown order**: connections close before turns are parked (see above).
 * **API tokens are not durable**: the server's `MemoryTokenStore` is used; tokens created with
   `auth.token.create` are lost at restart, and `[server.auth] token` is not imported.
-* **One in-process worker.** The out-of-process `craft-worker` is not wired; the worker host
-  already uses only the transport-agnostic `WorkerGateway` / `WorkerEndpoint` interfaces.
+* **Worker processes** (`[execution.workers] mode = "process"`) do not offer MCP server tools
+  or managed background processes; see `docs/deployment/workers.md`.
 * **Executor isolation is per daemon, not per session** (see security notes).
 * **Managed processes** started with `process.start` need a current runtime for the session
   (`ProcessRecord.runtime_id` is mandatory), so they can only be started while the session has

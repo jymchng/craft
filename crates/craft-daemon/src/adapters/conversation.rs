@@ -138,15 +138,60 @@ impl ConversationSource for RepoConversationSource {
         relative: &str,
         max_bytes: usize,
     ) -> PortResult<Option<String>> {
+        read_project_file(&self.executors, workspace, relative, max_bytes).await
+    }
+}
+
+/// Project instruction files read through the local executors. The daemon's
+/// [`RepoConversationSource`] and an out-of-process worker (whose durable
+/// reads go over the worker channel) share this.
+#[derive(Clone)]
+pub struct ExecutorProjectFiles {
+    executors: Arc<ExecutorRegistry>,
+}
+
+impl std::fmt::Debug for ExecutorProjectFiles {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("ExecutorProjectFiles")
+            .finish_non_exhaustive()
+    }
+}
+
+impl ExecutorProjectFiles {
+    /// Read through `executors`.
+    #[must_use]
+    pub fn new(executors: Arc<ExecutorRegistry>) -> Self {
+        Self { executors }
+    }
+}
+
+#[async_trait]
+impl craft_runtime::worker::remote::ProjectFileReader for ExecutorProjectFiles {
+    async fn read_project_file(
+        &self,
+        workspace: &WorkspaceRef,
+        relative: &str,
+        max_bytes: usize,
+    ) -> PortResult<Option<String>> {
+        read_project_file(&self.executors, workspace, relative, max_bytes).await
+    }
+}
+
+async fn read_project_file(
+    executors: &ExecutorRegistry,
+    workspace: &WorkspaceRef,
+    relative: &str,
+    max_bytes: usize,
+) -> PortResult<Option<String>> {
+    {
         if !safe_relative(relative) {
             return Err(PortError::Constraint(
                 "project file names must be workspace-relative".to_owned(),
             ));
         }
-        let executor = match self.executors.get(&workspace.executor_id) {
+        let executor = match executors.get(&workspace.executor_id) {
             Ok(e) => e,
-            Err(_) => self
-                .executors
+            Err(_) => executors
                 .default_executor()
                 .map_err(|e| PortError::Unavailable(format!("no executor: {e}")))?,
         };

@@ -1,0 +1,70 @@
+name: coverage
+
+# Line coverage with cargo-tarpaulin (LLVM engine), configured by
+# tarpaulin.toml at the repository root. See docs/development/coverage.md.
+#
+# The job is informational for now: `continue-on-error: true` keeps a
+# coverage regression or a tarpaulin failure from blocking a merge until
+# the owners decide to make the per-crate floors binding.
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: coverage-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: "0"
+
+jobs:
+  tarpaulin:
+    name: tarpaulin (workspace)
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Rust toolchain (rust-toolchain.toml)
+        run: rustup show active-toolchain || rustup toolchain install
+
+      - name: Cache cargo registry and tarpaulin target
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target/tarpaulin
+          key: coverage-${{ runner.os }}-${{ hashFiles('Cargo.lock', 'rust-toolchain.toml') }}
+          restore-keys: coverage-${{ runner.os }}-
+
+      - name: Install cargo-tarpaulin
+        run: cargo install cargo-tarpaulin --version 0.35.4 --locked
+
+      - name: Run tarpaulin
+        # Every workspace member; options (engine, exclusions, outputs)
+        # come from tarpaulin.toml.
+        run: cargo tarpaulin --workspace
+
+      - name: Per-crate summary
+        if: always()
+        run: python3 scripts/coverage-check.py summary
+
+      - name: Enforce per-crate floors
+        run: python3 scripts/coverage-check.py check
+
+      - name: Upload coverage reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: coverage-${{ github.sha }}
+          path: target/coverage/
+          if-no-files-found: warn

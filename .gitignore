@@ -6,3 +6,4 @@
 .claude/worktrees/
 # cargo-tarpaulin (LLVM engine) profiles written by instrumented build scripts
 *.profraw
+/dist

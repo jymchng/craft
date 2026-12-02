@@ -1,0 +1,48 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  launchd user agent for the craft daemon (docs/deployment/systemd.md, macOS).
+
+  launchd expands neither ~ nor $HOME, so this is a template: replace
+  @BINDIR@ (where craft-daemon is installed, e.g. /Users/me/.local/bin) and
+  @LOGDIR@ (an existing directory, e.g. /Users/me/Library/Logs/craft):
+
+    sed -e "s|@BINDIR@|$HOME/.local/bin|g" -e "s|@LOGDIR@|$HOME/Library/Logs/craft|g" \
+      dev.craft.craft-daemon.plist > ~/Library/LaunchAgents/dev.craft.craft-daemon.plist
+    mkdir -p ~/Library/Logs/craft
+    launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/dev.craft.craft-daemon.plist
+
+  `craft daemon install` writes an equivalent agent (dev.craft.daemon) with
+  the paths already filled in. Use one or the other, never both.
+-->
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>Label</key>
+    <string>dev.craft.craft-daemon</string>
+    <key>ProgramArguments</key>
+    <array>
+        <string>@BINDIR@/craft-daemon</string>
+        <string>--log-file</string>
+        <string>@LOGDIR@/daemon.log</string>
+    </array>
+    <key>RunAtLoad</key>
+    <true/>
+    <!-- Restart after a crash, not after a clean exit (craft daemon stop). -->
+    <key>KeepAlive</key>
+    <dict>
+        <key>SuccessfulExit</key>
+        <false/>
+    </dict>
+    <key>ThrottleInterval</key>
+    <integer>10</integer>
+    <!-- [shutdown] deadline_seconds (default 60) plus time to close storage. -->
+    <key>ExitTimeOut</key>
+    <integer>80</integer>
+    <key>ProcessType</key>
+    <string>Background</string>
+    <key>Umask</key>
+    <integer>63</integer>
+    <key>StandardErrorPath</key>
+    <string>@LOGDIR@/daemon.stderr.log</string>
+</dict>
+</plist>

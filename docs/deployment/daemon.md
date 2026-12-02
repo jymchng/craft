@@ -229,6 +229,10 @@ the commands that enable it. It needs no root, runs nothing, and refuses to
 overwrite a definition that differs from the one it would write (exit 6).
 `--dry-run` prints the definition and the target path only.
 
+A sandboxed alternative that runs `craft-daemon` directly ships in
+`packaging/` and every release archive: see [systemd.md](systemd.md). Use one
+or the other.
+
 The service runs `craft daemon start --foreground`, so stale file handling
 and the ownership checks are the same as for a manual start.
 

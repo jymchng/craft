@@ -1,0 +1,44 @@
+# Isolated hub, attached probe session. Parent launches a background child that sends two messages to the parent
+# while the parent is IDLE (parent ended its turn with 'launched'). Each message started a new parent turn.
+# The model quoted the received text; the sender id inside from="..." was redacted by the model.
+
+
+❯ Spawn one background general-purpose agent (description "pinger") with prompt: "Read long.txt four times, one Read
+  per call. Then SendMessage to main with text ping-1 from child. Then Read long.txt four more times. Then SendMessage
+  to main with text ping-2 from child. Then reply with the single line pinger-done." After launching, end your turn
+  with the single line launched and do not wait or call any other tool. Whenever a message from the child arrives,
+  reply with its text copied verbatim in a code block including any wrapper tags or sender labels, nothing else.
+
+● Agent(pinger)
+  ⎿  Backgrounded agent (↓ to manage · ctrl+o to expand)
+
+● launched
+
+✻ Waiting for 1 background agent to finish
+
+› Message from @general-purpose (ctrl+o to expand)
+
+● <agent-message from="[redacted]">
+  ping-1 from child
+  </agent-message>
+
+› Message from @general-purpose (ctrl+o to expand)
+
+  Thought for 12s
+
+● <agent-message from="[redacted]">
+  ping-2 from child
+  </agent-message>
+
+● Agent "pinger" finished · 33s
+
+  Thought for 19s
+
+● result: The pinger completed its reads and sent both messages.
+
+✻ Worked for 1m 32s · done 7:11 AM
+
+────────────────────────────────────────────────────────────────────────────────────────────── <session> ─
+❯ 
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  ⏸ manual mode on · ← for agents

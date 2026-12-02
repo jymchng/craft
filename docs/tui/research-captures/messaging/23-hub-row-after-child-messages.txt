@@ -1,0 +1,13 @@
+# Isolated hub, detached view after the child messages and the turn ended: row activity text (summary written at turn end).
+# Observed: child messages do not change the row by themselves; the row shows the session's own summary.
+
+ ▐▛███▛█   Claude Code v2.1.334
+▝▜██████▀  New sessions: gpt-6-luna · high effort · ~/.cache/craft-ux-research/sandbox
+ ▝▝   ▝▝   1 completed
+  Needs input
+  Sessions that have a question or need your decision land here
+  Working
+  Sessions at work, even after you exit. New ones default to a git worktree
+  Completed
+  Finished sessions wait here for you to review
+❯ ✻ <session>  The pinger completed its reads and sent both messages.                                  11s

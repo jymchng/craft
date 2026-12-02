@@ -188,7 +188,19 @@ For a large feature, consider assigning workstreams such as:
 
 These are suggested roles, not mandatory permanent agents.
 
-### 5.3 Delegation contract
+### 5.3 Subagent models (owner rule)
+
+Set the model explicitly on every subagent:
+
+| Work | Model |
+|---|---|
+| Implementation, integration, fixes | Fable (`model: "fable"`) |
+| Implementation when Fable is rate limited | Opus (`model: "opus"`) |
+| Research, study, testing, test-coverage review | Sonnet (`model: "sonnet"`) |
+
+If the model changes while an agent is running, have it write a handoff summary first, then relaunch it on the new model from that handoff. The commit `Co-Authored-By` trailer follows the model that did the work.
+
+### 5.4 Delegation contract
 
 Every delegated task must include:
 
@@ -211,7 +223,7 @@ Require subagents to report:
 6. Known limitations.
 7. Remaining work.
 
-### 5.4 Integration discipline
+### 5.5 Integration discipline
 
 Never merge subagent work blindly.
 

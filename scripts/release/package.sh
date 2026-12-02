@@ -20,7 +20,8 @@
 #                              [--no-build] [--no-smoke-test]
 #
 # Without --target the host triple is used. --no-build packages binaries that
-# are already in target/<triple>/release (or target/release for the host).
+# are already in target/<triple>/release (or target/release for the host);
+# CARGO_TARGET_DIR is honoured.
 
 set -euo pipefail
 
@@ -37,7 +38,7 @@ while [ $# -gt 0 ]; do
         --out-dir) out_dir="${2:?--out-dir needs a value}"; shift 2 ;;
         --no-build) build=0; shift ;;
         --no-smoke-test) smoke_test=0; shift ;;
-        -h | --help) sed -n '2,24p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+        -h | --help) sed -n '2,25p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
         *) echo "unknown argument: $1" >&2; exit 2 ;;
     esac
 done
@@ -45,6 +46,7 @@ done
 host="$(rustc -vV | sed -n 's/^host: //p')"
 target="${target:-$host}"
 version="$(scripts/release/version.sh)"
+target_dir="${CARGO_TARGET_DIR:-target}"
 
 # Package -> binary. craft-cli and craft-daemon are required; craft-worker is
 # shipped as soon as its crate is part of the workspace.
@@ -73,11 +75,11 @@ if [ "$build" -eq 1 ]; then
     done
     echo "+ cargo ${cargo_args[*]}" >&2
     cargo "${cargo_args[@]}"
-    bin_dir="target/$target/release"
-elif [ -d "target/$target/release" ]; then
-    bin_dir="target/$target/release"
+    bin_dir="$target_dir/$target/release"
+elif [ -d "$target_dir/$target/release" ]; then
+    bin_dir="$target_dir/$target/release"
 else
-    bin_dir="target/release"
+    bin_dir="$target_dir/release"
 fi
 
 name="craft-$version-$target"

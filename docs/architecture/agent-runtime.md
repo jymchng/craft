@@ -263,6 +263,16 @@ Without a `CostEstimator` the cost budget is not enforced.
    the bodies of skills activated for the turn (`TurnAssignment::activated_skills`) or by the
    profile; activated skills' `allowed-tools` can only narrow `tool_specs` (fixed at turn start).
    See `docs/extensions/skills.md`.
+   **Order of the block** (snippet kind, then priority, source, title): project instructions,
+   skills, relevant files, then the **memory index** and **recalled memories** (WP12,
+   `docs/architecture/memory.md` §12), then anything else. Memory snippets use their own
+   34 KiB budget on top of the 48 KiB contribution cap, so instructions cannot crowd the index
+   out. Contributors run for **every model request** of a turn (not once per turn or session):
+   a memory saved by a tool call earlier in the same turn, by a child agent or by another client
+   is in the next request. Time-relative text uses `ContributionContext::turn_started_at` (the
+   index's age buckets), never the clock, so the requests of a turn and its retries are
+   byte-identical while nothing changed. Every session of a project, delegated children, forks
+   and teammates included, gets the same memory index and the same `memory` tool.
 
 Token counting is a trait (`TokenCounter`): `chars / 4` by default, wrapped by
 `CalibratedCounter` which learns the ratio from provider-reported input tokens.

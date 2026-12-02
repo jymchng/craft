@@ -74,6 +74,19 @@ touched, so history and replay (`list_as_of`) are unaffected. **Floor semantics*
 the head; never an empty page that would skip changes. No pruning job exists yet: the feed grows
 by one small row per memory write until a retention workflow calls `prune_changes`.
 
+Version 21 (`0021_memory_search.sql`, WP12 T4) adds full-text search over memory. It requires
+version 20 and changes no existing table or row: one FTS5 virtual table
+`memory_search(name, description, body, memory_id UNINDEXED)` (`unicode61` tokenizer, diacritics
+folded) and three triggers on `memory_entries` (`memory_search_ai`, `_au`, `_ad`) that keep it
+equal to the **active** entries (description and body read from the entry `doc` with
+`json_extract`). Rows are keyed by `memory_id`, not rowid (the implicit rowid of
+`memory_entries` may change on `VACUUM`), so the update and delete triggers scan the index by
+that column, which is cheap at the per-scope entry limit. The migration backfills the active
+entries that exist when it runs. The index holds a copy of the active text; deleting an entry
+row (an owner-level purge) deletes its index row through the delete trigger. Queries quote
+alphanumeric terms only and rank with `bm25` weights 5 : 3 : 1 (name, description, body).
+FTS5 is part of the bundled SQLite build.
+
 ```mermaid
 erDiagram
     projects ||--o{ workspaces : "FK"
@@ -389,4 +402,5 @@ sort B-trees.
 | `tests/storage.rs` | historical ephemeral rows stay readable after appends of their type are refused; restart persistence (graceful and not), rollback atomicity under injected failure (failing precondition, trigger-injected SQL error), 64-appender stress, 32-way turn-lease / approval / idempotency races, recovery-generation and worker-slot races, readers vs writer, read-only and quota ("disk full") behaviour, corruption detection, backup, opaque future events, archive + dedupe + outbox, redaction, streaming snapshots, error hygiene, id encoding, session delete cascade |
 | `tests/file_snapshots.rs` | migration 0004: the `FileSnapshotRepo` on a fresh database (first pre-image wins, post-images, idempotent caveats, pruning and blob references, rewind records), persistence across a reopen, upgrade from the frozen version-1 schema with rows kept |
 | `tests/memory.rs` | migration 0020: the agentic-memory repository contract (`craft_application::contract::memory`: every scope kind, name uniqueness, revisions and `expected_revision`, tombstone and recreate, restore and undelete, links and backlinks, claim checks, change-feed order and paging, cursor below the floor and above the head, `list_as_of`, concurrent writers) on a temp-file and an in-memory database; fresh schema; restart persistence (sequences never reused); append-only revisions and the active-name index enforced by the schema; upgrade from the previous schema and from the frozen version-1 fixture with rows kept |
+| `tests/memory_search.rs` | migration 0021: memory search ranking, scope and type filters and query-syntax safety (same answers on `MemoryStore`); the index follows update, verification, delete, restore and purge; upgrade from version 20 backfills the active entries only, rows intact; fresh schema has the table and triggers |
 | `tests/plans.rs` | `EXPLAIN QUERY PLAN` of the hot queries on 50k events / 5k items |

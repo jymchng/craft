@@ -212,7 +212,7 @@ system and user configuration layers; project and workspace layers cannot set `[
 | Key | Type | Default | Description |
 |-----|------|---------|-------------|
 | `tool` | string | unset (any tool) | Registered tool name, for example `fs_read` or `shell_run`. |
-| `category` | string | unset (any category) | One of `filesystem_read`, `filesystem_write`, `shell_execution`, `network_access`, `git_mutation`, `package_installation`, `process_management`, `container_management`, `remote_execution`, `credential_access`, `agent_delegation`. |
+| `category` | string | unset (any category) | One of `filesystem_read`, `filesystem_write`, `shell_execution`, `network_access`, `git_mutation`, `package_installation`, `process_management`, `container_management`, `remote_execution`, `credential_access`, `agent_delegation`, `memory_read`, `memory_write` (the `memory` tool; allowed by a built-in rule that a `deny` or `ask` rule overrides). |
 | `effect` | `"ask"` \| `"allow"` \| `"deny"` | `"ask"` | What to do when the rule matches. |
 
 ```toml
@@ -329,6 +329,23 @@ File snapshots for `session.rewind` (`docs/architecture/checkpoints-and-rewind.m
 | `max_session_bytes` | integer | `268435456` | Pre-image bytes kept per session; the newest turn is always kept (>= 1). |
 | `skip_binary` | boolean | `false` | Record binary files as not restorable instead of storing them. |
 | `ignored_dirs` | list of strings | `[".git"]` | Paths below a directory with one of these names are never snapshotted. |
+
+### `[memory]`
+
+Agentic memory: the `memory` tool, the memory index in every request and auto-recall
+(`docs/architecture/memory.md` §12). Daemon-owned: project and workspace layers cannot set it.
+Memory is active only when the daemon also composes a memory service.
+
+| Key | Type | Default | Description |
+|-----|------|---------|-------------|
+| `enabled` | boolean | `true` | Offer the `memory` tool and the memory index to every session. `false` reads and writes no memory (stored memories are kept). |
+| `auto_recall` | boolean | `false` | Also inject the bodies of the most relevant memories for the latest user message (deterministic full-text ranking, no model call). |
+| `recall_max_entries` | integer | `3` | Most memories recalled per turn (1 to 10; outside values warn and are clamped). |
+| `recall_max_bytes` | integer | `6144` | Most bytes of recalled text per turn (1024 to 6144; outside values warn and are clamped). |
+
+The `memory` tool's permission categories, `memory_read` and `memory_write`, are allowed by a
+built-in rule; a `[[permissions.rules]]` entry with `effect = "deny"` (or `"ask"`) for one of
+them overrides it.
 
 ## Example
 

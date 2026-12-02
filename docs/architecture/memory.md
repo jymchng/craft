@@ -1,10 +1,12 @@
 # Agentic memory
 
-- Status: **core implemented** (WP12 T1: domain model, `craft-memory`, repository port and both
-  stores, migration `0020_memory`). Not yet implemented: the memory service, protocol methods and
-  events (T3), the model-facing `memory` tool, index contributor, recall and claim verifier
-  (T4), compaction, agent-scope and replay wiring (T5), client surfaces (T6). Instruction files
-  (`AGENTS.md`, `CLAUDE.md`, rules, imports) are a separate subsystem (T2).
+- Status: **core, tool, index, recall and verifier implemented** (WP12 T1: domain model,
+  `craft-memory`, repository port and both stores, migration `0020_memory`; WP12 T4: the
+  `memory` model tool, the index and recall context contributors, the claim verifier, full-text
+  search and migration `0021_memory_search`, daemon and worker wiring). Not yet implemented: the
+  production memory service, `memory.*` protocol methods and events (T3), compaction, agent-scope
+  and replay wiring (T5), client surfaces (T6). Instruction files (`AGENTS.md`, `CLAUDE.md`,
+  rules, imports) are a separate subsystem (T2).
 - Design and evidence: `docs/research/tui/claude-code-memory.md` §4 (recommended design) and §5
   (work package). This page documents what is built and the contracts later tasks build on.
 
@@ -35,17 +37,25 @@ Claude Code file layout is an explicit **export/import** format only (`craft-mem
 ```mermaid
 flowchart BT
     domain["craft-domain<br/>entities::memory (aggregate, scopes, revisions, change record)"]
-    core["craft-memory<br/>codec, sanitize, slug, links, claims, index, limits, draft"]
-    app["craft-application<br/>ports::memory (MemoryRepository, MemoryService)<br/>memory::MemoryStore (in-memory), contract::memory"]
-    storage["craft-storage<br/>memory (SQLite, migration 0020)"]
+    core["craft-memory<br/>codec, sanitize, slug, links, claims, index, limits, draft, search, verify"]
+    app["craft-application<br/>ports::memory (MemoryRepository, MemoryService)<br/>ports::session_memory (SessionMemory, MemorySearch, ClaimProbe)<br/>services::SessionMemoryService, MemoryVerifier<br/>memory::MemoryStore, BasicMemoryService (tests)"]
+    storage["craft-storage<br/>memory (SQLite, migrations 0020, 0021)"]
+    tools["craft-tools<br/>builtin::memory (the memory tool), memory_probe"]
+    runtime["craft-runtime<br/>context::memory (index, recall)<br/>worker::remote (RemoteSessionMemory)"]
+    daemon["craft-daemon<br/>compose::memory, stack wiring, built-in permission rules"]
     core --> domain
     app --> domain
+    app --> core
     storage --> app
+    tools --> app
+    runtime --> tools
+    daemon --> runtime
+    daemon --> storage
 ```
 
 - `craft-memory` depends on `craft-domain` only (plus `regex`, `chrono`, `thiserror`). It has no
-  I/O, no async runtime and no storage. The memory service (T3, in `craft-application`) and the
-  context contributors (T4, in `craft-runtime`) call it.
+  I/O, no async runtime and no storage. The memory service (T3, in `craft-application`), the
+  session memory service, the tool and the context contributors (T4) call it.
 - The repository port is in `craft-application`; services hold `Arc<dyn MemoryRepository>`.
   `MemoryStore` (feature `memory`) and `SqliteStore` implement it and pass the same contract suite.
 
@@ -83,6 +93,8 @@ to the content it saw). Time is always a parameter.
 | `claims` | `extract_claims`: workspace-relative path claims (inline code or prose; URLs, absolute, `~/` and `..` paths excluded; `:line` dropped) and symbol claims (inline code identifiers with `_`, `::`/`.`, `()` or an inner capital, and `--flags`); fenced code is skipped; sorted, unique, capped |
 | `draft` | `prepare(draft, limits, detector) -> MemoryContent`: the single write normaliser for the tool, clients and import (sanitise, derive body links, merge explicit links, drop self links, extract claims, validate). `MemoryDraft::from_content` starts an update and keeps explicit links |
 | `index` | `render_index(lines, now, limits)`, see §5 |
+| `search` | `tokenize` (FTS5 `unicode61` style), `query_terms` (stop words dropped, at most 24, order kept), `score_terms` (the in-memory ranker, name : description : body = 5 : 3 : 1), `similarity` (Jaccard, near-duplicate hints), `snippet` |
+| `verify` | `suspect_reason` (the `[suspect: ...]` text), `symbol_needle`, the bounds of the symbol walk (`skip_dir`, `searchable_file`) |
 | `codec` | the Claude Code file layout, see §6 |
 
 ## 5. The memory index
@@ -178,20 +190,180 @@ Migration `0020_memory.sql` (details and floor semantics in `persistence.md`): `
 (current state, partial unique index on active names), `memory_revisions` (append-only by
 trigger), `memory_links` (current links, for backlinks), `memory_claims` (claims of every
 revision with the latest check), `memory_changes` (the feed) and `memory_feed` (head and floor).
-JSON `doc` columns are authoritative; typed columns are indexes. Bodies live only in `doc`
-columns and never in logs or spans.
+JSON `doc` columns are authoritative; typed columns are indexes. Bodies live in `doc` columns
+and in the search index below, never in logs or spans.
 
-## 9. Security and privacy (core part)
+Migration `0021_memory_search.sql` (WP12 T4) adds the full-text index: an FTS5 table
+`memory_search(name, description, body, memory_id UNINDEXED)` with the `unicode61` tokenizer
+(diacritics folded), kept in step with `memory_entries` by three triggers (insert, update,
+delete). It holds the **active** entries only (a tombstone is removed, a restore re-adds it) and
+is keyed by `memory_id`, not rowid (the implicit rowid of `memory_entries` may change on
+`VACUUM`). The migration backfills the entries that already exist. A purge that deletes entry
+rows removes their index rows through the delete trigger, so no body survives in the index. See
+§13 for the query.
+
+## 9. The `memory` model tool
+
+`craft_tools::builtin::memory::MemoryTool`, registered as `memory` for **every** session
+(delegated children, forks and teammates included: there is no per-agent narrowing) when the
+daemon composes memory (§12). One JSON input with a `command`:
+
+| Command | Category | Behaviour |
+|---|---|---|
+| `list` | `memory_read` | the index lines of the session's scopes (optionally one `scope` or `type`) |
+| `view` | `memory_read` | header (type, scope, revision, modified date and age bucket, verified date, taint note), explicit links, backlinks, the body, and a **fresh claim check** (§11) with a stale warning; `revision` shows a past revision as stored |
+| `search` | `memory_read` | ranked full-text hits (§13) with the matching body line; `limit` 1 to 10 |
+| `save` | `memory_write` | creates; `type`, `description` and `body` required; `scope` defaults to the type's (`user` for `user`, `project` otherwise); answers with up to three **near-duplicate** entries and the index-pressure guidance |
+| `update` | `memory_write` | `new_name`, `description`, and one body edit (`body`, `old_str`+`new_str`, `insert_line`+`insert_text`); `expected_revision` refuses a stale write and returns the current body to retry against |
+| `delete` | `memory_write` | tombstone with a `reason`; history kept, restorable by the user |
+| `link`, `unlink` | `memory_write` | explicit `related` / `supersedes` / `contradicts` edge to `to` (which may not exist yet) |
+| `verify` | `memory_read` (`memory_write` with `mark_verified`) | re-checks the claims; with `mark_verified` records that the model confirmed the content (`verified_at`) |
+
+- **Rules text.** The tool description carries Craft's version of Claude Code's `# Memory`
+  section (`MEMORY_RULES`, study O6 and O7): the four types with **Why:** / **How to apply:**
+  bodies, one fact per memory, specific one-line descriptions, check for an existing memory and
+  update instead of duplicating, `[[name]]` links, delete wrong memories, no secrets, transient
+  state or repository facts, verify named files, functions and flags before recommending them,
+  memories are background and "ignore memory" is honoured. The index block repeats the short
+  form.
+- **Permissions.** The tool goes through the same `ToolRuntime` flow as every other tool:
+  schema validation, then `memory_read` or `memory_write` (new permission categories), then the
+  broker. The daemon installs two **built-in global allow rules** for the categories (Claude Code
+  writes its memory without a prompt, study O8); a configured `deny` rule wins over them and a
+  configured global `ask` rule ties and wins. The categories are not *mutating*, so `plan` mode
+  does not refuse them: the store is daemon-owned, revisioned and reversible, not the workspace.
+- **No paths.** Names are slugs; the tool cannot reach outside the store.
+- **Provenance and taint** are resolved by the control plane from durable records (§10), never
+  from arguments. A tainted entry is marked in `view`.
+- **Replay.** Side-effect class `side_effecting` with replay policy `replay_recorded_result`: a
+  debug replay never writes the store again.
+- **Failures** the model can act on (not found, name taken with the existing entry, revision
+  conflict with the current body, invalid input, limits, disabled) are tool-level errors; an
+  unreachable store is a failed call.
+
+## 10. The session port: `SessionMemory`
+
+The execution plane (tool and contributors) calls one port,
+`craft_application::ports::SessionMemory::call(ctx, MemoryRequest)`. `MemoryCallContext` names
+only the session, the turn and, for the tool, the durable tool call. The control plane's
+implementation, `craft_application::services::SessionMemoryService`, composes the
+`MemoryService`, the repository, the `MemorySearch` index and the session and tool-call records:
+
+- **Scopes** come from the durable session: its owner (`user`), project, workspace, the session
+  and its ancestors (a `session` scope is visible to descendants; at most 16). Every session of a
+  project therefore resolves the same user, project and workspace scopes: a child sees exactly the
+  parent's index. Agent scope is T5's and only adds.
+- **Writes** (`save`, `update`, `delete`, `link`, and a verification mark) need a tool call
+  recorded for that session and turn; otherwise `invalid` (no call) or `forbidden` (a call of
+  another session or turn). The revision's origin records actor `model`, session, turn and call.
+- **Taint.** `tainted_by` lists the tools of the same turn whose output is untrusted:
+  `http_fetch`, MCP tools (`mcp__...`) and the delegation tools (a child's report).
+- **Index freshness.** `Index` is cached per scope set and keyed by the change-feed head and a
+  claim-check epoch (claim checks do not advance the feed). The head is read before the entries,
+  so a racing write is at worst re-read on the next call. Any write by any session or client
+  advances the head, so the next request of every session renders the new index: the index is
+  never a start-of-session snapshot (Claude Code's stale-snapshot class, study O13).
+- **Near duplicates.** After a save, full-text candidates from the new name and description are
+  filtered by term overlap (Jaccard of name and description terms, at least 0.34) and the best
+  three are returned.
+- **`RecordChecks`** records claim checks made by the execution plane (§11) after an access check
+  through the service, and sets `verified_at` when a tool call asks for it.
+- **Worker processes** reach the port over the worker channel (`WorkerRequest::Memory`,
+  `RemoteSessionMemory`). The daemon checks that the session is assigned to the calling worker,
+  that a named turn is its running turn and that a named tool call belongs to that session and
+  turn, then serves the call with the same service. A daemon without memory answers `disabled`.
+
+## 11. Claim verification
+
+`craft_application::services::MemoryVerifier` checks the path and symbol claims of the current
+revision **where the turn runs**, through a `ClaimProbe` over the workspace executor
+(`craft_tools::builtin::{ExecutorClaimProbe, RegistryClaimProbe}`), and records the results with
+`RecordChecks`: when the model **views** or **verifies** a memory, and when **auto-recall**
+injects one.
+
+Path claims are one `stat` each through the executor's file system, so its root, symlink and
+sensitive-path policy applies; a path the policy refuses is `outside_workspace` and never
+followed. Symbol claims are searched as literals (`Store::open` as `open`, `run()` as `run`,
+flags as written) in a breadth-first walk that skips VCS metadata, build output and vendored
+code and reads only text sources, within a budget (2,000 directories, 5,000 files, 512 KiB per
+file, 32 MiB, 10 s). When the budget runs out before a symbol is found the result is
+`unchecked`, never `missing`, so a large repository cannot make a correct memory look stale.
+Checks are read-only.
+
+A failed check never changes the entry. The index line gets `[suspect: path src/x.rs not found]`
+(from the latest recorded checks), `view` lists every claim with its result and adds "this memory
+may be stale ... update or delete it if it is wrong", and a recalled body carries the same
+warning. The model decides whether to update or delete (an automatic delete would destroy
+history on a flaky filesystem).
+
+## 12. Context contributors and daemon wiring
+
+`craft_runtime::context::memory` adds two contributors to the context engine of every session
+(`compose::stack::runner`), in the existing "Additional context (user-authored, untrusted)"
+block, **after every instruction snippet** (snippet kinds `MemoryIndex` and `RecalledMemory`):
+
+- **`MemoryIndexContributor`** (whenever memory is on): the header (`INDEX_PREAMBLE` plus the
+  short rules) and the lines of §5, or "No memories are saved for this project yet" when the
+  index is empty. Ages are bucketed from the turn's start (`ContributionContext::turn_started_at`),
+  so every request of a turn, and a retry, is byte-identical while no memory changed. Bodies are
+  not injected.
+- **`RecallContributor`** (`[memory] auto_recall = true`): the full-text query of §13 over the
+  latest user message picks at most `recall_max_entries` (default 3) bodies within
+  `recall_max_bytes` (default 6 KiB), checks their claims, and injects each as a snippet with its
+  description, modification date and a staleness warning when a check failed. No model call, no
+  external service; the result is cached per turn and message, so the claim walk runs once per
+  turn (the index, not the recalled bodies, reflects writes made later in the same turn).
+
+Memory snippets have their own budget (`MEMORY_SNIPPETS_MAX_BYTES`, 34 KiB) on top of the
+48 KiB contribution cap, and are not cut by the 16 KiB per-snippet cap: instruction files cannot
+crowd the index out, and memory cannot crowd instructions out.
+
+**Daemon composition.** `compose::memory::build` creates the `SessionMemoryService` over the
+SQLite store when `[memory] enabled` and a memory service is composed
+(`ComposeOptions::memory_service`, `DaemonBuilder::memory_service`). The production service is
+WP12 T3's; tests compose `craft_application::memory::BasicMemoryService`. `StackPorts::memory`
+carries the port to the tool registry and the context engine; a worker process gets
+`RemoteSessionMemory` when the configuration it receives enables memory. Without memory, no
+session has the tool or the index and no memory is read or written.
+
+**Configuration** (`[memory]`, daemon-owned: project and workspace layers cannot set it):
+
+| Key | Default | Meaning |
+|---|---|---|
+| `enabled` | `true` | tool, index and recall for every session; `false` reads and writes nothing (data kept) |
+| `auto_recall` | `false` | inject relevant bodies for the latest user message; off by default because the index and the tool are enough when descriptions are specific, and recall costs prompt bytes every turn |
+| `recall_max_entries` | `3` | 1 to 10 |
+| `recall_max_bytes` | `6144` | 1,024 to 6,144 |
+
+## 13. Search
+
+`craft_application::ports::MemorySearch::search(MemorySearchQuery)`: terms (from
+`craft_memory::search::query_terms`) over active entries of the **named** scopes (empty scopes
+match nothing), optional types, at most 50 hits. Ranking: SQLite `bm25` with weights name 5,
+description 3, body 1; the in-memory store uses `score_terms` with the same weights. Ties: most
+recently modified, then id, so an answer is a pure function of the stored state. Stores accept
+only lowercase alphanumeric terms and quote them, so no input reaches FTS5 query syntax. The
+tool's `search`, the near-duplicate hints and auto-recall all use it.
+
+## 14. Security and privacy
 
 - Memory text is **untrusted** (it may derive from injected tool output): neutralised on write and
   render, secrets rejected, sizes capped, provenance and taint recorded per revision, every write
   visible in the feed. It is rendered only inside the existing "untrusted" context block and can
-  never grant a permission (T4).
+  never grant a permission: permissions are decided by the broker, which reads no prompt text.
+  The tool and the contributors neutralise bodies and descriptions again before showing them.
 - Names are slugs: no filesystem paths reach storage or export.
-- Error messages of the sanitiser and codec never quote content.
-- No repository content chooses where memory is stored: the store is daemon-owned.
+- Error messages of the sanitiser and codec never quote content; secret-shaped input is refused
+  without being echoed.
+- No repository content chooses where memory is stored or whether it is on: the store and the
+  `[memory]` section are daemon-owned.
+- Scope, provenance and taint come from durable records, never from model input; a worker can
+  only call for sessions and tool calls of its own running turns.
+- Claim checks are read-only, bounded and subject to the executor's path policy.
+- Logs and spans carry ids, scope kinds, counts and byte sizes, never names, descriptions or
+  bodies.
 
-## 10. Tests
+## 15. Tests
 
 | Where | What |
 |---|---|
@@ -199,3 +371,9 @@ columns and never in logs or spans.
 | `craft-memory` | codec golden test against capture 05 (byte for byte, both directions), `#` in values, unknown fields kept, malformed input, `MEMORY.md` variants, render-then-parse property; sanitiser vectors (bidi, zero-width, tags, fake block headers, role markers, control characters), secrets rejected and benign text accepted, body and description caps (multi-byte), neutralisation property; slugs (property); links (code skipping); claims (the observed stale memory, path and symbol rules); index format, buckets, exactly 200 lines, 201 lines, byte cap boundaries, multi-byte truncation, order independence and cap properties; `prepare` |
 | `craft-application` `tests/memory_contract.rs` | the repository contract on `MemoryStore` |
 | `craft-storage` `tests/memory.rs` | the same contract on file and in-memory SQLite; fresh schema; restart; schema-enforced append-only and active-name uniqueness; upgrade from the previous schema and from the frozen version-1 fixture with data kept |
+| `craft-memory` `search`, `verify` | tokenizer, stop words and term order, query-syntax refusal, weighted scoring, Jaccard similarity, snippets, term properties; suspect reasons, symbol needles, walk filters |
+| `craft-application` `tests/session_memory.rs` | a save is in the very next index of every session (the stale-snapshot regression, with a primed cache); every session of a project resolves the same scopes and session scopes are visible to descendants only; writes need a recorded call, a forged call is refused, provenance and taint are recorded; near-duplicate hints and a taken name; recorded claim checks mark the index line suspect; deterministic, relevant recall; search never returns deleted or foreign entries; disabled memory |
+| `craft-storage` `tests/memory_search.rs` | ranking, scopes, types and query safety on SQLite and in memory (same answers); the index follows update, verification, delete, restore and purge; upgrade from version 20 backfills active entries only; fresh schema |
+| `craft-tools` `tests/builtin_memory.rs` | every command through the real `ToolRuntime`, broker and local executor; near-duplicate hints; view flags a deleted file and symbol, the index line turns suspect, verify marks; hostile markup inert, secrets refused without echo; the policy decides (ask without a rule, a deny rule on `memory_write` refuses saves and marks); invalid arguments refused before permission |
+| `craft-runtime` `tests/context_memory.rs` | the index reflects a save in the same session; 210 memories are capped at 200 lines with the overflow line, byte-identical across a turn, bucketed by the turn start, uncut by the per-snippet cap and placed after instruction files; a delegated child gets the parent's index byte for byte; recall picks the relevant bodies deterministically and warns about a deleted file |
+| `craft-daemon` `tests/e2e_memory.rs` | a scripted model saves a memory without a prompt, the next request of the same turn has the index line, a fresh session's first request has it (no body), and the model views the body; a configured deny rule refuses the save |

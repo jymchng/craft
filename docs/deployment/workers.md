@@ -40,6 +40,7 @@ The liveness settings come from `[server.background]` and are shared by both mod
 | permission modes, grants, delegation, replay, tool spans | decided and stored | used through the worker channel |
 | live tool output | delivered to subscribers by the fenced gateway | sent as fenced stream frames (the tool call's token) |
 | checkpoints (file pre-images for `session.rewind`) | recorded (the daemon reads the workspace on the same host) | announced before and after each file-mutating tool call; only for the running turn's session and workspace |
+| agentic memory (`memory` tool, memory index, auto-recall) | stored and served (scopes, provenance, search) | used through the worker channel (`memory` calls, only for its running sessions and their tool calls); claim checks read the worker's workspace |
 | Agent Skills | read from the host file system | read from the same host file system with the daemon's skills configuration (locations, trust, integrity policy) |
 | logs | daemon log | `<state_dir>/logs/worker-<n>.log` |
 

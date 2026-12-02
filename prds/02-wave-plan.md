@@ -348,3 +348,32 @@ The TUI work for `/model`, `/compact`, `/context`, `/usage`, `@` and `/diff` is 
 5. A case-insensitive glob in `workspace.list_files`.
 6. Typed items for compaction requests and summaries, replacing the markers inside `status_update`.
 7. A durable record of a skipped compaction. Today `context.compaction_skipped` is event-only.
+
+### 2026-12-02: CHECKPOINT (account switch). Resume from here.
+
+`main` is at `8398e6a` and tagged `integration-wave-1` (local tag). It contains wave 1 and a committed `Cargo.lock`. The full gate passed: 3547 tests, 0 failed.
+
+**In flight.** Each agent writes `HANDOFF.md` at its worktree root under `.claude/worktrees/agent-<id>/`. Resume an agent by reading its handoff and continuing on the same branch.
+
+| Branch `worktree-agent-…` | Work |
+|---|---|
+| `aaa3567c50192b347` | **Integration wave 2.** It merges, in order: `a6c9e95dcc73d0ed5` (hub on feed, plus hub daemon), `a4ae803442a63daf5` (subagent parity: clamps removed, definitions loader), `a62f1b68cbf105ac5` (WP5 background work; renumber its ADR 0022 → next free), `afafe87a3db89a090` (TUI approvals, modes, `/skills`), `ad70099d953a1d28c` (TUI subagent panel), `aab5cb2ba76455337` (WP11 messaging, ADR 0023), `a035078f2e1b1ed6b` (context protocol gaps), `a51dc2f790dd5b579` (WP12 T2 instructions), `a0cd8a7569671ccc3` (WP12 T3 memory service, includes T1). Then the full gate. Then fast-forward `main` and tag `integration-wave-2`. |
+| `a802bc8e44792d276` | WP12 T4: memory tool, index, recall, FTS `0021`. Remote-worker memory variants are owed. |
+| `a3b0f239e013dd182` | WP12 T6: `/memory`, `/remember`, transcript lines, CLI `craft memory`. |
+| `a0fdbcacbddc610af` | Docs: narrowing removed. Skills `allowed-tools` becomes pre-approval (phase 2). |
+
+**Next:**
+1. WP12 T5: compaction, agents, replay. Starts after T4.
+2. TUI follow-ups:
+   - the `/tasks` dialog shell rows and Ctrl+B (WP5);
+   - messaging UI: message lines, `/peers`, hub reply rules;
+   - the `/context` breakdown and priced cost;
+   - `/agents` from `agent.definitions.list`.
+3. `permission.update_policy` on the daemon.
+4. Deterministic timing tests, and the SQLite writer starvation finding: see `docs/architecture/background-work.md` "Known limitations".
+5. Fix the rustdoc broken links (49).
+6. The visual tmux parity gate (`docs/tui/parity-verification.md`).
+
+**Open owner question:** should the reject option say "craft" or Claude Code's "Claude"?
+
+**Owner rules:** see `docs/development/lessons-learned.md` §1, and the memory files.

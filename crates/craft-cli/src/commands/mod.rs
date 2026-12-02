@@ -11,7 +11,9 @@ pub mod daemon;
 pub mod diagnostics;
 pub mod doctor;
 pub mod execution;
+pub mod headless;
 pub mod init;
+pub mod launch;
 pub mod permission;
 pub mod process;
 pub mod project;
@@ -25,9 +27,28 @@ pub mod version;
 use serde::de::DeserializeOwned;
 use serde_json::Value;
 
-use crate::cli::{Command, PageArgs};
+use crate::cli::{Command, LaunchArgs, PageArgs};
 use crate::context::Ctx;
 use crate::error::CliError;
+
+/// Runs a bare `craft` invocation: `-p` runs a headless turn, otherwise the
+/// launch flags select what the terminal UI opens. With a subcommand the
+/// launch flags must be absent (clap already rejects most combinations).
+pub async fn dispatch_launch(
+    ctx: &mut Ctx,
+    command: Option<Command>,
+    launch: &LaunchArgs,
+) -> Result<(), CliError> {
+    match command {
+        None if launch.print => headless::run(ctx, launch).await,
+        None => tui::run_with(ctx, launch).await,
+        Some(_) if launch.any() => Err(CliError::usage(
+            "launch flags (-p, --continue, --resume, --model, ...) cannot be combined with a \
+             command",
+        )),
+        Some(command) => dispatch(ctx, Some(command)).await,
+    }
+}
 
 /// Runs `command` (none opens the terminal UI).
 pub async fn dispatch(ctx: &mut Ctx, command: Option<Command>) -> Result<(), CliError> {

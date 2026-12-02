@@ -15,19 +15,167 @@ use clap::{Args, Parser, Subcommand, ValueEnum};
     version,
     about = "Command-line client of the craft coding-agent daemon",
     long_about = "craft talks to the craft daemon over its public protocol (the same one every \
-                  other client uses). Run without a command to open the terminal UI.\n\n\
+                  other client uses). Run without a command to open the terminal UI; \
+                  `craft -p \"<prompt>\"` runs one headless turn and prints the answer.\n\n\
                   Exit codes: 0 ok, 1 error, 2 usage, 3 daemon unreachable, 4 authentication, \
-                  5 not found, 6 conflict, 7 unsupported, 8 timeout, 130 interrupted.",
+                  5 not found, 6 conflict, 7 unsupported, 8 timeout, 10 turn failed, \
+                  11 approval required, 12 max turns reached, 130 interrupted.",
     propagate_version = true,
-    arg_required_else_help = false
+    arg_required_else_help = false,
+    args_conflicts_with_subcommands = true
 )]
 pub struct Cli {
     /// Flags accepted by every command.
     #[command(flatten)]
     pub global: GlobalArgs,
-    /// The command; none opens the terminal UI.
+    /// Launch flags: headless print mode and opening a session at start-up.
+    #[command(flatten)]
+    pub launch: LaunchArgs,
+    /// The command; none opens the terminal UI (or, with `-p`, runs one headless turn).
     #[command(subcommand)]
     pub command: Option<Command>,
+}
+
+/// Output formats of `craft -p`.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, ValueEnum)]
+pub enum OutputFormatArg {
+    /// The final assistant text only
+    #[default]
+    Text,
+    /// One JSON result object
+    Json,
+    /// Newline-delimited JSON events, ending with the result object
+    StreamJson,
+}
+
+/// Input formats of `craft -p`.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, ValueEnum)]
+pub enum InputFormatArg {
+    /// The prompt argument and/or standard input as one message
+    #[default]
+    Text,
+    /// Newline-delimited JSON user messages on standard input, one turn each
+    StreamJson,
+}
+
+/// Permission modes of `craft -p` (Claude Code names).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, ValueEnum)]
+pub enum PermissionModeArg {
+    /// Requests that need a person fail the run (exit 11)
+    #[default]
+    #[value(name = "default")]
+    Default,
+    /// File reads and writes are approved; anything else fails the run
+    #[value(name = "acceptEdits", alias = "accept-edits")]
+    AcceptEdits,
+    /// Every approval request is approved
+    #[value(name = "bypassPermissions", alias = "bypass-permissions")]
+    BypassPermissions,
+    /// Requests that need a person are rejected and the turn continues
+    #[value(name = "dontAsk", alias = "dont-ask")]
+    DontAsk,
+    /// Read-only planning (needs daemon approval modes; not available yet)
+    #[value(name = "plan")]
+    Plan,
+}
+
+impl PermissionModeArg {
+    /// The name used on the command line and in `craft -p` output.
+    #[must_use]
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Default => "default",
+            Self::AcceptEdits => "acceptEdits",
+            Self::BypassPermissions => "bypassPermissions",
+            Self::DontAsk => "dontAsk",
+            Self::Plan => "plan",
+        }
+    }
+}
+
+/// Flags of the bare `craft` invocation: headless print mode (`-p`) and
+/// opening a session at start-up (`--continue`, `--resume`). They are not
+/// accepted after a subcommand.
+#[derive(Debug, Clone, Default, Args)]
+pub struct LaunchArgs {
+    /// Run one headless turn: send the prompt, print the answer, exit
+    #[arg(short = 'p', long = "print")]
+    pub print: bool,
+    /// The prompt (with -p). Piped standard input is prepended to it
+    #[arg(value_name = "PROMPT", requires = "print")]
+    pub prompt: Option<String>,
+    /// Output format of -p
+    #[arg(long, value_enum, value_name = "FORMAT", requires = "print")]
+    pub output_format: Option<OutputFormatArg>,
+    /// Input format of -p (stream-json: one user message per stdin line)
+    #[arg(long, value_enum, value_name = "FORMAT", requires = "print")]
+    pub input_format: Option<InputFormatArg>,
+    /// With --output-format stream-json: also emit partial text deltas
+    #[arg(long, requires = "print")]
+    pub include_partial_messages: bool,
+    /// Continue the most recent session of the current directory's workspace
+    #[arg(short = 'c', long = "continue", conflicts_with = "resume")]
+    pub continue_session: bool,
+    /// Resume a session by id; without an id the TUI opens its session picker
+    #[arg(short = 'r', long, value_name = "SESSION_ID", num_args = 0..=1, default_missing_value = "")]
+    pub resume: Option<String>,
+    /// Model for the session (new sessions; a resumed session is switched to it)
+    #[arg(long, value_name = "MODEL")]
+    pub model: Option<String>,
+    /// How -p answers approval requests
+    #[arg(long, value_enum, value_name = "MODE", requires = "print")]
+    pub permission_mode: Option<PermissionModeArg>,
+    /// Tools approved without asking during -p (repeatable or comma separated)
+    #[arg(
+        long = "allowedTools",
+        alias = "allowed-tools",
+        value_name = "TOOLS",
+        requires = "print"
+    )]
+    pub allowed_tools: Vec<String>,
+    /// Tools removed from the session (repeatable or comma separated)
+    #[arg(
+        long = "disallowedTools",
+        alias = "disallowed-tools",
+        value_name = "TOOLS"
+    )]
+    pub disallowed_tools: Vec<String>,
+    /// Only these tools are available to the session (repeatable or comma separated)
+    #[arg(long = "tools", value_name = "TOOLS")]
+    pub tools: Vec<String>,
+    /// Stop -p after this many model round trips (exit 12)
+    #[arg(long, value_name = "N", requires = "print")]
+    pub max_turns: Option<u32>,
+    /// Extra system instructions for a new session (needs daemon support)
+    #[arg(long, value_name = "TEXT", requires = "print")]
+    pub append_system_prompt: Option<String>,
+    /// Use this workspace (wks_...) instead of the current directory's
+    #[arg(long, value_name = "ID")]
+    pub workspace: Option<String>,
+    /// Never start the daemon automatically for -p
+    #[arg(long, requires = "print")]
+    pub no_autostart: bool,
+}
+
+impl LaunchArgs {
+    /// True when any launch flag was given (a subcommand then is an error).
+    #[must_use]
+    pub fn any(&self) -> bool {
+        self.print
+            || self.prompt.is_some()
+            || self.continue_session
+            || self.resume.is_some()
+            || self.model.is_some()
+            || !self.disallowed_tools.is_empty()
+            || !self.tools.is_empty()
+            || self.workspace.is_some()
+    }
+
+    /// The `--resume` id, `None` when the flag was given without one.
+    #[must_use]
+    pub fn resume_id(&self) -> Option<&str> {
+        self.resume.as_deref().filter(|id| !id.is_empty())
+    }
 }
 
 /// Flags accepted by every command.

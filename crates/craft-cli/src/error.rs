@@ -33,13 +33,20 @@ pub enum ExitCode {
     Unsupported,
     /// A deadline elapsed.
     Timeout,
+    /// A headless turn (`craft -p`) ended failed, cancelled or interrupted by
+    /// someone else.
+    TurnFailed,
+    /// A headless turn needed an approval that nobody could give.
+    ApprovalRequired,
+    /// A headless turn reached `--max-turns`.
+    MaxTurns,
     /// Interrupted by the user (Ctrl-C).
     Interrupted,
 }
 
 impl ExitCode {
     /// Every code, for documentation tests.
-    pub const ALL: [ExitCode; 10] = [
+    pub const ALL: [ExitCode; 13] = [
         Self::Ok,
         Self::Generic,
         Self::Usage,
@@ -49,6 +56,9 @@ impl ExitCode {
         Self::Conflict,
         Self::Unsupported,
         Self::Timeout,
+        Self::TurnFailed,
+        Self::ApprovalRequired,
+        Self::MaxTurns,
         Self::Interrupted,
     ];
 
@@ -65,6 +75,9 @@ impl ExitCode {
             Self::Conflict => 6,
             Self::Unsupported => 7,
             Self::Timeout => 8,
+            Self::TurnFailed => 10,
+            Self::ApprovalRequired => 11,
+            Self::MaxTurns => 12,
             Self::Interrupted => 130,
         }
     }
@@ -82,6 +95,9 @@ impl ExitCode {
             Self::Conflict => "conflict",
             Self::Unsupported => "unsupported",
             Self::Timeout => "timeout",
+            Self::TurnFailed => "turn_failed",
+            Self::ApprovalRequired => "approval_required",
+            Self::MaxTurns => "max_turns",
             Self::Interrupted => "interrupted",
         }
     }
@@ -325,7 +341,7 @@ mod tests {
     #[test]
     fn exit_codes_are_the_documented_numbers() {
         let codes: Vec<u8> = ExitCode::ALL.iter().map(|c| c.code()).collect();
-        assert_eq!(codes, vec![0, 1, 2, 3, 4, 5, 6, 7, 8, 130]);
+        assert_eq!(codes, vec![0, 1, 2, 3, 4, 5, 6, 7, 8, 10, 11, 12, 130]);
     }
 
     #[test]

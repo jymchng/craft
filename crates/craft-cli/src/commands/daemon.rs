@@ -206,6 +206,46 @@ async fn start(
     }
 }
 
+/// Starts the local daemon in the background for a command that needs one
+/// (`craft -p`), with the same launch rules as `craft daemon start`. A daemon
+/// that another command started meanwhile counts as success (exit code
+/// `conflict` from the manager with a running daemon).
+///
+/// # Errors
+/// Not on unix, `--url` in use, the executable cannot be found, or the daemon
+/// does not become ready.
+pub(crate) async fn autostart(ctx: &mut Ctx) -> Result<(), CliError> {
+    if !cfg!(unix) {
+        return Err(CliError::unsupported(
+            "starting the daemon automatically is only implemented on unix platforms",
+        ));
+    }
+    let manager = manager(ctx)?;
+    let args = DaemonLaunchArgs {
+        wait_timeout: 30,
+        ..DaemonLaunchArgs::default()
+    };
+    let launch = launch(ctx, &manager, &args, false)?;
+    ctx.out.note(&format!(
+        "starting the craft daemon ({})",
+        manager.files.socket.display()
+    ));
+    let mut notes = Vec::new();
+    let started = manager
+        .start(&launch, &mut |line| notes.push(line.to_owned()))
+        .await;
+    for line in &notes {
+        ctx.out.note(line);
+    }
+    match started {
+        Ok(_) => Ok(()),
+        Err(error) if error.code == ExitCode::Conflict && error.message.contains("running") => {
+            Ok(())
+        }
+        Err(error) => Err(error),
+    }
+}
+
 async fn stop(
     ctx: &mut Ctx,
     manager: &Manager,

@@ -32,13 +32,13 @@ Craft architecture facts that shape many rows: sessions, turns, approvals, proce
 | Feature | Evidence | Craft today | What Craft needs | Pri · reason |
 |---|---|---|---|---|
 | Start in a conversation straight away (no home screen) | UX §1, Doc(agent-view) | has — `craft` opens a conversation (owner direction, wave plan) | — | P0 · core |
-| Continue most recent / resume by id or name at launch (`-c`, `-r`) | Help, Doc(sessions) | partial — `/resume`, sessions overlay, `session.list/resume`; **no** `--resume`/`--continue` flags in `craft-cli` | CLI flags that open the TUI on a session | P0 · daily use |
+| Continue most recent / resume by id or name at launch (`-c`, `-r`) | Help, Doc(sessions) | partial — `craft -c` (latest session of the cwd workspace), `craft -r <id>`, `craft -r` (session picker) open the TUI on the session (WP8; `TuiOptions.open_session` / `restore`); unknown id or no session exit 5 before the TUI starts (`craft-cli/tests/headless.rs`: `resume_of_an_unknown_session_is_a_clear_not_found`, `continue_without_a_session_or_workspace_is_not_found`); resume **by name** is not offered | resume by session title; an interactive test of the TUI open path | P0 · daily use |
 | Name a session at launch; `/rename` | Help, T-MISC-01 | partial — `session.update{title}` exists; no `/rename` command or CLI `session rename` | TUI + CLI command | P1 · common |
 | Fork on resume (`--fork-session`), `/branch` | Help, T-EDIT-01 | partial — `/fork` and `session.fork` exist (fork at turn/checkpoint and into a new worktree exist in protocol and CLI, not in the TUI command) | TUI: arguments for the fork point | P1 · common |
 | Workspace trust dialog before loading project config | T-LAUNCH-01, UX §10.2 | missing | Daemon: workspace trust record; TUI dialog (needed once project hooks, rules, MCP load) | P1 · security |
 | Trust dialog enumerates pre-approved rules, hooks, MCP servers | T-LAUNCH-01 | missing | Daemon: read-only listing of project policy and extensions | P1 · security |
 | Project MCP server approval dialog | T-MCP-01 | missing (MCP client in flight) | Daemon: per-workspace server approval | P2 · with MCP |
-| Start in a permission mode (`--permission-mode`) | Help, Doc(permission-modes) | missing (durable modes in flight) | Daemon: session approval mode; CLI flag | P1 · common |
+| Start in a permission mode (`--permission-mode`) | Help, Doc(permission-modes) | partial — `craft -p --permission-mode default\|acceptEdits\|bypassPermissions\|dontAsk` is a client-side approval mapping (`headless/policy.rs`; tests `an_approval_nobody_can_give_fails_fast_with_exit_11`, `allowed_tools_and_bypass_approve_through_the_protocol`, `dont_ask_declines_and_lets_the_turn_finish`); `plan` exits 7; no TUI flag (durable modes in flight) | Daemon: session approval mode; forward the flag; TUI flag | P1 · common |
 | Safe mode / bare mode / restricted mode | Help, Doc(headless) | missing | CLI flag + daemon extension gating | P2 · after extensions |
 | Worktree session (`--worktree`) | Help, Doc(worktrees) | missing | Daemon: worktree isolation per session (owner requirement for subagents) | P2 · ties to subagent isolation |
 | Background start (`--bg`) | Help, Doc(agent-view) | has — `session.set_execution_mode`, `/background`, `/mode`; sessions are daemon-owned so detaching is the default | — | P2 · small |
@@ -336,10 +336,10 @@ Craft's commands on `main` (design §7): `/help /sessions /resume /approvals /ta
 
 | Feature | Evidence | Craft today | What Craft needs | Pri · reason |
 |---|---|---|---|---|
-| One-shot prompt `claude -p "…"` with text / json / stream-json output | T-HEAD-01 | partial — `craft session send <id> … --wait --json` streams NDJSON, but needs an existing session; no `-p`/`exec` | CLI: `craft -p` (create session, send, print, exit) with `--output-format`, `--model`, `--permission-mode` | P0 · scripting and CI |
-| Resume or continue in headless runs | Doc(headless) | missing | CLI flags | P1 |
-| Structured output (`--json-schema`), budget cap, tool allow-list flags | Doc(headless) | missing | CLI + daemon limits | P2 |
-| Stream events: init, status, hook, partial deltas, result with denials | T-HEAD-01 | partial — protocol events and `stream.notify` carry equivalent data | CLI mapping | P1 |
+| One-shot prompt `claude -p "…"` with text / json / stream-json output | T-HEAD-01 | has — `craft -p` (WP8): autostarts the daemon, registers the cwd workspace, creates a session, streams, exits with documented codes (0/10/11/12/130); `--output-format text\|json\|stream-json`, stdin prompt, `--input-format stream-json`, `--model`, `--max-turns`; `docs/getting-started/headless.md`; tests in `craft-cli/tests/headless.rs` (`text_output_registers_the_directory_and_prints_only_the_answer`, `json_output_is_one_result_object`, `stream_json_is_a_stable_ndjson_event_stream`, `piped_stdin_is_the_prompt_or_precedes_it`, `max_turns_interrupts_the_next_model_call`, `ctrl_c_interrupts_the_turn_through_the_protocol`) | — | P0 · scripting and CI |
+| Resume or continue in headless runs | Doc(headless) | has — `craft -p -c`, `craft -p -r <id>` (with `--model` switching the session's model) (tests `continue_picks_the_latest_session_of_the_workspace`, `resume_by_id_switches_the_model_and_runs_there`) | — | P1 |
+| Structured output (`--json-schema`), budget cap, tool allow-list flags | Doc(headless) | partial — `--allowedTools` (auto-approve), `--disallowedTools` / `--tools` (session `tool_permissions`), Claude tool names mapped; no `--json-schema`, no budget cap | CLI + daemon limits | P2 |
+| Stream events: init, status, hook, partial deltas, result with denials | T-HEAD-01 | has — `stream-json` lines `system/init`, `system/status`, `user`, `assistant`, `tool_use`, `tool_result`, `permission/*`, `stream_event` (`--include-partial-messages`), `result` with `permission_denials`; schema pinned by `stream_json_lines_are_stable`; no hook lines (no hooks in Craft) | — | P1 |
 | Permission prompt tool for unattended runs | Doc(headless) | missing | Daemon: delegated approver client | P2 |
 | Print mode waits for background work at exit | Doc(headless) | missing | CLI behaviour with monitors | P2 |
 | SDK for external clients | Doc(headless) | has — `craft-client` over JSON-RPC (unix socket, WebSocket, HTTP, SSE) | — | P0 |
@@ -387,19 +387,19 @@ Rows in §2 (a row may stand for several commands or keys; the bundled-skill and
 
 | Craft today | Rows | of which P0 | P1 | P2 | P3 |
 |---|---|---|---|---|---|
-| has | 65 | 35 | 23 | 6 | 1 |
-| partial | 77 | 11 | 42 | 16 | 8 |
-| missing | 118 | 4 | 38 | 44 | 32 |
+| has | 68 | 36 | 25 | 6 | 1 |
+| partial | 77 | 10 | 42 | 17 | 8 |
+| missing | 115 | 4 | 36 | 43 | 32 |
 | n.a. | 18 | 0 | 0 | 0 | 18 |
 | **Total** | **278** | **50** | **103** | **66** | **59** |
 
-Reading: of 50 P0 rows Craft has 35, and 15 are open (11 partial, 4 missing). Of 103 P1 rows Craft has 23 and 80 are open. The strongest areas are transcript rendering, approval prompt, queue and steer, palette, themes, animation and durable detach and reattach. The weakest are approval modes and plan mode, context and model control, rewind, Monitor-style triggers, customisation (nothing reaches the TUI from a config file) and the whole extension family.
+Reading: of 50 P0 rows Craft has 36, and 14 are open (10 partial, 4 missing). Of 103 P1 rows Craft has 25 and 78 are open. (Updated after WP8: `craft -p` and the launch flags.) The strongest areas are transcript rendering, approval prompt, queue and steer, palette, themes, animation and durable detach and reattach. The weakest are approval modes and plan mode, context and model control, rewind, Monitor-style triggers, customisation (nothing reaches the TUI from a config file) and the whole extension family.
 
-### 4.2 The 15 open P0 rows
+### 4.2 The 14 open P0 rows
 
 | Row | Needed |
 |---|---|
-| Resume or continue at launch | CLI flags that open the TUI on a session |
+| Resume or continue at launch | resume by name (flags by id, `-c` and the picker exist, WP8) |
 | Mouse wheel (opt-in today) | on by default or auto-detected |
 | `@` file mention (session paths only) | `workspace.list_files` |
 | `/model` | durable model switch, `model.list` |
@@ -408,7 +408,6 @@ Reading: of 50 P0 rows Craft has 35, and 15 are open (11 partial, 4 missing). Of
 | `/tasks` view, list with live output and stop | `process.logs`, stop wiring, TUI keys |
 | Live tail of a running command | render `tool.execution.output` frames |
 | Session picker preview and rename | TUI |
-| One-shot headless prompt | `craft -p` |
 
 ### 4.3 P0 and P1 gaps grouped into work packages
 

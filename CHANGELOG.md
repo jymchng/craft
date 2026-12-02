@@ -7,6 +7,10 @@ All notable changes to this project are documented here, following
 
 ### Added
 - Workspace scaffolding.
+- Line coverage with `cargo tarpaulin` (`tarpaulin.toml`, LLVM engine): per-crate report and
+  floors in `docs/development/coverage.md`, `scripts/coverage-check.py` (summary, least-covered
+  files, floor check against `scripts/coverage-floors.toml`) and a non-blocking
+  `.github/workflows/coverage.yml` job that uploads `target/coverage/`.
 - Ephemeral stream delivery (ADR 0015): `stream.notify` notification (`StreamUpdate`,
   `StreamNotifyParams`, `StreamSequencer`), `EphemeralSink` port implemented by the subscription
   hub, `StoreGateway::with_ephemeral_sink`, SSE `event: stream`, SDK `SessionEvent::Stream` and a

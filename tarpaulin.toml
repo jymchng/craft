@@ -1,0 +1,83 @@
+# cargo-tarpaulin coverage configuration for the craft workspace.
+#
+# See docs/development/coverage.md for how to run it, how to read the
+# reports and the per-crate coverage floors.
+#
+# Usage (from the repository root; tarpaulin picks this file up
+# automatically):
+#
+#   cargo tarpaulin -p craft-domain     # one crate
+#   cargo tarpaulin --workspace         # every workspace member
+#
+# This file deliberately sets neither `workspace` nor `packages`:
+# tarpaulin merges command-line flags into each config table, and
+# `--workspace` / `-p` on the command line are what select the scope.
+# Setting `workspace = true` here would make `-p` a no-op.
+
+[craft]
+# LLVM source-based coverage (-Cinstrument-coverage). Works with the
+# stable toolchain pinned in rust-toolchain.toml, follows spawned child
+# processes that are built from this workspace (profraw files), and is
+# much faster than ptrace on a loaded machine.
+engine = "Llvm"
+
+all-features = true
+
+# Build into a dedicated directory: tarpaulin compiles with
+# instrumentation RUSTFLAGS, which would otherwise invalidate the normal
+# `target/debug` cache that `cargo build` / `cargo test` use.
+target-dir = "target/tarpaulin"
+skip-clean = true
+
+# Do not pass -Clink-dead-code. LLVM coverage mappings already record
+# functions that are never called (so they still count as uncovered
+# lines), and skipping dead-code linking keeps link times sane.
+no-dead-code = true
+
+# Seconds without output from a test binary before tarpaulin kills it.
+# Generous because the build/test machines are shared and heavily
+# loaded; individual tests keep their own (much shorter) timeouts.
+timeout = "900s"
+
+# Report both a browsable HTML page and machine-readable lcov + JSON.
+# scripts/coverage-check.py reads the JSON (tarpaulin-report.json).
+out = ["Html", "Lcov", "Json"]
+output-dir = "target/coverage"
+
+# Lines of `#[test]` functions and `#[cfg(test)]` modules are not
+# counted (this is tarpaulin's default, stated here for clarity).
+include-tests = false
+
+# Remove test-support code and fixtures from the denominator. These are
+# exercised only as harnesses for other crates' tests; counting them
+# would hide the coverage of production code.
+exclude-files = [
+  # Integration test trees and their shared helpers (tests/support).
+  "crates/*/tests/*",
+  # Benchmarks and examples.
+  "crates/*/benches/*",
+  "crates/*/examples/*",
+  # Fake provider servers and recorded fixtures (test-support crate).
+  "crates/craft-provider-testing/*",
+  # Fake MCP stdio server binary and its scriptable server (feature
+  # `testing`, never enabled in production builds).
+  "crates/craft-mcp/src/bin/fake_server.rs",
+  "crates/craft-mcp/src/testing/*",
+  # craft-application test doubles: the in-memory port implementations
+  # (feature `memory`, "never by production wiring"), the backend-
+  # independent contract suites (feature `contract-tests`) and the
+  # recording fakes in services/testing.rs. They are harnesses that other
+  # crates' tests run; they are not production code paths.
+  "crates/craft-application/src/memory/*",
+  "crates/craft-application/src/contract/*",
+  "crates/craft-application/src/services/testing.rs",
+  # Build scripts.
+  "crates/*/build.rs",
+]
+
+# Arguments forwarded to every libtest binary. Live tests stay
+# `#[ignore]` and are never run here (`ignored` is not set).
+#
+# Tests skipped under coverage only (they pass under `cargo test`;
+# see docs/development/coverage.md "Skipped under coverage"):
+args = []

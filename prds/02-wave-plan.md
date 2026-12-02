@@ -296,3 +296,29 @@ An integration agent is merging 9 finished branches. In order: approvals/modes, 
 6. **Hardening.**
    - Deterministic timing tests: `animation_frames_stay_within_the_budget`, `live_event_delivery_latency_is_within_budget`, `latency_targets`, `e2e_isolation`.
    - A security review of the merged tree (Sonnet).
+
+### 2026-12-02: owner requirement for visual parity verification
+
+> "eventually you must use tmux with craft to look at visually does craft features are in parity with claude code."
+
+The final parity gate is visual and hands-on, not test-only. Once the integration and the TUI wiring waves are on `main`, a study agent (Sonnet) does the following.
+
+1. **Setup.** Build `craft`, `craft-daemon` and `craft-worker` and run them against the live endpoints:
+   - Anthropic Messages at `127.0.0.1:18765`;
+   - OpenAI chat completions at `127.0.0.1:4000/v1`.
+
+   It uses an isolated data, config and runtime directory and a sandbox repository.
+2. **Side-by-side runs.** It drives the `craft` TUI in a dedicated tmux server (`-L craft-parity`) beside Claude Code, which it launches with the exact command from PRD 07 in a sandbox. It uses the same sizes (80x24, 120x40) and the same scripted scenarios.
+3. **Coverage.** It walks every P0/P1 row of `docs/tui/claude-code-parity.md`:
+   - launch, composer, streaming, tool blocks, approvals and modes, the slash commands, `/model`, `/compact`, `/rewind`, `/skills`;
+   - subagents (agent panel, tasks dialog), Agent Hub (`←←`, `craft agents`), headless `-p`;
+   - animations, timed with `pipe-pane` recordings like `docs/tui/animation-research.md`.
+4. **Evidence.** For each row it records trimmed captures from both tools and a verdict: matches, differs (how), or missing.
+5. **Deliverable.** `docs/tui/parity-verification.md`, with captures under `docs/tui/research-captures/parity/`, and the matrix rows updated to "verified". Every gap becomes a backlog item.
+
+The same safety rules as the earlier Claude Code studies apply:
+- no permission-skipping flags;
+- harness `CLAUDE*` variables scrubbed;
+- sandbox repositories only;
+- the user's own sessions are not touched;
+- settings are restored, with hashes reported.

@@ -34,6 +34,9 @@ pub enum CheckpointKind {
     AfterPermissionResolution,
     /// After the turn completed.
     AfterTurn,
+    /// On explicit request (`checkpoint.create`), taken by the control plane
+    /// from durable state at the session's event head.
+    Explicit,
 }
 
 /// A recovery checkpoint.

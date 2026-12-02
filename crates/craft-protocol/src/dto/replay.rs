@@ -153,6 +153,12 @@ pub struct ComparisonPolicy {
     /// example volatile ids or timestamps.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub ignore_fields: Vec<String>,
+    /// With `text: normalized_whitespace`: accept assistant texts whose word
+    /// overlap (Jaccard similarity of whitespace-separated words, percent) is
+    /// at least this value instead of requiring equality. Absent means
+    /// equality. Additive in protocol version 1.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub text_similarity_threshold_percent: Option<u32>,
 }
 
 impl Default for ComparisonPolicy {
@@ -165,6 +171,7 @@ impl Default for ComparisonPolicy {
             token_usage: false,
             latency_tolerance_percent: None,
             ignore_fields: Vec::new(),
+            text_similarity_threshold_percent: None,
         }
     }
 }

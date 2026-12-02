@@ -9,7 +9,7 @@
 //! | Wire field | Source |
 //! |---|---|
 //! | `event_sequence` | `last_event_sequence` (0 when none) |
-//! | `trigger` | `after_turn` is `turn_completed`, `before_tool` is `before_risky_operation`, every other kind is `state_transition` |
+//! | `trigger` | `after_turn` is `turn_completed`, `before_tool` is `before_risky_operation`, `explicit` is `explicit`, every other kind is `state_transition` |
 //! | `execution_id`, `runtime_version`, `content_hash`, `payload_schema_version`, `artifacts` | the payload |
 //! | `transcript_sequence` | the payload's last item **ordinal** (see the transcript mapping) |
 //! | `incomplete_operations` | the payload's pending work: recorded results are `reconstructable`, operations without external effects `safely_retryable`, the rest `requires_intervention` |
@@ -29,6 +29,7 @@ fn trigger(k: CheckpointKind) -> w::CheckpointTrigger {
     match k {
         CheckpointKind::AfterTurn => w::CheckpointTrigger::TurnCompleted,
         CheckpointKind::BeforeTool => w::CheckpointTrigger::BeforeRiskyOperation,
+        CheckpointKind::Explicit => w::CheckpointTrigger::Explicit,
         _ => w::CheckpointTrigger::StateTransition,
     }
 }

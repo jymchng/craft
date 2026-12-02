@@ -10,7 +10,8 @@
 //! | Clients | [`ClientRepo`], [`AttachmentRepo`] |
 //! | Permissions | [`ApprovalRepo`], [`PolicyRepo`], [`DelegationRepo`] |
 //! | History | [`EventStore`], [`OutboxStore`], [`UnitOfWork`] |
-//! | Recovery and debugging | [`CheckpointStore`], [`SnapshotStore`], [`ReplayStore`], [`RedactionStore`] |
+//! | Recovery and debugging | [`CheckpointStore`], [`SnapshotStore`], [`ReplayStore`], [`RedactionStore`], [`SpanStore`] |
+//! | Replay and export seams | [`ReplayRuntime`], [`PayloadSanitizer`] |
 //! | Cross-cutting | [`UsageRepo`], [`ConfigStore`], [`IdempotencyStore`], [`ArtifactStore`], [`TelemetrySink`], [`IdGenerator`], `Clock` |
 //! | Runtime-facing | [`ApprovalSink`], [`WorkerGateway`], [`EventPublisher`], [`ProviderUsageSink`], [`ToolHost`] |
 //! | Live-only delivery | [`EphemeralSink`] (ephemeral stream updates; never persisted) |
@@ -31,12 +32,14 @@ mod ids;
 mod misc;
 mod page;
 mod recovery;
+mod replay;
 mod runtime;
 mod session;
 mod skills;
 mod telemetry;
 mod tenancy;
 mod tool_host;
+mod trace;
 mod transcript;
 mod turn;
 mod uow;
@@ -67,6 +70,10 @@ pub use page::{
     Versioned,
 };
 pub use recovery::{CheckpointStore, RedactionStore, ReplayStore, SnapshotStore};
+pub use replay::{
+    KeyNameSanitizer, NoReplayRuntime, PayloadSanitizer, REDACTED_MARKER, ReplayPlan,
+    ReplayRecords, ReplayRuntime, is_sensitive_key,
+};
 pub use runtime::{LeaseRepo, RuntimeRepo, WorkerRepo};
 pub use session::{
     ArchivedFilter, ParentFilter, SessionFilter, SessionQuery, SessionRepo, SessionSortKey,
@@ -85,6 +92,7 @@ pub use tool_host::{
     ToolCallRequest, ToolContent, ToolDisposition, ToolHost, ToolHostError, ToolInvocationContext,
     ToolOutcome, ToolOutcomeStatus, ToolPrincipal, ToolScope, ToolSpec, ToolWorkspace,
 };
+pub use trace::SpanStore;
 pub use transcript::{
     ItemRepo, TranscriptAnchor, TranscriptFilter, TranscriptPage, TranscriptStore,
 };

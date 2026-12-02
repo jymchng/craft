@@ -244,19 +244,13 @@ impl ServerShared {
     }
 }
 
-/// Features this server speaks. Replay, traces, artifact reads and diagnostic
-/// export have no backing service yet, so their capabilities are not offered
-/// (clients negotiating them get the intersection, never a promise).
+/// Features this server speaks. Artifact reads have no backing service yet,
+/// so that capability is not offered (clients negotiating it get the
+/// intersection, never a promise).
 #[must_use]
 pub fn offered_features() -> CapabilitySet {
     use craft_protocol::capabilities::names;
-    const WITHHELD: &[&str] = &[
-        names::REPLAY_CREATE,
-        names::REPLAY_RUN,
-        names::TRACE_READ,
-        names::ARTIFACT_READ,
-        names::DIAGNOSTICS_EXPORT,
-    ];
+    const WITHHELD: &[&str] = &[names::ARTIFACT_READ];
     CapabilitySet::try_from_names(names::ALL.iter().copied().filter(|n| !WITHHELD.contains(n)))
         .unwrap_or_default()
 }

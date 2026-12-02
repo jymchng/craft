@@ -133,6 +133,7 @@ async fn fresh_database_has_every_prd_table() {
         "outbox",
         "idempotency_keys",
         "retention",
+        "spans",
     ] {
         assert!(tables.iter().any(|n| n == t), "missing table {t}");
     }
@@ -233,6 +234,61 @@ async fn upgrade_from_frozen_v1_preserves_rows_and_takes_a_backup() {
         "kept"
     );
     old.close().await;
+}
+
+/// Migration numbers are reserved by parallel work, so a lower number can ship
+/// after a higher one (`0002` after `0003`). The runner applies every version
+/// that is not applied yet, by version set rather than by the highest applied
+/// version; read-only opens report it as pending; a backup is taken first.
+#[tokio::test]
+async fn a_lower_numbered_migration_shipped_later_is_applied() {
+    const V3: &str = "CREATE TABLE gap_three (id INTEGER NOT NULL) STRICT;";
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("craft.db");
+    let clock = Arc::new(ManualClock::new(test_epoch()));
+    open_with(
+        &path,
+        clock.clone(),
+        migrator(&[(1, "initial", V1), (3, "three", V3)]),
+    )
+    .await
+    .unwrap()
+    .close()
+    .await;
+    let all = || migrator(&[(1, "initial", V1), (2, "notes", V2), (3, "three", V3)]);
+
+    // A read-only open of the new build sees version 2 as pending.
+    let mut ro = StorageConfig::file(&path);
+    ro.read_only = true;
+    let err = SqliteStore::open_with_migrator(ro.clone(), clock.clone(), all())
+        .await
+        .unwrap_err();
+    match err {
+        StorageError::Migration(m) => assert!(m.contains("migration 2"), "{m}"),
+        other => panic!("expected a migration error, got {other}"),
+    }
+
+    // Read-write applies it (after a backup) and keeps version 3.
+    let store = open_with(&path, clock.clone(), all()).await.unwrap();
+    assert_eq!(store.health().await.unwrap().schema_version, 3);
+    let mut c = raw(&path).await;
+    sqlx::query("INSERT INTO session_notes (session_id, body) VALUES (x'00', 'n')")
+        .execute(&mut c)
+        .await
+        .unwrap();
+    sqlx::query("INSERT INTO gap_three (id) VALUES (1)")
+        .execute(&mut c)
+        .await
+        .unwrap();
+    store.close().await;
+    assert!(dir.path().join("craft.db.pre-migration-v3.bak").exists());
+
+    // Now nothing is pending, read-only opens succeed.
+    SqliteStore::open_with_migrator(ro, clock, all())
+        .await
+        .unwrap()
+        .close()
+        .await;
 }
 
 #[tokio::test]

@@ -37,8 +37,10 @@ const PAGE_SIZE: u64 = 4096;
 /// The migrations shipped with this build, in order. Each file in `migrations/` is embedded with
 /// `include_str!` (so the set is fixed at compile time, versioned and checksummed by sqlx). The
 /// `embedded_set_matches_directory` test fails if a file is added without being listed here.
-const EMBEDDED: &[(i64, &str, &str)] =
-    &[(1, "initial", include_str!("../migrations/0001_initial.sql"))];
+const EMBEDDED: &[(i64, &str, &str)] = &[
+    (1, "initial", include_str!("../migrations/0001_initial.sql")),
+    (3, "spans", include_str!("../migrations/0003_spans.sql")),
+];
 
 /// The migrator for this build's schema.
 #[must_use]
@@ -302,13 +304,48 @@ impl SqliteStore {
             .map_err(|e| open_err(&e))
     }
 
+    /// The versions of `migrator` that are not applied yet, in order.
+    ///
+    /// Compared by version set, not by the highest applied version: a
+    /// migration numbered below one that is already applied (numbers are
+    /// reserved by parallel work, e.g. `0002` landing after `0003`) is still
+    /// pending and is applied by [`Migrator::run`], which applies every
+    /// missing version in order.
+    async fn pending_versions(
+        pool: &SqlitePool,
+        migrator: &Migrator,
+    ) -> Result<Vec<i64>, StorageError> {
+        let exists: Option<i64> = sqlx::query_scalar(
+            "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = '_sqlx_migrations'",
+        )
+        .fetch_optional(pool)
+        .await
+        .map_err(|e| open_err(&e))?;
+        let applied: std::collections::HashSet<i64> = if exists.is_some() {
+            sqlx::query_scalar::<_, i64>("SELECT version FROM _sqlx_migrations WHERE success = 1")
+                .fetch_all(pool)
+                .await
+                .map_err(|e| open_err(&e))?
+                .into_iter()
+                .collect()
+        } else {
+            std::collections::HashSet::new()
+        };
+        Ok(migrator
+            .iter()
+            .map(|m| m.version)
+            .filter(|v| !applied.contains(v))
+            .collect())
+    }
+
     async fn ensure_up_to_date(pool: &SqlitePool, migrator: &Migrator) -> Result<(), StorageError> {
-        let applied = Self::applied_max_version(pool).await?.unwrap_or(0);
-        let latest = migrator.iter().map(|m| m.version).max().unwrap_or(0);
-        if applied < latest {
+        let pending = Self::pending_versions(pool, migrator).await?;
+        if let Some(first) = pending.first() {
+            let applied = Self::applied_max_version(pool).await?.unwrap_or(0);
             return Err(StorageError::Migration(format!(
-                "database is at schema version {applied} but this build needs {latest}; \
-                 open it read-write once to migrate"
+                "database is at schema version {applied} but this build also needs \
+                 migration {first} ({} pending); open it read-write once to migrate",
+                pending.len()
             )));
         }
         Ok(())
@@ -322,7 +359,7 @@ impl SqliteStore {
         if config.backup_before_migration
             && let Some(path) = config.path()
             && let Some(applied) = Self::applied_max_version(pool).await?
-            && migrator.iter().any(|m| m.version > applied)
+            && !Self::pending_versions(pool, migrator).await?.is_empty()
         {
             let mut name = path.as_os_str().to_owned();
             name.push(format!(".pre-migration-v{applied}.bak"));

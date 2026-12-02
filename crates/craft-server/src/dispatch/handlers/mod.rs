@@ -36,10 +36,12 @@ mod item;
 mod permission;
 mod process;
 mod project;
+mod replay;
 mod runtime;
 mod session;
 mod skill;
 mod system;
+mod trace;
 mod transcript;
 mod turn;
 mod unsupported;
@@ -95,6 +97,8 @@ pub(crate) async fn route(call: &Call<'_>, request: Request) -> HandlerResult<Re
         "provider_invocation" | "tool_invocation" => invocation::handle(call, request).await,
         "checkpoint" => checkpoint::handle(call, request).await,
         "skill" => skill::handle(call, request).await,
+        "replay" => replay::handle(call, request).await,
+        "trace" | "span" => trace::handle(call, request).await,
         _ => unsupported::handle(call, request).await,
     }
 }

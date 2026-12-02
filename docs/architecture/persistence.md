@@ -16,6 +16,18 @@ table of PRD 01 section 20.2 plus the tables the ports need (`leases`, `executio
 `provider_invocations`, `replay_manifests`, `redactions`, `outbox`, `idempotency_keys`,
 `retention`, `event_streams`, `events_archive`, `event_batches`, `session_tags`).
 
+Version 2 is reserved (`0002_api_tokens`, server hardening); the runner tolerates the gap
+(see "Migrations" below). Version 3 (`0003_spans.sql`) adds the local trace store `spans` (PRD 04 6.2): one row per
+span, identity `(trace_id, span_id)` as canonical lowercase hex, typed columns for the trace,
+parent, session and start time, the `SpanRecord` in `doc`. It only adds a table and indexes, so
+it is independent of version 2 (API tokens) and applies on top of either. `SpanStore::record`
+is an upsert that merges with the stored row (`SpanRecord::merged_with`: earliest start, an
+end is never lost, an error status is sticky) in one write transaction. Listings are keyset
+paginated on `(started_at, span_id)`. `ReplayStore::list_by_status` (the replay reconciler's
+input) uses the existing `replay_manifests` columns. `ExecutionRepo::create` accepts a parent
+execution in another session only for replay/branch executions carrying a `replay_id`
+(`Execution::for_replay`, ADR 0019).
+
 ```mermaid
 erDiagram
     projects ||--o{ workspaces : "FK"
@@ -233,10 +245,15 @@ ignored); `record_attempt` bumps `attempts`. Delivery is at-least-once; consumer
 `SqliteStore::open` applies pending migrations under SQLx's checks: each migration runs in its
 own transaction (an interrupted migration leaves the previous complete version and a retry
 works), applied checksums are verified (a modified migration is refused), and a database with a
-migration this build does not know (a newer database) is refused. Before applying migrations to
-an existing database the adapter writes `<db>.pre-migration-v<N>.bak`. Rollback is by restore;
+migration this build does not know (a newer database) is refused. Pending migrations are the
+versions that are not applied yet (compared as a set, not against the highest applied version):
+migration numbers are reserved by parallel work, so a lower number can ship after a higher one
+(`0002` after `0003`); it is then applied on the next read-write open, and a read-only open
+reports it as pending. Before applying migrations to an existing database the adapter writes
+`<db>.pre-migration-v<N>.bak` (`N` = the highest applied version). Rollback is by restore;
 down-migrations are not promised. Tests: fresh database, upgrade from a frozen version-1 schema
-with rows, checksum tampering, interrupted migration, newer database.
+with rows, checksum tampering, interrupted migration, newer database, a lower-numbered migration
+shipped after a higher one.
 
 ## SQLite-specific constructs and their PostgreSQL equivalents
 
@@ -326,6 +343,6 @@ sort B-trees.
 |---|---|
 | `tests/contract.rs` | the `craft-application` contract suites (event store, sessions, turns, approvals, idempotency; `run_all` and each suite) on a temp-file and an in-memory database |
 | `tests/parity.rs` | differential tests: tenancy, runtimes, workers, leases, clients, attachments, executions, provider invocations, tools, processes, policies, delegations, items, transcript anchors, usage, configuration, checkpoints, snapshots, replays give the same observable results on `MemoryStore` and `SqliteStore` |
-| `tests/migrations.rs` | fresh database has every table; upgrade from the frozen version-1 schema (`tests/fixtures/v0`) preserves rows and writes the pre-migration backup; checksum tampering; interrupted migration; newer-than-binary database; frozen baseline equals the embedded migration |
+| `tests/migrations.rs` | fresh database has every table; upgrade from the frozen version-1 schema (`tests/fixtures/v0`) preserves rows and writes the pre-migration backup; checksum tampering; interrupted migration; newer-than-binary database; a lower-numbered migration shipped later is applied (gap fill, read-only pending check, backup); frozen baseline equals the embedded migration |
 | `tests/storage.rs` | restart persistence (graceful and not), rollback atomicity under injected failure (failing precondition, trigger-injected SQL error), 64-appender stress, 32-way turn-lease / approval / idempotency races, recovery-generation and worker-slot races, readers vs writer, read-only and quota ("disk full") behaviour, corruption detection, backup, opaque future events, archive + dedupe + outbox, redaction, streaming snapshots, error hygiene, id encoding, session delete cascade |
 | `tests/plans.rs` | `EXPLAIN QUERY PLAN` of the hot queries on 50k events / 5k items |

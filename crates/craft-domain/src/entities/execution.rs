@@ -135,6 +135,56 @@ impl Execution {
         )
     }
 
+    /// Create the execution that holds a replay's (or a replay branch's) own
+    /// history.
+    ///
+    /// Unlike [`derived`](Self::derived) the new execution lives in
+    /// `target_session` (the replay session), **not** in the source's session:
+    /// a replay never writes into the session it replays. Its parent is the
+    /// replayed `source` execution, and `replay_id` ties it to the manifest.
+    /// This is the only kind of execution whose parent belongs to another
+    /// session; repositories accept it only with `replay_id` set.
+    pub fn for_replay(
+        source: &Execution,
+        target_session: SessionId,
+        kind: ExecutionKind,
+        replay_id: ReplayId,
+        runtime_version: impl Into<String>,
+        now: DateTime<Utc>,
+    ) -> DomainResult<Self> {
+        if !matches!(kind, ExecutionKind::Replay | ExecutionKind::Branch) {
+            return Err(ValidationError::new(
+                "kind",
+                "a replay execution is of kind Replay or Branch",
+            )
+            .into());
+        }
+        if target_session == source.session_id {
+            return Err(ValidationError::new(
+                "session_id",
+                "a replay execution never lives in the replayed session",
+            )
+            .into());
+        }
+        let mut e = Self::build(
+            target_session,
+            kind,
+            Some(source.id),
+            runtime_version.into(),
+            now,
+        )?;
+        e.replay_id = Some(replay_id);
+        Ok(e)
+    }
+
+    /// Whether this execution's parent may belong to another session (a
+    /// replay or branch execution created by [`for_replay`](Self::for_replay)).
+    #[must_use]
+    pub fn allows_cross_session_parent(&self) -> bool {
+        self.replay_id.is_some()
+            && matches!(self.kind, ExecutionKind::Replay | ExecutionKind::Branch)
+    }
+
     fn build(
         session_id: SessionId,
         kind: ExecutionKind,

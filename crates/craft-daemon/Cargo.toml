@@ -41,6 +41,7 @@ craft-artifacts = { workspace = true }
 craft-tools = { workspace = true }
 craft-mcp = { workspace = true }
 craft-runtime = { workspace = true }
+craft-replay = { workspace = true }
 craft-server = { workspace = true }
 craft-skills = { workspace = true }
 async-trait = { workspace = true }

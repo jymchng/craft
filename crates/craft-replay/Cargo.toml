@@ -1,0 +1,32 @@
+[package]
+name = "craft-replay"
+description = "Replay execution plane: recorded provider and tool hosts, the replay-aware turn runner (PRD 04 section 11)"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+# Dependency rule (ADR 0019): like craft-runtime, never depends on craft-server,
+# craft-client, craft-tui, craft-cli or craft-storage. The control-plane side of
+# replay (manifests, comparison, timelines) lives in craft-application.
+[dependencies]
+craft-domain = { workspace = true }
+craft-application = { workspace = true }
+craft-runtime = { workspace = true }
+craft-provider = { workspace = true }
+craft-observability = { workspace = true }
+async-trait = { workspace = true }
+chrono = { workspace = true }
+serde_json = { workspace = true }
+tokio-util = { workspace = true }
+tracing = { workspace = true }
+
+[dev-dependencies]
+craft-application = { workspace = true, features = ["memory"] }
+craft-provider-testing = { path = "../craft-provider-testing" }
+serde = { workspace = true }
+tokio = { workspace = true, features = ["test-util"] }

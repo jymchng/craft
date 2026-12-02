@@ -46,6 +46,7 @@ mod retention;
 mod runtime;
 mod session;
 mod snapshot;
+mod span;
 mod tenancy;
 mod tool;
 mod transcript;
@@ -97,8 +98,8 @@ pub use recovery::{
 };
 pub use redaction::{RedactionMode, RedactionRecord, RedactionTarget};
 pub use replay::{
-    ComparisonPolicy, Divergence, DivergenceKind, NewReplay, ReplayConfiguration, ReplayManifest,
-    ReplayMode,
+    ComparisonPolicy, ComparisonSettings, Divergence, DivergenceKind, DivergenceSide, NewReplay,
+    ReplayConfiguration, ReplayInputs, ReplayManifest, ReplayMode, TextComparison,
 };
 pub use retention::{
     RetainedData, RetentionPeriod, RetentionPolicy, RetentionScope, resolve_retention,
@@ -109,6 +110,7 @@ pub use session::{
     Session, SessionConfig, SessionStatusView, ToolPermissions,
 };
 pub use snapshot::{SESSION_SNAPSHOT_SCHEMA_VERSION, SessionSnapshot, Snapshot, SnapshotKind};
+pub use span::{SpanKind, SpanRecord, SpanStatus, span_id_for};
 pub use tenancy::{
     AuthenticationIdentity, EnvironmentConfiguration, Organization, Project, User, Workspace,
     WorkspaceKind,

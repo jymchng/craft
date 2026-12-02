@@ -31,6 +31,7 @@ missed from durable history.
 | `craft-mcp` | Model Context Protocol client: stdio/HTTP servers whose tools run through the tool lifecycle ([guide](docs/extensions/mcp.md)). |
 | `craft-runtime` | Agent loop and context engine. |
 | `craft-skills` | Agent Skills (`SKILL.md`, as installed by `npx skills add`): discovery, validation, lock-file integrity, progressive disclosure. See [docs/extensions/skills.md](docs/extensions/skills.md). |
+| `craft-replay` | Replay execution plane: recorded provider and tool hosts, the replay-aware turn runner ([docs](docs/architecture/replay.md)). |
 | `craft-client` | The Rust SDK for the protocol: transports, typed API, replayable subscriptions. |
 | `craft-cli` | The `craft` executable: a protocol client plus daemon management and local diagnostics. |
 | `craft-tui` | Terminal UI client. Skeleton only: `run()` reports that it is not implemented. |

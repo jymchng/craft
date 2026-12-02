@@ -467,6 +467,7 @@ fn sample_prd04(t: EventType) -> EventPayload {
             source_sequence: Some(Sequence::new(7).unwrap()),
             replay_sequence: Some(Sequence::new(7).unwrap()),
             description: "different tool order".into(),
+            divergence: None,
         }),
         T::SessionPermissionModeChanged => {
             P::SessionPermissionModeChanged(SessionPermissionModeChangedPayload {

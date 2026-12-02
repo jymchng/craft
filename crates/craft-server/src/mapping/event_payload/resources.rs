@@ -27,9 +27,12 @@
 //! * `permission.evaluated` without a tool execution: `tool_invocation_id`,
 //!   `tool_execution_id` and `tool_name` are absent (never invented); the
 //!   `category` says what was evaluated.
-//! * `replay.*`: the server has no replay store yet, so the manifest is built
-//!   from the event alone (`replay.started` / `.completed` / `.failed` know
-//!   only the id and the status).
+//! * `replay.*`: the manifest is the stored one (current state, like every
+//!   other resource), with the status the event announces; only when the
+//!   manifest is gone (deleted session data) is it rebuilt from the event
+//!   alone. `replay.diverged` carries the structured divergence recorded with
+//!   the event; events written before that field existed get index 0 and no
+//!   sides.
 
 use chrono::{DateTime, Utc};
 use craft_domain::entities as d;
@@ -490,6 +493,17 @@ impl Ctx<'_> {
         status: &str,
         extra: Value,
     ) -> HandlerResult<Value> {
+        if let Some(m) = self.l.replays.get(id) {
+            let mut replay = super::super::debug::manifest(m)?;
+            if let Ok(s) = from_json::<w::ReplayStatus>(json!(status)) {
+                // The status this event announces (a cancelled replay stays
+                // `cancelled` on its failure event).
+                if !(status == "failed" && replay.status == w::ReplayStatus::Cancelled) {
+                    replay.status = s;
+                }
+            }
+            return to_value(&we::ReplayEventPayload { replay });
+        }
         let mut v = json!({
             "id": id.to_string(),
             "session_id": self.session_id(),
@@ -1112,6 +1126,18 @@ pub(super) fn payload(ev: &Event, l: &Loaded) -> HandlerResult<Value> {
             "failed",
             json!({ "completed_at": c.at(), "error": to_value(&error_summary(&p.error))? }),
         ),
+        P::ReplayDiverged(p) if p.divergence.is_some() => {
+            let d = p
+                .divergence
+                .as_deref()
+                .map(super::super::debug::divergence)
+                .transpose()?;
+            let payload: we::ReplayDivergedPayload = from_json(json!({
+                "replay_id": p.replay_id.to_string(),
+                "divergence": d,
+            }))?;
+            to_value(&payload)
+        }
         P::ReplayDiverged(p) => {
             let payload: we::ReplayDivergedPayload = from_json(json!({
                 "replay_id": p.replay_id.to_string(),

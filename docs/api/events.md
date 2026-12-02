@@ -637,7 +637,7 @@ belong to the replay's own execution.
 | `replay.started` | `ReplayEventPayload` | Replay started. |
 | `replay.completed` | `ReplayEventPayload` | Replay finished (divergences, if any, are reported separately). |
 | `replay.failed` | `ReplayEventPayload` | Replay failed. |
-| `replay.diverged` | `ReplayDivergedPayload` | A divergence from the original was detected. |
+| `replay.diverged` | `ReplayDivergedPayload` | A divergence from the original was detected. The wire `divergence` carries the index, kind, both sides and links (provider invocation, tool invocation, message) recorded with the event; events written before that was recorded have index 0 and no sides. Appended to the **replay session**, never to the source session. |
 
 ### PRD 04 names
 

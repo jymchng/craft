@@ -36,9 +36,11 @@ impl SecretDetector for RedactorSecretDetector {
         if let Some(rule) = BuiltinSecretDetector.detect(text) {
             return Some(rule);
         }
+        // A rule may match and still leave the text unchanged (a `key: value`
+        // pair whose key is not sensitive): only an actual change is a secret.
         match self.redactor.redact_str(text) {
-            Cow::Owned(_) => Some(REDACTOR_RULE),
-            Cow::Borrowed(_) => None,
+            Cow::Owned(redacted) if redacted != text => Some(REDACTOR_RULE),
+            _ => None,
         }
     }
 }
@@ -62,5 +64,12 @@ mod tests {
         let token = format!("{}{}", concat!("gh", "p_"), "c".repeat(36));
         assert!(d.detect(&token).is_some());
         assert_eq!(d.detect("Run `make probe-7731` before pushing."), None);
+        // Markdown labels look like `key: value` pairs but redact nothing.
+        assert_eq!(
+            d.detect(
+                "Run `make dist`.\n**Why:** it embeds the version.\n**How to apply:** always."
+            ),
+            None
+        );
     }
 }

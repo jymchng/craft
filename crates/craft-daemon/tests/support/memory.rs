@@ -74,13 +74,21 @@ pub async fn save_then_view_in_a_fresh_session(
     start_turn(&client, &a.session_id, "Remember: we build with make dist.").await;
     let events = events_until(&mut sub_a, "turn.completed").await;
     let seen = types(&events);
-    assert!(seen.contains(&"tool.execution.completed"), "{seen:?}");
+    let failures: Vec<String> = events
+        .iter()
+        .filter(|e| e.event_type == "tool.execution.failed")
+        .map(|e| serde_json::to_string(e).unwrap_or_default())
+        .collect();
+    assert!(
+        seen.contains(&"tool.execution.completed"),
+        "{seen:?}\n{failures:?}"
+    );
     assert!(
         !seen.contains(&"permission.requested"),
         "memory writes must not prompt: {seen:?}"
     );
-    assert!(seen.contains(&"memory.saved"), "{seen:?}");
     let chats = chat_requests(&provider);
+    assert!(seen.contains(&"memory.saved"), "{seen:?}\n{failures:?}");
     assert_eq!(chats.len(), 2);
     // The first request already had the (empty) index and the tool.
     assert!(system_text(&chats[0]).contains("No memories are saved for this project yet"));

@@ -80,8 +80,18 @@ fn two_hubs_share_pins_and_an_approval_in_one_clears_the_others_attention() {
             s.contains("1 need you") && s.contains("approval")
         });
     }
-    // Alice approves from the peek: number, then Enter.
+    // Alice approves from the peek: number, then Enter. The attention can
+    // arrive before the approval itself is listed: peek until the request
+    // is there; if the prompt did not open with it, Space closes the panel
+    // and Space again opens it with the prompt.
     alice.send(" ");
+    alice.wait_for("the request in the peek", WAIT, |s| {
+        s.contains("Approve once") || s.contains("Space again shows the approval prompt")
+    });
+    if !alice.screen().contains("Approve once") {
+        alice.send(" ");
+        alice.send(" ");
+    }
     alice.wait_for("the approval prompt", WAIT, |s| s.contains("Approve once"));
     alice.send("1");
     alice.send(keys::ENTER);

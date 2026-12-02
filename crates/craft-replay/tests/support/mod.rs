@@ -457,6 +457,7 @@ impl World {
                     text: text.to_owned(),
                     idempotency_key: None,
                     queue_if_busy: false,
+                    skills: Vec::new(),
                 },
             )
             .await
@@ -523,6 +524,7 @@ impl World {
                         executor_id: ExecutorId::new(),
                     },
                     resume: false,
+                    activated_skills: Vec::new(),
                 },
                 Arc::clone(&self.gateway),
                 cancel,

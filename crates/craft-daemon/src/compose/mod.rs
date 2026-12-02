@@ -191,27 +191,28 @@ pub async fn build(
     let skills = skills::build(&options.skills);
     let usage: Arc<dyn UsageRepo> = Arc::new(storage.store.clone());
     // Session controls: model catalog, usage records and workspace views.
-    let services = Services::new(Arc::clone(&ctx)).with_extensions(ServiceExtensions {
-        catalog: Arc::new(RegistryModelCatalog::new(&providers)),
-        usage: Some(Arc::clone(&usage)),
-        inspector: Arc::new(ExecutorWorkspaceInspector::new(
-            Arc::clone(&execution.executor),
-            Arc::clone(&redactor),
-        )),
-        controls: ControlsConfig {
-            compaction_threshold: Some(runtime::context_config().compaction_threshold),
-        },
-    })
-    // Replay and debugging: the replay-aware runner is installed by
-    // `runtime::worker`, so executing replay modes are enabled here; export
-    // bundles are sanitized with the shared redactor and stored as artifacts.
-    .with_debugging(
-        Some(Arc::new(craft_replay::ReplayCapability)),
-        Some(Arc::new(craft_replay::RedactingSanitizer::new(Arc::clone(
-            &redactor,
-        )))),
-        Some(Arc::clone(&storage.artifacts) as _),
-    );
+    let services = Services::new(Arc::clone(&ctx))
+        .with_extensions(ServiceExtensions {
+            catalog: Arc::new(RegistryModelCatalog::new(&providers)),
+            usage: Some(Arc::clone(&usage)),
+            inspector: Arc::new(ExecutorWorkspaceInspector::new(
+                Arc::clone(&execution.executor),
+                Arc::clone(&redactor),
+            )),
+            controls: ControlsConfig {
+                compaction_threshold: Some(runtime::context_config().compaction_threshold),
+            },
+        })
+        // Replay and debugging: the replay-aware runner is installed by
+        // `runtime::worker`, so executing replay modes are enabled here; export
+        // bundles are sanitized with the shared redactor and stored as artifacts.
+        .with_debugging(
+            Some(Arc::new(craft_replay::ReplayCapability)),
+            Some(Arc::new(craft_replay::RedactingSanitizer::new(Arc::clone(
+                &redactor,
+            )))),
+            Some(Arc::clone(&storage.artifacts) as _),
+        );
 
     let tools = tools::build(
         config, &ctx, &storage, &execution, &redactor, &metrics, policies,

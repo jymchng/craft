@@ -468,6 +468,7 @@ async fn compact_is_refused_while_a_turn_is_active_or_queued() {
                 text: "hello".into(),
                 idempotency_key: None,
                 queue_if_busy: false,
+                skills: Vec::new(),
             },
         )
         .await
@@ -515,6 +516,7 @@ async fn context_reports_only_known_numbers() {
                 text: "hello".into(),
                 idempotency_key: None,
                 queue_if_busy: false,
+                skills: Vec::new(),
             },
         )
         .await

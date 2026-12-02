@@ -110,6 +110,7 @@ fn documented(t: EventType) -> Documented {
         | T::SessionForked => doc!(we::SessionEventPayload, Record("session")),
         T::SessionStatusChanged => doc!(we::SessionStatusChangedPayload, Event),
         T::SessionExecutionModeChanged => doc!(we::ExecutionModeChangedPayload, Event),
+        T::SessionPermissionModeChanged => doc!(we::PermissionModeChangedPayload, Event),
         T::SessionAttached | T::SessionDetached => {
             doc!(we::SessionAttachmentPayload, Record("attachment"))
         }

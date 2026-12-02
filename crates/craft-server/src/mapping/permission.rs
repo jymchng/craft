@@ -17,11 +17,8 @@
 use chrono::{DateTime, Utc};
 use craft_application::services::{EffectivePolicy, GrantOutcome, PolicySource};
 use craft_domain::entities::{
-    ApprovalDecision, ApprovalRequest, CategoryFilter, GrantScope, PolicyEffect, PolicyScope,
-    TargetFilter,
+    ApprovalDecision, ApprovalRequest, CategoryFilter, GrantScope, PolicyScope, TargetFilter,
 };
-use craft_domain::events::payloads::{PermissionEvaluatedPayload, PermissionRequestedPayload};
-use craft_domain::events::{Event, EventPayload};
 use craft_protocol::dto::{
     self as dto, ApprovalDecision as WireDecision, ApprovalRequest as WireApproval, ApprovalScope,
     EffectivePolicyRule, GrantResult,
@@ -32,7 +29,6 @@ use craft_protocol::ids::{
 use serde_json::{Value, json};
 
 use super::common::{HandlerResult, enum_to_wire, wire};
-use super::execution::rewire;
 
 fn decision(d: &ApprovalDecision) -> HandlerResult<WireDecision> {
     Ok(WireDecision {

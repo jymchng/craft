@@ -1,6 +1,7 @@
 //! `RedactingTelemetrySink` (feature `observability`): the last line of
 //! defence that keeps secrets out of exported telemetry.
 #![cfg(feature = "observability")]
+#![allow(clippy::unwrap_used, clippy::expect_used)] // test helpers outside #[test] fns
 
 use std::sync::{Arc, Mutex};
 use std::time::Duration;

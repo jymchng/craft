@@ -148,3 +148,61 @@ impl StorageConfig {
         Ok(())
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn rejected(config: &StorageConfig) -> String {
+        match config.validate() {
+            Err(StorageError::Config(m)) => m,
+            other => panic!("expected a configuration error, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn defaults_are_valid_and_memory_has_no_path() {
+        let file = StorageConfig::file("/var/lib/craft/craft.db");
+        file.validate().unwrap();
+        assert_eq!(file.path(), Some(Path::new("/var/lib/craft/craft.db")));
+        assert_eq!(file.synchronous, Synchronous::Normal);
+        assert!(file.backup_before_migration);
+
+        let memory = StorageConfig::memory();
+        memory.validate().unwrap();
+        assert_eq!(memory.location, Location::Memory);
+        assert_eq!(memory.path(), None);
+        // Memory databases share every other default with file databases.
+        assert_eq!(memory.max_append_batch, file.max_append_batch);
+    }
+
+    #[test]
+    fn unusable_limits_are_rejected() {
+        let ok = StorageConfig::file("craft.db");
+
+        let mut c = ok.clone();
+        c.read_pool_size = 0;
+        assert_eq!(rejected(&c), "read_pool_size must be >= 1");
+
+        let mut c = ok.clone();
+        c.max_document_bytes = 0;
+        assert_eq!(rejected(&c), "size limits must be > 0");
+        let mut c = ok.clone();
+        c.max_event_payload_bytes = 0;
+        assert_eq!(rejected(&c), "size limits must be > 0");
+
+        let mut c = ok.clone();
+        c.max_append_batch = 0;
+        assert_eq!(rejected(&c), "max_append_batch must be >= 1");
+
+        let mut c = ok;
+        c.partial_stream_policy = PartialStreamPolicy::Periodic {
+            every_chars: 0,
+            every_millis: 100,
+        };
+        assert!(rejected(&c).contains("periodic thresholds"));
+
+        let c = StorageConfig::file(PathBuf::new());
+        assert_eq!(rejected(&c), "database path is empty");
+    }
+}

@@ -24,10 +24,17 @@ when this file and the code disagree
 | Leave (sessions keep running) | Ctrl+C twice, Ctrl+Q, `/exit` |
 | Scroll | PgUp / PgDn, Ctrl+Home / Ctrl+End, the mouse wheel |
 | Expand everything | Ctrl+O |
-| Expand one item | Ctrl+Up / Ctrl+Down to focus it, Enter |
-| Sessions, tasks, approvals | Ctrl+S, Ctrl+T, Alt+A |
-| Any command | F2 or Ctrl+G |
-| Help | F1 |
+| Expand one item | Ctrl+Up / Ctrl+Down to focus it, Enter; or click it |
+| Search the conversation | Ctrl+F (Enter: older match, Esc: close) |
+| Jump between your prompts | Alt+{ / Alt+} |
+| Search earlier inputs | Ctrl+R (Ctrl+S: this workspace / session / all) |
+| Put the draft aside, bring it back | Ctrl+S |
+| Edit the draft in `$EDITOR` | Ctrl+G |
+| Take back queued input | Up on an empty composer; Esc returns all of it |
+| Copy the last response | `/copy` (`/copy 2` the one before) |
+| Sessions, tasks, approvals | Ctrl+S (empty composer, nothing stashed), Ctrl+T, Alt+A |
+| Any command | F2 (Ctrl+G outside the composer) |
+| Shortcuts, help | `?` on an empty composer, F1 |
 
 ## Scopes
 
@@ -35,6 +42,9 @@ when this file and the code disagree
 |---|---|
 | `global` | always (lowest priority) |
 | `component:composer` | the conversation has the focus |
+| `component:composer-empty` | the composer is empty (in front of the composer scope; `?` is text otherwise) |
+| `component:history-search` | Ctrl+R history search is active |
+| `component:transcript-search` | Ctrl+F transcript search is active |
 | `component:transcript` | a transcript item is focused (in front of the composer scope) |
 | `component:approval` | the approval prompt is shown (in front of the composer scope) |
 | `component:approval-comment` | a comment is being typed in the prompt |
@@ -83,12 +93,14 @@ A key that no binding claims is text for the focused input.
 | component:composer | Alt+Up | `composer.edit_queued` | Edit the newest queued input |
 | component:composer | Esc | `composer.escape` | Close popup / interrupt the turn |
 | component:composer | Alt+v | `composer.expand_pastes` | Show collapsed pastes |
+| component:composer | Ctrl+g | `composer.external_editor` | Edit in $EDITOR |
 | component:composer | Ctrl+n | `composer.history_next` | Next input |
 | component:composer | Ctrl+p | `composer.history_prev` | Previous input |
 | component:composer | Ctrl+r | `composer.history_search` | Search the input history |
 | component:composer | Alt+Enter | `composer.newline` | New line |
 | component:composer | Ctrl+j | `composer.newline` | New line |
 | component:composer | Shift+Enter | `composer.newline` | New line |
+| component:composer | Ctrl+s | `composer.stash` | Stash or restore the draft |
 | component:composer | Alt+s | `composer.steer` | Send to the running turn now |
 | component:composer | Ctrl+Enter | `composer.steer` | Send to the running turn now |
 | component:composer | Enter | `composer.submit` | Send / run |
@@ -98,10 +110,14 @@ A key that no binding claims is text for the focused input.
 | component:composer | Ctrl+Down | `transcript.focus_next` | Focus the next item |
 | component:composer | Alt+k | `transcript.focus_prev` | Focus the previous item |
 | component:composer | Ctrl+Up | `transcript.focus_prev` | Focus the previous item |
+| component:composer | Alt+} | `transcript.next_prompt` | Jump to the next prompt |
+| component:composer | Alt+{ | `transcript.prev_prompt` | Jump to the previous prompt |
+| component:composer | Ctrl+f | `transcript.search` | Search the transcript |
 | component:composer | Ctrl+Home | `ui.first` | First / oldest |
 | component:composer | Ctrl+End | `ui.last` | Last / newest |
 | component:composer | PageDown | `ui.page_down` | Page down |
 | component:composer | PageUp | `ui.page_up` | Page up |
+| component:composer-empty | ? | `composer.shortcuts` | Show shortcuts |
 | component:dialog | y | `dialog.yes` | Confirm |
 | component:dialog | Esc | `ui.cancel` | Cancel / close |
 | component:dialog | n | `ui.cancel` | Cancel / close |
@@ -113,6 +129,7 @@ A key that no binding claims is text for the focused input.
 | component:form | Left | `ui.prev_tab` | Previous tab or choice |
 | component:form | Shift+Tab | `ui.up` | Up |
 | component:form | Up | `ui.up` | Up |
+| component:history-search | Ctrl+s | `composer.history_scope` | Search this session, workspace or all |
 | component:list | Enter | `ui.activate` | Activate |
 | component:list | Esc | `ui.cancel` | Cancel / close |
 | component:list | q | `ui.cancel` | Cancel / close |
@@ -138,6 +155,8 @@ A key that no binding claims is text for the focused input.
 | component:search | Esc | `ui.cancel` | Cancel / close |
 | component:transcript | Tab | `transcript.open_child` | Open the child session |
 | component:transcript | Enter | `transcript.toggle` | Expand / collapse the focused item |
+| component:transcript-search | Ctrl+f | `transcript.search_next` | Next (older) match |
+| component:transcript-search | Enter | `transcript.search_next` | Next (older) match |
 | screen:sessions | n | `nav.new-session` | New session form |
 | screen:sessions | x | `ui.archive` | Archive selected |
 | screen:sessions | / | `ui.search` | Search |
@@ -150,9 +169,18 @@ Notes:
   terminal at start-up and enables the protocol when it is there. Elsewhere
   Shift+Enter arrives as Enter and submits; use Ctrl+J or Alt+Enter.
 * **Esc** in the composer does the first thing that applies: close the
-  completion popup, cancel history search, leave the transcript focus,
-  dismiss an error notification and interrupt the running turn, return to the
-  newest content. It never discards the draft.
+  completion popup, leave vim insert or visual mode, close transcript search,
+  cancel history search, leave the transcript focus, close the shortcuts
+  panel, dismiss an error notification and interrupt the running turn
+  (queued inputs come back into the composer), return to the newest content.
+  It never discards the draft.
+* **Ctrl+S** and **Ctrl+G** follow Claude Code in the composer (stash, external
+  editor) and keep Craft's meaning everywhere else (sessions, palette). With
+  an empty composer and nothing stashed, Ctrl+S still opens the sessions.
+* **Vim mode** (`editor_mode = "vim"`) adds normal and visual modes to the
+  composer: `h l j k w b e 0 ^ $ gg G`, counts, `d c y` with motions and
+  doubled, `x X D C s S r p P u`, `i a I A o O`, `v`. These keys are the vim
+  model's own, like the editing keys below.
 * **Ctrl+C** clears the draft and keeps it in the history (Up brings it
   back). With an empty draft the first press asks, and a second press within
   800 ms leaves. Leaving only detaches this client.
@@ -161,7 +189,8 @@ Notes:
   and `r` approve once, approve for the session (when offered) and reject.
 * Up and Down in the composer move in the completion popup when it is open,
   between focused transcript items when one is focused, and in the text
-  otherwise (history at the first and last line).
+  otherwise (history at the first and last line). Up on an empty composer
+  first takes back the newest queued input.
 
 ## Editing text in the composer
 
@@ -179,6 +208,7 @@ commands and cannot be rebound.
 | Ctrl+W, Alt+Backspace / Alt+D | delete the word before / after the cursor |
 | Ctrl+K / Ctrl+U | delete to the end / start of the line |
 | Ctrl+Y | paste what was last deleted with Ctrl+K, Ctrl+U, Ctrl+W or Alt+D |
+| Alt+Y | right after Ctrl+Y: replace it with an earlier deletion |
 | Ctrl+Z, Ctrl+_ | undo |
 <!-- /generated:editing -->
 

@@ -1,0 +1,29 @@
+---
+source: crates/craft-tui/src/testing/snapshot_tests.rs
+assertion_line: 639
+expression: "h.screen(80, 24)"
+---
+craft · api-server · Fix the flaky login test
+❯ Run the login tests.
+
+✔ Read 2 files  (ctrl+o to expand)
+
+✔ bash(cargo test login)
+  ⎿ test login::case_1 ... ok
+    test login::case_2 ... ok
+    test login::case_3 ... ok
+    … +6 lines (ctrl+o to expand)
+
+✘ bash(cargo clippy)  failed
+  ⎿ error: unused variable `token`
+      --> tests/login.rs:44:9
+
+  completed in 12s · 1.8k in / 412 out tokens
+
+
+
+
+
+── search transcript: case_2_  1 match · enter older · esc to close ────────────
+❯ Message craft, / for commands, @ for paths
+completed · craft-large · src/api-server (fix/login)                     F1 help

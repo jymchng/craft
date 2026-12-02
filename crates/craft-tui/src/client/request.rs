@@ -42,6 +42,11 @@ pub enum SessionOp {
     },
     /// `session.set_execution_mode`.
     SetMode(ExecutionMode),
+    /// `session.update` with a new title.
+    Rename {
+        /// The new title.
+        title: String,
+    },
 }
 
 impl SessionOp {
@@ -57,6 +62,7 @@ impl SessionOp {
             Self::Archive => "archive",
             Self::Fork { .. } => "fork",
             Self::SetMode(_) => "mode change",
+            Self::Rename { .. } => "rename",
         }
     }
 }

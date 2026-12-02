@@ -1,0 +1,29 @@
+---
+source: crates/craft-tui/src/testing/snapshot_tests.rs
+assertion_line: 30
+expression: "h.screen(*width, *height)"
+---
+craft · api-server · Fix the flaky login test
+✔ bash(cargo test login)
+  ⎿ test login::case_1 ... ok
+    test login::case_2 ... ok
+    test login::case_3 ... ok
+    test login::case_4 ... ok
+    test login::case_5 ... ok
+    test login::case_6 ... ok
+    test login::case_7 ... ok
+    test login::case_8 ... ok
+    test login::case_9 ... ok
+
+✘ bash(cargo clippy)  failed
+  ⎿ error: unused variable `token`
+      --> tests/login.rs:44:9
+
+● One lint is left in tests/login.rs.
+  10:00:00Z · craft-large
+
+  completed in 12s · 1.8k in / 412 out tokens
+
+── Showing detailed transcript · ctrl+o to toggle ──────────────────────────────
+❯ Message craft, / for commands, @ for paths
+completed · craft-large · src/api-server (fix/login)                      ? help

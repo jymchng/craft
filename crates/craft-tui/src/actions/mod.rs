@@ -18,6 +18,7 @@ use craft_protocol::methods::SessionCreateParams;
 use crate::client::{ClientRequest, RequestId};
 use crate::commands::CommandId;
 use crate::commands::keybindings::KeyChord;
+use crate::components::editor::HistoryEntry;
 use crate::navigation::RouteId;
 use crate::state::NoticeLevel;
 use crate::themes::ThemeId;
@@ -108,6 +109,13 @@ pub enum ComposerAction {
     /// Send the composer text (or, when it is empty, the oldest queued
     /// input) to the running turn instead of queueing it.
     Steer,
+    /// Ctrl+S: put the draft aside, or bring the stashed draft back (with
+    /// nothing to stash or restore: the session browser).
+    Stash,
+    /// Edit the draft in the external editor (`$VISUAL`, `$EDITOR`).
+    ExternalEditor,
+    /// Show or hide the shortcuts panel (`?` on an empty composer).
+    Shortcuts,
 }
 
 /// Actions of the approval prompt.
@@ -149,6 +157,10 @@ pub enum UiAction {
     Input(KeyChord),
     /// Pasted text for the focused input.
     Paste(String),
+    /// A left click at `(column, row)` of the terminal.
+    Click(u16, u16),
+    /// Put text on the clipboard (`/copy`).
+    Copy(String),
     /// A presentation command defined by the current screen (by name), such
     /// as `"search"`, `"follow"` or `"filter"`.
     Screen(String),
@@ -240,6 +252,8 @@ pub enum AppCommand {
     },
     /// Change the execution mode of the open session.
     SetMode(ExecutionMode),
+    /// Give the open session a new title.
+    Rename(String),
     /// Attach this client to the open session.
     Attach,
     /// Detach from the open session and close it locally.
@@ -405,4 +419,11 @@ pub enum Effect {
     Bell,
     /// Leave the event loop.
     Quit,
+    /// Hand the terminal to the user's editor (`$VISUAL`, `$EDITOR`) to edit
+    /// this text; the result comes back as [`InputEvent::Edited`](crate::events::InputEvent::Edited).
+    ExternalEditor(String),
+    /// Put the text on the system clipboard (OSC 52).
+    Clipboard(String),
+    /// Give a remembered input to the host's prompt history store.
+    RememberPrompt(HistoryEntry),
 }

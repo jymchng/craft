@@ -1,0 +1,45 @@
+---
+source: crates/craft-tui/src/testing/snapshot_tests.rs
+assertion_line: 30
+expression: "h.screen(*width, *height)"
+---
+craft · api-server · Fix the flaky login test
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+                                          No messages yet. Type below to start.
+
+
+
+
+
+
+
+
+
+
+
+
+  / commands                              ctrl+enter send to the running turn n…  f2 command palette
+  @ file paths                            esc close popup / interrupt the turn    ctrl+t background tasks
+  ctrl+j new line                         ctrl+o toggle the detailed view         alt+a pending approvals
+  ctrl+r search the input history         ctrl+f search the transcript            f1 help and keyboard shortcuts
+  ctrl+s stash or restore the draft       ctrl+up focus the previous item
+  ctrl+g edit in $EDITOR                  alt+{ jump to the previous prompt
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+❯ Message craft, / for commands, @ for paths
+completed · craft-large · src/api-server (fix/login) · last turn 1.8k in / 412 out · viewing (not attached)       ? help

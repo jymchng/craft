@@ -1,0 +1,45 @@
+---
+source: crates/craft-tui/src/testing/snapshot_tests.rs
+assertion_line: 30
+expression: "h.screen(*width, *height)"
+---
+craft · api-server · Fix the flaky login test
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+                                          No messages yet. Type below to start.
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+❯ Explain this log: [Pasted text #1 +42 lines]
+completed · craft-large · src/api-server (fix/login) · last turn 1.8k in / 412 out · viewing (not attached)      F1 help

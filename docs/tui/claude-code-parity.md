@@ -49,10 +49,10 @@ Craft architecture facts that shape many rows: sessions, turns, approvals, proce
 | Classic inline renderer (scrollback-based) | UX §2 | n.a. — Craft chose alternate screen only | — | P3 · design choice |
 | `/tui` switch command | T-FS-01 | n.a. — single renderer | — | P3 |
 | In-app scrolling (PgUp/PgDn, Ctrl+Home/End), auto-follow, jump to bottom | T-FS-01 | has — PgUp/PgDn, Ctrl+Home/End, wheel; follow state in transcript | pill with new-message count if missing | P0 · core |
-| Mouse: wheel scroll | T-FS-01 | partial — wheel scrolls but mouse capture is opt-in (`mouse`, default off) | enable by default or auto-detect | P0 |
-| Mouse: click to expand a collapsed item, click to place cursor, select and copy | T-FS-01, Doc(fullscreen) | missing — no click, drag, selection or copy action; keyboard focus (Ctrl+Up/Down) and Enter expand one item | TUI | P1 · parity with fullscreen |
-| Clipboard: OSC 52, native tool, tmux buffer; copy on select | Doc(fullscreen) | missing — clipboard capability is detected in `terminal/mod.rs`, no copy command exists | TUI | P1 · needed because the alt screen blocks native selection |
-| Transcript mode with search (`/`, `n/N`), `{ }` prompt jumps, write to scrollback, open in `$EDITOR` | T-FS-01, Doc(fullscreen) | partial — Ctrl+O detail view and item focus exist; no search, prompt jumps or export | TUI | P1 · long sessions |
+| Mouse: wheel scroll | T-FS-01 | has (WP6) — mouse reporting is on by default (`mouse = false` turns it off); native selection then needs Shift+drag | — | P0 |
+| Mouse: click to expand a collapsed item, click to place cursor, select and copy | T-FS-01, Doc(fullscreen) | partial (WP6) — a click expands or collapses the entry under it; no click-to-place-cursor, drag selection or copy on select | TUI: in-app selection | P1 · parity with fullscreen |
+| Clipboard: OSC 52, native tool, tmux buffer; copy on select | Doc(fullscreen) | partial (WP6) — `/copy [N]` puts a response's Markdown source on the clipboard with OSC 52 (works over SSH and in tmux with `set-clipboard on`); no native tool, no copy on select | TUI: selection | P1 · needed because the alt screen blocks native selection |
+| Transcript mode with search (`/`, `n/N`), `{ }` prompt jumps, write to scrollback, open in `$EDITOR` | T-FS-01, Doc(fullscreen) | partial (WP6) — Ctrl+O detail view, item focus, Ctrl+F search with highlighted, wrapping older matches, Alt+{ / Alt+} prompt jumps; no write to scrollback (alt screen only) or transcript in `$EDITOR` | TUI: export | P1 · long sessions |
 | Sticky header with the last prompt | Doc(fullscreen) | missing | TUI | P2 |
 | Focus view (`/focus`) | T-FS-01 | missing | TUI | P2 |
 | Side diff panel with per-turn sources (`/diff`) | T-EDIT-01, Doc(interactive-mode) | partial — per-tool `FileChange` diffs render in the transcript; no workspace diff method or panel (in flight: `workspace.diff/status`) | Daemon: `workspace.diff`; TUI panel | P1 · review loop |
@@ -70,13 +70,13 @@ Craft architecture facts that shape many rows: sessions, turns, approvals, proce
 |---|---|---|---|---|
 | Enter submits; Ctrl+J, Alt+Enter, `\`+Enter, Shift+Enter newline | UX §11.2 | has — design §4 | — | P0 |
 | Emacs editing keys, kill ring, undo | UX §7 | has — design §4 (kill, yank, undo) | — | P0 |
-| Kill and yank (Ctrl+K/U/W/Y); kill-ring cycle (Alt+Y) | Doc(interactive-mode) | partial — kill and yank exist, no ring cycling | TUI | P3 |
+| Kill and yank (Ctrl+K/U/W/Y); kill-ring cycle (Alt+Y) | Doc(interactive-mode) | has (WP6) — 16-entry kill ring; Alt+Y right after Ctrl+Y cycles | — | P3 |
 | Bounded composer height with internal scroll | UX §11.1 | has — grows to max(3, rows/3) then scrolls | — | P0 |
-| History per workspace, Up/Down | UX §11.3 | has — Ctrl+P/N and history at first/last line | — | P0 |
-| Reverse history search (Ctrl+R) with scope cycling | T-COMPOSER-01 | partial — Ctrl+R search exists; no scope cycling (session, project, all) | TUI | P1 |
-| Stash and restore draft (Ctrl+S) | T-COMPOSER-01 | missing — Ctrl+S opens the sessions overlay; drafts are parked per session automatically (design §4), which covers most of the need | TUI: stash on another key | P2 |
+| History per workspace, Up/Down | UX §11.3 | has (WP6) — entries tagged with workspace and session; Up/Down browse this workspace and never lose the draft (property test); kept across runs when the host passes a `PromptHistoryStore` (the CLI does not yet) | CLI: a store | P0 |
+| Reverse history search (Ctrl+R) with scope cycling | T-COMPOSER-01 | has (WP6) — `search prompts (<scope>): <query>`; Ctrl+S cycles this workspace / this session / all sessions | — | P1 |
+| Stash and restore draft (Ctrl+S) | T-COMPOSER-01 | has (WP6) — Ctrl+S in the composer stashes (with cursor and pastes), restores on an empty composer, swaps when both exist; with neither it still opens the sessions overlay | — | P2 |
 | Recover a cleared draft | Doc(interactive-mode) | has — Ctrl+C clears and Up brings it back | — | P1 |
-| Paste collapse to a placeholder; expand | T-COMPOSER-01 | has — `[paste #n: N lines]`, Alt+V expands | — | P1 |
+| Paste collapse to a placeholder; expand | T-COMPOSER-01 | has (WP6) — Claude Code's `[Pasted text #N +L lines]` above 8 lines or 800 bytes, expanded on send, Alt+V expands in place | — | P1 |
 | Image paste as chips | Doc(interactive-mode) | missing — the server rejects `artifact_ids` inputs ("not supported yet") | Daemon: image input; TUI | P2 |
 | Invisible-character stripping on paste | Doc(interactive-mode) | has — paste is sanitised (design §4) | — | P2 |
 | `/` command completion, two columns, descriptions | UX §11.5 | has | — | P0 |
@@ -89,20 +89,20 @@ Craft architecture facts that shape many rows: sessions, turns, approvals, proce
 | `!` shell mode | T-BANG-01 | missing | Daemon: run a user shell command into context | P1 · common |
 | `#` memory shortcut | Claim(S50) | n.a. — removed upstream | — | P3 |
 | Emoji shortcodes | Doc(interactive-mode) | missing | TUI | P3 |
-| `?` shortcut panel | UX §7 | has — F1 help generated from the registry (`?` itself not bound) | optional `?` alias | P1 |
-| External editor (Ctrl+G, Ctrl+X Ctrl+E) | Doc(interactive-mode) | missing — Ctrl+G is the palette | TUI: bind another key | P1 · long prompts |
+| `?` shortcut panel | UX §7 | has (WP6) — `?` on an empty composer toggles a panel generated from the registry; the status line says `? for shortcuts`; F1 remains the full help | — | P1 |
+| External editor (Ctrl+G, Ctrl+X Ctrl+E) | Doc(interactive-mode) | has (WP6) — Ctrl+G in the composer (the palette keeps F2, and Ctrl+G elsewhere) opens `$VISUAL`/`$EDITOR` through an effect; no Ctrl+X chord (chords are not supported) | — | P1 · long prompts |
 | Prompt suggestions | Doc(interactive-mode) | missing | Daemon: suggestion call | P3 |
 | Spell check | Doc(interactive-mode) | missing | TUI | P3 |
 | Voice dictation | Doc(voice-dictation) | n.a. — account feature | — | P3 |
-| Vim editing mode | T-CFG-01 | missing | TUI: modal editor in the composer | P2 · loyal users |
+| Vim editing mode | T-CFG-01 | has (WP6) — `editor_mode = "vim"`: insert, normal, visual; `-- INSERT --`, `-- NORMAL --`, `-- VISUAL --` on the composer rule; Esc leaves insert mode instead of interrupting | CLI: map `editorMode` | P2 · loyal users |
 | Queue while busy; list of queued input | UX §11.4 | has — local queue shown above the composer | — | P0 |
-| Take back queued input | UX §11.4 | has — Alt+Up edit, `/unqueue` | — | P1 |
+| Take back queued input | UX §11.4 | has (WP6) — Up on an empty composer takes the newest back (Alt+Up too); Esc interrupts and moves every queued input back into the composer; `/unqueue` | — | P1 |
 | Send now / steer the running turn | Doc(interactive-mode) | partial — Alt+S and `turn.steer` exist; daemon runner ignored the steer inbox (in flight) | Daemon: honour steer | P1 |
 | Queue-only submit; mid-turn injection | Doc(keybindings) | partial — local queue sends one by one | TUI | P2 |
 | Interrupt (Esc) | UX §7 | has | — | P0 |
 | Double-press Ctrl+C to leave | UX §7 | has — 800 ms window | — | P0 |
 | Per-session prompt colour and name on the rule | T-MISC-01 | missing | TUI + session metadata | P3 |
-| Footer hints that change with state | UX §12.1 | has — status line, toasts | — | P1 |
+| Footer hints that change with state | UX §12.1 | has (WP6) — `? for shortcuts` while idle, `esc to interrupt · enter queues · alt+s sends now` while a turn runs, `Showing detailed transcript · ctrl+o to toggle`; keys come from the registry | — | P1 |
 
 ### 2.3 Slash commands
 
@@ -181,7 +181,7 @@ Craft's commands on `main` (design §7): `/help /sessions /resume /approvals /ta
 | Bind a key to a slash command (`command:<name>`) | T-KEY-01 | partial — keys resolve to command ids that also have slash names | expose in the override file | P2 |
 | Reserved and invalid bindings are reported | T-KEY-01 | missing — not confirmed | TUI: warn (Claude Code fails silently) | P2 |
 | Dialog keys: tabs, list paging, `j/k`, number picks | UX §10.4 | has — list and approval scopes | — | P1 |
-| Transcript-mode keys (search, jump prompts, page) | T-FS-01 | partial — item focus, page and top/bottom keys; no search or prompt jumps | TUI | P1 |
+| Transcript-mode keys (search, jump prompts, page) | T-FS-01 | has (WP6) — item focus, page and top/bottom keys, Ctrl+F search, Alt+{ / Alt+} prompt jumps (no separate transcript mode, so the keys are modified) | — | P1 |
 | Selection and copy keys | Doc(keybindings) | missing | TUI | P1 |
 | Ctrl+Z suspend | Doc(interactive-mode) | missing — Ctrl+Z is undo in the composer | TUI: another key | P3 |
 | Single help overlay generated from the registry | UX §7 | has — F1 | — | P1 |
@@ -194,14 +194,14 @@ Craft's commands on `main` (design §7): `/help /sessions /resume /approvals /ta
 | Syntax highlighting in code and diffs | UX §8.2 | has — `syntect` off the render path | toggle (Ctrl+T in `/theme`) | P1 |
 | Streaming text with caret | Anim §4.6 | has — `stream.notify` deltas through `client/intake.rs` | — | P0 |
 | Tool call row: glyph, name, argument, state, duration | UX §9.1 | has | — | P0 |
-| Three-line preview with `… +N lines` and expand | UX §9.1 | has — `tool_preview_lines`, Ctrl+O, Enter on focus | full output on demand needs a tool-execution to invocation lookup | P0 |
+| Three-line preview with `… +N lines` and expand | UX §9.1 | has (WP6: `… +N lines (ctrl+o to expand)`, `Read 3 files (ctrl+o to expand)`) — `tool_preview_lines`, Ctrl+O, Enter on focus, click | full output on demand needs a tool-execution to invocation lookup | P0 |
 | Numbered diffs with word-level emphasis | UX §9.1 | has — `components/diff.rs`; word emphasis to confirm | — | P0 |
 | Grouping of reads and searches into one line | UX §9.2 | has — "Read 3 files, ran 1 search" | — | P1 |
 | Live tail of a running command | UX §9.3 | partial — `tool.execution.output` events exist; live frames are not rendered (intake handles deltas only) | TUI: render output frames; Daemon: live tool output to the hub (in flight) | P0 · long commands look hung |
 | Reasoning summary line | UX §8.1 | has — `∴` line | — | P1 |
 | Thinking time escalation wording | Anim §4.3 | has — animation system | — | P2 |
 | Turn summary (duration, tokens, cost) | UX §8.1 | has — cost empty without pricing | Daemon: pricing | P1 |
-| Detailed transcript with time and model stamps | UX §9.2 | partial — Ctrl+O expands everything; stamps not confirmed | TUI | P1 |
+| Detailed transcript with time and model stamps | UX §9.2 | has (WP6) — Ctrl+O expands everything and stamps each response `HH:MM:SSZ · <model>` (server time, UTC) | — | P1 |
 | Task checklist (todo list) | Doc(interactive-mode) | missing — no todo tool or item kind | Daemon: todo/plan item kind + tool; TUI panel | P1 · visible progress |
 | AskUserQuestion dialog (options, free text, "chat about this") | T-PLAN-01 | missing — no question tool or item | Daemon: question/elicitation request + response method; TUI dialog | P1 · plan mode depends on it |
 | Skill load line, MCP call line, scheduled-task line | T-SKILL-01, T-MCP-03, T-LOOP-01 | missing | with skills, MCP, scheduling | P2 |
@@ -421,7 +421,7 @@ Order is by dependency and user value. "Daemon first" means the TUI row stays `u
 | **WP3 Model, context, usage** | durable model and effort switch (`/model`, `/effort`); manual `session.compact` with focus text; context accounting (model window, categories) and `/context`; `session.usage`, pricing for cost, cache stats and `/usage` | Daemon + TUI | P0 (`/model`), P1 |
 | **WP4 Rewind and branching** | file snapshots and restore (`checkpoint.create`, `workspace.snapshot/restore`); conversation rewind; Esc Esc menu with the six actions; ranged compaction for "summarize from/up to"; `/branch` with fork point; `/rename`; `/export` | Daemon + TUI | P1 |
 | **WP5 Background work and Monitor** | `process.logs` and stop wiring; tasks overlay with live output, stop and signal keys; footer focus; process-exit and output-line triggers that start or queue a turn; durable monitor record with deadline, expiry event, end states; batching with per-event cap; line filter; Monitor permission = shell permission; promote a running tool to the background (Ctrl+B) | Daemon + TUI | P0 (list, output, stop), P1 |
-| **WP6 Transcript and composer ergonomics (TUI only)** | live tool-output tail; click to expand; selection, copy and OSC 52 clipboard; transcript search and prompt jumps; reverse-search scope cycling; external editor on a free key; `?` alias for help; mouse on by default; session picker preview and rename; resume dialogs; todo checklist panel once a todo item exists | TUI | P0 (tail, wheel, picker), P1 |
+| **WP6 Transcript and composer ergonomics (TUI only)** | **done (2026-12-02):** click to expand; `/copy` with OSC 52; transcript search and prompt jumps; reverse-search scope cycling; per-workspace history with a host store; stash; external editor (Ctrl+G); vim mode; `?` shortcuts panel and state hints; mouse on by default; kill-ring cycle; `(ctrl+o to expand)` hints; detailed-view stamps; queue take-back with Up/Esc. **Open:** live tool-output tail already renders durable `tool.execution.output` (the `stream.notify` channel is daemon work, WP5); drag selection and copy on select; session picker preview and rename (`/rename` needs a `session.update` request in the client runner); resume dialogs; todo checklist (daemon item kind); `!` shell mode (daemon, WP2); `#` memory (n.a.) | TUI | P0 (tail, wheel, picker), P1 |
 | **WP7 Customisation wiring** | pass `TuiConfig` from the config file to the TUI (`HOOK(tui-config)`); theme picker and theme files; keybindings file with hot reload and warnings; `/keybindings`; read-write `/config`; custom command files shared through the daemon; user status command | CLI + TUI (+ daemon for commands) | P1 |
 | **WP8 Headless and launch flags** | `craft -p` with `--output-format text|json|stream-json`, `--model`, `--permission-mode`, `--resume/--continue`; open the TUI on a session; stream mapping; print mode waits for background work | CLI | P0 (`-p`, resume), P1 |
 | **WP9 Agents** | model-facing delegate tool and `agent.delegate`; child result to parent; per-child usage; file-based agent definitions; agent hub screen (see `docs/tui/agent-hub-research.md`); steer honoured by the runner | Daemon + TUI | P1 |

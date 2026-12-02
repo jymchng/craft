@@ -16,7 +16,8 @@ use super::ring::RingBuffer;
 use crate::actions::TuiAction;
 use crate::animation::AnimationState;
 use crate::commands::CommandId;
-use crate::components::editor::Editor;
+use crate::commands::keybindings::KeyChord;
+use crate::components::editor::{Editor, HistoryScope};
 use crate::components::transcript::RenderCache;
 use crate::navigation::{NavigationState, RouteId};
 use crate::terminal::TerminalCapabilities;
@@ -230,6 +231,30 @@ pub struct HistorySearch {
     pub skip: usize,
     /// The draft to restore when the search is cancelled.
     pub saved: String,
+    /// Which inputs are searched (Ctrl+S cycles).
+    pub scope: HistoryScope,
+}
+
+/// A draft put aside with Ctrl+S, with what makes it whole again.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct StashedDraft {
+    /// The composer text.
+    pub text: String,
+    /// Cursor as `(row, column)`.
+    pub cursor: (usize, usize),
+    /// Collapsed pastes the text refers to.
+    pub pastes: Vec<(u32, String)>,
+}
+
+/// Search in the transcript (Ctrl+F). Owner: the conversation screen.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct TranscriptSearch {
+    /// What is searched for (case-insensitive).
+    pub query: String,
+    /// The current match: block id and line within the block.
+    pub hit: Option<(String, usize)>,
+    /// Matches found for the query when it was last applied.
+    pub matches: usize,
 }
 
 /// The approval prompt. Owner: the dispatcher's approval handlers.
@@ -296,6 +321,15 @@ pub struct ConversationUi {
     pub session_stack: Vec<SessionId>,
     /// A message to send as soon as a session created by this TUI is open.
     pub pending_initial: Option<String>,
+    /// The draft put aside with Ctrl+S (kept across sessions, like the
+    /// history).
+    pub stash: Option<StashedDraft>,
+    /// The `?` shortcuts panel is shown under the composer.
+    pub shortcuts: bool,
+    /// Search in the transcript, when active.
+    pub transcript_search: Option<TranscriptSearch>,
+    /// Vim editing state of the composer (`None`: plain editing).
+    pub vim: Option<crate::components::vim::Vim>,
 }
 
 impl ConversationUi {
@@ -406,10 +440,11 @@ impl ConversationUi {
     }
 }
 
-/// The placeholder shown in the composer for collapsed paste `number`.
+/// The placeholder shown in the composer for collapsed paste `number`
+/// (Claude Code's wording).
 #[must_use]
 pub fn paste_placeholder(number: u32, lines: usize) -> String {
-    format!("[paste #{number}: {lines} lines]")
+    format!("[Pasted text #{number} +{lines} lines]")
 }
 
 /// Session browser presentation state. Owner: the sessions screen.
@@ -619,6 +654,12 @@ pub struct UiPrefs {
     pub paste_lines: u16,
     /// Shift+Enter is reported distinctly by this terminal.
     pub shift_enter: bool,
+    /// The key of the detailed view (Ctrl+O), named in "+N lines (ctrl+o to
+    /// expand)" hints; `None` when the user unbound it.
+    pub expand_key: Option<KeyChord>,
+    /// The host keeps a prompt history store: remembered inputs are handed
+    /// to it as effects.
+    pub persist_history: bool,
 }
 
 impl Default for UiPrefs {
@@ -635,6 +676,8 @@ impl Default for UiPrefs {
             composer_rows: 0,
             paste_lines: 8,
             shift_enter: false,
+            expand_key: Some(KeyChord::ctrl(crossterm::event::KeyCode::Char('o'))),
+            persist_history: false,
         }
     }
 }

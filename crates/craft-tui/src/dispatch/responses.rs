@@ -439,6 +439,17 @@ fn on_success(cx: &mut Cx<'_>, request: ClientRequest, data: ResponseData) {
                 cx.state.app.upsert_session(*fork);
                 cx.push(NavAction::To(NavTarget::session(routes::CONVERSATION, id)));
             }
+            (SessionOp::Rename { .. }, ResponseData::Session(session)) => {
+                if let Some(view) = cx.state.app.open.as_mut()
+                    && view.session.id == session.id
+                {
+                    view.session = (*session).clone();
+                    view.touch();
+                }
+                let text = format!("Session renamed to: {}", session.title);
+                cx.state.app.upsert_session(*session);
+                cx.notify(NoticeLevel::Success, text);
+            }
             (SessionOp::Archive, ResponseData::Session(session)) => {
                 cx.state.app.sessions.retain(|s| s.id != session.id);
                 close_if_open(cx, &session_id);

@@ -535,3 +535,106 @@ fn animation_frames_stay_within_the_budget() {
     // `cargo bench` measures the real cost.
     assert!(elapsed < tick * FRAMES, "{FRAMES} frames took {elapsed:?}");
 }
+
+// ----- composer and transcript ergonomics (parity WP6) -----
+
+const BIG: [(u16, u16); 2] = [(80, 24), (120, 40)];
+
+#[test]
+fn snapshot_collapsed_paste() {
+    let mut h = open();
+    finish_turn(&mut h);
+    h.events(typed("Explain this log: "));
+    let log = (1..=42)
+        .map(|n| format!("2026-12-01 10:00:{n:02} INFO request {n}"))
+        .collect::<Vec<_>>()
+        .join("\n");
+    h.event(TuiEvent::Input(crate::events::InputEvent::Paste(log)));
+    h.state.ui.notifications.toasts.clear();
+    snap("paste_collapsed", &h, &BIG);
+}
+
+#[test]
+fn snapshot_detailed_versus_compact_transcript() {
+    let mut h = open();
+    tools(&mut h);
+    emit_item(
+        &mut h,
+        "itm_a",
+        8,
+        "assistant_message",
+        "completed",
+        json!({"text": "One lint is left in `tests/login.rs`.", "model": "craft-large"}),
+    );
+    finish_turn(&mut h);
+    snap("transcript_compact", &h, &BIG);
+    h.event(ctrl(KeyCode::Char('o')));
+    snap("transcript_detailed", &h, &BIG);
+}
+
+#[test]
+fn snapshot_truncated_tool_output() {
+    let mut h = open();
+    user(&mut h, "Show the build log.");
+    emit_item(
+        &mut h,
+        "itm_c",
+        2,
+        "tool_call",
+        "completed",
+        json!({"tool_call_id": "c1", "tool_name": "bash", "arguments": {"command": "make"}}),
+    );
+    let output = (1..=120)
+        .map(|n| format!("cc -c src/unit_{n}.c"))
+        .collect::<Vec<_>>()
+        .join("\n");
+    emit_item(
+        &mut h,
+        "itm_o",
+        3,
+        "tool_result",
+        "completed",
+        json!({"tool_call_id": "c1", "output": output}),
+    );
+    finish_turn(&mut h);
+    snap("output_truncated", &h, &BIG);
+}
+
+#[test]
+fn snapshot_queued_messages_while_a_turn_runs() {
+    let mut h = open();
+    user(&mut h, "Refactor the session store.");
+    h.events(typed("also update the docs"));
+    h.event(key(KeyCode::Enter));
+    h.events(typed("and run the tests"));
+    h.event(key(KeyCode::Enter));
+    h.state.ui.notifications.toasts.clear();
+    snap("queued", &h, &BIG);
+}
+
+#[test]
+fn snapshot_shortcuts_overlay() {
+    let mut h = open();
+    finish_turn(&mut h);
+    h.event(char_key('?'));
+    snap("shortcuts", &h, &BIG);
+}
+
+#[test]
+fn snapshot_history_and_transcript_search() {
+    let mut h = open();
+    tools(&mut h);
+    finish_turn(&mut h);
+    h.state
+        .ui
+        .conversation
+        .composer
+        .remember("cargo test login");
+    h.event(ctrl(KeyCode::Char('r')));
+    h.events(typed("login"));
+    assert_snapshot!("history_search_80x24", h.screen(80, 24));
+    h.event(key(KeyCode::Esc));
+    h.event(ctrl(KeyCode::Char('f')));
+    h.events(typed("case_2"));
+    assert_snapshot!("transcript_search_80x24", h.screen(80, 24));
+}

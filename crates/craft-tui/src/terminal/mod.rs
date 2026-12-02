@@ -16,6 +16,8 @@
 //! renderer; diagnostics go through `tracing` to wherever the host configured
 //! (never the terminal).
 
+pub mod external;
+
 use std::io::{self, Write};
 
 use crossterm::event::{Event, KeyEventKind, MouseEventKind};
@@ -354,7 +356,7 @@ pub fn install_panic_hook() {
 }
 
 /// Converts a crossterm event into a typed event. Key releases yield `None`;
-/// of the mouse only the wheel is used (every interaction has a keyboard
+/// of the mouse only the wheel and the left click are used (every interaction has a keyboard
 /// path).
 #[must_use]
 pub fn convert(event: Event) -> Option<TuiEvent> {
@@ -366,6 +368,9 @@ pub fn convert(event: Event) -> Option<TuiEvent> {
         Event::Mouse(mouse) => match mouse.kind {
             MouseEventKind::ScrollUp => Some(TuiEvent::Input(InputEvent::Scroll(-WHEEL_ROWS))),
             MouseEventKind::ScrollDown => Some(TuiEvent::Input(InputEvent::Scroll(WHEEL_ROWS))),
+            MouseEventKind::Down(crossterm::event::MouseButton::Left) => {
+                Some(TuiEvent::Input(InputEvent::Click(mouse.column, mouse.row)))
+            }
             _ => None,
         },
         Event::Resize(width, height) => {

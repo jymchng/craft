@@ -34,8 +34,8 @@ use craft_protocol::methods::{
     PermissionRejectParams, ProcessListParams, SessionAttachParams, SessionCancelParams,
     SessionDetachParams, SessionForkParams, SessionIdParams, SessionInterruptParams,
     SessionListParams, SessionResumeParams, SessionSetExecutionModeParams, SessionTreeParams,
-    TranscriptGetParams, TurnInput, TurnStartParams, TurnSteerParams, WorkspaceGetParams,
-    WorkspaceListParams,
+    SessionUpdateParams, TranscriptGetParams, TurnInput, TurnStartParams, TurnSteerParams,
+    WorkspaceGetParams, WorkspaceListParams,
 };
 use craft_protocol::pagination::PageRequest;
 use craft_protocol::{ErrorCode, dto::ApprovalStatus};
@@ -429,6 +429,20 @@ async fn session_op(
                     session_id,
                     execution_mode,
                     schedule: None,
+                })
+                .await?
+                .session
+        }
+        SessionOp::Rename { title } => {
+            sessions
+                .update(SessionUpdateParams {
+                    session_id,
+                    expected_revision: None,
+                    title: Some(title),
+                    description: None,
+                    tags: None,
+                    metadata: craft_protocol::dto::JsonObject::default(),
+                    configuration: None,
                 })
                 .await?
                 .session

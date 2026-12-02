@@ -362,6 +362,7 @@ pub fn ensure<'c>(
     params.color.hash(&mut layout);
     (prefs.markdown, prefs.highlighting, prefs.expand_tools).hash(&mut layout);
     (prefs.preview_lines, prefs.measure).hash(&mut layout);
+    prefs.expand_key.hash(&mut layout);
     conversation.detailed.hash(&mut layout);
     let layout = layout.finish();
 
@@ -395,6 +396,7 @@ pub fn ensure<'c>(
         highlighter: prefs.highlighting.then_some(highlighter),
         preview: usize::from(prefs.preview_lines),
         detailed: conversation.detailed,
+        expand_key: prefs.expand_key,
     };
     let waiting: HashSet<String> = transcript
         .blocks()

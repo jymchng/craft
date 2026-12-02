@@ -204,6 +204,7 @@ fn every_prd_namespace_has_methods() {
             PRD_NAMESPACES.contains(&ns)
                 || ns == "diagnostics"
                 || ns == "files"
+                || ns == "memory"
                 || DEBUGGING_NAMESPACES.contains(&ns),
             "method {m} uses undocumented namespace {ns}"
         );

@@ -9,13 +9,14 @@ use std::sync::Arc;
 
 use chrono::Duration;
 use craft_application::contract::{created_event, root_session};
-use craft_application::memory::{BasicMemoryService, MemoryStore};
+use craft_application::memory::MemoryStore;
 use craft_application::ports::{
     IndexedMemory, MemoryCallContext, MemoryRequest, MemoryResponse, MemorySave, MemorySearch,
     MemorySearchQuery, MemoryTarget, SessionMemory, SessionMemoryError, SessionRepo,
     ToolExecutionRepo,
 };
-use craft_application::services::{SessionMemoryConfig, SessionMemoryPorts, SessionMemoryService};
+use craft_application::services::testing::session_memory;
+use craft_application::services::{SessionMemoryConfig, SessionMemoryService};
 use craft_domain::clock::{Clock, ManualClock, test_epoch};
 use craft_domain::entities::{
     ClaimCheckResult, MemoryClaimCheck, MemoryName, MemoryScope, MemoryScopeKind, MemoryType,
@@ -33,18 +34,7 @@ struct Env {
 fn env() -> Env {
     let clock = Arc::new(ManualClock::new(test_epoch()));
     let store = MemoryStore::with_clock(clock.clone());
-    let service = BasicMemoryService::new(Arc::new(store.clone()), clock.clone());
-    let memory = SessionMemoryService::new(
-        SessionMemoryPorts {
-            memory: Arc::new(service),
-            repository: Arc::new(store.clone()),
-            search: Arc::new(store.clone()),
-            sessions: Arc::new(store.clone()),
-            tool_executions: Arc::new(store.clone()),
-            clock: clock.clone(),
-        },
-        SessionMemoryConfig::default(),
-    );
+    let memory = session_memory(&store, clock.clone(), SessionMemoryConfig::default());
     Env {
         store,
         clock,
@@ -530,18 +520,9 @@ async fn search_never_returns_deleted_or_foreign_entries() {
 async fn disabled_memory_answers_disabled() {
     let clock = Arc::new(ManualClock::new(test_epoch()));
     let store = MemoryStore::with_clock(clock.clone());
-    let memory = SessionMemoryService::new(
-        SessionMemoryPorts {
-            memory: Arc::new(BasicMemoryService::new(
-                Arc::new(store.clone()),
-                clock.clone(),
-            )),
-            repository: Arc::new(store.clone()),
-            search: Arc::new(store.clone()),
-            sessions: Arc::new(store.clone()),
-            tool_executions: Arc::new(store),
-            clock,
-        },
+    let memory = session_memory(
+        &store,
+        clock.clone(),
         SessionMemoryConfig {
             enabled: false,
             ..SessionMemoryConfig::default()

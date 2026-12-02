@@ -306,7 +306,7 @@ Craft's commands on `main` (design §7): `/help /sessions /resume /approvals /ta
 | Feature | Evidence | Craft today | What Craft needs | Pri · reason |
 |---|---|---|---|---|
 | Instruction files: `CLAUDE.md` chain, rules with `paths:`, `@` imports, `AGENTS.md` fallback | T-PLAN-01, Doc(memory), Obs(memory O1-O5) | partial — workspace-root `AGENTS.md`, `CLAUDE.md`, `.craft/instructions.md` with byte caps; no parent walk, user file, imports, path rules | Daemon: discovery chain, per-path rules, listing — **WP12-T2** | P1 · project context |
-| Auto memory (Claude-written notes) | T-MEM-01, Doc(memory), Obs(memory O6-O10) | partial — store (T1), `memory` tool, index and recall contributors, claim checks (T4) built; production memory service and `memory.*` protocol (T3) open | Daemon: memory store, `memory` tool, index contributor, `memory.*` — **WP12-T1, T3, T4** (study: `docs/research/tui/claude-code-memory.md`) | P1 · raised from P2: it is the persistent half of the parity goal |
+| Auto memory (Claude-written notes) | T-MEM-01, Doc(memory), Obs(memory O6-O10) | done in the daemon — memory store (T1), service, `memory.*` protocol and events (T3), `memory` tool, index and recall contributors, claim checks (T4); client surfaces (T6) open | Daemon: memory store, `memory` tool, index contributor, `memory.*` — **WP12-T1, T3, T4** (study: `docs/research/tui/claude-code-memory.md`) | P1 · raised from P2: it is the persistent half of the parity goal |
 | User-level `~/.craft` instructions | Doc(memory), Obs(memory O22) | missing | Daemon: user and managed sources in the resolver — **WP12-T2** | P1 |
 | Hooks: lifecycle events with command handlers that can block or add context | T-HOOK-01, T-HOOK-02 | missing — only internal runtime collaborators | Daemon: hook runner at session, prompt, tool, permission, stop, compaction points; listing; JSON stdin/stdout; exit-2 blocking | P2 · power users, security surface |
 | Hook handler types `http`, `prompt`, `agent`, `mcp_tool` | Doc(hooks) | missing | later | P3 |
@@ -359,7 +359,7 @@ Craft's commands on `main` (design §7): `/help /sessions /resume /approvals /ta
 
 ### 2.10 Memory and instructions (WP12)
 
-Added 2026-12-02 from `docs/research/tui/claude-code-memory.md` (35 documented rows D1-D35, 22 observed rows O1-O23, captures in `docs/tui/research-captures/memory/`). `Doc(memory)` is `https://code.claude.com/docs/en/memory`; `Obs(memory On)` is a row of the study. The three memory rows in §2.9 point here. 21 rows (13 P1, 4 P2, 4 P3; 2 `partial`, 2 `n.a.`, 17 `missing`). Status of each row on `main` is in its fourth column.
+Added 2026-12-02 from `docs/research/tui/claude-code-memory.md` (35 documented rows D1-D35, 22 observed rows O1-O23, captures in `docs/tui/research-captures/memory/`). `Doc(memory)` is `https://code.claude.com/docs/en/memory`; `Obs(memory On)` is a row of the study. The three memory rows in §2.9 point here. 21 rows (13 P1, 4 P2, 4 P3; 4 `partial`, 2 `n.a.`, 15 `missing`). Status of each row on `main` is in its fourth column.
 
 | Feature | Evidence | Craft today | What Craft needs | Pri · reason |
 |---|---|---|---|---|
@@ -371,7 +371,7 @@ Added 2026-12-02 from `docs/research/tui/claude-code-memory.md` (35 documented r
 | `/memory`: instruction tree (imports, rules, local, user), memory list, auto-memory toggle, open file | Doc(commands), Obs(O12) | missing | TUI dialog over `instructions.resolve` and `memory.*` — **WP12-T6** | P1 |
 | `/context` memory-files section with token counts | Obs(O12) | missing (`/context` itself is WP3) | `session.context` categories — **WP12-T5, T6** | P1 |
 | `/init` generates `CLAUDE.md` / `AGENTS.md` | Doc(memory) | missing | Prompt template via the command registry — **WP12-T6** (after WP7) | P2 |
-| Model-written memory: typed entries, `MEMORY.md`-style index in context, dedupe, delete, links | Doc(memory), Obs(O6-O9) | done in the daemon (T1, T4): typed `memory` tool (`list`, `view`, `search`, `save` with near-duplicate hints, `update`, `delete`, `link`, `verify`), index in every request of every session, refreshed when the change feed advances; needs T3's production service to be on by default | `memory` tool + store + index contributor — **WP12-T1, T4** | P1 |
+| Model-written memory: typed entries, `MEMORY.md`-style index in context, dedupe, delete, links | Doc(memory), Obs(O6-O9) | done in the daemon (T1, T4): typed `memory` tool (`list`, `view`, `search`, `save` with near-duplicate hints, `update`, `delete`, `link`, `verify`), index in every request of every session, refreshed when the change feed advances; on by default (`[memory]`) | `memory` tool + store + index contributor — **WP12-T1, T4** | P1 |
 | Memory recall on demand and automatic relevant recall | Doc(changelog), Obs(O10, O14) | done (T4): `view`/`search` (FTS5, `0021_memory_search`) and deterministic auto-recall (`[memory] auto_recall`, default off) | `memory view/search` and deterministic FTS auto-recall — **WP12-T4** | P1 (tool), P2 (auto-recall) |
 | Staleness: verify before recommending, `modified` timestamp | Obs(O6, O16) | done (T4): path and symbol claims checked through the executor on view and recall, `[suspect: ...]` index annotation, stale warning, bucketed ages | Claim checks through the executor, age buckets — **WP12-T4** | P1 |
 | Memory size caps (index 200 lines / 25 KiB) and over-limit guidance | Doc(memory) | done (T1 renderer, T4 contributor and save guidance) | Index renderer and write-time guidance — **WP12-T1, T4** | P1 |
@@ -380,8 +380,8 @@ Added 2026-12-02 from `docs/research/tui/claude-code-memory.md` (35 documented r
 | Instructions and memory survive compaction and resume | Doc(context-window), Obs(O17) | partial — contributors are rebuilt per request, so text survives; on-demand files do not exist yet | Durable activations, `PinnedFacts.memories_changed` — **WP12-T5** | P1 |
 | Pre-compaction memory flush | Doc(memory-tool, compaction) | missing | Optional extra turn, default off — **WP12-T5** | P3 |
 | `#` quick-add | Obs(O11), Claim(S50) | n.a. — does not exist upstream | `/remember` instead — **WP12-T6** | P3 |
-| Memory viewer, hub row "wrote N memories", transcript lines | Obs(O10) | missing | `memory.*` events and viewer — **WP12-T6** | P2 |
-| Memory export and import (Claude Code layout) | Doc(managed-agents memory) pattern | missing | `memory.export/import` — **WP12-T3** | P2 |
+| Memory viewer, hub row "wrote N memories", transcript lines | Obs(O10) | partial — daemon side done: `memory.list/get/revisions/changes` and metadata-only `memory.*` session events (T3); no TUI yet | Viewer and transcript lines over them — **WP12-T6** | P2 |
+| Memory export and import (Claude Code layout) | Doc(managed-agents memory) pattern | partial — `memory.export` / `memory.import` in the daemon and SDK (T3; files travel in the request and response); no CLI command yet | `craft memory export/import` — **WP12-T6** | P2 |
 | Auto-extraction sidecar (a background pass that writes memories) | Doc(changelog) only | missing | not planned; the model writes through the tool | P3 · mechanism Unverified |
 | Team or shared memory stores across machines | Doc(changelog) | n.a. — daemon storage is shared by all clients of one daemon | none | P3 |
 
@@ -482,7 +482,7 @@ Order is by dependency and user value. "Daemon first" means the TUI row stays `u
 | Instruction resolver, `instructions.resolve`, `instructions.loaded` event, durable activations | WP12-T2 | missing; `ProjectInstructions` reads three root files |
 | Memory aggregate, revisions, change feed, `0020_memory` | WP12-T1 | done |
 | `memory.*` protocol, events, export/import, settings | WP12-T3 | missing |
-| `memory` tool, index and recall contributors, claim verifier, `0021_memory_search` | WP12-T4 | done (daemon and worker wiring; on when a memory service is composed) |
+| `memory` tool, index and recall contributors, claim verifier, `0021_memory_search` | WP12-T4 | done (in-process and worker-process wiring) |
 | `PinnedFacts` memory changes, `AgentProfile.memory`, replay of instructions and index | WP12-T5 | missing |
 | Hook runner; scheduler (`/loop`); goal evaluator; output-style profile | P2 items | missing |
 | Image input | P2 | server rejects |

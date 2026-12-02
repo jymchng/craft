@@ -105,6 +105,18 @@ fn build(err: &ServiceError, ctx: ErrorContext<'_>) -> RpcError {
         SvcKind::NotFound => ErrorKind::NotFound,
         SvcKind::SessionConflict => ErrorKind::SessionConflict,
         SvcKind::IdempotencyConflict => ErrorKind::IdempotencyConflict,
+        // The memory change feed (`memory.changes`) answers a cursor it cannot
+        // serve with its own details (`feed`, `resync_from`, bounds); they are
+        // passed through as they are.
+        SvcKind::CursorInvalid | SvcKind::CursorExpired
+            if details.get("feed").and_then(Value::as_str) == Some("memory") =>
+        {
+            if err.kind() == SvcKind::CursorInvalid {
+                ErrorKind::CursorInvalid
+            } else {
+                ErrorKind::CursorExpired
+            }
+        }
         SvcKind::CursorInvalid => {
             let reason = details
                 .get("reason")

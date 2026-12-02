@@ -315,6 +315,13 @@ impl Needs {
             | P::SessionRewound(_)
             | P::FilesRestored(_)
             | P::SnapshotPruned(_)
+            | P::MemorySaved(_)
+            | P::MemoryUpdated(_)
+            | P::MemoryDeleted(_)
+            | P::MemoryRestored(_)
+            | P::MemoryLinked(_)
+            | P::MemoryRecalled(_)
+            | P::MemoryClaimFailed(_)
             | P::Unknown(_) => {}
             P::ReplayCreated(p) => {
                 self.replays.insert(p.replay_id);

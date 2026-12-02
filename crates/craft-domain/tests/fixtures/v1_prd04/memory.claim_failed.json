@@ -1,0 +1,25 @@
+{
+  "causation_id": "cau_01a236f7-5800-70d4-beb0-22e4db542d8c",
+  "correlation_id": "cor_01a236f7-5800-70d4-beb0-22e3cdd5de7e",
+  "event_id": "evt_01a236f7-5800-70d4-beb0-22e5b612b212",
+  "event_type": "memory.claim_failed",
+  "occurred_at": "2026-12-01T10:00:00Z",
+  "payload": {
+    "claim": {
+      "kind": "path",
+      "value": "scripts/build.sh"
+    },
+    "memory_id": "mem_01a236f7-5800-70d4-beb0-22e2c5e93e22",
+    "name": "build-command",
+    "result": "missing",
+    "revision": 2
+  },
+  "recorded_at": "2026-12-01T10:00:00Z",
+  "runtime_generation": 2,
+  "runtime_id": "rtm_01a236f7-5800-70d4-beb0-22e7f83926b8",
+  "schema_version": 1,
+  "sequence": 5,
+  "session_id": "ses_01926f1c-3b7a-7d2e-8c11-5a4b9e0f7d80",
+  "timestamp": "2026-12-01T10:00:00Z",
+  "turn_id": "trn_01a236f7-5800-70d4-beb0-22e60215fd21"
+}

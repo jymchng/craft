@@ -157,14 +157,6 @@ impl DaemonBuilder {
         self
     }
 
-    /// The agentic memory service (see [`compose::memory`]); without one no
-    /// session gets the memory tool or index.
-    #[must_use]
-    pub fn memory_service(mut self, factory: compose::memory::MemoryServiceFactory) -> Self {
-        self.compose.memory_service = Some(factory);
-        self
-    }
-
     /// Wrap the turn runner (embedding hook; see [`RunnerDecorator`]).
     #[must_use]
     pub fn runner_decorator(mut self, decorator: RunnerDecorator) -> Self {
@@ -437,6 +429,7 @@ impl Daemon {
             .process_control(Arc::clone(&composition.process_control))
             .skill_catalog(Arc::new(composition.skills.clone()))
             .rewind_service(Arc::clone(&composition.rewind))
+            .memory_service(Arc::clone(&composition.memory))
             .metrics_registry(composition.metrics.clone())
             .build()
             .map_err(|e| DaemonError::Server(e.to_string()))?

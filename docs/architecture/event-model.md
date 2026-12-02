@@ -224,6 +224,21 @@ pins the list to the two PRDs.
 | `files.restored` | `FilesRestoredPayload` |
 | `snapshot.pruned` | `SnapshotPrunedPayload` |
 
+### Agentic memory events (WP12)
+
+Metadata only (ids, revisions, scope, slug name, change-feed sequences); never a description or a body.
+See `docs/architecture/memory.md` §11.
+
+| Wire name | Payload |
+|---|---|
+| `memory.saved` | `MemoryChangedPayload` |
+| `memory.updated` | `MemoryChangedPayload` |
+| `memory.deleted` | `MemoryChangedPayload` |
+| `memory.restored` | `MemoryChangedPayload` |
+| `memory.linked` | `MemoryLinkedPayload` |
+| `memory.recalled` | `MemoryRecalledPayload` |
+| `memory.claim_failed` | `MemoryClaimFailedPayload` |
+
 ### Replay events (PRD 04)
 
 | Event type | Payload struct |

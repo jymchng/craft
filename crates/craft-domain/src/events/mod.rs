@@ -31,6 +31,7 @@ mod cursor;
 mod envelope;
 mod execution_payloads;
 mod kind;
+mod memory_payloads;
 pub mod payloads;
 mod rewind_payloads;
 mod upcast;

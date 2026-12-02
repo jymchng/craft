@@ -22,6 +22,7 @@ pub mod event;
 pub mod external;
 pub mod facade;
 pub mod hub;
+pub mod memory;
 pub mod memory_verify;
 pub mod orchestration;
 pub mod permission;
@@ -73,6 +74,11 @@ pub use hub::{
     CloseReason, EphemeralEvent, EphemeralStats, ResyncReason, SubscribeRequest, Subscription,
     SubscriptionFilter, SubscriptionFrame, SubscriptionHub,
 };
+pub use memory::{
+    AgenticMemoryService, ExportedFile, ImportConflict, ImportFile, ImportOutcome, ImportRequest,
+    ImportResult, MemoryAccess, MemoryContext, MemoryListFilter, MemoryServiceConfig,
+    TransferLimits,
+};
 pub use memory_verify::MemoryVerifier;
 pub use orchestration::{
     ChildInspection, ChildOutcome, ChildStop, ChildView, ChildWorktree, CollectedResult,
@@ -95,8 +101,8 @@ pub use session_controls::{
     ModelSource, ModelUsageTotals, SessionControlService, UsageReport,
 };
 pub use session_memory::{
-    MAX_NEAR_DUPLICATES, MAX_RECALL_ENTRIES, SessionMemoryConfig, SessionMemoryPorts,
-    SessionMemoryService, untrusted_output_tool,
+    MAX_NEAR_DUPLICATES, MAX_RECALL_ENTRIES, MemoryCallers, SessionMemoryConfig,
+    SessionMemoryPorts, SessionMemoryService, untrusted_output_tool,
 };
 pub use settlement::{ReactingSink, SettlementReactor};
 pub use snapshot::SessionSnapshotView;

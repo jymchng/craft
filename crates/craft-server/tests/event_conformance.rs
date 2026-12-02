@@ -202,6 +202,12 @@ fn documented(t: EventType) -> Documented {
         T::SessionRewound => doc!(we::SessionRewoundPayload, Event),
         T::FilesRestored => doc!(we::FilesRestoredPayload, Event),
         T::SnapshotPruned => doc!(we::SnapshotPrunedPayload, Event),
+        T::MemorySaved | T::MemoryUpdated | T::MemoryDeleted | T::MemoryRestored => {
+            doc!(we::MemoryChangedPayload, Event)
+        }
+        T::MemoryLinked => doc!(we::MemoryLinkedPayload, Event),
+        T::MemoryRecalled => doc!(we::MemoryRecalledPayload, Event),
+        T::MemoryClaimFailed => doc!(we::MemoryClaimFailedPayload, Event),
     }
 }
 

@@ -103,6 +103,25 @@ strings (`ErrorKind::Unknown`) as generic failures, using `retryable`.
 | `-32029` | Hide or disable raw-payload views; offer the sanitized normalized view (`normalized_request` / `normalized_response`). Do not retry. |
 | `-32030` | Show the record's fallback text or a placeholder ("content no longer available"); do not retry. |
 
+## Agentic memory (`memory.*`)
+
+The memory methods use the kinds above; `details.reason` names the memory-specific case.
+
+| Code / kind | `details.reason` | When | Other `details` |
+|---|---|---|---|
+| `-32005` `session_conflict` | `already_exists` | `memory.save`, a rename, a restore or an import: the name is active in the scope. Update the existing entry instead. | `name`, `near_duplicates: [{memory_id, name, scope, type, revision, description}]` (never bodies) |
+| `-32005` `session_conflict` | `revision_conflict` | A stale `expected_revision`. Re-read and retry. | `memory_id`, `expected_revision`, `current_revision` |
+| `-32003` `validation` | `limit_exceeded` | Body over 16 KiB or 400 lines, too many links, a full scope (2,000 entries or 2 MiB of bodies), the per-turn (20) or per-session (100) cap on model writes, or an import over its bounds. | `limit_name`, `limit` |
+| `-32003` `validation` | `invalid` | Refused content: a secret-shaped value (never quoted), an empty description, a `str_replace` whose `old` text does not occur exactly once, a write to a tombstone. | `field: "memory"` |
+| `-32002` `authorization` | `scope_not_accessible` | The context does not offer the requested scope kind (for example `scope: "session"` without a session). | `required_access` |
+| `-32004` `not_found` | | No such entry in the context's scopes, or no access to the context (no hint that it exists). | `resource: "memory"`, `id` |
+| `-32008` `cursor_expired` | `cursor_expired` | `memory.changes` below the retained floor. | `feed: "memory"`, `requested_since`, `floor`, `head`, `resync_from` |
+| `-32007` `cursor_invalid` | `cursor_invalid` | `memory.changes` above the head (another timeline or forged). | as above |
+
+On either cursor error, re-list current state (`memory.list`), then continue `memory.changes` from
+`resync_from`, applying changes idempotently by `(memory_id, revision)`. Unlike the session event cursors,
+`event.snapshot` is not involved.
+
 ## Rust API
 
 `craft_protocol::error::{ErrorCode, ErrorKind, ErrorData}` and

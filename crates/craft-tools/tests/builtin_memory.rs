@@ -11,9 +11,9 @@ mod common;
 use std::sync::Arc;
 
 use craft_application::contract::{created_event, root_session};
-use craft_application::memory::BasicMemoryService;
 use craft_application::ports::{SessionRepo, ToolDisposition, ToolOutcome, ToolOutcomeStatus};
-use craft_application::services::{SessionMemoryConfig, SessionMemoryPorts, SessionMemoryService};
+use craft_application::services::SessionMemoryConfig;
+use craft_application::services::testing::session_memory;
 use craft_domain::clock::Clock;
 use craft_domain::entities::{PermissionCategory, PolicyEffect};
 use craft_tools::register_memory_tool;
@@ -31,20 +31,7 @@ async fn harness(opts: HarnessOptions) -> Harness {
     SessionRepo::create(&h.store, s.clone(), vec![created_event(&s, now)])
         .await
         .unwrap();
-    let memory = SessionMemoryService::new(
-        SessionMemoryPorts {
-            memory: Arc::new(BasicMemoryService::new(
-                Arc::new(h.store.clone()),
-                h.clock.clone(),
-            )),
-            repository: Arc::new(h.store.clone()),
-            search: Arc::new(h.store.clone()),
-            sessions: Arc::new(h.store.clone()),
-            tool_executions: Arc::new(h.store.clone()),
-            clock: h.clock.clone(),
-        },
-        SessionMemoryConfig::default(),
-    );
+    let memory = session_memory(&h.store, h.clock.clone(), SessionMemoryConfig::default());
     register_memory_tool(&h.registry, Arc::new(memory), h.clock.clone()).unwrap();
     h
 }

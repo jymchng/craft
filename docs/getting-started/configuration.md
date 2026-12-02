@@ -334,7 +334,7 @@ File snapshots for `session.rewind` (`docs/architecture/checkpoints-and-rewind.m
 
 Agentic memory: the `memory` tool, the memory index in every request and auto-recall
 (`docs/architecture/memory.md` §12). Daemon-owned: project and workspace layers cannot set it.
-Memory is active only when the daemon also composes a memory service.
+With `enabled = false` sessions read and write no memory; clients keep `memory.*`.
 
 | Key | Type | Default | Description |
 |-----|------|---------|-------------|

@@ -615,6 +615,43 @@ pub trait MemoryService: Send + Sync {
         since: u64,
         limit: u32,
     ) -> Result<MemoryChangePage, MemoryServiceError>;
+
+    /// Record that memory bodies were placed in the model request of the
+    /// caller's session (`memory.recalled`, metadata only). The default does
+    /// nothing; the daemon's service appends the session event.
+    async fn record_recall(
+        &self,
+        caller: &MemoryCaller,
+        recall: MemoryRecall,
+    ) -> Result<(), MemoryServiceError> {
+        let _ = (caller, recall);
+        Ok(())
+    }
+
+    /// Record failed claim checks of a recalled or verified entry
+    /// (`memory.claim_failed`, one event per failed claim). The default does
+    /// nothing.
+    async fn record_claim_failures(
+        &self,
+        caller: &MemoryCaller,
+        entry: &MemoryEntry,
+        checks: &[MemoryClaimCheck],
+    ) -> Result<(), MemoryServiceError> {
+        let _ = (caller, entry, checks);
+        Ok(())
+    }
+}
+
+/// What a recall placed in a model request (see
+/// [`MemoryService::record_recall`]).
+#[derive(Debug, Clone, PartialEq)]
+pub struct MemoryRecall {
+    /// Tool or automatic recall.
+    pub trigger: craft_domain::events::payloads::MemoryRecallTrigger,
+    /// `(entry, revision, score)`, best first.
+    pub hits: Vec<(MemoryId, u32, f64)>,
+    /// The change-feed head the recall read at.
+    pub watermark: u64,
 }
 
 #[cfg(test)]

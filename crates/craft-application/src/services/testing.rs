@@ -312,7 +312,7 @@ impl ApprovalPolicyEngine for DenyUsersPolicy {
 }
 
 #[cfg(feature = "memory")]
-pub use harness::Harness;
+pub use harness::{Harness, service_context, session_memory};
 
 #[cfg(feature = "memory")]
 mod harness {
@@ -476,5 +476,49 @@ mod harness {
                 .expect("seed session");
             stored.value
         }
+    }
+
+    /// A service context over `store` with recording fakes for the
+    /// collaborators: for tests of services that only need ports and time
+    /// (the agentic memory service under the memory tool and contributors).
+    #[must_use]
+    pub fn service_context(store: &MemoryStore, clock: Arc<ManualClock>) -> Arc<ServiceContext> {
+        Arc::new(ServiceContext::new(
+            Ports::from_backend(Arc::new(store.clone())),
+            Collaborators {
+                runtime_control: Arc::new(FakeRuntimeControl::default()),
+                scheduler: Arc::new(FakeScheduler::default()),
+                workspace_ops: Arc::new(FakeWorkspaceOps::default()),
+                approval_policy: Arc::new(DenyUsersPolicy::default()),
+            },
+            clock,
+            Arc::new(RandomIdGenerator),
+            ServiceLimits::default(),
+        ))
+    }
+
+    /// The control-plane session memory (WP12 T4) over `store`: the agentic
+    /// memory service, the store's search index and tool-call records.
+    #[must_use]
+    pub fn session_memory(
+        store: &MemoryStore,
+        clock: Arc<ManualClock>,
+        config: crate::services::SessionMemoryConfig,
+    ) -> crate::services::SessionMemoryService {
+        let service = Arc::new(crate::services::AgenticMemoryService::new(
+            service_context(store, clock.clone()),
+            Arc::new(store.clone()),
+        ));
+        crate::services::SessionMemoryService::new(
+            crate::services::SessionMemoryPorts {
+                memory: service.clone(),
+                callers: service,
+                repository: Arc::new(store.clone()),
+                search: Arc::new(store.clone()),
+                tool_executions: Arc::new(store.clone()),
+                clock,
+            },
+            config,
+        )
     }
 }

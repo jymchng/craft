@@ -6,12 +6,17 @@
 //! [`MemorySearch`] index and the memory repository (feed head, claim checks)
 //! with the session records:
 //!
-//! * **Scopes** are resolved from the durable session: its owner (`user`),
-//!   project, workspace, the session and its ancestors (`session` scopes are
-//!   visible to descendants). Every session of a project resolves the same
-//!   user, project and workspace scopes, so delegated children, forks and
-//!   teammates see the same index (every session is equivalent). Agent scope
-//!   is resolved by WP12 T5 and only ever adds.
+//! * **Scopes** are resolved from the durable session by the memory service
+//!   ([`MemoryCallers`], `AgenticMemoryService::session_caller`): its owner
+//!   (`user`), project, workspace, the session and its ancestors (`session`
+//!   scopes are visible to descendants). Every session of a project resolves
+//!   the same user, project and workspace scopes, so delegated children, forks
+//!   and teammates see the same index (every session is equivalent). Agent
+//!   scope is resolved by WP12 T5 and only ever adds.
+//! * **Events**: recalls (tool `view`, automatic recall) and failed claim
+//!   checks are reported to the memory service (`record_recall`,
+//!   `record_claim_failures`), which appends `memory.recalled` (with the
+//!   change-feed watermark) and `memory.claim_failed` to the session.
 //! * **Provenance**: a write must come from a recorded tool call of the
 //!   session (`tool_execution_id`); the revision records the session, turn and
 //!   call, and `tainted_by` lists the untrusted-output tools (`http_fetch`,
@@ -32,10 +37,9 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 use async_trait::async_trait;
 use craft_domain::clock::Clock;
-use craft_domain::entities::{
-    ApplicableScopes, MemoryActor, MemoryEntry, MemoryOrigin, MemoryScope, Session,
-};
-use craft_domain::ids::SessionId;
+use craft_domain::entities::{MemoryClaimCheck, MemoryEntry, MemoryScope};
+use craft_domain::events::payloads::MemoryRecallTrigger;
+use craft_domain::ids::{SessionId, ToolExecutionId, TurnId};
 use craft_domain::names::ToolId;
 use craft_memory::search::{MAX_QUERY_TERMS, query_terms, similarity, snippet};
 use craft_memory::verify::suspect_reason;
@@ -43,13 +47,55 @@ use tokio::sync::Mutex;
 
 use crate::ports::{
     CheckedMemory, IndexedMemory, MemoryCallContext, MemoryCaller, MemoryHit, MemoryIndexSnapshot,
-    MemoryRepository, MemoryRequest, MemoryResponse, MemorySaveOutcome, MemorySearch,
-    MemorySearchQuery, MemoryService, MemoryTarget, SessionMemory, SessionMemoryError, SessionRepo,
+    MemoryRecall, MemoryRepository, MemoryRequest, MemoryResponse, MemorySaveOutcome, MemorySearch,
+    MemorySearchQuery, MemoryService, MemoryTarget, SessionMemory, SessionMemoryError,
     ToolExecutionRepo, clamp_search_limit, memory_port,
 };
+use crate::services::error::{ErrorKind, ServiceError};
+use crate::services::memory::AgenticMemoryService;
 
-/// Deepest ancestor chain resolved for `session` scopes.
-pub const MAX_SESSION_ANCESTORS: usize = 16;
+/// Builds the [`MemoryCaller`] of a session's model from durable records:
+/// the session's scopes and the provenance of the call. Implemented by the
+/// memory service (`AgenticMemoryService::session_caller`), so the model and
+/// the `memory.*` protocol resolve scopes the same way.
+#[async_trait]
+pub trait MemoryCallers: Send + Sync {
+    /// The caller for `session`; `turn` and `tool_execution` are recorded as
+    /// provenance, `tainted_by` as the turn's untrusted-output tools.
+    async fn session_caller(
+        &self,
+        session: &SessionId,
+        turn: Option<TurnId>,
+        tool_execution: Option<ToolExecutionId>,
+        tainted_by: Vec<ToolId>,
+    ) -> Result<MemoryCaller, SessionMemoryError>;
+}
+
+fn from_service_error(e: &ServiceError) -> SessionMemoryError {
+    match e.kind() {
+        ErrorKind::NotFound => SessionMemoryError::NotFound {
+            message: e.message().to_owned(),
+        },
+        ErrorKind::Authorization | ErrorKind::Authentication => SessionMemoryError::Forbidden,
+        ErrorKind::Validation => SessionMemoryError::invalid(e.message()),
+        _ => SessionMemoryError::unavailable(e.message()),
+    }
+}
+
+#[async_trait]
+impl MemoryCallers for AgenticMemoryService {
+    async fn session_caller(
+        &self,
+        session: &SessionId,
+        turn: Option<TurnId>,
+        tool_execution: Option<ToolExecutionId>,
+        tainted_by: Vec<ToolId>,
+    ) -> Result<MemoryCaller, SessionMemoryError> {
+        AgenticMemoryService::session_caller(self, session, turn, tool_execution, tainted_by)
+            .await
+            .map_err(|e| from_service_error(&e))
+    }
+}
 /// Most near-duplicate hints returned by a save.
 pub const MAX_NEAR_DUPLICATES: usize = 3;
 /// Most entries one auto-recall returns.
@@ -98,8 +144,8 @@ pub struct SessionMemoryPorts {
     pub repository: Arc<dyn MemoryRepository>,
     /// Full-text search.
     pub search: Arc<dyn MemorySearch>,
-    /// Session records (scope resolution).
-    pub sessions: Arc<dyn SessionRepo>,
+    /// Scope and provenance resolution (the memory service).
+    pub callers: Arc<dyn MemoryCallers>,
     /// Tool call records (provenance and taint).
     pub tool_executions: Arc<dyn ToolExecutionRepo>,
     /// Time of verification marks.
@@ -149,41 +195,6 @@ impl SessionMemoryService {
         }
     }
 
-    /// The scopes of `session`: owner, project, workspace, the session and its
-    /// ancestors (bounded; a missing ancestor ends the chain).
-    ///
-    /// # Errors
-    ///
-    /// The session cannot be read.
-    pub async fn applicable_scopes(
-        &self,
-        session: &Session,
-    ) -> Result<ApplicableScopes, SessionMemoryError> {
-        let mut sessions = vec![session.id];
-        let mut parent = session.parent_session_id;
-        while let Some(p) = parent {
-            if sessions.len() >= MAX_SESSION_ANCESTORS || sessions.contains(&p) {
-                break;
-            }
-            sessions.push(p);
-            parent = match self.ports.sessions.get(&p).await {
-                Ok(s) => s.value.parent_session_id,
-                Err(_) => None,
-            };
-        }
-        Ok(ApplicableScopes {
-            user: Some(session.owner_id),
-            project: Some(session.project_id),
-            workspace: Some(session.workspace_id),
-            sessions,
-            agent: None,
-        })
-    }
-
-    async fn session(&self, id: &SessionId) -> Result<Session, SessionMemoryError> {
-        Ok(memory_port(self.ports.sessions.get(id).await)?.value)
-    }
-
     /// The caller for `ctx`. Writes need a recorded tool call of the session
     /// and its turn; the taint of the turn is read from its tool calls.
     async fn caller(
@@ -191,13 +202,10 @@ impl SessionMemoryService {
         ctx: &MemoryCallContext,
         write: bool,
     ) -> Result<MemoryCaller, SessionMemoryError> {
-        let session = self.session(&ctx.session_id).await?;
-        let scopes = self.applicable_scopes(&session).await?;
-        let mut origin = MemoryOrigin::new(MemoryActor::Model).in_session(session.id);
         match (ctx.turn_id, ctx.tool_execution_id) {
             (Some(turn), Some(call)) => {
                 let record = memory_port(self.ports.tool_executions.get(&call).await)?;
-                if record.session_id != session.id || record.turn_id != turn {
+                if record.session_id != ctx.session_id || record.turn_id != turn {
                     return Err(SessionMemoryError::Forbidden);
                 }
                 let turn_calls = memory_port(self.ports.tool_executions.list_by_turn(&turn).await)?;
@@ -206,16 +214,53 @@ impl SessionMemoryService {
                     .filter(|t| t.id != call && untrusted_output_tool(&t.tool_id))
                     .map(|t| t.tool_id.clone())
                     .collect();
-                origin = origin.from_tool(turn, call).tainted_by(tainted);
+                self.ports
+                    .callers
+                    .session_caller(&ctx.session_id, Some(turn), Some(call), tainted)
+                    .await
             }
-            _ if write => {
-                return Err(SessionMemoryError::invalid(
-                    "memory writes from a session must come from a recorded tool call",
-                ));
+            _ if write => Err(SessionMemoryError::invalid(
+                "memory writes from a session must come from a recorded tool call",
+            )),
+            _ => {
+                self.ports
+                    .callers
+                    .session_caller(&ctx.session_id, ctx.turn_id, None, Vec::new())
+                    .await
             }
-            _ => {}
         }
-        Ok(MemoryCaller { origin, scopes })
+    }
+
+    /// Report a recall to the memory service (`memory.recalled`); failures
+    /// are logged, never returned (the recall itself succeeded).
+    async fn report_recall(
+        &self,
+        caller: &MemoryCaller,
+        trigger: MemoryRecallTrigger,
+        hits: Vec<(craft_domain::ids::MemoryId, u32, f64)>,
+    ) {
+        if hits.is_empty() {
+            return;
+        }
+        let watermark = match self.ports.repository.feed_bounds().await {
+            Ok(b) => b.head,
+            Err(_) => 0,
+        };
+        if let Err(e) = self
+            .ports
+            .memory
+            .record_recall(
+                caller,
+                MemoryRecall {
+                    trigger,
+                    hits,
+                    watermark,
+                },
+            )
+            .await
+        {
+            tracing::debug!(error = %e, "memory recall not recorded");
+        }
     }
 
     async fn suspect_of(&self, entry: &MemoryEntry) -> Option<String> {
@@ -275,7 +320,7 @@ impl SessionMemoryService {
         &self,
         caller: &MemoryCaller,
         entry: MemoryEntry,
-        checks: Vec<craft_domain::entities::MemoryClaimCheck>,
+        checks: Vec<MemoryClaimCheck>,
     ) -> CheckedMemory {
         let backlinks = match self
             .ports
@@ -399,7 +444,7 @@ impl SessionMemoryService {
         caller: &MemoryCaller,
         memory_id: craft_domain::ids::MemoryId,
         revision: u32,
-        checks: Vec<craft_domain::entities::MemoryClaimCheck>,
+        checks: Vec<MemoryClaimCheck>,
         mark_verified: bool,
     ) -> Result<CheckedMemory, SessionMemoryError> {
         // Access check: the entry must be visible to the session.
@@ -408,6 +453,11 @@ impl SessionMemoryService {
             .memory
             .view(caller, &MemoryTarget::Id(memory_id), None)
             .await?;
+        let failed: Vec<MemoryClaimCheck> = checks
+            .iter()
+            .filter(|c| c.result.is_failure())
+            .cloned()
+            .collect();
         memory_port(
             self.ports
                 .repository
@@ -415,6 +465,16 @@ impl SessionMemoryService {
                 .await,
         )?;
         self.epoch.fetch_add(1, Ordering::AcqRel);
+        if !failed.is_empty()
+            && view.entry.revision == revision
+            && let Err(e) = self
+                .ports
+                .memory
+                .record_claim_failures(caller, &view.entry, &failed)
+                .await
+        {
+            tracing::debug!(error = %e, "memory claim failures not recorded");
+        }
         let mut entry = view.entry;
         if mark_verified {
             if ctx.tool_execution_id.is_none() {
@@ -466,6 +526,12 @@ impl SessionMemory for SessionMemoryService {
             MemoryRequest::Index => Ok(MemoryResponse::Index(self.index(&caller).await?)),
             MemoryRequest::View { target, revision } => {
                 let view = self.ports.memory.view(&caller, &target, revision).await?;
+                self.report_recall(
+                    &caller,
+                    MemoryRecallTrigger::Tool,
+                    vec![(view.entry.id, view.entry.revision, 1.0)],
+                )
+                .await;
                 Ok(MemoryResponse::Checked(
                     self.checked(&caller, view.entry, view.claim_checks).await,
                 ))
@@ -520,8 +586,8 @@ impl SessionMemory for SessionMemoryService {
                 self.record_checks(ctx, &caller, memory_id, revision, checks, mark_verified)
                     .await?,
             )),
-            MemoryRequest::Recall { text, max_entries } => Ok(MemoryResponse::Hits {
-                hits: self
+            MemoryRequest::Recall { text, max_entries } => {
+                let hits = self
                     .hits(
                         &caller,
                         &text,
@@ -529,8 +595,17 @@ impl SessionMemory for SessionMemoryService {
                         Vec::new(),
                         max_entries.min(MAX_RECALL_ENTRIES),
                     )
-                    .await?,
-            }),
+                    .await?;
+                self.report_recall(
+                    &caller,
+                    MemoryRecallTrigger::Auto,
+                    hits.iter()
+                        .map(|h| (h.entry.id, h.entry.revision, h.score))
+                        .collect(),
+                )
+                .await;
+                Ok(MemoryResponse::Hits { hits })
+            }
         }
     }
 }

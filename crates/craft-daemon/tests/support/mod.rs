@@ -9,6 +9,8 @@
 
 #![allow(dead_code, clippy::unwrap_used, clippy::expect_used)]
 
+pub mod memory;
+
 use std::future::Future;
 use std::path::{Path, PathBuf};
 use std::time::Duration;

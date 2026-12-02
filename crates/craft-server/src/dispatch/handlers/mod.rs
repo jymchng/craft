@@ -33,6 +33,7 @@ mod event;
 mod execution;
 mod invocation;
 mod item;
+mod memory;
 mod permission;
 mod process;
 mod project;
@@ -109,6 +110,7 @@ pub(crate) async fn route(call: &Call<'_>, request: Request) -> HandlerResult<Re
         "skill" => skill::handle(call, request).await,
         "replay" => replay::handle(call, request).await,
         "trace" | "span" => trace::handle(call, request).await,
+        "memory" => memory::handle(call, request).await,
         _ => unsupported::handle(call, request).await,
     }
 }

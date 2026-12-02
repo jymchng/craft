@@ -59,7 +59,7 @@ the owning crate. All entries are **planned**.
 | Skill registry | execution | `craft-skills` | Agent Skills discovery, parsing, lock-file integrity, progressive disclosure (ADR 0016) | `SkillsAdapter` in the daemon (runtime `SkillProvider`, application `SkillCatalog`) |
 | Workflow engine | execution | `craft-workflows` (planned, wave 6) | Persistable workflow definitions and stepping | workflow runs (via gateway) |
 | Checkpoints and rewind | control | `craft-application::services::rewind` (service, ports), `craft-storage` (migration 0004), `craft-daemon` (local file and blob adapters); ADR 0021, `checkpoints-and-rewind.md` | pre-image snapshots of file tools, retention, `session.rewind` / `session.checkpoints.list` / `files.changed` | `file_snapshots`, `file_snapshot_caveats`, `file_rewinds`; blobs under `<data>/snapshots/blobs` |
-| Agentic memory | control | `craft-domain::entities::memory` (aggregate), `craft-memory` (pure core: codec, sanitiser, links, claims, index renderer), `craft-application::ports::memory` (`MemoryRepository`, `MemoryService`), `craft-storage` (migration 0020); WP12, `memory.md` | durable, revisioned, scoped notes written by the model or the user; global change feed with cursors | `memory_entries`, `memory_revisions`, `memory_links`, `memory_claims`, `memory_changes`, `memory_feed` |
+| Agentic memory | control | `craft-domain::entities::memory` (aggregate), `craft-memory` (pure core: codec, sanitiser, links, claims, index renderer), `craft-application::ports::memory` (`MemoryRepository`, `MemoryService`), `craft-application::services::memory` (`AgenticMemoryService`: scope authorization, limits, provenance, `memory.*` events, export/import), `craft-storage` (migration 0020), `craft-server` (`memory.*` handlers); WP12, `memory.md` | durable, revisioned, scoped notes written by the model or the user; global change feed with cursors | `memory_entries`, `memory_revisions`, `memory_links`, `memory_claims`, `memory_changes`, `memory_feed` |
 | MCP client | execution | `craft-mcp` (implemented; see `docs/extensions/mcp.md`, ADR 0017) | MCP protocol client (stdio, Streamable HTTP), supervised server connections, MCP tools through the `Tool` trait | none (tool calls persist through `ToolRuntime`) |
 | Session DB, event store, checkpoint store | persistence | `craft-storage` | SQLx implementations of application ports | all relational data |
 | Artifact store | persistence | `craft-storage` initially | Blobs and large outputs by reference | `artifacts` |
@@ -108,6 +108,7 @@ flowchart BT
     cli["craft-cli (bin craft)"]
 
     application --> domain
+    application --> memory
     storage --> application
     provider --> domain
     execution --> domain

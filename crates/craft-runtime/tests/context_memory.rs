@@ -10,12 +10,12 @@ use std::sync::Arc;
 
 use chrono::{DateTime, Duration, Utc};
 use craft_application::contract::{created_event, root_session};
-use craft_application::memory::{BasicMemoryService, MemoryStore};
+use craft_application::memory::MemoryStore;
 use craft_application::ports::{
     MemoryCallContext, MemoryRequest, MemorySave, SessionMemory, SessionRepo, ToolExecutionRepo,
 };
 use craft_application::services::{
-    MemoryVerifier, SessionMemoryConfig, SessionMemoryPorts, SessionMemoryService,
+    MemoryVerifier, SessionMemoryConfig, SessionMemoryService, testing::session_memory,
 };
 use craft_domain::clock::{Clock, ManualClock, test_epoch};
 use craft_domain::entities::{MemoryName, MemoryType, Session, ToolExecution};
@@ -39,18 +39,9 @@ struct Env {
 fn env() -> Env {
     let clock = Arc::new(ManualClock::new(test_epoch()));
     let store = MemoryStore::with_clock(clock.clone());
-    let memory = Arc::new(SessionMemoryService::new(
-        SessionMemoryPorts {
-            memory: Arc::new(BasicMemoryService::new(
-                Arc::new(store.clone()),
-                clock.clone(),
-            )),
-            repository: Arc::new(store.clone()),
-            search: Arc::new(store.clone()),
-            sessions: Arc::new(store.clone()),
-            tool_executions: Arc::new(store.clone()),
-            clock: clock.clone(),
-        },
+    let memory = Arc::new(session_memory(
+        &store,
+        clock.clone(),
         SessionMemoryConfig::default(),
     ));
     Env {

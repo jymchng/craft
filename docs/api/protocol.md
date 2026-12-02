@@ -97,7 +97,7 @@ opaque.
 | `exe_` | executor | `wrk_` | worker |
 | `exn_` | execution | `msg_` | transcript entry |
 | `pvi_` | provider invocation | `tli_` | tool invocation |
-| `rpl_` | replay | | |
+| `rpl_` | replay | `mem_` | agentic memory entry |
 
 Correlation ids, idempotency keys, **trace ids** and **span ids** are un-prefixed
 tokens (1-128 printable ASCII characters, no whitespace). Servers that use

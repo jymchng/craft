@@ -808,10 +808,12 @@ impl ConnectionHandler {
             }
             // -- memory --
             WorkerRequest::Memory { ctx, request } => {
+                // Scope first: an unassigned session learns nothing, not
+                // even whether memory is on.
+                self.memory_caller(&ctx).await?;
                 let Some(memory) = s.memory.as_ref() else {
                     return to_value(&Err::<MemoryResponse, _>(SessionMemoryError::Disabled));
                 };
-                self.memory_caller(&ctx).await?;
                 to_value(&memory.call(&ctx, *request).await)
             }
             // -- usage --

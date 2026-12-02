@@ -1221,7 +1221,9 @@ impl SessionMemory for RemoteSessionMemory {
         request: MemoryRequest,
     ) -> Result<MemoryResponse, SessionMemoryError> {
         let channel = |e: WireError| {
-            SessionMemoryError::unavailable(format!("the control plane could not be reached: {e}"))
+            SessionMemoryError::unavailable(format!(
+                "memory call failed on the worker channel: {e}"
+            ))
         };
         let value = self
             .link

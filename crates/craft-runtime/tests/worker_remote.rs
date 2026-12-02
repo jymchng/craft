@@ -513,5 +513,30 @@ async fn permission_modes_spans_and_delegation_are_scoped_to_assigned_sessions()
     use craft_application::ports::SpanStore;
     let e = spans.record(span(other)).await.unwrap_err();
     assert!(is_fenced(&e), "{e}");
+
+    // Memory calls (WP12): only for assigned sessions; a control plane
+    // without memory answers `disabled`.
+    use craft_application::ports::{
+        MemoryCallContext, MemoryRequest, SessionMemory, SessionMemoryError,
+    };
+    let memory = craft_runtime::worker::remote::RemoteSessionMemory::new(Arc::clone(&link));
+    assert_eq!(
+        memory
+            .call(
+                &MemoryCallContext::session(token.session_id),
+                MemoryRequest::Index
+            )
+            .await
+            .unwrap_err(),
+        SessionMemoryError::Disabled
+    );
+    let refused = memory
+        .call(&MemoryCallContext::session(other), MemoryRequest::Index)
+        .await
+        .unwrap_err();
+    assert!(
+        matches!(&refused, SessionMemoryError::Unavailable { message } if message.contains("not assigned")),
+        "{refused:?}"
+    );
     stack.shutdown_all().await;
 }

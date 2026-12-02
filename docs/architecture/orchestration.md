@@ -39,8 +39,8 @@ sequenceDiagram
 
     P->>G: tool call agent.delegate (agent_id, task, input_context, output_contract, budget)
     G->>O: delegate (fenced)
-    O->>O: check permission AgentDelegation, depth, fan-out, budget reservation
-    O->>DB: tx: create child session, delegation row, reserve budget, append agent.spawned to parent log and session.created to child log
+    O->>O: check permission AgentDelegation, depth, fan-out
+    O->>DB: tx: create child session, delegation row, append agent.spawned to parent log and session.created to child log
     O-->>G: delegation_id, child_session_id
     alt await pattern
         G-->>P: tool result pending, parent parks (WaitingForChildren), lease released
@@ -53,7 +53,7 @@ sequenceDiagram
     G-->>CL: notifications for parent and child subscribers
     CW->>G: complete child turn with result
     G->>O: delegation completed
-    O->>DB: tx: delegation completed, store result, release unused budget, append agent.completed in parent log
+    O->>DB: tx: delegation completed, store result, append agent.completed in parent log
     O->>SCH: wake parent
     SCH->>P: resume parent (new runtime if needed) with child result as tool result or system item
 ```
@@ -96,16 +96,19 @@ can resolve a child's approval from any client attached to the tree.
 
 ## 4. Isolation and configuration of children
 
-A child session is configurable independently (PRD 14.3):
+A child session is configurable independently (PRD 14.3). Every session is equivalent to every
+other session: a child inherits each setting it does not set, and keeps each setting it sets
+itself. A child's settings are never intersected with, narrowed by or clamped to the parent's.
 
 | Setting | Default | Notes |
 |---|---|---|
 | Workspace | Same project; **new git worktree and branch** when the child may write | Read-only children (research) may share the parent's workspace read-only |
-| Model and provider | Inherited unless the agent definition overrides | Capability checked against the task |
-| Tool permissions | **Subset of the parent's effective permissions** (attenuation only) | A child can never gain a permission its parent lacks; `AgentDelegation` for the child is off by default |
+| Model and provider | Inherited unless the delegation or agent definition sets it | Capability checked against the task |
+| Tool permissions | Inherited unless the delegation or agent definition sets them | Settings the child sets are used as written; an agent definition's own tool set applies to that agent type |
+| Permission mode | Inherited unless the delegation or agent definition sets it | A user-chosen mode (for example plan) applies to the session it was chosen for |
 | Execution backend | Inherited | Can be set to a container for riskier work |
 | Context | Only `input_context` supplied by the parent (fresh context), not the parent's whole history | Matches OpenCode's fresh child context (Verified) |
-| Budget | Reserved from the parent's remaining budget | See section 5 |
+| Budget | Inherited unless the delegation sets one | Not clamped to the parent's remaining budget; see section 5 |
 
 Child permission requests are **not** auto-approved by the parent agent. They create approvals
 in the child's session, surfaced to the root session's approvers.
@@ -121,8 +124,8 @@ are configuration with safe defaults (values tentative):
 | Maximum direct children per parent | 8 | Orchestrator |
 | Maximum live descendants per root session | 16 | Orchestrator |
 | Maximum concurrent child runtimes (global) | From scheduler capacity | Scheduler |
-| Token and cost budget | Carved from the parent's remaining budget; unused part refunded on completion | Resource manager |
-| Wall-clock budget | Child deadline = min(parent deadline, requested) | Supervisor timers |
+| Token and cost budget | The child's own budget (inherited unless the delegation sets one) | Resource manager |
+| Wall-clock budget | The child's own deadline (inherited unless the delegation sets one) | Supervisor timers |
 | Tool-call budget | Per delegation | Agent loop + gateway |
 
 Exceeding a limit returns a typed error to the parent's tool call (`delegation_limit_exceeded`)
@@ -171,7 +174,7 @@ authorisation as the root.
 |---|---|
 | Parent spawns several children; they execute independently and in separate worktrees | AC-012, AC-020 |
 | Child failure does not corrupt parent state | AC-012 |
-| Depth, fan-out and budget limits enforced; attenuation of permissions verified | AC-012, AC-018 |
+| Depth and fan-out limits enforced; a child inherits unset permissions and budgets and keeps the ones it sets (never clamped to the parent's) | AC-012, AC-018 |
 | Cascading cancellation and parent termination leave no untracked descendants | AC-012 |
 | Daemon restart while a parent is parked: parent resumes after child completes | AC-008, AC-012 |
 | Final scenario (PRD 36): researcher and implementer children with approvals and restart | AC-012, plus PRD 36 |

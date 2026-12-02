@@ -24,7 +24,7 @@ owner (PRD 28 Phase 0 exit criterion "implementation roadmap approved"). Inputs:
 |---|---|---|
 | Approval delivery | Event plus client mutation; optional `permission.prompt` convenience | `protocol-architecture.md` section 7, `runtime-lifecycle.md` section 4 |
 | Heartbeats not appended per beat | Runtime row updated; events on threshold trips | `runtime-lifecycle.md` section 2 |
-| Delegation limits and attenuation of child permissions | Depth 2, fan-out 8, descendants 16 (tentative) | `orchestration.md` section 5 |
+| Delegation limits; a child inherits unset settings and is never clamped to its parent | Depth 2, fan-out 8, descendants 16 (tentative) | `orchestration.md` sections 4 and 5 |
 | Presence is ephemeral | Never replayable, never controls execution | `multi-client-architecture.md` section 5 |
 | Mapper lives in `craft-server` | Domain and protocol types are separate | ADR 0007 |
 
@@ -94,7 +94,7 @@ Likelihood (L) and impact (I): H high, M medium, L low.
 | R7 | Hand-rolled JSON-RPC has spec or interop bugs | L | M | Implement full 2.0 spec, conformance tests with spec examples, fuzz envelope parser, isolate module for replacement | Interop failures with third-party clients | 3 |
 | R8 | Security: approval bypass, workspace escape, hostile repository execution, token leakage | M | H | Central broker only path, canonicalisation and symlink checks, git hardening flags, env allowlist, redaction, auth before initialize, Origin checks, security review in waves 2, 4, 6 | Failing negative tests; secrets in logs | 2-6 |
 | R9 | Local executor mistaken for a sandbox by users | M | M | Plain documentation and UI wording; container executor; default ask policies | Support questions | 2, 6 |
-| R10 | Unbounded delegation cost or recursion | M | M | Depth, fan-out, budget limits, permission attenuation, cascade cancel | Budget overruns in tests | 4 |
+| R10 | Unbounded delegation cost or recursion | M | M | Depth, fan-out and concurrency limits, per-session budgets, cascade cancel | Budget overruns in tests | 4 |
 | R11 | Task and shutdown lifecycle leaks (detached tasks, hangs on shutdown) | M | M | Task registry with cancellation tokens, bounded channels, shutdown deadline, tests per component | Hanging tests; orphan tasks | 3-4 |
 | R12 | Upstream references change (Codex and OpenCode move quickly; OpenCode V2 durable log is experimental) | H | L | Research dated and tagged; re-verify before copying wire details; do not depend on upstream compatibility | Divergence found during later reading | all |
 | R13 | Postgres adapter diverges from SQLite semantics (sequence allocation, locking) | M | M | Contract test suite, port design driven by operations not tables, defer until wave 4 complete | Contract failures on second adapter | post-4 |

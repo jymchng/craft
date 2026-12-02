@@ -358,7 +358,8 @@ stateDiagram-v2
 
 `failed -> pending` is "retry failed delegation" (attempt counter incremented).
 Delegation depth and fan-out are bounded by `DelegationLimits`
-(default depth 4, 16 children); child budgets are clamped to the parent's.
+(default depth 4, 16 children). A child inherits the budgets it does not set and keeps the
+ones it sets; they are never clamped to the parent's (every session is equivalent).
 
 ## 9. Worker status
 

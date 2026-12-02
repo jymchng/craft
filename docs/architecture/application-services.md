@@ -550,7 +550,8 @@ Order of writes (spawn), chosen so a crash leaves a detectable orphan, never a c
 2. delegation record (`pending`); failure compensates by cancelling the fresh child.
 
 Limits come from `ServiceLimits::delegation` through `Session::new_child` (depth, fan-out, cycle
-check); budgets are overlaid on the parent's config and clamped to its ceiling. Execution is
+check); the child's config is overlaid on the parent's, so the child inherits every setting it
+does not set and keeps the ones it sets, never clamped to the parent's. Execution is
 handed to the `TurnScheduler`: `start_delegation` queues the child's first turn (turn, user
 item, `turn.created`/`item.created`/`turn.queued`, session `-> queued` in one batch) and enqueues it.
 `collect_result` validates the `OutputContract` (non-empty summary; with a schema, a structured

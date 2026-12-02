@@ -116,7 +116,7 @@ session, not a message in the parent conversation.
 | `Project` | `entities::tenancy` | repository URL must not embed credentials |
 | `Workspace` (+`WorkspaceKind`) | `entities::tenancy` | not assumed local; `GitWorktree` requires `repository_root`; paths validated (no NUL) |
 | `Session` | `entities::session` | status via table; archival is `archived_at`; one active turn; contiguous `last_event_sequence`; depth/parent for children |
-| `SessionConfig` | `entities::session` | temperature `0.0..=2.0`; budgets > 0; allow/deny disjoint; child budgets clamped to parent's |
+| `SessionConfig` | `entities::session` | temperature `0.0..=2.0`; budgets > 0; allow/deny disjoint; a child inherits unset settings and keeps the ones it sets (never clamped to the parent's) |
 | `Turn` | `entities::turn` | `fail` requires an error; `started_at` set once |
 | `Item` + `ItemPayload` | `entities::item` | kind derived from payload; streaming via snapshot + delta |
 | `Runtime` | `entities::runtime` | generation bump on restart; stale generation rejected; failed transitions do not mutate |
@@ -180,7 +180,8 @@ uncontrolled recursion and fan-out (AGENTS.md §9):
 - maximum depth `MAX_DELEGATION_DEPTH = 4` (root = 0);
 - maximum `MAX_CHILDREN_PER_SESSION = 16` non-terminal children per parent;
 - cycles rejected (a child equal to the parent or any ancestor);
-- child budgets are `clamp_to` the parent's.
+- a child inherits the budgets it does not set and keeps the ones it sets; they are never
+  clamped to the parent's (every session is equivalent).
 
 ## 6. Errors
 

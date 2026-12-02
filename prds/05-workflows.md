@@ -37,7 +37,7 @@ The workflow engine must support:
 - Custom workflow state machines.
 - Typed workflow context.
 - Phase-specific agent roles.
-- Phase-specific capability restrictions.
+- Phase-specific tool sets and permission modes.
 - Human approval and interaction.
 - Conditional transitions.
 - Retry and error policies.
@@ -70,7 +70,7 @@ The workflow engine must remain independent of the TUI. A workflow started throu
 5. Persist workflow execution state independently of client connections.
 6. Support pause, resume, cancellation, failure, and recovery.
 7. Support nested workflows with structured result propagation.
-8. Enforce phase-level permissions without allowing privilege escalation.
+8. Run every phase through Craft's central permission engine and approval flow.
 9. Make every significant workflow transition observable.
 10. Support deterministic workflow simulation using recorded agent and tool interactions.
 11. Expose workflow operations through Craft's public protocol.
@@ -185,11 +185,13 @@ A workflow checkpoint alone does not guarantee exclusive ownership.
 
 Use the existing Craft worker supervision and lease architecture to enforce execution ownership.
 
-## 3.6 Policy Is Inherited and Narrowed
+## 3.6 Every Session Is Equivalent
 
-A workflow phase may reduce the capabilities available to an agent.
+Every session is equivalent to every other session. A workflow run, its phases and its child workflows are no exception.
 
-It must never increase the authority granted by the session, workspace, user, or parent workflow.
+A phase or child workflow inherits every setting it does not set (tool permissions, permission mode, budgets) and keeps what it sets itself. Its settings are never intersected with, narrowed by or clamped to its parent's.
+
+Every phase turn goes through Craft's central permission engine and approval flow, like any other turn.
 
 ## 3.7 Workflow Is Not Subagent Orchestration
 
@@ -573,7 +575,7 @@ Declarative workflows must support:
 - Phase definitions.
 - Phase instructions.
 - Agent roles.
-- Tool/capability restrictions.
+- Phase tool sets and permission modes.
 - Phase limits.
 - Transition rules.
 - Conditional transitions.
@@ -592,7 +594,7 @@ It is responsible for:
 1. Loading the current phase.
 2. Constructing the phase execution context.
 3. Resolving the effective agent role.
-4. Resolving the effective permissions.
+4. Resolving the phase's permission settings (inherited unless the phase sets them).
 5. Executing the phase turn.
 6. Evaluating the completion condition.
 7. Resolving the next transition.
@@ -766,7 +768,7 @@ When entering a phase:
 3. Create a phase attempt.
 4. Resolve the agent role.
 5. Resolve phase instructions.
-6. Calculate effective permissions.
+6. Resolve the phase's permission settings (inherited unless the phase sets them).
 7. Resolve the phase's execution limits.
 8. Persist the phase-entry event.
 9. Persist a checkpoint.
@@ -784,7 +786,7 @@ It must receive:
 - The workflow context.
 - The current phase.
 - Phase-specific instructions.
-- Effective capability policy.
+- The phase's permission settings.
 - Relevant workflow parameters.
 - Relevant previous phase outputs.
 - Remaining execution budget.
@@ -860,7 +862,7 @@ Hooks must be:
 - Bounded.
 - Observable.
 - Failure-isolated where appropriate.
-- Unable to widen permissions.
+- Unable to change permission settings or approve requests.
 - Explicit about whether they may mutate workflow context.
 
 A hook failure must have a documented effect on the workflow.
@@ -1001,29 +1003,26 @@ Headless execution must use an explicit non-interactive policy rather than waiti
 
 # 11. Permissions and Security
 
-## 11.1 Capability Intersection
+## 11.1 Permission Inheritance
 
-Effective phase permissions must be calculated by intersection.
+Every session is equivalent to every other session (§3.6).
 
-Conceptually:
+A phase's permission settings are resolved by inheritance, not by intersection:
 
 ```text
-effective_permissions =
-    session_permissions
-    ∩ workspace_permissions
-    ∩ parent_workflow_permissions
-    ∩ phase_permissions
-    ∩ agent_role_permissions
-    ∩ tool_policy
+phase_setting =
+    the phase's own setting, if the phase or its agent role sets it
+    otherwise the workflow run's setting
+    otherwise the session's setting
 ```
 
-A phase may narrow the available capabilities.
+A setting the phase sets is used as written. It is never intersected with, narrowed by or clamped to the session's or the parent workflow's setting.
 
-It cannot grant a capability that the session or parent execution does not possess.
+Every tool call is still evaluated by the central permission engine: explicit deny rules, the active permission mode and the approval flow apply to phase turns exactly as they apply to any other turn.
 
-## 11.2 Phase Capability Policies
+## 11.2 Phase Permission Settings
 
-Support phase-level restrictions for:
+A phase definition may set its own permission settings, using the same vocabulary as a session, for:
 
 - Filesystem reads.
 - Filesystem writes.
@@ -1187,9 +1186,9 @@ The parent explicitly consumes and validates the return packet.
 
 ## 12.4 Child Workflow Permissions
 
-A child workflow inherits the parent's effective policy.
+A child workflow inherits every permission setting it does not set from its parent and keeps the settings it sets itself.
 
-It may narrow permissions further.
+Its settings are never intersected with, narrowed by or clamped to the parent's (§3.6).
 
 The parent must be able to inspect the child's declared capability requirements before invocation.
 
@@ -1610,13 +1609,11 @@ At minimum:
 - Maximum artifact size.
 - Maximum checkpoint size.
 
-A workflow's limits must be bounded by session and system limits.
+A workflow's limits must be bounded by system resource limits (nesting depth, concurrency, fan-out).
 
-A child workflow must inherit the remaining budget from its parent.
+A child workflow inherits every budget it does not set from its parent and keeps the budgets it sets itself. Its budgets are not clamped to the parent's remaining budget (§3.6).
 
-A child must not reset or increase the parent's effective resource budget.
-
-Budget consumption must be observable.
+Each run's budget consumption is accounted separately and must be observable.
 
 ---
 
@@ -2173,13 +2170,14 @@ Test:
 
 - Session permission inheritance.
 - Parent permission inheritance.
-- Phase-level narrowing.
-- Agent role restrictions.
-- Tool restrictions.
-- Child workflow restrictions.
+- A phase's own settings are used as written, not intersected with the parent's.
+- A child workflow's own settings are used as written, not clamped to the parent's.
+- Agent role tool sets.
+- Deny rules apply to phase turns.
+- The permission mode applies to phase turns.
 - Approval requirements.
-- Headless restrictions.
-- No privilege escalation.
+- Headless handling of interactive gates.
+- Hooks cannot change permission settings or approve requests.
 
 ## 23.7 Checkpoint and Recovery Tests
 
@@ -2264,14 +2262,14 @@ At minimum, implement these end-to-end scenarios.
 6. Resume the parent.
 7. Verify the parent consumes the result.
 
-### Scenario D: Permission narrowing
+### Scenario D: Permission inheritance and enforcement
 
-1. Start a session with a defined capability ceiling.
+1. Start a session with an explicit permission policy that includes a deny rule.
 2. Invoke a workflow.
-3. Enter a restricted phase.
-4. Attempt an operation outside the phase policy.
-5. Verify denial.
-6. Verify the phase cannot widen its authority.
+3. Enter a phase that sets no permissions of its own and verify it inherits the session's policy.
+4. Attempt an operation the deny rule covers and verify denial.
+5. Enter a phase that sets its own tool permissions and verify they are used as written, not intersected with the session's.
+6. Attempt an operation that requires approval and verify a durable approval request is created.
 
 ### Scenario E: Concurrent resume protection
 
@@ -2584,7 +2582,7 @@ Recommended workstreams:
 | Persistence and recovery | Durable runs, checkpoints, leases, restoration. |
 | Nested workflows | Workflow stack, child invocation, return packets. |
 | Custom runners | Runner abstraction, context codecs, lifecycle integration. |
-| Security | Capability inheritance, approval gates, trust boundaries. |
+| Security | Permission inheritance, approval gates, trust boundaries. |
 | Replay and observability | Timeline, replay, metrics, tracing. |
 | Testing | Integration, crash recovery, concurrency, deterministic replay. |
 
@@ -2647,8 +2645,8 @@ Require each subagent to report:
 
 ## 28.3 Security
 
-- [ ] Effective permissions are calculated through capability intersection.
-- [ ] A phase cannot elevate session permissions.
+- [ ] Phase and child-workflow permission settings are inherited unless set, and never clamped to the parent's.
+- [ ] Every phase tool call goes through the central permission engine: deny rules and the permission mode apply.
 - [ ] Approval requests are durable.
 - [ ] User input requests are durable.
 - [ ] Headless execution handles interactive gates explicitly.
@@ -2707,7 +2705,7 @@ Require each subagent to report:
 - [ ] Integration tests cover complete workflow execution.
 - [ ] Recovery tests cover daemon and worker failure.
 - [ ] Concurrency tests cover duplicate execution prevention.
-- [ ] Security tests cover capability narrowing.
+- [ ] Security tests cover deny rules, permission modes and approvals for phase turns.
 - [ ] Replay tests cover deterministic simulation.
 - [ ] Performance benchmarks cover large workflows.
 - [ ] Documentation covers authoring, invocation, recovery, and replay.
@@ -2735,7 +2733,7 @@ Also verify:
 - No workflow state held exclusively in client memory.
 - No workflow execution without durable ownership.
 - No silent checkpoint incompatibility.
-- No privilege escalation through child workflows.
+- No phase or child-workflow tool call that bypasses the central permission engine.
 - No silent repetition of irreversible operations.
 - No external provider credentials required by default tests.
 
@@ -2754,7 +2752,7 @@ The workflow engine is complete when Craft can:
 5. Execute a declarative phase graph.
 6. Execute a custom state-machine workflow.
 7. Run every phase through the existing agent runtime.
-8. Apply phase-specific capability restrictions.
+8. Apply phase-specific tool sets and permission modes.
 9. Request and persist human approvals.
 10. Wait for and receive user input.
 11. Retry phases according to bounded policies.

@@ -1,0 +1,32 @@
+  Agent and SendMessage tool calls in your answer.
+
+  Thought for 8s
+
+● I’ll launch the requested reader, then immediately send the follow-up to its returned agent ID.
+
+● Agent(Read six requested files)
+  ⎿  Backgrounded agent (↓ to manage · ctrl+o to expand)
+  ⎿  Message queued for delivery to a43e75e94d04e6be4 at its next tool round. Sending this moved nothing it is
+     running to the background just now, so the message waits for that round unless something moves sooner. If it
+     finishes first, it is resumed with the message and notifies again, so wait for that notification before
+     resending.
+
+  Thought for 21s
+
+● The Agent tool launched the reader, which is running in the background. I can’t quote its internal result text
+  verbatim. SendMessage returned:
+
+  ▎ {"success":true,"message":"Message queued for delivery to a43e75e94d04e6be4 at its next tool round. Sending this
+  ▎ moved nothing it is running to the background just now, so the message waits for that round unless something moves
+  ▎ sooner. If it finishes first, it is resumed with the message and notifies again, so wait for that notification
+  ▎ before resending.","pin":{"id":"a43e75e94d04e6be4","name":"a43e75e94d04e6be4","ref":"912cdd"}}
+
+✻ Waiting for 1 background agent to finish
+
+───────────────────────────────────────────────────────────────────────────────────────────────── craft-ux-probe-alpha ─
+❯ 
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  ⏸ manual mode on · ? for shortcuts · ↓ to manage
+
+  ● main
+  ◯ general-purpose  Read six requested files                                                     36s · ↓ 11.8k tokens

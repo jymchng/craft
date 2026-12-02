@@ -1,0 +1,30 @@
+
+● The agent completed with: first-run-done banana.
+
+✻ Churned for 1m 16s · done 5:59 AM
+
+❯ Now call SendMessage to the same agent id a43e75e94d04e6be4 with the text: probe-followup-2 what was the second word
+  of your previous final line? Reply with that word. Then wait for its notification and tell me its answer. Quote the
+  raw SendMessage result.
+
+  Thought for 5s
+
+● I’ll message the same agent and wait for its reply.
+  ⎿  Resuming agent a43e75e
+
+  Thought for 8s
+
+● Agent "Read six requested files" finished · 8s
+
+● The agent’s answer was banana.
+
+  Raw SendMessage result:
+  {"success":true,"message":"Resuming agent a43e75e","resumedAgentId":"a43e75e94d04e6be4","pin":{"id":"a43e75e94d04e6be4
+  ","name":"a43e75e94d04e6be4","ref":"912cdd"}}
+
+✻ Crunched for 28s · done 5:59 AM
+
+───────────────────────────────────────────────────────────────────────────────────────────────── craft-ux-probe-alpha ─
+❯ 
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  ⏸ manual mode on · /tasks to see subagents

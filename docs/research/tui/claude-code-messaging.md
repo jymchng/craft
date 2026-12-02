@@ -405,6 +405,19 @@ Risks: the steer inbox work touches the model runner loop (WP9 and WP5 also edit
 
 ---
 
+### 4.14 Adjustments after the cross-session and team observations (revision 2)
+
+1. **One envelope, not three.** Claude Code uses `<agent-message from>` for in-session agents (O10), `<cross-session-message from from-name from-mode>` for other sessions (O25) and `<teammate-message teammate_id color summary>` for team members (O35). Craft keeps one `agent_message` envelope (§4.5) whose `relation` attribute says parent, child, sibling, peer or teammate. `from-mode` is **not** carried (it exists only to drive Claude's per-mode delivery policy, D31, which Craft does not adopt).
+2. **No "sender without an address".** In Claude Code a session without an inbox can send but cannot be answered (O21). Every Craft session has a `SessionId`, so every sender is replyable; a `client_relay` sender (a human client, CLI) is answered through the session or a notice, never an error.
+3. **Preview always shows the first line**, for children and peers alike (O24 shows the better behaviour; O8 the worse). One renderer for all `agent_message` items.
+4. **Idle notice shown to the watched session.** Claude Code tells the watched session's model and transcript that an address asked to be told when it is next idle (O27), and includes a one-line status of its last turn. Craft does the same (an `agent_message` of kind `notice` in the watched session's log, visible to the user) and also allows the subscription on a child or teammate, which Claude Code refuses (O35); the restriction there is an implementation limit, not a requirement.
+5. **Busy teammate rule.** Claude Code delivers to a busy *teammate* at the end of its turn (O36) but to a busy *subagent* or session at the next tool round (O1, O28). Craft uses one rule, the tool-round boundary (§4.4), for all recipients, and reports `queue_depth` on `message.send`.
+6. **Team observability.** The lead sees teammate-to-teammate traffic only through the `summary` of idle notices (`[to <peer>] …`, O35). Craft records every message in the recipient's log and can show a team transcript of all `agent_message` items (`message.list` by `team_id`), which is a strict improvement and costs no tokens.
+7. **Tasks that never move.** The teammates left both tasks `pending` (O33). In the Craft task list (WP6, row `MSG-09`) a teammate's completion event (`agent.completed` or a `task_notification`) should mark its assigned task `completed` or `needs_review` automatically, so the list cannot lag silently.
+8. **Mailbox storage.** Claude Code's mailboxes are per-agent JSON arrays emptied on read (O34). Craft keeps delivered messages as history; "unread" is a `delivery` state, not file content.
+
+---
+
 ## 5. Verification status, probes, sources
 
 ### 5.1 Counts and what is Unverified

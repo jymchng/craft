@@ -43,6 +43,8 @@ clap_complete = { workspace = true }
 futures = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
+# Private temporary files for `craft memory edit` (created 0600, O_EXCL).
+tempfile = { workspace = true }
 thiserror = { workspace = true }
 tokio = { workspace = true }
 toml = { workspace = true }

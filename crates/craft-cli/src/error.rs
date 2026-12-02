@@ -123,6 +123,11 @@ pub struct CliError {
     pub correlation_id: Option<String>,
     /// What the user can do about it.
     pub hint: Option<String>,
+    /// The server's structured error details (`error.data.details`,
+    /// `docs/api/errors.md`), for example the `near_duplicates` of a memory
+    /// name clash. Never credentials: the server builds them for clients.
+    /// Boxed to keep `CliError` small (it is the `Err` of every command).
+    pub details: Option<Box<serde_json::Value>>,
 }
 
 impl CliError {
@@ -134,6 +139,7 @@ impl CliError {
             kind: None,
             correlation_id: None,
             hint: None,
+            details: None,
         }
     }
 
@@ -248,14 +254,15 @@ fn hint_for_rpc(error: &RpcError, code: ExitCode) -> Option<String> {
 impl From<RpcError> for CliError {
     fn from(error: RpcError) -> Self {
         let code = exit_code_for_rpc(&error);
-        let data = error.error_data();
+        let (correlation_id, details) = error
+            .error_data()
+            .map_or((None, None), |d| (d.correlation_id, d.details));
         Self {
             code,
             hint: hint_for_rpc(&error, code),
             kind: kind_name(error.kind()),
-            correlation_id: data
-                .and_then(|d| d.correlation_id)
-                .map(|id| id.as_str().to_owned()),
+            correlation_id: correlation_id.map(|id| id.as_str().to_owned()),
+            details: details.map(Box::new),
             message: error.message,
         }
     }

@@ -210,6 +210,17 @@ impl Output {
         }
     }
 
+    /// Prints supporting detail of a failure on stderr, in human mode only
+    /// (with `--json` the detail travels in `error.details`) and also with
+    /// `--quiet`, since it belongs to the error. `text` must already be
+    /// sanitized.
+    pub fn error_detail(&mut self, text: &str) {
+        if !self.json {
+            let _ = self.err.write_all(text.as_bytes());
+            let _ = self.err.flush();
+        }
+    }
+
     /// Prints a failure on stderr: an [`schema::ErrorEnvelope`] line with
     /// `--json`, otherwise the message, the server's error kind and
     /// correlation id, and the hint.
@@ -227,6 +238,7 @@ impl Output {
                     kind: error.kind.clone(),
                     correlation_id: error.correlation_id.clone(),
                     hint: error.hint.clone(),
+                    details: error.details.as_deref().cloned(),
                 },
             };
             if let Ok(line) = serde_json::to_string(&envelope) {

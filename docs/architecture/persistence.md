@@ -251,7 +251,7 @@ ignored); `record_attempt` bumps `attempts`. Delivery is at-least-once; consumer
 `SqliteStore::open` applies pending migrations under SQLx's checks: each migration runs in its
 own transaction (an interrupted migration leaves the previous complete version and a retry
 works), applied checksums are verified (a modified migration is refused), and a database with a
-migration this build does not know (a newer database) is refused. Before applying migrations to
+migration this build does not know (a newer database) is refused. Pending migrations are decided **per version**, not as "everything above the highest applied": migrations developed on parallel branches may land with a lower number than one already applied (a database at `{1, 3}` still receives `2`), SQLx applies every missing version in ascending order, the pre-migration backup is taken whenever any version is missing, and a read-only open refuses a database with a missing version. Before applying migrations to
 an existing database the adapter writes `<db>.pre-migration-v<N>.bak`. Rollback is by restore;
 down-migrations are not promised. Tests: fresh database, upgrade from a frozen version-1 schema
 with rows, checksum tampering, interrupted migration, newer database.

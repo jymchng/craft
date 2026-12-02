@@ -469,3 +469,75 @@ async fn api_tokens_survive_a_restart() {
     assert_eq!(config_after.source, config.source);
     reopened.close().await;
 }
+
+/// Migrations developed on parallel branches can land out of order: a database already at
+/// `{1, 3}` must still receive `2` when a build ships `{1, 2, 3}`. Pending migrations are
+/// decided per version (not "above the highest applied"), a backup is taken first, and a
+/// read-only open refuses the database until then.
+#[tokio::test]
+async fn a_lower_numbered_migration_that_landed_later_is_still_applied() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("craft.db");
+    let clock = Arc::new(ManualClock::new(test_epoch()));
+    const V3: &str = "CREATE TABLE later_feature (id INTEGER NOT NULL) STRICT;";
+
+    // A build that had migrations 1 and 3 only.
+    let first = open_with(
+        &path,
+        clock.clone(),
+        migrator(&[(1, "initial", V1), (3, "later", V3)]),
+    )
+    .await
+    .unwrap();
+    let s = common::new_session(&first, &clock, "gap").await;
+    first.close().await;
+
+    let all = || migrator(&[(1, "initial", V1), (2, "notes", V2), (3, "later", V3)]);
+    // Read-only: refused while 2 is missing, even though the highest version matches.
+    let mut ro = StorageConfig::file(&path);
+    ro.read_only = true;
+    let err = SqliteStore::open_with_migrator(ro.clone(), clock.clone(), all())
+        .await
+        .unwrap_err();
+    match err {
+        StorageError::Migration(m) => assert!(m.contains("[2]"), "{m}"),
+        other => panic!("expected a migration error, got {other}"),
+    }
+
+    // Read-write: 2 is applied, after a backup, and the data is intact.
+    let upgraded = open_with(&path, clock.clone(), all()).await.unwrap();
+    let mut c = raw(&path).await;
+    let versions: Vec<i64> = sqlx::query_scalar(
+        "SELECT version FROM _sqlx_migrations WHERE success = 1 ORDER BY version",
+    )
+    .fetch_all(&mut c)
+    .await
+    .unwrap();
+    assert_eq!(versions, vec![1, 2, 3]);
+    sqlx::query("INSERT INTO session_notes (session_id, body) VALUES (x'00', 'n')")
+        .execute(&mut c)
+        .await
+        .unwrap();
+    drop(c);
+    assert_eq!(
+        common::ports(&upgraded)
+            .sessions
+            .get(&s.id)
+            .await
+            .unwrap()
+            .value
+            .title,
+        "gap"
+    );
+    upgraded.close().await;
+    assert!(
+        dir.path().join("craft.db.pre-migration-v3.bak").exists(),
+        "backup before applying the missing migration"
+    );
+    // Now complete: the read-only open succeeds.
+    SqliteStore::open_with_migrator(ro, clock, all())
+        .await
+        .unwrap()
+        .close()
+        .await;
+}

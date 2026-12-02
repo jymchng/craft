@@ -544,7 +544,7 @@ fn missing(failure: &TuiFailure) -> bool {
         || (failure.is_unsupported() && failure.rpc_code.is_none())
 }
 
-fn conflict_reason<'f>(failure: &'f TuiFailure) -> Option<&'f str> {
+fn conflict_reason(failure: &TuiFailure) -> Option<&str> {
     (failure.rpc_code == Some(ErrorCode::SessionConflict.as_i64()))
         .then(|| failure.detail("reason"))
         .flatten()

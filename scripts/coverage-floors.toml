@@ -1,0 +1,26 @@
+# Minimum line coverage per crate, enforced by `scripts/coverage-check.py check`.
+#
+# Each floor is the crate's per-crate coverage measured on 2026-12-02
+# (docs/development/coverage.md, "Current numbers"), rounded down, minus about
+# two points of headroom for nondeterministic paths (retry, timeout and
+# reconnect branches that depend on scheduling). They are regression guards,
+# not targets: raise a floor when a crate's coverage rises durably, never
+# lower one to make a change pass without saying why in the pull request.
+#
+# Crates without an entry are reported but not enforced.
+
+[floors]
+craft-domain = 94.0
+craft-protocol = 90.0
+craft-application = 88.0
+craft-storage = 88.0
+craft-config = 79.0
+craft-observability = 88.0
+craft-tools = 86.0
+craft-provider = 87.0
+craft-mcp = 83.0
+craft-client = 78.0
+craft-runtime = 84.0
+craft-server = 80.0
+craft-tui = 83.0
+craft-daemon = 83.0

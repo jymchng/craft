@@ -235,8 +235,8 @@ sequenceDiagram
 
     P->>G: tool call agent.delegate (agent_id, task, input_context, output_contract, budget)
     G->>O: delegate (fenced)
-    O->>O: check permission AgentDelegation, depth, fan-out, budget reservation
-    O->>DB: tx: create child session, delegation row, reserve budget, append agent.spawned to parent log and session.created to child log
+    O->>O: check permission AgentDelegation, depth, fan-out, live descendants
+    O->>DB: tx: create child session (its own budget), delegation row, append agent.spawned to parent log and session.created to child log
     O-->>G: delegation_id, child_session_id
     alt await pattern
         G-->>P: tool result pending, parent parks (WaitingForChildren), lease released
@@ -249,7 +249,7 @@ sequenceDiagram
     G-->>CL: notifications for parent and child subscribers
     CW->>G: complete child turn with result
     G->>O: delegation completed
-    O->>DB: tx: delegation completed, store result, release unused budget, append agent.completed in parent log
+    O->>DB: tx: delegation completed, store result, append agent.completed in parent log
     O->>SCH: wake parent
     SCH->>P: resume parent (new runtime if needed) with child result as tool result or system item
 ```

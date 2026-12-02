@@ -207,6 +207,14 @@ pub struct SessionConfig {
     /// Context management.
     #[serde(default)]
     pub context: ContextSettings,
+    /// Snapshot of the agent definition a delegated child runs (prompt, tool
+    /// lists, model, limits), taken when the child is spawned. The runtime
+    /// prefers it over its own registry, so a child keeps the definition of
+    /// its first run across file edits and restarts, and remote workers
+    /// never read the control plane's agent files. Set by the control plane
+    /// only; not part of the wire configuration.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub agent_definition: Option<Box<super::agent::AgentDefinition>>,
 }
 
 impl SessionConfig {
@@ -258,6 +266,7 @@ impl SessionConfig {
     /// Tool lists that leave nothing allowed (see
     /// [`ToolPermissions::attenuate`]).
     pub fn overlay_on(self, base: &SessionConfig) -> DomainResult<SessionConfig> {
+        let own_profile = self.agent_profile.is_some();
         Ok(SessionConfig {
             model: self.model.or_else(|| base.model.clone()),
             provider: self.provider.or_else(|| base.provider.clone()),
@@ -271,6 +280,13 @@ impl SessionConfig {
                 base.context
             } else {
                 self.context
+            },
+            // A new agent profile never inherits another agent's definition.
+            agent_definition: if own_profile {
+                self.agent_definition
+            } else {
+                self.agent_definition
+                    .or_else(|| base.agent_definition.clone())
             },
         })
     }
@@ -736,6 +752,7 @@ mod tests {
         let limits = DelegationLimits {
             max_depth: 1,
             max_children: 1,
+            max_live_descendants: 20,
         };
         let child = Session::new_child(
             &parent,

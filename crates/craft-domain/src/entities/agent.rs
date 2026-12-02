@@ -13,6 +13,7 @@ use serde::{Deserialize, Serialize};
 use super::common::validate_label;
 use crate::errors::{DomainResult, ValidationError};
 use crate::ids::{AgentExecutionId, ArtifactId, DelegationId, ItemId, SessionId, TurnId};
+use super::provider::ReasoningEffort;
 use crate::names::{AgentId, ModelId, ProviderId, SkillId, ToolId};
 use crate::state::{DelegationStatus, StateMachine};
 
@@ -42,6 +43,29 @@ pub struct AgentDefinition {
     /// Whether the agent may delegate further.
     #[serde(default)]
     pub can_delegate: bool,
+    /// `allowed_tools` is an exact allow-list even when empty (the
+    /// definition declared `tools` and none of them maps to a Craft tool: the
+    /// agent gets **no** tools, never every tool).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub tools_restricted: bool,
+    /// Tools this agent may never use (`disallowedTools`).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub disallowed_tools: Vec<ToolId>,
+    /// Reasoning effort preference (`effort`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reasoning_effort: Option<ReasoningEffort>,
+    /// Display colour (`color`; one of the eight documented names).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub color: Option<String>,
+    /// Most model calls per turn (`maxTurns`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max_turns: Option<u32>,
+    /// `permissionMode` as written (recorded, not applied).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub permission_mode: Option<String>,
+    /// The child gets its own Git worktree by default (`isolation: worktree`).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub worktree_isolation: bool,
 }
 
 impl AgentDefinition {
@@ -64,7 +88,22 @@ impl AgentDefinition {
             allowed_tools: Vec::new(),
             skills: Vec::new(),
             can_delegate: false,
+            tools_restricted: false,
+            disallowed_tools: Vec::new(),
+            reasoning_effort: None,
+            color: None,
+            max_turns: None,
+            permission_mode: None,
+            worktree_isolation: false,
         })
+    }
+
+    /// The tools the definition restricts its agent to (`None` = no
+    /// restriction of its own).
+    #[must_use]
+    pub fn tool_allow_list(&self) -> Option<&[ToolId]> {
+        (self.tools_restricted || !self.allowed_tools.is_empty())
+            .then_some(self.allowed_tools.as_slice())
     }
 }
 
@@ -215,6 +254,12 @@ pub struct AgentDelegation {
     /// agent-initiated delegation).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub origin: Option<DelegationOrigin>,
+    /// Wall-clock limit of one attempt, in seconds (`None` = no limit).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub timeout_secs: Option<u64>,
+    /// When the current attempt times out (set when it starts running).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub deadline: Option<DateTime<Utc>>,
 }
 
 /// How a delegation's result reaches the parent session.
@@ -287,6 +332,8 @@ impl AgentDelegation {
             result_error: None,
             delivery: ResultDelivery::Notify,
             origin: None,
+            timeout_secs: None,
+            deadline: None,
         })
     }
 
@@ -295,11 +342,25 @@ impl AgentDelegation {
         self.status = self.status.transition(to)?;
         if matches!(
             to,
-            DelegationStatus::Completed | DelegationStatus::Cancelled
+            DelegationStatus::Completed | DelegationStatus::Cancelled | DelegationStatus::TimedOut
         ) {
             self.completed_at = Some(now);
         }
+        if to == DelegationStatus::Running {
+            self.deadline = self.timeout_secs.and_then(|s| {
+                i64::try_from(s)
+                    .ok()
+                    .and_then(chrono::Duration::try_seconds)
+                    .and_then(|d| now.checked_add_signed(d))
+            });
+        }
         Ok(())
+    }
+
+    /// Whether the current attempt ran past its deadline at `now`.
+    #[must_use]
+    pub fn is_overdue(&self, now: DateTime<Utc>) -> bool {
+        self.is_active() && self.deadline.is_some_and(|d| now >= d)
     }
 
     /// Mark completed with the child's result summary.
@@ -317,6 +378,7 @@ impl AgentDelegation {
         self.result_structured = None;
         self.result_artifact_ids.clear();
         self.result_error = None;
+        self.deadline = None;
         Ok(())
     }
 
@@ -394,6 +456,26 @@ mod tests {
             d.transition(DelegationStatus::Cancelled, test_epoch())
                 .is_err()
         );
+    }
+
+    #[test]
+    fn running_sets_the_deadline_from_the_timeout() {
+        let mut d = delegation();
+        d.timeout_secs = Some(30);
+        assert!(d.deadline.is_none());
+        d.transition(DelegationStatus::Running, test_epoch())
+            .unwrap();
+        assert_eq!(
+            d.deadline,
+            Some(test_epoch() + chrono::Duration::seconds(30))
+        );
+        assert!(!d.is_overdue(test_epoch() + chrono::Duration::seconds(29)));
+        assert!(d.is_overdue(test_epoch() + chrono::Duration::seconds(30)));
+        d.transition(DelegationStatus::TimedOut, test_epoch())
+            .unwrap();
+        assert!(!d.is_active());
+        assert!(d.completed_at.is_some());
+        assert!(d.retry().is_err(), "a timed-out delegation is terminal");
     }
 
     #[test]

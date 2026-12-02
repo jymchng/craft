@@ -32,7 +32,7 @@
 use std::sync::Arc;
 
 use craft_domain::authz::Operation;
-use craft_domain::entities::{FencingToken, Item, ItemPayload, Turn, UserMessage};
+use craft_domain::entities::{FencingToken, Item, ItemPayload, MessageAuthor, Turn, UserMessage};
 use craft_domain::events::EventPayload;
 use craft_domain::events::payloads::{
     ErrorPayload, ItemCreatedPayload, ReasonPayload, TurnCompletedPayload, TurnCreatedPayload,
@@ -350,7 +350,7 @@ impl TurnService {
             turn.id,
             item_ordinal,
             ItemPayload::UserMessage(UserMessage {
-                text: req.text.clone(),
+                text: req.text.clone(), author: None,
             }),
             now,
         );
@@ -419,6 +419,23 @@ impl TurnService {
         session_id: &SessionId,
         text: String,
     ) -> ServiceResult<SteerOutcome> {
+        let author = MessageAuthor::User {
+            user_id: principal.user_id,
+        };
+        self.steer_as(principal, session_id, text, author).await
+    }
+
+    /// [`steer`](Self::steer) recording `author` on the steering item (the
+    /// delegating agent's `delegation_message` records
+    /// [`MessageAuthor::Agent`]). Authorization is the principal's, as for
+    /// `steer`.
+    pub async fn steer_as(
+        &self,
+        principal: &Principal,
+        session_id: &SessionId,
+        text: String,
+        author: MessageAuthor,
+    ) -> ServiceResult<SteerOutcome> {
         let cmd = self.ctx.command(principal, "turn.steer");
         self.ctx
             .traced(&cmd, Some(*session_id), async {
@@ -430,7 +447,7 @@ impl TurnService {
                 // re-read and retry.
                 let (turn_id, item_id) = self
                     .ctx
-                    .retry_races(|| self.record_steer(&cmd, session_id, &text))
+                    .retry_races(|| self.record_steer(&cmd, session_id, &text, author))
                     .await?;
                 let delivered = match self
                     .ctx
@@ -475,6 +492,7 @@ impl TurnService {
         cmd: &super::CommandCtx,
         session_id: &SessionId,
         text: &str,
+        author: MessageAuthor,
     ) -> ServiceResult<(TurnId, ItemId)> {
         let Some(turn) = self.ctx.ports.turns.active_turn(session_id).await? else {
             return Err(ServiceError::conflict("no active turn to steer"));
@@ -487,6 +505,7 @@ impl TurnService {
             ordinal,
             ItemPayload::UserMessage(UserMessage {
                 text: text.to_owned(),
+                author: Some(author),
             }),
             now,
         );

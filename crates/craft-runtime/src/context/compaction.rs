@@ -504,7 +504,7 @@ mod tests {
                 1,
                 ItemPayload::UserMessage(UserMessage {
                     text: "Please fix the bug. Never touch the vendor directory.\nOnly edit src/."
-                        .into(),
+                        .into(), author: None,
                 }),
             ),
             item(

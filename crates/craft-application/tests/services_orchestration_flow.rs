@@ -153,6 +153,7 @@ async fn depth_and_fan_out_limits_are_enforced() {
         delegation: DelegationLimits {
             max_depth: 1,
             max_children: 2,
+            max_live_descendants: 20,
         },
         ..ServiceLimits::default()
     };
@@ -193,6 +194,7 @@ async fn concurrent_spawns_respect_the_fan_out_limit() {
         delegation: DelegationLimits {
             max_depth: 4,
             max_children: 2,
+            max_live_descendants: 20,
         },
         ..ServiceLimits::default()
     };

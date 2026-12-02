@@ -7,8 +7,10 @@
 //! `turn.steer` protocol methods. The calling agent acts with the authority
 //! of the parent session's owner.
 //!
-//! * Agent types: only the configured types (`subagent_type`) are accepted;
-//!   an unknown name is a model-visible error listing the valid ones.
+//! * Agent types: `default` plus every definition the agent catalog lists
+//!   for the parent's workspace (built-in, user, project `.claude/agents`)
+//!   is accepted; an unknown name is a model-visible error listing the
+//!   valid ones. The application snapshots the definition onto the child.
 //! * Budget: a requested child budget is clamped to what the parent has
 //!   **left** (its configured budget minus its recorded usage); an unlimited
 //!   request inherits that remainder. `OrchestrationService` then clamps to
@@ -26,7 +28,8 @@ use craft_application::services::{
     TurnService,
 };
 use craft_domain::entities::{
-    Budgets, DelegationContext, DelegationOrigin, OutputContract, ResultDelivery, Session,
+    Budgets, DelegationContext, DelegationOrigin, MessageAuthor, OutputContract, ResultDelivery,
+    Session,
 };
 use craft_domain::ids::DelegationId;
 use craft_domain::names::{AgentId, ModelId};
@@ -108,19 +111,44 @@ impl OrchestrationBackend {
         }
     }
 
-    fn agent(&self, requested: Option<&str>) -> Result<AgentId, ToolError> {
-        let name = requested.unwrap_or(DEFAULT_AGENT);
-        if requested.is_some()
-            && !self.agent_types.is_empty()
-            && !self.agent_types.iter().any(|t| t.name == name)
-        {
-            let valid: Vec<&str> = self.agent_types.iter().map(|t| t.name.as_str()).collect();
-            return Err(ToolError::invalid(format!(
-                "unknown subagent_type `{name}`; available: {}",
-                valid.join(", ")
-            )));
+    /// The agent id for `requested`: `default`, or a definition the catalog
+    /// lists for the parent's workspace (exact name, else a unique
+    /// case-insensitive match).
+    async fn agent(&self, parent: &Session, requested: Option<&str>) -> Result<AgentId, ToolError> {
+        let Some(name) = requested else {
+            return AgentId::new(DEFAULT_AGENT).map_err(|e| ToolError::invalid(e.message));
+        };
+        if name == DEFAULT_AGENT {
+            return AgentId::new(name).map_err(|e| ToolError::invalid(e.message));
         }
-        AgentId::new(name).map_err(|e| ToolError::invalid(e.message))
+        let root = self
+            .ctx
+            .ports
+            .workspaces
+            .get(&parent.workspace_id)
+            .await
+            .ok()
+            .map(|w| std::path::PathBuf::from(w.repository_root.unwrap_or(w.working_directory)));
+        let listing = self.ctx.agents.list(root.as_deref()).await;
+        if let Some(found) = listing.resolve(name) {
+            return Ok(found.definition.id.clone());
+        }
+        // Without a catalog (embedders, tests) the static list decides.
+        if listing.agents.is_empty() && self.agent_types.iter().any(|t| t.name == name) {
+            return AgentId::new(name).map_err(|e| ToolError::invalid(e.message));
+        }
+        let mut valid = vec![DEFAULT_AGENT.to_owned()];
+        if listing.agents.is_empty() {
+            valid.extend(self.agent_types.iter().map(|t| t.name.clone()));
+        } else {
+            valid.extend(listing.names());
+        }
+        valid.dedup();
+        let shown: String = name.chars().filter(|c| !c.is_control()).take(64).collect();
+        Err(ToolError::invalid(format!(
+            "unknown subagent_type `{shown}`; available: {}",
+            valid.join(", ")
+        )))
     }
 
     async fn spawn(
@@ -156,6 +184,7 @@ impl OrchestrationBackend {
         spawn.worktree = request.worktree.then(|| ChildWorktree {
             branch: request.branch.clone(),
         });
+        spawn.timeout_secs = request.timeout_secs;
         spawn.start_turn_input = Some(request.prompt);
         self.orchestration
             .spawn_child(principal, &caller.session_id, spawn)
@@ -214,7 +243,9 @@ fn report(view: &ChildView, outcome: Option<&ChildOutcome>) -> DelegationReport 
             r.artifact_ids.iter().map(ToString::to_string).collect(),
             None,
         ),
-        Some(ChildOutcome::Failed(e) | ChildOutcome::Cancelled(e)) => (
+        Some(
+            ChildOutcome::Failed(e) | ChildOutcome::Cancelled(e) | ChildOutcome::TimedOut(e),
+        ) => (
             Some(e.message.clone()),
             None,
             Vec::new(),
@@ -249,7 +280,7 @@ impl DelegationBackend for OrchestrationBackend {
         request: DelegationRequest,
     ) -> Result<DelegationTicket, ToolError> {
         let (parent, principal) = self.parent(caller).await?;
-        let agent = self.agent(request.agent.as_deref())?;
+        let agent = self.agent(&parent, request.agent.as_deref()).await?;
         let worktree = request.worktree;
         let view = self
             .spawn(caller, &principal, &parent, agent, request)
@@ -345,9 +376,13 @@ impl DelegationBackend for OrchestrationBackend {
             .map_err(|e| tool_error(&e))?;
         let child = view.delegation.child_session_id;
         if view.delegation.is_active() {
+            let author = MessageAuthor::Agent {
+                session_id: caller.session_id,
+                delegation_id: Some(*delegation),
+            };
             let steered = self
                 .turns
-                .steer(&principal, &child, message)
+                .steer_as(&principal, &child, message, author)
                 .await
                 .map_err(|e| {
                     if e.kind() == ErrorKind::SessionConflict {
@@ -374,6 +409,7 @@ impl DelegationBackend for OrchestrationBackend {
                     input_context: DelegationContext::default(),
                     output_contract: view.delegation.output_contract.clone(),
                     delivery: ResultDelivery::WakeParent,
+                    timeout_secs: None,
                 },
             )
             .await

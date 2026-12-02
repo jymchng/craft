@@ -324,6 +324,33 @@ impl ItemKind {
 pub struct UserMessage {
     /// Message text.
     pub text: String,
+    /// Who wrote it, when recorded (steering input records it; items
+    /// written before the field existed have `None`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub author: Option<MessageAuthor>,
+}
+
+/// The author of a user-role message, so a transcript can tell the human's
+/// input from a delegating agent's steering.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum MessageAuthor {
+    /// A human user (through any client).
+    User {
+        /// The user.
+        user_id: crate::ids::UserId,
+    },
+    /// The agent of a parent session, steering its child
+    /// (`delegation_message`).
+    Agent {
+        /// The parent session whose agent wrote it.
+        session_id: crate::ids::SessionId,
+        /// The delegation the message belongs to.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        delegation_id: Option<crate::ids::DelegationId>,
+    },
+    /// The control plane itself.
+    System,
 }
 
 /// An assistant message, possibly still streaming.
@@ -995,7 +1022,7 @@ mod tests {
             SessionId::new(),
             TurnId::new(),
             Ordinal::FIRST,
-            ItemPayload::UserMessage(UserMessage { text: "hi".into() }),
+            ItemPayload::UserMessage(UserMessage { text: "hi".into(), author: None }),
             test_epoch(),
         );
         i.complete(None, test_epoch()).unwrap();
@@ -1105,7 +1132,7 @@ mod tests {
             TurnId::new(),
             Ordinal::FIRST,
             ItemPayload::UserMessage(UserMessage {
-                text: "my password is hunter2".into(),
+                text: "my password is hunter2".into(), author: None,
             }),
             test_epoch(),
         );

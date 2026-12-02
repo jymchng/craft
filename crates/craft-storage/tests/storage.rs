@@ -911,7 +911,7 @@ async fn redaction_scrubs_content_and_keeps_an_append_only_record() {
         turn.id,
         Ordinal::FIRST,
         ItemPayload::UserMessage(UserMessage {
-            text: "my password is hunter2".to_owned(),
+            text: "my password is hunter2".to_owned(), author: None,
         }),
         clock.now(),
     );
@@ -1160,7 +1160,7 @@ async fn errors_never_contain_sql_or_stored_content() {
         turn.id,
         Ordinal::FIRST,
         ItemPayload::UserMessage(UserMessage {
-            text: format!("{secret}{}", "x".repeat(10_000)),
+            text: format!("{secret}{}", "x".repeat(10_000)), author: None,
         }),
         clock.now(),
     );
@@ -1343,7 +1343,7 @@ async fn deleting_a_session_removes_the_aggregate_and_keeps_the_log() {
         s.id,
         turn.id,
         Ordinal::FIRST,
-        ItemPayload::UserMessage(UserMessage { text: "hi".into() }),
+        ItemPayload::UserMessage(UserMessage { text: "hi".into(), author: None }),
         now,
     );
     item.complete(None, now).unwrap();

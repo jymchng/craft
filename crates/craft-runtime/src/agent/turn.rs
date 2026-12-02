@@ -107,10 +107,16 @@ impl<'a> TurnRun<'a> {
                 e.is_transient(),
             )
         })?;
-        let profile = r
-            .agents
-            .resolve(session.config.agent_profile.as_ref())
-            .clone();
+        // A delegated child runs the definition snapshotted at spawn (custom
+        // `.claude/agents` definitions included); everything else resolves
+        // its profile from the runner's registry.
+        let profile = match session.config.agent_definition.as_deref() {
+            Some(definition) => AgentProfile::from(definition),
+            None => r
+                .agents
+                .resolve(session.config.agent_profile.as_ref())
+                .clone(),
+        };
         let model = session
             .config
             .model
@@ -314,13 +320,16 @@ impl<'a> TurnRun<'a> {
 
     /// Iteration, budget and duration guards.
     fn check_limits(&self) -> Flow<()> {
-        if self.iteration >= self.r.config.max_iterations {
+        let max_iterations = self
+            .profile
+            .max_iterations
+            .map_or(self.r.config.max_iterations, |m| {
+                m.min(self.r.config.max_iterations)
+            });
+        if self.iteration >= max_iterations {
             return Err(Stop::failed(
                 "iteration_limit_exceeded",
-                format!(
-                    "the turn reached the limit of {} model round trips",
-                    self.r.config.max_iterations
-                ),
+                format!("the turn reached the limit of {max_iterations} model round trips"),
                 false,
             ));
         }
@@ -369,8 +378,11 @@ impl<'a> TurnRun<'a> {
         };
         let perms = &self.session.config.tool_permissions;
         let allow: Option<&BTreeSet<_>> = self.profile.tool_allow_list.as_ref();
+        let deny = &self.profile.tool_deny_list;
         let mut specs = self.r.tools.definitions(&scope);
-        specs.retain(|s| perms.permits(&s.id) && allow.is_none_or(|a| a.contains(&s.id)));
+        specs.retain(|s| {
+            perms.permits(&s.id) && allow.is_none_or(|a| a.contains(&s.id)) && !deny.contains(&s.id)
+        });
         specs.sort_by(|a, b| a.name.cmp(&b.name));
         specs
     }

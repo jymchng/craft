@@ -374,6 +374,7 @@ pub(crate) fn delegate_existing_request(p: &AgentDelegateParams) -> HandlerResul
         input_context: context(p.input_context.as_ref())?,
         output_contract: contract(p.output_contract.as_ref()),
         delivery: delivery(p.resume_parent),
+        timeout_secs: None,
     })
 }
 

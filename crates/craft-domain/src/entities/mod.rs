@@ -74,7 +74,7 @@ pub use item::{
     AgentDelegationPayload, AgentResultPayload, ApprovalRequestPayload, ApprovalResponsePayload,
     AssistantMessage, AttachmentPayload, CommandExecutionPayload, ContentState, DeltaOutcome,
     ErrorItemPayload, FileChangeKind, FileChangePayload, FileReadPayload, ImageInputPayload, Item,
-    ItemKind, ItemPayload, MAX_ITEM_TEXT_BYTES, ReasoningSummary, SearchHit, SearchResultPayload,
+    ItemKind, ItemPayload, MAX_ITEM_TEXT_BYTES, MessageAuthor, ReasoningSummary, SearchHit, SearchResultPayload,
     StatusUpdatePayload, StreamingText, TextSnapshot, ToolCallPayload, ToolResultPayload,
     UserMessage,
 };

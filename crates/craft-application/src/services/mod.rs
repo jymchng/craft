@@ -9,6 +9,7 @@
 //! transaction boundaries, the replay-to-live subscription algorithm,
 //! backpressure and recovery rules.
 
+pub mod agent_catalog;
 pub mod approval;
 pub mod attachment;
 pub mod catalog;
@@ -35,6 +36,10 @@ pub mod transitions;
 pub mod turn;
 pub mod workspace_view;
 
+pub use agent_catalog::{
+    AgentCatalog, AgentCatalogListing, AgentCatalogService, AgentSource, CatalogAgent,
+    CatalogDiagnostic, NoAgentCatalog,
+};
 pub use approval::{ApprovalService, ApprovalSweeper, DecisionResult, SweepReport, SweeperHandle};
 pub use attachment::{
     AttachRequest, AttachResult, AttachmentService, ClientCapabilities, ClientHello, Negotiated,
@@ -45,8 +50,8 @@ pub use compaction::{
     COMPACTION_REQUEST_MARKER, COMPACTION_SUMMARY_MARKER, CompactionRequest, SummaryFacts,
 };
 pub use context::{
-    ApprovalConfig, Collaborators, CommandCtx, DiagnosticsConfig, Ports, QueuePolicy, RelayConfig,
-    ServiceContext, ServiceLimits, SubscriptionLimits,
+    ApprovalConfig, Collaborators, CommandCtx, DelegationTimeouts, DiagnosticsConfig, Ports,
+    QueuePolicy, RelayConfig, ServiceContext, ServiceLimits, SubscriptionLimits,
 };
 pub use control::StopOutcome;
 pub use diagnostics::{
@@ -64,8 +69,9 @@ pub use hub::{
     SubscriptionFilter, SubscriptionFrame, SubscriptionHub,
 };
 pub use orchestration::{
-    ChildInspection, ChildOutcome, ChildStop, ChildView, ChildWorktree, CollectedResult,
-    DelegateTask, InTurnResult, OrchestrationService, SpawnChild,
+    ChildActivity, ChildInspection, ChildOutcome, ChildStop, ChildView, ChildWorktree,
+    CollectedResult, DelegateTask, DelegationSweeper, DelegationSweeperHandle, InTurnResult,
+    OrchestrationService, SpawnChild, TreeUsage,
 };
 pub use principal::{Grant, Principal, SessionAccess};
 pub use project::{

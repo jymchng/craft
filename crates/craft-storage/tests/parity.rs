@@ -1095,7 +1095,7 @@ fn item_for(
 ) -> Item {
     let payload = if ordinal % 2 == 1 {
         ItemPayload::UserMessage(UserMessage {
-            text: format!("question {ordinal}"),
+            text: format!("question {ordinal}"), author: None,
         })
     } else {
         ItemPayload::AssistantMessage(AssistantMessage {

@@ -286,7 +286,7 @@ impl Fx {
             TurnId::new(),
             Ordinal::new(ordinal).unwrap(),
             ItemPayload::UserMessage(UserMessage {
-                text: text.to_owned(),
+                text: text.to_owned(), author: None,
             }),
             self.now(),
         );

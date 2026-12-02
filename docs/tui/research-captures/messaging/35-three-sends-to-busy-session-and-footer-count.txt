@@ -1,0 +1,22 @@
+# gamma sends ord-1..3 as three separate SendMessage calls to beta, which is mid-turn. Footer '← 1 agent' = one session (the 'ord' probe) is waiting on the user; it is not a message count. Observed. Ids omitted.
+
+❯ Call SendMessage three separate times, one call each, to the session "craft-ux-probe beta", with the messages ord-1,
+  ord-2, ord-3 in that order. Quote each raw result verbatim. Then stop.
+  Thought for 6s
+  ⎿  “Send ord-1” → sent to craft-ux-probe beta — another Claude session on this machine
+  ⎿  “Send ord-2” → sent to craft-ux-probe beta — another Claude session on this machine
+  ⎿  “Send ord-3” → sent to craft-ux-probe beta — another Claude session on this machine
+● {"success":true,"message":"“Send ord-1” → craft-ux-probe beta (another Claude session on this machine; in that
+  session's inbox, not yet read by its Claude — a [Cross-session delivery notice] follows if that session holds it
+  (usually a different permission mode) or refuses it)","msg_id":"<id>"}
+  {"success":true,"message":"“Send ord-2” → craft-ux-probe beta (another Claude session on this machine; in that
+  session's inbox, not yet read by its Claude — a [Cross-session delivery notice] follows if that session holds it
+  (usually a different permission mode) or refuses it)","msg_id":"<id>"}
+  {"success":true,"message":"“Send ord-3” → craft-ux-probe beta (another Claude session on this machine; in that
+  session's inbox, not yet read by its Claude — a [Cross-session delivery notice] follows if that session holds it
+  (usually a different permission mode) or refuses it)","msg_id":"<id>"}
+✻ Churned for 31s · done 7:54 AM
+───────────────────────────────────────────────────────────────────────────────────────────────── gamma ready response ─
+❯ 
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  ⏸ manual mode on · ← 1 agent

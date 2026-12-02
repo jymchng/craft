@@ -1,0 +1,9 @@
+# On-disk team state in the isolated CLAUDE_CONFIG_DIR (structure only; ids shortened, paths masked). Observed.
+<config>/teams/session-<id8>/config.json
+  { name, createdAt, leadAgentId "team-lead@session-<id8>", leadSessionId, leadProcess{pid,pidSpace,claimedAt,procStart},
+    members[ { agentId "<name>@session-<id8>", name, agentType ("team-lead" | "claude"), model?, color?, joinedAt,
+               tmuxPaneId ("leader" | "in-process"), cwd, subscriptions[], backendType "in-process", planModeRequired? } ] }
+<config>/teams/session-<id8>/inboxes/{team-lead,tm-researcher,tm-critic}.json     (JSON array; "[]" once read)
+<config>/tasks/session-<id8>/{1.json,2.json,.lock}
+  1.json = { id, subject, description, activeForm, status "pending", blocks[], blockedBy[] }
+A second team directory (config.json with only the lead member, no inboxes) exists for another probe session: with the feature on, every session gets a team config at start and a teammate-free session never writes inboxes.

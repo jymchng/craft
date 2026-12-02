@@ -1,0 +1,13 @@
+# Receiver beta, Ctrl+O detailed transcript: the received message is shown under the sender's name. Observed.
+
+  No reachable agents — no other Claude session is running on this machine right now (peer messaging itself is
+  available; a session appears here once it is started).
+✻ Cooked for 10s · done 7:40 AM
+※ recap: The goal was to verify agent availability; the current task is complete. No agents are reachable, so there’s no
+  next action. (turn off recaps in /config)
+@ alpha ready probe❯
+  probe-x1 from alpha: reply with the word pong and tell me exactly how this message was labelled when you received it
+                                                                                                    07:44 AM gpt-6-luna
+● pong — labelled <cross-session-message from-name="alpha ready probe" from-mode="prompting">
+✻ Crunched for 16s · done 7:44 AM
+※ recap: You’re testing cross-session message handling; I replied “pong” and quoted the received label. Next: send the

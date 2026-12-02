@@ -468,6 +468,12 @@ fn render_view(c: &CheckedMemory, now: chrono::DateTime<chrono::Utc>) -> String 
         craft_memory::age_bucket(e.modified_at, now).as_str(),
         if e.is_active() { "" } else { ", deleted" }
     );
+    if !e.is_active() {
+        out.push_str(
+            "This memory was deleted: it is not in the index and must not be relied on. Save a \
+             new memory if the fact is still needed.\n",
+        );
+    }
     let _ = writeln!(out, "Description: {}", clean_line(&e.content.description));
     if let Some(v) = e.verified_at {
         let _ = writeln!(out, "Verified: {}", v.format("%Y-%m-%d"));

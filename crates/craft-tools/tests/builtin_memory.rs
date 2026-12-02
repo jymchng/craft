@@ -166,7 +166,14 @@ async fn save_list_view_search_update_link_delete() {
     );
     let list = run(&h, json!({"command": "list"})).await;
     assert_eq!(list.model_text, "No memories saved yet.");
-    let missing = run(&h, json!({"command": "view", "name": "build-command"})).await;
+    // The tombstone stays viewable (history), clearly marked.
+    let tombstone = run(&h, json!({"command": "view", "name": "build-command"})).await;
+    assert!(
+        tombstone.model_text.contains("This memory was deleted"),
+        "{}",
+        tombstone.model_text
+    );
+    let missing = run(&h, json!({"command": "view", "name": "never-saved"})).await;
     assert!(missing.is_error);
     assert!(missing.model_text.starts_with("No such memory"));
 }

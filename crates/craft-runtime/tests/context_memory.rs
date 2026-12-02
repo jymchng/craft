@@ -172,9 +172,16 @@ async fn the_index_reflects_a_save_in_the_same_session() {
 async fn the_index_is_capped_and_byte_stable_with_bucketed_ages() {
     let env = env();
     let s = env.session(None).await;
+    // The service caps writes per session (100); project memories written by
+    // three sessions of the project all reach the index.
+    let writers = [
+        s.clone(),
+        env.session(Some(&s)).await,
+        env.session(Some(&s)).await,
+    ];
     for i in 0..210 {
         env.save(
-            &s,
+            &writers[i % 3],
             &format!("note-{i:03}"),
             &format!("Fact number {i}"),
             "Body.",

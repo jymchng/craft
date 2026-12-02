@@ -29,6 +29,7 @@ pub mod recovery;
 pub mod relay;
 pub mod session;
 pub mod session_controls;
+pub mod settlement;
 pub mod snapshot;
 pub mod testing;
 pub mod transitions;
@@ -65,7 +66,8 @@ pub use hub::{
     SubscriptionFilter, SubscriptionFrame, SubscriptionHub,
 };
 pub use orchestration::{
-    ChildInspection, ChildStop, ChildView, CollectedResult, OrchestrationService, SpawnChild,
+    ChildInspection, ChildOutcome, ChildStop, ChildView, ChildWorktree, CollectedResult,
+    DelegateTask, InTurnResult, OrchestrationService, SpawnChild,
 };
 pub use permission::{MAX_MODE_REASON_CHARS, PermissionService, PolicyListing};
 pub use principal::{Grant, Principal, SessionAccess};
@@ -79,6 +81,7 @@ pub use session_controls::{
     CompactionInfo, CompactionStarted, ContextReport, ControlsConfig, ModelChange, ModelSelection,
     ModelSource, ModelUsageTotals, SessionControlService, UsageReport,
 };
+pub use settlement::{ReactingSink, SettlementReactor};
 pub use snapshot::SessionSnapshotView;
 pub use turn::{
     MAX_INPUT_BYTES, StartDisposition, StartTurn, StartedTurn, SteerOutcome, TurnService,

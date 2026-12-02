@@ -478,6 +478,19 @@ impl DelegationRepo for MemoryStore {
         out.sort_by_key(|d| (d.created_at, d.id));
         Ok(out)
     }
+
+    async fn list_active(&self, limit: u32) -> PortResult<Vec<AgentDelegation>> {
+        let st = self.lock();
+        let mut out: Vec<AgentDelegation> = st
+            .delegations
+            .values()
+            .filter(|d| d.is_active())
+            .cloned()
+            .collect();
+        out.sort_by_key(|d| (d.created_at, d.id));
+        out.truncate(usize::try_from(limit).unwrap_or(usize::MAX));
+        Ok(out)
+    }
 }
 
 fn valid_checkpoint(c: &Checkpoint) -> bool {

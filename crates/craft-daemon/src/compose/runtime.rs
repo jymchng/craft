@@ -120,6 +120,21 @@ impl std::fmt::Debug for WorkerParts<'_> {
 
 /// The default agent profile: the built-in one, bound to the configured
 /// default provider and model.
+/// The default agent plus the built-in delegation agent types (`general-purpose`,
+/// `explore`, `plan`).
+fn agent_registry(
+    config: &CraftConfig,
+    providers: &ProviderStack,
+) -> Result<AgentRegistry, DaemonError> {
+    let mut registry = AgentRegistry::new(default_profile(config, providers)?);
+    for profile in AgentRegistry::builtin_agent_types()
+        .map_err(|e| DaemonError::compose("the built-in agent types", e))?
+    {
+        registry.insert(profile);
+    }
+    Ok(registry)
+}
+
 fn default_profile(
     config: &CraftConfig,
     providers: &ProviderStack,
@@ -202,10 +217,7 @@ pub async fn worker(parts: WorkerParts<'_>) -> Result<Arc<WorkerHost>, DaemonErr
         .tools(parts.tools)
         .conversation_source(source)
         .context(context)
-        .agents(AgentRegistry::new(default_profile(
-            parts.config,
-            parts.providers,
-        )?))
+        .agents(agent_registry(parts.config, parts.providers)?)
         .clock(Arc::clone(parts.clock))
         .id_generator(Arc::clone(parts.ids))
         .config(runner_config)

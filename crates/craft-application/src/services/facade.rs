@@ -73,6 +73,7 @@ use super::recovery::RecoveryService;
 use super::relay::{OutboxRelay, RelayHandle};
 use super::session::SessionService;
 use super::session_controls::{ControlsConfig, SessionControlService};
+use super::settlement::{ReactingSink, SettlementReactor};
 use super::turn::TurnService;
 use super::workspace_view::{NoWorkspaceInspector, WorkspaceInspector, WorkspaceViewService};
 use crate::ports::UsageRepo;
@@ -201,13 +202,28 @@ impl Services {
         self
     }
 
-    /// Start the outbox relay that feeds the hub from the durable outbox.
+    /// Start the outbox relay that feeds the hub from the durable outbox and
+    /// then applies the durable follow-ups of ended turns and sessions (child
+    /// result reporting, parent wake-ups, cascading cancellation, late
+    /// steering; see [`SettlementReactor`]).
     ///
     /// The caller owns the handle: call
     /// [`RelayHandle::shutdown`] (bounded by a deadline) during daemon shutdown.
     #[must_use]
     pub fn start_relay(&self) -> RelayHandle {
-        OutboxRelay::start(Arc::clone(&self.ctx), Arc::clone(&self.hub))
+        OutboxRelay::start_with_sink(
+            Arc::clone(&self.ctx),
+            Arc::new(ReactingSink::new(
+                Arc::clone(&self.hub),
+                self.settlement_reactor(),
+            )),
+        )
+    }
+
+    /// The reactor applied by [`start_relay`](Self::start_relay).
+    #[must_use]
+    pub fn settlement_reactor(&self) -> SettlementReactor {
+        SettlementReactor::new(self.orchestration.clone(), self.turns.clone())
     }
 
     /// Start the approval-expiry sweeper. The caller owns the handle.

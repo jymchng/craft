@@ -2,13 +2,12 @@
 //!
 //! Agents are addressed by delegation id; the parent session is read from the
 //! delegation record and every operation is authorized by the service against
-//! that session. Limitations: `agent.delegate` has no service operation
-//! (delegating to an *existing* child session) and answers the structured
-//! not-implemented error; `agent.inspect` does not fill `recent_items` or
-//! `pending_approvals` (their DTO mappings belong to the session/permission
-//! handlers) and returns only `recent_events`.
+//! that session. `agent.delegate` assigns a task to an existing child
+//! (`child_session_id`) or creates a new child; `agent.inspect` returns the
+//! child's recent items, recent events and pending approvals (all read with
+//! the parent's authorization: the child is part of the parent's tree).
 
-use craft_application::ports::EventFilter;
+use craft_application::ports::{EventFilter, TranscriptAnchor, TranscriptFilter};
 use craft_domain::ids::{DelegationId, SessionId};
 use craft_domain::sequence::Sequence;
 use craft_protocol::methods::{
@@ -22,6 +21,8 @@ use crate::mapping::execution::offset_page;
 use crate::mapping::{HandlerResult, dom, event_payload};
 
 const RECENT_EVENTS: u64 = 20;
+/// Items of the child returned by `agent.inspect`.
+const RECENT_ITEMS: u32 = 20;
 /// Upper bound on delegations visited by a recursive listing.
 const MAX_RECURSIVE: usize = 500;
 
@@ -59,10 +60,10 @@ pub(crate) async fn handle(call: &Call<'_>, request: Request) -> HandlerResult<R
             views.sort_by_key(|v| (v.delegation.created_at, v.delegation.id.to_string()));
             let (page, next) =
                 offset_page(views, p.page.cursor.as_deref(), p.page.effective_limit())?;
-            let items = page
-                .iter()
-                .map(map::node)
-                .collect::<HandlerResult<Vec<_>>>()?;
+            let mut items = Vec::with_capacity(page.len());
+            for v in &page {
+                items.push(map::node_with_activity(&call.svc.ctx.ports, v).await?);
+            }
             Response::AgentList(AgentListResult {
                 items,
                 page: craft_protocol::pagination::PageInfo { next_cursor: next },
@@ -73,7 +74,7 @@ pub(crate) async fn handle(call: &Call<'_>, request: Request) -> HandlerResult<R
             let parent = parent_of(call, &id).await?;
             let view = orch.status(principal, &parent, &id).await?;
             Response::AgentGet(AgentResult {
-                agent: map::node(&view)?,
+                agent: map::node_with_activity(&call.svc.ctx.ports, &view).await?,
             })
         }
         Request::AgentSpawn(p) => {
@@ -82,7 +83,7 @@ pub(crate) async fn handle(call: &Call<'_>, request: Request) -> HandlerResult<R
                 .spawn_child(principal, &parent, map::spawn_request(&p)?)
                 .await?;
             Response::AgentSpawn(AgentResult {
-                agent: map::node(&view)?,
+                agent: map::node_with_activity(&call.svc.ctx.ports, &view).await?,
             })
         }
         Request::AgentCancel(p) => {
@@ -92,7 +93,7 @@ pub(crate) async fn handle(call: &Call<'_>, request: Request) -> HandlerResult<R
                 .cancel_child(principal, &parent, &id, Some("agent.cancel"))
                 .await?;
             Response::AgentCancel(AgentResult {
-                agent: map::node(&view)?,
+                agent: map::node_with_activity(&call.svc.ctx.ports, &view).await?,
             })
         }
         Request::AgentInspect(p) => {
@@ -112,23 +113,56 @@ pub(crate) async fn handle(call: &Call<'_>, request: Request) -> HandlerResult<R
                 .events
                 .read_range(principal, &child, after, 100, &EventFilter::default())
                 .await?;
+            let ports = &call.svc.ctx.ports;
+            let items = ports
+                .transcript
+                .page(
+                    &child,
+                    TranscriptAnchor::Latest,
+                    RECENT_ITEMS,
+                    &TranscriptFilter::default(),
+                )
+                .await?;
+            let approvals = ports.approvals.list_pending(&child).await?;
             Response::AgentInspect(AgentInspectResult {
-                agent: map::node(&inspection.view)?,
-                recent_items: Vec::new(),
+                agent: map::node_with_activity(&call.svc.ctx.ports, &inspection.view).await?,
+                recent_items: items
+                    .items
+                    .iter()
+                    .map(crate::mapping::item::item)
+                    .collect::<HandlerResult<Vec<_>>>()?,
                 recent_events: event_payload::envelopes_strict(
                     &call.svc.ctx.ports,
                     page.events.iter(),
                 )
                 .await?,
-                pending_approvals: Vec::new(),
+                pending_approvals: approvals
+                    .iter()
+                    .map(crate::mapping::permission::approval_request)
+                    .collect::<HandlerResult<Vec<_>>>()?,
             })
         }
-        Request::AgentDelegate(_) => {
-            return Err(not_implemented(
-                "agent.delegate",
-                "OrchestrationService cannot delegate to an existing child session yet",
-            )
-            .into());
+        Request::AgentDelegate(p) => {
+            let parent: SessionId = dom(p.parent_session_id.as_str(), "parent_session_id")?;
+            let view = match &p.child_session_id {
+                Some(child) => {
+                    let child: SessionId = dom(child.as_str(), "child_session_id")?;
+                    orch.delegate_existing(
+                        principal,
+                        &parent,
+                        &child,
+                        map::delegate_existing_request(&p)?,
+                    )
+                    .await?
+                }
+                None => {
+                    orch.spawn_child(principal, &parent, map::delegate_new_request(&p)?)
+                        .await?
+                }
+            };
+            Response::AgentDelegate(AgentResult {
+                agent: map::node_with_activity(&call.svc.ctx.ports, &view).await?,
+            })
         }
         other => {
             return Err(not_implemented(other.method().as_str(), "not an agent method").into());

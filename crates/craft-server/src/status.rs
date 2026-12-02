@@ -109,10 +109,8 @@ pub const fn method_status(method: Method) -> Status {
             Partial("stop followed by resume; generation fencing is the runtime wave's job")
         }
         // agent
-        AgentList | AgentGet | AgentSpawn | AgentCancel => Implemented,
-        AgentInspect => Partial("recent_items and pending_approvals are not filled"),
-        AgentDelegate => {
-            NotYet("OrchestrationService cannot delegate to an existing child session")
+        AgentList | AgentGet | AgentSpawn | AgentCancel | AgentInspect | AgentDelegate => {
+            Implemented
         }
         // process
         ProcessList | ProcessGet => Implemented,

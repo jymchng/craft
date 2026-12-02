@@ -36,13 +36,15 @@ use crate::context::{
     BuiltContext, CompactionRecord, ContextError, ContextInput, ContributionContext,
     ProviderSummarizer, SessionInfo, Summarizer, WindowLimits,
 };
-use crate::seam::{TurnAssignment, TurnEnd};
+use crate::seam::{SteerInbox, TurnAssignment, TurnEnd};
 
 /// State of one turn execution.
 pub(crate) struct TurnRun<'a> {
     pub(crate) r: &'a AgentRunner,
     pub(crate) io: TurnIo,
     pub(crate) cancel: CancellationToken,
+    /// Live steering hints (see `steer.rs`).
+    pub(crate) inbox: SteerInbox,
     pub(crate) assignment: TurnAssignment,
     pub(crate) session: SessionInfo,
     pub(crate) profile: AgentProfile,
@@ -77,8 +79,9 @@ pub(crate) async fn run_turn(
     assignment: TurnAssignment,
     gateway: Arc<dyn WorkerGateway>,
     cancel: CancellationToken,
+    inbox: SteerInbox,
 ) -> TurnEnd {
-    let mut run = match TurnRun::setup(r, assignment, gateway, cancel).await {
+    let mut run = match TurnRun::setup(r, assignment, gateway, cancel, inbox).await {
         Ok(run) => run,
         Err(stop) => return stop.into_end(),
     };
@@ -97,6 +100,7 @@ impl<'a> TurnRun<'a> {
         assignment: TurnAssignment,
         gateway: Arc<dyn WorkerGateway>,
         cancel: CancellationToken,
+        inbox: SteerInbox,
     ) -> Flow<Self> {
         let session_id = assignment.token.session_id;
         let session = r.source.session_info(&session_id).await.map_err(|e| {
@@ -219,6 +223,7 @@ impl<'a> TurnRun<'a> {
             r,
             io,
             cancel,
+            inbox,
             assignment,
             session,
             profile,
@@ -281,6 +286,8 @@ impl<'a> TurnRun<'a> {
         loop {
             self.check_cancelled()?;
             self.check_limits()?;
+            // Safe boundary: no tool exchange is open here.
+            self.absorb_steering().await?;
             self.iteration += 1;
             let span = tracing::info_span!(
                 "agent.iteration",
@@ -303,6 +310,11 @@ impl<'a> TurnRun<'a> {
                         "the model returned neither text nor tool calls",
                         true,
                     ));
+                }
+                // Steering input that arrived while the model answered is
+                // consumed in this turn: one more model round trip.
+                if self.merge_steering().await? > 0 {
+                    continue;
                 }
                 self.checkpoint_after_turn().await?;
                 return Ok(());

@@ -105,4 +105,8 @@ pub trait DelegationRepo: Send + Sync {
 
     /// Delegations of `parent` that are not terminal.
     async fn list_active_by_parent(&self, parent: &SessionId) -> PortResult<Vec<AgentDelegation>>;
+
+    /// Up to `limit` non-terminal delegations of every parent, ordered by
+    /// `(created_at, id)` (the result-reporting recovery scan).
+    async fn list_active(&self, limit: u32) -> PortResult<Vec<AgentDelegation>>;
 }

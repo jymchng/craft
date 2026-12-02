@@ -121,7 +121,7 @@ NUL content` into one SHA-256; lowercase hex. A skill with a non-UTF-8 file name
 | `integrity` | Meaning |
 |---|---|
 | `tracked` | the files match the lock |
-| `modified` | the files changed since installation; **the skill is unavailable** (policy `IntegrityPolicy::Enforce`, the default) or available with a warning (`Warn`) |
+| `modified` | the files changed since installation; the skill **stays available** and an `integrity_mismatch` warning is reported (policy `IntegrityPolicy::Warn`, the default), or it is unavailable (`Enforce`) |
 | `untracked` | not in a lock (no entry, or no lock file) |
 | `unverifiable` | the entry cannot be checked (version 1 lock, empty hash, unreadable or non-UTF-8 files) |
 | `pending` | there is a lock entry but the files have not been hashed yet |
@@ -133,8 +133,9 @@ matching hash means "unchanged since the CLI wrote the lock", not "reviewed".
 **Hashing is lazy and off the prompt path.** Scanning never hashes. `skill.list` (on a blocking
 thread) hashes the skills that are `pending` and caches each result by
 `(canonical directory, newest mtime, total size, file count)`; a changed file makes the skill
-`pending` again. Enforcement therefore applies once a skill has been verified: a skill that has
-never been listed since it changed is used with state `pending`. Prompt building only consults the
+`pending` again. The `modified` state (and, under `Enforce`, unavailability) therefore applies
+once a skill has been verified: a skill that has never been listed since it changed is used with
+state `pending`. Prompt building only consults the
 cache (one skill in the study was 25 MB and 949 files).
 
 Fix a mismatch with `npx skills install` (restore) or `npx skills update`.

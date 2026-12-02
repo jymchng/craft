@@ -14,7 +14,9 @@ use std::os::unix::fs::{PermissionsExt, symlink};
 use std::path::Path;
 
 use craft_skills::lock::{hash_files, inventory};
-use craft_skills::{Integrity, SkillLimits, SkillRegistry, SkillsConfig, compute_skill_hash};
+use craft_skills::{
+    Integrity, IntegrityPolicy, SkillLimits, SkillRegistry, SkillsConfig, compute_skill_hash,
+};
 
 /// The value the CLI recorded for the edge-case fixture.
 const EDGE_HASH: &str = "d6a0b94b569042c32d782d42198db32c7a921f8449e75f82b0b6254367b61301";
@@ -181,9 +183,18 @@ fn user_skills_verify_against_the_user_level_lock() {
         set.get("edited").unwrap().skill.integrity.label(),
         "modified"
     );
-    assert!(!set.get("edited").unwrap().available());
+    // The default policy (Warn) keeps a modified skill usable...
+    assert!(set.get("edited").unwrap().available());
     assert_eq!(set.missing.len(), 1);
     assert_eq!(set.missing[0].name, "gone");
     // The symlinked copy is the same directory: no collision reported.
     assert!(set.shadowed.is_empty());
+    // ...Enforce makes it unavailable.
+    let enforce = SkillRegistry::new(
+        reg.config()
+            .clone()
+            .with_integrity(IntegrityPolicy::Enforce),
+    );
+    let _ = enforce.verify(None);
+    assert!(!enforce.resolve_for(None).get("edited").unwrap().available());
 }

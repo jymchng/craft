@@ -24,7 +24,7 @@ fn sample_directory_loads_and_verifies() {
         return;
     };
     assert!(dir.is_dir(), "{} is not a directory", dir.display());
-    // Warn instead of enforce, so mismatches are reported per skill below.
+    // Warn (the default, explicit here) so mismatches are reported per skill below.
     let mut config = SkillsConfig::default()
         .with_trust(SkillTrust::AllProjects)
         .with_integrity(IntegrityPolicy::Warn);

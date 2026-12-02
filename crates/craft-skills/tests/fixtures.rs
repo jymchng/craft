@@ -160,10 +160,17 @@ fn lock_state_is_pending_until_verified() {
     ));
     assert_eq!(tampered.skill.integrity.label(), "modified");
     assert!(
-        !tampered.available(),
-        "a verified mismatch makes the skill unavailable"
+        tampered.available(),
+        "by default (Warn) a verified mismatch is reported but the skill stays usable"
     );
     assert!(codes(&set).contains(&("integrity_mismatch", Some("tampered".into()))));
+    assert!(
+        set.diagnostics
+            .iter()
+            .any(|d| d.code == "integrity_mismatch"
+                && d.skill.as_deref() == Some("tampered")
+                && d.severity == craft_skills::Severity::Warning)
+    );
     // The cache survives a rescan; a changed file invalidates it.
     let _ = reg.reload(Some(&ws));
     assert_eq!(
@@ -189,9 +196,15 @@ fn lock_state_is_pending_until_verified() {
             .any(|d| d.code == "integrity_mismatch" && d.skill.as_deref() == Some("pdf-tools"))
     );
 
-    let warn = registry(SkillsConfig::default().with_integrity(IntegrityPolicy::Warn));
-    let _ = warn.verify(Some(&ws));
-    assert!(warn.get(Some(&ws), "tampered").unwrap().available());
+    // Enforce makes a verified mismatch unavailable.
+    let enforce = registry(SkillsConfig::default().with_integrity(IntegrityPolicy::Enforce));
+    let _ = enforce.verify(Some(&ws));
+    let tampered = enforce.get(Some(&ws), "tampered").unwrap();
+    assert_eq!(tampered.skill.integrity.label(), "modified");
+    assert!(
+        !tampered.available(),
+        "Enforce: a verified mismatch makes the skill unavailable"
+    );
 }
 
 #[test]

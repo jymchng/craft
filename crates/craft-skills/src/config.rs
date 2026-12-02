@@ -6,13 +6,18 @@ use std::path::{Path, PathBuf};
 use crate::discover::DiscoveryConfig;
 use crate::limits::SkillLimits;
 
-/// What to do when a project skill does not match `skills-lock.json`.
+/// What to do when a skill does not match its lock file
+/// (`skills-lock.json` or the user-level `.skill-lock.json`).
+///
+/// The default is [`Warn`](Self::Warn) (owner decision): editing an installed
+/// skill by hand is a normal workflow, so a modified skill is reported as
+/// `modified` with a warning but stays usable.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum IntegrityPolicy {
-    /// The skill is unavailable (listed with the reason). Default.
-    #[default]
+    /// The skill is unavailable (listed with the reason).
     Enforce,
-    /// The skill stays available; a warning is reported.
+    /// The skill stays available; a warning is reported. Default.
+    #[default]
     Warn,
 }
 

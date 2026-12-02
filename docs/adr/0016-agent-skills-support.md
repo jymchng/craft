@@ -53,10 +53,11 @@ that CLI simply appear in Craft, and clients can list and activate them.
    `skillFolderHash`) are read, never written. States use the CLI's vocabulary (`tracked`,
    `modified`, `untracked`, `unverifiable`, `missing`) plus `pending`. Hashing is lazy: scans
    never hash, `skill.list` verifies pending skills and caches by directory metadata, so prompts
-   are never built behind a multi-megabyte hash. A verified mismatch makes a skill unavailable by
-   default (`IntegrityPolicy::Enforce`, the owner's requirement; `Warn` keeps it usable, which the
-   study recommends because hand-editing a skill is a normal workflow). Version 1 locks, empty
-   hashes and non-UTF-8 file names are `unverifiable`.
+   are never built behind a multi-megabyte hash. A verified mismatch is reported as `modified`
+   with an `integrity_mismatch` warning and the skill stays usable by default
+   (`IntegrityPolicy::Warn`, the owner's decision, as the study recommends because hand-editing a
+   skill is a normal workflow); `IntegrityPolicy::Enforce` makes such a skill unavailable.
+   Version 1 locks, empty hashes and non-UTF-8 file names are `unverifiable`.
 5. **Trust is a caller input.** `SkillTrust` (`UntrustedProjects` by default, `AllProjects`,
    `Workspaces(set)`) is decided by the operator (`craft-daemon --trust-project-skills`).
    Untrusted project skills are listed with `trusted: false` and are never put into the model's

@@ -377,3 +377,22 @@ The TUI work for `/model`, `/compact`, `/context`, `/usage`, `@` and `/diff` is 
 **Open owner question:** should the reject option say "craft" or Claude Code's "Claude"?
 
 **Owner rules:** see `docs/development/lessons-learned.md` §1, and the memory files.
+
+### 2026-12-02: progress save
+
+**`main`:** `1308716` plus this note. It contains integration wave 1. The local tag `integration-wave-1` is at `8398e6a`.
+
+**Backups:** every unmerged agent branch is pushed to `origin` under its `worktree-agent-<id>` name. The one exception is `ae7041c72f38af251`, the pre-rewrite branch with token-shaped fixtures, which is never pushed. Each in-flight worktree has a committed `HANDOFF.md`.
+
+**State of each branch:**
+
+| Branch | State |
+|---|---|
+| `aaa3567c50192b347` | Integration wave 2 at `f7328c3`. Merges 1–3 are done: hub on feed, subagent parity, WP5 background. Merges 4–9 remain, then the full gate. |
+| `a802bc8e44792d276` | WP12 T4 (memory tool, index, recall) at `ccfa39e`. In progress. |
+| `a3b0f239e013dd182` | WP12 T6 (`/memory`, `/remember`, CLI) at `3b48953`. Finished. Before merging, re-bless the generated docs and verify the protocol method count. |
+| `a0fdbcacbddc610af` | Docs narrowing sweep plus skills `allowed-tools` pre-approval at `0161fe2`. WIP: implemented, final gates pending. |
+
+**Queued for wave 3:** T4, T6, skills pre-approval. After T4, WP12 T5. Then the TUI follow-ups from the checkpoint above.
+
+**Repo note:** every file in the working trees was chmod'ed from 644 to 755; the content is unchanged. `core.fileMode=false` is set in the repo config, so git ignores the change. Do not commit mode changes.

@@ -17,6 +17,7 @@
 //! | Runtime-facing | [`ApprovalSink`], [`WorkerGateway`], [`EventPublisher`], [`ProviderUsageSink`], [`ToolHost`] |
 //! | Live-only delivery | [`EphemeralSink`] (ephemeral stream updates; never persisted) |
 //! | Extensions | [`SkillCatalog`] (installed Agent Skills) |
+//! | Agentic memory | [`MemoryRepository`] (entries, revisions, change feed), [`MemoryService`] (WP12) |
 //!
 //! All async traits use `async_trait` and are **dyn-compatible**: services hold
 //! `Arc<dyn Port>`. Every fallible method returns [`PortResult`].
@@ -32,6 +33,7 @@ mod execution;
 mod file_snapshot;
 mod gateway;
 mod ids;
+mod memory;
 mod misc;
 mod page;
 mod recovery;
@@ -71,6 +73,13 @@ pub use gateway::{
     ApprovalSink, EventPublisher, ProviderUsageSink, ResumeContext, TurnOutcome, WorkerGateway,
 };
 pub use ids::{IdGenerator, RandomIdGenerator};
+pub use memory::{
+    BodyEdit, CursorProblem, MEMORY_ENTITY, MemoryCaller, MemoryChangeFilter, MemoryChangePage,
+    MemoryChanges, MemoryDelete, MemoryFeedBounds, MemoryPatch, MemoryQuery, MemoryRepository,
+    MemoryRestore, MemoryResync, MemorySave, MemorySaved, MemoryService, MemoryServiceError,
+    MemoryStatusFilter, MemoryTarget, MemoryUpdate, MemoryView, NewMemory, clamp_change_limit,
+    memory_name_taken, memory_revision_conflict, memory_status_conflict,
+};
 pub use misc::{
     ConfigScope, ConfigStore, IdempotencyRecord, IdempotencyScope, IdempotencyState,
     IdempotencyStore, UsageRepo,

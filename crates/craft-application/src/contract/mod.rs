@@ -50,6 +50,7 @@ pub mod api_token;
 pub mod approval;
 pub mod event_store;
 pub mod idempotency;
+pub mod memory;
 pub mod session;
 pub mod turn;
 

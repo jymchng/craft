@@ -23,6 +23,7 @@
 //! | `replay` | [`ReplayManifest`], [`ReplayMode`] |
 //! | `capture` / `retention` / `redaction` | [`CapturePolicy`], [`RetentionPolicy`], [`RedactionRecord`] |
 //! | `recovery` | [`IncompleteOperation`], [`RecoveryClass`], [`classify_incomplete`] |
+//! | `memory` | [`MemoryEntry`], [`MemoryRevision`], [`MemoryChange`], [`MemoryScope`] (agentic memory, WP12) |
 //! | `transcript` | [`TranscriptEntryKind`], [`MessageLifecycle`] (views over [`Item`]) |
 
 mod agent;
@@ -35,6 +36,7 @@ mod common;
 mod execution;
 mod item;
 mod lease;
+mod memory;
 mod permission;
 mod process;
 mod provider;
@@ -80,6 +82,13 @@ pub use item::{
     UserMessage,
 };
 pub use lease::{ExecutionLease, FencingToken};
+pub use memory::{
+    AgentMemoryOwner, ApplicableScopes, ClaimCheckResult, ClaimKind, LinkRelation, LinkSource,
+    MAX_CLAIM_VALUE_LEN, MAX_MEMORY_DESCRIPTION_CHARS, MAX_MEMORY_NAME_LEN, MemoryActor,
+    MemoryChange, MemoryChangeKind, MemoryClaim, MemoryClaimCheck, MemoryContent, MemoryEntry,
+    MemoryLink, MemoryName, MemoryOrigin, MemoryRevision, MemoryScope, MemoryScopeKind,
+    MemoryStatus, MemoryType,
+};
 pub use permission::{
     CategoryFilter, GrantScope, PermissionCategory, PermissionContext, PermissionMode,
     PermissionPolicy, PolicyEffect, PolicyResolution, PolicyScope, RiskLevel, TargetFilter,

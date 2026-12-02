@@ -31,6 +31,7 @@ craft-client = { path = "crates/craft-client" }
 craft-tui = { path = "crates/craft-tui" }
 craft-mcp = { path = "crates/craft-mcp" }
 craft-skills = { path = "crates/craft-skills" }
+craft-memory = { path = "crates/craft-memory" }
 
 # --- external ---
 anyhow = "1.0"

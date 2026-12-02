@@ -1,0 +1,24 @@
+[package]
+name = "craft-memory"
+description = "Agentic memory core for craft: the Claude Code file-layout codec, sanitiser, slugs, [[link]] and claim extraction, and the size-capped, cache-stable memory index renderer."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+# Dependency rule (WP12 T1): craft-memory depends on craft-domain only (plus
+# small external crates). It has no I/O, no async runtime and no storage; the
+# repository port lives in craft-application and the stores in craft-storage.
+[dependencies]
+craft-domain = { workspace = true }
+chrono = { workspace = true }
+regex = { workspace = true }
+thiserror = { workspace = true }
+
+[dev-dependencies]
+proptest = { workspace = true }

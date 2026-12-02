@@ -58,6 +58,7 @@ db_ids!(
     ExecutionId,
     ExecutorId,
     ItemId,
+    MemoryId,
     OrganizationId,
     PolicyId,
     ProcessId,

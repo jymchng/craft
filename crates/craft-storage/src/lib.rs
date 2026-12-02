@@ -13,6 +13,7 @@
 //! | History | `EventStore`, `OutboxStore`, `UnitOfWork` |
 //! | Recovery and debugging | `CheckpointStore`, `SnapshotStore`, `ReplayStore`, `RedactionStore`, `SpanStore` |
 //! | Checkpoints and rewind | `FileSnapshotRepo` (migration 0004, ADR 0021) |
+//! | Agentic memory | `MemoryRepository` (migration 0020, WP12: entries, revisions, links, claims, change feed) |
 //! | Cross-cutting | `UsageRepo`, `ConfigStore`, `IdempotencyStore` |
 //! | Credentials | `ApiTokenRepo` (salted digests only; schema version 2) |
 //!
@@ -61,6 +62,7 @@ mod error;
 mod events;
 mod execution;
 mod file_snapshots;
+mod memory;
 mod misc;
 mod recovery;
 mod runtime;

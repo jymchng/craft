@@ -108,6 +108,15 @@ pub struct ControlCaps {
     pub workspace_status: bool,
     /// `workspace.diff`.
     pub workspace_diff: bool,
+    /// `session.set_permission_mode`: the mode cycle and `/plan`.
+    pub set_permission_mode: bool,
+    /// `permission.list_policies`: `/permissions` and whether `bypass` is
+    /// offered in the mode cycle.
+    pub list_policies: bool,
+    /// `permission.update_policy`: revoking a grant from `/permissions`.
+    pub update_policy: bool,
+    /// `skill.list`: `/skills` and `/<skill-name>`.
+    pub skill_list: bool,
 }
 
 impl ControlCaps {
@@ -124,6 +133,10 @@ impl ControlCaps {
             list_files: has(Method::WorkspaceListFiles),
             workspace_status: has(Method::WorkspaceStatus),
             workspace_diff: has(Method::WorkspaceDiff),
+            set_permission_mode: has(Method::SessionSetPermissionMode),
+            list_policies: has(Method::PermissionListPolicies),
+            update_policy: has(Method::PermissionUpdatePolicy),
+            skill_list: has(Method::SkillList),
         }
     }
 
@@ -139,6 +152,10 @@ impl ControlCaps {
             list_files: true,
             workspace_status: true,
             workspace_diff: true,
+            set_permission_mode: true,
+            list_policies: true,
+            update_policy: true,
+            skill_list: true,
         }
     }
 }
@@ -402,6 +419,7 @@ mod tests {
                     session_id: session.clone(),
                     key: format!("k{n}"),
                     text: "x".into(),
+                    skills: Vec::new(),
                 },
                 now(),
             );

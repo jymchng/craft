@@ -290,7 +290,7 @@ fn snapshot_permission_prompt_low_and_high_risk() {
     );
     snap("approval_high", &h, &SIZES);
     // The focus starts on Reject for a dangerous request.
-    let focused = styled_row(&h, 80, 24, "Reject");
+    let focused = styled_row(&h, 80, 24, "No, and tell craft");
     assert_snapshot!("approval_high_focus", focused);
 }
 
@@ -341,6 +341,7 @@ fn snapshot_status_line_at_every_width() {
         .push_back(crate::state::QueuedInput {
             key: "k".into(),
             text: "then update the changelog".into(),
+            skills: Vec::new(),
         });
     let mut rows = String::new();
     for (width, height) in [(160, 50), (120, 40), (80, 24), (60, 20), (40, 10)] {

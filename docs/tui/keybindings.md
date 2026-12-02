@@ -36,6 +36,8 @@ when this file and the code disagree
 | Every session at a glance (agent hub) | Left twice on an empty composer, `/hub`, `craft agents` |
 | Choose the model | Alt+P or `/model` (Left/Right change the effort) |
 | Review uncommitted changes | `/diff` (Enter or Right opens a file, Left or Esc goes back) |
+| Change the permission mode | Shift+Tab (default, accept edits, plan; bypass only when enabled), `/plan` |
+| Permission rules, skills | `/permissions` (`d` revokes a grant), `/skills` (Enter writes `/name`) |
 | Any command | F2 (Ctrl+G outside the composer) |
 | Shortcuts, help | `?` on an empty composer, F1 |
 
@@ -110,6 +112,7 @@ A key that no binding claims is text for the focused input.
 | component:composer | Enter | `composer.submit` | Send / run |
 | component:composer | Up | `composer.up` | Up (popup, focus, text) |
 | component:composer | Left | `conversation.leave_to_hub` | Cursor left; twice on an empty composer: the agent hub |
+| component:composer | Shift+Tab | `session.cycle_permission_mode` | Cycle the permission mode |
 | component:composer | Alt+p | `session.model` | Select the model |
 | component:composer | Ctrl+o | `transcript.detail` | Toggle the detailed view |
 | component:composer | Alt+j | `transcript.focus_next` | Focus the next item |
@@ -187,9 +190,13 @@ A key that no binding claims is text for the focused input.
 | screen:diff | Left | `ui.prev_tab` | Previous tab or choice |
 | screen:model | Right | `ui.next_tab` | Next tab or choice |
 | screen:model | Left | `ui.prev_tab` | Previous tab or choice |
+| screen:permissions | Delete | `permissions.revoke` | Revoke the selected grant |
+| screen:permissions | d | `permissions.revoke` | Revoke the selected grant |
+| screen:permissions | r | `ui.reload` | Reload the list |
 | screen:sessions | n | `nav.new-session` | New session form |
 | screen:sessions | x | `ui.archive` | Archive selected |
 | screen:sessions | / | `ui.search` | Search |
+| screen:skills | r | `ui.reload` | Reload the list |
 | screen:usage | Right | `ui.next_tab` | Next tab or choice |
 | screen:usage | Left | `ui.prev_tab` | Previous tab or choice |
 <!-- /generated:keybindings -->
@@ -219,6 +226,12 @@ Notes:
 * In the approval prompt a **digit** chooses an option at once, except for a
   high-risk request, where it moves the focus and Enter confirms. `a`, `s`
   and `r` approve once, approve for the session (when offered) and reject.
+  Rejecting from the conversation ("No, and tell craft what to do
+  differently") makes the next message the feedback: Enter steers the
+  running turn with it.
+* **Shift+Tab** in the composer asks the daemon for the next permission
+  mode; presses made while a change is on its way are coalesced, and the
+  footer shows the mode asked for until the server answers.
 * **Left** in the composer is a cursor movement. On an empty composer the
   first press shows `Press ← again for the agent list` for 3 s and a second
   press within that window detaches from the session (it keeps running) and

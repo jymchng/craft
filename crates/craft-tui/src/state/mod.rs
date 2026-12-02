@@ -16,6 +16,7 @@ pub mod activity;
 pub mod client;
 pub mod controls;
 pub mod hub;
+pub mod permissions;
 pub mod ring;
 pub mod session;
 pub mod ui;
@@ -88,6 +89,8 @@ pub struct ApplicationCache {
     pub hub_peek: hub::HubPeekData,
     /// Model catalog, context, usage and workspace views (session controls).
     pub controls: controls::ControlsCache,
+    /// Rules in effect and the skill catalog of the open session.
+    pub permissions: permissions::PermissionsCache,
 }
 
 impl ApplicationCache {

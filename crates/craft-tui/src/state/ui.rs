@@ -189,6 +189,8 @@ pub struct QueuedInput {
     pub key: String,
     /// The message.
     pub text: String,
+    /// Skills activated for the turn (`/<skill-name>`).
+    pub skills: Vec<craft_protocol::dto::SkillActivation>,
 }
 
 /// The parked presentation state of a session that is not open: what comes
@@ -718,6 +720,8 @@ pub struct UiState {
     pub hub: HubUi,
     /// Model picker, diff, context and usage overlays, `@` listing debounce.
     pub controls: super::controls::ControlsUi,
+    /// Permission mode changes, `/permissions` and `/skills`.
+    pub permissions: super::permissions::PermissionsUi,
     /// Dialogs.
     pub overlays: OverlayState,
     /// Toasts and the notification log.
@@ -781,6 +785,7 @@ impl UiState {
             info: InfoUi::default(),
             hub: HubUi::default(),
             controls: super::controls::ControlsUi::default(),
+            permissions: super::permissions::PermissionsUi::default(),
             status_segments: Vec::new(),
             recent_commands: Vec::new(),
             config_view: Vec::new(),

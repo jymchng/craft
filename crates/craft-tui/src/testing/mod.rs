@@ -12,6 +12,8 @@ mod controls_snapshots;
 #[cfg(test)]
 pub(crate) mod fixtures;
 #[cfg(test)]
+mod permissions_snapshots;
+#[cfg(test)]
 mod snapshot_tests;
 
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};

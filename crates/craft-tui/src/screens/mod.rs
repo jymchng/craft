@@ -31,8 +31,10 @@ pub mod info;
 pub mod model;
 pub mod new_session;
 pub mod palette;
+pub mod permissions;
 pub mod rewind;
 pub mod sessions;
+pub mod skills;
 pub mod tasks;
 pub mod usage;
 
@@ -193,6 +195,8 @@ pub fn builtin() -> Vec<Arc<dyn Screen>> {
         Arc::new(model::ModelScreen),
         Arc::new(diff::DiffScreen),
         Arc::new(usage::UsageScreen),
+        Arc::new(permissions::PermissionsScreen),
+        Arc::new(skills::SkillsScreen),
     ]
 }
 

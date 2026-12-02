@@ -94,22 +94,23 @@ value is omitted. A connection problem is always shown first.
 <!-- generated:segments -->
 | Order | Segment id |
 |---|---|
-| 1 | `state` |
-| 2 | `elapsed` |
-| 3 | `approvals` |
-| 4 | `model` |
-| 5 | `context` |
-| 6 | `queue` |
-| 7 | `workspace` |
-| 8 | `processes` |
-| 9 | `agents` |
-| 10 | `tokens` |
-| 11 | `cost` |
-| 12 | `mode` |
-| 13 | `attachment` |
-| 14 | `clients` |
-| 15 | `loading` |
-| 16 | `connection` |
+| 1 | `permission` |
+| 2 | `state` |
+| 3 | `elapsed` |
+| 4 | `approvals` |
+| 5 | `model` |
+| 6 | `context` |
+| 7 | `queue` |
+| 8 | `workspace` |
+| 9 | `processes` |
+| 10 | `agents` |
+| 11 | `tokens` |
+| 12 | `cost` |
+| 13 | `mode` |
+| 14 | `attachment` |
+| 15 | `clients` |
+| 16 | `loading` |
+| 17 | `connection` |
 <!-- /generated:segments -->
 
 What each segment shows and where it comes from is in

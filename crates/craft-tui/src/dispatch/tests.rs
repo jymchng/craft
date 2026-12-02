@@ -389,11 +389,12 @@ fn slash_commands_resolve_through_the_registry() {
         ))
         .is_some()
     );
-    // A command that waits for a Craft capability says which one.
+    // A command whose method the server does not list says which one.
+    h.state.client.caps.controls.set_permission_mode = false;
     h.command("/plan");
     assert!(
         h.last_notice()
-            .contains("not available yet: Craft needs a plan mode enforced by the application"),
+            .contains("`session.set_permission_mode` is not available on this server"),
         "{}",
         h.last_notice()
     );
@@ -644,7 +645,8 @@ fn approval_dialog_opens_decides_and_closes() {
         "{screen}"
     );
     assert!(
-        screen.contains("1. Approve once") && screen.contains("2. Reject"),
+        screen.contains("1. Yes")
+            && screen.contains("2. No, and tell craft what to do differently"),
         "{screen}"
     );
     assert!(!screen.contains("for this session"));
@@ -689,7 +691,10 @@ fn session_scope_is_offered_only_when_the_server_lists_it() {
     let mut request = approval(SES, "apr_1", "Edit files");
     request["request_payload_summary"] = json!({"offered_scopes": ["once", "session"]});
     h.emit("permission.requested", json!({"approval": request}));
-    assert!(h.screen(90, 24).contains("2. Approve for this session"));
+    assert!(
+        h.screen(90, 24)
+            .contains("2. Yes, and don't ask again this session")
+    );
     h.event(char_key('s'));
     let request = h
         .take_request(|r| matches!(r, ClientRequest::DecideApproval { .. }))
@@ -1684,8 +1689,8 @@ fn renders_at_every_required_size_without_overlap() {
                 // the request, every option and the keys are on screen.
                 for needed in [
                     "Shell command",
-                    "1. Approve once",
-                    "2. Reject",
+                    "1. Yes",
+                    "2. No, and tell craft what to do differently",
                     "Enter confirm",
                 ] {
                     assert!(
@@ -1840,6 +1845,7 @@ fn slash_popup_lists_commands_and_enter_runs_the_selection() {
     assert_eq!(h.composer(), "/mode ");
     // Down selects; unavailable commands are listed with the reason.
     h.event(ctrl(KeyCode::Char('u')));
+    h.state.client.caps.controls.set_permission_mode = false;
     h.events(typed("/p"));
     let screen = h.screen(120, 30);
     assert!(
@@ -1950,6 +1956,8 @@ fn a_scrolled_view_stays_put_and_counts_new_items() {
 fn the_palette_searches_runs_and_remembers_commands() {
     let mut h = Harness::new();
     h.open_default();
+    // Plan mode is not listed by this server: `/plan` is blocked.
+    h.state.client.caps.controls.set_permission_mode = false;
     h.event(key(KeyCode::F(2)));
     assert_eq!(h.route(), routes::PALETTE);
     h.events(typed("appr"));
@@ -1980,12 +1988,13 @@ fn the_palette_searches_runs_and_remembers_commands() {
             .unavailable
             .as_deref()
             .unwrap()
-            .contains("plan mode enforced")
+            .contains("`session.set_permission_mode`")
     );
     h.events(typed("plan mode"));
     h.event(key(KeyCode::Enter));
     assert!(
-        h.last_notice().contains("Craft needs a plan mode"),
+        h.last_notice()
+            .contains("`session.set_permission_mode` is not available"),
         "{}",
         h.last_notice()
     );
@@ -2127,7 +2136,7 @@ fn an_approval_resolved_by_id_closes_the_prompt_and_names_the_decider() {
     fresh.pending_approvals = vec![approval_dto(SES, "apr_1", "Run the tests")];
     let mut h = Harness::new();
     h.open(fresh);
-    assert!(h.screen(80, 24).contains("Approve once"));
+    assert!(h.screen(80, 24).contains("1. Yes"));
     h.emit(
         "permission.approved",
         json!({"approval_id": "apr_1", "decisions": [{
@@ -2138,7 +2147,7 @@ fn an_approval_resolved_by_id_closes_the_prompt_and_names_the_decider() {
     let view = h.state.view().unwrap();
     assert!(view.pending_approvals.is_empty());
     assert_eq!(view.undecodable_events, 0);
-    assert!(!h.screen(80, 24).contains("Approve once"));
+    assert!(!h.screen(80, 24).contains("1. Yes"));
     assert!(
         h.notices()
             .iter()
@@ -2202,7 +2211,7 @@ fn waiting_for_an_unseen_approval_reloads_the_snapshot() {
     fresh.pending_approvals = vec![approval_dto(SES, "apr_1", "Run the tests")];
     h.respond(id, ResponseData::Snapshot(Box::new(fresh)));
     assert_eq!(h.state.view().unwrap().pending_approvals.len(), 1);
-    assert!(h.screen(80, 24).contains("Approve once"));
+    assert!(h.screen(80, 24).contains("1. Yes"));
     // Known already: no further refresh.
     h.emit(
         "session.status.changed",
@@ -2227,7 +2236,7 @@ fn an_observer_sees_the_request_read_only() {
     );
     let screen = h.screen(100, 30);
     assert!(screen.contains("Waiting for an approver"), "{screen}");
-    assert!(!screen.contains("1. Approve once"), "{screen}");
+    assert!(!screen.contains("1. Yes"), "{screen}");
     h.event(char_key('a'));
     assert!(
         h.take_request(|r| matches!(r, ClientRequest::DecideApproval { .. }))

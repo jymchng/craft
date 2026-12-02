@@ -178,7 +178,7 @@ fn presentation_settings_are_validated_with_actionable_issues() {
     assert_eq!(applied.animations, None);
     let issues: Vec<String> = applied.issues.iter().map(ToString::to_string).collect();
     for expected in [
-        "config `status_line[2]`: unknown segment `weather` (known: state, elapsed",
+        "config `status_line[2]`: unknown segment `weather` (known: permission, state, elapsed",
         "config `tool_preview_lines`: 0 is outside 1..=50",
         "config `composer_max_rows`: 999 is outside 1..=50",
         "config `animations`: `sparkly` is not full, reduced or off",

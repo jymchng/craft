@@ -30,6 +30,7 @@ mod hub;
 mod hub_feed;
 #[cfg(test)]
 mod hub_feed_tests;
+mod permissions;
 mod responses;
 
 pub use hub::{LEFT_HINT, dispatch_title};
@@ -417,6 +418,10 @@ impl<'a> Cx<'a> {
     }
 
     fn run_slash(&mut self, line: &str) {
+        if let Some(activation) = self.skill_line(line) {
+            self.push(activation);
+            return;
+        }
         let name = line
             .trim()
             .trim_start_matches('/')
@@ -1368,7 +1373,9 @@ impl<'a> Cx<'a> {
             let conversation = &mut self.state.ui.conversation;
             let text = conversation.expand_pastes(&text);
             conversation.pastes.clear();
-            self.push(AppCommand::SendMessage(text));
+            if !self.send_feedback(&text) {
+                self.push(AppCommand::SendMessage(text));
+            }
         }
         // Blank input: nothing to send, nothing to report.
     }
@@ -1459,6 +1466,9 @@ impl<'a> Cx<'a> {
             | ClientAction::LoadUsage
             | ClientAction::LoadWorkspaceDiff
             | ClientAction::LoadFileDiff(_)) => self.control_read(action),
+            action @ (ClientAction::LoadPolicies | ClientAction::LoadSkills) => {
+                self.permission_read(&action);
+            }
             ClientAction::RetryLast => match self.state.client.last_failure.take() {
                 Some(failed) => {
                     let label = failed.request.label();
@@ -1506,6 +1516,7 @@ impl<'a> Cx<'a> {
         };
         let session_id = view.session.id;
         controls::session_changed(self, None);
+        permissions::session_changed(self, None);
         let lost = self.state.ui.conversation.unsent();
         self.state.ui.conversation.park(&session_id);
         self.state.client.subscription = None;
@@ -1584,9 +1595,12 @@ impl<'a> Cx<'a> {
             _ => {}
         }
         let Some(session_id) = self.open_id() else {
-            if let AppCommand::SendMessage(text) = &command {
+            match &command {
                 // Do not lose what the user typed.
-                self.state.ui.conversation.composer.set_text(text);
+                AppCommand::SendMessage(text) | AppCommand::ActivateSkill { line: text, .. } => {
+                    self.state.ui.conversation.composer.set_text(text);
+                }
+                _ => {}
             }
             self.notify(
                 NoticeLevel::Warn,
@@ -1633,6 +1647,13 @@ impl<'a> Cx<'a> {
             AppCommand::Rename(title) => SessionOp::Rename { title },
             AppCommand::SetModel(change) => return self.set_model(session_id, change),
             AppCommand::Compact(instructions) => return self.compact(session_id, instructions),
+            command @ (AppCommand::CyclePermissionMode
+            | AppCommand::SetPermissionMode(_)
+            | AppCommand::Plan(_)
+            | AppCommand::RevokeGrant(_)
+            | AppCommand::ActivateSkill { .. }) => {
+                return self.permission_command(session_id, command);
+            }
             AppCommand::CreateSession(_)
             | AppCommand::Archive(_)
             | AppCommand::Approve { .. }
@@ -1727,12 +1748,25 @@ impl<'a> Cx<'a> {
                 scope,
                 comment,
             });
+            if decision == DecisionKind::Reject {
+                self.expect_feedback(&approval);
+            }
         }
     }
 
     /// Sends `text` as a new turn, or queues it locally while a turn is
     /// active or another input is still on its way.
     fn send_message(&mut self, session_id: SessionId, text: String) {
+        self.send_turn(session_id, text, Vec::new());
+    }
+
+    /// [`Self::send_message`] with skills activated for the turn.
+    fn send_turn(
+        &mut self,
+        session_id: SessionId,
+        text: String,
+        skills: Vec<craft_protocol::dto::SkillActivation>,
+    ) {
         let key = self.state.client.mint_key();
         let busy = self.state.view().is_some_and(|v| v.active_turn().is_some());
         self.state.ui.notifications.dismiss_errors();
@@ -1743,11 +1777,13 @@ impl<'a> Cx<'a> {
             conversation.sending = Some(QueuedInput {
                 key: key.clone(),
                 text: text.clone(),
+                skills: skills.clone(),
             });
             let sent = self.request(ClientRequest::StartTurn {
                 session_id,
                 key,
                 text: text.clone(),
+                skills,
             });
             if sent.is_none() {
                 self.state.ui.conversation.sending = None;
@@ -1767,7 +1803,9 @@ impl<'a> Cx<'a> {
             );
             return;
         }
-        conversation.queue.push_back(QueuedInput { key, text });
+        conversation
+            .queue
+            .push_back(QueuedInput { key, text, skills });
         let position = conversation.queue.len();
         self.notify(
             NoticeLevel::Info,
@@ -2003,6 +2041,7 @@ impl<'a> Cx<'a> {
             session_id,
             key: next.key.clone(),
             text: next.text.clone(),
+            skills: next.skills.clone(),
         };
         if self.request(request).is_some() {
             self.state.ui.conversation.sending = Some(next);

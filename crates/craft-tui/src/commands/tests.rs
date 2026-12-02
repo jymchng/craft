@@ -83,12 +83,22 @@ fn errors_are_helpful() {
         unavailable.to_string(),
         "/steer: open a session first (/sessions)"
     );
-    let reserved = registry.run_slash("/plan", &h.state).unwrap_err();
+    let mut reserving = registry.clone();
+    reserving
+        .register(super::CommandDefinition::unavailable(
+            "teleport",
+            "Teleport",
+            "move the session elsewhere",
+            "a session transfer between daemons",
+        ))
+        .unwrap();
+    let reserved = reserving.run_slash("/teleport", &h.state).unwrap_err();
     assert!(matches!(reserved, CommandError::Unavailable { .. }));
     assert!(
         reserved
             .to_string()
-            .contains("not available yet: Craft needs a plan mode")
+            .contains("not available yet: Craft needs a session transfer"),
+        "{reserved}"
     );
     assert!(registry.by_slash("tmux").is_none(), "tmux is out of scope");
     let invalid = registry

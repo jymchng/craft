@@ -28,6 +28,9 @@ pub enum Segment {
     /// Connection and event stream (only named when not healthy, unless it
     /// is the last segment and there is room).
     Connection,
+    /// Permission mode, when not the default: `⏵⏵ accept edits on`,
+    /// `⏸ plan mode on`, `⏵⏵ bypass permissions on`, with the cycle key.
+    Permission,
     /// Session status: idle, running, waiting for approval, ...
     State,
     /// How long the running turn has been running.
@@ -62,7 +65,8 @@ pub enum Segment {
 }
 
 /// The default segments, most important first.
-pub const DEFAULT_SEGMENTS: [Segment; 16] = [
+pub const DEFAULT_SEGMENTS: [Segment; 17] = [
+    Segment::Permission,
     Segment::State,
     Segment::Elapsed,
     Segment::Approvals,
@@ -87,6 +91,7 @@ impl Segment {
     pub const fn id(self) -> &'static str {
         match self {
             Self::Connection => "connection",
+            Self::Permission => "permission",
             Self::State => "state",
             Self::Elapsed => "elapsed",
             Self::Approvals => "approvals",
@@ -260,6 +265,7 @@ pub fn segment(ctx: &RenderContext<'_>, segment: Segment) -> Option<(String, Sty
             }
             Some((text, style))
         }
+        Segment::Permission => crate::screens::permissions::indicator(ctx),
         Segment::State => {
             let Some(view) = view else {
                 return Some(("no session".to_owned(), theme.status));
@@ -509,6 +515,13 @@ pub fn line(ctx: &RenderContext<'_>, width: usize) -> Line<'static> {
     } else {
         width
     };
+    // The mode keeps its place; its key hint goes first.
+    if total(&parts) > room
+        && let Some((_, text, _)) = parts.iter_mut().find(|(k, ..)| *k == Segment::Permission)
+        && let Some(at) = text.find(" (")
+    {
+        text.truncate(at);
+    }
     while parts.len() > 1 && total(&parts) > room {
         parts.pop();
     }

@@ -220,6 +220,17 @@ struct State {
     /// Shared hub preferences of `usr_owner`; `None` until first set.
     prefs: Option<Value>,
     prefs_revision: u64,
+    /// Permission rules of `permission.list_policies` (grants are added by
+    /// approvals with a wider scope).
+    policies: Vec<Value>,
+    /// Whether the operator enabled `bypass`.
+    bypass: bool,
+    /// Modes `session.set_permission_mode` refuses with `authorization`.
+    denied_modes: Vec<String>,
+    /// Refuse every grant with this reason (the approval still goes through).
+    refuse_grants: Option<String>,
+    /// `skill.list` (an empty catalog by default).
+    skills: Option<Value>,
 }
 
 /// The agent-hub methods this fake implements (announced only in hub mode).
@@ -235,6 +246,14 @@ pub const HUB_METHODS: [&str; 6] = [
 fn default_prefs() -> Value {
     json!({"pinned": [], "order": [], "group_mode": "status", "collapsed_groups": []})
 }
+
+/// The permission and skill methods this fake implements.
+pub const PERMISSION_METHODS: [&str; 4] = [
+    "session.set_permission_mode",
+    "permission.list_policies",
+    "permission.update_policy",
+    "skill.list",
+];
 
 /// The session-control methods this fake implements.
 pub const CONTROL_METHODS: [&str; 8] = [
@@ -629,7 +648,11 @@ impl FakeServer {
         let (connector, acceptor) = memory_pair();
         let state = Arc::new(Mutex::new(State {
             features,
-            methods: CONTROL_METHODS.iter().map(ToString::to_string).collect(),
+            methods: CONTROL_METHODS
+                .iter()
+                .chain(PERMISSION_METHODS.iter())
+                .map(ToString::to_string)
+                .collect(),
             context: json!({"compaction_strategy": "summarize", "summary_active": false}),
             usage: json!({"tokens": {"input_tokens": 0, "output_tokens": 0}, "cost_micros": 0, "requests": 0}),
             feed_floor: 1,
@@ -811,6 +834,76 @@ impl FakeServer {
         );
         state.set_status(session, "waiting_for_approval");
         format!("apr_{n}")
+    }
+
+    /// Requests an approval with the given risk, offered scopes and payload
+    /// summary, and moves the session to `waiting_for_approval`.
+    pub fn request_scoped_approval(
+        &self,
+        session: &str,
+        action: &str,
+        risk: &str,
+        scopes: &[&str],
+        summary: Value,
+    ) -> String {
+        let mut state = self.state();
+        let n = state.next();
+        let approval = json!({
+            "id": format!("apr_{n}"),
+            "session_id": session,
+            "action_description": action,
+            "risk_level": risk,
+            "requested_permissions": ["shell_execution"],
+            "status": "pending",
+            "created_at": TS,
+            "offered_scopes": scopes,
+            "request_payload_summary": summary,
+        });
+        state
+            .sessions
+            .get_mut(session)
+            .unwrap()
+            .approvals
+            .push(approval.clone());
+        state.emit(
+            session,
+            "permission.requested",
+            json!({"approval": approval}),
+        );
+        state.set_status(session, "waiting_for_approval");
+        format!("apr_{n}")
+    }
+
+    // ----- scripting: permissions and skills ---------------------------------------------
+
+    /// Lists a permission rule (`EffectivePolicyRule` fields).
+    pub fn add_policy(&self, rule: Value) {
+        self.state().policies.push(rule);
+    }
+
+    /// Enables or disables the `bypass` mode.
+    pub fn set_bypass(&self, enabled: bool) {
+        self.state().bypass = enabled;
+    }
+
+    /// Refuses `session.set_permission_mode` to `mode` with `authorization`.
+    pub fn deny_mode(&self, mode: &str) {
+        self.state().denied_modes.push(mode.to_owned());
+    }
+
+    /// Refuses every grant with `reason`.
+    pub fn refuse_grants(&self, reason: &str) {
+        self.state().refuse_grants = Some(reason.to_owned());
+    }
+
+    /// What `skill.list` answers.
+    pub fn set_skills(&self, skills: Value) {
+        self.state().skills = Some(skills);
+    }
+
+    /// The session's permission mode as the server stores it.
+    pub fn permission_mode(&self, session: &str) -> Value {
+        self.state().sessions[session].session["permission_mode"].clone()
     }
 
     /// Registers a workspace and returns its id.
@@ -1680,12 +1773,23 @@ fn respond(
                     };
                     state.emit(&session, event, json!({"approval": approval}));
                     state.set_status(&session, "running");
-                    Ok(json!({"approval": approval, "applied": true}))
+                    let scope = params["scope"].as_str().unwrap_or("once").to_owned();
+                    let mut result = json!({"approval": approval, "applied": true});
+                    if approved && scope != "once" {
+                        result["grant"] = grant(state, &session, &scope, &approval);
+                    }
+                    Ok(result)
                 }
             }
         }
         method if state.hub && HUB_METHODS.contains(&method) => {
             return hub(state, tx, method, &session, params, id, frames);
+        }
+        method if PERMISSION_METHODS.contains(&method) => {
+            if !state.methods.iter().any(|m| m == method) {
+                return Some(Err(RpcError::method_not_found(method)));
+            }
+            permissions(state, method, &session, params)
         }
         method if CONTROL_METHODS.contains(&method) => {
             if !state.methods.iter().any(|m| m == method) {
@@ -1699,6 +1803,100 @@ fn respond(
         })),
         other => Err(RpcError::method_not_found(other)),
     })
+}
+
+/// The grant an approval with a wider `scope` creates (or why not).
+fn grant(state: &mut State, session: &str, scope: &str, approval: &Value) -> Value {
+    if let Some(reason) = state.refuse_grants.clone() {
+        return json!({"scope": scope, "created": false,
+                      "refused_code": "grant.not_grantable", "refused_reason": reason});
+    }
+    let n = state.next();
+    let id = format!("pol_{n}");
+    let (source, scope_id) = if scope == "session" {
+        ("session", session.to_owned())
+    } else {
+        ("grant", format!("wks_{scope}"))
+    };
+    state.policies.push(json!({
+        "id": id, "scope": scope, "scope_id": scope_id, "effect": "allow", "source": source,
+        "category": "shell_execution",
+        "command": approval["request_payload_summary"]["command"],
+        "created_at": TS, "reason": format!("granted via approval {}", approval["id"].as_str().unwrap_or_default()),
+    }));
+    json!({"scope": scope, "created": true, "policy_ids": [id]})
+}
+
+/// The permission and skill methods of the fake.
+fn permissions(
+    state: &mut State,
+    method: &str,
+    session: &str,
+    params: &Value,
+) -> Result<Value, RpcError> {
+    match method {
+        "session.set_permission_mode" => {
+            let mode = params["permission_mode"]
+                .as_str()
+                .unwrap_or_default()
+                .to_owned();
+            if state.denied_modes.contains(&mode) {
+                return Err(RpcError::from_kind(
+                    ErrorKind::Authorization,
+                    format!("not allowed to switch to {mode}"),
+                ));
+            }
+            if mode == "bypass" && !state.bypass {
+                return Err(RpcError::from_kind(
+                    ErrorKind::UnsupportedCapability,
+                    "bypass mode is disabled",
+                ));
+            }
+            let entry = state
+                .sessions
+                .get_mut(session)
+                .ok_or_else(|| not_found("session"))?;
+            let from = entry.session["permission_mode"]
+                .as_str()
+                .unwrap_or("default")
+                .to_owned();
+            if from == mode {
+                return Ok(json!({"session": entry.session}));
+            }
+            entry.session["permission_mode"] = json!(mode);
+            let revision = entry.session["revision"].as_u64().unwrap_or(0) + 1;
+            entry.session["revision"] = json!(revision);
+            let result = json!({"session": entry.session});
+            state.emit(
+                session,
+                "session.permission_mode.changed",
+                json!({"from": from, "to": mode, "changed_by": "usr_owner"}),
+            );
+            Ok(result)
+        }
+        "permission.list_policies" => {
+            let mode = state
+                .sessions
+                .get(session)
+                .and_then(|m| m.session["permission_mode"].as_str().map(str::to_owned))
+                .unwrap_or_else(|| "default".to_owned());
+            Ok(json!({
+                "permission_mode": mode, "bypass_mode_enabled": state.bypass,
+                "items": state.policies, "page": {}
+            }))
+        }
+        "permission.update_policy" => {
+            let remove: Vec<Value> = params["remove"].as_array().cloned().unwrap_or_default();
+            let before = state.policies.len();
+            state.policies.retain(|p| !remove.contains(&p["id"]));
+            if before == state.policies.len() && !remove.is_empty() {
+                return Err(not_found("policy"));
+            }
+            Ok(json!({"rules": []}))
+        }
+        "skill.list" => Ok(state.skills.clone().unwrap_or_else(|| json!({"items": []}))),
+        other => Err(RpcError::method_not_found(other)),
+    }
 }
 
 /// The session-control methods of the fake.

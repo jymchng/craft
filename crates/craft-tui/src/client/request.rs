@@ -9,15 +9,16 @@
 
 use craft_protocol::dto::{
     ApprovalRequest, ApprovalScope, Attachment, DecisionKind, ExecutionMode, HubPreferences,
-    ModelInfo, Process, Session, SessionSnapshot, SessionTreeNode, TranscriptEntry, Turn,
-    Workspace,
+    ModelInfo, PermissionMode, PolicyScope, Process, Session, SessionSnapshot, SessionTreeNode,
+    SkillActivation, TranscriptEntry, Turn, Workspace,
 };
-use craft_protocol::ids::{ApprovalId, SessionId, SubscriptionId, TurnId, WorkspaceId};
+use craft_protocol::ids::{ApprovalId, PolicyId, SessionId, SubscriptionId, TurnId, WorkspaceId};
 use craft_protocol::methods::{
-    FeedReplayResult, HubPreferencesResult, RewindMode, SessionCompactResult, SessionContextResult,
+    FeedReplayResult, HubPreferencesResult, PermissionDecisionResult,
+    PermissionListPoliciesResult, RewindMode, SessionCompactResult, SessionContextResult,
     SessionCreateParams, SessionMarkSeenResult, SessionRewindResult, SessionSetModelResult,
-    SessionUsageResult, TurnCheckpoint, WorkspaceDiffResult, WorkspaceListFilesResult,
-    WorkspaceStatusResult,
+    SessionUsageResult, SkillListResult, TurnCheckpoint, WorkspaceDiffResult,
+    WorkspaceListFilesResult, WorkspaceStatusResult,
 };
 
 use crate::events::TuiFailure;
@@ -107,6 +108,8 @@ pub enum ClientRequest {
         key: String,
         /// The message.
         text: String,
+        /// Skills the user activated for this turn (`/<skill-name>`).
+        skills: Vec<SkillActivation>,
     },
     /// `turn.steer`.
     Steer {
@@ -305,6 +308,34 @@ pub enum ClientRequest {
         /// Local edits included (they are dropped once accepted).
         edits: usize,
     },
+    /// `session.set_permission_mode`.
+    SetPermissionMode {
+        /// The session.
+        session_id: SessionId,
+        /// The mode asked for.
+        mode: PermissionMode,
+    },
+    /// `permission.list_policies`, every page (bounded).
+    ListPolicies {
+        /// The session.
+        session_id: SessionId,
+    },
+    /// `permission.update_policy` removing one grant.
+    RevokePolicy {
+        /// The session the listing belongs to.
+        session_id: SessionId,
+        /// Where the grant applies.
+        scope: PolicyScope,
+        /// The scoped resource (session, workspace or project id).
+        scope_id: Option<String>,
+        /// The grant.
+        policy_id: PolicyId,
+    },
+    /// `skill.list` with the session's workspace.
+    ListSkills {
+        /// The session (`None`: user-level and built-in skills only).
+        session_id: Option<SessionId>,
+    },
 }
 
 impl ClientRequest {
@@ -344,6 +375,10 @@ impl ClientRequest {
             Self::FeedSubscribe { .. } | Self::FeedReplay { .. } => "agent feed",
             Self::MarkSeen { .. } => "seen marker",
             Self::GetHubPreferences | Self::SetHubPreferences { .. } => "hub preferences",
+            Self::SetPermissionMode { .. } => "permission mode",
+            Self::ListPolicies { .. } => "permission rules",
+            Self::RevokePolicy { .. } => "revoke",
+            Self::ListSkills { .. } => "skills",
         }
     }
 
@@ -373,6 +408,8 @@ impl ClientRequest {
                 | Self::FeedSubscribe { .. }
                 | Self::FeedReplay { .. }
                 | Self::GetHubPreferences
+                | Self::ListPolicies { .. }
+                | Self::ListSkills { .. }
         )
     }
 
@@ -399,6 +436,8 @@ impl ClientRequest {
                 | Self::MarkSeen { .. }
                 | Self::GetHubPreferences
                 | Self::SetHubPreferences { .. }
+                | Self::ListPolicies { .. }
+                | Self::ListSkills { .. }
         )
     }
 }
@@ -496,6 +535,22 @@ pub enum ResponseData {
     Seen(Box<SessionMarkSeenResult>),
     /// `GetHubPreferences`, `SetHubPreferences`.
     HubPreferences(Box<HubPreferencesResult>),
+
+    /// `DecideApproval`, with what became of a requested grant.
+    Decided(Box<PermissionDecisionResult>),
+    /// `SetPermissionMode` (the session after the change).
+    PermissionModeSet(Box<Session>),
+    /// `ListPolicies`.
+    Policies {
+        /// The rules (pages concatenated).
+        result: Box<PermissionListPoliciesResult>,
+        /// More rules exist than were loaded.
+        truncated: bool,
+    },
+    /// `RevokePolicy`.
+    Revoked,
+    /// `ListSkills`.
+    Skills(Box<SkillListResult>),
 }
 
 /// The answer to a [`ClientRequest`].

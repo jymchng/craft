@@ -54,7 +54,7 @@ use tokio_util::sync::CancellationToken;
 use super::request::{
     ClientRequest, ClientResponse, HistoryPage, Opened, RequestId, ResponseData, SessionOp,
 };
-use super::{controls, intake};
+use super::{controls, intake, permissions};
 use crate::events::{
     AppEvent, ConnectionStatus, ErrorClass, FailureKind, FeedEvent, StreamEvent, TuiEvent,
     TuiFailure,
@@ -403,6 +403,10 @@ async fn perform(client: &Client, request: ClientRequest) -> Result<ResponseData
         | ClientRequest::ListFiles { .. }
         | ClientRequest::WorkspaceStatus { .. }
         | ClientRequest::WorkspaceDiff { .. }) => return controls::perform(client, request).await,
+        request @ (ClientRequest::SetPermissionMode { .. }
+        | ClientRequest::ListPolicies { .. }
+        | ClientRequest::RevokePolicy { .. }
+        | ClientRequest::ListSkills { .. }) => return permissions::perform(client, request).await,
         ClientRequest::LoadHistory {
             session_id,
             cursor,
@@ -425,6 +429,7 @@ async fn perform(client: &Client, request: ClientRequest) -> Result<ResponseData
             session_id,
             key: idempotency,
             text,
+            skills,
         } => {
             let params = TurnStartParams {
                 session_id,
@@ -434,7 +439,7 @@ async fn perform(client: &Client, request: ClientRequest) -> Result<ResponseData
                 },
                 configuration: None,
                 queue_if_busy: true,
-                skills: Vec::new(),
+                skills,
             };
             let result = client
                 .turns()
@@ -496,7 +501,7 @@ async fn perform(client: &Client, request: ClientRequest) -> Result<ResponseData
                         .await?
                 }
             };
-            ResponseData::Approval(Box::new(result.approval))
+            ResponseData::Decided(Box::new(result))
         }
         ClientRequest::GetWorkspace(workspace_id) => {
             let result = client

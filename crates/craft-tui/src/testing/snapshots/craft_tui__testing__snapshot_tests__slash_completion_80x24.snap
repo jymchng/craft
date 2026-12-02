@@ -22,7 +22,7 @@ craft · api-server · Fix the flaky login test
   /agents                        child agents of this session; Enter opens one
   /hub                           every session at a glance (Left twice on an em…
   /new [title]                   create a session (no argument: a form with wor…
-  ↓ 31 more
+  ↓ 32 more
 ────────────────────────────────────────────────────────────────────────────────
 ❯ /
 completed · craft-large · src/api-server (fix/login)                     F1 help

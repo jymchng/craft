@@ -271,10 +271,20 @@ pending (or when one is opened from `/approvals`).
 * Title from `requested_permissions`; requester from `requesting_agent`;
   subject from `action_description` and `request_payload_summary`
   (`command`, `path`, `url`, `reason` first); countdown from `expires_at`.
-* Options come from the request: *Approve once* always, *Approve for this
-  session / workspace / project* only when the server lists the scope under
-  `request_payload_summary.offered_scopes`, *Reject*. An optional comment
-  (`c`) is sent with either decision.
+* Options come from the request, in Claude Code's words: `Yes` (scope
+  `once`) always; `Yes, and don't ask again for: <target> (this session)`,
+  `(in this workspace)` or `(in this project)` for each scope the server
+  lists in `ApprovalRequest.offered_scopes` (servers of the previous release:
+  `request_payload_summary.offered_scopes`; neither: only `once`), where
+  `<target>` is the command, path or URL of the summary (grants are exact);
+  and `No, and tell craft what to do differently`. An optional comment
+  (`c`) is sent with either decision. The previous release's summary object
+  `{"summary", "offered_scopes"}` shows its `summary` as the body.
+* **No, and tell craft what to do differently** rejects
+  (`permission.reject`) and makes the next composer message the feedback:
+  the composer says `Tell craft what to do differently`, and Enter steers the
+  running turn (`turn.steer`) or, when no turn runs any more, sends a new
+  message.
 * Default focus by `risk_level`: approve once for low and medium;
   **Reject** for high, critical and unknown, which also show a warning row.
   For such a request a digit only moves the focus; Enter confirms.
@@ -286,9 +296,15 @@ pending (or when one is opened from `/approvals`).
 * The title, the options and the key hints are always visible; the subject
   takes the rows that are left. Below 40x10 the "terminal too small" notice
   names the pending action and the keys still work.
-* After approving with a wider scope the TUI says the decision was applied
-  and that the server does not report whether the grant was created
-  (`PermissionDecisionResult` has no such field).
+* **Grant feedback** after a "don't ask again" choice comes from
+  `PermissionDecisionResult.grant`: `Approved: <action>; allowed for this
+  session from now on` when `created`, otherwise a warning `Approved once:
+  <action>. Not remembered for this session: <refused_reason>` (the approval
+  itself went through). A server without the field gets the old wording
+  ("the server does not report whether that grant was created"). A created
+  grant refreshes a loaded `/permissions` listing.
+* The approval is never sent for a subject the hub's prompt shows cut (open
+  the session to read it), and a high-risk request needs two steps.
 
 ## 6. Status line (research §14.4)
 
@@ -298,6 +314,7 @@ right when the row is narrow. A connection problem is always first.
 
 | Segment | Source | Shown when |
 |---|---|---|
+| `permission` | `Session.permission_mode`, updated by `session.permission_mode.changed`; while a Shift+Tab change is on its way, the mode asked for. Claude Code's words: `⏵⏵ accept edits on`, `⏸ plan mode on`, `⏵⏵ bypass permissions on` (error colour), then `(shift+tab to cycle)`, which is dropped first when the row is narrow (`>>`, `\|\|` in ASCII) | the mode is not `default` |
 | `state` | the activity derived from the projection (below), else `Session.status` | always |
 | `elapsed` | `Turn.started_at` of the running turn and the wall clock | a turn runs |
 | `approvals` | pending approvals of the open session (events) and of others (`permission.list`) | more than 0 |
@@ -328,8 +345,35 @@ because the auto-compact point is a fraction of the runtime's input budget
 measures against the window and never estimates.
 
 Not shown, because Craft has no source: a per-category context breakdown,
-rate limits, an approval-mode indicator, lines added or removed in the
-session.
+rate limits, lines added or removed in the session.
+
+### 6.1 Permission modes
+
+The mode is durable session state the daemon enforces
+(`session.set_permission_mode`); the TUI asks for changes and shows what the
+server reports.
+
+* **Shift+Tab** in the composer moves to the next mode of Claude Code's
+  cycle: default, accept edits, plan, then **bypass only when
+  `permission.list_policies` reports `bypass_mode_enabled`**, and back to
+  default. Presses made while a change is on its way are coalesced: the
+  indicator shows the mode asked for and it is sent when the pending change
+  answers, so rapid presses never race on the wire.
+* **`/plan`** toggles plan and default; `/plan <description>` enters plan
+  mode and sends the description as a message once the server confirms.
+* While the session is in plan mode a banner above the transcript says
+  `Plan mode: craft reads and plans; file edits, shell commands and git
+  changes are refused until you leave plan mode` (a connection problem takes
+  the row first).
+* Refusals are notices, matched on the JSON-RPC code: `-32002` (accept edits
+  and bypass need approval rights, plan and default need editor access)
+  becomes `Cannot switch to …: not allowed for this client; …`; bypass
+  refused with `-32009` says the operator has not enabled
+  `permissions.allow_bypass_mode`; a server without the method says the
+  modes are not available. The indicator falls back to the server's mode
+  and a `/plan` description returns to the composer.
+* The rules and the skills of a session are read when it opens (for the
+  bypass switch and `/<skill-name>` completion).
 
 ## 7. Commands
 
@@ -372,16 +416,31 @@ synopsis, completer, availability condition and handler.
 | `/stop` | cancel the newest request that is still waiting for the server | available |
 | `/retry` | Retry the last failed request | available |
 | `/exit, /quit, /q` | leave the TUI; sessions keep running | available |
-| `/permissions` | list and edit permission rules | **not available**: Craft needs a read-only way to list policy rules: the only method returning them is the mutating `permission.update_policy` (pending requests are under /approvals) |
-| `/plan` | plan first, execute after approval | **not available**: Craft needs a plan mode enforced by the application: a session mode that denies write, shell and git permissions and gates execution on approval |
 | `/model [model [effort]]` | choose the model of this session (applies from the next turn) | available |
 | `/compact [instructions]` | summarise older conversation to free context (history is kept) | available |
 | `/context` | context window, last request size and compaction of this session | available |
 | `/usage, /cost` | tokens, requests and cost of this session, per model | available |
 | `/diff` | the workspace's uncommitted changes against HEAD, file by file | available |
+| `/plan [description]` | toggle plan mode (read and plan only); with a description, plan it | available |
+| `/permissions` | permission mode and the rules in effect, by source; revoke grants | available |
+| `/skills` | installed skills: state, integrity, pre-approved tools; /<name> uses one | available |
 <!-- /generated:commands -->
 
 Unknown commands produce `unknown command … (did you mean /x?)`.
+
+### 7.1 Skills as slash commands
+
+A slash line that names no command but an installed skill
+(`skill.list`) activates the skill: `/<skill-name> [arguments]` is sent as a
+turn whose text is the line and whose `turn.start` `skills` is
+`[{name, arguments}]` (queued with the activation while a turn runs; the
+daemon caps 16 skills and 4 KiB of arguments per skill). Commands win over a
+skill of the same name. The slash completion lists skills after the commands
+with `skill: <description>`; an unavailable skill stays listed, dimmed, with
+its problem, and is refused locally with the line kept. A skill whose hint
+names a required argument (`<…>`) is written into the composer instead of
+being sent by Enter. Skill text is context, never authority: what it
+pre-approves is decided by the daemon.
 
 The **palette** (F2 or Ctrl+G) searches every command with the registry's
 fuzzy scorer, shows the slash name and the key, lists recently used commands
@@ -403,6 +462,8 @@ a new session in the same project and workspace and says so.
 | Select model | `/model`, Alt+P | rows from `model.list`: `provider/id`, name, context window, capability tags, `✔` on the current model; ←/→ choose the effort for a `reasoning` model (`default` clears it); Enter sends `session.set_model` with only what changed and says "applies from the next turn"; Esc says "Kept model as …". `/model [provider/]model [effort]` and `/model default` skip the picker |
 | Uncommitted changes | `/diff` | `workspace.status` (branch, ↑ahead ↓behind, one row per file: `M`/`A`/`D`/`R`/`?` code, `untracked` badge, `+a -d` or `binary` from `workspace.diff`); Enter or → opens a file's numbered, coloured diff; ← or Esc goes back, Esc again closes. A file cut at the size cap says `diff truncated at the daemon's size cap`; one the whole-tree budget left out is fetched alone. `-32009` shows the daemon's reason (`No diff: …`) |
 | Context and usage | `/context`, `/usage`, `/cost` | tab **Context** (`session.context`: model and where it comes from, window, max output, last request size and share of the window, cache, compaction strategy and threshold, last summary) and tab **Usage** (`session.usage`: cost, requests, tokens with cache share, per provider and model). Unknown values read `unknown`; a zero cost with requests says no price was reported |
+| Permissions | `/permissions` | the mode and whether bypass is available on top, then `permission.list_policies` grouped by source (*Configured rules*, *Grants (workspace and project)*, *Session grants*, *Other sources* for a value this version does not know); each row: effect, target (command, pattern or tool, with the category), scope and scope id, expiry, reason; the selected rule's source, category, tool, pattern, command and id below. `d` (or Delete) revokes a grant after a confirmation through `permission.update_policy` when the server lists that method; configured rules are not revocable; `r` reloads |
+| Skills | `/skills` | `skill.list` with the session's workspace, tabs *Installed*, *Shadowed*, *Missing*, *Problems* (Tab). Installed: one row per skill with scope, `available` / `untrusted` / `unavailable`, integrity (`tracked`, `modified`, `untracked`, `unverifiable`, `pending`, or a newer value as sent); below, the selected skill's `/name <argument hint>`, description, trust, pre-approved tools (`allowed-tools`), problem, path and lock source. Enter writes `/name ` into the composer; `r` reloads |
 | Help | F1, `/help` | keys and commands, generated from the registries |
 
 The **agent hub** is not an overlay: it is a second primary screen that
@@ -573,16 +634,15 @@ Reading the numbers:
 
 | Missing | Effect in the TUI |
 |---|---|
-| Read-only listing of permission rules | `/permissions` is listed as unavailable |
-| Plan mode enforced by the application | `/plan` is listed as unavailable; no cosmetic toggle |
 | A file-reference input kind on `turn.start` | `@path` mentions are sent as text; the agent resolves them with its file tools |
 | The auto-compact point in tokens (`session.context`) | the context segment measures against the window instead of "left until auto-compact" |
 | A per-category context breakdown | `/context` lists totals only and says so |
 | An "unpriced" marker for `cost_micros` | a zero cost with requests is shown with "no price reported" |
 | Case-insensitive server-side path matching (`glob` is case-sensitive) | `@` lists by directory prefix and filters on the client |
 | A typed item for compaction requests and summaries | the TUI reads the `<!--craft.context.compact_request/v1 …-->` and `<!--craft.context.summary/v1 …-->` markers of `status_update` items |
-| Offered approval scopes as a field of `ApprovalRequest` | read from `request_payload_summary.offered_scopes` |
-| Grant outcome in `PermissionDecisionResult` | the TUI does not claim a wider grant exists |
+| A `skill` value of `PolicySource` (rules pre-approved by a skill's `allowed-tools`) | such rules would arrive as `unknown` and are grouped under *Other sources*; the skill's pre-approved tools are shown in `/skills` |
+| `permission.update_policy` on the daemon (it answers "not yet" and is not listed) | `/permissions` cannot revoke grants on today's daemon and says so; the fake server exercises the path |
+| "Approve and switch mode" options in the prompt | Shift+Tab switches the mode separately |
 | `ToolExecutionId` to `ToolInvocationId` lookup (or the full output on the item) | no "fetch full output" |
 | Unsequenced stream updates (`SessionEvent::Stream`) | deltas arrive as durable `item.delta` events; the intake adapter (`client::intake`) and `StreamEvent::Delta` are ready for the live channel |
 | Awaitable connection state, server-wide notification stream | a 250 ms housekeeping tick and a periodic refresh |
@@ -607,6 +667,10 @@ segment) and §8 (model picker, diff, context and usage overlays).
 | `/diff` | `workspace.status`, `workspace.diff` | Summary from `files[].additions/deletions`, per-file unified text from `diff` (already redacted; may be `truncated`). `-32009` with `details.reason` for a non-git workspace. |
 | Agent hub usage column, `/cost` | `session.usage` | Totals and per-model rows from durable usage records (`cost_micros` in micro-USD). |
 | Session rename | `session.update` (`title`) | Already available; no new method. |
+| Mode indicator, Shift+Tab, `/plan` | `session.set_permission_mode`, `session.permission_mode.changed`, `Session.permission_mode` | §6.1. |
+| `/permissions` | `permission.list_policies` (+ `permission.update_policy` to revoke) | §8. Every page is followed up to 1 000 rules. |
+| Grant scopes and feedback | `ApprovalRequest.offered_scopes`, `PermissionApproveParams.scope`, `PermissionDecisionResult.grant` | §5. |
+| `/skills`, `/<skill-name> [arguments]` | `skill.list`, `turn.start` `skills` | §7.1. |
 
 The agent hub has its own list in §15.8.
 

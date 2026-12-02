@@ -209,8 +209,8 @@ async fn an_approval_decided_or_expired_elsewhere_closes_the_prompt_and_says_who
         "Shell command",
         "HIGH RISK",
         "command: rm -rf build",
-        "1. Approve once",
-        "2. Reject",
+        "1. Yes",
+        "2. No, and tell craft what to do differently",
     ] {
         assert!(text.contains(needed), "`{needed}` missing\n{text}");
     }
@@ -347,19 +347,23 @@ fn command_after_clear(app: &mut App, line: &str) {
 
 #[tokio::test]
 async fn commands_that_wait_for_a_capability_say_which_one() {
+    // A server that lists the session controls but not the permission and
+    // skill methods.
     let server = FakeServer::full();
+    server.set_methods(&support::CONTROL_METHODS);
     let session = server.add_session("Any", "created");
     let mut app = server.app("one").await;
     app.start();
     open(&mut app, &session).await;
     for (line, missing) in [
-        ("/permissions", "read-only way to list policy rules"),
-        ("/plan", "plan mode enforced by the application"),
+        ("/permissions", "`permission.list_policies`"),
+        ("/plan", "`session.set_permission_mode`"),
+        ("/skills", "`skill.list`"),
     ] {
         command(&mut app, line);
         let notice = last_notice(&app);
         assert!(
-            notice.contains("not available yet: Craft needs") && notice.contains(missing),
+            notice.contains("is not available on this server") && notice.contains(missing),
             "{line}: {notice}"
         );
     }
@@ -371,14 +375,15 @@ async fn commands_that_wait_for_a_capability_say_which_one() {
     send(&mut app, typed("/pl"));
     let text = screen(&app);
     assert!(
-        text.contains("/plan") && text.contains("unavailable: not available yet"),
+        text.contains("/plan") && text.contains("unavailable: `session.set_permission_mode`"),
         "{text}"
     );
     app.handle(ctrl(KeyCode::Char('c')));
     command(&mut app, "/help");
     let help = render_to_string(app.state(), app.registries(), 160, 300);
     assert!(
-        help.contains("/plan") && help.contains("Craft needs a plan mode"),
+        help.lines()
+            .any(|line| line.contains("/plan") && line.contains("(unavailable: `sessio")),
         "{help}"
     );
     assert!(

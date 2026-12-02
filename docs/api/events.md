@@ -417,7 +417,7 @@ sequenceDiagram
 
 ## Daemon-wide feed
 
-`feed.subscribe` / `feed.replay` (ADR 0020) give one stream of **hub-relevant facts across every
+`feed.subscribe` / `feed.replay` (ADR 0022) give one stream of **hub-relevant facts across every
 session the caller can observe**, so an overview client (the TUI agent hub, a web or mobile
 dashboard) needs no per-session subscription and no polling. The feed is a durable projection of
 the session logs, not a copy: details stay in `session.subscribe` / `event.replay`.

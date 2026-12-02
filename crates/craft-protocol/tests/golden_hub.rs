@@ -1,4 +1,4 @@
-//! Wire shapes of the agent-hub additions (ADR 0020): round trips, forward
+//! Wire shapes of the agent-hub additions (ADR 0022): round trips, forward
 //! compatibility of the new enums, old payloads without the new fields, the
 //! `feed.notify` notification and the registry metadata of the new methods.
 

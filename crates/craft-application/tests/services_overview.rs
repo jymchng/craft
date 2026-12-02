@@ -122,7 +122,7 @@ async fn collect(
             .await
             .expect("feed frame in time")
         {
-            Some(FeedFrame::Entry(e)) => out.push(e),
+            Some(FeedFrame::Entry(e)) => out.push(*e),
             Some(FeedFrame::Live) => {}
             other => panic!("unexpected frame {other:?}"),
         }

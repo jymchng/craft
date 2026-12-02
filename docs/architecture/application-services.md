@@ -215,7 +215,7 @@ and model selections are refused.
 
 ## 6b. Agent hub (overview service)
 
-`OverviewService` (ADR 0020) serves multi-session views without polling. Its store,
+`OverviewService` (ADR 0022) serves multi-session views without polling. Its store,
 `HubStateStore`, is **not** part of `Ports`: it is a projection plus per-principal state, never a
 source of truth, and workers never touch it. `Services::with_hub_state(store)` enables it (the
 daemon passes its SQLite store); without it every method answers `unsupported` and

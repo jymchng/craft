@@ -696,7 +696,7 @@ states what the repository has now (checked against `craft-protocol` and the han
 | 14 | **Directory scoping** | `SessionFilter` has `workspace_id` and `project_id` only | `workspace_path_prefix` filter (`craft agents --workspace <path>`) | The `--cwd` equivalent |
 | 15 | **Awaitable connection state** | `connection_state()` is sampled each tick (`tui.md` gap) | A watch-style change stream in the SDK | No housekeeping tick on an idle hub |
 
-**Delivery status (daemon side, ADR 0020).** The TUI still polls; switching it over is a TUI
+**Delivery status (daemon side, ADR 0022).** The TUI still polls; switching it over is a TUI
 follow-up.
 
 | # | Status | What shipped |

@@ -186,7 +186,7 @@ pub async fn build(
                 compaction_threshold: Some(runtime::context_config().compaction_threshold),
             },
         })
-        // Agent hub: feed, attention, preferences, activity and usage (ADR 0020).
+        // Agent hub: feed, attention, preferences, activity and usage (ADR 0022).
         .with_hub_state(Arc::new(storage.store.clone()));
 
     let tools = tools::build(config, &ctx, &storage, &execution, &redactor, &metrics)?;

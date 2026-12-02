@@ -289,7 +289,7 @@ request never undoes persisted effects; to stop agent work use `session.interrup
 
 ### `feed.*` and `hub.*` (agent hub)
 
-The daemon-wide feed and the per-principal hub state (ADR 0020). All are authorized per caller:
+The daemon-wide feed and the per-principal hub state (ADR 0022). All are authorized per caller:
 the feed shows only sessions the caller can observe and the caller's own principal entries;
 preferences are keyed by the authenticated user. Without the hub store they answer `-32009`.
 

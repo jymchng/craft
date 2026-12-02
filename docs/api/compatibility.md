@@ -138,7 +138,7 @@ tests (`crates/craft-protocol/tests/stream.rs`) cover the new message.
 
 ## Additive revision: agent hub (feed, attention, preferences)
 
-Added **within protocol version 1** (ADR 0020); every change is additive and old clients keep
+Added **within protocol version 1** (ADR 0022); every change is additive and old clients keep
 working unchanged.
 
 | Addition | Compatibility notes |

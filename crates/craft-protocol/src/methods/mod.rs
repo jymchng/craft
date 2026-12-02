@@ -564,7 +564,7 @@ define_methods! {
     EventAck => "event.ack", AckParams, AckResult, A::Observer, I::Natural;
     /// `event.snapshot`: session snapshot for fast bootstrap and cursor-expiry recovery.
     EventSnapshot => "event.snapshot", EventSnapshotParams, EventSnapshotResult, A::Observer, I::ReadOnly;
-    // ---- feed (daemon-wide, ADR 0020) ----
+    // ---- feed (daemon-wide, ADR 0022) ----
     /// `feed.subscribe`: replay-to-live subscription to the daemon-wide feed (`feed.notify`).
     FeedSubscribe => "feed.subscribe", FeedSubscribeParams, FeedSubscribeResult, A::Authenticated, I::Natural;
     /// `feed.unsubscribe`

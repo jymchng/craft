@@ -197,7 +197,7 @@ fn every_prd_namespace_has_methods() {
         );
     }
     // Every registered method belongs to a documented namespace (plus diagnostics,
-    // the PRD 04 debugging namespaces and the agent-hub namespaces, ADR 0020).
+    // the PRD 04 debugging namespaces and the agent-hub namespaces, ADR 0022).
     for m in Method::ALL {
         let ns = m.namespace();
         assert!(

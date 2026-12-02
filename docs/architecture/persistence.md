@@ -245,7 +245,7 @@ open reports a missing lower version; the backup is then named
 `<db>.pre-migration-v<applied>-m<first pending>.bak` so it never collides with an older one.
 Test: `a_lower_numbered_migration_is_applied_after_a_higher_one`.
 
-### `0011_hub` (agent hub, ADR 0020)
+### `0011_hub` (agent hub, ADR 0022)
 
 Additive: `hub_feed` (store-wide `feed_sequence AUTOINCREMENT`, unique `(session_id,
 event_sequence)`), `hub_session_state` (projection guard, status sequence, activity line, usage

@@ -1,6 +1,6 @@
 //! Agent-hub methods: the daemon-wide feed (`feed.*`), seen markers
 //! (`session.mark_seen`) and per-principal hub preferences
-//! (`hub.preferences.*`). See `docs/api/requests.md` and ADR 0020.
+//! (`hub.preferences.*`). See `docs/api/requests.md` and ADR 0022.
 
 use serde::{Deserialize, Serialize};
 

@@ -1,5 +1,5 @@
 //! The daemon-wide feed: live fan-out of committed feed entries and the
-//! replay-to-live subscription over the durable feed (ADR 0020).
+//! replay-to-live subscription over the durable feed (ADR 0022).
 //!
 //! # Replay-to-live handoff
 //!
@@ -142,7 +142,7 @@ pub fn visible_to(principal: &Principal, entry: &FeedEntry) -> bool {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum FeedFrame {
     /// A visible entry matching the filter.
-    Entry(FeedEntry),
+    Entry(Box<FeedEntry>),
     /// Replay of `(after, H]` is complete; live entries follow.
     Live,
     /// The consumer fell behind (bounded buffer) or the store could not be
@@ -384,7 +384,7 @@ impl Drop for FeedSubscription {
 }
 
 enum LiveNext {
-    Entry(FeedEntry),
+    Entry(Box<FeedEntry>),
     Terminated,
     Closed,
     Idle,
@@ -443,7 +443,7 @@ impl FeedSubscription {
             return None;
         }
         self.cursor = Some(e.feed_sequence);
-        self.wants(&e).then_some(FeedFrame::Entry(e))
+        self.wants(&e).then(|| FeedFrame::Entry(Box::new(e)))
     }
 
     fn pop_live(&self) -> LiveNext {
@@ -451,7 +451,7 @@ impl FeedSubscription {
         if st.terminated {
             LiveNext::Terminated
         } else if let Some(e) = st.live.pop_front() {
-            LiveNext::Entry(e)
+            LiveNext::Entry(Box::new(e))
         } else if st.closed {
             LiveNext::Closed
         } else {
@@ -502,7 +502,7 @@ impl FeedSubscription {
                         self.reading = Some(e.feed_sequence);
                         continue;
                     }
-                    if let Some(frame) = self.consume(e) {
+                    if let Some(frame) = self.consume(*e) {
                         return Some(frame);
                     }
                 }

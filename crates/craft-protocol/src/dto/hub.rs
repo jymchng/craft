@@ -15,8 +15,10 @@ use crate::ids::{ApprovalId, SessionId, TurnId};
 wire_enum!(
     /// What a principal is wanted for on a session. Computed per principal by
     /// the daemon; every client sees the same value.
+    #[derive(Default)]
     Attention {
         /// Nothing.
+        #[default]
         None => "none",
         /// The session waits for user input.
         NeedsInput => "needs_input",
@@ -28,12 +30,6 @@ wire_enum!(
         CompletedUnseen => "completed_unseen",
     }
 );
-
-impl Default for Attention {
-    fn default() -> Self {
-        Self::None
-    }
-}
 
 wire_enum!(
     /// What the activity line describes.
@@ -202,19 +198,15 @@ pub struct FeedEntry {
 
 wire_enum!(
     /// How the hub groups rows.
+    #[derive(Default)]
     HubGroupMode {
         /// By attention and status.
+        #[default]
         Status => "status",
         /// By workspace.
         Workspace => "workspace",
     }
 );
-
-impl Default for HubGroupMode {
-    fn default() -> Self {
-        Self::Status
-    }
-}
 
 /// A principal's hub preferences, shared by every client of that principal.
 ///

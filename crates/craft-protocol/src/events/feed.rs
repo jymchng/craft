@@ -1,4 +1,4 @@
-//! `feed.notify`: batches of the daemon-wide feed (ADR 0020).
+//! `feed.notify`: batches of the daemon-wide feed (ADR 0022).
 //!
 //! A `feed.subscribe` produces, in order: batches with `phase = replay`
 //! covering `(after_feed_sequence, replayed_through]`, one empty

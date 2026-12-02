@@ -1,4 +1,4 @@
-# ADR 0020: Daemon-wide feed ordering (`feed.*`)
+# ADR 0022: Daemon-wide feed ordering (`feed.*`)
 
 - Status: Accepted
 - Date: 2026-12-02

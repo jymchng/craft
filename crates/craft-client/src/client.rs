@@ -255,7 +255,7 @@ impl Client {
     }
 
     /// Daemon-wide feed batches (`feed.notify`) of every `feed.subscribe` made
-    /// through this client (agent hub; ADR 0020).
+    /// through this client (agent hub; ADR 0022).
     ///
     /// The feed is durable on the server, the local fan-out is not: the stream
     /// buffers 1024 batches per listener, and a listener that falls behind

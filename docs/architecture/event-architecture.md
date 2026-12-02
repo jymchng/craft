@@ -270,7 +270,7 @@ If a deployment needs multi-node fan-out, replace the in-process hub with Postgr
 `LISTEN/NOTIFY` or another notifier **behind the same notifier trait**. Correctness still comes
 from the store; the notifier only wakes subscribers (ADR 0003, ADR 0008 section 8.3).
 
-## 12. Daemon-wide feed (implemented, ADR 0020)
+## 12. Daemon-wide feed (implemented, ADR 0022)
 
 Session ordering stays per session (principle 3). Multi-session views (the TUI agent hub, web and
 mobile dashboards) use a **separate durable projection** with its own store-wide order instead of

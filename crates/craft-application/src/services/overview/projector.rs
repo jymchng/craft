@@ -160,16 +160,17 @@ impl Projector {
         state.projected_sequence = Some(last);
         let committed = self.store.project(&sid, last, state, entries).await?;
         self.feed.publish(&committed);
-        if suggest && !committed.is_empty() {
-            if let Err(e) = self.sessions.suggest_title(&sid).await {
-                tracing::warn!(
-                    component = "application",
-                    operation = "session.suggest_title",
-                    session_id = %sid,
-                    error = %e,
-                    "could not apply a suggested title"
-                );
-            }
+        if suggest
+            && !committed.is_empty()
+            && let Err(e) = self.sessions.suggest_title(&sid).await
+        {
+            tracing::warn!(
+                component = "application",
+                operation = "session.suggest_title",
+                session_id = %sid,
+                error = %e,
+                "could not apply a suggested title"
+            );
         }
         Ok(())
     }

@@ -1,5 +1,5 @@
 //! [`HubStateStore`]: the agent hub feed, projection, seen markers and preferences (migration
-//! `0011_hub`, ADR 0020).
+//! `0011_hub`, ADR 0022).
 
 use async_trait::async_trait;
 use chrono::{DateTime, Utc};

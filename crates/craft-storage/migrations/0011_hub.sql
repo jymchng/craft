@@ -1,4 +1,4 @@
--- Agent hub state (ADR 0020): the daemon-wide feed, the per-session hub projection, per-principal
+-- Agent hub state (ADR 0022): the daemon-wide feed, the per-session hub projection, per-principal
 -- seen markers and hub preferences, and an index for cross-session approval listings.
 --
 -- Numbered 0011 on purpose: migrations 0002..0010 are reserved for branches that were developed

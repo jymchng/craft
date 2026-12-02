@@ -70,6 +70,7 @@ With `--json`, one line on stderr (stdout stays empty):
 | `error.kind` | string, optional | Server error kind. |
 | `error.correlation_id` | string, optional | Correlation id of the failed request. |
 | `error.hint` | string, optional | What to do about it. |
+| `error.details` | object, optional | The server's structured error details (`error.data.details`, [errors.md](errors.md)), passed through; for example the `near_duplicates` of a memory name clash. |
 
 Error output never contains tokens: a token is only ever read from a file or
 the environment, and only file *paths* are reported.
@@ -115,6 +116,15 @@ adds and removes nothing.
 | `craft execution inspect` | `execution.inspect` | result of `execution.get` |
 | `craft execution trace` | `execution.trace` | result of `execution.timeline`, filtered to the execution |
 | `craft replay create\|inspect\|start\|cancel\|compare` | `replay.<verb>` | result of `replay.create` / `replay.get` / `replay.start` / `replay.cancel` / `replay.compare` |
+| `craft memory list` | `memory.list` | result of `memory.list` |
+| `craft memory show` | `memory.show` | [`MemoryShowOutput`](#memoryshowoutput) |
+| `craft memory save` | `memory.save` | result of `memory.save` |
+| `craft memory edit` | `memory.edit` | result of `memory.update`; when the editor left the body unchanged, the result of `memory.get` (nothing was sent) |
+| `craft memory rm` | `memory.rm` | result of `memory.delete` |
+| `craft memory restore` | `memory.restore` | result of `memory.restore` |
+| `craft memory export` | `memory.export` | [`MemoryExportOutput`](#memoryexportoutput) |
+| `craft memory import` | `memory.import` | [`MemoryImportOutput`](#memoryimportoutput) |
+| `craft memory instructions` | `memory.instructions` | result of `instructions.resolve` |
 | `craft diagnostics [area]` | `diagnostics.run` | result of `diagnostics.run` |
 | `craft diagnostics session` | `diagnostics.session` | result of `diagnostics.session` |
 | `craft diagnostics export` | `diagnostics.export` | [`ExportOutput`](#exportoutput) |
@@ -267,6 +277,85 @@ Only a failing `session.get` fails the command; the other parts degrade to
 | `completed` | boolean | `--wait` saw the turn reach a final state. |
 
 With `--wait` the command exits 0 only when the turn ended as `completed`.
+
+### craft memory
+
+`craft memory` reads and changes agentic memory through the `memory.*`
+methods and lists a session's instruction files through
+`instructions.resolve` ([requests.md](requests.md)).
+
+Every memory subcommand takes at most one **context** flag: `--session
+<ses_...>`, `--workspace <wks_...>` or `--project <prj_...>`. The context
+decides which scopes are reachable. Without one, only the caller's `user`
+scope is reachable. An entry is named by its id (`mem_...`) or by its name;
+with a name, `--scope <kind>` picks the scope kind when several scopes hold
+that name.
+
+| Command | Protocol | Notes |
+|---|---|---|
+| `list [--scope K]... [--type T]... [--status active\|deleted\|any] [--limit N] [--cursor C]` | `memory.list` | Table `NAME TYPE SCOPE REV [STATUS] MODIFIED DESCRIPTION`. Never prints bodies. `STATUS` appears with `--status deleted\|any`. |
+| `show <name\|id> [--revision N] [--history]` | `memory.get` (+ `memory.revisions`) | Metadata, links, claims, the optional history table (`REV CHANGE STATUS ACTOR TAINTED BY REASON RECORDED`), then the body. A revision written after untrusted tool output (`origin.tainted_by`) gets a warning line. |
+| `save [TEXT] [--body T \| --file F\|-] [--name N] [--type T] [--scope K] [--description D]` | `memory.save` | `--type` defaults to `project`; the scope is the server's default unless given. `--description` defaults to the first line of the body; `--name` defaults to a slug of the description (else of the body). Each run sends a new idempotency key. |
+| `edit <name\|id> [--description D] [--body T \| --file F\|-] [--rename N] [--expected-revision N]` | `memory.update` | Without a content flag, the body opens in `$VISUAL`, then `$EDITOR` (run through `sh`). The edited body is sent with `expected_revision` set to the revision that was read. If the body is unchanged, nothing is sent and `unchanged` is printed. |
+| `rm <name\|id> [--reason R]` | `memory.delete` | A tombstone, which you can reverse. Prints the `craft memory restore` command that undoes it. |
+| `restore <name\|id> --revision N` | `memory.restore` | Copies revision `N`'s content into a new revision (undo or undelete). |
+| `export <dir> [--scope K] [--force]` | `memory.export` | Writes `MEMORY.md` and `<name>.md` into `<dir>` (created when missing). `--scope` defaults to `project`. |
+| `import <dir> [--scope K] [--on-conflict skip\|update]` | `memory.import` | Sends every `*.md` regular file directly inside `<dir>`, sorted by name. Prints one row per file and the totals. |
+| `instructions --session <id> [--content]` | `instructions.resolve` | Table `# SCOPE KIND TRUST BYTES LABEL PATH TRIGGER` in injection order. `PATH` is workspace-relative when available. `TRIGGER` is the touched path that activated an on-demand file. A `diagnostics` table (`CODE PATH MESSAGE`) follows. `--content` also prints each file's injected text. |
+
+Memory text and instruction content are untrusted. Before a body or file
+content is printed, the CLI removes ANSI escape sequences (CSI, OSC and
+other string sequences, in 7-bit and 8-bit forms), all other control
+characters except newline and tab, and bidirectional overrides.
+
+`export` trusts nothing the daemon names. Before writing anything, it checks
+that every returned `path` is one plain file name: not empty, not `.` or
+`..`, no `/`, `\`, `:`, NUL or other control characters, at most 255 bytes.
+It also checks that the names are unique and, without `--force`, that no
+file exists yet. Files are created with `create_new` (mode `0600`), which
+never follows a symbolic link. `--force` replaces existing regular files
+only.
+
+`import` skips symbolic links and other non-regular entries and reports
+them under `ignored`. It refuses before connecting when the directory holds
+more than 2,001 `.md` files, when a file is larger than 64 KiB or is not
+UTF-8, or when the files total more than 8 MiB.
+
+Exit codes specific to `craft memory`:
+
+| Situation | Exit code |
+|---|---|
+| `save` of a name that is active in the scope (`session_conflict`, `details.reason = "already_exists"`) | 6. Human mode prints the existing and similar entries on stderr (`NAME SCOPE TYPE REV DESCRIPTION`, never bodies) and the hint `craft memory edit <name>`. With `--json`, they are in `error.details.near_duplicates`. |
+| A stale `--expected-revision` or a concurrent change during `edit` (`details.reason = "revision_conflict"`) | 6, with the current revision in the hint. |
+| An entry outside the context's scopes, or no entry with that name | 5 (`not_found`). |
+| `export` into a directory where a file already exists (without `--force`) | 2. |
+| `export` given an unsafe or duplicate file name by the daemon | 1. Nothing is written. |
+| `import` over a limit, or a file that is not UTF-8 | 2. Nothing is sent. |
+| `import` where any file came back `failed` | 1. The envelope is still printed on stdout. |
+| A daemon without `memory.*` or `instructions.resolve` (`method_not_found`) | 7. |
+
+### MemoryShowOutput
+
+| Field | Type | Notes |
+|---|---|---|
+| `memory` | `Memory` | From `memory.get`. |
+| `revisions` | `MemoryRevisionInfo[]`, optional | From `memory.revisions`, oldest first. Present only with `--history`. |
+
+### MemoryExportOutput
+
+| Field | Type | Notes |
+|---|---|---|
+| `directory` | string | Where the files were written. |
+| `scope` | string | The exported scope kind. |
+| `files[]` | `{path, bytes}` | In the order of `memory.export` (`MEMORY.md` first). |
+
+### MemoryImportOutput
+
+| Field | Type | Notes |
+|---|---|---|
+| `directory` | string | Where the files were read from. |
+| `ignored[]` | `{path, reason}` | `*.md` entries that were not sent (`symbolic link`, `not a regular file`). |
+| `items[]`, `created`, `updated`, `skipped`, `failed` | | The result of `memory.import`, unchanged. |
 
 ### ExportOutput
 

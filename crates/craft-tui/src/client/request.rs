@@ -186,6 +186,12 @@ pub enum ClientRequest {
         /// Revision the rename was made against.
         expected_revision: Option<u64>,
     },
+    /// `event.snapshot` of the open session, to reload the projection after
+    /// the stream delivered an event this version could not decode.
+    RefreshSnapshot {
+        /// The session.
+        session_id: SessionId,
+    },
 }
 
 impl ClientRequest {
@@ -211,6 +217,7 @@ impl ClientRequest {
             Self::DispatchSession { .. } => "new session",
             Self::DispatchTurn { .. } => "first message",
             Self::RenameSession { .. } => "rename",
+            Self::RefreshSnapshot { .. } => "session",
         }
     }
 
@@ -229,6 +236,7 @@ impl ClientRequest {
                 | Self::SessionTree { .. }
                 | Self::ListSessionApprovals { .. }
                 | Self::PeekTranscript { .. }
+                | Self::RefreshSnapshot { .. }
         )
     }
 
@@ -246,6 +254,7 @@ impl ClientRequest {
                 | Self::SessionTree { .. }
                 | Self::ListSessionApprovals { .. }
                 | Self::PeekTranscript { .. }
+                | Self::RefreshSnapshot { .. }
         )
     }
 }
@@ -301,6 +310,8 @@ pub enum ResponseData {
     Processes(Vec<Process>),
     /// `SessionTree`.
     Tree(Box<SessionTreeNode>),
+    /// `RefreshSnapshot`.
+    Snapshot(Box<SessionSnapshot>),
 }
 
 /// The answer to a [`ClientRequest`].

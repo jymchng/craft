@@ -46,6 +46,9 @@ pub struct CraftConfig {
     pub circuit_breaker: CircuitBreakerConfig,
     /// Shutdown deadlines.
     pub shutdown: ShutdownConfig,
+    /// Terminal UI preferences (`[tui]`). Read by the `craft` client only;
+    /// the daemon ignores them.
+    pub tui: TuiSettings,
 }
 
 impl Default for CraftConfig {
@@ -65,6 +68,7 @@ impl Default for CraftConfig {
             retry: RetryConfig::default(),
             circuit_breaker: CircuitBreakerConfig::default(),
             shutdown: ShutdownConfig::default(),
+            tui: TuiSettings::default(),
         }
     }
 }
@@ -765,6 +769,97 @@ impl Default for ShutdownConfig {
             process_policy: ProcessShutdownPolicy::Terminate,
         }
     }
+}
+
+/// Terminal UI preferences (`[tui]`).
+///
+/// Every value is optional: an unset key keeps the TUI's own default. Ranges
+/// and identifiers (theme ids, segment ids, command ids, chords) are checked
+/// by the TUI, which reports a problem and falls back to the default instead
+/// of refusing to start; `craft` prints those problems before it opens the
+/// interface. The meaning of each key is documented in
+/// `docs/tui/configuration.md`.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct TuiSettings {
+    /// Theme id: `dark`, `light`, `high-contrast`, `monochrome` or the id of
+    /// one of `themes`.
+    pub theme: Option<String>,
+    /// Motion: `full`, `reduced` or `off`.
+    pub animations: Option<String>,
+    /// At most `reduced` motion.
+    pub reduced_motion: Option<bool>,
+    /// Mouse reporting (wheel scrolling).
+    pub mouse: Option<bool>,
+    /// Ring the bell on warnings and errors.
+    pub bell: Option<bool>,
+    /// Status-line segment ids, in order of priority.
+    pub status_line: Option<Vec<String>>,
+    /// Route shown at start-up.
+    pub default_screen: Option<String>,
+    /// Force ASCII (`true`) or Unicode (`false`) glyphs.
+    pub ascii: Option<bool>,
+    /// Force colour on or off.
+    pub color: Option<bool>,
+    /// Seconds an information notification stays visible (1 to 60).
+    pub toast_secs: Option<u32>,
+    /// Seconds between background refreshes (1 to 3600).
+    pub refresh_secs: Option<u32>,
+    /// Render assistant messages as Markdown.
+    pub markdown: Option<bool>,
+    /// Highlight fenced code blocks.
+    pub syntax_highlighting: Option<bool>,
+    /// Show tool output expanded.
+    pub expand_tool_output: Option<bool>,
+    /// Output lines of a collapsed tool result (1 to 50).
+    pub tool_preview_lines: Option<u16>,
+    /// Widest text column of the transcript (40 to 400).
+    pub text_measure: Option<u16>,
+    /// Most rows the composer may take (1 to 50).
+    pub composer_max_rows: Option<u16>,
+    /// Pastes with more lines than this are collapsed (1 to 1000).
+    pub paste_collapse_lines: Option<u16>,
+    /// Use the alternate screen.
+    pub alternate_screen: Option<bool>,
+    /// Ask the terminal for distinct modified keys (kitty protocol).
+    pub keyboard_enhancement: Option<bool>,
+    /// Composer editing: `normal` (readline keys) or `vim`.
+    pub editor_mode: Option<String>,
+    /// `Left` twice on an empty composer leaves to the agent hub.
+    pub left_opens_hub: Option<bool>,
+    /// Seconds between two polls of the agent hub while it is visible
+    /// (1 to 60).
+    pub hub_refresh_secs: Option<u32>,
+    /// Session ids pinned in the agent hub at start-up.
+    pub hub_pins: Vec<String>,
+    /// Keybinding overrides (`[[tui.keybindings]]`).
+    pub keybindings: Vec<TuiKeybinding>,
+    /// Custom themes (`[[tui.themes]]`).
+    pub themes: Vec<TuiTheme>,
+}
+
+/// One keybinding override (`[[tui.keybindings]]`).
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct TuiKeybinding {
+    /// `global`, `screen:<route>` or `component:<name>`.
+    pub scope: String,
+    /// Key chord, for example `ctrl+enter`.
+    pub chord: String,
+    /// Command id, or `none` to remove the binding.
+    pub command: String,
+}
+
+/// One custom theme (`[[tui.themes]]`).
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct TuiTheme {
+    /// Id of the new theme.
+    pub id: String,
+    /// Built-in theme to start from (default `dark`).
+    pub base: Option<String>,
+    /// Token overrides, for example `accent = "fg=#ff8800 bold"`.
+    pub tokens: BTreeMap<String, String>,
 }
 
 impl CraftConfig {

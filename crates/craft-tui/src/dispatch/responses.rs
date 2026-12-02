@@ -6,7 +6,8 @@
 //! writes comes from the server, which is what keeps the cache a projection.
 
 use craft_protocol::dto::{
-    ApprovalRequest, ApprovalScope, ApprovalStatus, Session, SessionStatus, TurnStatus,
+    ApprovalRequest, ApprovalScope, ApprovalStatus, Session, SessionSnapshot, SessionStatus,
+    TurnStatus,
 };
 use craft_protocol::events::event_types as et;
 use craft_protocol::ids::SessionId;
@@ -41,10 +42,21 @@ fn on_stream(cx: &mut Cx<'_>, session_id: &SessionId, event: StreamEvent) {
     ) else {
         return;
     };
+    let mut refresh = false;
     match event {
         StreamEvent::Event(envelope) => {
             cx.state.client.stats.session_events += 1;
+            let undecodable = view.undecodable_events;
             let notices = view.apply_event(&envelope);
+            // A known event whose payload this version cannot decode left the
+            // projection behind the server: reload it from the snapshot. So
+            // does a session that waits for an approval this client has not
+            // seen (`permission.requested` is only sent to clients that
+            // declare `interactive_approval`).
+            refresh = view.undecodable_events > undecodable
+                || (envelope.event_type == et::SESSION_STATUS_CHANGED
+                    && view.session.status == SessionStatus::WaitingForApproval
+                    && view.pending_approvals.is_empty());
             // A state change of an item or a tool is emphasised for a moment:
             // keep animation frames coming for that long.
             let kind = envelope.event_type.as_str();
@@ -89,6 +101,45 @@ fn on_stream(cx: &mut Cx<'_>, session_id: &SessionId, event: StreamEvent) {
             };
             cx.notify(NoticeLevel::Warn, format!("Live updates stopped: {reason}"));
         }
+    }
+    if refresh {
+        refresh_snapshot(cx, session_id.clone());
+    }
+}
+
+/// Asks for a fresh `event.snapshot` of the open session. At most one is in
+/// flight (identical reads are not repeated); a refresh wanted meanwhile is
+/// issued when that one answers.
+fn refresh_snapshot(cx: &mut Cx<'_>, session_id: SessionId) {
+    if cx
+        .request(ClientRequest::RefreshSnapshot { session_id })
+        .is_none()
+        && let Some(subscription) = cx.state.client.subscription.as_mut()
+    {
+        subscription.refresh_again = true;
+    }
+}
+
+/// Applies the answer of [`refresh_snapshot`]. A snapshot older than what
+/// the stream already delivered is not applied (it would lose those events);
+/// another one is asked for instead.
+fn refreshed(cx: &mut Cx<'_>, session_id: SessionId, snapshot: SessionSnapshot) {
+    let Some(view) = cx.state.app.open.as_mut() else {
+        return;
+    };
+    if view.session.id != session_id {
+        return;
+    }
+    let mut again = snapshot.last_event_sequence < view.last_sequence;
+    if !again {
+        view.refresh(snapshot);
+    }
+    if let Some(subscription) = cx.state.client.subscription.as_mut() {
+        subscription.refreshes += 1;
+        again |= std::mem::take(&mut subscription.refresh_again);
+    }
+    if again {
+        refresh_snapshot(cx, session_id);
     }
 }
 
@@ -408,6 +459,8 @@ fn opened(cx: &mut Cx<'_>, session_id: &SessionId, opened: Opened) {
         },
         resyncs: previous.as_ref().map_or(0, |p| p.resyncs),
         reconnects: previous.as_ref().map_or(0, |p| p.reconnects),
+        refreshes: previous.as_ref().map_or(0, |p| p.refreshes),
+        refresh_again: false,
         attachment: attachment
             .map(|a| a.id)
             .or_else(|| previous.and_then(|p| p.attachment)),
@@ -593,6 +646,9 @@ fn on_success(cx: &mut Cx<'_>, request: ClientRequest, data: ResponseData) {
             {
                 view.set_processes(processes);
             }
+        }
+        (ClientRequest::RefreshSnapshot { session_id }, ResponseData::Snapshot(snapshot)) => {
+            refreshed(cx, session_id, *snapshot);
         }
         (ClientRequest::SessionTree { session_id }, ResponseData::Tree(tree)) => {
             if cx.state.session_id() == Some(&session_id) {

@@ -83,6 +83,8 @@ fn state(items: u64) -> AppState {
         link: StreamLink::Live,
         resyncs: 0,
         reconnects: 0,
+        refreshes: 0,
+        refresh_again: false,
         attachment: None,
     });
     state.ui.terminal.size = (120, 40);

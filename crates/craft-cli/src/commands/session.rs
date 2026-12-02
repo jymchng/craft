@@ -278,15 +278,32 @@ async fn one_shot(ctx: &mut Ctx, client: &Client, command: SessionCommand) -> Re
             page,
         } => {
             let filter = (!types.is_empty()).then(|| json!({"types": types}));
-            let request = params(with_page(
-                json!({
-                    "session_id": session_id,
-                    "filter": filter,
-                    "order": if oldest_first { "asc" } else { "desc" },
-                }),
-                &page,
-            ))?;
-            let result = client.events().list(request).await?;
+            let request = |order: &str| {
+                params(with_page(
+                    json!({
+                        "session_id": session_id,
+                        "filter": filter,
+                        "order": order,
+                    }),
+                    &page,
+                ))
+            };
+            let order = if oldest_first { "asc" } else { "desc" };
+            let result = match client.events().list(request(order)?).await {
+                // A daemon that lists oldest first only: say so and list
+                // oldest first rather than failing.
+                Err(error)
+                    if !oldest_first
+                        && error.kind()
+                            == Some(craft_protocol::error::ErrorKind::UnsupportedCapability) =>
+                {
+                    ctx.out.note(
+                        "note: this daemon lists events oldest first only; showing oldest first",
+                    );
+                    client.events().list(request("asc")?).await?
+                }
+                other => other?,
+            };
             ctx.out.emit("session.events", &result, |value, out| {
                 let mut text = String::new();
                 for event in value["events"]
@@ -424,6 +441,49 @@ fn items_of(value: Option<Value>, member: &str) -> Vec<Value> {
         .unwrap_or_default()
 }
 
+/// The newest `limit` events of a session, newest first.
+///
+/// Asks `event.list` with `order: desc`. A daemon that only lists oldest
+/// first answers `unsupported`; the window ending at the session's
+/// `last_event_sequence` is then read with `event.replay` and reversed.
+/// Events a client did not negotiate a capability for are withheld by the
+/// server either way, so the window may hold fewer than `limit` events.
+async fn recent_events(
+    client: &Client,
+    session_id: &str,
+    last_sequence: u64,
+    limit: u32,
+) -> Result<Value, craft_client::ClientError> {
+    let desc = client
+        .events()
+        .list(
+            params(json!({"session_id": session_id, "order": "desc", "limit": limit}))
+                .map_err(|e| craft_client::ClientError::Protocol(e.message))?,
+        )
+        .await;
+    match desc {
+        Err(error)
+            if error.kind() == Some(craft_protocol::error::ErrorKind::UnsupportedCapability) =>
+        {
+            let replay = client
+                .events()
+                .replay(
+                    params(json!({
+                        "session_id": session_id,
+                        "after_sequence": last_sequence.saturating_sub(u64::from(limit)),
+                        "limit": limit,
+                    }))
+                    .map_err(|e| craft_client::ClientError::Protocol(e.message))?,
+                )
+                .await?;
+            let mut newest_first = replay.events;
+            newest_first.reverse();
+            Ok(json!({ "events": newest_first }))
+        }
+        other => other.map(|result| json!({ "events": result.events })),
+    }
+}
+
 /// `craft session inspect` (AC-024): status, active turn, runtime, child
 /// agents, pending approvals and recent events, without attaching.
 async fn inspect(
@@ -494,12 +554,7 @@ async fn inspect(
         items_of(
             part(
                 "recent_events",
-                client
-                    .events()
-                    .list(params(json!({
-                        "session_id": session_id, "order": "desc", "limit": events,
-                    }))?)
-                    .await,
+                recent_events(client, session_id, got.session.last_event_sequence, events).await,
                 &mut unavailable,
             ),
             "events",

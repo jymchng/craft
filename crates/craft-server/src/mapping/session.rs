@@ -23,7 +23,7 @@ use craft_domain::events::payloads::ForkPoint;
 use craft_domain::names::{AgentId as DomainAgentId, ModelId, ProviderId};
 use craft_protocol::dto::{self as dto, JsonObject, SessionSummary};
 use craft_protocol::ids::{
-    AgentId, AttachmentId, ClientId, ConnectionId, ProjectId, RuntimeId, SessionId, TurnId, UserId,
+    AgentId, AttachmentId, ClientId, ConnectionId, ProjectId, SessionId, TurnId, UserId,
     WorkspaceId,
 };
 use craft_protocol::methods::{
@@ -248,49 +248,17 @@ pub fn attachment(a: &Attachment) -> HandlerResult<dto::Attachment> {
 }
 
 /// Maps a runtime to its DTO (wire `RuntimeStatus` / `RecoveryState` names
-/// differ from the domain's for a few states).
+/// differ from the domain's for a few states). The same mapping as
+/// `runtime.get` ([`super::runtime::runtime`]), including the `ckp_` to
+/// `chk_` re-prefixing of the checkpoint id: a running runtime has one, and
+/// mapping it with the plain id conversion made `event.snapshot` of a
+/// running session fail with an internal error.
 ///
 /// # Errors
 ///
 /// An internal error when an identifier is not representable on the wire.
 pub fn runtime(r: &Runtime) -> HandlerResult<dto::Runtime> {
-    use craft_domain::state::{RecoveryState as D, RuntimeStatus as S};
-    let status = match r.status {
-        S::Created => dto::RuntimeStatus::Created,
-        S::Starting => dto::RuntimeStatus::Starting,
-        S::Running => dto::RuntimeStatus::Running,
-        S::Stalled => dto::RuntimeStatus::Stalled,
-        S::Recovering => dto::RuntimeStatus::Recovering,
-        S::Terminating => dto::RuntimeStatus::Stopping,
-        S::Terminated => dto::RuntimeStatus::Terminated,
-        S::Failed => dto::RuntimeStatus::Failed,
-    };
-    let recovery_state = match r.recovery_state {
-        D::NotRequired => dto::RecoveryState::None,
-        D::Pending => dto::RecoveryState::Pending,
-        D::InProgress => dto::RecoveryState::InProgress,
-        D::Recovered => dto::RecoveryState::Succeeded,
-        D::Unrecoverable => dto::RecoveryState::Failed,
-    };
-    Ok(dto::Runtime {
-        schema_version: dto::default_schema_version(),
-        id: wire::<RuntimeId>(&r.id)?,
-        session_id: wire::<SessionId>(&r.session_id)?,
-        worker_id: r.worker_id.as_ref().map(wire).transpose()?,
-        executor_id: r.executor_id.as_ref().map(wire).transpose()?,
-        status,
-        generation: r.generation.get(),
-        heartbeat_at: r.heartbeat_at,
-        started_at: r.started_at,
-        terminated_at: r.terminated_at,
-        recovery_state,
-        checkpoint_id: r.checkpoint_id.as_ref().map(wire).transpose()?,
-        metadata: r
-            .metadata
-            .iter()
-            .map(|(k, v)| (k.clone(), v.clone()))
-            .collect(),
-    })
+    super::runtime::runtime(r)
 }
 
 // ---- requests ---------------------------------------------------------------------------
@@ -504,6 +472,18 @@ mod tests {
         assert_eq!(w.reasoning_effort.as_deref(), Some("high"));
         assert_eq!(w.agent_profile.as_ref().unwrap().as_str(), "agt_coder");
         assert_eq!(config_from_wire(&w).unwrap(), c);
+    }
+
+    #[test]
+    fn a_runtime_with_a_checkpoint_maps_like_runtime_get() {
+        let now = chrono::Utc::now();
+        let session_id = craft_domain::ids::SessionId::new();
+        let mut r = Runtime::new(session_id, None, now);
+        r.set_checkpoint(craft_domain::ids::CheckpointId::new());
+        let w = runtime(&r).expect("a runtime with a checkpoint maps");
+        let checkpoint = w.checkpoint_id.as_ref().expect("the checkpoint is kept");
+        assert!(checkpoint.as_str().starts_with("chk_"), "{checkpoint}");
+        assert_eq!(w, super::super::runtime::runtime(&r).unwrap());
     }
 
     #[test]

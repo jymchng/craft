@@ -75,6 +75,9 @@ colour alone.
 | `ApprovalRequest` | `▲ Waiting for approval: …` while pending; hidden afterwards (detailed view shows it) |
 | `ApprovalResponse` | `⊘ Not run · rejected by <who>`; an approval only in the detailed view |
 | `AgentDelegation` + `AgentResult` (paired by `delegation_id`) | `<glyph> agent(task)`, the child session id, the child's answer |
+| `ToolCall` of `delegate` (+ its result) | the spawn block `● Agent(<description>) <model>`, then `⎿ Backgrounded agent (↓ to manage · ctrl+o to expand)`; a foreground call is a live block that ends with the report; expanded: the prompt (§16) |
+| `ToolCall` of `delegation_message` | `⎿ Message queued for delivery to <id> at its next tool round.` or `⎿ Resuming agent <id>` |
+| `AgentResult` (the report that wakes the parent) | the notice `● Agent "<description>" finished · <elapsed>` (`failed`, `stopped`, `timed out` with `✘`/`⊘`), collapsed to `⎿ Report: N lines (ctrl+o to expand)`; expanded: report, structured result, artifacts, all as untrusted plain text |
 | `Error`, a failed turn | `✘ Error · kind`, the message, `(retryable)` only when the flag is set |
 | `StatusUpdate` with a compaction request marker (the input of a `session.compact` turn) | `✻ Compaction requested: <instructions>`: a system line, never a user message; `⎿ Compaction skipped: <reason>` under it after `context.compaction_skipped` |
 | `StatusUpdate` with a compaction summary marker | `✻ Conversation compacted · 45.2k → 3.1k tokens · N items summarised` (tokens from `context.compacted`, else from the summary); `· automatic` for an automatic compaction |
@@ -781,3 +784,105 @@ rows only the `Needs you` and `Running` headers remain.
 | `craft agents --workspace <path>` | the hub lists every session | 14 workspace path filter |
 | Terminal title `N need you · craft agents`, footer hint `← N need you` in a conversation | not implemented (the conversation does not poll other sessions) | 1, 3 |
 | Archive every row of a group, terminate (`Alt+Shift+x`), dispatch-and-attach, `Alt+1..9` | not implemented | (client work, later phase) |
+
+## 16. Child agents in the conversation
+
+Claude Code's subagent display (`docs/research/tui/claude-code-subagents.md`
+§2, §3.3, §3.4), built on Craft's durable child sessions. Code:
+`screens::subagents` (pill, panel, detail view, `/agents`), `screens::tasks`
+(the dialog), `screens::conversation::blocks::agents` (transcript),
+`dispatch::subagents` (data, refresh policy, commands), `state::subagents`.
+
+### 16.1 Footer pill and agent panel
+
+Under the composer, while the session has background work:
+
+```text
+  ← 1 agent · 3 background tasks · ↓ to manage
+  ● main
+  ◯ general-purpose Research the parser            1h 0m 0s · ↓ 496.6k tokens
+  ◯ explore         Find flaky login tests          55m 0s · ↓ 248.3k tokens
+  ▲ plan            needs input · Plan the session API
+    ↓ 2 more
+```
+
+* `← N agents`: other root sessions waiting for a person (the hub hint);
+  `M background tasks`: running processes plus working children
+  (descendants included).
+* Rows: the panel session's direct children in start order (never by
+  activity), five rows, then `↓ N more` (`↑ N more` beside `main` when
+  scrolled). Type column padded to the widest type plus `(+N)` = live
+  descendants. Activity cell: the child's title (`AgentNode.activity` has
+  no progress line yet); `needs input · …` (`▲`) and `waiting on N agents ·
+  …` show no counters. Counters: elapsed from the server's `started_at`
+  (`14s`, `58m 25s`, `3h 31m 17s`) and `↓ <tokens> tokens` from
+  `activity.total_tokens`.
+* Retention: a successful child leaves at once; a failed or stopped one
+  stays 30 s (`✘`, `⊘`); the viewed child always stays (bold, green `●`).
+* Keys: Down on an empty composer focuses the pill (`enter to view tasks`),
+  Down again the rows; on a row Enter views the child, `x` stops it (asks
+  first), `f` foregrounds it, Esc or Up past the pill returns to the
+  composer; typing returns the focus and types. Scope
+  `component:agent-panel`, active only while the footer has the focus.
+* Hidden while an approval prompt takes the composer's place; the panel
+  shrinks on short terminals so the transcript keeps at least six rows.
+
+### 16.2 Tasks dialog, detail view, `/agents`
+
+* `/tasks` (Ctrl+T, Enter on the pill): `N background tasks`, `Shells`
+  (`process.list`; read-only until `process.logs`/`process.stop` exist),
+  `Background agents` (spawn order, `running · <model>`), collapsed
+  `Earlier in this session (N)` (`<title> <type> · started 15h ago`). Enter
+  on an agent opens the detail view, `x` stops, `f` foregrounds.
+* Detail view: title, `<type> · <elapsed> · <tokens> tokens · <tools> tools ·
+  <model>` (and the worktree branch), pending approvals, `Progress` (the
+  last five tool calls of `agent.inspect`, `›` on the newest), `Prompt` (two
+  lines), the result once finished. Enter (or Space) views the child, `←`
+  goes back, Esc closes.
+* `/agents` lists agent types: the daemon's documented built-ins and the
+  types the server reports for this session's children; it says that no
+  method lists agent definitions (`agent.definitions.list` is missing).
+
+### 16.3 Viewing and messaging a child
+
+Viewing a child opens its session in the main view (the session stack
+remembers the parent; `main` in the panel or `/back` returns). The panel
+keeps listing the parent's children. The rule names the child, the
+composer says `Message @<type>…`, and Enter delivers by the child's state:
+
+| Child | Request | Outcome shown |
+|---|---|---|
+| working, running turn | `turn.steer` on the child's turn | `Message queued for delivery to @<type> at its next tool round` |
+| working, no running turn | `turn.start { queue_if_busy }` on the child | same |
+| completed, failed, timed out | `agent.delegate { parent, child_session_id, resume_parent: true }` | `Resuming agent @<type>` |
+| stopped (cancelled, or stopped from this client) | none | refused; the text stays in the composer |
+
+`f` sets a background child's session to `foreground`
+(`session.set_execution_mode`) and views it; switching a running
+delegation between awaited and detached has no protocol method yet.
+
+### 16.4 Data and motion
+
+* `agent.list { recursive }` of the panel session: on open, after every
+  `agent.*` event (one in flight; events meanwhile ask once more), and every
+  `refresh_secs` while the panel shows a working child. The answer replaces
+  the set. Without `agent.list` the panel falls back to the delegations of
+  the event stream; the dialog also merges `session.tree`.
+* `agent.inspect` when the detail view opens and every 2 s while it is open
+  on a working child. Nothing polls while hidden.
+* Glyphs are static. While a working child's counters are on screen the
+  wall-clock tick asks for one redraw per second, and only the digits change
+  (test `only_the_digits_repaint_from_one_second_to_the_next`); an idle panel
+  causes no redraw and schedules no animation frame.
+
+### 16.5 Protocol gaps found by this wiring
+
+| Gap | Effect |
+|---|---|
+| No `agent.definitions.list` | `/agents` shows the documented built-ins and the types seen in children |
+| No last tool, progress line or tool-call count in `AgentNode.activity` | the panel shows the child's title; the detail view counts tool calls of `agent.inspect`'s last 20 items (`N+` when it was full) |
+| No single `agent.message` with `queued`/`resumed` | the client routes over `turn.steer`, `turn.start` and `agent.delegate` |
+| Tool result items carry no structured data | the spawn block reads `dlg_`/`ses_` ids from the `delegate` tool's text output |
+| No child processes in `AgentNode` | no `waiting on N shells`; only `waiting on N agents` |
+| No awaited↔detached switch of a running delegation | `f` foregrounds the child's session and views it |
+

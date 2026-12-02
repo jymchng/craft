@@ -315,7 +315,14 @@ rows are a pure function of the cache and the hub's UI state
 hub (`craft agents`).
 
 A child session opened from a delegation or from the tasks overlay pushes
-its parent on `ConversationUi::session_stack`; `/back` returns. The parked
+its parent on `ConversationUi::session_stack`; `/back` returns. A child
+viewed from the agent panel (`SubagentCommand::View`) is also remembered in
+`SubagentsUi::viewing`: the panel keeps listing the parent's children
+(`SubagentsCache` stays on the parent) and the composer's text goes to the
+child through `SubagentCommand::Message` (`turn.steer`, `turn.start` or
+`agent.delegate` by the child's state) instead of a plain turn. The child
+surfaces are `state::subagents`, `dispatch::subagents`, `client::subagents`
+and `screens::subagents` (design §16). The parked
 state of a session that is not open (draft, cursor, scroll, expansions,
 collapsed pastes) is restored when it is opened again.
 

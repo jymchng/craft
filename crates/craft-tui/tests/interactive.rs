@@ -297,20 +297,37 @@ async fn tasks_overlay_lists_processes_and_agents_and_opens_a_child_and_back() {
         app.state().ui.navigation.current().as_str(),
         routes::EXECUTIONS
     );
-    until(&mut app, "processes and tree", |s| {
-        s.app.tree.is_some() && s.view().is_some_and(|v| !v.processes.is_empty())
+    until(&mut app, "processes and agents", |s| {
+        s.app.subagents.loaded && s.view().is_some_and(|v| !v.processes.is_empty())
     })
     .await;
     let text = screen(&app);
     assert!(
-        text.contains("cargo watch") && text.contains("[running]"),
+        text.contains("Shells") && text.contains("cargo watch") && text.contains("running"),
         "{text}"
     );
-    app.handle(key(KeyCode::Tab));
+    assert!(
+        text.contains("Background agents") && text.contains("Research the parser"),
+        "{text}"
+    );
+    // The agent row (after the shell) opens the agent detail view.
+    app.handle(key(KeyCode::Down));
+    app.handle(key(KeyCode::Enter));
+    assert_eq!(
+        app.state().ui.navigation.current().as_str(),
+        routes::AGENT_DETAIL
+    );
+    until(&mut app, "the inspection", |s| {
+        s.app.subagents.inspect.is_some()
+    })
+    .await;
     let text = screen(&app);
-    assert!(text.contains("Research the parser"), "{text}");
+    assert!(
+        text.contains("Progress") && text.contains("Prompt"),
+        "{text}"
+    );
 
-    // Enter opens the child session; /back returns with the draft intact.
+    // Enter views the child session; /back returns with the draft intact.
     app.handle(key(KeyCode::Enter));
     until(&mut app, "the child to open", |s| {
         s.session_id().map(ToString::to_string).as_deref() == Some(child.as_str()) && live(s)

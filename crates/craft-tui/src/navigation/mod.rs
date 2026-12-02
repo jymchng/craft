@@ -55,6 +55,10 @@ pub mod routes {
     pub const DIFF: &str = "diff";
     /// Context and usage of the open session.
     pub const USAGE: &str = "usage";
+    /// One child agent of the open session (from the tasks dialog).
+    pub const AGENT_DETAIL: &str = "agent-detail";
+    /// The agent types a child can be delegated to (`/agents`).
+    pub const AGENT_TYPES: &str = "agent-types";
 }
 
 /// Unique identifier of a route.

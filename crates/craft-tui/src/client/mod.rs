@@ -11,7 +11,9 @@ mod controls;
 pub mod intake;
 mod request;
 pub mod runner;
+pub mod subagents;
 
 pub use request::{
     ClientRequest, ClientResponse, HistoryPage, Opened, RequestId, ResponseData, SessionOp,
 };
+pub use subagents::{MessageOutcome, MessageRoute, SubagentRequest, SubagentResponse};

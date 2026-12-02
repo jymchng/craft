@@ -218,6 +218,13 @@ fn signature(view: &SessionView, entry: &Entry<'_>, expanded: bool, extra: u64) 
             if view_item.item.kind == ItemKind::StatusUpdate {
                 view.compactions.len().hash(&mut h);
             }
+            // A completion notice reads the delegation (elapsed time).
+            if view_item.item.kind == ItemKind::AgentResult
+                && let Some(id) = text_field(view_item, "delegation_id")
+                && let Some(agent) = view.agents.iter().rev().find(|a| a.id.as_str() == id)
+            {
+                agent.completed_at.hash(&mut h);
+            }
             // Approval items change with the pending approvals.
             if matches!(
                 view_item.item.kind,
@@ -237,6 +244,12 @@ fn signature(view: &SessionView, entry: &Entry<'_>, expanded: bool, extra: u64) 
         Entry::Tool(call, result) => {
             3u8.hash(&mut h);
             item(&mut h, call);
+            // A spawn block shows the delegation's state from the stream.
+            if text_field(call, "tool_name") == Some(super::blocks::agents::DELEGATE_TOOL) {
+                for agent in &view.agents {
+                    (agent.id.as_str(), agent.status.as_str()).hash(&mut h);
+                }
+            }
             if let Some(result) = result {
                 item(&mut h, result);
             } else {

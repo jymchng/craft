@@ -15,6 +15,10 @@ use craft_protocol::dto::{ApprovalScope, ExecutionMode};
 use craft_protocol::ids::{ApprovalId, SessionId};
 use craft_protocol::methods::SessionCreateParams;
 
+pub mod subagents;
+
+pub use subagents::{SubagentCommand, SubagentRead};
+
 use crate::client::{ClientRequest, RequestId};
 use crate::commands::CommandId;
 use crate::commands::keybindings::KeyChord;
@@ -249,6 +253,8 @@ pub enum ClientAction {
     LoadWorkspaceDiff,
     /// Load the diff of one file that the whole-tree diff left out.
     LoadFileDiff(String),
+    /// Reads of the child-agent surfaces.
+    Subagents(SubagentRead),
 }
 
 /// A model change for `session.set_model`. Patch semantics: `None` leaves
@@ -349,6 +355,8 @@ pub enum AppCommand {
     /// Summarise older conversation of the open session, with optional
     /// guidance for the summary.
     Compact(Option<String>),
+    /// Commands on child agents (stop, view, foreground, message).
+    Subagent(SubagentCommand),
 }
 
 /// An action addressed to an extension's own handler.

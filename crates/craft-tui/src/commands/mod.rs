@@ -15,6 +15,7 @@
 pub mod builtin;
 pub mod controls;
 pub mod keybindings;
+pub mod subagents;
 #[cfg(test)]
 mod tests;
 

@@ -33,6 +33,7 @@ pub mod new_session;
 pub mod palette;
 pub mod rewind;
 pub mod sessions;
+pub mod subagents;
 pub mod tasks;
 pub mod usage;
 
@@ -193,6 +194,8 @@ pub fn builtin() -> Vec<Arc<dyn Screen>> {
         Arc::new(model::ModelScreen),
         Arc::new(diff::DiffScreen),
         Arc::new(usage::UsageScreen),
+        Arc::new(subagents::detail::AgentDetailScreen),
+        Arc::new(subagents::types::AgentTypesScreen),
     ]
 }
 

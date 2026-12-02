@@ -266,6 +266,8 @@ pub enum ClientRequest {
         /// Restrict to these paths.
         paths: Vec<String>,
     },
+    /// A request of the child-agent surfaces (`agent.*`, messaging a child).
+    Subagent(super::subagents::SubagentRequest),
 }
 
 impl ClientRequest {
@@ -302,6 +304,7 @@ impl ClientRequest {
             Self::ListFiles { .. } => "files",
             Self::WorkspaceStatus { .. } => "workspace status",
             Self::WorkspaceDiff { .. } => "diff",
+            Self::Subagent(request) => request.label(),
         }
     }
 
@@ -328,7 +331,7 @@ impl ClientRequest {
                 | Self::ListFiles { .. }
                 | Self::WorkspaceStatus { .. }
                 | Self::WorkspaceDiff { .. }
-        )
+        ) || matches!(self, Self::Subagent(request) if request.is_read())
     }
 
     /// True for periodic background refreshes, which are not shown as
@@ -349,7 +352,7 @@ impl ClientRequest {
                 | Self::SessionContext { .. }
                 | Self::SessionUsage { .. }
                 | Self::ListFiles { .. }
-        )
+        ) || matches!(self, Self::Subagent(request) if request.is_read())
     }
 }
 
@@ -431,6 +434,8 @@ pub enum ResponseData {
     GitStatus(Box<WorkspaceStatusResult>),
     /// `WorkspaceDiff`.
     Diff(Box<WorkspaceDiffResult>),
+    /// `Subagent`.
+    Subagent(super::subagents::SubagentResponse),
 }
 
 /// The answer to a [`ClientRequest`].

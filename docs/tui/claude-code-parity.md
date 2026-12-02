@@ -132,8 +132,8 @@ Craft's commands on `main` (design §7): `/help /sessions /resume /approvals /ta
 | `/export [file]` | T-EDIT-01 | partial — CLI `session transcript` prints a transcript; `diagnostics.export` not yet; no TUI command | TUI: render items to text | P2 |
 | `/copy [N]` | Doc(commands) | missing | TUI + clipboard | P1 |
 | `/diff` | T-EDIT-01 | has — overlay from `workspace.status`/`workspace.diff`; Enter/→ open, ←/Esc back; truncation and binary marked; non-git reason shown (tests: `src/dispatch/controls/tests.rs`, `tests/controls.rs`) | — | P1 |
-| `/tasks` (`/bashes`) | T-MON-02, T-MON-08 | partial — overlay of processes and child agents, read-only (no stop key); `process.logs` not yet; `process.start/stop` need a backend | Daemon: `process.logs`, stop wiring; TUI stop key and output view | P0 |
-| `/agents`, `/list-agents` (`/peers`) | UX §9.4 | has — `/agents` overlay over `session.tree` | child result reporting (in flight) | P1 |
+| `/tasks` (`/bashes`) | T-MON-02, T-MON-08 | partial — Claude Code's `Background` dialog: `N background tasks`, groups `Shells` and `Background agents`, collapsed `Earlier in this session (N)`; on an agent row Enter opens the agent detail view, `x` stops it after a confirmation (`agent.cancel`), `f` moves it to the foreground (TUI subagent display, 2026-12-02; tests `dispatch::subagents::tests`, snapshot `tasks_dialog`). Shell rows stay read-only: `process.logs` not yet; `process.start/stop` need a backend | Daemon: `process.logs`, stop wiring; TUI shell stop key and output view | P0 |
+| `/agents`, `/list-agents` (`/peers`) | UX §9.4, A12 | partial — `/agents` lists the agent types: the daemon's documented built-ins (`default`, `general-purpose`, `explore`, `plan`) plus every type the server reports for a child of the session (`AgentNode.activity.agent_type`); running children are in `/tasks` and the agent panel (test `tests/subagents.rs`) | Daemon: `agent.definitions.list` (no method lists agent definitions); custom definition loader | P1 |
 | `/subtask <task>` | Doc(commands) | missing | Daemon: `agent.delegate` (not yet) | P2 |
 | `/btw [question]` | T-EDIT-01 | missing | Daemon: side query against session context, not stored | P2 |
 | `/goal [condition]` | T-GOAL-01 | missing | Daemon: goal evaluated between turns | P2 · see §3 |
@@ -173,7 +173,7 @@ Craft's commands on `main` (design §7): `/help /sessions /resume /approvals /ta
 | Task list (Ctrl+T) | UX §7 | has — Ctrl+T opens background tasks (Claude Code: checklist) | todo checklist surface | P1 |
 | Model picker key (Alt+P), thinking toggle (Alt+T), fast (Alt+O) | Doc(keybindings) | partial — Alt+P opens the model picker; no thinking or fast toggles | Daemon: thinking/fast settings | P2 |
 | Background the running command (Ctrl+B) | T-BG-02 | missing | Daemon: move a foreground tool execution to a managed process | P1 |
-| Stop all agents (Ctrl+X Ctrl+K ×2) | Doc(keybindings) | partial — `agent.cancel` exists | TUI binding | P2 |
+| Stop all agents (Ctrl+X Ctrl+K ×2) | Doc(keybindings) | partial — `agent.cancel` per child from the panel, the dialog and the detail view (`x`, confirmed) | TUI chord binding | P2 |
 | Footer navigation (Down to focus counters, Enter, `x` stop) | T-MON-02 | partial — Ctrl+T overlay and sessions overlay with keys; no footer focus | TUI | P1 |
 | User keybindings file, hot reload, `null` unbind | T-KEY-01 | partial — overrides and unbinding exist in `TuiConfig`; no file is read (`HOOK(tui-config)`); no hot reload | CLI wiring; TUI watcher | P1 |
 | Named contexts (27) and `namespace:action` ids | Doc(keybindings) | has — scopes and command ids (`component:composer`, `composer.submit`) | — | P1 |
@@ -205,8 +205,8 @@ Craft's commands on `main` (design §7): `/help /sessions /resume /approvals /ta
 | Task checklist (todo list) | Doc(interactive-mode) | missing — no todo tool or item kind | Daemon: todo/plan item kind + tool; TUI panel | P1 · visible progress |
 | AskUserQuestion dialog (options, free text, "chat about this") | T-PLAN-01 | missing — no question tool or item | Daemon: question/elicitation request + response method; TUI dialog | P1 · plan mode depends on it |
 | Skill load line, MCP call line, scheduled-task line | T-SKILL-01, T-MCP-03, T-LOOP-01 | missing | with skills, MCP, scheduling | P2 |
-| Subagent line, backgrounded agent line, finished line | T-AGENT-01 | partial — delegation and result items render; Tab opens the child | Daemon: child result to parent (in flight) | P1 |
-| Agent list in the footer with "waiting on N shells" | T-BG-04 | partial — status segment `agents` | TUI | P2 |
+| Subagent line, backgrounded agent line, finished line | T-AGENT-01, B14–B16 | has — a `delegate` call renders `● Agent(<description>) <model>` with `⎿ Backgrounded agent (↓ to manage · ctrl+o to expand)`, or a live block for a foreground call; `delegation_message` renders `Message queued for delivery …` / `Resuming agent …`; the `agent_result` report is the notice `● Agent "<description>" finished · <elapsed>`, collapsed, Ctrl+O shows report, structured result and artifacts; Tab opens the child (snapshots `spawn_block`, `finished_notice`, `agent_result_expanded`) | — (the delegation id is read from the tool's text output: the tool result item has no structured data) | P1 |
+| Agent list in the footer with "waiting on N shells" | T-BG-04, B6–B9 | has — agent panel under the composer: `● main`, then `◯ <type> (+N) <activity> … <elapsed> · ↓ <tokens> tokens` in start order, 5 rows then `↓ N more`, `▲` for `needs_input`, `waiting on N agents` for a child whose own children work; footer pill `← N agents · M background tasks · ↓ to manage`; Down focuses the pill, then the rows (Enter view, `x` stop, `f` foreground, Esc back); static glyphs, one repaint per second of the digits only while a child works, none when idle (snapshots `panel_three`, `panel_seven`, `footer_pill`; tests `only_the_digits_repaint…`, `an_idle_panel_costs_no_redraw…`) | Daemon: "waiting on N shells" needs the child's processes in `AgentNode`; the activity cell shows the child's title because `activity` has no last tool or progress line | P2 |
 | `Loaded <rule file>` line when a rule applies | T-PLAN-01 | missing | Daemon: rule files | P3 |
 | Hyperlinks (OSC 8), issue and PR links, PR badge | UX §8.2 | partial — links shown as `text (url)` | TUI | P3 |
 | Session recap after absence | Doc(interactive-mode) | missing | Daemon | P3 |
@@ -295,7 +295,7 @@ Craft's commands on `main` (design §7): `/help /sessions /resume /approvals /ta
 | Self-paced loop (`ScheduleWakeup`) | Doc(tools-reference) | missing | with scheduler | P3 |
 | Cloud scheduled tasks | Doc(scheduled-tasks) | n.a. | — | P3 |
 | `/goal`: evaluator checks a condition after every turn | T-GOAL-01 | missing | Daemon: goal condition evaluated between turns by a small model; result item | P2 |
-| Subagents: foreground and background, switcher, child transcript | T-AGENT-01 | partial — `agent.spawn/list/get/cancel`, `session.tree`, `/agents`; no model-facing delegate tool; child result not returned to parent (in flight) | Daemon: delegate tool, result reporting, per-child usage | P1 · owner requirement |
+| Subagents: foreground and background, switcher, child transcript | T-AGENT-01, B12, B13, B15 | has — Enter on a panel row shows the child's transcript with the panel kept (viewed row `●`), composer `Message @<type>…`; a message is queued for a working child (`turn.steer`, else `turn.start` on the child) or resumes a finished one (`agent.delegate { child_session_id, resume_parent }`), a stopped child refuses; detail view `<type> · <elapsed> · <tokens> · <tools> · <model>`, Progress (last 5 tool calls, `›` newest), Prompt, fed by `agent.inspect` every 2 s while open (snapshot `detail_view`; tests `a_message_to_a_*`, `tests/subagents.rs`). `f` makes a background child's session `foreground` and shows it | Daemon: one `agent.message` method returning `queued`/`resumed` (G4); `await`↔`detached` switch of a running delegation (G5); tool-call count in `activity` | P1 · owner requirement |
 | Subagent file definitions (`.claude/agents/*.md`) | T-AGENT-01 | partial — `AgentProfile` exists; no file loader | Daemon: loader | P1 |
 | Subagent outlives its turn while it waits on a shell | T-BG-04 | partial — children are durable sessions | with delegation | P2 |
 | Agent teams | Doc(agent-teams) | missing | Daemon: cross-session messaging | P3 |
@@ -387,13 +387,13 @@ Rows in §2 (a row may stand for several commands or keys; the bundled-skill and
 
 | Craft today | Rows | of which P0 | P1 | P2 | P3 |
 |---|---|---|---|---|---|
-| has | 86 | 39 | 37 | 8 | 2 |
-| partial | 73 | 7 | 40 | 19 | 7 |
+| has | 88 | 39 | 38 | 9 | 2 |
+| partial | 71 | 7 | 39 | 18 | 7 |
 | missing | 101 | 4 | 26 | 39 | 32 |
 | n.a. | 18 | 0 | 0 | 0 | 18 |
 | **Total** | **278** | **50** | **103** | **66** | **59** |
 
-The counts are recomputed from §2 after WP8 (`craft -p` and the launch flags), WP4 (the rewind rows of ADR 0021) and the WP2/WP3 TUI wiring (2026-12-02), which flipped `@`, `/model`, `/compact`, `/diff`, busy-time commands and the compaction rows to `has` and several others to `partial`; the one P2–P3 row is counted under P2. Reading: of 50 P0 rows Craft has 39, and 11 are open (7 partial, 4 missing). Of 103 P1 rows Craft has 37 and 66 are open. The strongest areas are transcript rendering, approval prompt, queue and steer, palette, themes, animation and durable detach and reattach. The weakest are approval modes and plan mode, context and model control, Monitor-style triggers, customisation (nothing reaches the TUI from a config file) and the whole extension family.
+The counts are recomputed from §2 after WP8 (`craft -p` and the launch flags), WP4 (the rewind rows of ADR 0021) and the WP2/WP3 TUI wiring (2026-12-02), which flipped `@`, `/model`, `/compact`, `/diff`, busy-time commands and the compaction rows to `has` and several others to `partial`; the one P2–P3 row is counted under P2. The TUI subagent display (2026-12-02) flipped the spawn and finished lines, the child transcript and the footer agent list to `has` and `/agents` back to `partial` (it now lists agent types, which the server cannot list). Reading: of 50 P0 rows Craft has 39, and 11 are open (7 partial, 4 missing). Of 103 P1 rows Craft has 38 and 65 are open. The strongest areas are transcript rendering, approval prompt, queue and steer, palette, themes, animation and durable detach and reattach. The weakest are approval modes and plan mode, context and model control, Monitor-style triggers, customisation (nothing reaches the TUI from a config file) and the whole extension family.
 
 ### 4.2 The 11 open P0 rows
 
@@ -448,7 +448,8 @@ Order is by dependency and user value. "Daemon first" means the TUI row stays `u
 | Live tool output to the hub (`stream.notify`) | WP5, WP6 | missing (in flight) |
 | Todo item kind and tool | WP6 | missing |
 | Prompt-template (custom command) registry | WP7 | missing |
-| `agent.delegate`, delegate tool, child result reporting | WP9 | not yet (in flight) |
+| `agent.delegate`, delegate tool, child result reporting | WP9 | has (daemon); the TUI renders spawn blocks, reports and the agent panel |
+| `agent.definitions.list`, `agent.message`, tool-call count and last tool in `AgentNode.activity`, structured data on tool results | WP9 (TUI subagent display) | missing — gaps found by the TUI wiring (2026-12-02) |
 | Skills registry, `skill.list`; MCP client | WP10 | missing (in flight) |
 | Hook runner; scheduler (`/loop`); goal evaluator; output-style profile | P2 items | missing |
 | Image input | P2 | server rejects |

@@ -18,6 +18,7 @@ pub mod controls;
 pub mod hub;
 pub mod ring;
 pub mod session;
+pub mod subagents;
 pub mod ui;
 
 use chrono::{DateTime, Utc};
@@ -88,6 +89,8 @@ pub struct ApplicationCache {
     pub hub_peek: hub::HubPeekData,
     /// Model catalog, context, usage and workspace views (session controls).
     pub controls: controls::ControlsCache,
+    /// The child agents of the panel session (`agent.list`, `agent.inspect`).
+    pub subagents: subagents::SubagentsCache,
 }
 
 impl ApplicationCache {

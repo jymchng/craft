@@ -426,7 +426,7 @@ the session logs, not a copy: details stay in `session.subscribe` / `event.repla
 
 - Every entry has a store-wide `feed_sequence`, strictly increasing in commit order and never
   reused. It may have **holes** (retention, entries the caller cannot see, a rolled-back write):
-  never treat a jump as loss. Cross-session order is the daemon's commit order.
+  never treat a jump as loss. Within one session entries follow the event order; across sessions they follow the order in which the projection committed them (close to, but not exactly, event commit order).
 - `feed.notify` batches carry `after_feed_sequence` / `through_feed_sequence` coverage, contiguous
   from one batch to the next (`next.after == previous.through`), including over entries withheld
   from the caller. Store the last `through_feed_sequence` you applied and resubscribe (or call

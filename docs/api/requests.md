@@ -188,7 +188,7 @@ request never undoes persisted effects; to stop agent work use `session.interrup
 | `turn.list` | `TurnListParams` | `TurnListResult` | session observer | `read_only` |  |
 | `turn.interrupt` | `TurnInterruptParams` | `TurnResult` | session editor | `natural` |  |
 | `turn.cancel` | `TurnCancelParams` | `TurnResult` | session editor | `natural` |  |
-| `turn.steer` | `TurnSteerParams` | `TurnSteerResult` | session editor | `keyed` | Injects guidance into the active turn. |
+| `turn.steer` | `TurnSteerParams` | `TurnSteerResult` | session editor | `keyed` | Injects guidance into the active turn. **Reply to `waiting_for_input`:** a session waiting for input still has its turn active, so `turn.steer` is the defined answer from any editor client on any transport: the text is recorded as a durable `user_message` item of that turn (`item.created`) before it is delivered to the runtime (`delivered: false` when no runtime holds the turn; the item stays durable). Send an idempotency key; `turn.start` is not the reply. |
 
 ### `item.*`
 

@@ -367,6 +367,20 @@ closed: the consumer drains the buffered prefix, then receives
 `session.unsubscribe`. Memory is bounded; resubscribe from `sub.last_sequence()`
 to continue.
 
+### The daemon-wide feed and connection state
+
+`client.feed().subscribe(..)` / `client.feed().replay(..)` are the typed `feed.*` calls;
+`client.feed_notifications()` yields every `feed.notify` batch of this client's feed
+subscriptions as `FeedStreamItem::Batch`. Create the stream **before** subscribing (it only
+receives batches sent after it exists). The local fan-out is bounded (1024 batches per listener):
+a listener that falls behind gets `FeedStreamItem::Lagged { skipped }` and resumes with
+`feed.replay` (or a new `feed.subscribe`) from the last `through_feed_sequence` it applied. After
+a reconnect, subscribe again with that cursor; the server keeps the feed durably
+([events.md](events.md#daemon-wide-feed)).
+
+`client.connection_states()` yields the current `ConnectionState` and then every change, so a
+UI waits on it instead of sampling `connection_state()` on a timer (agent hub §10.12 item 15).
+
 ## Server-initiated requests and presence
 
 `ServerRequestHandler` (set with `ConnectOptions::with_server_request_handler`

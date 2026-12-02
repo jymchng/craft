@@ -272,7 +272,7 @@ connected needs a two-phase `ServerHandle` (`drain()` then `close()`).
 | worker actor, heartbeat, one task per turn | `WorkerHost` | step 2 (the supervisor signals its workers) |
 | managed process supervisors | `ProcessManager` | step 2, per `[shutdown] process_policy` |
 | process event recorder | `ProcessEventRecorder` | step 3 |
-| outbox relay | `RelayHandle` | step 4 |
+| outbox relay (session hub, then the agent-hub projection; ADR 0020) | `RelayHandle` | step 4 |
 | approval sweeper | `SweeperHandle` | step 4 |
 | `system.shutdown` watcher, signal listener | `DaemonHandle` | step 7 |
 

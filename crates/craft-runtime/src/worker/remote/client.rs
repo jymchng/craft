@@ -49,7 +49,7 @@ use craft_domain::sequence::Sequence;
 use craft_domain::state::{ProcessStatus, ProviderInvocationStatus, ToolExecutionStatus};
 use craft_permissions::{
     ApprovalRecord, ApprovalSink, DecisionApplied, DecisionRequest, PolicyRule, PolicyStore,
-    RequestScope, SinkError, StoreError,
+    PreApproval, RequestScope, SinkError, StoreError,
 };
 use futures::StreamExt;
 use serde::de::DeserializeOwned;
@@ -866,6 +866,22 @@ impl PolicyStore for RemotePolicyStore {
             .link
             .call(WorkerRequest::PolicyPermissionMode {
                 scope: scope.clone(),
+            })
+            .await
+            .map_err(WireError::into_store)?;
+        from_value(value).map_err(WireError::into_store)
+    }
+
+    async fn pre_approvals(
+        &self,
+        scope: &RequestScope,
+        turn: TurnId,
+    ) -> Result<Vec<PreApproval>, StoreError> {
+        let value = self
+            .link
+            .call(WorkerRequest::PolicyPreApprovals {
+                scope: scope.clone(),
+                turn_id: turn,
             })
             .await
             .map_err(WireError::into_store)?;

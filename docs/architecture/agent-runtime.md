@@ -264,7 +264,8 @@ Without a `CostEstimator` the cost budget is not enforced.
    `ConversationSource`.
    The daemon's `SkillProvider` serves Agent Skills (`craft-skills`): an always-on catalog plus
    the bodies of skills activated for the turn (`TurnAssignment::activated_skills`) or by the
-   profile; activated skills' `allowed-tools` can only narrow `tool_specs` (fixed at turn start).
+   profile. Activated skills do not change `tool_specs`; their `allowed-tools` are turn-scoped
+   pre-approvals in the permission broker.
    See `docs/extensions/skills.md`.
 
 Token counting is a trait (`TokenCounter`): `chars / 4` by default, wrapped by

@@ -209,6 +209,15 @@ read before `offered_scopes` existed); otherwise it stays the plain text. Read
 `offered_scopes`; the next release returns `request_payload_summary` to plain
 text.
 
+## Additive revision: skill pre-approvals
+
+Added **within protocol version 1**.
+
+| Addition | Compatibility notes |
+|---|---|
+| `PolicySource` value `skill` and `EffectivePolicyRule.skill` | Turn-scoped pre-approvals from an activated skill's `allowed-tools` in `permission.list_policies`. Older clients read the source as `unknown` and ignore `skill`. |
+| `permission.evaluated` `decision.reason` `SkillPreApproval(<skill>)` | A new reason value; `reason` is free text for display. |
+
 ## Additive revision: delegation results and `agent.delegate`
 
 All additions are optional members; nothing was removed or renamed.

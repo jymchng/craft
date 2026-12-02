@@ -13,7 +13,7 @@
 //! | [`lock`] | `skills-lock.json` and the content hash |
 //! | [`load`] | candidates to skills, integrity policy, collisions |
 //! | [`registry`] | [`SkillRegistry`]: cached, reloadable view per workspace |
-//! | [`render`] | progressive disclosure: catalog, activated bodies, tool narrowing |
+//! | [`render`] | progressive disclosure: catalog, activated bodies, `allowed-tools` of activated skills |
 //!
 //! The crate depends on `craft-domain` only (ADR 0007). The adapters to the
 //! runtime (`SkillProvider`) and the application (`SkillCatalog`) live in the
@@ -40,7 +40,7 @@ pub use load::{MissingSkill, Shadowed};
 pub use lock::{Integrity, LOCK_FILE_NAME, compute_skill_hash, global_lock_path};
 pub use parse::{SkillManifest, parse_skill_md};
 pub use registry::{ReloadReport, SkillEntry, SkillRegistry, SkillSet};
-pub use render::{Activation, ContextPlan, RequestedSkill, SkillSnippet};
+pub use render::{Activation, ContextPlan, RequestedSkill, SkillAllowedTools, SkillSnippet};
 pub use skill::{Provenance, Skill, SkillLocation};
 
 /// The skill file name.

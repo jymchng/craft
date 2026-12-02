@@ -11,14 +11,13 @@
 //! prompt text.
 
 use std::cmp::Ordering;
-use std::collections::BTreeSet;
 use std::fmt::Debug;
 use std::sync::Arc;
 
 use async_trait::async_trait;
 use craft_domain::entities::SkillActivation;
 use craft_domain::ids::SessionId;
-use craft_domain::names::{AgentId, SkillId, ToolId};
+use craft_domain::names::{AgentId, SkillId};
 
 use super::source::{ConversationSource, truncate_to_bytes};
 use crate::seam::WorkspaceRef;
@@ -114,18 +113,6 @@ pub trait SkillProvider: Send + Sync + Debug {
         ctx: &ContributionContext,
         skills: &[SkillId],
     ) -> Vec<ContextSnippet>;
-
-    /// Tools the activated skills declare (`allowed-tools`). The runner only
-    /// ever uses this to **narrow** the turn's tools (intersection with what
-    /// the profile and session allow) and ignores it when it names none of
-    /// them. `None` (the default) means no restriction.
-    async fn tool_limit(
-        &self,
-        _ctx: &ContributionContext,
-        _skills: &[SkillId],
-    ) -> Option<BTreeSet<ToolId>> {
-        None
-    }
 }
 
 /// Reads `AGENTS.md`-style files from the workspace root through the

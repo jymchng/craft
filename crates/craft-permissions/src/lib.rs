@@ -15,6 +15,7 @@
 //! | [`grant`] | "allow for session / workspace / project / command" grants |
 //! | [`permit`] | [`ExecutionPermit`] |
 //! | [`profile`] | tool side-effect and replay classification |
+//! | [`preapproval`] | turn-scoped pre-approvals from skills' `allowed-tools` |
 //!
 //! See `docs/architecture/permissions-and-approvals.md` for the design.
 //!
@@ -146,6 +147,7 @@ pub mod error;
 pub mod grant;
 pub mod matcher;
 pub mod permit;
+pub mod preapproval;
 pub mod profile;
 pub mod request;
 pub mod sink;
@@ -165,6 +167,10 @@ pub use grant::{
     grant_rules_for_approval, offered_scopes,
 };
 pub use permit::{ExecutionPermit, PermitError, PermitSource, request_fingerprint};
+pub use preapproval::{
+    PreApproval, PreApprovalContext, PreApprovalSet, PreApprovalSource,
+    pre_approvals_from_allowed_tools,
+};
 pub use request::{AuthContext, PermissionRequest, RequestScope, Target};
 pub use sink::{
     ApprovalRecord, ApprovalSink, ApprovalSubject, DecisionApplied, DecisionRequest,

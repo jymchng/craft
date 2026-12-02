@@ -91,7 +91,8 @@ impl ToolRuntime {
             policy_id: eval.matched_policy_ids.first().copied(),
             risk: Some(eval.risk_level),
             // Never the free-text explanation: it can contain the target.
-            reason: Some(format!("{:?}", eval.reason_kind)),
+            // A skill pre-approval names its skill: `SkillPreApproval(lint)`.
+            reason: Some(eval.reason_code()),
             requires_approval,
         })
     }
@@ -101,7 +102,7 @@ impl ToolRuntime {
             effect: effect_of(eval.decision),
             policy_id: eval.matched_policy_ids.first().copied(),
             risk: Some(eval.risk_level),
-            reason: Some(format!("{:?}", eval.reason_kind)),
+            reason: Some(eval.reason_code()),
             evaluated_at: eval.evaluated_at,
         }
     }

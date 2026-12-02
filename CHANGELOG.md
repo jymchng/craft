@@ -23,6 +23,14 @@ All notable changes to this project are documented here, following
   `env_passthrough`, `headers`, `header_refs`, `bearer_token`, `connect`,
   `request_timeout_seconds`, `tool_timeout_seconds`, `max_restarts`, `allow_tools`,
   `deny_tools`, `read_only_tools`, `trust`; server names are now validated.
+- Skills `allowed-tools` pre-approves (Claude Code semantics, ADR 0016 amendment,
+  `docs/extensions/skills.md`): while a turn that activates a skill runs, the tools it lists run
+  without an approval prompt. `craft_permissions::preapproval` maps Claude names and
+  `Bash(cmd:*)` to Craft tools and command patterns; deny rules, explicit ask rules and the
+  permission mode still win; the pre-approval ends with the turn. New
+  `PolicyStore::pre_approvals`, `ReasonKind::SkillPreApproval`, `PolicySource` `skill` with
+  `EffectivePolicyRule.skill` in `permission.list_policies`, `permission.evaluated` reason
+  `SkillPreApproval(<skill>)`, and the worker-channel call `policy_pre_approvals`.
 
 ### Fixed
 - `craft-server` now sends the **documented wire payload** for every durable event type on every
@@ -55,6 +63,8 @@ All notable changes to this project are documented here, following
   `Usage::cache_write_tokens`.
 
 ### Changed
+- An activated skill's `allowed-tools` no longer changes the turn's tools (`SkillSet::tool_limit`
+  and `SkillProvider::tool_limit` were removed; `SkillSet::allowed_tools` reports the entries).
 - `message.updated` is the durable snapshot notice of a streaming message
   (`MessageEventPayload.snapshot`, additive); it carries no text.
 

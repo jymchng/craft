@@ -310,7 +310,8 @@ Craft's commands on `main` (design §7): `/help /sessions /resume /approvals /ta
 | User-level `~/.craft` instructions | Doc(memory) | missing | Daemon | P1 |
 | Hooks: lifecycle events with command handlers that can block or add context | T-HOOK-01, T-HOOK-02 | missing — only internal runtime collaborators | Daemon: hook runner at session, prompt, tool, permission, stop, compaction points; listing; JSON stdin/stdout; exit-2 blocking | P2 · power users, security surface |
 | Hook handler types `http`, `prompt`, `agent`, `mcp_tool` | Doc(hooks) | missing | later | P3 |
-| Skills: `SKILL.md`, model-loaded by description, `/name` | T-SKILL-01 | partial — trait and profile field; `craft-skills` in flight (reads `.agents/skills/`) | Daemon: registry, activation tool, listing | P1 |
+| Skills: `SKILL.md`, model-loaded by description, `/name` | T-SKILL-01 | partial — `craft-skills` registry (`.agents/skills/`, `.claude/skills/`, user locations), `skill.list`, per-turn activation (`turn.start` `skills`), catalog in the prompt; no model-invoked activation tool, no `/name` in the TUI | Daemon: activation tool; TUI: `/name`, `/skills` | P1 |
+| Skill `allowed-tools`: the listed tools run without asking while the skill is active (`Bash(git add:*)` patterns) | Doc(skills) | has — turn-scoped pre-approval in the permission broker (`craft_permissions::preapproval`): Claude tool names and `Bash(cmd:*)` mapped to Craft tools and command patterns; deny rules and the permission mode win; listed by `permission.list_policies` (`source: skill`); `permission.evaluated` reason `SkillPreApproval(<skill>)`; ends with the turn; worker processes read it over the worker channel | — | P1 |
 | Custom slash commands / prompt templates with `$ARGUMENTS` | T-CMD-02 | missing — only compile-time `TuiExtension` | Daemon: template registry shared by every client | P1 |
 | Custom subagents (frontmatter files) | T-AGENT-01 | partial | see §2.8 | P1 |
 | MCP servers: tools, prompts, resources, approval, scopes, OAuth | T-MCP-01…05 | missing — config schema only; `craft-mcp` in flight | Daemon: MCP client, `mcp` tool category in permissions, approval per server; TUI `/mcp` | P1 · ecosystem |
@@ -387,13 +388,13 @@ Rows in §2 (a row may stand for several commands or keys; the bundled-skill and
 
 | Craft today | Rows | of which P0 | P1 | P2 | P3 |
 |---|---|---|---|---|---|
-| has | 86 | 39 | 37 | 8 | 2 |
+| has | 87 | 39 | 38 | 8 | 2 |
 | partial | 73 | 7 | 40 | 19 | 7 |
 | missing | 101 | 4 | 26 | 39 | 32 |
 | n.a. | 18 | 0 | 0 | 0 | 18 |
-| **Total** | **278** | **50** | **103** | **66** | **59** |
+| **Total** | **279** | **50** | **104** | **66** | **59** |
 
-The counts are recomputed from §2 after WP8 (`craft -p` and the launch flags), WP4 (the rewind rows of ADR 0021) and the WP2/WP3 TUI wiring (2026-12-02), which flipped `@`, `/model`, `/compact`, `/diff`, busy-time commands and the compaction rows to `has` and several others to `partial`; the one P2–P3 row is counted under P2. Reading: of 50 P0 rows Craft has 39, and 11 are open (7 partial, 4 missing). Of 103 P1 rows Craft has 37 and 66 are open. The strongest areas are transcript rendering, approval prompt, queue and steer, palette, themes, animation and durable detach and reattach. The weakest are approval modes and plan mode, context and model control, Monitor-style triggers, customisation (nothing reaches the TUI from a config file) and the whole extension family.
+The counts are recomputed from §2 after WP8 (`craft -p` and the launch flags), WP4 (the rewind rows of ADR 0021) and the WP2/WP3 TUI wiring (2026-12-02), which flipped `@`, `/model`, `/compact`, `/diff`, busy-time commands and the compaction rows to `has` and several others to `partial`, and after the skills `allowed-tools` pre-approval (a new `has` row in §2.9); the one P2–P3 row is counted under P2. Reading: of 50 P0 rows Craft has 39, and 11 are open (7 partial, 4 missing). Of 104 P1 rows Craft has 38 and 66 are open. The strongest areas are transcript rendering, approval prompt, queue and steer, palette, themes, animation and durable detach and reattach. The weakest are approval modes and plan mode, context and model control, Monitor-style triggers, customisation (nothing reaches the TUI from a config file) and the whole extension family.
 
 ### 4.2 The 11 open P0 rows
 

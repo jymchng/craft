@@ -347,6 +347,29 @@ runs (the resumed tool reads the approval, not the mode). Child sessions start
 in `default`; `plan` denies `AgentDelegation`, so a plan-mode session cannot
 escape through a child.
 
+## Skill pre-approvals (turn-scoped)
+
+An activated skill's `allowed-tools` pre-approves the listed tools for the turn
+that activates it (Claude Code semantics; `craft_permissions::preapproval`,
+`docs/extensions/skills.md`). The broker reads them through
+`PolicyStore::pre_approvals(scope, ctx.turn_id)` on every `authorize`; the
+daemon's `StoredPolicyStore` answers from `SkillPreApprovals`, which builds them
+from the turn's activated skills while the turn executes and returns none once
+it has ended. A failed read means "none" (the call asks).
+
+The engine consults them only for a unit no rule matched while the default is
+`Ask`, so:
+
+* a `deny` rule wins, an explicit `ask` rule still asks, a default `deny` stays;
+* the permission mode is applied afterwards (`plan` denies mutations);
+* a path outside the workspace still asks (a pre-approval is never a
+  path-specific rule); shell hazards still ask.
+
+A call they allow has `ReasonKind::SkillPreApproval`, the pre-approval's
+policy id, and the event reason `SkillPreApproval(<skill>)`;
+`permission.list_policies` lists the rules with source `skill` and the skill
+name while the turn executes.
+
 ## Who sees `permission.requested`
 
 `permission.*` events are durable session history. The subscription hub
@@ -364,8 +387,9 @@ approval snapshot the domain event carries), plus the legacy flat fields.
 `permission.list_policies {session_id}` (session observer, read only) returns
 the session's `permission_mode`, whether `bypass` is enabled, and the rules in
 effect: configured rules (`source: config`), workspace / project grants
-(`grant`) and session grants (`session`), each with scope, category, tool or
-exact command, pattern, effect, expiry and reason. Expired rules are omitted
+(`grant`), session grants (`session`) and, while a turn executes, its skill
+pre-approvals (`skill`, with the skill name in `skill`), each with scope,
+category, tool or exact command, pattern, effect, expiry and reason. Expired rules are omitted
 unless `include_expired`. Nothing secret is listed: configured rules carry
 tool names and categories, grants carry targets that passed the redaction
 check when they were approved.

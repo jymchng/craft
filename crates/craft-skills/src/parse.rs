@@ -47,8 +47,9 @@ pub struct SkillManifest {
     /// Hint for the arguments the skill expects (shown by clients).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub argument_hint: Option<String>,
-    /// Tools the skill declares it uses. Craft only ever uses this to
-    /// **narrow** the tools of a turn, never to widen them.
+    /// Tools the skill declares it uses. While the skill is active they are
+    /// pre-approved (no approval prompt), as in Claude Code; deny rules and
+    /// the permission mode still apply.
     pub allowed_tools: Vec<String>,
     /// Keep the skill out of the model-visible catalog (user activation only).
     pub disable_model_invocation: bool,

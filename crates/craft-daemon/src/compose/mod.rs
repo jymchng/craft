@@ -48,7 +48,7 @@ use craft_storage::SqliteStore;
 
 use crate::adapters::{
     ExecutorWorkspaceInspector, ManagedProcessControl, ProcessEventRecorder, RegistryModelCatalog,
-    SkillsAdapter,
+    SkillPreApprovals, SkillsAdapter,
 };
 use crate::error::DaemonError;
 
@@ -177,10 +177,24 @@ pub async fn build(
         supervisor_config.clone(),
     );
 
+    let providers = providers::build(config, &redactor, Some(&metrics)).await?;
+    let skills = skills::build(&options.skills);
+
     // One policy store for the broker (evaluation, grants from the broker
     // API) and the application (grants after `permission.approve`, the
-    // policy listing): configured rule ids must be the same in both.
-    let policies = tools::policy_store(config, &storage, clock.now())?;
+    // policy listing): configured rule ids must be the same in both. It also
+    // serves the turn-scoped pre-approvals of activated skills, so the
+    // daemon's broker, worker processes' brokers and the listing agree.
+    let pre_approvals = SkillPreApprovals::new(
+        Arc::clone(&storage.ports.turns),
+        Arc::clone(&storage.ports.sessions),
+        Arc::clone(&storage.ports.workspaces),
+        skills.clone(),
+        stack::agent_registry(config, &providers)?,
+        Arc::clone(&clock),
+    );
+    let policies = tools::policy_store(config, &storage, clock.now())?
+        .with_pre_approvals(Arc::new(pre_approvals));
     let ctx = Arc::new(ServiceContext::new(
         storage.ports.clone(),
         Collaborators {
@@ -194,9 +208,6 @@ pub async fn build(
         ServiceLimits::default(),
     ));
     let checkpoints = checkpoints::build(&config.checkpoints, paths, &ctx, &storage)?;
-    let providers = providers::build(config, &redactor, Some(&metrics)).await?;
-
-    let skills = skills::build(&options.skills);
     let usage: Arc<dyn UsageRepo> = Arc::new(storage.store.clone());
     // Session controls: model catalog, usage records and workspace views.
     let services = Services::new(Arc::clone(&ctx))

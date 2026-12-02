@@ -28,6 +28,7 @@ mod catalog;
 mod conversation;
 mod delegation;
 mod executors;
+mod pre_approvals;
 mod process;
 mod publisher;
 mod skills;
@@ -38,14 +39,15 @@ mod workspace_ops;
 
 pub use admission::{AdmittingRunner, WORKSPACE_UNAVAILABLE_CODE, WorkspaceAdmission};
 pub use approval::{
-    DurableApprovalSink, LogAuditSink, PolicyAdmin, StoredPolicyStore, configured_rules,
-    default_effect,
+    DurableApprovalSink, LogAuditSink, PolicyAdmin, StoredPolicyStore, TurnPreApprovals,
+    configured_rules, default_effect,
 };
 pub use artifact_store::FsArtifactStore;
 pub use catalog::RegistryModelCatalog;
 pub use conversation::{ExecutorProjectFiles, RepoConversationSource};
 pub use delegation::OrchestrationBackend;
 pub use executors::WorkspaceExecutor;
+pub use pre_approvals::SkillPreApprovals;
 pub use process::{ManagedProcessControl, ProcessEventRecorder};
 pub use publisher::StoreEventPublisher;
 pub use skills::SkillsAdapter;

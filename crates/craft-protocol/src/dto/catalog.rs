@@ -113,8 +113,9 @@ pub struct SkillInfo {
     /// Hint for the arguments the skill expects (`argument-hint`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub argument_hint: Option<String>,
-    /// Tools the skill declares (`allowed-tools`). Only ever narrows a turn's
-    /// tools; never grants any.
+    /// Tools the skill declares (`allowed-tools`). They are pre-approved (no
+    /// approval prompt) for a turn that activates the skill; deny rules and
+    /// the permission mode still apply.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub allowed_tools: Vec<String>,
     /// The model is not told about this skill; only the user activates it

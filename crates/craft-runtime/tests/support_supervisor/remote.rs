@@ -224,6 +224,7 @@ pub fn services(
     store: &MemoryStore,
     clock: Arc<dyn Clock>,
     gateway: Arc<dyn WorkerGateway>,
+    policies: Arc<InMemoryPolicyStore>,
 ) -> Arc<ControlServices> {
     Arc::new(ControlServices {
         ports: ports.clone(),
@@ -233,7 +234,7 @@ pub fn services(
         conversation: Arc::new(InMemoryConversationSource::new()),
         artifacts: Arc::new(store.clone()),
         approvals: Arc::new(InMemoryApprovalSink::new()),
-        policies: Arc::new(InMemoryPolicyStore::new()),
+        policies,
         usage: Arc::new(NoUsage),
         replay: None,
         delegation: None,

@@ -48,6 +48,16 @@
 //!
 //! A policy `Deny` is never changed by any mode, and explicit `Ask` rules are
 //! honoured by `accept_edits` (they are operator guard rails).
+//!
+//! # Pre-approvals
+//!
+//! Turn-scoped [`PreApproval`]s (an activated skill's `allowed-tools`, see
+//! [`crate::preapproval`]) are consulted **only** for a unit that no rule
+//! matched while the default is `Ask`: they replace that approval prompt
+//! with `Allow` ([`ReasonKind::SkillPreApproval`]). A `Deny` or an explicit
+//! `Ask` rule is never overridden, a pre-approval never allows a path outside
+//! the workspace, hazards still ask, and the permission mode applies
+//! afterwards (`plan` still denies mutations).
 
 use std::collections::BTreeSet;
 use std::fmt::Write as _;
@@ -68,6 +78,7 @@ use crate::matcher::{
     Hazard, NetTarget, NormalizedPath, Origin, Segment, TargetPattern, canonical_command,
     normalize_path, parse_command,
 };
+use crate::preapproval::{PreApproval, PreApprovalSource};
 use crate::request::{PermissionRequest, Target};
 
 /// Outcome of an evaluation.
@@ -161,6 +172,9 @@ pub enum ReasonKind {
     /// The session's permission mode decided (plan mode denied a mutation,
     /// accept-edits or bypass pre-approved an action policy would ask about).
     PermissionMode,
+    /// No rule matched and an activated skill's `allowed-tools` pre-approved
+    /// the action for the turn.
+    SkillPreApproval,
 }
 
 /// Evaluation of one unit (a sub-command, a path, a URL).
@@ -204,9 +218,29 @@ pub struct Evaluation {
     pub parts: Vec<PartEvaluation>,
     /// Time of evaluation.
     pub evaluated_at: DateTime<Utc>,
+    /// Sources of the pre-approvals behind an `Allow` (empty otherwise).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub pre_approved_by: Vec<PreApprovalSource>,
 }
 
 impl Evaluation {
+    /// Safe-to-show reason code for events: the [`ReasonKind`] name, plus
+    /// the skill names for a pre-approval (`SkillPreApproval(lint)`). Never
+    /// contains target text.
+    #[must_use]
+    pub fn reason_code(&self) -> String {
+        let kind = format!("{:?}", self.reason_kind);
+        if self.reason_kind != ReasonKind::SkillPreApproval || self.pre_approved_by.is_empty() {
+            return kind;
+        }
+        let names: Vec<&str> = self
+            .pre_approved_by
+            .iter()
+            .filter_map(PreApprovalSource::skill_name)
+            .collect();
+        format!("{kind}({})", names.join(","))
+    }
+
     /// First matched policy, if any.
     #[must_use]
     pub fn matched_policy_id(&self) -> Option<PolicyId> {
@@ -279,6 +313,8 @@ struct UnitResult {
     expires_at: Option<DateTime<Utc>>,
     /// The deciding rule carried a pattern of the unit's own kind.
     explicit: bool,
+    /// Index of the deciding pre-approval, when one decided.
+    pre: Option<usize>,
 }
 
 enum Unit<'a> {
@@ -298,6 +334,7 @@ pub struct PolicyEngine {
     redactor: Arc<Redactor>,
     mode: PermissionMode,
     bypass_enabled: bool,
+    pre_approvals: Vec<PreApproval>,
 }
 
 /// The model-visible reason of a plan-mode denial.
@@ -327,7 +364,19 @@ impl PolicyEngine {
             redactor,
             mode: PermissionMode::Default,
             bypass_enabled: false,
+            pre_approvals: Vec::new(),
         }
+    }
+
+    /// Add the turn's pre-approvals (see the module documentation). Only
+    /// `Allow` pre-approvals are honoured; they are sorted by policy id so
+    /// that evaluation does not depend on their order.
+    #[must_use]
+    pub fn with_pre_approvals(mut self, mut pre_approvals: Vec<PreApproval>) -> Self {
+        pre_approvals.retain(|p| p.rule.policy.effect == PolicyEffect::Allow);
+        pre_approvals.sort_by_key(PreApproval::id);
+        self.pre_approvals = pre_approvals;
+        self
     }
 
     /// Evaluate in the session's permission `mode`. `bypass_enabled` is the
@@ -405,12 +454,34 @@ impl PolicyEngine {
         let policies: Vec<PermissionPolicy> = candidates.iter().map(|r| r.policy.clone()).collect();
         let resolution = resolve_policies(&policies, &ctx, now);
         match resolution.matched {
-            None => UnitResult {
-                decision: self.default,
-                matched: None,
-                expires_at: None,
-                explicit: false,
-            },
+            None => {
+                let pre = if self.default == Decision::Ask {
+                    self.pre_approvals.iter().position(|p| {
+                        p.rule.policy.applies_to(&ctx, now)
+                            && Self::pattern_ok(p.rule.pattern.as_ref(), req.tool_id.as_ref(), unit)
+                    })
+                } else {
+                    None
+                };
+                match pre {
+                    // Never "explicit": a pre-approval does not allow a path
+                    // outside the workspace.
+                    Some(i) => UnitResult {
+                        decision: Decision::Allow,
+                        matched: Some(self.pre_approvals[i].id()),
+                        expires_at: None,
+                        explicit: false,
+                        pre: Some(i),
+                    },
+                    None => UnitResult {
+                        decision: self.default,
+                        matched: None,
+                        expires_at: None,
+                        explicit: false,
+                        pre: None,
+                    },
+                }
+            }
             Some(id) => {
                 let rule = candidates.iter().find(|r| r.policy.id == id);
                 UnitResult {
@@ -425,6 +496,7 @@ impl PolicyEngine {
                                 | (Some(TargetPattern::Network(_)), Unit::Network(_))
                         )
                     }),
+                    pre: None,
                 }
             }
         }
@@ -443,7 +515,41 @@ impl PolicyEngine {
         out.tool_id = req.tool_id.clone();
         out.evaluated_at = now;
         out.risk_level = out.risk_level.max(req.base_risk());
-        self.apply_mode(req, out)
+        let mut out = self.apply_mode(req, out);
+        if out.decision != Decision::Allow || out.reason_kind != ReasonKind::SkillPreApproval {
+            out.pre_approved_by.clear();
+        }
+        if out.decision != Decision::Allow && !self.pre_approvals.is_empty() {
+            // A pre-approval that did not decide is not reported as deciding.
+            out.matched_policy_ids
+                .retain(|id| !self.pre_approvals.iter().any(|p| p.id() == *id));
+        }
+        out
+    }
+
+    /// The distinct sources of the pre-approvals that decided `results`.
+    fn pre_sources(&self, results: &[&UnitResult]) -> Vec<PreApprovalSource> {
+        let mut out: Vec<PreApprovalSource> = Vec::new();
+        for i in results.iter().filter_map(|r| r.pre) {
+            let s = &self.pre_approvals[i].source;
+            if !out.contains(s) {
+                out.push(s.clone());
+            }
+        }
+        out
+    }
+
+    /// `skill `a` (allowed-tools `X`), ...` for the deciding pre-approvals.
+    fn describe_pre(&self, results: &[&UnitResult]) -> String {
+        let mut seen: Vec<String> = Vec::new();
+        for i in results.iter().filter_map(|r| r.pre) {
+            let p = &self.pre_approvals[i];
+            let d = format!("{} (allowed-tools `{}`)", p.source.label(), p.declared);
+            if !seen.contains(&d) {
+                seen.push(d);
+            }
+        }
+        seen.join(", ")
     }
 
     /// Apply the permission mode to a policy evaluation. Never touches a
@@ -527,11 +633,18 @@ impl PolicyEngine {
             hazards: Vec::new(),
             parts: Vec::new(),
             evaluated_at: DateTime::<Utc>::UNIX_EPOCH,
+            pre_approved_by: Vec::new(),
         }
     }
 
     /// Reason for a single unit result.
     fn describe_single(&self, r: &UnitResult) -> (ReasonKind, String) {
+        if r.pre.is_some() {
+            return (
+                ReasonKind::SkillPreApproval,
+                format!("pre-approved for this turn by {}", self.describe_pre(&[r])),
+            );
+        }
         match (r.decision, r.matched) {
             (Decision::Deny, Some(id)) => {
                 (ReasonKind::ExplicitDeny, format!("denied by policy {id}"))
@@ -553,6 +666,7 @@ impl PolicyEngine {
     fn single_evaluation(&self, r: &UnitResult, summary: String) -> Evaluation {
         let (kind, reason) = self.describe_single(r);
         let mut e = self.blank(r.decision, kind, reason);
+        e.pre_approved_by = self.pre_sources(&[r]);
         e.matched_policy_ids = r.matched.into_iter().collect();
         if r.decision == Decision::Allow {
             e.expires_at = r.expires_at;
@@ -725,7 +839,13 @@ impl PolicyEngine {
         for r in &results {
             decision = decision.most_restrictive(r.decision);
         }
-        let mut kind = if results.iter().all(|r| r.matched.is_none()) {
+        let pre_results: Vec<&UnitResult> = results.iter().filter(|r| r.pre.is_some()).collect();
+        let mut kind = if decision == Decision::Allow && !pre_results.is_empty() {
+            ReasonKind::SkillPreApproval
+        } else if results
+            .iter()
+            .all(|r| r.matched.is_none() || r.pre.is_some())
+        {
             ReasonKind::DefaultPolicy
         } else if decision == Decision::Allow {
             ReasonKind::PolicyAllow
@@ -733,6 +853,10 @@ impl PolicyEngine {
             ReasonKind::PolicyAsk
         };
         let mut reason = match decision {
+            Decision::Allow if kind == ReasonKind::SkillPreApproval => format!(
+                "every sub-command is allowed by policy or pre-approved for this turn by {}",
+                self.describe_pre(&pre_results)
+            ),
             Decision::Allow => "every sub-command is allowed by policy".to_owned(),
             _ if kind == ReasonKind::DefaultPolicy => format!(
                 "no policy matched; default policy is {}",
@@ -759,6 +883,7 @@ impl PolicyEngine {
             if let Some(id) = r.matched
                 && !matched.contains(&id)
                 && (decision != Decision::Allow || r.decision == Decision::Allow)
+                && (decision == Decision::Allow || r.pre.is_none())
             {
                 matched.push(id);
             }
@@ -770,6 +895,9 @@ impl PolicyEngine {
         };
 
         let mut e = self.blank(decision, kind, reason);
+        if kind == ReasonKind::SkillPreApproval {
+            e.pre_approved_by = self.pre_sources(&pre_results);
+        }
         e.matched_policy_ids = matched;
         e.expires_at = expires_at;
         e.parts = parts;

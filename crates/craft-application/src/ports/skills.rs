@@ -51,7 +51,8 @@ pub struct SkillSummary {
     pub lock_source_type: Option<String>,
     /// Argument hint for clients (`argument-hint`).
     pub argument_hint: Option<String>,
-    /// Declared `allowed-tools` (only ever used to narrow a turn's tools).
+    /// Declared `allowed-tools`: pre-approved (no approval prompt) for a turn
+    /// that activates the skill.
     pub allowed_tools: Vec<String>,
     /// Kept out of the model's catalog (`disable-model-invocation`).
     pub user_invocable_only: bool,

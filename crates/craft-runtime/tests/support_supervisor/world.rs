@@ -30,6 +30,7 @@ use craft_runtime::worker::{
 };
 
 use super::remote::{self, RemoteWorker, TestGateway};
+use craft_permissions::InMemoryPolicyStore;
 use craft_runtime::worker::remote::ReportForwarder;
 
 pub type GatewayWrap = Box<dyn FnOnce(Arc<dyn WorkerGateway>) -> Arc<dyn WorkerGateway>>;
@@ -41,6 +42,8 @@ pub struct World {
     pub owner: Principal,
     pub project: Project,
     pub workspace: Workspace,
+    /// The control plane's policy store (served to remote workers).
+    pub policies: Arc<InMemoryPolicyStore>,
 }
 
 pub struct StackOptions {
@@ -136,6 +139,7 @@ impl World {
             owner: Principal::user(user.id),
             project,
             workspace,
+            policies: Arc::new(InMemoryPolicyStore::new()),
         }
     }
 
@@ -204,6 +208,7 @@ impl World {
                     &self.store,
                     self.clock.clone(),
                     host_gateway.clone(),
+                    self.policies.clone(),
                 );
                 let rw = remote::connect(&format!("slot-{i}"), services, sup.clone()).await;
                 let forwarder = ReportForwarder::start(rw.peer.clone(), 64);

@@ -55,13 +55,13 @@ use craft_domain::errors::ConflictError;
 use craft_domain::events::EventPayload;
 use craft_domain::events::payloads::{PermissionRequestedPayload, SessionStatusChangedPayload};
 use craft_domain::idempotency::IdempotencyKey;
-use craft_domain::ids::{ApprovalId, PolicyId, SessionId, ToolExecutionId, UserId};
+use craft_domain::ids::{ApprovalId, PolicyId, SessionId, ToolExecutionId, TurnId, UserId};
 use craft_domain::names::ToolId;
 use craft_domain::state::{ApprovalStatus, SessionStatus, TurnStatus};
 use craft_permissions::{
     ApprovalRecord, ApprovalSink, ApprovalSubject, AuditError, AuditRecord, AuditSink,
     DecisionApplied, DecisionRequest, GrantLimits, GrantSpec, GrantTarget, PolicyRule, PolicyStore,
-    RequestScope, SinkError, StoreError, apply_decision, grant_rules_for_approval,
+    PreApproval, RequestScope, SinkError, StoreError, apply_decision, grant_rules_for_approval,
 };
 
 /// Key prefix of approval subjects in the `ConfigStore`.
@@ -439,15 +439,33 @@ async fn load_subject(
 
 // ---- StoredPolicyStore -------------------------------------------------------
 
+/// The turn-scoped pre-approvals of a session's turn (an activated skill's
+/// `allowed-tools`), owned by the control plane. Implemented over the turn,
+/// session and workspace records and the skill registry by
+/// [`SkillPreApprovals`](crate::adapters::SkillPreApprovals).
+#[async_trait]
+pub trait TurnPreApprovals: Send + Sync + std::fmt::Debug {
+    /// The pre-approvals of `turn` in `session`: empty when the turn is not
+    /// executing (it has ended) or belongs to another session.
+    async fn for_turn(&self, session: SessionId, turn: TurnId) -> Result<Vec<PreApproval>, String>;
+
+    /// The pre-approvals of the turn currently executing in `session`, if
+    /// any (for the policy listing).
+    async fn for_active_turn(&self, session: SessionId) -> Result<Vec<PreApproval>, String>;
+}
+
 /// Policy rules: the configured ones (`[[permissions.rules]]`, rebuilt at each
 /// start) plus the grants approvers add at run time, which are persisted.
 /// With [`with_sessions`](Self::with_sessions) it also answers the session's
-/// durable permission mode (read from the session row on every evaluation).
+/// durable permission mode (read from the session row on every evaluation),
+/// and with [`with_pre_approvals`](Self::with_pre_approvals) the turn-scoped
+/// pre-approvals of activated skills.
 #[derive(Clone)]
 pub struct StoredPolicyStore {
     configured: Arc<Vec<PolicyRule>>,
     grants: Arc<dyn ConfigStore>,
     sessions: Option<Arc<dyn SessionRepo>>,
+    pre_approvals: Option<Arc<dyn TurnPreApprovals>>,
 }
 
 impl std::fmt::Debug for StoredPolicyStore {
@@ -467,7 +485,22 @@ impl StoredPolicyStore {
             configured: Arc::new(configured),
             grants,
             sessions: None,
+            pre_approvals: None,
         }
+    }
+
+    /// Answer [`PolicyStore::pre_approvals`] from `source`. Without it no
+    /// turn has pre-approvals.
+    #[must_use]
+    pub fn with_pre_approvals(mut self, source: Arc<dyn TurnPreApprovals>) -> Self {
+        self.pre_approvals = Some(source);
+        self
+    }
+
+    /// The pre-approval source, if any.
+    #[must_use]
+    pub fn pre_approval_source(&self) -> Option<&Arc<dyn TurnPreApprovals>> {
+        self.pre_approvals.as_ref()
     }
 
     /// Read permission modes from `sessions`. Without it every session is
@@ -566,6 +599,20 @@ impl PolicyStore for StoredPolicyStore {
             .await
             .map(|s| s.value.permission_mode)
             .map_err(|e| StoreError(format!("cannot read the session's permission mode: {e}")))
+    }
+
+    async fn pre_approvals(
+        &self,
+        scope: &RequestScope,
+        turn: TurnId,
+    ) -> Result<Vec<PreApproval>, StoreError> {
+        match &self.pre_approvals {
+            None => Ok(Vec::new()),
+            Some(source) => source
+                .for_turn(scope.session_id, turn)
+                .await
+                .map_err(StoreError),
+        }
     }
 }
 
@@ -721,6 +768,26 @@ impl ApprovalPolicyEngine for PolicyAdmin {
             agent: None,
         };
         let rules = self.policies.rules_for(&scope).await.map_err(port_error)?;
+        let pre_approvals = match self.policies.pre_approval_source() {
+            None => Vec::new(),
+            Some(source) => source
+                .for_active_turn(session.id)
+                .await
+                .map_err(PortError::Other)?,
+        };
+        let skill_rules = pre_approvals.iter().map(|p| EffectivePolicy {
+            id: p.rule.policy.id,
+            scope: p.rule.policy.scope,
+            category: p.rule.policy.category,
+            target: p.rule.policy.target.clone(),
+            pattern: p.rule.pattern.as_ref().map(|x| x.source().to_owned()),
+            effect: p.rule.policy.effect,
+            source: PolicySource::Skill,
+            expires_at: None,
+            created_at: p.rule.policy.created_at,
+            reason: p.rule.policy.reason.clone(),
+            skill: p.source.skill_name().map(str::to_owned),
+        });
         Ok(rules
             .iter()
             .map(|r| EffectivePolicy {
@@ -734,7 +801,9 @@ impl ApprovalPolicyEngine for PolicyAdmin {
                 expires_at: r.policy.expires_at,
                 created_at: r.policy.created_at,
                 reason: r.policy.reason.clone(),
+                skill: None,
             })
+            .chain(skill_rules)
             .collect())
     }
 

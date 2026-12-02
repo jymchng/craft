@@ -33,7 +33,7 @@ reads on demand.
 | `name` | **required**; 1 to 64 characters of `a-z`, `0-9`, `-`; no leading, trailing or doubled `-` |
 | `description` | **required**, non-empty; over 1024 characters is a warning (the catalog shows 512) |
 | `license`, `compatibility`, `argument-hint` | optional strings (`argument-hint` is shown by clients) |
-| `allowed-tools` | optional string (space or comma separated; `Bash(git add:*)` kept whole) or list; **can only narrow** a turn's tools |
+| `allowed-tools` | optional string (space or comma separated; `Bash(git add:*)` kept whole) or list; the listed tools are **pre-approved** while the skill is active (see below) |
 | `disable-model-invocation` | `true` keeps the skill out of the model's catalog; only the user activates it |
 | `metadata` | optional map, preserved; `metadata.internal` (`true`, `"true"`, `"1"`) hides the skill unless internal skills are enabled |
 | anything else | preserved verbatim (`SkillManifest::extra_fields`) |
@@ -158,11 +158,47 @@ and that it cannot change permissions, under the engine's "user-authored, untrus
 tool list, allow-lists and approvals are decided by the agent profile, the session and the
 permission broker, which never read prompt text.
 
-**`allowed-tools` only narrows.** When activated skills declare `allowed-tools`, the turn's tools
-become the intersection of what the profile and session allow with the declared names (an entry
-like `Bash(git:*)` counts as `Bash`). A declaration that names none of the allowed tools (a skill
-written for another harness, for example `Read Grep`) is ignored. It never adds a tool or
-pre-approves anything.
+### `allowed-tools` pre-approves (Claude Code semantics)
+
+While a turn that activates a skill runs, the tools the skill lists in `allowed-tools` run
+**without an approval prompt**. The turn's tools do not change: every tool the agent profile and
+the session offer stays available, and a tool the skill does not list asks as usual.
+
+| Rule | Behaviour |
+|---|---|
+| Which skills | The skills the turn activates: the ones the user activated for the turn, and the agent profile's trusted skills. An untrusted project skill pre-approves only when the user explicitly activated it for the turn. |
+| Lifetime | The turn. The pre-approval applies to tool calls of that turn while it executes (also after an approval wait or a resume) and ends when the turn ends; the next turn has none unless it activates the skill again. |
+| Precedence | It replaces only the prompt the **default** policy would cause. A `deny` rule wins, an explicit `ask` rule still asks, a default policy of `deny` stays `deny`. |
+| Permission mode | Applies afterwards: `plan` mode still denies every mutation. |
+| Paths | Never allows a path outside the workspace (that still asks). |
+| Shell | Each simple command of a line is matched on its own; constructs that cannot be matched safely (substitutions, redirections) still ask. |
+
+Entries are mapped to Craft tools (`craft_permissions::preapproval`):
+
+| Entry | Craft tools | Target |
+|---|---|---|
+| `Bash` | `shell_run`, `shell_bg_start`, `shell_bg_logs`, `shell_bg_stop` | any |
+| `Bash(git add:*)` | `shell_run`, `shell_bg_start` | commands starting with `git add` (pattern `git add *`) |
+| `Bash(npm test)` | `shell_run`, `shell_bg_start` | exactly `npm test` (a Craft command pattern) |
+| `Read`, `Write`, `Edit` / `MultiEdit`, `Glob`, `Grep`, `LS` | `fs_read`, `fs_write`, `fs_edit`, `fs_glob`, `fs_grep`, `fs_list` | any path in the workspace |
+| `Read(src/**)` and the other file tools | as above | workspace-relative path pattern (`./x`, `/x` and `x` are relative; `//x` is absolute) |
+| `WebFetch`, `WebFetch(domain:docs.rs)` | `http_fetch` | any host, or that host |
+| a Craft tool id (`fs_read`, `git_status`, an MCP tool id) | that tool | any |
+| a tool glob (`mcp__github__*`) | the matching tools | any |
+
+Other entries (an unknown `Tool(...)` specifier, a bare `*`, a pattern with `;` or a
+substitution, `~` paths) are ignored and logged (`allowed-tools entry ignored`).
+
+**Auditing.** The pre-approvals are computed by the control plane from the turn's activated
+skills (`SkillPreApprovals` in `craft-daemon`) and evaluated by the permission broker:
+
+* `permission.list_policies` lists them while the turn executes, with `source: "skill"`, `skill`
+  (the skill name), `scope: "session"`, the tool and the pattern, and a `reason` such as
+  ``skill `git-helper`: allowed-tools `Bash(git status:*)` ``.
+* A call they allow emits `permission.evaluated` with outcome `allowed`, the pre-approval's
+  `policy_id` and `reason` `SkillPreApproval(<skill>)`; the audit record names the same policy.
+* Workers: a worker process's broker reads them from the daemon over the worker channel
+  (`policy_pre_approvals`), for its assigned sessions only.
 
 ## Limits
 
@@ -202,6 +238,8 @@ caps each snippet (`snippet_max_bytes`, default 16 KiB; a cut body says where th
   never shelling out to `npx skills`, never writing `skills-lock.json` or `.skill-lock.json`.
 * No file watching; no automatic reloads in the background.
 * No execution of bundled scripts by Craft itself.
-* No permissions from skills: `allowed-tools` never widens or pre-approves.
+* No standing permissions from skills: `allowed-tools` pre-approves only for the turn that
+  activates the skill, never creates a grant, and never overrides a deny rule or the permission
+  mode.
 * No plugin-manifest discovery (`.claude-plugin/*.json`) and no `skills.sh.json` custom paths.
 * Remote executors: project skills are read on the daemon's host only.

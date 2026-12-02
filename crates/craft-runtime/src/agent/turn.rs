@@ -22,7 +22,7 @@ use craft_application::ports::{ToolScope, ToolSpec, WorkerGateway};
 use craft_domain::entities::{
     Budgets, CompactionStrategy, Item, ItemPayload, ProviderInvocation, TokenUsage, UsageTotals,
 };
-use craft_domain::names::{ModelId, ProviderId, ToolId};
+use craft_domain::names::{ModelId, ProviderId};
 use craft_domain::sequence::Ordinal;
 use craft_provider::{CallContext, ProviderBinding, RouteHints};
 use tokio_util::sync::CancellationToken;
@@ -69,9 +69,6 @@ pub(crate) struct TurnRun<'a> {
     /// An attempt found in flight on resume, already recorded as failed; the
     /// next model call continues its retry chain.
     pub(crate) interrupted_attempt: Option<ProviderInvocation>,
-    /// Tools declared by the turn's activated skills (`allowed-tools`). Only
-    /// ever narrows [`Self::tool_specs`]; fixed for the whole turn.
-    pub(crate) skill_tool_limit: Option<BTreeSet<ToolId>>,
 }
 
 pub(crate) async fn run_turn(
@@ -206,19 +203,6 @@ impl<'a> TurnRun<'a> {
             next_ordinal,
         );
         let started_at = r.clock.now();
-        let skill_tool_limit = r
-            .context
-            .skill_tool_limit(
-                &ContributionContext {
-                    session_id,
-                    workspace: assignment.workspace.clone(),
-                    agent_id: profile.id.clone(),
-                    latest_user_text: String::new(),
-                    requested_skills: assignment.activated_skills.clone(),
-                },
-                &profile.skills,
-            )
-            .await;
         Ok(Self {
             r,
             io,
@@ -244,7 +228,6 @@ impl<'a> TurnRun<'a> {
             last_batch: None,
             batch_streak: 0,
             interrupted_attempt: None,
-            skill_tool_limit,
         })
     }
 
@@ -388,14 +371,6 @@ impl<'a> TurnRun<'a> {
         let allow: Option<&BTreeSet<_>> = self.profile.tool_allow_list.as_ref();
         let mut specs = self.r.tools.definitions(&scope);
         specs.retain(|s| perms.permits(&s.id) && allow.is_none_or(|a| a.contains(&s.id)));
-        // Skills may only narrow: intersect with their declared tools, unless
-        // the declaration names none of the allowed tools (a skill written
-        // for another harness), in which case it is ignored.
-        if let Some(limit) = &self.skill_tool_limit
-            && specs.iter().any(|s| limit.contains(&s.id))
-        {
-            specs.retain(|s| limit.contains(&s.id));
-        }
         specs.sort_by(|a, b| a.name.cmp(&b.name));
         specs
     }

@@ -176,10 +176,12 @@ pub fn effective_policy(
             PolicySource::Config => dto::PolicySource::Config,
             PolicySource::Grant => dto::PolicySource::Grant,
             PolicySource::Session => dto::PolicySource::Session,
+            PolicySource::Skill => dto::PolicySource::Skill,
         },
         expires_at: p.expires_at,
         expired: p.expires_at.is_some_and(|e| e <= now),
         created_at: p.created_at,
         reason: p.reason.as_deref().map(crate::error_map::sanitize_message),
+        skill: p.skill.clone(),
     })
 }

@@ -353,8 +353,18 @@ impl PermissionBroker {
         // The mode is durable session state read from the control plane,
         // never something the caller supplies; a failed read fails closed.
         let mode = self.policies.permission_mode(&req.scope).await?;
+        // Pre-approvals only ever turn a default `Ask` into `Allow`; failing
+        // to read them leaves the action asking (the safe direction).
+        let pre_approvals = match self.policies.pre_approvals(&req.scope, ctx.turn_id).await {
+            Ok(p) => p,
+            Err(e) => {
+                tracing::warn!(error = %e, "cannot read the turn's pre-approvals; none apply");
+                Vec::new()
+            }
+        };
         let engine = PolicyEngine::new(self.config.default_policy, self.redactor.clone())
             .with_rules(rules)
+            .with_pre_approvals(pre_approvals)
             .with_mode(mode, self.config.allow_bypass_mode);
         let eval = engine.evaluate(&req, now);
 
@@ -583,6 +593,7 @@ impl PermissionBroker {
             hazards: Vec::new(),
             parts: Vec::new(),
             evaluated_at: now,
+            pre_approved_by: Vec::new(),
         };
         if approved {
             let permit = ExecutionPermit::issue_for_fingerprint(

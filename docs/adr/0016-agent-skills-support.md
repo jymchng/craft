@@ -69,9 +69,8 @@ that CLI simply appear in Craft, and clients can list and activate them.
    automatically and bundled scripts are never executed by Craft.
 7. **Skills are context, never authority.** Bodies are wrapped in a delimited block (closing tags
    inside are escaped) that states their origin and that they cannot change permissions, under
-   the engine's untrusted-context header. `allowed-tools` can only **narrow** a turn's tools:
-   the runner intersects the profile/session allow-list with the declared names and ignores a
-   declaration that names none of them. Nothing in a skill grants a tool or an approval.
+   the engine's untrusted-context header. Skill text never grants a tool or an approval.
+   `allowed-tools` is handled as amended below (pre-approval for the turn).
 8. **Durable activation.** The per-turn activation (`SkillActivation { name, arguments }`) is
    stored on the `Turn` (an additive, defaulted field of the stored document: no migration) and
    copied into the `TurnAssignment`, so a resumed turn sees the same skills.
@@ -84,13 +83,36 @@ that CLI simply appear in Craft, and clients can list and activate them.
 - Positive: any harness-compatible skill works in Craft without a Craft-specific package step;
   clients get one listing (`skill.list`) and one activation mechanism (`turn.start` `skills`)
   regardless of UI.
-- Positive: hostile repositories cannot widen tools, approve anything, inject untrusted text into
-  the catalog or hijack user skill names.
+- Positive: repository text cannot change the turn's tools, inject untrusted text into the
+  catalog or hijack user skill names; an untrusted project skill's `allowed-tools` applies only
+  when the user explicitly activates the skill.
 - Negative: a large skill (tens of MB) is hashed on every rescan when it has a lock entry; the
   limits bound the cost. Caching by file metadata is a possible follow-up.
 - Negative: project skills are read on the daemon's host; workspaces on remote executors only get
   user and built-in skills.
-- Negative: `allowed-tools` written for other harnesses (`Read`, `Bash`) does not match Craft tool
-  ids and is ignored rather than mapped. A mapping table is possible later.
+- Claude Code `allowed-tools` names (`Read`, `Bash(git add:*)`) are mapped to Craft tool ids and
+  patterns (see the amendment).
 - Follow-up: a `[skills]` configuration section (trust list, integrity policy, extra
   directories); the TUI/CLI `/skills` UI over `skill.list` and the `turn.start` field.
+
+## Amendment (2026-12-02): `allowed-tools` pre-approves
+
+Owner decision: skills `allowed-tools` follows Claude Code. The listed tools are **pre-approved**
+(no approval prompt) while the skill is active; they no longer change the turn's tools.
+
+- `SkillSet::tool_limit`, `SkillProvider::tool_limit` and the runner's tool-list step were
+  removed. `SkillSet::allowed_tools(&plan.activated)` reports the declared entries of the
+  activated skills (the trust rules of decision 5 apply: an untrusted project skill counts only
+  when the user activated it for the turn).
+- The daemon's `SkillPreApprovals` (control plane) turns them into turn-scoped `Allow` rules
+  (`craft_permissions::preapproval`: `Bash(git add:*)` becomes `shell_run` / `shell_bg_start`
+  with the command pattern `git add *`; `Read` becomes `fs_read`; ...). The permission broker reads
+  them through `PolicyStore::pre_approvals(scope, turn_id)`; worker processes read them over the
+  worker channel (`policy_pre_approvals`).
+- A pre-approval only replaces the prompt of the default policy: deny rules and explicit ask
+  rules win, the permission mode applies afterwards (`plan` blocks mutations), paths outside the
+  workspace still ask, and it ends with the turn.
+- Auditable: `permission.list_policies` lists the rules with `source: "skill"` and the skill name;
+  `permission.evaluated` carries the reason `SkillPreApproval(<skill>)` and the rule's id.
+
+See `docs/extensions/skills.md`.

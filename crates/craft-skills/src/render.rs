@@ -17,12 +17,13 @@
 //! block that says where it came from and that it cannot change permissions
 //! (the engine adds its own "untrusted" header around all contributed
 //! context). Tools are decided by the agent profile, the session and the
-//! permission broker; [`SkillSet::tool_limit`] can only narrow them.
+//! permission broker. An activated skill's `allowed-tools`
+//! ([`SkillSet::allowed_tools`]) follows Claude Code: the listed tools are
+//! pre-approved (no approval prompt) for the turn, through the permission
+//! broker; the turn's tools stay the same.
 
 use std::collections::BTreeSet;
 use std::fmt::Write as _;
-
-use craft_domain::names::ToolId;
 
 use crate::diagnostic::Diagnostic;
 use crate::limits::SkillLimits;
@@ -33,6 +34,15 @@ use crate::skill::Provenance;
 pub const CATALOG_SOURCE: &str = "skills/catalog";
 /// Closing tag that a skill body cannot contain verbatim.
 const BODY_TAG: &str = "skill-instructions";
+
+/// The `allowed-tools` entries of one activated skill.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SkillAllowedTools {
+    /// Skill name.
+    pub skill: String,
+    /// Entries as declared (`Bash(git add:*)`, `Read`, `fs_read`).
+    pub allowed_tools: Vec<String>,
+}
 
 /// A skill the user activated for a turn.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -207,34 +217,27 @@ impl SkillSet {
         plan
     }
 
-    /// The tools that activated skills declare (`allowed-tools`), as Craft
-    /// tool ids. `None` when no activated skill declares tools.
+    /// The `allowed-tools` of the activated skills, in activation order;
+    /// skills that declare none are left out.
     ///
-    /// This is only ever used to **narrow** a turn's tools: the runtime
-    /// intersects it with what the agent profile and the session allow, and
-    /// ignores it when it names none of those tools (a skill written for
-    /// another harness). Entries like `Bash(git add:*)` count as their base
-    /// name; names that are not valid tool ids are ignored.
+    /// Pass [`ContextPlan::activated`]: it already applies the trust rules
+    /// (an untrusted project skill is activated only when the user requested
+    /// it for the turn). The permission broker turns these entries into
+    /// turn-scoped pre-approvals (`craft_permissions::preapproval`); they
+    /// never change which tools the turn offers.
     #[must_use]
-    pub fn tool_limit(&self, activated: &[String]) -> Option<BTreeSet<ToolId>> {
-        let mut out = BTreeSet::new();
-        let mut declared = false;
-        for name in activated {
-            let Some(e) = self.entries.get(name) else {
-                continue;
-            };
-            if e.skill.manifest.allowed_tools.is_empty() {
-                continue;
-            }
-            declared = true;
-            for t in &e.skill.manifest.allowed_tools {
-                let base = t.split('(').next().unwrap_or("").trim();
-                if let Ok(id) = ToolId::new(base) {
-                    out.insert(id);
-                }
-            }
-        }
-        declared.then_some(out)
+    pub fn allowed_tools(&self, activated: &[String]) -> Vec<SkillAllowedTools> {
+        activated
+            .iter()
+            .filter_map(|name| {
+                let e = self.entries.get(name)?;
+                let tools = &e.skill.manifest.allowed_tools;
+                (!tools.is_empty()).then(|| SkillAllowedTools {
+                    skill: name.clone(),
+                    allowed_tools: tools.clone(),
+                })
+            })
+            .collect()
     }
 }
 

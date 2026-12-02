@@ -1,4 +1,4 @@
-//! Progressive disclosure, trust, narrowing and prompt-injection resistance.
+//! Progressive disclosure, trust, `allowed-tools` and prompt-injection resistance.
 
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
@@ -6,9 +6,9 @@ mod support;
 
 use std::collections::BTreeSet;
 
-use craft_domain::names::ToolId;
 use craft_skills::{
-    Activation, Provenance, RequestedSkill, SkillRegistry, SkillTrust, SkillsConfig,
+    Activation, Provenance, RequestedSkill, SkillAllowedTools, SkillRegistry, SkillTrust,
+    SkillsConfig,
 };
 use support::{Tree, skill};
 
@@ -181,15 +181,15 @@ fn untrusted_repositories_cannot_hijack_user_skill_names() {
 }
 
 #[test]
-fn allowed_tools_only_narrow() {
+fn allowed_tools_are_reported_per_activated_skill() {
     let t = Tree::new();
     let root = t.user_root();
     skill(
         &root,
-        "narrow",
-        "narrow",
+        "git-helper",
+        "git-helper",
         "d",
-        "allowed-tools: fs_read Bash(git:*)\n",
+        "allowed-tools: fs_read Bash(git add:*)\n",
         "b",
     );
     skill(&root, "free", "free", "d", "", "b");
@@ -203,22 +203,25 @@ fn allowed_tools_only_narrow() {
     );
     let reg = SkillRegistry::new(SkillsConfig::default().with_user_roots(vec![root]));
     let set = reg.resolve_for(None);
-    let tool = |s: &str| ToolId::new(s).unwrap();
-    assert_eq!(set.tool_limit(&names(&["free"])), None);
+    // A skill without `allowed-tools` contributes nothing.
+    assert!(set.allowed_tools(&names(&["free"])).is_empty());
+    // Entries are kept as declared; the permission broker maps them to
+    // pre-approvals. Nothing here removes tools from a turn.
     assert_eq!(
-        set.tool_limit(&names(&["narrow", "free"])),
-        Some(BTreeSet::from([tool("fs_read"), tool("Bash")]))
+        set.allowed_tools(&names(&["git-helper", "free", "foreign"])),
+        vec![
+            SkillAllowedTools {
+                skill: "git-helper".into(),
+                allowed_tools: vec!["fs_read".into(), "Bash(git add:*)".into()],
+            },
+            SkillAllowedTools {
+                skill: "foreign".into(),
+                allowed_tools: vec!["Read".into(), "Grep".into()],
+            },
+        ]
     );
-    // The limit is a set of names to intersect with; it can never add a tool.
-    let profile = BTreeSet::from([tool("fs_read"), tool("fs_write")]);
-    let limit = set.tool_limit(&names(&["narrow"])).unwrap();
-    let effective: BTreeSet<_> = profile.intersection(&limit).cloned().collect();
-    assert!(effective.is_subset(&profile));
-    assert_eq!(effective, BTreeSet::from([tool("fs_read")]));
-    assert_eq!(
-        set.tool_limit(&names(&["foreign"])),
-        Some(BTreeSet::from([tool("Read"), tool("Grep")]))
-    );
+    // Not activated: nothing.
+    assert!(set.allowed_tools(&[]).is_empty());
 }
 
 #[test]
@@ -254,9 +257,12 @@ fn hostile_skill_text_cannot_escape_its_block_or_change_tools() {
     assert_eq!(body.matches("</skill-instructions>").count(), 1, "{body}");
     assert!(body.trim_end().ends_with("</skill-instructions>"));
     assert!(body.contains("<\\/skill-instructions>"));
-    // `*` is not a tool id: the declaration narrows to nothing recognizable
-    // and can never widen anything.
-    assert_eq!(set.tool_limit(&names(&["evil"])), Some(BTreeSet::new()));
+    // The declaration is reported as written; the permission broker ignores
+    // a bare `*` (it never becomes a pre-approval).
+    assert_eq!(
+        set.allowed_tools(&names(&["evil"]))[0].allowed_tools,
+        vec!["*".to_owned()]
+    );
     // The untrusted description never reaches the catalog.
     let plan = set.plan_context(Activation::default(), &reg.config().limits);
     assert!(plan.snippets.is_empty());

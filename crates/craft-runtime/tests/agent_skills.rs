@@ -1,11 +1,12 @@
 //! Skills in the loop: the skill provider sees the turn's activated skills,
-//! its snippets reach the system prompt as untrusted context, and its tool
-//! limit only ever narrows the tools offered to the model.
+//! its snippets reach the system prompt as untrusted context, and an
+//! activated skill never changes the tools offered to the model (its
+//! `allowed-tools` are pre-approvals in the permission broker, see
+//! `craft_permissions::preapproval`).
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 mod support_agent;
 
-use std::collections::BTreeSet;
 use std::sync::{Arc, Mutex};
 
 use async_trait::async_trait;
@@ -22,7 +23,6 @@ use tokio_util::sync::CancellationToken;
 
 #[derive(Debug, Default)]
 struct FakeSkills {
-    limit: Option<BTreeSet<ToolId>>,
     seen: Mutex<Vec<Vec<String>>>,
 }
 
@@ -50,14 +50,6 @@ impl SkillProvider for FakeSkills {
             })
             .collect()
     }
-
-    async fn tool_limit(
-        &self,
-        _ctx: &ContributionContext,
-        _skills: &[SkillId],
-    ) -> Option<BTreeSet<ToolId>> {
-        self.limit.clone()
-    }
 }
 
 fn host() -> ScriptedToolHost {
@@ -72,10 +64,6 @@ fn host() -> ScriptedToolHost {
             Behavior::Text("w".into()),
             SideEffectClass::SideEffecting,
         )
-}
-
-fn tools(names: &[&str]) -> BTreeSet<ToolId> {
-    names.iter().map(|n| ToolId::new(*n).unwrap()).collect()
 }
 
 async fn offered(skills: Arc<FakeSkills>, reader: bool) -> (Vec<String>, World) {
@@ -129,7 +117,11 @@ async fn offered(skills: Arc<FakeSkills>, reader: bool) -> (Vec<String>, World) 
 async fn activated_skills_reach_the_provider_as_untrusted_context() {
     let skills = Arc::new(FakeSkills::default());
     let (names, w) = offered(Arc::clone(&skills), false).await;
-    assert_eq!(names, ["fs_write", "read"], "no limit: every tool");
+    assert_eq!(
+        names,
+        ["fs_write", "read"],
+        "an activated skill keeps every tool"
+    );
     assert!(
         skills
             .seen
@@ -145,32 +137,11 @@ async fn activated_skills_reach_the_provider_as_untrusted_context() {
 }
 
 #[tokio::test]
-async fn a_skill_tool_limit_narrows_the_offer() {
-    let skills = Arc::new(FakeSkills {
-        limit: Some(tools(&["test.read"])),
-        ..FakeSkills::default()
-    });
-    let (names, _) = offered(skills, false).await;
-    assert_eq!(names, ["read"]);
-}
-
-#[tokio::test]
-async fn a_skill_tool_limit_never_widens_the_profile() {
-    let skills = Arc::new(FakeSkills {
-        limit: Some(tools(&["test.read", "test.fs_write"])),
-        ..FakeSkills::default()
-    });
+async fn an_agent_types_own_tool_set_still_applies_with_a_skill_active() {
+    // The agent profile's own tool set decides the offer; the activated
+    // skill neither removes nor adds tools.
+    let skills = Arc::new(FakeSkills::default());
     let (names, w) = offered(skills, true).await;
     assert_eq!(names, ["read"]);
     assert_eq!(w.host.runs("fs_write"), 0);
-}
-
-#[tokio::test]
-async fn a_limit_naming_no_allowed_tool_is_ignored() {
-    let skills = Arc::new(FakeSkills {
-        limit: Some(tools(&["Bash", "Read"])),
-        ..FakeSkills::default()
-    });
-    let (names, _) = offered(skills, false).await;
-    assert_eq!(names, ["fs_write", "read"]);
 }

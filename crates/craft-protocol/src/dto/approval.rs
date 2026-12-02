@@ -251,6 +251,9 @@ wire_enum!(
         Grant => "grant",
         /// A grant created from an approval for one session.
         Session => "session",
+        /// A turn-scoped pre-approval from an activated skill's
+        /// `allowed-tools` (see `skill`). Older clients read `unknown`.
+        Skill => "skill",
     }
 );
 
@@ -293,4 +296,7 @@ pub struct EffectivePolicyRule {
     /// Why the rule exists (e.g. `granted via approval apr_...`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reason: Option<String>,
+    /// Skill whose `allowed-tools` created a `skill` pre-approval.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub skill: Option<String>,
 }

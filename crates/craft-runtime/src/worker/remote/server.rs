@@ -699,6 +699,15 @@ impl ConnectionHandler {
                     .map_err(WireError::from)?;
                 to_value(&rules)
             }
+            WorkerRequest::PolicyPreApprovals { scope, turn_id } => {
+                b.check_session(&scope.session_id)?;
+                let approvals = s
+                    .policies
+                    .pre_approvals(&scope, turn_id)
+                    .await
+                    .map_err(WireError::from)?;
+                to_value(&approvals)
+            }
             WorkerRequest::PolicyPermissionMode { scope } => {
                 b.check_session(&scope.session_id)?;
                 let mode = s

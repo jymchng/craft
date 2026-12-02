@@ -254,8 +254,13 @@ fn default_profile(
 }
 
 /// The default agent plus the built-in delegation agent types
-/// (`general-purpose`, `explore`, `plan`).
-fn agent_registry(
+/// (`general-purpose`, `explore`, `plan`). The runner resolves a session's
+/// profile with it, and so do the skills' turn pre-approvals.
+///
+/// # Errors
+///
+/// When the built-in profiles cannot be loaded.
+pub fn agent_registry(
     config: &CraftConfig,
     providers: &ProviderStack,
 ) -> Result<AgentRegistry, DaemonError> {

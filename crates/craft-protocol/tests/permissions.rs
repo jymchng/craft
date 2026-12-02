@@ -93,6 +93,33 @@ fn unknown_modes_and_sources_degrade_to_unknown() {
 }
 
 #[test]
+fn a_skill_pre_approval_is_listed_with_its_skill() {
+    let rule: craft_protocol::dto::EffectivePolicyRule = serde_json::from_value(json!({
+        "id": "pol_01J8ZQ7Y3W9X5V2T6R4P8N0M1K",
+        "scope": "session",
+        "scope_id": "ses_01J8ZQ7Y3W9X5V2T6R4P8N0M1K",
+        "tool": "shell_run",
+        "pattern": "git add *",
+        "effect": "allow",
+        "source": "skill",
+        "skill": "git-helper",
+        "created_at": "2026-12-02T10:00:00Z",
+        "reason": "skill `git-helper`: allowed-tools `Bash(git add:*)`"
+    }))
+    .unwrap();
+    assert_eq!(rule.source, PolicySource::Skill);
+    assert_eq!(rule.skill.as_deref(), Some("git-helper"));
+    let back = serde_json::to_value(&rule).unwrap();
+    assert_eq!(back["source"], "skill");
+    assert_eq!(back["skill"], "git-helper");
+    // Other sources carry no `skill` member.
+    let mut plain = rule;
+    plain.source = PolicySource::Session;
+    plain.skill = None;
+    assert!(serde_json::to_value(&plain).unwrap().get("skill").is_none());
+}
+
+#[test]
 fn additive_fields_are_optional() {
     // A decision result without `grant` (older servers, one-time approvals).
     let approval = load("approval_request");

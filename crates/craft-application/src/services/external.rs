@@ -242,6 +242,9 @@ pub enum PolicySource {
     Grant,
     /// A grant created from an approval, scoped to one session.
     Session,
+    /// A turn-scoped pre-approval from an activated skill's `allowed-tools`
+    /// (in effect while the session's current turn runs).
+    Skill,
 }
 
 /// One rule in effect for a session, as shown by a `/permissions` view.
@@ -269,6 +272,8 @@ pub struct EffectivePolicy {
     pub created_at: DateTime<Utc>,
     /// Sanitized reason (e.g. `granted via approval apr_...`).
     pub reason: Option<String>,
+    /// The skill behind a [`PolicySource::Skill`] pre-approval.
+    pub skill: Option<String>,
 }
 
 /// Extra, pluggable veto over approval decisions (e.g. "high-risk requests

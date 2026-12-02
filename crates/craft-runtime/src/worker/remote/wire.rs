@@ -474,6 +474,17 @@ pub enum WorkerRequest {
         /// Scope.
         scope: RequestScope,
     },
+    /// `PolicyStore::pre_approvals`: the turn-scoped pre-approvals of the
+    /// turn's activated skills (`allowed-tools`), computed by the control
+    /// plane. A daemon that does not know this call answers with an error,
+    /// which the worker's broker treats as "no pre-approvals" (the action
+    /// asks), so mixed versions stay safe.
+    PolicyPreApprovals {
+        /// Scope.
+        scope: RequestScope,
+        /// Turn making the request.
+        turn_id: TurnId,
+    },
     // -- trace --
     /// `SpanStore::record` (tool invocation spans of an assigned session).
     SpanRecord {
@@ -592,6 +603,7 @@ impl WorkerRequest {
             Self::ApprovalCancel { .. } => "approval_cancel",
             Self::PolicyRulesFor { .. } => "policy_rules_for",
             Self::PolicyPermissionMode { .. } => "policy_permission_mode",
+            Self::PolicyPreApprovals { .. } => "policy_pre_approvals",
             Self::SpanRecord { .. } => "span_record",
             Self::ReplayPlan { .. } => "replay_plan",
             Self::ReplayToolExecution { .. } => "replay_tool_execution",

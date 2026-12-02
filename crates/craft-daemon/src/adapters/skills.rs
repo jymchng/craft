@@ -1,6 +1,7 @@
 //! [`SkillsAdapter`]: the one `craft_skills::SkillRegistry` behind the
-//! runtime's `SkillProvider` (context for turns) and the application's
-//! `SkillCatalog` (`skill.list`).
+//! runtime's `SkillProvider` (context for turns), the application's
+//! `SkillCatalog` (`skill.list`) and the turn-scoped pre-approvals of
+//! activated skills' `allowed-tools` ([`SkillPreApprovals`](super::SkillPreApprovals)).
 //!
 //! The registry does synchronous, bounded file I/O; every call runs it on a
 //! blocking thread and awaits it (no detached work). Only `skill.list`
@@ -8,7 +9,6 @@
 //! path (`SkillProvider`) only scans and uses cached hashes. Project skills are read
 //! from the workspace root on the daemon's host file system.
 
-use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
 use async_trait::async_trait;
@@ -16,11 +16,12 @@ use craft_application::ports::{
     MissingSkill, PortError, PortResult, ShadowedSkill, SkillCatalog, SkillListing, SkillProblem,
     SkillProvenance, SkillReload, SkillSummary,
 };
-use craft_domain::names::{SkillId, ToolId};
+use craft_domain::entities::SkillActivation;
+use craft_domain::names::SkillId;
 use craft_runtime::context::{ContextSnippet, ContributionContext, SkillProvider, SnippetKind};
 use craft_skills::{
-    Activation, ContextPlan, Diagnostic, Provenance, RequestedSkill, Severity, SkillEntry,
-    SkillRegistry, SkillSet,
+    Activation, ContextPlan, Diagnostic, Provenance, RequestedSkill, Severity, SkillAllowedTools,
+    SkillEntry, SkillRegistry, SkillSet,
 };
 
 /// Skills for the runtime and the server.
@@ -128,10 +129,22 @@ impl SkillsAdapter {
         ctx: &ContributionContext,
         profile: &[SkillId],
     ) -> Option<(SkillSet, ContextPlan)> {
+        self.plan_for(ctx.workspace.root.clone(), &ctx.requested_skills, profile)
+            .await
+            .map_err(|e| {
+                tracing::warn!(component = "skills", error = %e, "skill resolution failed");
+            })
+            .ok()
+    }
+
+    async fn plan_for(
+        &self,
+        workspace: PathBuf,
+        requested: &[SkillActivation],
+        profile: &[SkillId],
+    ) -> PortResult<(SkillSet, ContextPlan)> {
         let registry = self.registry.clone();
-        let workspace = ctx.workspace.root.clone();
-        let requested: Vec<RequestedSkill> = ctx
-            .requested_skills
+        let requested: Vec<RequestedSkill> = requested
             .iter()
             .map(|a| RequestedSkill {
                 name: a.name.to_string(),
@@ -152,13 +165,25 @@ impl SkillsAdapter {
             (set, plan)
         })
         .await;
-        match result {
-            Ok(r) => Some(r),
-            Err(e) => {
-                tracing::warn!(component = "skills", error = %e, "skill resolution failed");
-                None
-            }
-        }
+        result.map_err(|e| join_error(&e))
+    }
+
+    /// The `allowed-tools` of the skills a turn activates: the ones the user
+    /// `requested` for it and the agent `profile`'s trusted skills, exactly
+    /// as the turn's context plan activates them (an untrusted project skill
+    /// counts only when the user requested it).
+    ///
+    /// # Errors
+    ///
+    /// The registry task failed.
+    pub async fn activated_allowed_tools(
+        &self,
+        workspace: PathBuf,
+        requested: &[SkillActivation],
+        profile: &[SkillId],
+    ) -> PortResult<Vec<SkillAllowedTools>> {
+        let (set, plan) = self.plan_for(workspace, requested, profile).await?;
+        Ok(set.allowed_tools(&plan.activated))
     }
 
     async fn blocking<T: Send + 'static>(
@@ -203,15 +228,6 @@ impl SkillProvider for SkillsAdapter {
             })
             .collect()
     }
-
-    async fn tool_limit(
-        &self,
-        ctx: &ContributionContext,
-        skills: &[SkillId],
-    ) -> Option<BTreeSet<ToolId>> {
-        let (set, plan) = self.plan(ctx, skills).await?;
-        set.tool_limit(&plan.activated)
-    }
 }
 
 #[async_trait]
@@ -254,7 +270,6 @@ impl SkillCatalog for SkillsAdapter {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use craft_domain::entities::SkillActivation;
     use craft_domain::ids::{ExecutorId, SessionId, WorkspaceId};
     use craft_domain::names::AgentId;
     use craft_runtime::seam::WorkspaceRef;
@@ -306,15 +321,33 @@ mod tests {
         assert_eq!(none.len(), 1);
         assert!(none[0].content.contains("`lint`"));
         assert!(!none[0].content.contains("Run the linter."));
-        assert_eq!(adapter.tool_limit(&ctx(dir.path(), &[]), &[]).await, None);
+        let none_declared = adapter
+            .activated_allowed_tools(dir.path().to_path_buf(), &[], &[])
+            .await
+            .unwrap();
+        assert!(
+            none_declared.is_empty(),
+            "not activated: nothing pre-approved"
+        );
 
         let on = adapter
             .skill_snippets(&ctx(dir.path(), &["lint"]), &[])
             .await;
         assert!(on.iter().any(|s| s.content.contains("Run the linter.")));
+        let declared = adapter
+            .activated_allowed_tools(
+                dir.path().to_path_buf(),
+                &ctx(dir.path(), &["lint"]).requested_skills,
+                &[],
+            )
+            .await
+            .unwrap();
         assert_eq!(
-            adapter.tool_limit(&ctx(dir.path(), &["lint"]), &[]).await,
-            Some(BTreeSet::from([ToolId::new("fs_read").unwrap()]))
+            declared,
+            vec![SkillAllowedTools {
+                skill: "lint".into(),
+                allowed_tools: vec!["fs_read".into()],
+            }]
         );
 
         let listing = SkillCatalog::list(&adapter, Some(dir.path()))

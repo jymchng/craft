@@ -316,6 +316,7 @@ async fn handshake_with(
         &world.store,
         world.clock.clone(),
         stack.gateway.store().clone(),
+        world.policies.clone(),
     );
     let binding = craft_runtime::worker::remote::WorkerBinding::new(
         "slot-a",
@@ -513,5 +514,59 @@ async fn permission_modes_spans_and_delegation_are_scoped_to_assigned_sessions()
     use craft_application::ports::SpanStore;
     let e = spans.record(span(other)).await.unwrap_err();
     assert!(is_fenced(&e), "{e}");
+    stack.shutdown_all().await;
+}
+
+/// A worker's permission broker reads the turn's skill pre-approvals from the
+/// control plane through the channel, for its assigned sessions only.
+#[tokio::test]
+async fn skill_pre_approvals_reach_the_worker_for_assigned_sessions_only() {
+    use craft_domain::ids::UserId;
+    use craft_permissions::{
+        PolicyStore, PreApprovalContext, PreApprovalSource, RequestScope,
+        pre_approvals_from_allowed_tools,
+    };
+    use craft_runtime::worker::remote::RemotePolicyStore;
+
+    let world = World::new().await;
+    let (stack, _runner, token) = live(&world, 1).await;
+    let link = stack.remote_workers[0].peer.clone() as Arc<dyn ControlLink>;
+    let policies = RemotePolicyStore::new(Arc::clone(&link));
+    let scope = |session| RequestScope {
+        session_id: session,
+        project_id: craft_domain::ids::ProjectId::new(),
+        workspace_id: craft_domain::ids::WorkspaceId::new(),
+        agent: None,
+    };
+    let turn = TurnId::new();
+    let set = pre_approvals_from_allowed_tools(
+        &PreApprovalSource::skill("git-helper"),
+        &["Bash(git add:*)".to_owned()],
+        PreApprovalContext {
+            session_id: token.session_id,
+            created_by: UserId::new(),
+            now: world.clock.now(),
+        },
+    );
+    world
+        .policies
+        .set_pre_approvals(token.session_id, turn, set.approvals.clone());
+
+    let read = policies
+        .pre_approvals(&scope(token.session_id), turn)
+        .await
+        .unwrap();
+    assert_eq!(read, set.approvals);
+    // Another turn of the session: nothing.
+    assert!(
+        policies
+            .pre_approvals(&scope(token.session_id), TurnId::new())
+            .await
+            .unwrap()
+            .is_empty()
+    );
+    // A session this worker is not assigned: refused.
+    let other = stack.create_session(&world).await;
+    assert!(policies.pre_approvals(&scope(other), turn).await.is_err());
     stack.shutdown_all().await;
 }

@@ -108,8 +108,9 @@ deliveries, a new turn; its status, turns and items are otherwise untouched.
 Agent types: `default` plus the built-ins `general-purpose`, `explore` and `plan`
 (read-only tool allow-lists) from `AgentRegistry::builtin_agent_types`; unknown types
 are rejected with the list of valid ones. The child sees only its prompt (context
-isolation), runs with its type's instructions and tools, a budget clamped to the
-parent's **remaining** budget, and the depth / fan-out limits of `DelegationLimits`.
+isolation), runs with its type's instructions and tools, its own budget (the one the
+`delegate` call sets, each unset dimension inherited from the parent's configuration),
+and the depth / fan-out limits of `DelegationLimits`.
 All three tools need the `AgentDelegation` permission (approval per configuration).
 A repeated `delegate` call (same tool execution) returns the existing delegation.
 

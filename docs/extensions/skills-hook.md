@@ -11,8 +11,6 @@ The context engine has two extension points that add text to the system prompt. 
 #[async_trait]
 pub trait SkillProvider: Send + Sync + Debug {
     async fn skill_snippets(&self, ctx: &ContributionContext, skills: &[SkillId]) -> Vec<ContextSnippet>;
-    /// Only ever narrows the turn's tools; default `None`.
-    async fn tool_limit(&self, ctx: &ContributionContext, skills: &[SkillId]) -> Option<BTreeSet<ToolId>> { None }
 }
 
 #[async_trait]
@@ -44,6 +42,6 @@ pub trait ContextContributor: Send + Sync + Debug {
 * Skills are named by the agent profile (`AgentProfile.skills`) and passed to the provider as
   `SkillId`s. Skills the user activated for the turn (`turn.start` `skills`, stored on the turn
   and copied into the `TurnAssignment`) arrive in `ContributionContext::requested_skills`.
-* **Narrowing only.** `tool_limit` is computed once when the turn starts. The runner intersects
-  it with the tools the profile and session allow, and ignores it when it names none of them; it
-  can never add a tool.
+* **No effect on the tool list.** A skill provider only contributes text. An activated skill's
+  `allowed-tools` is a turn-scoped pre-approval evaluated by the permission broker (see
+  `docs/extensions/skills.md`), not something the runner applies to the tools it offers.

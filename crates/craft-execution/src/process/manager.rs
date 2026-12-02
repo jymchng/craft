@@ -27,6 +27,26 @@
 //! [`ProcessManager::logs_since`], which reports evicted bytes explicitly.
 //! Nothing ever blocks the process on a slow consumer.
 //!
+//! When [`ManagerConfig::spill_dir`] is set, every chunk is also appended to
+//! a durable log, `<spill_dir>/<process-id>/` (see
+//! [`log_file`](super::log_file)): framed JSON lines carrying offset, stream
+//! and redacted text, bounded to about [`ManagerConfig::spill_max_bytes`] by
+//! a two-segment ring (older output is discarded and reported as
+//! `missed_bytes`). [`ProcessManager::read_logs`] pages through it by byte
+//! offset, also for processes the manager has forgotten or evicted, and after
+//! a daemon restart. A write failure disables the durable log for that
+//! process (one warning) and reads fall back to the ring buffer. The manager
+//! never deletes log directories: retention is applied by the daemon at
+//! startup with [`sweep_logs`](super::sweep_logs).
+//!
+//! Both output pumps of a process publish under one per-process async mutex,
+//! held from the moment a chunk receives its offset (in [`LogBuffer::push`])
+//! until it has been broadcast, appended to the durable log and emitted. So
+//! the durable log, the live broadcast and the event sink all see chunks in
+//! offset order. The cost is that the two streams of one process are written
+//! one chunk at a time; a slow disk slows both pumps, which in turn applies
+//! pipe backpressure to the process instead of buffering without bound.
+//!
 //! # Shutdown
 //!
 //! [`ProcessManager::shutdown`] stops accepting new processes, cancels the
@@ -36,7 +56,7 @@
 //! that writes to stdout may receive `SIGPIPE`.
 
 use std::collections::HashMap;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
@@ -47,7 +67,7 @@ use craft_domain::entities::{ErrorInfo, ProcessRecord};
 use craft_domain::ids::{ProcessId, RuntimeId, SessionId};
 use craft_domain::state::ProcessStatus;
 use craft_observability::Redactor;
-use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use tokio::io::AsyncReadExt;
 use tokio::sync::{broadcast, mpsc, oneshot, watch};
 use tokio::task::JoinSet;
 use tokio::time::Instant;
@@ -55,6 +75,7 @@ use tokio_util::sync::CancellationToken;
 
 use super::event::{ProcessEvent, ProcessEventSink};
 use super::log::{LineAssembler, LogBuffer, LogChunk, LogSlice};
+use super::log_file::{LogFileWriter, LogRead, process_log_dir, read_log};
 use crate::error::{Capability, ExecutionError, Result};
 use crate::executor::{
     ExecContext, Executor, Invocation, OutputReader, PidIdentity, ProcessExit, ProcessHandle,
@@ -100,9 +121,13 @@ pub struct ManagerConfig {
     pub flush_idle: Duration,
     /// Time to let output pipes drain after a process ends.
     pub drain_grace: Duration,
-    /// When set, every output chunk is also appended to
-    /// `<dir>/<process-id>.log` (mode `0600` on Unix).
+    /// When set, every output chunk is also appended to a durable,
+    /// offset-addressable log in `<dir>/<process-id>/` (directory mode `0700`,
+    /// files `0600` on Unix). See [`log_file`](super::log_file).
     pub spill_dir: Option<PathBuf>,
+    /// Approximate on-disk bound of each process's durable log; older output
+    /// is discarded beyond it. Only used with [`ManagerConfig::spill_dir`].
+    pub spill_max_bytes: u64,
     /// Redactor applied to all published output.
     pub redactor: Arc<Redactor>,
     /// Time source for record timestamps.
@@ -132,6 +157,7 @@ impl ManagerConfig {
             flush_idle: Duration::from_millis(50),
             drain_grace: Duration::from_millis(500),
             spill_dir: None,
+            spill_max_bytes: 8 * 1024 * 1024,
             redactor,
             clock: Arc::new(SystemClock),
         }
@@ -237,7 +263,11 @@ struct Entry {
     control: mpsc::Sender<Control>,
     done: watch::Receiver<bool>,
     detached: bool,
-    spill_path: Option<PathBuf>,
+    /// The durable log directory, when spilling is configured.
+    log_dir: Option<PathBuf>,
+    /// Whether the durable log is complete so far: false before it is open,
+    /// if opening it failed or after a write failure.
+    spill_active: Arc<AtomicBool>,
 }
 
 #[derive(Default)]
@@ -304,7 +334,12 @@ impl ProcessManager {
             return Err(ExecutionError::unsupported(Capability::Processes));
         }
         if let Some(dir) = &config.spill_dir {
-            std::fs::create_dir_all(dir)
+            let mut builder = std::fs::DirBuilder::new();
+            builder.recursive(true);
+            #[cfg(unix)]
+            std::os::unix::fs::DirBuilderExt::mode(&mut builder, 0o700);
+            builder
+                .create(dir)
                 .map_err(|e| ExecutionError::io("create_dir", dir.display().to_string(), e))?;
         }
         Ok(Self {
@@ -362,11 +397,12 @@ impl ProcessManager {
         let (live, _) = broadcast::channel(inner.config.broadcast_capacity.max(1));
         let (control_tx, control_rx) = mpsc::channel(8);
         let (done_tx, done_rx) = watch::channel(false);
-        let spill_path = inner
+        let log_dir = inner
             .config
             .spill_dir
-            .as_ref()
-            .map(|d| d.join(format!("{id}.log")));
+            .as_deref()
+            .map(|d| process_log_dir(d, id));
+        let spill_active = Arc::new(AtomicBool::new(false));
 
         {
             let mut st = inner.state();
@@ -396,7 +432,8 @@ impl ProcessManager {
                     control: control_tx,
                     done: done_rx,
                     detached: false,
-                    spill_path: spill_path.clone(),
+                    log_dir,
+                    spill_active: Arc::clone(&spill_active),
                 },
             );
             Self::evict_finished(&mut st, inner.config.max_finished_retained);
@@ -440,13 +477,18 @@ impl ProcessManager {
             record: running.clone(),
         });
 
-        let spill = open_spill(spill_path.as_deref()).await;
+        let spill = match &inner.config.spill_dir {
+            Some(dir) => open_log_writer(dir, id, inner.config.spill_max_bytes).await,
+            None => None,
+        };
+        spill_active.store(spill.is_some(), Ordering::Release);
         let sup = Supervisor {
             inner: Arc::clone(inner),
             id,
             log,
             live,
             spill,
+            spill_active,
             on_shutdown: request.on_shutdown,
             stop_grace: request
                 .stop_grace
@@ -640,7 +682,9 @@ impl ProcessManager {
             .ok_or_else(|| ExecutionError::ProcessNotFound(id.to_string()))
     }
 
-    /// Path of the spill file, when spilling is configured.
+    /// The durable log directory of a known process, when spilling is
+    /// configured. It exists once the process has started (unless creating
+    /// it failed).
     ///
     /// # Errors
     /// `ProcessNotFound`.
@@ -648,8 +692,67 @@ impl ProcessManager {
         let st = self.inner.state();
         st.entries
             .get(&id)
-            .map(|e| e.spill_path.clone())
+            .map(|e| e.log_dir.clone())
             .ok_or_else(|| ExecutionError::ProcessNotFound(id.to_string()))
+    }
+
+    /// The configured directory of durable process logs
+    /// ([`ManagerConfig::spill_dir`]).
+    #[must_use]
+    pub fn log_dir(&self) -> Option<&Path> {
+        self.inner.config.spill_dir.as_deref()
+    }
+
+    /// Page through a process's output by byte offset: chunks at or after
+    /// `offset`, at most `max_bytes` of text, optionally of one stream only
+    /// (other chunks are skipped but `next_offset` still advances past them).
+    ///
+    /// Reads the durable log when spilling is configured, which also works
+    /// for processes this manager no longer knows (forgotten, evicted, or
+    /// started before a daemon restart) as long as their directory exists.
+    /// Otherwise, or when the durable log of a known process is incomplete
+    /// (it could not be opened or a write failed), reads the in-memory ring
+    /// buffer, whose `end_offset` is [`LogBuffer::total_bytes`]. File reads
+    /// run on the blocking thread pool.
+    ///
+    /// # Errors
+    /// `ProcessNotFound` when neither the manager nor a log directory knows
+    /// the id; I/O errors reading the durable log.
+    pub async fn read_logs(
+        &self,
+        id: ProcessId,
+        offset: u64,
+        max_bytes: usize,
+        stream: Option<StreamKind>,
+    ) -> Result<LogRead> {
+        let known = {
+            let st = self.inner.state();
+            st.entries
+                .get(&id)
+                .map(|e| (Arc::clone(&e.log), e.spill_active.load(Ordering::Acquire)))
+        };
+        let files_complete = known.as_ref().is_none_or(|(_, active)| *active);
+        if let Some(dir) = self.log_dir()
+            && files_complete
+        {
+            let dir = dir.to_path_buf();
+            let path = process_log_dir(&dir, id).display().to_string();
+            let read =
+                tokio::task::spawn_blocking(move || read_log(&dir, id, offset, max_bytes, stream))
+                    .await
+                    .map_err(|e| {
+                        ExecutionError::io("read_log", path.clone(), std::io::Error::other(e))
+                    })?
+                    .map_err(|e| ExecutionError::io("read_log", path, e))?;
+            if let Some(read) = read {
+                return Ok(read);
+            }
+        }
+        let (log, _) = known.ok_or_else(|| ExecutionError::ProcessNotFound(id.to_string()))?;
+        Ok(LogRead {
+            slice: log.since_filtered(offset, max_bytes, stream),
+            end_offset: log.total_bytes(),
+        })
     }
 
     /// Forget a finished process (drops its log buffer).
@@ -799,52 +902,52 @@ impl ProcessManager {
     }
 }
 
-type SpillFile = Arc<tokio::sync::Mutex<tokio::fs::File>>;
-
-async fn open_spill(path: Option<&std::path::Path>) -> Option<SpillFile> {
-    let path = path?;
-    let mut options = tokio::fs::OpenOptions::new();
-    options.create(true).append(true);
-    #[cfg(unix)]
-    options.mode(0o600);
-    match options.open(path).await {
-        Ok(file) => Some(Arc::new(tokio::sync::Mutex::new(file))),
+async fn open_log_writer(dir: &Path, id: ProcessId, max_bytes: u64) -> Option<LogFileWriter> {
+    match LogFileWriter::open(dir, id, max_bytes).await {
+        Ok(writer) => Some(writer),
         Err(error) => {
-            tracing::warn!(path = %path.display(), %error, "cannot open process spill file; spilling disabled");
+            tracing::warn!(
+                path = %process_log_dir(dir, id).display(),
+                %error,
+                "cannot create durable process log; spilling disabled"
+            );
             None
         }
     }
 }
 
-/// Per-process output pump context.
+/// Per-process output pump context, shared by the stdout and stderr pumps.
 struct Pump {
     id: ProcessId,
     log: Arc<LogBuffer>,
     live: broadcast::Sender<LogChunk>,
     inner: Arc<Inner>,
-    spill: Option<SpillFile>,
-    spill_failed: AtomicBool,
+    /// The durable log (`None` when not configured or after a failure).
+    /// Holding this lock across offset assignment and every delivery is what
+    /// keeps all outputs in offset order; see the module documentation.
+    publish: tokio::sync::Mutex<Option<LogFileWriter>>,
+    spill_active: Arc<AtomicBool>,
 }
 
 impl Pump {
     async fn publish(&self, stream: StreamKind, raw: String) {
         let text = self.inner.redact(&raw);
+        let mut spill = self.publish.lock().await;
+        // The offset is assigned under the publish lock, so the other pump
+        // cannot append a later offset to the durable log before this one.
         let chunk = self.log.push(stream, text);
         // No receivers is fine; lagging receivers are handled by broadcast.
         let _ = self.live.send(chunk.clone());
-        if let Some(spill) = &self.spill
-            && !self.spill_failed.load(Ordering::Relaxed)
+        if let Some(writer) = spill.as_mut()
+            && let Err(error) = writer.append(&chunk).await
         {
-            let mut file = spill.lock().await;
-            let written = match file.write_all(chunk.text.as_bytes()).await {
-                // tokio files buffer internally; flush so readers see the data.
-                Ok(()) => file.flush().await,
-                Err(e) => Err(e),
-            };
-            if let Err(error) = written {
-                self.spill_failed.store(true, Ordering::Relaxed);
-                tracing::warn!(%error, "process spill write failed; spilling disabled");
-            }
+            *spill = None;
+            self.spill_active.store(false, Ordering::Release);
+            tracing::warn!(
+                process_id = %self.id,
+                %error,
+                "durable process log write failed; spilling disabled"
+            );
         }
         self.inner.sink.emit(ProcessEvent::Output {
             process_id: self.id,
@@ -893,7 +996,8 @@ struct Supervisor {
     id: ProcessId,
     log: Arc<LogBuffer>,
     live: broadcast::Sender<LogChunk>,
-    spill: Option<SpillFile>,
+    spill: Option<LogFileWriter>,
+    spill_active: Arc<AtomicBool>,
     on_shutdown: OnShutdown,
     stop_grace: Duration,
     done_tx: watch::Sender<bool>,
@@ -926,14 +1030,18 @@ impl Supervisor {
         })
     }
 
-    async fn run(self, mut handle: Box<dyn ProcessHandle>, mut control: mpsc::Receiver<Control>) {
+    async fn run(
+        mut self,
+        mut handle: Box<dyn ProcessHandle>,
+        mut control: mpsc::Receiver<Control>,
+    ) {
         let pump = Arc::new(Pump {
             id: self.id,
             log: Arc::clone(&self.log),
             live: self.live.clone(),
             inner: Arc::clone(&self.inner),
-            spill: self.spill.clone(),
-            spill_failed: AtomicBool::new(false),
+            publish: tokio::sync::Mutex::new(self.spill.take()),
+            spill_active: Arc::clone(&self.spill_active),
         });
         let output = handle.take_output();
         let mut pumps: JoinSet<()> = JoinSet::new();

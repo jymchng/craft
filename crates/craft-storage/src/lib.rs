@@ -15,6 +15,7 @@
 //! | Checkpoints and rewind | `FileSnapshotRepo` (migration 0004, ADR 0021) |
 //! | Cross-cutting | `UsageRepo`, `ConfigStore`, `IdempotencyStore` |
 //! | Credentials | `ApiTokenRepo` (salted digests only; schema version 2) |
+//! | Background work | `BackgroundStore` (tasks and wake-up notices; not part of a `WriteBatch`) |
 //!
 //! Not implemented here, on purpose: `ArtifactStore` is a content-addressed **blob** port whose
 //! implementation is `craft-artifacts` (bytes never go into relational rows, PRD 04 9.3); this
@@ -54,6 +55,7 @@
 
 mod api_tokens;
 mod approvals;
+mod background;
 mod codec;
 mod config;
 mod entities;

@@ -867,6 +867,7 @@ dependencies = [
  "craft-tools",
  "futures",
  "nix 0.31.4",
+ "regex",
  "serde",
  "serde-saphyr",
  "serde_json",

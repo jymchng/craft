@@ -364,7 +364,22 @@ impl Daemon {
             );
         }
 
-        // 6. recovery, before any client can start work.
+        // 6. recovery, before any client can start work. Background tasks
+        // first: the previous incarnation's are marked lost (never
+        // completed), so the supervisor's pass does not mistake their
+        // processes for in-flight work of a turn.
+        let lost = composition
+            .background
+            .recover()
+            .await
+            .map_err(|e| DaemonError::compose("background work recovery", e))?;
+        if lost > 0 {
+            tracing::info!(
+                component = "daemon",
+                background_tasks_lost = lost,
+                "background tasks of the previous run marked lost"
+            );
+        }
         let startup = composition
             .supervisor
             .recover_on_startup()
@@ -418,6 +433,15 @@ impl Daemon {
         );
         // Times out delegations past their wall-clock limit.
         running.delegation_sweeper = Some(composition.services.start_delegation_sweeper());
+        composition.background.start();
+        let swept = composition.background.sweep_logs().await;
+        if swept > 0 {
+            tracing::info!(
+                component = "daemon",
+                process_logs_removed = swept,
+                "expired process logs removed"
+            );
+        }
 
         // 9. serve, with durable API tokens. The daemon runs the shutdown
         // sequence itself (the server's two phases around the supervisor).
@@ -433,6 +457,7 @@ impl Daemon {
             .process_control(Arc::clone(&composition.process_control))
             .skill_catalog(Arc::new(composition.skills.clone()))
             .rewind_service(Arc::clone(&composition.rewind))
+            .background_control(composition.background.control())
             .metrics_registry(composition.metrics.clone())
             .build()
             .map_err(|e| DaemonError::Server(e.to_string()))?
@@ -601,8 +626,24 @@ impl Running {
                 executors,
                 process_recorder,
                 mcp,
+                background,
                 ..
             } = composition;
+
+            // 1b. background work: stop watchers before processes are
+            // terminated, so a shutdown is never reported as a task's end.
+            let budget = remaining(STORAGE_RESERVE);
+            if self
+                .bounded(
+                    "background work",
+                    budget + FAST_STEP_GRACE,
+                    background.shutdown(budget),
+                )
+                .await
+                != Some(true)
+            {
+                cut = true;
+            }
 
             // 2. supervisor: stop assigning, park running turns (persisted),
             // processes per policy.

@@ -17,7 +17,7 @@ use craft_config::CraftConfig;
 use craft_domain::ids::UserId;
 use craft_observability::{MetricsRegistry, Redactor};
 use craft_permissions::{ApprovalSink, PermissionBroker};
-use craft_tools::ToolRegistry;
+use craft_tools::{ToolRegistry, ToolRuntime};
 
 use super::execution::Execution;
 use super::stack::{self, StackExecution, StackPorts, StackShared, grant_limits};
@@ -33,6 +33,8 @@ use crate::error::DaemonError;
 pub struct Tools {
     /// What the agent loop calls.
     pub host: Arc<dyn ToolHost>,
+    /// The same runtime, for late registrations (background work).
+    pub runtime: Arc<ToolRuntime>,
     /// The registry (extensions register more tools here).
     pub registry: Arc<ToolRegistry>,
     /// The permission broker.
@@ -143,6 +145,7 @@ pub fn build(
     )?;
     Ok(Tools {
         host: built.host,
+        runtime: built.runtime,
         registry: built.registry,
         broker: built.broker,
         ports,

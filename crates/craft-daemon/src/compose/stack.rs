@@ -130,6 +130,9 @@ impl std::fmt::Debug for StackShared {
 pub struct StackTools {
     /// What the agent loop calls.
     pub host: Arc<dyn ToolHost>,
+    /// The same runtime, for late registrations (background work, which
+    /// only the daemon's in-process stack offers).
+    pub runtime: Arc<ToolRuntime>,
     /// The registry (extensions register more tools here).
     pub registry: Arc<ToolRegistry>,
     /// The permission broker.
@@ -234,8 +237,10 @@ pub fn tools(
         runtime.register_process_manager(execution.executor_id, Arc::clone(pm));
     }
 
+    let runtime = Arc::new(runtime);
     Ok(StackTools {
-        host: Arc::new(runtime),
+        host: Arc::clone(&runtime) as Arc<dyn ToolHost>,
+        runtime,
         registry,
         broker,
     })

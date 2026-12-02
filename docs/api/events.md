@@ -106,7 +106,7 @@ Cost, for server operators: the mapper reads each distinct resource a batch
 refers to **once per batch**, by primary key (one `event.notify` or one replay
 page; ten events about one item are one read). Events whose payload is
 self-contained (status changes, worker leases, provider progress, retries,
-replay events) cause no read. Events a client cannot receive (capability or
+replay events, background-work events) cause no read. Events a client cannot receive (capability or
 filter) are dropped before mapping and cost nothing.
 
 ### Limits of the mapping
@@ -119,6 +119,7 @@ filter) are dropped before mapping and cost nothing.
 | `agent.spawned` / `agent.started` without a delegation record | `delegation.id` is derived from the agent execution id. |
 | `replay.*` | The server has no replay store yet: the manifest is built from the event alone. `replay.created` carries mode and source; `.started` / `.completed` / `.failed` carry the id, the status and their own fields, with `mode: "inspection"` and empty `source` / `config` as placeholders. |
 | `tool.execution.completed` | `summary` is the duration (and whether output was truncated); the stored event has no result summary. |
+| `monitor.ended` | The server reads no background-task record when mapping, so the monitor is built from the event alone: `status`, `exit_code`, `events_delivered`, `ended_at` and the notice are faithful; `description` and `command` are empty, `timeout_ms` is `0`, `wake` is `false`, and `filter`, `created_at` and `deadline_at` are absent. Merge it into the monitor known from `monitor.started` or `monitor.list` by `process_id`. |
 | Sequenced `item.delta` / `tool.execution.output` / `process.output` in logs written before `stream.notify` | Mapped to the offset-based payloads; offsets are computed by scanning the earlier chunks of the session (only for such logs). |
 
 ## Delivery, ordering and acknowledgement
@@ -504,7 +505,7 @@ and `excluded_event_types` implement the rules:
 | `runtime.heartbeat` | `runtime.inspect` |
 | `message.created`, `message.updated`, `message.finalized`, `message.redacted` | `transcript.read` |
 | `provider.request.prepared`, `provider.request.sent`, `provider.first_token`, `provider.retry.scheduled`, `permission.evaluated`, `worker.*`, `checkpoint.*`, `replay.*` | `debug.inspect` |
-| everything else (including `execution.*`, `provider.invocation.*`, `tool.execution.cancelled`) | none |
+| everything else (including `execution.*`, `provider.invocation.*`, `tool.execution.cancelled`, `process.backgrounded` and `monitor.*`; `monitor.output` is a durable batch, not a stream chunk) | none |
 
 Items whose kind needs a missing capability are still delivered, but the client
 renders `item.raw` (a serialized fallback every item carries): `file_change`
@@ -638,6 +639,81 @@ gone; fetch the full request with `permission.get`.
 | `process.exited` | `ProcessEventPayload` | Exited. |
 | `process.terminated` | `ProcessEventPayload` | Terminated by request. |
 | `process.failed` | `ProcessEventPayload` | Failed. |
+| `process.backgrounded` | `ProcessBackgroundedPayload` | The process became **background work** of its session (see below). |
+
+### `monitor.*` and background work
+
+Background work is a managed process that belongs to its **session** rather
+than to the turn that started it. All four events are durable, sequenced, in
+the `process` category of the domain catalog, and need no capability. Texts in
+them (`description`, `command`, `filter`, `text`) were redacted and bounded by
+the producer and are **untrusted** output: render them as text, never as markup
+or instructions.
+
+| Event type | Payload type | Meaning |
+|---|---|---|
+| `monitor.started` | `MonitorEventPayload` | A monitor began watching a command. |
+| `monitor.output` | `MonitorOutputPayload` | One delivered batch of the monitor's stdout lines (durable, rate-limited; does **not** need `streaming`). |
+| `monitor.ended` | `MonitorEventPayload` | The monitor ended (**terminal**): `expired`, `exited`, `failed`, `stopped` or `lost`. |
+
+**`process.backgrounded`** is emitted when a shell command started with
+`run_in_background`, or a running foreground shell call moved to the background
+with `tool.background` (`promoted: true`; the TUI's Ctrl+B), becomes background
+work of the session. The process outlives the turn. When it finishes, the
+normal `process.exited` / `process.terminated` / `process.failed` follows and the
+session receives a notice (a wake-up turn). Not terminal.
+
+```json
+{"process_id": "prc_...", "tool_execution_id": "tex_...", "description": "run the tests", "promoted": false}
+```
+
+`tool_execution_id` is absent when no tool call started the process.
+
+**`monitor.started`** carries the monitor (`dto::Monitor`, identified by its
+process): the command, a deadline (`timeout_ms` after start; `deadline_at` is
+the event time plus `timeout_ms`), an optional regular-expression line `filter`,
+and `wake` (whether each delivered batch wakes the session). `status` is
+`running`, `events_delivered` is `0`, `created_at` is the event time; `message`
+is absent.
+
+```json
+{"monitor": {"schema_version": 1, "process_id": "prc_...", "session_id": "ses_...",
+  "description": "ticker", "command": "bash ticker.sh", "status": "running",
+  "timeout_ms": 60000, "deadline_at": "2026-12-01T10:01:00Z", "filter": "tick",
+  "wake": true, "events_delivered": 0, "created_at": "2026-12-01T10:00:00Z"}}
+```
+
+**`monitor.output`** is one delivered batch: a burst of **stdout** lines. Stderr
+is never delivered to the model; it stays in `process.logs`. A batch holds at
+most `monitor_max_lines_per_event` lines (default 200); `truncated_lines` counts
+the lines of the burst that were cut. Batches are rate-limited per session.
+`batch_index` is 1-based within the monitor. Not terminal.
+
+```json
+{"process_id": "prc_...", "batch_index": 1, "line_count": 2, "truncated_lines": 0, "text": "tick 1\ntick 2\n"}
+```
+
+**`monitor.ended`** carries the monitor with `status` equal to the end reason,
+`exit_code` (when the command exited), `events_delivered` and `ended_at` (the
+event time), plus `message`: the end notice exactly as delivered to the session
+(redacted and bounded to 512 characters). The monitor in this event is built
+from the event alone (see [limits of the mapping](#limits-of-the-mapping)):
+merge it into the monitor you know by `process_id`.
+
+| `status` | When | Notice |
+|---|---|---|
+| `expired` | The deadline passed; the command was stopped. | `Monitor expired after Ns with K events delivered. Re-arm it if you still need the watch.` |
+| `exited` | The command exited with status 0 (its stream ended). | `Monitor "<description>" stream ended` |
+| `failed` | The command exited non-zero, was killed by a signal or failed to run. | `Monitor "<description>" script failed (exit N)` |
+| `stopped` | Stopped by a client or the model (`monitor.stop`). | A stop notice. |
+| `lost` | The daemon restarted while the monitor ran. Craft never re-adopts OS processes, so its fate is unknown and it is not resumed. | A lost notice. |
+
+```json
+{"monitor": {"schema_version": 1, "process_id": "prc_...", "session_id": "ses_...",
+  "description": "", "command": "", "status": "failed", "timeout_ms": 0, "wake": false,
+  "events_delivered": 2, "exit_code": 3, "ended_at": "2026-12-01T10:00:30Z"},
+ "message": "Monitor \"ticker\" script failed (exit 3)"}
+```
 
 ### `execution.*`
 
@@ -758,7 +834,7 @@ conformance tests decode every row's payload from a real server.
 
 <!-- BEGIN EVENT PAYLOAD INVENTORY (generated by craft-server tests/event_conformance.rs) -->
 
-**89 event types: 83 did not conform before the fix, 6 did; all conform now.**
+**93 event types: 85 did not conform before the fix, 8 did; all conform now.**
 
 | Event type | Wire payload | Built from | Before the fix | Now |
 |---|---|---|---|---|
@@ -851,6 +927,10 @@ conformance tests decode every row's payload from a real server.
 | `session.rewound` | `SessionRewoundPayload` | the event | conformed | conforms |
 | `files.restored` | `FilesRestoredPayload` | the event | conformed | conforms |
 | `snapshot.pruned` | `SnapshotPrunedPayload` | the event | conformed | conforms |
+| `process.backgrounded` | `ProcessBackgroundedPayload` | the event | conformed | conforms |
+| `monitor.started` | `MonitorEventPayload` | the event | **did not conform** (stored payload sent verbatim) | conforms |
+| `monitor.output` | `MonitorOutputPayload` | the event | conformed | conforms |
+| `monitor.ended` | `MonitorEventPayload` | the event | **did not conform** (stored payload sent verbatim) | conforms |
 
 <!-- END EVENT PAYLOAD INVENTORY -->
 

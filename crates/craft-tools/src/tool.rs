@@ -38,6 +38,7 @@ use serde_json::Value;
 use tokio::sync::mpsc;
 use tokio_util::sync::CancellationToken;
 
+use crate::background::{BackgroundHost, PromotionRegistry};
 use crate::error::ToolError;
 
 /// How a tool runs.
@@ -431,6 +432,10 @@ pub struct ToolExecContext {
     pub process_manager: Option<Arc<ProcessManager>>,
     /// Redactor for anything the tool surfaces itself.
     pub redactor: Arc<Redactor>,
+    /// The control plane's background-work service, when configured.
+    pub background: Option<Arc<dyn BackgroundHost>>,
+    /// Where a waiting body registers to be movable to the background.
+    pub promotions: Option<Arc<PromotionRegistry>>,
 }
 
 impl fmt::Debug for ToolExecContext {

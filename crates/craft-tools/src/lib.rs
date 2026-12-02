@@ -85,6 +85,7 @@
 //! ```
 #![warn(missing_docs)]
 
+pub mod background;
 pub mod builtin;
 pub mod delegation;
 pub mod error;
@@ -93,6 +94,10 @@ pub mod runtime;
 pub mod schema;
 pub mod tool;
 
+pub use background::{
+    AdoptShell, BackgroundHost, OutputView, PromoteAsk, PromoteError, PromotionRegistry,
+    PromotionSlot, ReadOutput, StartMonitor,
+};
 pub use builtin::{BuiltinConfig, builtin_tools, register_builtins};
 pub use delegation::{DelegationBackend, register_delegation_tools};
 pub use error::{RegistryError, ToolError};

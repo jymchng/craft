@@ -116,6 +116,8 @@ pub struct Composition {
     pub process_recorder: ProcessEventRecorder,
     /// `process.*` mutations for the server.
     pub process_control: Arc<dyn ProcessControl>,
+    /// Background shells and monitors (WP5).
+    pub background: crate::background::BackgroundWork,
     /// Providers (kept for diagnostics).
     pub providers: providers::ProviderStack,
     /// Metrics registry served at `/metrics`.
@@ -240,6 +242,8 @@ pub async fn build(
         &ids,
         supervisor_config.lease_ttl,
     );
+    // Background work (WP5): one hook, see `crate::background::compose`.
+    let background = crate::background::compose(config, &ctx, &storage, &execution, &redactor);
     let tools = tools::build(
         config,
         &ctx,
@@ -252,6 +256,13 @@ pub async fn build(
         Arc::new(gateway.clone()),
         checkpoints.hook.clone(),
     )?;
+    // Background tools (`run_in_background`, promotion, monitors) are
+    // registered on the daemon's in-process tool runtime only: a
+    // `craft-worker` process builds its stack without a process manager, so
+    // `tool.background` and monitors work with in-process workers only.
+    tools
+        .runtime
+        .register_background(background.host(), background.promotions());
     let mcp = mcp::build(config, &tools.registry, &redactor)?;
 
     let (worker, worker_pool) = match config.execution.workers.mode {
@@ -297,11 +308,14 @@ pub async fn build(
         }
     };
 
-    let process_control: Arc<dyn ProcessControl> = Arc::new(ManagedProcessControl::new(
-        Arc::clone(&ctx),
-        Arc::clone(&execution.process_manager),
-        execution.admission.clone(),
-    ));
+    let process_control: Arc<dyn ProcessControl> = Arc::new(
+        ManagedProcessControl::new(
+            Arc::clone(&ctx),
+            Arc::clone(&execution.process_manager),
+            execution.admission.clone(),
+        )
+        .with_background(background.clone()),
+    );
     let process_recorder = ProcessEventRecorder::start(
         Arc::clone(&ctx),
         execution.process_events,
@@ -318,6 +332,7 @@ pub async fn build(
         process_manager: execution.process_manager,
         process_recorder,
         process_control,
+        background,
         providers,
         metrics,
         redactor,

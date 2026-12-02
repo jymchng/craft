@@ -162,6 +162,12 @@ pins the list to the two PRDs.
 | `process.exited` | `ProcessExitedPayload` |
 | `process.terminated` | `ProcessTerminatedPayload` |
 | `process.failed` | `ProcessFailedPayload` |
+| `process.backgrounded` | `ProcessBackgroundedPayload` (WP5: a shell became background work of its session) |
+| `monitor.started` | `MonitorStartedPayload` (WP5, process category) |
+| `monitor.output` | `MonitorOutputPayload` (WP5: one delivered batch) |
+| `monitor.ended` | `MonitorEndedPayload` (WP5: `exited`, `failed`, `stopped`, `expired` or `lost`) |
+
+See `background-work.md` for when these are emitted.
 
 ### Execution events (PRD 04)
 

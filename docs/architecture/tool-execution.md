@@ -132,9 +132,9 @@ without approval, and `Irreversible` tools never re-execute.
 |---|---|---|
 | `fs_read`, `fs_list`, `fs_glob`, `fs_grep`, `git_status`, `git_diff`, `git_log` | `PureReadOnly` | `ReplayRecordedResult` (file contents change; replay reuses what the model saw) |
 | `fs_write` | `SideEffecting` | `ReexecuteWithApproval` (idempotent overwrite) |
-| `fs_edit`, `git_commit`, `shell_bg_start`, `shell_bg_stop` | `SideEffecting` | `NeverReexecute` |
+| `fs_edit`, `git_commit`, `shell_bg_start`, `shell_bg_stop`, `monitor`, `process_stop` | `SideEffecting` | `NeverReexecute` |
 | `shell_run` | `Unknown` | `ReplayRecordedResult` |
-| `shell_bg_logs`, `http_fetch` | `Recordable` | `ReplayRecordedResult` |
+| `shell_bg_logs`, `process_output`, `http_fetch` | `Recordable` | `ReplayRecordedResult` |
 
 ## 6. Execution plane
 
@@ -166,6 +166,31 @@ before the body and `after_mutation` right after it, whatever the outcome. This 
 pre-image hook of the file-mutation path; the hook is fail-open and never changes the call's
 outcome. The daemon installs `FileSnapshotRecorder`; see `checkpoints-and-rewind.md` and ADR 0021.
 
+
+## 6a. Background work (WP5)
+
+Tools that create or inspect work outliving their call go through the control
+plane's `BackgroundHost` (`ToolExecContext::background`), never through durable
+state of their own (see `background-work.md`):
+
+| Tool / argument | Behaviour |
+|---|---|
+| `shell_run` + `run_in_background: true` | starts a managed process, hands it to the host (`process.backgrounded`), returns the process id at once; the session is woken when it ends. Same permission request as the foreground command. |
+| `shell_run` (foreground) | when a background host and a process manager are configured, runs as a managed process and registers a promotion slot in the `PromotionRegistry`; `tool.background` makes the body hand the process to the host and return "moved to the background". Otherwise (or at the manager's live limit) runs through `CommandExecutor` as before. Timeout and cancellation stop the process; live output is forwarded to the call's output sink. |
+| `monitor` | `ShellExecution` permission on the canonical command line (= shell permission); the host starts the process and a watcher that delivers stdout bursts as notices until the deadline, exit or stop |
+| `process_output` | reads the durable per-process log (`ProcessManagement`); only the caller's session |
+| `process_stop` | stops a background task or managed process of the caller's session (`ProcessManagement`) |
+
+Crash semantics are unchanged: `shell_run` stays `Unknown` (never re-executed
+after a crash once `Running`); a background process is a separate durable task
+whose loss at a restart is reported, never re-run.
+
+Background tools are registered on the daemon's **in-process** tool runtime only.
+A `craft-worker` process (`[execution.workers] mode = "process"`) builds its
+stack without a process manager and without a background host, so
+`run_in_background`, `monitor` and `tool.background` promotion are not offered
+there (ADR 0024).
+
 ## 7. Threat notes
 
 | Threat | Mitigation |
@@ -176,7 +201,7 @@ outcome. The daemon installs `FileSnapshotRecorder`; see `checkpoints-and-rewind
 | SSRF | `http_fetch`: scheme allow-list, no credentials, address policy (loopback, private, link-local/metadata, CGNAT, multicast, reserved, IPv4-in-IPv6), every resolved address checked and the connection pinned to them (DNS rebinding), redirects re-validated per hop, proxies ignored. |
 | Environment leakage | The executor's environment policy filters what commands see; outputs are redacted; the tool layer never prints the environment. |
 | Resource exhaustion | Argument, file, output, result-count, regex-size and HTTP-body limits; per-call timeouts; bounded live-output events; executor concurrency limits. |
-| Cross-session access | Background processes are checked against the caller's session; approvals are bound to the request fingerprint. |
+| Cross-session access | Background processes, monitors and their logs are checked against the caller's session; `tool.background` only reaches the waiting body of a call of the same session; approvals are bound to the request fingerprint. |
 | Stale workers | Event appends carry the fencing token; stores reject stale writers atomically with the state change. |
 
 ## 8. Observability

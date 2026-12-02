@@ -65,6 +65,64 @@ pub struct Process {
 }
 
 wire_enum!(
+    /// State of a monitor.
+    MonitorStatus {
+        /// Watching.
+        Running => "running",
+        /// The deadline passed; the command was stopped.
+        Expired => "expired",
+        /// The command exited with status 0.
+        Exited => "exited",
+        /// The command exited non-zero, was killed or failed to run.
+        Failed => "failed",
+        /// Stopped by a client or the model.
+        Stopped => "stopped",
+        /// The daemon stopped supervising it (restart); never resumed.
+        Lost => "lost",
+    }
+);
+
+/// A monitor: a watched command whose stdout is delivered to its session in
+/// batches until a deadline, its exit or a stop. Identified by its process.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Monitor {
+    /// Representation schema version.
+    #[serde(default = "default_schema_version")]
+    pub schema_version: u32,
+    /// The watched process (`prc_...`); also the monitor's id.
+    pub process_id: ProcessId,
+    /// Owning session.
+    pub session_id: SessionId,
+    /// Short description (untrusted).
+    pub description: String,
+    /// Command line (redacted).
+    pub command: String,
+    /// State.
+    pub status: MonitorStatus,
+    /// Deadline after start, in milliseconds.
+    pub timeout_ms: u64,
+    /// Absolute deadline.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub deadline_at: Option<DateTime<Utc>>,
+    /// Line filter (regular expression), if any.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub filter: Option<String>,
+    /// Whether delivered batches wake the session.
+    pub wake: bool,
+    /// Batches delivered so far.
+    pub events_delivered: u64,
+    /// Exit code once the command exited.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub exit_code: Option<i32>,
+    /// Start time.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub created_at: Option<DateTime<Utc>>,
+    /// End time.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ended_at: Option<DateTime<Utc>>,
+}
+
+wire_enum!(
     /// Which stream a log chunk belongs to.
     LogStream {
         /// Standard output.

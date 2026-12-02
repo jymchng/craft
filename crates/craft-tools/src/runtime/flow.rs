@@ -429,6 +429,8 @@ impl ToolRuntime {
             output: OutputSink::none(),
             process_manager,
             redactor: Arc::clone(&self.redactor),
+            background: self.background_host(),
+            promotions: self.promotions(),
         };
         // Checkpoints (ADR 0021): the single pre-image hook of the
         // file-mutation path. Fail-open by contract.

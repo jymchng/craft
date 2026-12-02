@@ -1,0 +1,22 @@
+{
+  "causation_id": "cau_01a234e0-4b5e-72fa-bbf8-dd810c653b71",
+  "correlation_id": "cor_01a234e0-4b5e-72fa-bbf8-dd806d181355",
+  "event_id": "evt_01a234e0-4b5e-72fa-bbf8-dd829a56fbf3",
+  "event_type": "monitor.ended",
+  "occurred_at": "2026-12-01T10:00:00Z",
+  "payload": {
+    "events_delivered": 2,
+    "exit_code": 3,
+    "message": "Monitor \"ticker\" script failed (exit 3)",
+    "process_id": "prc_01a234e0-4b5e-72fa-bbf8-dd7f5b96cee4",
+    "reason": "failed"
+  },
+  "recorded_at": "2026-12-01T10:00:00Z",
+  "runtime_generation": 2,
+  "runtime_id": "rtm_01a234e0-4b5e-72fa-bbf8-dd847f3e4aab",
+  "schema_version": 1,
+  "sequence": 5,
+  "session_id": "ses_01926f1c-3b7a-7d2e-8c11-5a4b9e0f7d79",
+  "timestamp": "2026-12-01T10:00:00Z",
+  "turn_id": "trn_01a234e0-4b5e-72fa-bbf8-dd834a14a2ec"
+}

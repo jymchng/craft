@@ -1,0 +1,21 @@
+{
+  "causation_id": "cau_01a234e0-4a8f-7494-af8b-7a6e4805b9af",
+  "correlation_id": "cor_01a234e0-4a8f-7494-af8b-7a6d80fd077d",
+  "event_id": "evt_01a234e0-4a8f-7494-af8b-7a6f17c327bd",
+  "event_type": "process.backgrounded",
+  "occurred_at": "2026-12-01T10:00:00Z",
+  "payload": {
+    "description": "run the tests",
+    "process_id": "prc_01a234e0-4a8f-7494-af8b-7a6b0d38499e",
+    "promoted": true,
+    "tool_execution_id": "tex_01a234e0-4a8f-7494-af8b-7a6c3f5f5b37"
+  },
+  "recorded_at": "2026-12-01T10:00:00Z",
+  "runtime_generation": 2,
+  "runtime_id": "rtm_01a234e0-4a8f-7494-af8b-7a71150950fc",
+  "schema_version": 1,
+  "sequence": 5,
+  "session_id": "ses_01926f1c-3b7a-7d2e-8c11-5a4b9e0f7d76",
+  "timestamp": "2026-12-01T10:00:00Z",
+  "turn_id": "trn_01a234e0-4a8f-7494-af8b-7a7052ec94be"
+}

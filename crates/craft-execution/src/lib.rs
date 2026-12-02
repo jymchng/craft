@@ -91,9 +91,10 @@ pub use policy::{
     NullAuditSink, PathGuard, ProcessLimits, ResolvedPath, SensitivePaths,
 };
 pub use process::{
-    ChannelProcessEventSink, LogBuffer, LogChunk, LogSlice, ManagerConfig, MemoryProcessEventSink,
-    NullProcessEventSink, OnShutdown, ProcessEvent, ProcessEventSink, ProcessManager, Reconciled,
-    ShutdownReport, StartRequest,
+    ChannelProcessEventSink, LogBuffer, LogChunk, LogFileWriter, LogRead, LogSlice, ManagerConfig,
+    MemoryProcessEventSink, NullProcessEventSink, OnShutdown, ProcessEvent, ProcessEventSink,
+    ProcessManager, Reconciled, ShutdownReport, StartRequest, process_log_dir, read_log,
+    remove_log, sweep_logs, tail_log,
 };
 pub use registry::{ExecutorExt, ExecutorRegistry, ExecutorSummary};
 pub use remote::{SshConfig, SshExecutor};

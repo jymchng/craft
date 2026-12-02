@@ -596,3 +596,108 @@ pub struct ProcessFailedPayload {
     /// Failure.
     pub error: ErrorInfo,
 }
+
+// ---- background work (WP5) ------------------------------------------------
+
+/// `process.backgrounded`: a managed process became **background work** of its
+/// session. It outlives the turn that started it and, when it ends, the
+/// session is notified (and possibly woken with a new turn).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ProcessBackgroundedPayload {
+    /// Process.
+    pub process_id: ProcessId,
+    /// Tool call that started (or was promoted into) the process.
+    #[serde(default)]
+    pub tool_execution_id: Option<ToolExecutionId>,
+    /// Short description (model supplied, untrusted, redacted).
+    pub description: String,
+    /// `true` when a running foreground call was moved to the background
+    /// (`tool.background`, the TUI's Ctrl+B); `false` for
+    /// `run_in_background`.
+    #[serde(default)]
+    pub promoted: bool,
+}
+
+/// `monitor.started`: a monitor (a watched command whose output is delivered
+/// to the session in batches) started.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MonitorStartedPayload {
+    /// The watched process (also the monitor's id).
+    pub process_id: ProcessId,
+    /// Tool call that started it.
+    #[serde(default)]
+    pub tool_execution_id: Option<ToolExecutionId>,
+    /// Short description (untrusted, redacted).
+    pub description: String,
+    /// Command line (redacted).
+    pub command: String,
+    /// Deadline after start, in milliseconds.
+    pub timeout_ms: u64,
+    /// Line filter (a regular expression), if any.
+    #[serde(default)]
+    pub filter: Option<String>,
+    /// Whether each delivered batch wakes the session.
+    pub wake: bool,
+}
+
+/// `monitor.output`: one delivered batch (a burst of stdout lines).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MonitorOutputPayload {
+    /// The monitor's process.
+    pub process_id: ProcessId,
+    /// 1-based index of the batch within the monitor.
+    pub batch_index: u64,
+    /// Lines in `text`.
+    pub line_count: u32,
+    /// Lines of the burst cut by the per-event cap (not in `text`).
+    #[serde(default)]
+    pub truncated_lines: u32,
+    /// Redacted output (untrusted).
+    pub text: String,
+}
+
+/// How a monitor ended.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum MonitorEndReason {
+    /// The deadline (`timeout_ms`) passed; the command was stopped.
+    Expired,
+    /// The command exited with status 0 (its stream ended).
+    Exited,
+    /// The command exited non-zero, was killed by a signal or failed to run.
+    Failed,
+    /// Stopped by a client or the model.
+    Stopped,
+    /// The daemon stopped supervising it (restart); its fate is unknown.
+    Lost,
+}
+
+impl MonitorEndReason {
+    /// Wire name.
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Expired => "expired",
+            Self::Exited => "exited",
+            Self::Failed => "failed",
+            Self::Stopped => "stopped",
+            Self::Lost => "lost",
+        }
+    }
+}
+
+/// `monitor.ended`
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MonitorEndedPayload {
+    /// The monitor's process.
+    pub process_id: ProcessId,
+    /// Why it ended.
+    pub reason: MonitorEndReason,
+    /// Exit code, when the command exited.
+    #[serde(default)]
+    pub exit_code: Option<i32>,
+    /// Batches delivered before it ended.
+    pub events_delivered: u64,
+    /// The end notice as delivered to the session.
+    pub message: String,
+}

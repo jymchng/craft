@@ -228,8 +228,9 @@ flowchart TD
     D --> E["open SQLite (migrations), artifact store"]
     E --> F["compose (section 1)"]
     F --> F2["resolve [server.auth] token (env / private file)"]
-    F2 --> G["startup recovery pass"]
-    G --> H["reconcile delegations; start outbox relay, approval sweeper,<br/>replay reconciler; connect eager MCP servers (background)"]
+    F2 --> G0["background work: running tasks of the<br/>previous run marked lost (event + notice)"]
+    G0 --> G["startup recovery pass"]
+    G --> H["reconcile delegations; start outbox relay, approval sweeper,<br/>replay reconciler, delegation timeout sweeper; background notice dispatcher;<br/>process-log retention sweep; connect eager MCP servers (background)"]
     H --> H2["open the durable token store, import the configured token"]
     H2 --> I["bind unix socket (and TCP), serve"]
     I --> J["write pid file"]
@@ -248,6 +249,11 @@ incarnation are fenced, pending approvals stay pending, an interrupted side-effe
 its session `interrupted` (needs intervention) and is never re-run, queued turns are re-offered.
 It runs before the server accepts a connection.
 
+Background work (`docs/architecture/background-work.md`) is recovered just before that pass:
+every background shell or monitor the previous incarnation left `running` becomes `lost` (never
+`completed`), with its process record, a durable event and a notice that wakes the session. Doing
+it first keeps the recovery pass from treating those processes as in-flight work of a turn.
+
 ### Shutdown order
 
 Triggered by `SIGTERM` / `SIGINT`, by `system.shutdown` over the protocol, or by an embedder
@@ -257,6 +263,7 @@ Triggered by `SIGTERM` / `SIGINT`, by `system.shutdown` over the protocol, or by
 ```mermaid
 flowchart LR
     S1["server drain: stop accepting,<br/>refuse new requests, notify clients<br/>(subscriptions keep delivering)"] -->
+    S1b["background work: stop watchers<br/>and the notice dispatcher"] -->
     S2["supervisor: stop assigning,<br/>cancel and park running turns (persisted),<br/>process manager per policy"] -->
     S2w["worker processes (process mode):<br/>wait, kill stragglers"] -->
     S2b["MCP servers: close, SIGTERM/SIGKILL<br/>stdio process groups"] -->
@@ -294,6 +301,7 @@ completion, then close. A client that stays subscribed receives the events that 
 | server accept loops, connections | `ServerHandle` | shutdown steps 1 (accepting) and 5 (connections) |
 | supervisor consumer and monitor | `RuntimeSupervisor` | step 2 |
 | worker actor, heartbeat, one task per turn | `WorkerHost` | step 2 (the supervisor signals its workers) |
+| background-work watchers, notice dispatcher | `BackgroundWork` | step 1b (before processes are terminated, so a shutdown is never reported as a task's end) |
 | managed process supervisors | `ProcessManager` | step 2, per `[shutdown] process_policy` |
 | process event recorder | `ProcessEventRecorder` | step 3 |
 | outbox relay (session hub, then the agent-hub projection; ADR 0022) | `RelayHandle` | flushed in step 4, stopped in step 6 |

@@ -507,6 +507,35 @@ fn sample_prd04(t: EventType) -> EventPayload {
             bytes: 10,
             reason: SnapshotPruneReason::ByteLimit,
         }),
+        T::ProcessBackgrounded => P::ProcessBackgrounded(ProcessBackgroundedPayload {
+            process_id: ProcessId::new(),
+            tool_execution_id: Some(ToolExecutionId::new()),
+            description: "run the tests".into(),
+            promoted: true,
+        }),
+        T::MonitorStarted => P::MonitorStarted(MonitorStartedPayload {
+            process_id: ProcessId::new(),
+            tool_execution_id: None,
+            description: "ticker".into(),
+            command: "bash ticker.sh".into(),
+            timeout_ms: 60_000,
+            filter: Some("tick".into()),
+            wake: true,
+        }),
+        T::MonitorOutput => P::MonitorOutput(MonitorOutputPayload {
+            process_id: ProcessId::new(),
+            batch_index: 1,
+            line_count: 2,
+            truncated_lines: 0,
+            text: "tick 1\ntick 2\n".into(),
+        }),
+        T::MonitorEnded => P::MonitorEnded(MonitorEndedPayload {
+            process_id: ProcessId::new(),
+            reason: MonitorEndReason::Failed,
+            exit_code: Some(3),
+            events_delivered: 2,
+            message: "Monitor \"ticker\" script failed (exit 3)".into(),
+        }),
         // The original 50 types are handled by `sample`.
         T::SessionCreated
         | T::SessionUpdated
@@ -890,10 +919,12 @@ fn span_without_trace_is_invalid() {
     assert!(e.validate().is_ok());
 }
 
-/// Regenerates the fixture files. The `historical/` set is the frozen v1
-/// shape written by builds *before* PRD 04 (no `occurred_at`, `recorded_at`,
-/// `execution_id`, trace fields) and must **not** be regenerated once
-/// committed. The `v1_prd04/` set covers the PRD 04 additions.
+/// Writes the fixture files that do not exist yet. The `historical/` set is
+/// the frozen v1 shape written by builds *before* PRD 04 (no `occurred_at`,
+/// `recorded_at`, `execution_id`, trace fields) and must **not** be
+/// regenerated once committed; existing files are never overwritten. The
+/// `v1_prd04/` set covers the PRD 04 additions, `v1_background/` the
+/// background-work (WP5) additions.
 ///
 /// `cargo test -p craft-domain --test event_envelope -- --ignored write_fixtures`
 #[test]
@@ -915,12 +946,17 @@ fn write_fixtures() {
                 o.remove(k);
             }
             "historical"
-        } else {
+        } else if i < 85 {
             "v1_prd04"
+        } else {
+            "v1_background"
         };
         let dir = root.join(dir);
         std::fs::create_dir_all(&dir).unwrap();
         let file = dir.join(format!("{}.json", t.as_str()));
+        if file.exists() {
+            continue;
+        }
         std::fs::write(file, serde_json::to_string_pretty(&v).unwrap() + "\n").unwrap();
     }
 }

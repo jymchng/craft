@@ -5,8 +5,9 @@
 //! `process.list` covers the session's current runtime (earlier runtimes'
 //! finished processes are not reachable). Mutations go through the
 //! [`ProcessControl`](crate::ports::ProcessControl) port; without an execution
-//! backend they fail with `unsupported_capability`. `process.logs` has no log
-//! store and is answered by the dispatcher as not implemented.
+//! backend they fail with `unsupported_capability`. `process.logs` reads the
+//! durable per-process log through [`ProcessControl::logs`](crate::ports::ProcessControl::logs)
+//! after the same session authorization as `process.get`.
 
 use craft_domain::authz::Operation;
 use craft_domain::entities::ProcessRecord;
@@ -18,6 +19,9 @@ use crate::error_map::not_implemented;
 use crate::mapping::execution::offset_page;
 use crate::mapping::process as map;
 use crate::mapping::{HandlerResult, dom};
+
+/// Largest `process.logs` page (`limit_bytes` is clamped to it).
+pub(crate) const MAX_LOG_PAGE_BYTES: u64 = 256 * 1024;
 
 /// Loads a process and checks the caller's access to its session.
 async fn load(
@@ -107,10 +111,22 @@ pub(crate) async fn handle(call: &Call<'_>, request: Request) -> HandlerResult<R
             let (id, _) = load(call, p.process_id.as_str(), Operation::SubmitInput).await?;
             Response::ProcessSignal(result(&control.signal(principal, &id, signal).await?)?)
         }
+        Request::ProcessLogs(p) => {
+            let (id, _) = load(call, p.process_id.as_str(), Operation::Get).await?;
+            let query = crate::ports::LogsQuery {
+                offset: p.offset.unwrap_or(0),
+                limit_bytes: usize::try_from(
+                    p.limit_bytes
+                        .unwrap_or(MAX_LOG_PAGE_BYTES)
+                        .clamp(1, MAX_LOG_PAGE_BYTES),
+                )
+                .unwrap_or(1),
+                stream: p.stream,
+            };
+            Response::ProcessLogs(control.logs(principal, &id, query).await?)
+        }
         other => {
-            return Err(
-                not_implemented(other.method().as_str(), "no process log store yet").into(),
-            );
+            return Err(not_implemented(other.method().as_str(), "not a process method").into());
         }
     })
 }

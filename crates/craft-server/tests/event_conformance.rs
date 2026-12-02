@@ -202,6 +202,9 @@ fn documented(t: EventType) -> Documented {
         T::SessionRewound => doc!(we::SessionRewoundPayload, Event),
         T::FilesRestored => doc!(we::FilesRestoredPayload, Event),
         T::SnapshotPruned => doc!(we::SnapshotPrunedPayload, Event),
+        T::ProcessBackgrounded => doc!(we::ProcessBackgroundedPayload, Event),
+        T::MonitorStarted | T::MonitorEnded => doc!(we::MonitorEventPayload, Event),
+        T::MonitorOutput => doc!(we::MonitorOutputPayload, Event),
     }
 }
 
@@ -293,7 +296,7 @@ async fn replay_and_list_carry_the_documented_payload_for_every_event_type() {
     let ts = TestServer::start(Options::default()).await;
     let session = ts.harness.seed_session("conformance").await.id;
     let stored = append_samples(&ts, session).await;
-    assert!(stored.len() >= 84, "every storable type: {}", stored.len());
+    assert!(stored.len() >= 88, "every storable type: {}", stored.len());
     let conn = ts.unix_client(ALL_CAPS).await;
 
     // event.replay
@@ -800,6 +803,168 @@ async fn sequenced_stream_chunks_of_older_logs_get_byte_offsets() {
             ("stdout", 4, "two\n".to_owned()),
         ]
     );
+    ts.shutdown().await;
+}
+
+#[tokio::test]
+async fn background_work_events_carry_the_monitor_built_from_the_event() {
+    use craft_domain::events::payloads::{
+        MonitorEndReason, MonitorEndedPayload, MonitorOutputPayload, MonitorStartedPayload,
+        ProcessBackgroundedPayload,
+    };
+    use craft_domain::ids::{ProcessId, ToolExecutionId};
+    let ts = TestServer::start(Options::default()).await;
+    let ports = &ts.harness.ctx.ports;
+    let session = ts.harness.seed_session("background").await.id;
+    let ctx = &ts.harness.ctx;
+    let cmd = ctx.system_command("background");
+    let (process, tool) = (ProcessId::new(), ToolExecutionId::new());
+    let long = format!(
+        "Monitor \"ticker\" script failed (exit 3) {}",
+        "x".repeat(2000)
+    );
+    let payloads = vec![
+        EventPayload::ProcessBackgrounded(ProcessBackgroundedPayload {
+            process_id: process,
+            tool_execution_id: Some(tool),
+            description: "run the tests".into(),
+            promoted: true,
+        }),
+        EventPayload::MonitorStarted(MonitorStartedPayload {
+            process_id: process,
+            tool_execution_id: Some(tool),
+            description: "ticker".into(),
+            command: "bash ticker.sh".into(),
+            timeout_ms: 90_000,
+            filter: Some("tick".into()),
+            wake: true,
+        }),
+        EventPayload::MonitorOutput(MonitorOutputPayload {
+            process_id: process,
+            batch_index: 1,
+            line_count: 2,
+            truncated_lines: 5,
+            text: "tick 1\ntick 2\n".into(),
+        }),
+        EventPayload::MonitorEnded(MonitorEndedPayload {
+            process_id: process,
+            reason: MonitorEndReason::Failed,
+            exit_code: Some(3),
+            events_delivered: 1,
+            message: long,
+        }),
+    ];
+    let events: Vec<Event> = payloads
+        .into_iter()
+        .enumerate()
+        .map(|(i, p)| {
+            Event::from_new(
+                ctx.event(&cmd, session, p).unwrap(),
+                Sequence::new(i as u64 + 2).unwrap(),
+            )
+        })
+        .collect();
+    let mapped = event_payload::envelopes_strict(ports, events.iter())
+        .await
+        .unwrap();
+    for env in &mapped {
+        assert_conformant(&serde_json::to_value(env).unwrap());
+    }
+    let at = |i: usize| events[i].envelope.timestamp;
+
+    let backgrounded: we::ProcessBackgroundedPayload =
+        serde_json::from_value(mapped[0].payload.clone()).unwrap();
+    assert_eq!(backgrounded.process_id.as_str(), process.to_string());
+    assert_eq!(
+        backgrounded.tool_execution_id.unwrap().as_str(),
+        tool.to_string()
+    );
+    assert_eq!(backgrounded.description, "run the tests");
+    assert!(backgrounded.promoted);
+
+    let started: we::MonitorEventPayload =
+        serde_json::from_value(mapped[1].payload.clone()).unwrap();
+    let m = &started.monitor;
+    assert_eq!(m.process_id.as_str(), process.to_string());
+    assert_eq!(m.session_id.as_str(), session.to_string());
+    assert_eq!(m.status.as_str(), "running");
+    assert_eq!(
+        (m.description.as_str(), m.command.as_str()),
+        ("ticker", "bash ticker.sh")
+    );
+    assert_eq!(m.timeout_ms, 90_000);
+    assert_eq!(m.filter.as_deref(), Some("tick"));
+    assert!(m.wake);
+    assert_eq!(m.events_delivered, 0);
+    assert_eq!(m.created_at, Some(at(1)));
+    assert_eq!(
+        m.deadline_at,
+        Some(at(1) + chrono::Duration::milliseconds(90_000))
+    );
+    assert!(m.ended_at.is_none() && m.exit_code.is_none());
+    assert!(started.message.is_none());
+
+    let output: we::MonitorOutputPayload =
+        serde_json::from_value(mapped[2].payload.clone()).unwrap();
+    assert_eq!(output.process_id.as_str(), process.to_string());
+    assert_eq!(
+        (
+            output.batch_index,
+            output.line_count,
+            output.truncated_lines
+        ),
+        (1, 2, 5)
+    );
+    assert_eq!(output.text, "tick 1\ntick 2\n");
+
+    let ended: we::MonitorEventPayload = serde_json::from_value(mapped[3].payload.clone()).unwrap();
+    let m = &ended.monitor;
+    assert_eq!(m.process_id.as_str(), process.to_string());
+    assert_eq!(m.session_id.as_str(), session.to_string());
+    assert_eq!(m.status.as_str(), "failed");
+    assert_eq!(m.exit_code, Some(3));
+    assert_eq!(m.events_delivered, 1);
+    assert_eq!(m.ended_at, Some(at(3)));
+    // What only `monitor.started` knows takes neutral values.
+    assert_eq!((m.description.as_str(), m.command.as_str()), ("", ""));
+    assert_eq!((m.timeout_ms, m.wake), (0, false));
+    assert!(m.filter.is_none() && m.created_at.is_none() && m.deadline_at.is_none());
+    // The notice is bounded like every other free-text message.
+    let message = ended.message.expect("the end notice");
+    assert!(message.starts_with("Monitor \"ticker\" script failed (exit 3)"));
+    assert!(message.chars().count() <= 513, "{}", message.len());
+    assert!(message.ends_with('…'));
+
+    // Every end reason maps to the monitor status of the same name.
+    for reason in [
+        MonitorEndReason::Expired,
+        MonitorEndReason::Exited,
+        MonitorEndReason::Failed,
+        MonitorEndReason::Stopped,
+        MonitorEndReason::Lost,
+    ] {
+        let ev = Event::from_new(
+            ctx.event(
+                &cmd,
+                session,
+                EventPayload::MonitorEnded(MonitorEndedPayload {
+                    process_id: process,
+                    reason,
+                    exit_code: None,
+                    events_delivered: 0,
+                    message: "ended".into(),
+                }),
+            )
+            .unwrap(),
+            Sequence::new(100).unwrap(),
+        );
+        let env = event_payload::envelopes_strict(ports, [&ev])
+            .await
+            .unwrap()
+            .remove(0);
+        assert_eq!(env.payload["monitor"]["status"], reason.as_str());
+        assert!(env.payload["monitor"].get("exit_code").is_none());
+    }
     ts.shutdown().await;
 }
 

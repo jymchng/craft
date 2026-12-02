@@ -378,6 +378,11 @@ define_events! {
     SessionRewound => ("session.rewound", SessionRewoundPayload, Session),
     FilesRestored => ("files.restored", FilesRestoredPayload, Files),
     SnapshotPruned => ("snapshot.pruned", SnapshotPrunedPayload, Snapshot),
+    // ---- background work (WP5, see background-work.md) ----
+    ProcessBackgrounded => ("process.backgrounded", ProcessBackgroundedPayload, Process),
+    MonitorStarted => ("monitor.started", MonitorStartedPayload, Process),
+    MonitorOutput => ("monitor.output", MonitorOutputPayload, Process),
+    MonitorEnded => ("monitor.ended", MonitorEndedPayload, Process),
 }
 
 impl EventType {
@@ -514,6 +519,13 @@ mod tests {
     const CRAFT_EVENT_NAMES: &[&str] = &["session.permission_mode.changed"];
     /// The checkpoint-and-rewind additions (ADR 0021), after the PRD 04 set.
     const REWIND_EVENT_NAMES: &[&str] = &["session.rewound", "files.restored", "snapshot.pruned"];
+    /// Background-work additions (WP5), after the rewind set.
+    const BACKGROUND_EVENT_NAMES: &[&str] = &[
+        "process.backgrounded",
+        "monitor.started",
+        "monitor.output",
+        "monitor.ended",
+    ];
 
     #[test]
     fn catalog_matches_prd_exactly() {
@@ -523,6 +535,7 @@ mod tests {
             .chain(PRD04_EVENT_NAMES)
             .chain(CRAFT_EVENT_NAMES)
             .chain(REWIND_EVENT_NAMES)
+            .chain(BACKGROUND_EVENT_NAMES)
             .copied()
             .collect();
         assert_eq!(catalog, expected);
@@ -530,7 +543,7 @@ mod tests {
         assert_eq!(PRD04_EVENT_NAMES.len(), 35);
         assert_eq!(
             EventType::ALL.len(),
-            85 + CRAFT_EVENT_NAMES.len() + REWIND_EVENT_NAMES.len()
+            85 + CRAFT_EVENT_NAMES.len() + REWIND_EVENT_NAMES.len() + BACKGROUND_EVENT_NAMES.len()
         );
     }
 
@@ -589,6 +602,12 @@ mod tests {
                     && seg.bytes().all(|b| b.is_ascii_lowercase() || b == b'_')),
                 "{t}"
             );
+            // Monitors are background processes: `monitor.*` is in the
+            // process category (WP5).
+            if t.as_str().starts_with("monitor.") {
+                assert_eq!(t.category(), EventCategory::Process, "{t}");
+                continue;
+            }
             assert!(t.as_str().starts_with(match t.category() {
                 EventCategory::Session => "session.",
                 EventCategory::Turn => "turn.",

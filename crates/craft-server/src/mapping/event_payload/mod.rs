@@ -315,6 +315,12 @@ impl Needs {
             | P::SessionRewound(_)
             | P::FilesRestored(_)
             | P::SnapshotPruned(_)
+            // Background work (WP5): built from the event alone (see
+            // `resources`; the server has no background-task port yet).
+            | P::ProcessBackgrounded(_)
+            | P::MonitorStarted(_)
+            | P::MonitorOutput(_)
+            | P::MonitorEnded(_)
             | P::Unknown(_) => {}
             P::ReplayCreated(p) => {
                 self.replays.insert(p.replay_id);

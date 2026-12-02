@@ -38,6 +38,15 @@ async fn idempotency_store_contract() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn background_store_contract() {
+    contract::background::run(|| async {
+        Arc::new(craft_application::memory::MemoryBackgroundStore::new())
+            as Arc<dyn craft_application::ports::BackgroundStore>
+    })
+    .await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn all_suites_via_run_all() {
     contract::run_all(memory).await;
 }

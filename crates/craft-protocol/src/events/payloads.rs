@@ -8,8 +8,8 @@
 use serde::{Deserialize, Serialize};
 
 use crate::dto::{
-    AgentDelegation, ApprovalRequest, Attachment, ExecutionMode, Item, LogChunk, PermissionMode,
-    Process, Runtime, Session, SessionStatus, Turn,
+    AgentDelegation, ApprovalRequest, Attachment, ExecutionMode, Item, LogChunk, Monitor,
+    PermissionMode, Process, Runtime, Session, SessionStatus, Turn,
 };
 use crate::ids::{ProcessId, ToolExecutionId, UserId};
 
@@ -114,6 +114,47 @@ pub struct AgentEventPayload {
 pub struct ProcessEventPayload {
     /// The process after the change.
     pub process: Process,
+}
+
+/// Payload of `process.backgrounded`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ProcessBackgroundedPayload {
+    /// Process.
+    pub process_id: ProcessId,
+    /// Tool call that started or was promoted into the process.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tool_execution_id: Option<ToolExecutionId>,
+    /// Short description (untrusted).
+    pub description: String,
+    /// The call was moved to the background while running (`tool.background`).
+    #[serde(default)]
+    pub promoted: bool,
+}
+
+/// Payload of `monitor.started` and `monitor.ended`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct MonitorEventPayload {
+    /// The monitor after the change.
+    pub monitor: Monitor,
+    /// The end notice delivered to the session (`monitor.ended` only).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub message: Option<String>,
+}
+
+/// Payload of `monitor.output`: one batch (a burst) of stdout lines.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MonitorOutputPayload {
+    /// The monitor's process.
+    pub process_id: ProcessId,
+    /// 1-based batch index within the monitor.
+    pub batch_index: u64,
+    /// Lines in `text`.
+    pub line_count: u32,
+    /// Lines of the burst cut by the per-event cap.
+    #[serde(default)]
+    pub truncated_lines: u32,
+    /// Redacted output (untrusted).
+    pub text: String,
 }
 
 /// Payload of `process.output`.

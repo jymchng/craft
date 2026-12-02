@@ -25,6 +25,7 @@ use crate::state::ServerShared;
 
 mod agent;
 mod auth;
+mod background;
 mod checkpoint;
 mod client;
 mod controls;
@@ -82,6 +83,12 @@ pub(crate) async fn route(call: &Call<'_>, request: Request) -> HandlerResult<Re
     // Agent-hub capabilities span the `feed`, `hub` and `session` namespaces.
     if hub::handles(&request) {
         return hub::handle(call, request).await;
+    }
+    if matches!(
+        request,
+        Request::MonitorList(_) | Request::MonitorStop(_) | Request::ToolBackground(_)
+    ) {
+        return background::handle(call, request).await;
     }
     match request.method().namespace() {
         "system" => system::handle(call, request).await,

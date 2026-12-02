@@ -12,6 +12,7 @@
 pub mod agent_catalog;
 pub mod approval;
 pub mod attachment;
+pub mod background;
 pub mod catalog;
 pub mod compaction;
 pub mod context;
@@ -48,6 +49,10 @@ pub use approval::{ApprovalService, ApprovalSweeper, DecisionResult, SweepReport
 pub use attachment::{
     AttachRequest, AttachResult, AttachmentService, ClientCapabilities, ClientHello, Negotiated,
     Presence, Registration, ServerCapabilities,
+};
+pub use background::{
+    BACKGROUND_NOTICES_CLOSE, BACKGROUND_NOTICES_OPEN, DispatchOutcome, NoticeConfig,
+    NoticeDispatcher,
 };
 pub use catalog::{CatalogService, ModelCatalog, ModelLookup, NoModelCatalog, ProviderEntry};
 pub use compaction::{

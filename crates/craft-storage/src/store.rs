@@ -53,6 +53,11 @@ const EMBEDDED: &[(i64, &str, &str)] = &[
         "file_snapshots",
         include_str!("../migrations/0004_file_snapshots.sql"),
     ),
+    (
+        10,
+        "background_work",
+        include_str!("../migrations/0010_background_work.sql"),
+    ),
     (11, "hub", include_str!("../migrations/0011_hub.sql")),
 ];
 
@@ -78,7 +83,7 @@ pub fn embedded_migrator() -> Migrator {
 /// The newest schema version this build knows.
 #[must_use]
 pub fn latest_schema_version() -> i64 {
-    EMBEDDED.last().map_or(0, |(v, _, _)| *v)
+    EMBEDDED.iter().map(|(v, _, _)| *v).max().unwrap_or(0)
 }
 
 /// Size limits copied out of the configuration for the hot paths.

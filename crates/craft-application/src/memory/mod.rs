@@ -43,6 +43,7 @@ use crate::ports::{BlobInfo, ContentHash, PageCursor, PageRequest, PortResult, S
 mod api_tokens;
 mod approvals;
 mod artifacts;
+mod background;
 mod events;
 mod file_snapshots;
 mod hub;
@@ -58,6 +59,8 @@ pub use file_snapshots::{
 };
 
 use state::State;
+
+pub use background::MemoryBackgroundStore;
 
 /// Blob storage lives apart from the main state so that unit-of-work commits
 /// do not clone blobs.

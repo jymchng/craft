@@ -74,7 +74,9 @@ use crate::connection::{ClientRegistry, CloseReason, ConnectionTable};
 use crate::dispatch::Dispatcher;
 use crate::error::ServerError;
 use crate::metrics::ServerMetrics;
-use crate::ports::{ProcessControl, UnavailableProcessControl};
+use crate::ports::{
+    BackgroundControl, ProcessControl, UnavailableBackgroundControl, UnavailableProcessControl,
+};
 use crate::state::{Lifecycle, ServerInfo, ServerShared};
 use crate::transport::TransportEnv;
 use craft_application::ports::SkillCatalog;
@@ -88,6 +90,7 @@ pub struct ServerBuilder {
     process: Option<Arc<dyn ProcessControl>>,
     skills: Option<Arc<dyn SkillCatalog>>,
     rewind: Option<Arc<craft_application::services::RewindService>>,
+    background: Option<Arc<dyn BackgroundControl>>,
     metrics: Option<MetricsRegistry>,
     relay: Option<RelayHandle>,
     sweeper: Option<SweeperHandle>,
@@ -148,6 +151,13 @@ impl ServerBuilder {
         rewind: Arc<craft_application::services::RewindService>,
     ) -> Self {
         self.rewind = Some(rewind);
+        self
+    }
+
+    /// The background-work backend (defaults to "unavailable").
+    #[must_use]
+    pub fn background_control(mut self, background: Arc<dyn BackgroundControl>) -> Self {
+        self.background = Some(background);
         self
     }
 
@@ -230,6 +240,9 @@ impl ServerBuilder {
                 .unwrap_or_else(|| Arc::new(UnavailableProcessControl)),
             skills: self.skills,
             rewind: self.rewind,
+            background: self
+                .background
+                .unwrap_or_else(|| Arc::new(UnavailableBackgroundControl)),
             lifecycle: Arc::new(Lifecycle::new()),
             owner: tokio::sync::OnceCell::new(),
         });

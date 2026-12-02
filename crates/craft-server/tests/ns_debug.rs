@@ -319,11 +319,14 @@ async fn process_reads_and_controlled_mutations() {
         -32003,
     )
     .await;
-    // logs are not implemented
-    let e = fx
-        .err("process.logs", json!({"process_id": rec.id.to_string()}))
-        .await;
-    assert_eq!(e["data"]["details"]["not_implemented"], true);
+    // logs are authorized like `process.get`, then answered by the backend;
+    // this fake has no log store (`unsupported_capability`)
+    fx.err_code(
+        "process.logs",
+        json!({"process_id": rec.id.to_string()}),
+        -32009,
+    )
+    .await;
     fx.shutdown().await;
 }
 

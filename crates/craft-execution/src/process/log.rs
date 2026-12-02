@@ -146,49 +146,28 @@ impl LogBuffer {
     /// Chunks at or after `offset`, at most `max_bytes` of text.
     #[must_use]
     pub fn since(&self, offset: u64, max_bytes: usize) -> LogSlice {
+        self.since_filtered(offset, max_bytes, None)
+    }
+
+    /// Like [`LogBuffer::since`], restricted to one stream when `stream` is
+    /// set. Chunks of the other stream are skipped but `next_offset` still
+    /// advances past them, so paging with a filter always terminates.
+    #[must_use]
+    pub fn since_filtered(
+        &self,
+        offset: u64,
+        max_bytes: usize,
+        stream: Option<StreamKind>,
+    ) -> LogSlice {
         let inner = self.lock();
         let first_retained = inner.chunks.front().map_or(inner.next_offset, |c| c.offset);
-        let missed_bytes = first_retained.saturating_sub(offset);
-        let start = offset.max(first_retained);
-        let mut out = Vec::new();
-        let mut budget = max_bytes;
-        let mut next = start;
+        let mut collector = SliceCollector::new(offset, first_retained, max_bytes, stream);
         for chunk in &inner.chunks {
-            if chunk.end() <= start {
-                continue;
-            }
-            if budget == 0 {
-                break;
-            }
-            let skip = ceil_boundary(
-                &chunk.text,
-                usize::try_from(start.saturating_sub(chunk.offset)).unwrap_or(0),
-            );
-            let avail = &chunk.text[skip..];
-            let take = if avail.len() <= budget {
-                avail.len()
-            } else {
-                floor_boundary(avail, budget)
-            };
-            if take == 0 {
-                break;
-            }
-            out.push(LogChunk {
-                offset: chunk.offset + skip as u64,
-                stream: chunk.stream,
-                text: avail[..take].to_owned(),
-            });
-            budget -= take;
-            next = chunk.offset + (skip + take) as u64;
-            if take < avail.len() {
+            if !collector.offer(chunk) {
                 break;
             }
         }
-        LogSlice {
-            chunks: out,
-            next_offset: next,
-            missed_bytes,
-        }
+        collector.finish()
     }
 
     /// The most recent `max_bytes` of text.
@@ -199,6 +178,95 @@ impl LogBuffer {
         let mut slice = self.since(from, max_bytes.max(1));
         slice.missed_bytes = 0;
         slice
+    }
+}
+
+/// Builds a [`LogSlice`] from chunks offered in offset order.
+///
+/// Shared by the in-memory ring and the on-disk log so both have exactly the
+/// same paging semantics: a chunk starting before the requested offset is
+/// trimmed at a character boundary, at most `max_bytes` of text are returned
+/// (cut at a character boundary), and chunks of a filtered-out stream advance
+/// `next_offset` without contributing text.
+#[derive(Debug)]
+pub(crate) struct SliceCollector {
+    start: u64,
+    budget: usize,
+    next: u64,
+    missed_bytes: u64,
+    stream: Option<StreamKind>,
+    chunks: Vec<LogChunk>,
+}
+
+impl SliceCollector {
+    /// `offset` is the requested offset, `first_retained` the offset of the
+    /// first byte still stored (earlier bytes were discarded).
+    pub(crate) fn new(
+        offset: u64,
+        first_retained: u64,
+        max_bytes: usize,
+        stream: Option<StreamKind>,
+    ) -> Self {
+        let start = offset.max(first_retained);
+        Self {
+            start,
+            budget: max_bytes,
+            next: start,
+            missed_bytes: first_retained.saturating_sub(offset),
+            stream,
+            chunks: Vec::new(),
+        }
+    }
+
+    /// Offer the next chunk. Returns `false` once the slice is complete and
+    /// no later chunk can change it.
+    pub(crate) fn offer(&mut self, chunk: &LogChunk) -> bool {
+        if chunk.end() <= self.start {
+            return true;
+        }
+        if self.budget == 0 {
+            return false;
+        }
+        if self.stream.is_some_and(|s| s != chunk.stream) {
+            self.next = self.next.max(chunk.end());
+            return true;
+        }
+        let skip = ceil_boundary(
+            &chunk.text,
+            usize::try_from(self.start.saturating_sub(chunk.offset)).unwrap_or(usize::MAX),
+        );
+        let avail = &chunk.text[skip..];
+        if avail.is_empty() {
+            // The offset fell inside the chunk's last character: nothing of
+            // it remains, but paging must still move past it.
+            self.next = self.next.max(chunk.end());
+            return true;
+        }
+        let take = if avail.len() <= self.budget {
+            avail.len()
+        } else {
+            floor_boundary(avail, self.budget)
+        };
+        if take == 0 {
+            return false;
+        }
+        self.chunks.push(LogChunk {
+            offset: chunk.offset + skip as u64,
+            stream: chunk.stream,
+            text: avail[..take].to_owned(),
+        });
+        self.budget -= take;
+        self.next = chunk.offset + (skip + take) as u64;
+        take == avail.len()
+    }
+
+    /// The collected slice.
+    pub(crate) fn finish(self) -> LogSlice {
+        LogSlice {
+            chunks: self.chunks,
+            next_offset: self.next,
+            missed_bytes: self.missed_bytes,
+        }
     }
 }
 

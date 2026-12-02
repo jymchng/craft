@@ -322,3 +322,8 @@ The same safety rules as the earlier Claude Code studies apply:
 - sandbox repositories only;
 - the user's own sessions are not touched;
 - settings are restored, with hashes reported.
+
+### 2026-12-02: owner decisions on session equivalence
+
+- Every session is equivalent to every other session. Subagents, child sessions and child workflows are never narrowed or clamped against their parent: not tool permissions, permission mode or budgets. This is not a security issue. Removal of the existing clamps (`spawn_child` and `overlay_on` budgets, the delegation adapter's remaining-budget clamp, and the reverted attenuation fix) is assigned to the subagent-parity engineer.
+- Skills `allowed-tools` follows Claude Code. The listed tools are pre-approved while the skill is active, and they no longer narrow the turn's tools. This is queued for after `integration-wave-1`. It touches `craft-skills` (`tool_limit`), the runtime `tool_specs` narrowing, and the permission broker (a skill-scoped pre-approval), with docs in `docs/extensions/skills.md` and ADR 0016.

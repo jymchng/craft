@@ -282,6 +282,12 @@ pub enum Command {
         #[command(subcommand)]
         command: ModelCommand,
     },
+    /// List, show, save, edit and transfer agentic memory, and show resolved instruction files
+    Memory {
+        /// Memory command.
+        #[command(subcommand)]
+        command: MemoryCommand,
+    },
     /// Show, validate and migrate configuration (works without a daemon)
     Config {
         /// Config command.
@@ -1070,6 +1076,301 @@ pub enum ModelCommand {
         /// Pagination.
         #[command(flatten)]
         page: PageArgs,
+    },
+}
+
+/// Help shared by the memory commands about which scopes a context reaches.
+const MEMORY_CONTEXT_HELP: &str = "Memory calls name a context: --session, --workspace or \
+    --project (at most one). It decides which scopes are reachable: none reaches only your \
+    `user` scope; --project adds `project`; --workspace adds `project` and `workspace`; \
+    --session adds the session's project, workspace, the session and its ancestors.\n\n\
+    An entry is addressed by its id (mem_...) or by its name; with a name, --scope picks the \
+    scope kind when several scopes hold the same name. Memory text is untrusted (it may be \
+    model-written): control characters are removed before it is printed.";
+
+/// The context of a memory call (at most one of the three).
+#[derive(Debug, Clone, Default, Args)]
+#[group(multiple = false)]
+pub struct MemoryContextArgs {
+    /// Session context (ses_...): the user scope plus the session's project, workspace, itself and its ancestors
+    #[arg(long, value_name = "ID")]
+    pub session: Option<String>,
+    /// Workspace context (wks_...): the user scope plus the workspace's project and the workspace
+    #[arg(long, value_name = "ID")]
+    pub workspace: Option<String>,
+    /// Project context (prj_...): the user scope plus the project scope
+    #[arg(long, value_name = "ID")]
+    pub project: Option<String>,
+}
+
+/// Memory scope kinds.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
+pub enum MemoryScopeArg {
+    /// The user, across projects
+    User,
+    /// Every session of the project
+    Project,
+    /// Sessions of one workspace
+    Workspace,
+    /// One session and its descendants
+    Session,
+    /// Sessions running one agent profile
+    Agent,
+}
+
+impl MemoryScopeArg {
+    /// The protocol wire name.
+    #[must_use]
+    pub fn wire(self) -> &'static str {
+        match self {
+            Self::User => "user",
+            Self::Project => "project",
+            Self::Workspace => "workspace",
+            Self::Session => "session",
+            Self::Agent => "agent",
+        }
+    }
+}
+
+/// Memory types.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
+pub enum MemoryTypeArg {
+    /// About the user (role, expertise, preferences)
+    User,
+    /// Guidance the user gave about how to work
+    Feedback,
+    /// Facts about the project not derivable from the repository
+    Project,
+    /// Pointers to external resources
+    Reference,
+}
+
+impl MemoryTypeArg {
+    /// The protocol wire name.
+    #[must_use]
+    pub fn wire(self) -> &'static str {
+        match self {
+            Self::User => "user",
+            Self::Feedback => "feedback",
+            Self::Project => "project",
+            Self::Reference => "reference",
+        }
+    }
+}
+
+/// Status filter of `craft memory list`.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, ValueEnum)]
+pub enum MemoryStatusArg {
+    /// Active entries
+    #[default]
+    Active,
+    /// Deleted entries (tombstones; restorable)
+    Deleted,
+    /// Both
+    Any,
+}
+
+impl MemoryStatusArg {
+    /// The protocol wire name.
+    #[must_use]
+    pub fn wire(self) -> &'static str {
+        match self {
+            Self::Active => "active",
+            Self::Deleted => "deleted",
+            Self::Any => "any",
+        }
+    }
+}
+
+/// What `craft memory import` does with a name that is already active.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, ValueEnum)]
+pub enum MemoryConflictArg {
+    /// Keep the existing entry
+    #[default]
+    Skip,
+    /// Overwrite its description and body
+    Update,
+}
+
+impl MemoryConflictArg {
+    /// The protocol wire name.
+    #[must_use]
+    pub fn wire(self) -> &'static str {
+        match self {
+            Self::Skip => "skip",
+            Self::Update => "update",
+        }
+    }
+}
+
+/// `craft memory ...`.
+#[derive(Debug, Subcommand)]
+pub enum MemoryCommand {
+    /// List memory entries (never their bodies)
+    #[command(after_long_help = MEMORY_CONTEXT_HELP)]
+    List {
+        /// Context.
+        #[command(flatten)]
+        context: MemoryContextArgs,
+        /// Only these scope kinds (repeatable)
+        #[arg(long = "scope", value_enum, value_name = "KIND")]
+        scopes: Vec<MemoryScopeArg>,
+        /// Only these types (repeatable)
+        #[arg(long = "type", value_enum, value_name = "TYPE")]
+        types: Vec<MemoryTypeArg>,
+        /// Which entries to list
+        #[arg(long, value_enum, default_value = "active")]
+        status: MemoryStatusArg,
+        /// Pagination.
+        #[command(flatten)]
+        page: PageArgs,
+    },
+    /// Show one entry with its body (and with --history, its revisions)
+    #[command(after_long_help = MEMORY_CONTEXT_HELP)]
+    Show {
+        /// Entry name or id (mem_...)
+        target: String,
+        /// Context.
+        #[command(flatten)]
+        context: MemoryContextArgs,
+        /// With a name: the scope kind to look in
+        #[arg(long, value_enum, value_name = "KIND")]
+        scope: Option<MemoryScopeArg>,
+        /// Show a past revision instead of the current one
+        #[arg(long, value_name = "N")]
+        revision: Option<u32>,
+        /// Also list every revision (change, actor, taint, time)
+        #[arg(long)]
+        history: bool,
+    },
+    /// Save a new entry (the text comes from TEXT, --body, --file or --file -)
+    #[command(after_long_help = MEMORY_CONTEXT_HELP)]
+    Save {
+        /// The body text
+        #[arg(conflicts_with_all = ["body", "file"])]
+        text: Option<String>,
+        /// Context.
+        #[command(flatten)]
+        context: MemoryContextArgs,
+        /// Slug name, [a-z0-9-]{1,64} (default: derived from the description or the text)
+        #[arg(long)]
+        name: Option<String>,
+        /// Type
+        #[arg(
+            long = "type",
+            value_enum,
+            default_value = "project",
+            value_name = "TYPE"
+        )]
+        memory_type: MemoryTypeArg,
+        /// Scope kind (default: the server's, `user` for type user and `project` otherwise)
+        #[arg(long, value_enum, value_name = "KIND")]
+        scope: Option<MemoryScopeArg>,
+        /// One-line hook shown in the index (default: the first line of the body)
+        #[arg(long, value_name = "TEXT")]
+        description: Option<String>,
+        /// The body text
+        #[arg(long, value_name = "TEXT", conflicts_with = "file")]
+        body: Option<String>,
+        /// Read the body from this file (`-`: standard input)
+        #[arg(long, value_name = "FILE")]
+        file: Option<PathBuf>,
+    },
+    /// Change an entry; without content flags, edit its body in $VISUAL or $EDITOR
+    #[command(after_long_help = MEMORY_CONTEXT_HELP)]
+    Edit {
+        /// Entry name or id (mem_...)
+        target: String,
+        /// Context.
+        #[command(flatten)]
+        context: MemoryContextArgs,
+        /// With a name: the scope kind to look in
+        #[arg(long, value_enum, value_name = "KIND")]
+        scope: Option<MemoryScopeArg>,
+        /// New one-line description
+        #[arg(long, value_name = "TEXT")]
+        description: Option<String>,
+        /// New body text (replaces it whole)
+        #[arg(long, value_name = "TEXT", conflicts_with = "file")]
+        body: Option<String>,
+        /// Read the new body from this file (`-`: standard input)
+        #[arg(long, value_name = "FILE")]
+        file: Option<PathBuf>,
+        /// New name
+        #[arg(long, value_name = "NAME")]
+        rename: Option<String>,
+        /// Fail with a conflict unless the entry is at this revision
+        #[arg(long, value_name = "N")]
+        expected_revision: Option<u32>,
+    },
+    /// Delete an entry (a reversible tombstone; restore it with `craft memory restore`)
+    #[command(after_long_help = MEMORY_CONTEXT_HELP)]
+    Rm {
+        /// Entry name or id (mem_...)
+        target: String,
+        /// Context.
+        #[command(flatten)]
+        context: MemoryContextArgs,
+        /// With a name: the scope kind to look in
+        #[arg(long, value_enum, value_name = "KIND")]
+        scope: Option<MemoryScopeArg>,
+        /// Why (kept in the history; one line, at most 200 characters)
+        #[arg(long, value_name = "TEXT")]
+        reason: Option<String>,
+    },
+    /// Make the content of a past revision current again (undo, or undelete)
+    #[command(after_long_help = MEMORY_CONTEXT_HELP)]
+    Restore {
+        /// Entry name or id (mem_...)
+        target: String,
+        /// Context.
+        #[command(flatten)]
+        context: MemoryContextArgs,
+        /// With a name: the scope kind to look in
+        #[arg(long, value_enum, value_name = "KIND")]
+        scope: Option<MemoryScopeArg>,
+        /// The revision whose content becomes current
+        #[arg(long, value_name = "N")]
+        revision: u32,
+    },
+    /// Write one scope as MEMORY.md plus one <name>.md per entry into a directory
+    #[command(after_long_help = MEMORY_CONTEXT_HELP)]
+    Export {
+        /// Target directory (created when missing)
+        dir: PathBuf,
+        /// Context.
+        #[command(flatten)]
+        context: MemoryContextArgs,
+        /// The scope to export
+        #[arg(long, value_enum, value_name = "KIND", default_value = "project")]
+        scope: MemoryScopeArg,
+        /// Replace existing regular files (symbolic links are never followed)
+        #[arg(long)]
+        force: bool,
+    },
+    /// Import the *.md files of a directory (the layout `export` writes)
+    #[command(after_long_help = MEMORY_CONTEXT_HELP)]
+    Import {
+        /// Source directory (not recursive; symbolic links are skipped)
+        dir: PathBuf,
+        /// Context.
+        #[command(flatten)]
+        context: MemoryContextArgs,
+        /// Target scope for every file (default: `user` for type user, `project` otherwise)
+        #[arg(long, value_enum, value_name = "KIND")]
+        scope: Option<MemoryScopeArg>,
+        /// What to do with a name that is already active
+        #[arg(long, value_enum, default_value = "skip")]
+        on_conflict: MemoryConflictArg,
+    },
+    /// List the instruction files (CLAUDE.md family) a session's model requests carry
+    Instructions {
+        /// Session id (ses_...)
+        #[arg(long, value_name = "ID")]
+        session: String,
+        /// Also print each file's injected text
+        #[arg(long)]
+        content: bool,
     },
 }
 

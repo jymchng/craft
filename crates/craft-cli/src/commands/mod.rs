@@ -14,6 +14,7 @@ pub mod execution;
 pub mod headless;
 pub mod init;
 pub mod launch;
+pub mod memory;
 pub mod permission;
 pub mod process;
 pub mod project;
@@ -69,6 +70,7 @@ pub async fn dispatch(ctx: &mut Ctx, command: Option<Command>) -> Result<(), Cli
         Some(Command::Permission { command }) => permission::run(ctx, command).await,
         Some(Command::Provider { command }) => catalog::run_provider(ctx, command).await,
         Some(Command::Model { command }) => catalog::run_model(ctx, command).await,
+        Some(Command::Memory { command }) => memory::run(ctx, command).await,
         Some(Command::Config { command }) => config::run(ctx, command),
         Some(Command::Execution { command }) => execution::run(ctx, command).await,
         Some(Command::Replay { command }) => replay::run(ctx, command).await,

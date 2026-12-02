@@ -258,3 +258,41 @@ Agent Hub verification is complete (§13 of `docs/tui/agent-hub-research.md`).
 **Leftover for the owner (not touched by agents):**
 - Probe job `b3628b76` in the isolated config `/root/.cache/craft-ux-research/claude-config`. Remove it with `CLAUDE_CONFIG_DIR=… claude rm b3628b76`.
 - That config's supervisor is still running (pid 7209), plus an orphaned pty-host (pids 4092916 and 4093003).
+
+### 2026-12-02: next implementation wave (Opus)
+
+An integration agent is merging 9 finished branches. In order: approvals/modes, skills, orchestration, replay, `craft-worker` (daemon `compose/stack.rs` refactor), Agent Hub screen, TUI ergonomics, real-process e2e, headless `-p`. It also applies the owner's skills decisions: the TUI compile fix is approved, and the integrity default is `Warn`.
+
+**Started now (independent of the integration):**
+- Wave 6 CI, release packaging, systemd unit and crate metadata (Opus).
+- Wave 7 preparation: an agenthicc workflow-engine study mapped to PRD 05 and Craft primitives (Sonnet).
+
+**Queued until the integration lands on `main`** (they edit files the integration rewrites):
+1. **TUI wiring of daemon capabilities.**
+   - Session controls: `/model`, `/compact`, a context-usage segment, `@` file completion via `workspace.list_files`, `/diff`.
+   - Approvals: prompt options from `offered_scopes`, grant feedback, a mode indicator, the Shift+Tab mode cycle, `/plan`, `/permissions`.
+   - `/skills` and skill activation.
+2. **TUI subagent display (Claude Code parity).** Built from `docs/research/tui/claude-code-subagents.md`:
+   - an agent panel under the prompt;
+   - a `← N agents · M background tasks` footer;
+   - a tasks dialog and agent detail view;
+   - `AgentResult` rendering;
+   - queued/resumed message-child.
+3. **Subagent parity, daemon side.**
+   - A loader for custom agent definitions (`.claude/agents/*.md`, `.agents/`).
+   - `DelegationLimits` in config, defaulting to depth 3 and 20 concurrent.
+   - Token and cost roll-up to the parent; child counts on `SessionSummary`.
+   - A sequenced `agent.progress`; enforcement of `timed_out`.
+4. **WP5 background work and Monitor.**
+   - `process.logs`/stop.
+   - A durable monitor record with a deadline.
+   - Promoting a running tool to the background (Ctrl+B).
+   - The live tool-output tail in the TUI.
+5. **Hub capabilities** (agent-hub-research §12):
+   - a daemon-wide feed;
+   - `permission.list` without a session;
+   - attention/unseen state;
+   - session activity and usage on the summary.
+6. **Hardening.**
+   - Deterministic timing tests: `animation_frames_stay_within_the_budget`, `live_event_delivery_latency_is_within_budget`, `latency_targets`, `e2e_isolation`.
+   - A security review of the merged tree (Sonnet).

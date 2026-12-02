@@ -1613,7 +1613,9 @@ A workflow's limits must be bounded by system resource limits (nesting depth, co
 
 A child workflow inherits every budget it does not set from its parent and keeps the budgets it sets itself. Its budgets are not clamped to the parent's remaining budget (§3.6).
 
-Each run's budget consumption is accounted separately and must be observable.
+Each run's budget consumption is accounted separately.
+
+Budget consumption must be observable.
 
 ---
 

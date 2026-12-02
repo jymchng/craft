@@ -54,6 +54,7 @@ use crate::layouts;
 use crate::navigation::routes;
 use crate::screens::conversation::completion::{self, Completion, CompletionKind};
 use crate::screens::conversation::prompt::{self, Decision};
+use crate::screens::rewind::{PickerOutcome, RewindPicker};
 use crate::screens::{Screen, UpdateContext};
 use crate::state::ui::StashedDraft;
 use crate::state::ui::{MAX_FIELD_CHARS, MAX_QUEUED_INPUTS, MAX_SESSION_STACK};
@@ -331,6 +332,7 @@ impl<'a> Cx<'a> {
         };
         let mut scopes = match &self.state.ui.overlays.dialog {
             Some(Dialog::Confirm { .. }) => vec![KeyScope::component("dialog")],
+            Some(Dialog::Rewind(_)) => vec![KeyScope::component("list")],
             // On the conversation the screen itself adds the prompt's scope
             // in front of the composer's; over another screen the prompt
             // has the keys to itself.
@@ -823,6 +825,9 @@ impl<'a> Cx<'a> {
     /// Routes a generic presentation action to the focused layer: the dialog
     /// when one is open, otherwise the current screen.
     fn focused(&mut self, action: &UiAction) {
+        if self.rewind_input(action) {
+            return;
+        }
         let confirming = matches!(self.state.ui.overlays.dialog, Some(Dialog::Confirm { .. }));
         if confirming {
             if matches!(action, UiAction::Cancel) {
@@ -1230,12 +1235,62 @@ impl<'a> Cx<'a> {
             );
         }
         if busy {
+            // Esc while a turn runs interrupts it; it never arms the rewind
+            // picker.
+            self.state.ui.conversation.rewind_armed = None;
             self.push(AppCommand::Interrupt);
             return;
         }
         if !dismissed && returned == 0 {
+            // Esc Esc on an empty composer with no running turn: the rewind
+            // picker (the first press arms it).
+            if self.rewind_on_double_escape() {
+                return;
+            }
             self.push(UiAction::Cancel);
         }
+    }
+
+    /// Esc Esc on an empty composer with no active turn opens the rewind
+    /// picker (Claude Code parity). Returns whether the second press did.
+    fn rewind_on_double_escape(&mut self) -> bool {
+        let now = self.state.now;
+        let idle = self.on_conversation()
+            && self.state.ui.overlays.dialog.is_none()
+            && self.state.ui.conversation.composer.is_empty()
+            && self.state.view().is_some_and(|v| v.active_turn().is_none());
+        let conversation = &mut self.state.ui.conversation;
+        if !idle {
+            conversation.rewind_armed = None;
+            return false;
+        }
+        if conversation.rewind_armed.is_some_and(|until| now <= until) {
+            conversation.rewind_armed = None;
+            self.push(AppCommand::OpenRewind);
+            return true;
+        }
+        conversation.rewind_armed = Some(now + chrono::Duration::milliseconds(800));
+        false
+    }
+
+    /// Routes a presentation action to the rewind picker when it is open.
+    fn rewind_input(&mut self, action: &UiAction) -> bool {
+        let Some(Dialog::Rewind(picker)) = self.state.ui.overlays.dialog.as_mut() else {
+            return false;
+        };
+        match picker.reduce(action) {
+            PickerOutcome::Stay => {}
+            PickerOutcome::Close => self.close_dialog(),
+            PickerOutcome::Rewind { to_turn_id, mode } => {
+                self.close_dialog();
+                self.push(AppCommand::Rewind {
+                    to_turn_id,
+                    mode,
+                    force: false,
+                });
+            }
+        }
+        true
     }
 
     /// Ctrl+C: clear the draft; with nothing to clear, ask before leaving.
@@ -1517,6 +1572,26 @@ impl<'a> Cx<'a> {
             return;
         };
         let op = match command {
+            AppCommand::OpenRewind => {
+                self.state.ui.overlays.dialog = Some(Dialog::Rewind(Box::new(
+                    RewindPicker::loading(session_id.clone()),
+                )));
+                self.request(ClientRequest::ListCheckpoints { session_id });
+                return;
+            }
+            AppCommand::Rewind {
+                to_turn_id,
+                mode,
+                force,
+            } => {
+                self.request(ClientRequest::Rewind {
+                    session_id,
+                    to_turn_id,
+                    mode,
+                    force,
+                });
+                return;
+            }
             AppCommand::SendMessage(text) => return self.send_message(session_id, text),
             AppCommand::Steer(text) => return self.steer(session_id, text),
             AppCommand::Interrupt => {

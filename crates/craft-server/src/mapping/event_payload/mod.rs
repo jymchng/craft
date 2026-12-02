@@ -312,6 +312,9 @@ impl Needs {
             | P::WorkerLeaseExpired(_)
             | P::WorkerLost(_)
             | P::WorkerRecovered(_)
+            | P::SessionRewound(_)
+            | P::FilesRestored(_)
+            | P::SnapshotPruned(_)
             | P::Unknown(_) => {}
             P::ReplayCreated(p) => {
                 self.replays.insert(p.replay_id);

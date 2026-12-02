@@ -18,6 +18,7 @@
 //! Nothing here listens, recovers or accepts work: that is
 //! [`Daemon::start`](crate::Daemon::start).
 
+pub mod checkpoints;
 pub mod execution;
 pub mod mcp;
 pub mod providers;
@@ -124,6 +125,8 @@ pub struct Composition {
     pub mcp: craft_mcp::McpManager,
     /// Installed Agent Skills (runner context and `skill.list`).
     pub skills: SkillsAdapter,
+    /// Checkpoints and rewind (ADR 0021).
+    pub rewind: Arc<craft_application::services::RewindService>,
 }
 
 impl std::fmt::Debug for Composition {
@@ -190,6 +193,7 @@ pub async fn build(
         Arc::clone(&ids),
         ServiceLimits::default(),
     ));
+    let checkpoints = checkpoints::build(&config.checkpoints, paths, &ctx, &storage)?;
     let providers = providers::build(config, &redactor, Some(&metrics)).await?;
 
     let skills = skills::build(&options.skills);
@@ -236,6 +240,7 @@ pub async fn build(
         policies,
         Arc::new(services.replay.clone()),
         Arc::new(gateway.clone()),
+        checkpoints.hook.clone(),
     )?;
     let mcp = mcp::build(config, &tools.registry, &redactor)?;
 
@@ -308,5 +313,6 @@ pub async fn build(
         redactor,
         mcp,
         skills,
+        rewind: checkpoints.service,
     })
 }

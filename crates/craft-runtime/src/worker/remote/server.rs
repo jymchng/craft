@@ -32,10 +32,10 @@ use async_trait::async_trait;
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD as B64;
 use bytes::Bytes;
-use craft_application::ports::ReplayRecords;
 use craft_application::ports::{
     ArtifactStore, ContentHash, PortError, PortResult, ProviderUsageSink, WorkerGateway, WriteBatch,
 };
+use craft_application::ports::{FileMutation, FileMutationHook, ReplayRecords};
 use craft_application::services::Ports;
 use craft_domain::clock::Clock;
 use craft_domain::entities::FencingToken;
@@ -83,6 +83,9 @@ pub struct ControlServices {
     pub replay: Option<Arc<dyn ReplayRecords>>,
     /// The delegation tools' control-plane operations (`None`: refused).
     pub delegation: Option<Arc<dyn DelegationBackend>>,
+    /// Checkpoints: the file-mutation recorder (`None`: snapshots are
+    /// disabled; the calls succeed and record nothing).
+    pub file_hook: Option<Arc<dyn FileMutationHook>>,
 }
 
 impl fmt::Debug for ControlServices {
@@ -737,6 +740,19 @@ impl ConnectionHandler {
                 }
                 to_value(&found)
             }
+            // -- checkpoints --
+            WorkerRequest::FileMutationBefore { mutation } => {
+                if let Some(hook) = self.file_mutation(&mutation).await? {
+                    hook.before_mutation(&mutation).await;
+                }
+                Ok(Value::Null)
+            }
+            WorkerRequest::FileMutationAfter { mutation } => {
+                if let Some(hook) = self.file_mutation(&mutation).await? {
+                    hook.after_mutation(&mutation).await;
+                }
+                Ok(Value::Null)
+            }
             // -- delegation tools --
             WorkerRequest::Delegate { caller, request } => {
                 let backend = self.delegation_caller(&caller).await?;
@@ -804,6 +820,41 @@ impl ConnectionHandler {
                 port(s.ports.workspaces.get(&workspace_id).await)
             }
         }
+    }
+
+    /// The file-mutation hook, for a mutation announced by this worker: the
+    /// session is assigned to it, the tool execution belongs to that session
+    /// and its running turn, and the workspace root is the one the turn was
+    /// assigned (the control plane reads files only there).
+    async fn file_mutation(
+        &self,
+        mutation: &FileMutation,
+    ) -> Result<Option<&Arc<dyn FileMutationHook>>, WireError> {
+        let b = &self.binding;
+        let s = &b.services;
+        let ep = b.check_session(&mutation.session_id)?;
+        let Some((turn, root)) = ep.assigned_turn(&mutation.session_id) else {
+            return Err(WireError::fenced(
+                "the session is not assigned to this worker",
+            ));
+        };
+        if turn != mutation.turn_id || root != mutation.workspace_root {
+            return Err(WireError::fenced(
+                "the mutation does not belong to the running turn and its workspace",
+            ));
+        }
+        let record = s
+            .ports
+            .tool_executions
+            .get(&mutation.tool_execution_id)
+            .await
+            .map_err(WireError::from)?;
+        if record.session_id != mutation.session_id || record.turn_id != mutation.turn_id {
+            return Err(WireError::fenced(
+                "the tool execution does not belong to the named session and turn",
+            ));
+        }
+        Ok(s.file_hook.as_ref())
     }
 
     /// The delegation backend, for a call made by `caller`: a tool

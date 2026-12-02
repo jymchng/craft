@@ -85,7 +85,8 @@ impl Cx<'_> {
         let dialog_ok = match &self.state.ui.overlays.dialog {
             None => true,
             Some(Dialog::Approval(_)) => !conversation.prompt.commenting,
-            Some(Dialog::Confirm { .. }) => false,
+            // The rewind picker uses Left / Right itself.
+            Some(Dialog::Confirm { .. } | Dialog::Rewind(_)) => false,
         };
         let empty = conversation.composer.is_empty()
             && conversation.search.is_none()

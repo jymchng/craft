@@ -36,8 +36,8 @@ pub mod wire;
 pub use agent::{ReportForwarder, WorkerAgent};
 pub use client::{
     ProjectFileReader, RemoteApprovalSink, RemoteArtifacts, RemoteConversationSource,
-    RemoteDelegationBackend, RemoteDirectory, RemoteEventPublisher, RemoteGateway,
-    RemotePolicyStore, RemoteReplayRecords, RemoteSpanStore, RemoteToolCommits,
+    RemoteDelegationBackend, RemoteDirectory, RemoteEventPublisher, RemoteFileMutationHook,
+    RemoteGateway, RemotePolicyStore, RemoteReplayRecords, RemoteSpanStore, RemoteToolCommits,
     RemoteToolExecutions, RemoteUsageSink, RemoteWorkspaces,
 };
 pub use endpoint::{EndpointConfig, RemoteWorkerEndpoint, WORKER_LOST_MESSAGE};

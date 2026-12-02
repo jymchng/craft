@@ -317,6 +317,19 @@ may not set it. Every key is optional and the TUI validates the values itself
 (an invalid value is reported and replaced by its default, never fatal). Keys,
 defaults and ranges: [`docs/tui/configuration.md`](../tui/configuration.md#in-the-configuration-file).
 
+### `[checkpoints]`
+
+File snapshots for `session.rewind` (`docs/architecture/checkpoints-and-rewind.md`, ADR 0021).
+
+| Key | Type | Default | Description |
+|-----|------|---------|-------------|
+| `enabled` | boolean | `true` | Record pre-images before file-mutating tool calls. |
+| `max_file_bytes` | integer | `4194304` | Larger files are recorded as not restorable (>= 1). |
+| `keep_turns` | integer | `100` | Turns with snapshots kept per session; older turns are pruned (>= 1). |
+| `max_session_bytes` | integer | `268435456` | Pre-image bytes kept per session; the newest turn is always kept (>= 1). |
+| `skip_binary` | boolean | `false` | Record binary files as not restorable instead of storing them. |
+| `ignored_dirs` | list of strings | `[".git"]` | Paths below a directory with one of these names are never snapshotted. |
+
 ## Example
 
 ```toml

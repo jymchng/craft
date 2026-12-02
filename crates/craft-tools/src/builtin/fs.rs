@@ -5,7 +5,10 @@
 //! paths) is the boundary, not these tools. They only normalise paths
 //! lexically and bound sizes.
 
+use std::path::Path;
+
 use async_trait::async_trait;
+use craft_application::ports::FileEffect;
 use craft_domain::entities::{PermissionCategory, ReplayPolicy, SideEffectClass, ToolCategory};
 use craft_domain::errors::ValidationError;
 use craft_execution::{FileKind, ListOptions, WriteOptions};
@@ -16,6 +19,7 @@ use super::support::{display_rel, looks_binary, object_schema, path_permission};
 use crate::error::ToolError;
 use crate::tool::{
     PermissionEnv, Tool, ToolExecContext, ToolMeta, ToolOutput, ToolPermission, parse_args,
+    single_path_effect,
 };
 
 /// Default number of lines `fs_read` returns.
@@ -199,6 +203,11 @@ impl Tool for FsWrite {
         path_permission(env, PermissionCategory::FilesystemWrite, &a.path)
     }
 
+    fn file_effect(&self, args: &Value, workspace_root: &Path) -> Option<FileEffect> {
+        let a: WriteArgs = parse_args(args).ok()?;
+        single_path_effect(workspace_root, &a.path)
+    }
+
     async fn execute(&self, args: Value, ctx: &ToolExecContext) -> Result<ToolOutput, ToolError> {
         let a: WriteArgs = parse_args(&args)?;
         if a.content.len() > ctx.limits.max_write_bytes {
@@ -296,6 +305,11 @@ impl Tool for FsEdit {
     ) -> Result<ToolPermission, ToolError> {
         let a: EditArgs = parse_args(args)?;
         path_permission(env, PermissionCategory::FilesystemWrite, &a.path)
+    }
+
+    fn file_effect(&self, args: &Value, workspace_root: &Path) -> Option<FileEffect> {
+        let a: EditArgs = parse_args(args).ok()?;
+        single_path_effect(workspace_root, &a.path)
     }
 
     async fn execute(&self, args: Value, ctx: &ToolExecContext) -> Result<ToolOutput, ToolError> {

@@ -180,6 +180,9 @@ pub struct ServerShared {
     /// Installed Agent Skills (`skill.list`); `None` answers
     /// `unsupported_capability`.
     pub skills: Option<Arc<dyn craft_application::ports::SkillCatalog>>,
+    /// Checkpoints and rewind (ADR 0021); `None` when no file snapshot store
+    /// is attached.
+    pub rewind: Option<Arc<craft_application::services::RewindService>>,
     /// Instance facts.
     pub info: ServerInfo,
     /// Drain coordination.

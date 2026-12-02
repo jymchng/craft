@@ -29,6 +29,7 @@ mod ephemeral;
 mod error;
 mod event_store;
 mod execution;
+mod file_snapshot;
 mod gateway;
 mod ids;
 mod misc;
@@ -61,6 +62,11 @@ pub use event_store::{
     is_not_appendable, log_accepts, not_appendable,
 };
 pub use execution::{ExecutionRepo, ProcessRepo, ProviderInvocationRepo, ToolExecutionRepo};
+pub use file_snapshot::{
+    FileEffect, FileMutation, FileMutationHook, FileSnapshot, FileSnapshotRepo, FileState,
+    NewFileSnapshot, PreImage, RewindRecord, RewindStatus, ShellCaveat, SnapshotBlobStore,
+    WorkspaceFiles,
+};
 pub use gateway::{
     ApprovalSink, EventPublisher, ProviderUsageSink, ResumeContext, TurnOutcome, WorkerGateway,
 };

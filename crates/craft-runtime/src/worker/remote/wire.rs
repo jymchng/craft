@@ -19,7 +19,7 @@ use std::time::Duration;
 
 use chrono::{DateTime, Utc};
 use craft_application::ports::{
-    AppendOptions, BlobInfo, ExpectedSequence, PutOutcome, ResumeContext, TurnOutcome,
+    AppendOptions, BlobInfo, ExpectedSequence, FileMutation, PutOutcome, ResumeContext, TurnOutcome,
 };
 use craft_domain::entities::SpanRecord;
 use craft_domain::entities::{
@@ -54,8 +54,8 @@ use crate::worker::{
 /// Protocol version this build speaks.
 ///
 /// Version 2 added the calls the merged execution stack needs (permission
-/// modes, tool spans, replay records, delegation tools) and the skills
-/// configuration in [`WorkerSettings`]. A version 1 worker would evaluate
+/// modes, tool spans, replay records, delegation tools, checkpoint file
+/// mutations) and the skills configuration in [`WorkerSettings`]. A version 1 worker would evaluate
 /// permissions without the session's permission mode, so version 1 is no
 /// longer accepted.
 pub const PROTOCOL_VERSION: u16 = 2;
@@ -492,6 +492,18 @@ pub enum WorkerRequest {
         /// Tool execution.
         id: ToolExecutionId,
     },
+    // -- checkpoints --
+    /// `FileMutationHook::before_mutation` (record pre-images). Fail-open on
+    /// both sides: an error only makes the change not restorable.
+    FileMutationBefore {
+        /// The mutation (a tool call of an assigned session).
+        mutation: Box<FileMutation>,
+    },
+    /// `FileMutationHook::after_mutation` (record post-images, retention).
+    FileMutationAfter {
+        /// The mutation.
+        mutation: Box<FileMutation>,
+    },
     // -- delegation tools --
     /// `DelegationBackend::delegate`. Answered with a [`WireToolResult`].
     Delegate {
@@ -583,6 +595,8 @@ impl WorkerRequest {
             Self::SpanRecord { .. } => "span_record",
             Self::ReplayPlan { .. } => "replay_plan",
             Self::ReplayToolExecution { .. } => "replay_tool_execution",
+            Self::FileMutationBefore { .. } => "file_mutation_before",
+            Self::FileMutationAfter { .. } => "file_mutation_after",
             Self::Delegate { .. } => "delegate",
             Self::DelegationTakeResult { .. } => "delegation_take_result",
             Self::DelegationStatus { .. } => "delegation_status",

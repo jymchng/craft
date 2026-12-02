@@ -102,5 +102,6 @@ pub use runtime::{
 };
 pub use tool::{
     ExecutionMode, OutputSink, PermissionEnv, TimeoutPolicy, Tool, ToolExecContext, ToolLimits,
-    ToolMeta, ToolOutput, ToolPermission, parse_args, resolve_in_workspace,
+    ToolMeta, ToolOutput, ToolPermission, parse_args, resolve_in_workspace, shell_effect,
+    single_path_effect,
 };

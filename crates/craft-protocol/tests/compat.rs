@@ -192,8 +192,14 @@ fn event_catalog_matches_prd_section_8_3() {
         "replay.failed",
         "replay.diverged",
     ];
-    // craft additions after the PRD catalogs (see docs/api/compatibility.md).
-    let craft = ["session.permission_mode.changed"];
+    // craft additions after the PRD catalogs (see docs/api/compatibility.md):
+    // permission modes, then checkpoints and rewind (ADR 0021).
+    let craft = [
+        "session.permission_mode.changed",
+        "session.rewound",
+        "files.restored",
+        "snapshot.pruned",
+    ];
     assert_eq!(
         event_types::ALL.len(),
         prd.len() + prd04.len() + craft.len()

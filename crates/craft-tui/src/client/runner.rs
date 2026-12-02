@@ -31,11 +31,12 @@ use craft_protocol::error::ErrorKind;
 use craft_protocol::ids::{IdempotencyKey, SessionId};
 use craft_protocol::methods::{
     EventSnapshotParams, ForkPoint, PermissionApproveParams, PermissionListParams,
-    PermissionRejectParams, ProcessListParams, SessionAttachParams, SessionCancelParams,
-    SessionDetachParams, SessionForkParams, SessionIdParams, SessionInterruptParams,
-    SessionListParams, SessionResumeParams, SessionSetExecutionModeParams, SessionTreeParams,
-    SessionUpdateParams, TranscriptGetParams, TurnInput, TurnStartParams, TurnSteerParams,
-    WorkspaceGetParams, WorkspaceListParams,
+    PermissionRejectParams, ProcessListParams, RewindBoundary, SessionAttachParams,
+    SessionCancelParams, SessionCheckpointsListParams, SessionDetachParams, SessionForkParams,
+    SessionIdParams, SessionInterruptParams, SessionListParams, SessionResumeParams,
+    SessionRewindParams, SessionSetExecutionModeParams, SessionTreeParams, SessionUpdateParams,
+    TranscriptGetParams, TurnInput, TurnStartParams, TurnSteerParams, WorkspaceGetParams,
+    WorkspaceListParams,
 };
 use craft_protocol::pagination::PageRequest;
 use craft_protocol::{ErrorCode, dto::ApprovalStatus};
@@ -438,6 +439,27 @@ async fn perform(client: &Client, request: ClientRequest) -> Result<ResponseData
                 max_depth: Some(4),
             };
             ResponseData::Tree(Box::new(client.sessions().tree(params).await?.root))
+        }
+        ClientRequest::ListCheckpoints { session_id } => {
+            let params = SessionCheckpointsListParams { session_id };
+            ResponseData::Checkpoints(client.sessions().checkpoints_list(params).await?.items)
+        }
+        ClientRequest::Rewind {
+            session_id,
+            to_turn_id,
+            mode,
+            force,
+        } => {
+            let params = SessionRewindParams {
+                session_id,
+                to_turn_id,
+                mode,
+                boundary: RewindBoundary::Before,
+                force,
+                interrupt: false,
+                dry_run: false,
+            };
+            ResponseData::Rewound(Box::new(client.sessions().rewind(params).await?))
         }
     })
 }

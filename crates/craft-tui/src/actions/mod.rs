@@ -257,6 +257,17 @@ pub enum AppCommand {
     Resume,
     /// Archive a session.
     Archive(SessionId),
+    /// Open the rewind picker for the open session.
+    OpenRewind,
+    /// `session.rewind` of the open session, to before `to_turn_id`.
+    Rewind {
+        /// The picked turn.
+        to_turn_id: craft_protocol::ids::TurnId,
+        /// What to restore.
+        mode: craft_protocol::methods::RewindMode,
+        /// Overwrite files changed outside Craft.
+        force: bool,
+    },
     /// Fork the open session.
     Fork {
         /// Title of the fork.

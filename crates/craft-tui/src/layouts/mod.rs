@@ -435,6 +435,9 @@ pub fn render(state: &AppState, registries: &Registries, frame: &mut Frame<'_>) 
         }
     }
     render_confirm(&ctx, frame, shell.body);
+    if let Some(Dialog::Rewind(picker)) = &ctx.state.ui.overlays.dialog {
+        crate::screens::rewind::render(picker, &ctx, frame, shell.body);
+    }
     render_notices(&ctx, frame, shell.notices);
     if shell.status.height > 0 {
         frame.render_widget(Paragraph::new(status::line(&ctx, width)), shell.status);

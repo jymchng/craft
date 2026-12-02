@@ -9,7 +9,9 @@
 use std::sync::Arc;
 
 use chrono::{DateTime, Utc};
-use craft_application::ports::{ConfigStore, ReplayRecords, ToolHost, UsageRepo, WorkerGateway};
+use craft_application::ports::{
+    ConfigStore, FileMutationHook, ReplayRecords, ToolHost, UsageRepo, WorkerGateway,
+};
 use craft_application::services::ServiceContext;
 use craft_config::CraftConfig;
 use craft_domain::ids::UserId;
@@ -91,6 +93,7 @@ pub fn build(
     policies: StoredPolicyStore,
     replay: Arc<dyn ReplayRecords>,
     live: Arc<dyn WorkerGateway>,
+    file_hook: Option<Arc<dyn FileMutationHook>>,
 ) -> Result<Tools, DaemonError> {
     let documents: Arc<dyn ConfigStore> = Arc::new(storage.store.clone());
     let approvals: Arc<dyn ApprovalSink> = Arc::new(DurableApprovalSink::new(
@@ -120,6 +123,7 @@ pub fn build(
             usage,
             stack::delegation_agent_types()?,
         )),
+        file_hook,
     };
     let built = stack::tools(
         config,

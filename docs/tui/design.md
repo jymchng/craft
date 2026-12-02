@@ -224,6 +224,7 @@ scroll.
   file reads and changes. The popup says so: the protocol has no method that
   lists workspace files, and the TUI may run on another machine.
 * **Queue**: input submitted while a turn runs is queued, shown above the
+<<<<<<< HEAD
   composer, editable (Up on an empty composer, or Alt+Up, takes the newest
   back), removable (`/unqueue`) and sent one by one when the turn ends.
   Alt+S or Ctrl+Enter (or `/steer`) sends the composer text, or the oldest
@@ -234,6 +235,18 @@ scroll.
   (Claude Code's behaviour); it never discards the draft. While a turn runs
   the rule says `esc to interrupt · enter queues · alt+s sends now`.
   **Ctrl+C** clears
+=======
+  composer, editable (Alt+Up), removable (`/unqueue`) and sent one by one
+  when the turn ends. Alt+S or Ctrl+Enter (or `/steer`) sends the composer
+  text, or the oldest queued input, to the running turn *now* with
+  `turn.steer`.
+* **Esc** closes the popup, leaves history search or the focus, then
+  interrupts the running turn; it never discards the draft. With an empty
+  composer and no running turn, a second **Esc** within 800 ms opens the
+  rewind picker (`/rewind`, Claude Code's Esc Esc): pick a prompt, then
+  restore code and conversation, the conversation only (a fork), or the
+  code only; the prompt returns to the composer. **Ctrl+C** clears
+>>>>>>> worktree-agent-a1c8a8d7ebe819a78
   the draft (Up brings it back) and, with nothing to clear, asks for a second
   press within 800 ms to leave. Leaving detaches: it never stops a session.
 * Draft, cursor, scroll position, expansions and collapsed pastes are parked
@@ -329,6 +342,7 @@ synopsis, completer, availability condition and handler.
 | `/archive` | remove this session from the active listings (asks first) | available |
 | `/rename <name>` | give this session a new title (all clients see it) | available |
 | `/fork [title]` | continue in a copy of this session | available |
+| `/rewind, /checkpoint, /undo` | restore files and/or the conversation to before a prompt (also Esc Esc) | available |
 | `/mode <foreground\|background>` | change the execution mode of this session | available |
 | `/background` | keep the session working while no client is attached | available |
 | `/foreground` | run the session in the foreground again | available |

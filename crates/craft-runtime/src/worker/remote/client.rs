@@ -17,6 +17,7 @@
 //! | `SpanStore` | [`RemoteSpanStore`] | `record` only (tool spans) |
 //! | `EventPublisher` (tool live output) | [`RemoteEventPublisher`] | fenced stream frames to the daemon's gateway |
 //! | `ReplayRecords` | [`RemoteReplayRecords`] | plans and records of assigned sessions |
+//! | `FileMutationHook` (checkpoints) | [`RemoteFileMutationHook`] | pre/post-images recorded by the control plane |
 //! | `DelegationBackend` (tools) | [`RemoteDelegationBackend`] | the delegation tools' control-plane side |
 //! | `ProviderUsageSink` | [`RemoteUsageSink`] | |
 //! | `WorkspaceRepo` | [`RemoteWorkspaces`] | `get` only |
@@ -62,7 +63,9 @@ use super::wire::{
 use crate::context::{ConversationSource, SessionInfo};
 use crate::seam::WorkspaceRef;
 use crate::worker::{WorkerDirectory, WorkerSpec};
-use craft_application::ports::{EventPublisher, ReplayPlan, ReplayRecords, SpanStore};
+use craft_application::ports::{
+    EventPublisher, FileMutation, FileMutationHook, ReplayPlan, ReplayRecords, SpanStore,
+};
 use craft_domain::entities::{PermissionMode, SpanRecord};
 use craft_domain::ids::DelegationId;
 use craft_domain::trace::{SpanId, TraceId};
@@ -923,6 +926,61 @@ impl EventPublisher for RemoteEventPublisher {
     }
 
     async fn notify_committed(&self, _events: &[Event]) {}
+}
+
+// ---- checkpoints ---------------------------------------------------------------
+
+/// [`FileMutationHook`] over the channel: the control plane records the
+/// pre- and post-images (it reads the workspace on the same host, through
+/// its symlink-safe workspace file access). Fail-open like every hook: an
+/// error is logged and only makes the change not restorable.
+#[derive(Clone)]
+pub struct RemoteFileMutationHook {
+    link: Arc<dyn ControlLink>,
+}
+
+impl fmt::Debug for RemoteFileMutationHook {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("RemoteFileMutationHook")
+            .finish_non_exhaustive()
+    }
+}
+
+impl RemoteFileMutationHook {
+    /// Forward through `link`.
+    #[must_use]
+    pub fn new(link: Arc<dyn ControlLink>) -> Self {
+        Self { link }
+    }
+
+    async fn forward(&self, request: WorkerRequest) {
+        let name = request.name();
+        if let Err(e) = self.link.call(request).await {
+            tracing::debug!(
+                component = "remote_file_hook",
+                call = name,
+                error = %e,
+                "file snapshot not recorded; the change is not restorable"
+            );
+        }
+    }
+}
+
+#[async_trait]
+impl FileMutationHook for RemoteFileMutationHook {
+    async fn before_mutation(&self, mutation: &FileMutation) {
+        self.forward(WorkerRequest::FileMutationBefore {
+            mutation: Box::new(mutation.clone()),
+        })
+        .await;
+    }
+
+    async fn after_mutation(&self, mutation: &FileMutation) {
+        self.forward(WorkerRequest::FileMutationAfter {
+            mutation: Box::new(mutation.clone()),
+        })
+        .await;
+    }
 }
 
 // ---- trace, replay, delegation -------------------------------------------------

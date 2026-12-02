@@ -41,15 +41,16 @@ Bodies are typed per direction: `WorkerRequest` (every `WorkerGateway` method, t
 `WorkerDirectory`, turn reports, and the reads/writes the execution stack needs: conversation
 reads, tool-record commits, artifacts, the broker's approval sink and policy reads including the
 session's permission mode, usage, workspace lookup, tool span records, replay plans and records,
-and the delegation tools' backend calls), `DaemonRequest` (`assign`, `stop`, `shutdown`), `WorkerNotice::Stream`
+the delegation tools' backend calls and the checkpoint file-mutation announcements), `DaemonRequest` (`assign`, `stop`, `shutdown`), `WorkerNotice::Stream`
 (ephemeral frames, ADR 0015) and `DaemonNotice::Deliver` (steering hints). Domain records travel
 in their serde form; port-level types without one (`AppendOptions`, `TurnOutcome`,
 `ResumeContext`, `NewApprovalRequest`, `Settlement`, ...) have mirrors in `wire.rs`.
 
 Versioning: each side states the range it speaks; the daemon picks the highest common version
 or refuses with `version_mismatch`. Version 2 (the integration of approvals, skills,
-orchestration and replay) added the permission-mode read, span records, replay reads, the
-delegation calls and the skills configuration in the handshake settings; version 1 is refused
+orchestration, replay, server hardening and rewind) added the permission-mode read, span
+records, replay reads, the delegation calls, the file-mutation announcements and the skills
+configuration in the handshake settings; version 1 is refused
 because such a worker would evaluate permissions without the session's permission mode. This protocol is internal: a daemon only talks to workers it
 spawned from the same build, so there is no compatibility promise beyond "a mismatch fails at
 the handshake".

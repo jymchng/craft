@@ -15,8 +15,8 @@
 use std::sync::Arc;
 
 use craft_application::ports::{
-    ArtifactStore, EventPublisher, IdGenerator, ProviderUsageSink, ReplayRecords, SpanStore,
-    ToolExecutionRepo, ToolHost, UnitOfWork, WorkspaceRepo,
+    ArtifactStore, EventPublisher, FileMutationHook, IdGenerator, ProviderUsageSink, ReplayRecords,
+    SpanStore, ToolExecutionRepo, ToolHost, UnitOfWork, WorkspaceRepo,
 };
 use craft_config::CraftConfig;
 use craft_domain::clock::Clock;
@@ -72,6 +72,9 @@ pub struct StackPorts {
     pub replay: Arc<dyn ReplayRecords>,
     /// The control-plane operations behind the delegation tools.
     pub delegation: Arc<dyn DelegationBackend>,
+    /// Checkpoints: pre-images recorded around file-mutating tool calls
+    /// (`None`: `[checkpoints] enabled = false`).
+    pub file_hook: Option<Arc<dyn FileMutationHook>>,
 }
 
 impl std::fmt::Debug for StackPorts {
@@ -212,6 +215,9 @@ pub fn tools(
     .metrics(Arc::new(shared.metrics.clone()));
     if let Some(events) = &ports.events {
         builder = builder.event_publisher(Arc::clone(events));
+    }
+    if let Some(hook) = &ports.file_hook {
+        builder = builder.file_mutation_hook(Arc::clone(hook));
     }
     let runtime = builder
         .build()

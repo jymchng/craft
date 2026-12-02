@@ -93,6 +93,9 @@ fn every_payload() -> Vec<ItemPayload> {
             child_session_id: SessionId::new(),
             status: DelegationStatus::Completed,
             summary: secret.into(),
+            structured: None,
+            artifact_ids: Vec::new(),
+            error: None,
         }),
         ItemPayload::SearchResult(SearchResultPayload {
             query: secret.into(),

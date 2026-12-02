@@ -48,6 +48,10 @@ pub enum EventCategory {
     Checkpoint,
     /// `replay.*` (PRD 04)
     Replay,
+    /// `files.*`: workspace files restored by a rewind (ADR 0021).
+    Files,
+    /// `snapshot.*`: file snapshot retention (ADR 0021).
+    Snapshot,
 }
 
 /// How an event type is persisted and delivered (PRD 04 §4.3).
@@ -370,6 +374,10 @@ define_events! {
     SessionPermissionModeChanged => (
         "session.permission_mode.changed", SessionPermissionModeChangedPayload, Session
     ),
+    // Checkpoints and rewind (ADR 0021)
+    SessionRewound => ("session.rewound", SessionRewoundPayload, Session),
+    FilesRestored => ("files.restored", FilesRestoredPayload, Files),
+    SnapshotPruned => ("snapshot.pruned", SnapshotPrunedPayload, Snapshot),
 }
 
 impl EventType {
@@ -504,6 +512,8 @@ mod tests {
     /// Event types craft added after the PRD catalogs (documented in
     /// `docs/architecture/event-model.md` and `docs/api/events.md`).
     const CRAFT_EVENT_NAMES: &[&str] = &["session.permission_mode.changed"];
+    /// The checkpoint-and-rewind additions (ADR 0021), after the PRD 04 set.
+    const REWIND_EVENT_NAMES: &[&str] = &["session.rewound", "files.restored", "snapshot.pruned"];
 
     #[test]
     fn catalog_matches_prd_exactly() {
@@ -512,12 +522,16 @@ mod tests {
             .iter()
             .chain(PRD04_EVENT_NAMES)
             .chain(CRAFT_EVENT_NAMES)
+            .chain(REWIND_EVENT_NAMES)
             .copied()
             .collect();
         assert_eq!(catalog, expected);
         assert_eq!(PRD_EVENT_NAMES.len(), 50);
         assert_eq!(PRD04_EVENT_NAMES.len(), 35);
-        assert_eq!(EventType::ALL.len(), 85 + CRAFT_EVENT_NAMES.len());
+        assert_eq!(
+            EventType::ALL.len(),
+            85 + CRAFT_EVENT_NAMES.len() + REWIND_EVENT_NAMES.len()
+        );
     }
 
     #[test]
@@ -590,6 +604,8 @@ mod tests {
                 EventCategory::Worker => "worker.",
                 EventCategory::Checkpoint => "checkpoint.",
                 EventCategory::Replay => "replay.",
+                EventCategory::Files => "files.",
+                EventCategory::Snapshot => "snapshot.",
             }));
         }
     }

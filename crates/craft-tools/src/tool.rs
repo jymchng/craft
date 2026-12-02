@@ -21,7 +21,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use async_trait::async_trait;
-use craft_application::ports::ToolOutcomeStatus;
+use craft_application::ports::{FileEffect, ToolOutcomeStatus};
 use craft_domain::entities::{
     PermissionCategory, ReplayPolicy, RiskLevel, SideEffectClass, ToolCategory, ToolExecutionMode,
 };
@@ -599,6 +599,35 @@ pub trait Tool: Send + Sync + fmt::Debug {
     ///
     /// [`ToolError`]s become model-visible failed/cancelled/timed-out outcomes.
     async fn execute(&self, args: Value, ctx: &ToolExecContext) -> Result<ToolOutput, ToolError>;
+
+    /// What this call does to workspace files, for checkpoints and rewind
+    /// (ADR 0021). Called with **validated** arguments right before
+    /// [`execute`](Self::execute).
+    ///
+    /// `None` (the default): the call changes no workspace file. A
+    /// file-mutating tool returns the paths it is about to change
+    /// ([`FileEffect::Paths`]); a tool that may change files it cannot name,
+    /// such as a shell, returns [`FileEffect::Unrestorable`].
+    fn file_effect(&self, args: &Value, workspace_root: &Path) -> Option<FileEffect> {
+        let _ = (args, workspace_root);
+        None
+    }
+}
+
+/// The [`FileEffect`] of a tool that changes exactly the file named by `raw`.
+#[must_use]
+pub fn single_path_effect(workspace_root: &Path, raw: &str) -> Option<FileEffect> {
+    resolve_in_workspace(workspace_root, raw)
+        .ok()
+        .map(|p| FileEffect::Paths(vec![p]))
+}
+
+/// The [`FileEffect`] of a shell-like tool.
+#[must_use]
+pub fn shell_effect() -> FileEffect {
+    FileEffect::Unrestorable {
+        reason: "shell commands can change files that Craft does not snapshot".to_owned(),
+    }
 }
 
 #[cfg(test)]

@@ -28,6 +28,8 @@ use crate::state::SessionStatus;
 
 // PRD 04 families (execution, message, provider, worker, checkpoint, replay).
 pub use super::execution_payloads::*;
+// Checkpoints and rewind (ADR 0021).
+pub use super::rewind_payloads::*;
 
 /// Payload for events that carry no data beyond their envelope.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]

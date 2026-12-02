@@ -45,6 +45,11 @@ const EMBEDDED: &[(i64, &str, &str)] = &[
         include_str!("../migrations/0002_api_tokens.sql"),
     ),
     (3, "spans", include_str!("../migrations/0003_spans.sql")),
+    (
+        4,
+        "file_snapshots",
+        include_str!("../migrations/0004_file_snapshots.sql"),
+    ),
 ];
 
 /// The migrator for this build's schema.

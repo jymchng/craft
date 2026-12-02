@@ -29,6 +29,7 @@ pub mod help;
 pub mod info;
 pub mod new_session;
 pub mod palette;
+pub mod rewind;
 pub mod sessions;
 pub mod tasks;
 

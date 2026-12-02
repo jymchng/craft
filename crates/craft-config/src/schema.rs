@@ -193,6 +193,14 @@ const TUI: &[(&str, Node)] = &[
     ("keybindings", Node::TableArray(TUI_KEYBINDING)),
     ("themes", Node::TableArray(TUI_THEME)),
 ];
+const CHECKPOINTS: &[(&str, Node)] = &[
+    ("enabled", Node::Leaf),
+    ("max_file_bytes", Node::Leaf),
+    ("keep_turns", Node::Leaf),
+    ("max_session_bytes", Node::Leaf),
+    ("skip_binary", Node::Leaf),
+    ("ignored_dirs", Node::Leaf),
+];
 
 pub(crate) const ROOT: &[(&str, Node)] = &[
     ("config_version", Node::Leaf),
@@ -210,6 +218,7 @@ pub(crate) const ROOT: &[(&str, Node)] = &[
     ("circuit_breaker", Node::Table(CIRCUIT_BREAKER)),
     ("shutdown", Node::Table(SHUTDOWN)),
     ("tui", Node::Table(TUI)),
+    ("checkpoints", Node::Table(CHECKPOINTS)),
 ];
 
 /// A deprecated configuration key.

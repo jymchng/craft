@@ -265,6 +265,11 @@ api_namespaces! {
         context => "session.context", SessionContext(m::SessionIdParams) -> m::SessionContextResult;
         usage => "session.usage", SessionUsage(m::SessionIdParams) -> m::SessionUsageResult;
         set_permission_mode => "session.set_permission_mode", SessionSetPermissionMode(m::SessionSetPermissionModeParams) -> m::SessionResult;
+        rewind => "session.rewind", SessionRewind(m::SessionRewindParams) -> m::SessionRewindResult;
+        checkpoints_list => "session.checkpoints.list", SessionCheckpointsList(m::SessionCheckpointsListParams) -> m::SessionCheckpointsListResult;
+    }
+    files => FilesApi, "files" {
+        changed => "files.changed", FilesChanged(m::FilesChangedParams) -> m::FilesChangedResult;
     }
     turns => TurnsApi, "turn" {
         start => "turn.start", TurnStart(m::TurnStartParams) -> m::TurnStartResult;

@@ -28,6 +28,7 @@ pub mod principal;
 pub mod project;
 pub mod recovery;
 pub mod relay;
+pub mod rewind;
 pub mod session;
 pub mod session_controls;
 pub mod settlement;
@@ -81,6 +82,10 @@ pub use project::{
 };
 pub use recovery::{REQUIRES_INTERVENTION_CODE, RecoveryReport, RecoveryService};
 pub use relay::{OutboxRelay, RelayHandle, RelaySink, ShutdownReport};
+pub use rewind::{
+    ChangedFile, FileChangeKind, FileRestore, FileRestoreStatus, FileSnapshotRecorder,
+    RewindOutcome, RewindRequest, RewindService, SnapshotDeps, SnapshotPolicy, TurnCheckpoint,
+};
 pub use session::{CreateSession, ForkRequest, SessionPatch, SessionService};
 pub use session_controls::{
     CompactionInfo, CompactionStarted, ContextReport, ControlsConfig, ModelChange, ModelSelection,

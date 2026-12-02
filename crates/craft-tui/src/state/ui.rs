@@ -318,6 +318,8 @@ pub struct ConversationUi {
     pub prompt: ApprovalPromptUi,
     /// Until when a second Ctrl+C leaves the TUI.
     pub quit_armed: Option<DateTime<Utc>>,
+    /// Until when a second Esc on an empty composer opens the rewind picker.
+    pub rewind_armed: Option<DateTime<Utc>>,
     /// Sessions to return to (`/back`) after opening a child session.
     pub session_stack: Vec<SessionId>,
     /// A message to send as soon as a session created by this TUI is open.
@@ -599,6 +601,8 @@ pub enum Dialog {
     },
     /// Decide an approval. The safe default is "do nothing".
     Approval(ApprovalId),
+    /// The rewind picker (`/rewind`, Esc Esc).
+    Rewind(Box<crate::screens::rewind::RewindPicker>),
 }
 
 /// Overlays. Owner: the dispatcher's presentation handler.

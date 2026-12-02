@@ -210,6 +210,13 @@ event_types! {
     // --- craft additions ---
     /// The session's daemon-enforced permission mode changed.
     SESSION_PERMISSION_MODE_CHANGED = "session.permission_mode.changed",
+    // --- checkpoints and rewind (ADR 0021) ---
+    /// A session was rewound (code, conversation or both).
+    SESSION_REWOUND = "session.rewound",
+    /// Workspace files were restored by a rewind.
+    FILES_RESTORED = "files.restored",
+    /// File snapshots of the oldest turns were pruned by retention.
+    SNAPSHOT_PRUNED = "snapshot.pruned",
 }
 
 /// Whether `event_type` is defined by this protocol revision.

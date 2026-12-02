@@ -10,8 +10,8 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use craft_application::ports::{
-    PortError, ToolCallRequest, ToolDisposition, ToolHostError, ToolInvocationContext, ToolOutcome,
-    ToolOutcomeStatus, ToolScope,
+    FileMutation, PortError, ToolCallRequest, ToolDisposition, ToolHostError,
+    ToolInvocationContext, ToolOutcome, ToolOutcomeStatus, ToolScope,
 };
 use craft_domain::entities::{PermissionDecisionRecord, PolicyEffect, ToolExecution};
 use craft_domain::events::EventPayload;
@@ -430,7 +430,27 @@ impl ToolRuntime {
             process_manager,
             redactor: Arc::clone(&self.redactor),
         };
+        // Checkpoints (ADR 0021): the single pre-image hook of the
+        // file-mutation path. Fail-open by contract.
+        let mutation = self.file_hook.as_ref().and_then(|_| {
+            reg.tool()
+                .file_effect(&args, std::path::Path::new(&ctx.workspace.root))
+                .map(|effect| FileMutation {
+                    session_id: ctx.session_id,
+                    turn_id: ctx.turn_id,
+                    tool_execution_id: rec.id,
+                    tool_name: reg.meta().name.clone(),
+                    workspace_root: std::path::PathBuf::from(&ctx.workspace.root),
+                    effect,
+                })
+        });
+        if let (Some(hook), Some(m)) = (&self.file_hook, &mutation) {
+            hook.before_mutation(m).await;
+        }
         let body = self.run_body(ctx, reg, args, tctx, rec.id).await;
+        if let (Some(hook), Some(m)) = (&self.file_hook, &mutation) {
+            hook.after_mutation(m).await;
+        }
         let (outcome, exit_status) = self.outcome_from_body(body).await;
         if let Some(code) = outcome.error_code.as_deref() {
             tracing::info!(tool = %reg.meta().name, code, status = ?outcome.status, "tool call ended without success");

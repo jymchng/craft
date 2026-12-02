@@ -330,6 +330,17 @@ fn definitions() -> Vec<CommandDefinition> {
         .describe("continue in a copy of this session")
         .available(need_session),
         CommandDefinition::new(
+            "session.rewind",
+            "Rewind to a prompt",
+            Cat::Session,
+            |_| Ok(vec![TuiAction::App(AppCommand::OpenRewind)]),
+        )
+        .slash("rewind")
+        .alias("checkpoint")
+        .alias("undo")
+        .describe("restore files and/or the conversation to before a prompt (also Esc Esc)")
+        .available(need_session),
+        CommandDefinition::new(
             "session.mode",
             "Change execution mode",
             Cat::Session,

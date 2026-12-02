@@ -788,6 +788,19 @@ impl CraftConfig {
                 "connection drain time exceeds the shutdown deadline",
             ));
         }
+        let cp = &self.checkpoints;
+        for (name, v) in [
+            ("max_file_bytes", cp.max_file_bytes),
+            ("keep_turns", u64::from(cp.keep_turns)),
+            ("max_session_bytes", cp.max_session_bytes),
+        ] {
+            if v == 0 {
+                out.push(Diagnostic::error(
+                    format!("checkpoints.{name}"),
+                    "must be at least 1",
+                ));
+            }
+        }
     }
 }
 

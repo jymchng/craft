@@ -2382,3 +2382,148 @@ proptest! {
         prop_assert_eq!(effects_a, effects_b);
     }
 }
+
+// ----- rewind (ADR 0021) ----------------------------------------------------------------------
+
+fn checkpoint(n: u64, prompt: &str, files: u32) -> craft_protocol::methods::TurnCheckpoint {
+    craft_protocol::methods::TurnCheckpoint {
+        turn_id: format!("trn_01926f1c-3b7a-7d2e-8c11-5a4b9e0f7d{n:02}")
+            .parse()
+            .unwrap(),
+        ordinal: n,
+        status: craft_protocol::dto::TurnStatus::Completed,
+        prompt: Some(prompt.to_owned()),
+        created_at: now(),
+        files_changed: files,
+        files_created: 0,
+        files_deleted: 0,
+        not_restorable: 0,
+        shell_caveat: false,
+    }
+}
+
+fn rewind_result(applied: bool, conflicts: u32) -> craft_protocol::methods::SessionRewindResult {
+    craft_protocol::methods::SessionRewindResult {
+        rewind_id: applied.then(|| "rwd_1".to_owned()),
+        applied,
+        forked_session_id: None,
+        files: vec![craft_protocol::methods::FileRestore {
+            path: "a.txt".to_owned(),
+            action: Some(craft_protocol::methods::FileRestoreAction::Rewritten),
+            status: if applied {
+                craft_protocol::methods::FileRestoreStatus::Restored
+            } else {
+                craft_protocol::methods::FileRestoreStatus::Conflict
+            },
+            reason: None,
+        }],
+        conflicts,
+        shell_caveat: false,
+        prompt: Some("second prompt".to_owned()),
+    }
+}
+
+#[test]
+fn esc_esc_on_an_empty_idle_composer_opens_the_rewind_picker_and_restores_code() {
+    let mut h = Harness::new();
+    h.open_default();
+    h.event(key(KeyCode::Esc));
+    assert!(
+        h.requests()
+            .iter()
+            .all(|(_, r)| !matches!(r, ClientRequest::ListCheckpoints { .. })),
+        "one Esc does not open the picker"
+    );
+    h.event(key(KeyCode::Esc));
+    let (id, _) = h
+        .take_request(|r| matches!(r, ClientRequest::ListCheckpoints { .. }))
+        .expect("the second Esc lists checkpoints");
+    assert!(matches!(
+        h.state.ui.overlays.dialog,
+        Some(Dialog::Rewind(_))
+    ));
+    h.respond(
+        id,
+        ResponseData::Checkpoints(vec![
+            checkpoint(1, "first prompt", 1),
+            checkpoint(2, "second prompt", 2),
+        ]),
+    );
+    // The newest prompt is selected; Enter shows the choices; Down Down picks
+    // "Restore code".
+    h.event(key(KeyCode::Enter));
+    h.event(key(KeyCode::Down));
+    h.event(key(KeyCode::Down));
+    h.event(key(KeyCode::Enter));
+    assert!(h.state.ui.overlays.dialog.is_none(), "the picker closes");
+    let (id, request) = h
+        .take_request(|r| matches!(r, ClientRequest::Rewind { .. }))
+        .expect("session.rewind");
+    let ClientRequest::Rewind {
+        to_turn_id,
+        mode,
+        force,
+        ..
+    } = request
+    else {
+        unreachable!()
+    };
+    assert_eq!(
+        to_turn_id.as_str(),
+        "trn_01926f1c-3b7a-7d2e-8c11-5a4b9e0f7d02"
+    );
+    assert_eq!(mode, craft_protocol::methods::RewindMode::Code);
+    assert!(!force);
+    h.respond(id, ResponseData::Rewound(Box::new(rewind_result(true, 0))));
+    assert!(
+        h.last_notice().contains("Restored 1 file(s)"),
+        "{}",
+        h.last_notice()
+    );
+    assert_eq!(
+        h.state.ui.conversation.composer.text(),
+        "second prompt",
+        "the prompt returns to the composer"
+    );
+}
+
+#[test]
+fn rewind_conflicts_ask_before_forcing_and_a_draft_blocks_esc_esc() {
+    let mut h = Harness::new();
+    h.open_default();
+    h.command("/rewind");
+    let (id, _) = h
+        .take_request(|r| matches!(r, ClientRequest::ListCheckpoints { .. }))
+        .unwrap();
+    h.respond(
+        id,
+        ResponseData::Checkpoints(vec![checkpoint(1, "only prompt", 1)]),
+    );
+    h.event(key(KeyCode::Enter));
+    h.event(key(KeyCode::Enter));
+    let (id, _) = h
+        .take_request(|r| matches!(r, ClientRequest::Rewind { .. }))
+        .unwrap();
+    h.respond(id, ResponseData::Rewound(Box::new(rewind_result(false, 1))));
+    assert!(matches!(
+        h.state.ui.overlays.dialog,
+        Some(Dialog::Confirm { .. })
+    ));
+    h.event(char_key('y'));
+    let (_, request) = h
+        .take_request(|r| matches!(r, ClientRequest::Rewind { .. }))
+        .expect("forced rewind");
+    assert!(matches!(request, ClientRequest::Rewind { force: true, .. }));
+
+    // With text in the composer Esc Esc never opens the picker.
+    let mut h = Harness::new();
+    h.open_default();
+    h.event(char_key('x'));
+    h.event(key(KeyCode::Esc));
+    h.event(key(KeyCode::Esc));
+    assert!(
+        h.requests()
+            .iter()
+            .all(|(_, r)| !matches!(r, ClientRequest::ListCheckpoints { .. }))
+    );
+}

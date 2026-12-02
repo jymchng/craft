@@ -49,6 +49,8 @@ pub struct CraftConfig {
     /// Terminal UI preferences (`[tui]`). Read by the `craft` client only;
     /// the daemon ignores them.
     pub tui: TuiSettings,
+    /// File snapshots for checkpoints and rewind (`[checkpoints]`, ADR 0021).
+    pub checkpoints: CheckpointsConfig,
 }
 
 impl Default for CraftConfig {
@@ -69,6 +71,7 @@ impl Default for CraftConfig {
             circuit_breaker: CircuitBreakerConfig::default(),
             shutdown: ShutdownConfig::default(),
             tui: TuiSettings::default(),
+            checkpoints: CheckpointsConfig::default(),
         }
     }
 }
@@ -860,6 +863,37 @@ pub struct TuiTheme {
     pub base: Option<String>,
     /// Token overrides, for example `accent = "fg=#ff8800 bold"`.
     pub tokens: BTreeMap<String, String>,
+}
+
+/// File snapshots for checkpoints and rewind (`[checkpoints]`, ADR 0021).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct CheckpointsConfig {
+    /// Record pre-images before file-mutating tool calls.
+    pub enabled: bool,
+    /// Files larger than this are recorded as not restorable.
+    pub max_file_bytes: u64,
+    /// Keep the snapshots of at most this many turns per session.
+    pub keep_turns: u32,
+    /// Keep at most this many pre-image bytes per session.
+    pub max_session_bytes: u64,
+    /// Record binary files as not restorable instead of storing them.
+    pub skip_binary: bool,
+    /// Directory names whose contents are never snapshotted.
+    pub ignored_dirs: Vec<String>,
+}
+
+impl Default for CheckpointsConfig {
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            max_file_bytes: 4 * 1024 * 1024,
+            keep_turns: 100,
+            max_session_bytes: 256 * 1024 * 1024,
+            skip_binary: false,
+            ignored_dirs: vec![".git".to_owned()],
+        }
+    }
 }
 
 impl CraftConfig {

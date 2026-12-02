@@ -72,6 +72,7 @@ struct Tracked {
     token: FencingToken,
     turn_id: TurnId,
     workspace_id: WorkspaceId,
+    workspace_root: std::path::PathBuf,
 }
 
 #[derive(Default)]
@@ -160,6 +161,16 @@ impl RemoteWorkerEndpoint {
     #[must_use]
     pub fn runs_workspace(&self, workspace: &WorkspaceId) -> bool {
         self.inner.runs_workspace(workspace)
+    }
+
+    /// The running turn of `session` on this worker: its turn and the
+    /// workspace root it was assigned.
+    #[must_use]
+    pub fn assigned_turn(&self, session: &SessionId) -> Option<(TurnId, std::path::PathBuf)> {
+        lock(&self.inner.state)
+            .running
+            .get(session)
+            .map(|t| (t.turn_id, t.workspace_root.clone()))
     }
 
     /// Whether the endpoint was declared dead.
@@ -347,6 +358,7 @@ impl WorkerEndpoint for RemoteWorkerEndpoint {
                     token: assignment.token,
                     turn_id: assignment.turn_id,
                     workspace_id: assignment.workspace.workspace_id,
+                    workspace_root: assignment.workspace.root.clone(),
                 },
             );
         }

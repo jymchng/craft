@@ -88,6 +88,9 @@ pub const fn method_status(method: Method) -> Status {
         | SessionContext
         | SessionUsage
         | SessionSetPermissionMode => Implemented,
+        SessionRewind | SessionCheckpointsList | FilesChanged => {
+            Partial("needs a file snapshot store attached (the daemon attaches one)")
+        }
         SessionSubscribe | SessionUnsubscribe => Partial(
             "bidirectional transports only (WebSocket, unix socket); use GET /sse/... over HTTP",
         ),

@@ -656,7 +656,7 @@ impl RewindService {
             entries.push((last.seq, planned));
         }
         // Newest change first (reverse order of recording).
-        entries.sort_by(|a, b| b.0.cmp(&a.0));
+        entries.sort_by_key(|e| std::cmp::Reverse(e.0));
         entries.into_iter().map(|(_, p)| p).collect()
     }
 

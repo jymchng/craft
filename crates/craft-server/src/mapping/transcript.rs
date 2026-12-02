@@ -217,6 +217,22 @@ fn shape(p: &ItemPayload) -> HandlerResult<Shape> {
             Some(R::System),
             vec![text_part(&u.message)],
         ),
+        ItemPayload::CompactionRequest(r) => s(
+            K::ExecutionStatus,
+            Some(R::System),
+            vec![text_part(&match &r.instructions {
+                Some(focus) => format!("Compaction requested: {focus}"),
+                None => "Compaction requested.".to_owned(),
+            })],
+        ),
+        ItemPayload::CompactionSummary(c) => s(
+            K::ExecutionStatus,
+            Some(R::System),
+            vec![text_part(&format!(
+                "Earlier conversation compacted (items {}-{}).",
+                c.covers_from, c.covers_through
+            ))],
+        ),
     })
 }
 

@@ -27,6 +27,6 @@ mod tools;
 mod turn;
 
 pub use config::{CheckpointPolicy, FlushPolicy, RunnerConfig};
-pub use hooks::{CaptureKind, CostEstimator, PayloadCapture};
+pub use hooks::{CaptureKind, CostEstimator, PayloadCapture, Price};
 pub use profile::{AgentProfile, AgentRegistry};
 pub use runner::{AgentRunner, AgentRunnerBuilder, BuildError};

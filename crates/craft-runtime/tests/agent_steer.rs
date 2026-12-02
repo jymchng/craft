@@ -40,7 +40,10 @@ impl Steerer {
             self.session,
             self.turn,
             ordinal,
-            ItemPayload::UserMessage(UserMessage { text: text.into() }),
+            ItemPayload::UserMessage(UserMessage {
+                text: text.into(),
+                file_references: Vec::new(),
+            }),
             Clock::now(self.clock.as_ref()),
         );
         item.status = ItemStatus::Completed;

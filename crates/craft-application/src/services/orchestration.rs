@@ -498,6 +498,7 @@ impl OrchestrationService {
                     item_ordinal,
                     ItemPayload::UserMessage(UserMessage {
                         text: text.to_owned(),
+                        file_references: Vec::new(),
                     }),
                     now,
                 );

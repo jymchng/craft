@@ -1076,14 +1076,34 @@ impl BlockContext<'_> {
             self.marked(glyphs.compacted, theme.accent, body)
         };
         match marker {
+            CompactionMarker::Skipped { reason } => {
+                let reason = if reason.is_empty() {
+                    "nothing to compact"
+                } else {
+                    reason.as_str()
+                };
+                Rendered::lines(self.result(vec![Line::styled(
+                    format!("Compaction skipped: {}", one_line(reason)),
+                    theme.dim,
+                )]))
+            }
             CompactionMarker::Request { instructions } => {
                 let mut text = "Compaction requested".to_owned();
                 if let Some(focus) = instructions {
                     text.push_str(&format!(": {}", one_line(focus)));
                 }
                 let mut lines = line(text, theme.dim);
+                // A daemon that records the skip durably renders it as its
+                // own item; the event note covers older daemons.
+                let durable = self.view.items.iter().any(|other| {
+                    other.item.turn_id == item.item.turn_id
+                        && crate::state::controls::is_compaction_skip(&other.item)
+                });
                 let skipped = self.view.compactions.iter().rev().find(|note| {
-                    note.skipped && note.turn_id.is_some() && note.turn_id == item.item.turn_id
+                    !durable
+                        && note.skipped
+                        && note.turn_id.is_some()
+                        && note.turn_id == item.item.turn_id
                 });
                 if let Some(note) = skipped {
                     let reason = note

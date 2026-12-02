@@ -57,6 +57,7 @@ use crate::screens::conversation::completion::{self, Completion, CompletionKind}
 use crate::screens::conversation::prompt::{self, Decision};
 use crate::screens::rewind::{PickerOutcome, RewindPicker};
 use crate::screens::{Screen, UpdateContext};
+use crate::state::controls::file_references;
 use crate::state::ui::StashedDraft;
 use crate::state::ui::{MAX_FIELD_CHARS, MAX_QUEUED_INPUTS, MAX_SESSION_STACK};
 use crate::state::{
@@ -1728,10 +1729,12 @@ impl<'a> Cx<'a> {
                 key: key.clone(),
                 text: text.clone(),
             });
+            let references = file_references(&self.state.app.controls, &text);
             let sent = self.request(ClientRequest::StartTurn {
                 session_id,
                 key,
                 text: text.clone(),
+                references,
             });
             if sent.is_none() {
                 self.state.ui.conversation.sending = None;
@@ -1986,6 +1989,7 @@ impl<'a> Cx<'a> {
             session_id,
             key: next.key.clone(),
             text: next.text.clone(),
+            references: file_references(&self.state.app.controls, &next.text),
         };
         if self.request(request).is_some() {
             self.state.ui.conversation.sending = Some(next);

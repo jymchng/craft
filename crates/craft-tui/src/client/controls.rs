@@ -71,6 +71,7 @@ pub(super) async fn perform(
                 session_id,
                 prefix: (!prefix.is_empty()).then_some(prefix),
                 glob: None,
+                case_insensitive: false,
                 include_directories: true,
                 page: PageRequest {
                     cursor,

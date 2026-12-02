@@ -21,6 +21,7 @@ pub mod error;
 pub mod event;
 pub mod external;
 pub mod facade;
+pub mod file_references;
 pub mod hub;
 pub mod orchestration;
 pub mod permission;
@@ -67,6 +68,7 @@ pub use external::{
     WorkspaceProvision, WorkspaceSource,
 };
 pub use facade::{ServiceExtensions, Services};
+pub use file_references::FileReferenceRequest;
 pub use hub::{
     CloseReason, EphemeralEvent, EphemeralStats, ResyncReason, SubscribeRequest, Subscription,
     SubscriptionFilter, SubscriptionFrame, SubscriptionHub,
@@ -88,8 +90,9 @@ pub use rewind::{
 };
 pub use session::{CreateSession, ForkRequest, SessionPatch, SessionService};
 pub use session_controls::{
-    CompactionInfo, CompactionStarted, ContextReport, ControlsConfig, ModelChange, ModelSelection,
-    ModelSource, ModelUsageTotals, SessionControlService, UsageReport,
+    CompactionInfo, CompactionStarted, ContextBreakdownReport, ContextReport, ControlsConfig,
+    ModelChange, ModelSelection, ModelSource, ModelUsageTotals, PRICE_SOURCE_MIXED,
+    SessionControlService, UsageReport,
 };
 pub use settlement::{ReactingSink, SettlementReactor};
 pub use snapshot::SessionSnapshotView;
@@ -98,6 +101,6 @@ pub use turn::{
 };
 pub use workspace_view::{
     ChangeKind, DiffQuery, DiffView, EntryKind, FileDiff, FileEntry, FilePage, FileQuery, FileScan,
-    FileStatus, NoWorkspaceInspector, ScanRequest, ScanSource, StatusView, WorkspaceInspector,
-    WorkspaceViewService,
+    FileStatus, NoWorkspaceInspector, ReferenceQuery, ReferenceRead, ScanRequest, ScanSource,
+    StatusView, WorkspaceInspector, WorkspaceViewService,
 };

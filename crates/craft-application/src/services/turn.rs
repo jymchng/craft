@@ -32,7 +32,9 @@
 use std::sync::Arc;
 
 use craft_domain::authz::Operation;
-use craft_domain::entities::{FencingToken, Item, ItemPayload, SkillActivation, Turn, UserMessage};
+use craft_domain::entities::{
+    FencingToken, FileReference, Item, ItemPayload, SkillActivation, Turn, UserMessage,
+};
 use craft_domain::events::EventPayload;
 use craft_domain::events::payloads::{
     ErrorPayload, ItemCreatedPayload, ReasonPayload, TurnCompletedPayload, TurnCreatedPayload,
@@ -47,8 +49,10 @@ use super::context::{QueuePolicy, ServiceContext};
 use super::control::{self, StopOutcome, all_turns, commit_session_turns, warn};
 use super::error::{ServiceError, ServiceResult};
 use super::external::{ControlAck, SteerInput};
+use super::file_references::{self, FileReferenceRequest};
 use super::principal::Principal;
 use super::transitions::move_session;
+use super::workspace_view::{NoWorkspaceInspector, WorkspaceInspector};
 mod followup;
 
 use crate::ports::{
@@ -77,6 +81,9 @@ pub struct StartTurn {
     /// Skills the user explicitly activates for this turn (recorded on the
     /// turn; the runner adds their instructions to the context).
     pub skills: Vec<SkillActivation>,
+    /// Workspace files / directories to expand into the model context
+    /// (see [`file_references`](super::file_references)).
+    pub file_references: Vec<FileReferenceRequest>,
 }
 
 /// Whether `start` created the turn or replayed an earlier identical command.
@@ -122,9 +129,16 @@ struct StoredStart {
 }
 
 /// Turn use cases.
-#[derive(Debug, Clone)]
+#[derive(Clone)]
 pub struct TurnService {
     ctx: Arc<ServiceContext>,
+    inspector: Arc<dyn WorkspaceInspector>,
+}
+
+impl std::fmt::Debug for TurnService {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("TurnService").finish_non_exhaustive()
+    }
 }
 
 enum Guard {
@@ -137,10 +151,22 @@ enum Guard {
 }
 
 impl TurnService {
-    /// New service over `ctx`.
+    /// New service over `ctx`. File references are refused (`unsupported`)
+    /// until [`with_inspector`](Self::with_inspector) attaches a workspace
+    /// inspector.
     #[must_use]
     pub fn new(ctx: Arc<ServiceContext>) -> Self {
-        Self { ctx }
+        Self {
+            ctx,
+            inspector: Arc::new(NoWorkspaceInspector),
+        }
+    }
+
+    /// Read file references through `inspector`.
+    #[must_use]
+    pub fn with_inspector(mut self, inspector: Arc<dyn WorkspaceInspector>) -> Self {
+        self.inspector = inspector;
+        self
     }
 
     /// Start a turn. See the module docs for the exact guarantees.
@@ -155,6 +181,7 @@ impl TurnService {
                 validate_input(&req.text)?;
                 SkillActivation::validate_list(&req.skills)
                     .map_err(|e| ServiceError::validation("skills", e.to_string()))?;
+                let requests = file_references::validate(&req.file_references)?;
                 let stored_key = match &req.idempotency_key {
                     Some(k) => Some(scoped_key(principal, k)?),
                     None => None,
@@ -171,10 +198,16 @@ impl TurnService {
                         scheduled: true,
                     });
                 }
-                let result = self
-                    .ctx
-                    .retry_races(|| self.try_create(&cmd, &req, stored_key.clone()))
-                    .await;
+                let result = match self.expand_references(&session_id, &requests).await {
+                    Ok(references) => {
+                        self.ctx
+                            .retry_races(|| {
+                                self.try_create(&cmd, &req, &references, stored_key.clone())
+                            })
+                            .await
+                    }
+                    Err(e) => Err(e),
+                };
                 match (&guard, &result) {
                     (Guard::Owned { scope, key }, Ok(started)) => {
                         let body = serde_json::to_value(StoredStart {
@@ -219,6 +252,25 @@ impl TurnService {
             .await
     }
 
+    /// Capture the referenced files once, before the turn is committed.
+    async fn expand_references(
+        &self,
+        session_id: &SessionId,
+        requests: &[FileReferenceRequest],
+    ) -> ServiceResult<Vec<FileReference>> {
+        if requests.is_empty() {
+            return Ok(Vec::new());
+        }
+        let session = self.ctx.ports.sessions.get(session_id).await?;
+        let workspace = self
+            .ctx
+            .ports
+            .workspaces
+            .get(&session.value.workspace_id)
+            .await?;
+        file_references::expand(self.inspector.as_ref(), &workspace, requests).await
+    }
+
     async fn begin_guard(
         &self,
         principal: &Principal,
@@ -241,6 +293,18 @@ impl TurnService {
             parts.push(s.name.as_str().as_bytes());
             parts.push(s.arguments.as_deref().unwrap_or("").as_bytes());
         }
+        // Likewise only turns with file references hash them.
+        let references: Vec<String> = req
+            .file_references
+            .iter()
+            .map(|r| {
+                let (a, b) = r
+                    .range
+                    .map_or((0, 0), |r| (r.start_line, r.end_line.unwrap_or(0)));
+                format!("ref:{}#{a}-{b}", r.path)
+            })
+            .collect();
+        parts.extend(references.iter().map(String::as_bytes));
         let fingerprint = fingerprint(&parts);
         for attempt in 0..256u32 {
             match self
@@ -300,6 +364,7 @@ impl TurnService {
         &self,
         cmd: &super::CommandCtx,
         req: &StartTurn,
+        references: &[FileReference],
         stored_key: Option<IdempotencyKey>,
     ) -> ServiceResult<StartedTurn> {
         let ctx = &self.ctx;
@@ -362,6 +427,7 @@ impl TurnService {
             item_ordinal,
             ItemPayload::UserMessage(UserMessage {
                 text: req.text.clone(),
+                file_references: references.to_vec(),
             }),
             now,
         );
@@ -498,6 +564,7 @@ impl TurnService {
             ordinal,
             ItemPayload::UserMessage(UserMessage {
                 text: text.to_owned(),
+                file_references: Vec::new(),
             }),
             now,
         );

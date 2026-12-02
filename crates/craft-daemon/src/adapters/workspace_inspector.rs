@@ -48,7 +48,7 @@ use async_trait::async_trait;
 use craft_application::ports::{PortError, PortResult};
 use craft_application::services::workspace_view::{
     ChangeKind, DiffQuery, DiffView, EntryKind, FileDiff, FileEntry, FileScan, FileStatus,
-    ScanRequest, ScanSource, StatusView, WorkspaceInspector,
+    ReferenceQuery, ReferenceRead, ScanRequest, ScanSource, StatusView, WorkspaceInspector,
 };
 use craft_domain::entities::Workspace;
 use craft_execution::policy::Actor;
@@ -592,6 +592,130 @@ impl WorkspaceInspector for ExecutorWorkspaceInspector {
             files,
             truncated: budget.truncated,
         })
+    }
+
+    async fn read_reference(
+        &self,
+        workspace: &Workspace,
+        query: &ReferenceQuery,
+    ) -> PortResult<ReferenceRead> {
+        let relative = Path::new(&query.path);
+        if relative.as_os_str().is_empty()
+            || relative
+                .components()
+                .any(|c| !matches!(c, Component::Normal(_)) || c.as_os_str() == ".git")
+        {
+            return Err(PortError::Constraint(
+                "not a plain path inside the workspace".to_owned(),
+            ));
+        }
+        let path = working_directory(workspace)?.join(relative);
+        // The executor denies sensitive paths too; checking first gives the
+        // client the reason instead of a generic denial.
+        if self.executor.is_sensitive(&path) {
+            return Err(PortError::Constraint(
+                "sensitive paths (credentials, keys, .env files) are never attached".to_owned(),
+            ));
+        }
+        let files = self.files()?;
+        let ctx = Self::ctx();
+        let stat = files
+            .stat(&path, &ctx)
+            .await
+            .map_err(|e| reference_error(&e))?;
+        match stat.kind {
+            FileKind::File => {
+                if stat.size > query.max_file_bytes {
+                    return Ok(ReferenceRead::TooLarge { size: stat.size });
+                }
+                let bytes = match files
+                    .read_file(&path, Some(query.max_file_bytes), &ctx)
+                    .await
+                {
+                    Ok(bytes) => bytes,
+                    Err(ExecutionError::TooLarge { .. }) => {
+                        return Ok(ReferenceRead::TooLarge { size: stat.size });
+                    }
+                    Err(e) => return Err(reference_error(&e)),
+                };
+                let size = u64::try_from(bytes.len()).unwrap_or(u64::MAX);
+                if bytes.contains(&0) {
+                    return Ok(ReferenceRead::File {
+                        text: String::new(),
+                        size,
+                        binary: true,
+                    });
+                }
+                let text = self
+                    .redactor
+                    .redact_str(&String::from_utf8_lossy(&bytes))
+                    .into_owned();
+                Ok(ReferenceRead::File {
+                    text,
+                    size,
+                    binary: false,
+                })
+            }
+            FileKind::Directory => {
+                let listing = files
+                    .list_files(
+                        &path,
+                        ListOptions {
+                            recursive: false,
+                            max_entries: query.max_entries.saturating_add(1),
+                        },
+                        &ctx,
+                    )
+                    .await
+                    .map_err(|e| reference_error(&e))?;
+                let mut entries: Vec<FileEntry> = listing
+                    .entries
+                    .into_iter()
+                    .filter(|e| {
+                        e.path != ".git" && !self.executor.is_sensitive(&path.join(&e.path))
+                    })
+                    .filter_map(|e| {
+                        let (kind, size) = match e.kind {
+                            FileKind::File => (EntryKind::File, Some(e.size)),
+                            FileKind::Directory => (EntryKind::Directory, None),
+                            FileKind::Symlink => (EntryKind::Symlink, None),
+                            FileKind::Other => return None,
+                        };
+                        Some(FileEntry {
+                            path: e.path,
+                            kind,
+                            size,
+                        })
+                    })
+                    .collect();
+                entries.sort_by(|a, b| a.path.cmp(&b.path));
+                let truncated = listing.truncated || entries.len() > query.max_entries;
+                entries.truncate(query.max_entries);
+                Ok(ReferenceRead::Directory { entries, truncated })
+            }
+            FileKind::Symlink | FileKind::Other => Err(PortError::Constraint(
+                "not a regular file or directory".to_owned(),
+            )),
+        }
+    }
+}
+
+/// Map an executor failure of a file-reference read: a missing path is
+/// `NotFound`, a policy denial (sensitive, outside the root, symlink escape)
+/// a `Constraint` the client sees as "refused". No paths or contents leak.
+fn reference_error(e: &ExecutionError) -> PortError {
+    match e {
+        ExecutionError::NotFound { .. } => PortError::NotFound {
+            entity: "workspace path",
+            id: String::new(),
+        },
+        ExecutionError::PathDenied { .. } => PortError::Constraint(
+            "denied by the workspace policy (sensitive, or outside the workspace)".to_owned(),
+        ),
+        ExecutionError::InvalidInput(_) => {
+            PortError::Constraint("not a regular file or directory".to_owned())
+        }
+        other => execution_error(other),
     }
 }
 

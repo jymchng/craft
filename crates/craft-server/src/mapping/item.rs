@@ -9,11 +9,12 @@ use craft_domain::entities::{FileChangeKind as DFileChange, Item, ItemPayload as
 use craft_domain::state::{DelegationStatus, ItemStatus};
 use craft_protocol::dto::{
     AgentDelegationPayload, AgentResultPayload, ApprovalRequestPayload, ApprovalResponsePayload,
-    AssistantMessagePayload, AttachmentPayload, CommandExecutionPayload, ErrorItemPayload,
-    FileChangeKind, FileChangePayload, FileReadPayload, ImageInputPayload, Item as WireItem,
-    ItemKind as WireKind, ItemStatus as WireStatus, RawRepresentation, ReasoningSummaryPayload,
-    SearchHit, SearchResultPayload, StatusUpdatePayload, ToolCallPayload, ToolResultPayload,
-    UserMessagePayload,
+    AssistantMessagePayload, AttachmentPayload, CommandExecutionPayload, CompactionRequestPayload,
+    CompactionSummaryPayload, ErrorItemPayload, FileChangeKind, FileChangePayload, FileReadPayload,
+    FileReferenceInfo, FileReferenceKind, ImageInputPayload, Item as WireItem,
+    ItemKind as WireKind, ItemStatus as WireStatus, LineRange, RawRepresentation,
+    ReasoningSummaryPayload, SearchHit, SearchResultPayload, StatusUpdatePayload, ToolCallPayload,
+    ToolResultPayload, UserMessagePayload,
 };
 use craft_protocol::events::{CursorInvalidDetails, cursor_invalid_error};
 use craft_protocol::ids::{
@@ -51,6 +52,7 @@ pub fn payload(p: &DPayload) -> HandlerResult<Value> {
             text: m.text.clone(),
             artifact_ids: Vec::new(),
             author_id: None,
+            file_references: m.file_references.iter().map(file_reference).collect(),
         }),
         DPayload::AssistantMessage(m) => to_value(&AssistantMessagePayload {
             text: m.content.text().to_owned(),
@@ -161,8 +163,42 @@ pub fn payload(p: &DPayload) -> HandlerResult<Value> {
         }),
         DPayload::StatusUpdate(s) => to_value(&StatusUpdatePayload {
             message: s.message.clone(),
-            phase: None,
+            phase: s.phase.clone(),
         }),
+        DPayload::CompactionRequest(r) => to_value(&CompactionRequestPayload {
+            instructions: r.instructions.clone(),
+        }),
+        DPayload::CompactionSummary(c) => to_value(&CompactionSummaryPayload {
+            summary: c.summary.clone(),
+            covers_from: c.covers_from.get(),
+            covers_through: c.covers_through.get(),
+            covered_items: c.covered_items,
+            trigger: c.trigger.clone(),
+            tokens_before: c.tokens_before,
+            tokens_after: c.tokens_after,
+            model: c.model.clone(),
+        }),
+    }
+}
+
+/// A file reference of a user message, without its content.
+fn file_reference(r: &craft_domain::entities::FileReference) -> FileReferenceInfo {
+    FileReferenceInfo {
+        path: r.path.clone(),
+        kind: match r.kind {
+            craft_domain::entities::FileReferenceKind::File => FileReferenceKind::File,
+            craft_domain::entities::FileReferenceKind::Directory => FileReferenceKind::Directory,
+        },
+        range: r.range.map(|x| LineRange {
+            start_line: x.start_line,
+            end_line: x.end_line,
+        }),
+        first_line: r.first_line,
+        last_line: r.last_line,
+        total: r.total,
+        size_bytes: r.size_bytes,
+        truncated: r.truncated,
+        note: r.note.clone(),
     }
 }
 

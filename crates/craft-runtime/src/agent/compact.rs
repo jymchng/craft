@@ -8,9 +8,12 @@
 //! * a summary is written as a **new** item plus a `context.compacted` event
 //!   with `trigger: "manual"` and the token estimates before / after; the
 //!   covered items are never touched;
-//! * when there is nothing to summarize, a `context.compaction_skipped` event
-//!   says why and the turn still completes;
-//! * on resume, a summary already written by this turn ends it (idempotent).
+//! * when there is nothing to summarize, a durable `status_update` item with
+//!   phase `compaction_skipped` records why (it survives a reopen of the
+//!   session) and a `context.compaction_skipped` event announces it live; the
+//!   turn still completes;
+//! * on resume, a summary or skip record already written by this turn ends it
+//!   (idempotent).
 //!
 //! No checkpoint is taken: a compaction turn has no side effects to recover
 //! beyond its one item, which is its own durable record.
@@ -18,7 +21,10 @@
 use std::sync::Arc;
 
 use craft_application::services::CompactionRequest;
-use craft_domain::entities::Item;
+use craft_domain::entities::{
+    Item, ItemPayload, STATUS_PHASE_COMPACTION_SKIPPED, StatusUpdatePayload,
+};
+use craft_domain::state::ItemStatus;
 
 use super::stop::{Flow, Stop};
 use super::turn::TurnRun;
@@ -33,16 +39,19 @@ impl TurnRun<'_> {
             .find_map(CompactionRequest::from_item)
     }
 
-    fn summary_of_this_turn(&self) -> Option<&Item> {
+    /// The outcome this turn already recorded: its summary, or its durable
+    /// "skipped" record.
+    fn outcome_of_this_turn(&self) -> Option<&Item> {
         self.items.iter().find(|i| {
-            i.turn_id == self.assignment.turn_id && CompactionRecord::from_item(i).is_some()
+            i.turn_id == self.assignment.turn_id
+                && (CompactionRecord::from_item(i).is_some() || is_skip_record(i))
         })
     }
 
     /// Run a compaction turn to its end.
     pub(crate) async fn run_compaction(&mut self, request: CompactionRequest) -> Flow<()> {
-        if self.summary_of_this_turn().is_some() {
-            tracing::info!("compaction turn resumed after its summary was written");
+        if self.outcome_of_this_turn().is_some() {
+            tracing::info!("compaction turn resumed after its outcome was written");
             return Ok(());
         }
         let specs = self.tool_specs();
@@ -74,11 +83,28 @@ impl TurnRun<'_> {
         match outcome.record {
             Some(record) => self.persist_compaction(&record).await,
             None => {
+                let message = "the conversation is too short to compact";
+                let now = self.io.now();
+                let mut record = Item::new(
+                    self.io.session_id,
+                    self.io.turn_id,
+                    self.io.next_ordinal,
+                    ItemPayload::StatusUpdate(StatusUpdatePayload {
+                        message: format!("Compaction skipped: {message}."),
+                        phase: Some(STATUS_PHASE_COMPACTION_SKIPPED.to_owned()),
+                    }),
+                    now,
+                );
+                record.status = ItemStatus::Completed;
+                record.completed_at = Some(now);
+                let record = self.io.insert_item(record).await?;
+                self.items.push(record.clone());
                 let body = serde_json::json!({
                     "trigger": crate::context::TRIGGER_MANUAL,
                     "reason": "nothing_to_compact",
-                    "message": "the conversation is too short to compact",
+                    "message": message,
                     "tokens": outcome.tokens_before,
+                    "item_id": record.id,
                 });
                 let ev = self.io.custom_event("context.compaction_skipped", body)?;
                 match self.io.publish_events(vec![ev]).await {
@@ -92,4 +118,12 @@ impl TurnRun<'_> {
             }
         }
     }
+}
+
+/// Whether `item` is the durable "compaction skipped" record.
+pub(crate) fn is_skip_record(item: &Item) -> bool {
+    matches!(
+        &item.payload,
+        ItemPayload::StatusUpdate(s) if s.phase.as_deref() == Some(STATUS_PHASE_COMPACTION_SKIPPED)
+    )
 }

@@ -31,6 +31,7 @@ fn start(
         idempotency_key: key.map(|k| IdempotencyKey::new(k).unwrap()),
         queue_if_busy: queue,
         skills: Vec::new(),
+        file_references: Vec::new(),
     }
 }
 

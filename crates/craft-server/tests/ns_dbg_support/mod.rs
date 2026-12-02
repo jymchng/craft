@@ -287,6 +287,7 @@ impl Fx {
             Ordinal::new(ordinal).unwrap(),
             ItemPayload::UserMessage(UserMessage {
                 text: text.to_owned(),
+                file_references: Vec::new(),
             }),
             self.now(),
         );

@@ -1,12 +1,12 @@
 //! `turn.*` handlers.
 
 use craft_application::ports::PageRequest as RepoPage;
-use craft_application::services::{ServiceError, StartTurn};
-use craft_domain::entities::{SkillActivation, Turn};
+use craft_application::services::{FileReferenceRequest, ServiceError, StartTurn};
+use craft_domain::entities::{LineRange, SkillActivation, Turn};
 use craft_domain::idempotency::IdempotencyKey;
 use craft_domain::ids::{SessionId, TurnId};
 use craft_protocol::methods::{
-    Request, Response, TurnListResult, TurnResult, TurnStartResult, TurnSteerResult,
+    InputReference, Request, Response, TurnListResult, TurnResult, TurnStartResult, TurnSteerResult,
 };
 use craft_protocol::pagination::SortDirection;
 
@@ -58,6 +58,20 @@ pub(crate) async fn handle(call: &Call<'_>, request: Request) -> HandlerResult<R
                     })
                 })
                 .collect::<HandlerResult<Vec<_>>>()?;
+            let file_references = p
+                .input
+                .references
+                .iter()
+                .map(|r| match r {
+                    InputReference::FileReference { path, range } => FileReferenceRequest {
+                        path: path.clone(),
+                        range: range.map(|r| LineRange {
+                            start_line: r.start_line,
+                            end_line: r.end_line,
+                        }),
+                    },
+                })
+                .collect();
             let idempotency_key = call
                 .meta
                 .idempotency_key
@@ -73,6 +87,7 @@ pub(crate) async fn handle(call: &Call<'_>, request: Request) -> HandlerResult<R
                         idempotency_key,
                         queue_if_busy: p.queue_if_busy,
                         skills,
+                        file_references,
                     },
                 )
                 .await?;

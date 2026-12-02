@@ -5,8 +5,11 @@
 //! # What is stored
 //!
 //! A [`CompactionRecord`] is persisted as an ordinary transcript item (a
-//! completed `status_update` item whose message ends with a machine-readable
-//! marker, see [`CompactionRecord::to_item`]) plus a `context.compacted` event.
+//! completed, typed `compaction_summary` item, see
+//! [`CompactionRecord::to_item`]) plus a `context.compacted` event. Sessions
+//! written before the typed kind existed hold `status_update` items whose
+//! message ends with a machine-readable marker; [`CompactionRecord::from_item`]
+//! still reads them.
 //! It references the covered range by ordinal. The covered items stay exactly
 //! as they were: [`build_groups`](super::groups::build_groups) merely hides
 //! groups that a visible summary covers *in the model view*. Clients keep
@@ -27,7 +30,8 @@ use std::sync::Arc;
 use async_trait::async_trait;
 use chrono::{DateTime, Utc};
 use craft_domain::entities::{
-    DecisionKind, FileChangeKind, Item, ItemPayload, StatusUpdatePayload,
+    CompactionPinnedFacts, CompactionSummaryPayload, DecisionKind, FileChangeKind, Item,
+    ItemPayload,
 };
 use craft_domain::ids::{SessionId, ToolExecutionId, TurnId};
 use craft_domain::names::ModelId;
@@ -40,8 +44,9 @@ use tokio_util::sync::CancellationToken;
 
 use super::ContextError;
 
-/// Marker prefix inside the summary item's message. Defined by the
-/// application layer, which reads summaries back for `session.context`.
+/// Legacy marker prefix inside the message of a summary `status_update`
+/// item (sessions written before the typed kind). Defined by the application
+/// layer, which reads summaries back for `session.context`.
 pub const COMPACTION_MARKER: &str = craft_application::services::COMPACTION_SUMMARY_MARKER;
 
 /// Maximum facts kept per category and maximum characters per fact.
@@ -243,8 +248,9 @@ pub const TRIGGER_AUTOMATIC: &str = "automatic";
 pub const TRIGGER_MANUAL: &str = "manual";
 
 impl CompactionRecord {
-    /// The transcript item that stores this record: a new, completed item at
-    /// the end of the transcript. Nothing is mutated or deleted.
+    /// The transcript item that stores this record: a new, completed
+    /// `compaction_summary` item at the end of the transcript. Nothing is
+    /// mutated or deleted.
     #[must_use]
     pub fn to_item(
         &self,
@@ -253,16 +259,11 @@ impl CompactionRecord {
         ordinal: Ordinal,
         now: DateTime<Utc>,
     ) -> Item {
-        let json = serde_json::to_string(self).unwrap_or_default();
-        let message = format!(
-            "Earlier conversation compacted (items {}-{}).\n<!--{COMPACTION_MARKER} {json} -->",
-            self.covers_from, self.covers_through
-        );
         let mut item = Item::new(
             session,
             turn,
             ordinal,
-            ItemPayload::StatusUpdate(StatusUpdatePayload { message }),
+            ItemPayload::CompactionSummary(self.to_payload()),
             now,
         );
         item.status = ItemStatus::Completed;
@@ -270,19 +271,84 @@ impl CompactionRecord {
         item
     }
 
-    /// Parse a record out of a transcript item, if it is one.
+    /// The typed item payload of this record.
+    #[must_use]
+    pub fn to_payload(&self) -> CompactionSummaryPayload {
+        CompactionSummaryPayload {
+            covers_from: self.covers_from,
+            covers_through: self.covers_through,
+            covered_items: self.covered_items,
+            summary: self.summary.clone(),
+            pinned: self.pinned.clone().into(),
+            model: self.model.clone(),
+            trigger: self.trigger.clone(),
+            tokens_before: self.tokens_before,
+            tokens_after: self.tokens_after,
+        }
+    }
+
+    /// The legacy `status_update` message of this record (the format of
+    /// sessions written before the typed kind; only compatibility fixtures
+    /// write it).
+    #[must_use]
+    pub fn to_legacy_message(&self) -> String {
+        let json = serde_json::to_string(self).unwrap_or_default();
+        format!(
+            "Earlier conversation compacted (items {}-{}).\n<!--{COMPACTION_MARKER} {json} -->",
+            self.covers_from, self.covers_through
+        )
+    }
+
+    /// Parse a record out of a completed transcript item, if it is one: a
+    /// typed `compaction_summary`, or a legacy marked `status_update`.
     #[must_use]
     pub fn from_item(item: &Item) -> Option<Self> {
         if item.status != ItemStatus::Completed {
             return None;
         }
-        let ItemPayload::StatusUpdate(s) = &item.payload else {
-            return None;
-        };
-        let start = s.message.find(&format!("<!--{COMPACTION_MARKER} "))?;
-        let body = &s.message[start + "<!--".len() + COMPACTION_MARKER.len() + 1..];
-        let body = body.strip_suffix(" -->")?;
-        serde_json::from_str(body).ok()
+        match &item.payload {
+            ItemPayload::CompactionSummary(p) => Some(Self {
+                covers_from: p.covers_from,
+                covers_through: p.covers_through,
+                covered_items: p.covered_items,
+                summary: p.summary.clone(),
+                pinned: p.pinned.clone().into(),
+                model: p.model.clone(),
+                created_at: item.completed_at.unwrap_or(item.created_at),
+                trigger: p.trigger.clone(),
+                tokens_before: p.tokens_before,
+                tokens_after: p.tokens_after,
+            }),
+            ItemPayload::StatusUpdate(s) => {
+                let start = s.message.find(&format!("<!--{COMPACTION_MARKER} "))?;
+                let body = &s.message[start + "<!--".len() + COMPACTION_MARKER.len() + 1..];
+                let body = body.strip_suffix(" -->")?;
+                serde_json::from_str(body).ok()
+            }
+            _ => None,
+        }
+    }
+}
+
+impl From<PinnedFacts> for CompactionPinnedFacts {
+    fn from(f: PinnedFacts) -> Self {
+        Self {
+            tool_failures: f.tool_failures,
+            files_changed: f.files_changed,
+            approvals_denied: f.approvals_denied,
+            user_constraints: f.user_constraints,
+        }
+    }
+}
+
+impl From<CompactionPinnedFacts> for PinnedFacts {
+    fn from(f: CompactionPinnedFacts) -> Self {
+        Self {
+            tool_failures: f.tool_failures,
+            files_changed: f.files_changed,
+            approvals_denied: f.approvals_denied,
+            user_constraints: f.user_constraints,
+        }
     }
 }
 
@@ -475,22 +541,36 @@ mod tests {
             Ordinal::new(10).unwrap(),
             test_epoch(),
         );
-        assert_eq!(CompactionRecord::from_item(&it), Some(rec));
+        assert_eq!(
+            it.kind(),
+            craft_domain::entities::ItemKind::CompactionSummary
+        );
+        assert_eq!(CompactionRecord::from_item(&it), Some(rec.clone()));
+        // The legacy marker format of older sessions still parses.
+        let legacy = item(
+            10,
+            ItemPayload::StatusUpdate(craft_domain::entities::StatusUpdatePayload::message(
+                rec.to_legacy_message(),
+            )),
+        );
+        assert_eq!(CompactionRecord::from_item(&legacy), Some(rec));
     }
 
     #[test]
     fn plain_status_updates_are_not_records() {
         let it = item(
             1,
-            ItemPayload::StatusUpdate(StatusUpdatePayload {
+            ItemPayload::StatusUpdate(craft_domain::entities::StatusUpdatePayload {
                 message: format!("<!--{COMPACTION_MARKER} not json -->"),
+                phase: None,
             }),
         );
         assert_eq!(CompactionRecord::from_item(&it), None);
         let it = item(
             1,
-            ItemPayload::StatusUpdate(StatusUpdatePayload {
+            ItemPayload::StatusUpdate(craft_domain::entities::StatusUpdatePayload {
                 message: "hello".into(),
+                phase: None,
             }),
         );
         assert_eq!(CompactionRecord::from_item(&it), None);
@@ -505,6 +585,7 @@ mod tests {
                 ItemPayload::UserMessage(UserMessage {
                     text: "Please fix the bug. Never touch the vendor directory.\nOnly edit src/."
                         .into(),
+                    file_references: Vec::new(),
                 }),
             ),
             item(

@@ -18,12 +18,13 @@
 use std::collections::VecDeque;
 
 use chrono::{DateTime, Utc};
-use craft_protocol::dto::ModelInfo;
+use craft_protocol::dto::LineRange;
+use craft_protocol::dto::{Item, ItemPayload, ModelInfo, STATUS_PHASE_COMPACTION_SKIPPED};
 use craft_protocol::events::EventEnvelope;
 use craft_protocol::ids::{SessionId, TurnId};
 use craft_protocol::methods::{
-    FileListingSource, SessionContextResult, SessionUsageResult, WorkspaceDiffResult,
-    WorkspaceFileDiff, WorkspaceFileEntry, WorkspaceStatusResult,
+    FileListingSource, InputReference, SessionContextResult, SessionUsageResult,
+    WorkspaceDiffResult, WorkspaceFileDiff, WorkspaceFileEntry, WorkspaceStatusResult,
 };
 
 /// Models kept from `model.list`.
@@ -146,6 +147,25 @@ impl ControlsCache {
         }
     }
 
+    /// Whether `path` (a file, or a directory with or without its trailing
+    /// `/`) appears in a loaded listing.
+    #[must_use]
+    pub fn is_listed(&self, path: &str) -> bool {
+        let dir = path.trim_end_matches('/');
+        if dir.is_empty() {
+            return false;
+        }
+        self.listings.iter().any(|l| {
+            l.entries.iter().any(|e| {
+                e.path == path
+                    || e.path.trim_end_matches('/') == dir
+                    || e.path
+                        .strip_prefix(dir)
+                        .is_some_and(|rest| rest.starts_with('/'))
+            })
+        })
+    }
+
     /// The diff of `path`: fetched alone, else from the whole-tree diff.
     #[must_use]
     pub fn file_diff(&self, path: &str) -> Option<&WorkspaceFileDiff> {
@@ -213,6 +233,70 @@ pub fn listing_prefix(query: &str) -> &str {
     query.rfind('/').map_or("", |at| &query[..=at])
 }
 
+/// Most file references sent with one message (the daemon's limit).
+pub const MAX_FILE_REFERENCES: usize = 16;
+
+/// Trailing characters of a mention that are punctuation, not path.
+const MENTION_PUNCTUATION: [char; 9] = [',', ';', ':', '!', '?', ')', '"', '\'', '.'];
+
+/// The `@path` mentions of `text` to send as `file_reference` inputs.
+///
+/// Only paths the `@` completion has listed for this session are sent (a
+/// listed file, or a directory some listed entry lies under), so a mention
+/// the daemon would refuse never blocks the message; anything else stays
+/// plain text. `@path#L10-20` (or `#L10`) asks for a line range. Trailing
+/// punctuation (`@src/lib.rs,`) is ignored.
+#[must_use]
+pub fn file_references(cache: &ControlsCache, text: &str) -> Vec<InputReference> {
+    let mut out: Vec<InputReference> = Vec::new();
+    for token in text.split_whitespace() {
+        let Some(mention) = token.strip_prefix('@') else {
+            continue;
+        };
+        let (raw, range) = match mention.rsplit_once("#L") {
+            Some((path, lines)) => match parse_lines(lines) {
+                Some(range) => (path, Some(range)),
+                None => (mention, None),
+            },
+            None => (mention, None),
+        };
+        let trimmed = raw.trim_end_matches(MENTION_PUNCTUATION);
+        let Some(path) = [raw, trimmed]
+            .into_iter()
+            .map(|p| p.strip_prefix("./").unwrap_or(p))
+            .find(|p| !p.is_empty() && cache.is_listed(p))
+        else {
+            continue;
+        };
+        let reference = InputReference::FileReference {
+            path: path.trim_end_matches('/').to_owned(),
+            range,
+        };
+        if !out.contains(&reference) && out.len() < MAX_FILE_REFERENCES {
+            out.push(reference);
+        }
+    }
+    out
+}
+
+/// `10-20` or `10` (after `#L`), 1-based.
+fn parse_lines(lines: &str) -> Option<LineRange> {
+    let lines = lines.trim_end_matches(MENTION_PUNCTUATION);
+    let (start, end) = match lines.split_once('-') {
+        Some((a, b)) => (a, Some(b.trim_start_matches('L'))),
+        None => (lines, None),
+    };
+    let start_line: u32 = start.parse().ok().filter(|n| *n > 0)?;
+    let end_line = match end {
+        Some(b) => Some(b.parse::<u32>().ok().filter(|n| *n >= start_line)?),
+        None => Some(start_line),
+    };
+    Some(LineRange {
+        start_line,
+        end_line,
+    })
+}
+
 /// A `workspace.list_files` request waiting for its debounce to pass.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PendingListing {
@@ -242,12 +326,14 @@ pub const CONTEXT_COMPACTION_SKIPPED: &str = "context.compaction_skipped";
 /// Compaction events kept per session view.
 pub const MAX_COMPACTION_NOTES: usize = 32;
 
-/// Marker that the runtime writes into the `status_update` input item of a
-/// compaction turn (the daemon's `COMPACTION_REQUEST_MARKER`).
-/// The protocol has no typed item for it, so the marker text is the contract.
+/// Marker that older daemons wrote into the `status_update` input item of a
+/// compaction turn (the daemon's `COMPACTION_REQUEST_MARKER`). Current
+/// daemons write a typed `compaction_request` item; the marker is still read
+/// for sessions recorded before.
 pub const COMPACTION_REQUEST_MARKER: &str = "craft.context.compact_request/v1";
-/// Marker of the `status_update` item that holds a compaction summary
-/// (the daemon's `COMPACTION_SUMMARY_MARKER`).
+/// Marker of the `status_update` item that held a compaction summary before
+/// the typed `compaction_summary` item (the daemon's
+/// `COMPACTION_SUMMARY_MARKER`).
 pub const COMPACTION_SUMMARY_MARKER: &str = "craft.context.summary/v1";
 
 /// A `context.compacted` or `context.compaction_skipped` event, as the
@@ -303,9 +389,16 @@ impl CompactionNote {
     }
 }
 
-/// What a compaction marker in a `status_update` item says.
+/// What a compaction item says: a typed `compaction_request` /
+/// `compaction_summary` item, the durable "skipped" `status_update`, or the
+/// marker of a `status_update` written by an older daemon.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum CompactionMarker {
+    /// The durable record that a compaction found nothing to summarise.
+    Skipped {
+        /// Why, as the daemon worded it.
+        reason: String,
+    },
     /// The input of a compaction turn (`/compact`).
     Request {
         /// Guidance for the summary.
@@ -354,6 +447,41 @@ pub fn compaction_marker(message: &str) -> Option<CompactionMarker> {
         tokens_after: number("tokens_after"),
         covered_items: number("covered_items"),
     })
+}
+
+/// The compaction an item records, if it records one.
+#[must_use]
+pub fn compaction_of(item: &Item) -> Option<CompactionMarker> {
+    match item.typed_payload().ok()? {
+        ItemPayload::CompactionRequest(p) => Some(CompactionMarker::Request {
+            instructions: p.instructions.filter(|text| !text.trim().is_empty()),
+        }),
+        ItemPayload::CompactionSummary(p) => Some(CompactionMarker::Summary {
+            trigger: p.trigger,
+            tokens_before: p.tokens_before,
+            tokens_after: p.tokens_after,
+            covered_items: Some(u64::from(p.covered_items)),
+        }),
+        ItemPayload::StatusUpdate(p)
+            if p.phase.as_deref() == Some(STATUS_PHASE_COMPACTION_SKIPPED) =>
+        {
+            let reason = strip_markers(&p.message);
+            let reason = reason
+                .strip_prefix("Compaction skipped: ")
+                .unwrap_or(&reason)
+                .trim_end_matches('.')
+                .to_owned();
+            Some(CompactionMarker::Skipped { reason })
+        }
+        ItemPayload::StatusUpdate(p) => compaction_marker(&p.message),
+        _ => None,
+    }
+}
+
+/// Whether `item` is the durable "compaction skipped" record.
+#[must_use]
+pub fn is_compaction_skip(item: &Item) -> bool {
+    matches!(compaction_of(item), Some(CompactionMarker::Skipped { .. }))
 }
 
 /// `message` without `<!-- ... -->` comments (machine markers are never
@@ -415,6 +543,45 @@ mod tests {
         );
         assert_eq!(compaction_marker("Running cargo test"), None);
         assert_eq!(strip_markers("a <!-- open"), "a");
+    }
+
+    #[test]
+    fn listed_mentions_become_file_references() {
+        let mut cache = ControlsCache::default();
+        cache.add_page(
+            "",
+            true,
+            vec![entry("README.md"), entry("src/lib.rs"), entry("src/a/b.rs")],
+            None,
+            FileListingSource::Git,
+            false,
+        );
+        let refs = file_references(
+            &cache,
+            "see @README.md, @src/ and @src/lib.rs#L10-20 but not @missing.rs or a@b.c @README.md",
+        );
+        let file = |path: &str, range: Option<(u32, u32)>| InputReference::FileReference {
+            path: path.to_owned(),
+            range: range.map(|(a, b)| LineRange {
+                start_line: a,
+                end_line: Some(b),
+            }),
+        };
+        assert_eq!(
+            refs,
+            vec![
+                file("README.md", None),
+                file("src", None),
+                file("src/lib.rs", Some((10, 20))),
+            ]
+        );
+        assert_eq!(
+            file_references(&cache, "@src/lib.rs#L7"),
+            vec![file("src/lib.rs", Some((7, 7)))]
+        );
+        // A malformed range keeps the mention as typed (and unknown).
+        assert!(file_references(&cache, "@src/lib.rs#L9-2").is_empty());
+        assert!(file_references(&ControlsCache::default(), "@README.md").is_empty());
     }
 
     #[test]

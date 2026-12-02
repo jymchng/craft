@@ -37,6 +37,7 @@ fn every_payload() -> Vec<ItemPayload> {
     vec![
         ItemPayload::UserMessage(UserMessage {
             text: secret.into(),
+            file_references: Vec::new(),
         }),
         ItemPayload::AssistantMessage(AssistantMessage {
             content: StreamingText::finalized(secret).unwrap(),
@@ -121,6 +122,7 @@ fn every_payload() -> Vec<ItemPayload> {
         }),
         ItemPayload::StatusUpdate(StatusUpdatePayload {
             message: secret.into(),
+            phase: None,
         }),
     ]
 }

@@ -29,6 +29,7 @@ fn ts() -> DateTime<Utc> {
 fn status_update() -> ItemPayload {
     ItemPayload::StatusUpdate(StatusUpdatePayload {
         message: "working".into(),
+        phase: None,
     })
 }
 

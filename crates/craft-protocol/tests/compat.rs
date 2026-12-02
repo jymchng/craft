@@ -391,3 +391,59 @@ fn server_capabilities_roundtrip_with_deprecations() {
     );
     assert!(caps.methods.is_empty());
 }
+
+#[test]
+fn turn_input_references_are_additive() {
+    use craft_protocol::methods::{InputReference, TurnStartParams};
+    // A text-only input serializes exactly as before.
+    let plain: TurnStartParams =
+        serde_json::from_value(json!({"session_id": "ses_1", "input": {"text": "hi"}})).unwrap();
+    assert!(plain.input.references.is_empty());
+    assert_eq!(
+        serde_json::to_value(&plain.input).unwrap(),
+        json!({"text": "hi"})
+    );
+    let with: TurnStartParams = serde_json::from_value(json!({
+        "session_id": "ses_1",
+        "input": {"text": "see @a.rs", "references": [
+            {"kind": "file_reference", "path": "a.rs", "range": {"start_line": 3}},
+            {"kind": "file_reference", "path": "src"}
+        ]}
+    }))
+    .unwrap();
+    let InputReference::FileReference { path, range } = &with.input.references[0];
+    assert_eq!(path, "a.rs");
+    assert_eq!(range.map(|r| (r.start_line, r.end_line)), Some((3, None)));
+    // An unknown reference kind is an error, never silently dropped.
+    let unknown = serde_json::from_value::<TurnStartParams>(json!({
+        "session_id": "ses_1",
+        "input": {"text": "x", "references": [{"kind": "url", "url": "https://example.invalid"}]}
+    }));
+    assert!(unknown.is_err());
+}
+
+#[test]
+fn context_and_usage_results_of_older_servers_still_decode() {
+    use craft_protocol::methods::{SessionContextResult, SessionUsageResult};
+    let ctx: SessionContextResult = serde_json::from_value(json!({
+        "session_id": "ses_1", "compaction_strategy": "summarize", "summary_active": false
+    }))
+    .unwrap();
+    assert_eq!(ctx.auto_compact_at_tokens, None);
+    assert!(ctx.breakdown.is_none());
+    let usage: SessionUsageResult = serde_json::from_value(json!({
+        "session_id": "ses_1", "tokens": {"input_tokens": 1, "output_tokens": 2},
+        "cost_micros": 0, "requests": 1,
+        "by_model": [{"provider_id": "p", "model_id": "m",
+                      "tokens": {"input_tokens": 1, "output_tokens": 2},
+                      "cost_micros": 0, "requests": 1}]
+    }))
+    .unwrap();
+    // An absent `priced` reads as "unknown", never as "free".
+    assert!(!usage.priced);
+    assert!(!usage.by_model[0].priced);
+    assert_eq!(usage.price_source, None);
+    // The typed compaction kinds are known to this revision.
+    assert!(ItemKind::from_wire("compaction_summary").is_known());
+    assert!(ItemKind::from_wire("compaction_request").is_known());
+}

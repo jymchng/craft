@@ -13,6 +13,7 @@
 //! * the reasoning effort accepts the domain's names (`minimal`, `low`,
 //!   `medium`, `high`); anything else is a validation error.
 
+use craft_application::services::ContextBreakdownReport;
 use craft_application::services::{
     ChangeKind, ContextReport, DiffView, EntryKind, FilePage, ModelSelection, ModelSource,
     ProviderEntry, ScanSource, StatusView, UsageReport,
@@ -22,10 +23,11 @@ use craft_domain::names::{ModelId, ProviderId};
 use craft_protocol::dto::{self as dto};
 use craft_protocol::ids::{ItemId, SessionId};
 use craft_protocol::methods::{
-    CompactionSummary, FileListingSource, ModelSource as WireModelSource, ModelUsage,
-    SessionContextResult, SessionSetModelParams, SessionUsageResult, WorkspaceChangeKind,
-    WorkspaceDiffResult, WorkspaceEntryKind, WorkspaceFileDiff, WorkspaceFileEntry,
-    WorkspaceFileStatus, WorkspaceListFilesResult, WorkspaceStatusResult,
+    CompactionSummary, ContextBreakdown, ContextCategory, ContextCategoryKind, FileListingSource,
+    ModelSource as WireModelSource, ModelUsage, SessionContextResult, SessionSetModelParams,
+    SessionUsageResult, WorkspaceChangeKind, WorkspaceDiffResult, WorkspaceEntryKind,
+    WorkspaceFileDiff, WorkspaceFileEntry, WorkspaceFileStatus, WorkspaceListFilesResult,
+    WorkspaceStatusResult,
 };
 use craft_protocol::pagination::{PageInfo, PageRequest};
 
@@ -226,7 +228,39 @@ pub fn context(r: &ContextReport) -> HandlerResult<SessionContextResult> {
         compaction_threshold: r.compaction_threshold,
         summary_active: r.last_compaction.is_some(),
         last_compaction,
+        auto_compact_at_tokens: r.auto_compact_at_tokens,
+        breakdown: r
+            .breakdown
+            .as_ref()
+            .map(|b| breakdown(b, r.last_request_model.as_ref())),
     })
+}
+
+/// The per-category breakdown of a request. Every token count of the
+/// engine's accounting is its estimate; `free` is derived from them.
+fn breakdown(b: &ContextBreakdownReport, model: Option<&ModelId>) -> ContextBreakdown {
+    let a = &b.accounting;
+    let category = |category, tokens| ContextCategory {
+        category,
+        tokens,
+        estimated: true,
+    };
+    ContextBreakdown {
+        context_window: a.context_window,
+        categories: vec![
+            category(ContextCategoryKind::System, a.system_tokens),
+            category(ContextCategoryKind::Tools, a.tools_tokens),
+            category(ContextCategoryKind::Skills, a.skills_tokens),
+            category(ContextCategoryKind::Memory, a.memory_tokens),
+            category(ContextCategoryKind::Messages, a.messages_tokens),
+            category(ContextCategoryKind::Summary, a.summary_tokens),
+            category(ContextCategoryKind::Reserved, a.reserved_tokens),
+            category(ContextCategoryKind::Free, a.free_tokens()),
+        ],
+        estimated: true,
+        model_id: model.map(|m| m.as_str().to_owned()),
+        measured_at: Some(b.measured_at),
+    }
 }
 
 fn tokens(t: &TokenUsage) -> dto::TokenUsage {
@@ -238,13 +272,21 @@ fn tokens(t: &TokenUsage) -> dto::TokenUsage {
     }
 }
 
-fn model_usage(provider: &ProviderId, model: &ModelId, t: &UsageTotals) -> ModelUsage {
+fn model_usage(
+    provider: &ProviderId,
+    model: &ModelId,
+    t: &UsageTotals,
+    price_source: Option<&String>,
+) -> ModelUsage {
     ModelUsage {
         provider_id: provider.as_str().to_owned(),
         model_id: model.as_str().to_owned(),
         tokens: tokens(&t.tokens),
         cost_micros: t.cost_micro_usd,
         requests: t.requests,
+        priced: t.fully_priced(),
+        price_source: price_source.cloned(),
+        unpriced_requests: t.requests.saturating_sub(t.priced_requests),
     }
 }
 
@@ -259,10 +301,13 @@ pub fn usage(r: &UsageReport) -> HandlerResult<SessionUsageResult> {
         tokens: tokens(&r.totals.tokens),
         cost_micros: r.totals.cost_micro_usd,
         requests: r.totals.requests,
+        priced: r.totals.fully_priced(),
+        price_source: r.price_source.clone(),
+        unpriced_requests: r.totals.requests.saturating_sub(r.totals.priced_requests),
         by_model: r
             .by_model
             .iter()
-            .map(|m| model_usage(&m.provider, &m.model, &m.totals))
+            .map(|m| model_usage(&m.provider, &m.model, &m.totals, m.price_source.as_ref()))
             .collect(),
     })
 }

@@ -85,6 +85,60 @@ impl ProviderUsage {
     }
 }
 
+/// How the context engine filled the model's window for one request: the
+/// estimated tokens of each part of the input, the window and the automatic
+/// compaction threshold it held the request to. Every token number is the
+/// runtime's **estimate** (its token counter), never provider-reported.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub struct ContextAccounting {
+    /// Effective context window in tokens (the model window, capped by the
+    /// session's `max_context_tokens`).
+    pub context_window: u64,
+    /// Agent instructions and the remaining system prompt (headers and other
+    /// contributed context).
+    pub system_tokens: u64,
+    /// Tool definitions.
+    pub tools_tokens: u64,
+    /// Skill instructions in the system prompt.
+    pub skills_tokens: u64,
+    /// Project instruction files (`AGENTS.md`, `CLAUDE.md`, ...).
+    pub memory_tokens: u64,
+    /// Conversation messages (including expanded file references), after
+    /// pruning and truncation.
+    pub messages_tokens: u64,
+    /// Compaction summaries standing in for older conversation.
+    pub summary_tokens: u64,
+    /// Output reservation and safety margin: part of the window the input
+    /// may never use.
+    pub reserved_tokens: u64,
+    /// Input tokens (system + tools + conversation) above which the engine
+    /// starts automatic compaction; `None` when the session's strategy never
+    /// compacts automatically.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub auto_compact_at_tokens: Option<u64>,
+}
+
+impl ContextAccounting {
+    /// Estimated input tokens of the request.
+    #[must_use]
+    pub const fn input_tokens(&self) -> u64 {
+        self.system_tokens
+            .saturating_add(self.tools_tokens)
+            .saturating_add(self.skills_tokens)
+            .saturating_add(self.memory_tokens)
+            .saturating_add(self.messages_tokens)
+            .saturating_add(self.summary_tokens)
+    }
+
+    /// Window left after the input and the reservation (never negative).
+    #[must_use]
+    pub const fn free_tokens(&self) -> u64 {
+        self.context_window
+            .saturating_sub(self.input_tokens())
+            .saturating_sub(self.reserved_tokens)
+    }
+}
+
 /// Why an attempt is being retried.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -198,6 +252,11 @@ pub struct ProviderInvocation {
     /// Span of this attempt.
     #[serde(default)]
     pub span_id: Option<SpanId>,
+    /// How the context engine filled the window for this request (absent
+    /// for calls made outside the agent loop and in records written before
+    /// the field existed).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub context: Option<ContextAccounting>,
 }
 
 fn millis_between(from: DateTime<Utc>, to: DateTime<Utc>) -> u64 {
@@ -244,6 +303,7 @@ impl ProviderInvocation {
             error: None,
             trace_id: None,
             span_id: None,
+            context: None,
         }
     }
 

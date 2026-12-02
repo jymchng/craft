@@ -367,6 +367,8 @@ mod tests {
             compaction_threshold: None,
             summary_active: false,
             last_compaction: None,
+            auto_compact_at_tokens: None,
+            breakdown: None,
         }
     }
 

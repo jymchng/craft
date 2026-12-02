@@ -13,7 +13,7 @@ use craft_protocol::dto::{
 };
 use craft_protocol::ids::{ApprovalId, SessionId, TurnId, WorkspaceId};
 use craft_protocol::methods::{
-    RewindMode, SessionCompactResult, SessionContextResult, SessionCreateParams,
+    InputReference, RewindMode, SessionCompactResult, SessionContextResult, SessionCreateParams,
     SessionRewindResult, SessionSetModelResult, SessionUsageResult, TurnCheckpoint,
     WorkspaceDiffResult, WorkspaceListFilesResult, WorkspaceStatusResult,
 };
@@ -105,6 +105,8 @@ pub enum ClientRequest {
         key: String,
         /// The message.
         text: String,
+        /// The `@path` mentions the daemon expands into the model context.
+        references: Vec<InputReference>,
     },
     /// `turn.steer`.
     Steer {

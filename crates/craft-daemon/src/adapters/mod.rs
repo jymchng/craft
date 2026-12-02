@@ -19,6 +19,7 @@
 //! | [`ManagedProcessControl`] | `craft_server::ProcessControl` | `craft_execution::ProcessManager` |
 //! | [`ProcessEventRecorder`] | (owned task) | `ProcessRepo`, `EventStore` |
 //! | [`RegistryModelCatalog`] | `craft_application::services::ModelCatalog` | `craft_provider::ProviderRegistry` |
+//! | [`RedactorSecretDetector`] | `craft_memory::SecretDetector` | built-in rules + `craft_observability::Redactor` |
 //! | [`SkillsAdapter`] | `craft_runtime::context::SkillProvider`, `craft_application::ports::SkillCatalog` | `craft_skills::SkillRegistry` |
 
 mod admission;
@@ -28,6 +29,7 @@ mod catalog;
 mod conversation;
 mod delegation;
 mod executors;
+mod memory_secrets;
 mod process;
 mod publisher;
 mod skills;
@@ -46,6 +48,7 @@ pub use catalog::RegistryModelCatalog;
 pub use conversation::{ExecutorProjectFiles, RepoConversationSource};
 pub use delegation::OrchestrationBackend;
 pub use executors::WorkspaceExecutor;
+pub use memory_secrets::{REDACTOR_RULE, RedactorSecretDetector};
 pub use process::{ManagedProcessControl, ProcessEventRecorder};
 pub use publisher::StoreEventPublisher;
 pub use skills::SkillsAdapter;

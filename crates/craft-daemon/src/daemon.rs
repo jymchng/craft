@@ -429,6 +429,7 @@ impl Daemon {
             .process_control(Arc::clone(&composition.process_control))
             .skill_catalog(Arc::new(composition.skills.clone()))
             .rewind_service(Arc::clone(&composition.rewind))
+            .memory_service(Arc::clone(&composition.memory))
             .metrics_registry(composition.metrics.clone())
             .build()
             .map_err(|e| DaemonError::Server(e.to_string()))?

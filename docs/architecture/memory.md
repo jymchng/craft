@@ -1,9 +1,10 @@
 # Agentic memory
 
-- Status: **core implemented** (WP12 T1: domain model, `craft-memory`, repository port and both
-  stores, migration `0020_memory`). Not yet implemented: the memory service, protocol methods and
-  events (T3), the model-facing `memory` tool, index contributor, recall and claim verifier
-  (T4), compaction, agent-scope and replay wiring (T5), client surfaces (T6). Instruction files
+- Status: **core and service implemented** (WP12 T1: domain model, `craft-memory`, repository port
+  and both stores, migration `0020_memory`; WP12 T3: the memory service, the `memory.*` protocol
+  methods, the `memory.*` session events, the SDK wrappers and the daemon wiring, §11). Not yet
+  implemented: the model-facing `memory` tool, index contributor, recall and claim verifier (T4),
+  compaction, agent-scope and replay wiring (T5), client surfaces (T6). Instruction files
   (`AGENTS.md`, `CLAUDE.md`, rules, imports) are a separate subsystem (T2).
 - Design and evidence: `docs/research/tui/claude-code-memory.md` §4 (recommended design) and §5
   (work package). This page documents what is built and the contracts later tasks build on.
@@ -36,11 +37,19 @@ Claude Code file layout is an explicit **export/import** format only (`craft-mem
 flowchart BT
     domain["craft-domain<br/>entities::memory (aggregate, scopes, revisions, change record)"]
     core["craft-memory<br/>codec, sanitize, slug, links, claims, index, limits, draft"]
-    app["craft-application<br/>ports::memory (MemoryRepository, MemoryService)<br/>memory::MemoryStore (in-memory), contract::memory"]
+    app["craft-application<br/>ports::memory (MemoryRepository, MemoryService)<br/>services::memory (AgenticMemoryService)<br/>memory::MemoryStore (in-memory), contract::memory"]
     storage["craft-storage<br/>memory (SQLite, migration 0020)"]
+    protocol["craft-protocol<br/>memory.* methods, DTOs, event payloads"]
+    server["craft-server<br/>handlers::memory, mapping::memory"]
+    daemon["craft-daemon<br/>composition, RedactorSecretDetector"]
     core --> domain
     app --> domain
+    app --> core
     storage --> app
+    server --> app
+    server --> protocol
+    daemon --> server
+    daemon --> storage
 ```
 
 - `craft-memory` depends on `craft-domain` only (plus `regex`, `chrono`, `thiserror`). It has no
@@ -48,6 +57,10 @@ flowchart BT
   context contributors (T4, in `craft-runtime`) call it.
 - The repository port is in `craft-application`; services hold `Arc<dyn MemoryRepository>`.
   `MemoryStore` (feature `memory`) and `SqliteStore` implement it and pass the same contract suite.
+- The memory service (`craft_application::services::memory`) depends on `craft-memory` for
+  `prepare`, the index renderer and the file codec. The daemon gives it a `SecretDetector` backed by
+  its shared `Redactor` (`craft-daemon` joins the two; `craft-memory` cannot depend on
+  `craft-observability`).
 
 ## 3. Domain model (`craft_domain::entities::memory`)
 
@@ -199,3 +212,107 @@ columns and never in logs or spans.
 | `craft-memory` | codec golden test against capture 05 (byte for byte, both directions), `#` in values, unknown fields kept, malformed input, `MEMORY.md` variants, render-then-parse property; sanitiser vectors (bidi, zero-width, tags, fake block headers, role markers, control characters), secrets rejected and benign text accepted, body and description caps (multi-byte), neutralisation property; slugs (property); links (code skipping); claims (the observed stale memory, path and symbol rules); index format, buckets, exactly 200 lines, 201 lines, byte cap boundaries, multi-byte truncation, order independence and cap properties; `prepare` |
 | `craft-application` `tests/memory_contract.rs` | the repository contract on `MemoryStore` |
 | `craft-storage` `tests/memory.rs` | the same contract on file and in-memory SQLite; fresh schema; restart; schema-enforced append-only and active-name uniqueness; upgrade from the previous schema and from the frozen version-1 fixture with data kept |
+| `craft-application` `services::memory` unit tests | write-rate reservations (caps, release on failure, bounded tracking), body edits, near-duplicate ranking, error mapping, import file names |
+| `craft-application` `tests/services_memory.rs` | scope authorization (session, project, user, descendants, siblings, strangers, observers), secrets refused by a configured detector, provenance and taint on revisions and events, metadata-only events, revisions, conflicts and idempotent no-ops, near-duplicates, size, scope and rate limits, change feed resume, filtering and resync, export/import round trip in the Claude Code layout |
+| `craft-server` `tests/ns_memory.rs` | every method over a socket with typed-result conformance, golden entry shape, keyed saves, access matrix, session events without bodies, feed resume and `resync_from`, export/import, no memory store attached |
+| `craft-server` `tests/event_conformance.rs` | the seven `memory.*` payloads on every delivery path |
+| `craft-daemon` `tests/e2e_memory.rs` | the SDK against a real daemon on SQLite: save, list, update, delete, secret refusal, session event, restart, restore, revisions, the change feed resumed across the restart, `resync_from` |
+| `craft-daemon` `adapters::memory_secrets` | the redactor-backed detector (registered literals, built-in shapes, benign text) |
+
+## 11. The memory service, protocol and events (WP12 T3)
+
+### 11.1 The service
+
+`craft_application::services::AgenticMemoryService` implements the `MemoryService` port (the model's
+tool and the context contributors call it with a control-plane `MemoryCaller`) and offers the same
+operations to clients through `Principal`-checked methods (`list_as`, `get_as`, `save_as`,
+`update_as`, `delete_as`, `restore_as`, `link_as`, `revisions_as`, `changes_as`, `export_as`,
+`import_as`). Every write:
+
+1. resolves the target **inside the caller's scopes only**; an entry outside them is `not_found`;
+2. normalises the content once with `craft_memory::prepare` (markup neutralised, secrets refused
+   by the configured `SecretDetector`, sizes capped);
+3. enforces the scope caps (2,000 active entries and 2 MiB of bodies per scope) for every writer
+   and, for **model** writes, the per-turn (20) and per-session (100) write caps;
+4. records provenance on the revision: actor (`model`, `user`, `import`), session, turn, tool
+   execution, and `tainted_by` (the untrusted-output tools the writing turn had used);
+5. commits through the repository (one revision and one change-feed record, atomically);
+6. when the write came from a session, appends a durable, metadata-only `memory.*` event to that
+   session (§11.3).
+
+Writes that change nothing (an update with identical content, a link that exists, a delete of a
+tombstone) return the entry and write no revision. `already_exists` carries up to three
+near-duplicates (the same name first, then entries whose name and description share the most
+words), so the model updates instead of duplicating.
+
+**Write caps are process-local.** A model write *reserves* a slot before it reaches the repository
+and gives it back if the write fails or is cancelled. The counters bound what one runtime can do in
+one daemon life (at most 4,096 turns and sessions are tracked); a restart starts them again. The
+durable record of every write is the change feed.
+
+**Events after the commit.** The change feed is the authority for what changed; the session event
+records that this session did it. The event is appended after the memory commit, and a failed
+append is logged (ids only) without failing the call: failing would make a model retry a write that
+already happened.
+
+### 11.2 Scope authorization
+
+The model's caller comes from `session_caller(session, turn, tool_execution, tainted_by)`: the
+session owner's user scope, its project and workspace, the session and its ancestors. Children,
+forks and teammates of a project resolve the same user, project and workspace scopes: every session
+is equivalent and nothing is narrowed between them; agent memory (T5) only adds a scope.
+
+A client call names a context (`MemoryContext`: at most one of session, workspace, project):
+
+| Context | Read | Write | Scopes |
+|---|---|---|---|
+| none | authenticated | authenticated | `user` (the principal's) |
+| project | project access | project owner or editor | `user`, `project` |
+| workspace | access to its project | owner or editor of its project | `user`, `project`, `workspace` |
+| session | session observer | session editor | `user`, the session's project and workspace, the session and its ancestors |
+
+The `user` scope of a client call is always the **principal's**: a collaborator on someone else's
+session sees the project's memory, never the owner's user memory. The service never asks the
+repository for "every scope" (an empty scope list): an empty caller sees nothing.
+
+### 11.3 Protocol and events
+
+Methods (`docs/api/requests.md`, `memory.*`): `memory.list`, `memory.get`, `memory.save` (keyed),
+`memory.update`, `memory.delete`, `memory.restore`, `memory.revisions`, `memory.link`,
+`memory.changes`, `memory.export`, `memory.import` (keyed). Errors use the shared taxonomy with a
+`details.reason` (`docs/api/errors.md`). `memory.changes` answers a cursor below the floor with
+`cursor_expired` and one above the head with `cursor_invalid`; both carry `resync_from`.
+
+Session events (`docs/api/events.md`): `memory.saved`, `memory.updated`, `memory.deleted`,
+`memory.restored`, `memory.linked` (emitted by the service), `memory.recalled` and
+`memory.claim_failed` (payloads defined here; emitted through `MemoryService::record_recall` and
+`record_claim_failures` by the recall and the verifier, T4). Each carries `memory_id`, `revision` and
+a change-feed position (`change_seq` for writes, `memory_watermark` for recalls), never a
+description or a body. Replay rebuilds a turn's memory index with `list_as_of(scopes, watermark)`.
+
+Export and import move the Claude Code layout **in the request and the response**: the daemon reads
+and writes no filesystem path for them, so a client cannot make it touch an arbitrary directory and
+remote clients work like local ones. One export covers one scope (names are unique per scope); an
+import writes each file into the request's scope or its type's default scope, through the same
+`prepare` as every write, with one result per file.
+
+### 11.4 Daemon wiring and privacy
+
+The daemon builds the service over its SQLite store with `RedactorSecretDetector`: the built-in
+credential shapes plus whatever the shared `Redactor` would redact (runtime-registered secrets and
+configured extra patterns). The server exposes `memory.*` only when a service is attached
+(`ServerBuilder::memory_service`); otherwise they answer `unsupported_capability`.
+
+Memory text leaves the daemon only in responses to authorized clients and in the model requests of
+sessions that apply it. Logs record ids, never names or bodies; events carry names (slugs) but never
+descriptions or bodies.
+
+### 11.5 Not yet
+
+- Worker processes (`execution.workers.mode = "process"`) have no memory proxy yet. When the model
+  tool (T4) runs in a worker process it needs `WorkerRequest` variants whose caller the daemon
+  derives from the fenced session, never from the worker.
+- `memory.search`, `memory.verify`, `memory.purge` and `memory.settings.*` (study §4.12) are not
+  part of T3.
+- Change-feed retention (`prune_changes`) is not scheduled by the daemon yet; the feed grows until a
+  retention task exists.

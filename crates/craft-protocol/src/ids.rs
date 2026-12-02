@@ -42,6 +42,7 @@
 //! | [`ProviderInvocationId`] | `pvi_` | one request (attempt) to a model provider |
 //! | [`ToolInvocationId`] | `tli_` | one invocation of a tool |
 //! | [`ReplayId`] | `rpl_` | replay manifest |
+//! | [`MemoryId`] | `mem_` | agentic memory entry |
 //!
 //! [`TraceId`] and [`SpanId`] are unprefixed tokens so that W3C Trace Context /
 //! OpenTelemetry identifiers (32 and 16 lowercase hex characters) can be carried
@@ -400,6 +401,10 @@ define_id!(
 define_id!(
     /// Identifier of a replay manifest (`rpl_...`).
     ReplayId, "rpl_", "replay id"
+);
+define_id!(
+    /// Identifier of an agentic memory entry (`mem_...`).
+    MemoryId, "mem_", "memory id"
 );
 
 define_token!(

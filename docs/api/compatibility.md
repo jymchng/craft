@@ -147,6 +147,18 @@ Added **within protocol version 1**: `PROTOCOL_VERSION` is unchanged.
 | Wire enums `RewindMode`, `RewindBoundary`, `FileRestoreAction`, `FileRestoreStatus`, `FileChangeKind` | Each has an `unknown` catch-all, so values added later decode. |
 | `session.fork` lineage | A fork's model context now includes the source's items up to the fork point (the documented intent of `session.fork`; previously forks started with an empty context). |
 
+## Additive revision: agentic memory (WP12)
+
+Added **within protocol version 1**: `PROTOCOL_VERSION` is unchanged.
+
+| Addition | Compatibility notes |
+|---|---|
+| Methods `memory.list`, `memory.get`, `memory.save`, `memory.update`, `memory.delete`, `memory.restore`, `memory.revisions`, `memory.link`, `memory.changes`, `memory.export`, `memory.import` (new namespace `memory`) | New methods; older servers answer `method_not_found`, and a server without a memory store answers `unsupported_capability`. Clients check `system.capabilities.methods`. |
+| Events `memory.saved`, `memory.updated`, `memory.deleted`, `memory.restored`, `memory.linked`, `memory.recalled`, `memory.claim_failed` | New durable event types, metadata only; receivers skip types they do not know. |
+| Id prefix `mem_` | New resource kind only. |
+| Wire enums `MemoryType`, `MemoryScopeKind`, `MemoryStatus`, `MemoryLinkRelation`, `MemoryLinkSource`, `MemoryActor`, `MemoryChangeKind`, `MemoryClaimKind`, `MemoryClaimResult`, `MemoryStatusFilter`, `MemoryImportConflict`, `MemoryImportOutcome`, `MemoryRecallTrigger` | Each has an `unknown` catch-all, so values added later decode. |
+| Errors | No new codes: memory cases use existing kinds with `details.reason` (`already_exists`, `revision_conflict`, `limit_exceeded`, `invalid`, `scope_not_accessible`); `memory.changes` cursor errors carry `details.feed = "memory"` and `resync_from` instead of the session-event cursor details. |
+
 ## Server conformance fix: durable event payloads
 
 A **server bug fix towards the documented contract**, not a protocol change.

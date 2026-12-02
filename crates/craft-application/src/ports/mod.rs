@@ -75,10 +75,10 @@ pub use gateway::{
 pub use ids::{IdGenerator, RandomIdGenerator};
 pub use memory::{
     BodyEdit, CursorProblem, MEMORY_ENTITY, MemoryCaller, MemoryChangeFilter, MemoryChangePage,
-    MemoryChanges, MemoryDelete, MemoryFeedBounds, MemoryPatch, MemoryQuery, MemoryRepository,
-    MemoryRestore, MemoryResync, MemorySave, MemorySaved, MemoryService, MemoryServiceError,
-    MemoryStatusFilter, MemoryTarget, MemoryUpdate, MemoryView, NewMemory, clamp_change_limit,
-    memory_name_taken, memory_revision_conflict, memory_status_conflict,
+    MemoryChanges, MemoryDelete, MemoryFeedBounds, MemoryPatch, MemoryQuery, MemoryRecall,
+    MemoryRepository, MemoryRestore, MemoryResync, MemorySave, MemorySaved, MemoryService,
+    MemoryServiceError, MemoryStatusFilter, MemoryTarget, MemoryUpdate, MemoryView, NewMemory,
+    clamp_change_limit, memory_name_taken, memory_revision_conflict, memory_status_conflict,
 };
 pub use misc::{
     ConfigScope, ConfigStore, IdempotencyRecord, IdempotencyScope, IdempotencyState,

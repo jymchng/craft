@@ -217,6 +217,21 @@ event_types! {
     FILES_RESTORED = "files.restored",
     /// File snapshots of the oldest turns were pruned by retention.
     SNAPSHOT_PRUNED = "snapshot.pruned",
+    // --- agentic memory (WP12): metadata only, never a body ---
+    /// This session saved a memory.
+    MEMORY_SAVED = "memory.saved",
+    /// This session updated a memory.
+    MEMORY_UPDATED = "memory.updated",
+    /// This session deleted (tombstoned) a memory.
+    MEMORY_DELETED = "memory.deleted",
+    /// This session restored an older revision of a memory.
+    MEMORY_RESTORED = "memory.restored",
+    /// This session added or removed an explicit memory link.
+    MEMORY_LINKED = "memory.linked",
+    /// Memory bodies were placed into this session's model request.
+    MEMORY_RECALLED = "memory.recalled",
+    /// A path or symbol a recalled memory asserts was not found.
+    MEMORY_CLAIM_FAILED = "memory.claim_failed",
 }
 
 /// Whether `event_type` is defined by this protocol revision.

@@ -52,6 +52,8 @@ pub enum EventCategory {
     Files,
     /// `snapshot.*`: file snapshot retention (ADR 0021).
     Snapshot,
+    /// `memory.*`: agentic memory writes and recalls (WP12).
+    Memory,
 }
 
 /// How an event type is persisted and delivered (PRD 04 §4.3).
@@ -378,6 +380,14 @@ define_events! {
     SessionRewound => ("session.rewound", SessionRewoundPayload, Session),
     FilesRestored => ("files.restored", FilesRestoredPayload, Files),
     SnapshotPruned => ("snapshot.pruned", SnapshotPrunedPayload, Snapshot),
+    // Agentic memory (WP12, docs/architecture/memory.md)
+    MemorySaved => ("memory.saved", MemoryChangedPayload, Memory),
+    MemoryUpdated => ("memory.updated", MemoryChangedPayload, Memory),
+    MemoryDeleted => ("memory.deleted", MemoryChangedPayload, Memory),
+    MemoryRestored => ("memory.restored", MemoryChangedPayload, Memory),
+    MemoryLinked => ("memory.linked", MemoryLinkedPayload, Memory),
+    MemoryRecalled => ("memory.recalled", MemoryRecalledPayload, Memory),
+    MemoryClaimFailed => ("memory.claim_failed", MemoryClaimFailedPayload, Memory),
 }
 
 impl EventType {
@@ -514,6 +524,16 @@ mod tests {
     const CRAFT_EVENT_NAMES: &[&str] = &["session.permission_mode.changed"];
     /// The checkpoint-and-rewind additions (ADR 0021), after the PRD 04 set.
     const REWIND_EVENT_NAMES: &[&str] = &["session.rewound", "files.restored", "snapshot.pruned"];
+    /// The agentic-memory additions (WP12), after the rewind set.
+    const MEMORY_EVENT_NAMES: &[&str] = &[
+        "memory.saved",
+        "memory.updated",
+        "memory.deleted",
+        "memory.restored",
+        "memory.linked",
+        "memory.recalled",
+        "memory.claim_failed",
+    ];
 
     #[test]
     fn catalog_matches_prd_exactly() {
@@ -523,6 +543,7 @@ mod tests {
             .chain(PRD04_EVENT_NAMES)
             .chain(CRAFT_EVENT_NAMES)
             .chain(REWIND_EVENT_NAMES)
+            .chain(MEMORY_EVENT_NAMES)
             .copied()
             .collect();
         assert_eq!(catalog, expected);
@@ -530,7 +551,7 @@ mod tests {
         assert_eq!(PRD04_EVENT_NAMES.len(), 35);
         assert_eq!(
             EventType::ALL.len(),
-            85 + CRAFT_EVENT_NAMES.len() + REWIND_EVENT_NAMES.len()
+            85 + CRAFT_EVENT_NAMES.len() + REWIND_EVENT_NAMES.len() + MEMORY_EVENT_NAMES.len()
         );
     }
 
@@ -606,6 +627,7 @@ mod tests {
                 EventCategory::Replay => "replay.",
                 EventCategory::Files => "files.",
                 EventCategory::Snapshot => "snapshot.",
+                EventCategory::Memory => "memory.",
             }));
         }
     }

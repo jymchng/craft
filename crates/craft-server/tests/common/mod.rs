@@ -29,6 +29,8 @@ pub struct Options {
     pub extensions: fn(&Harness) -> ServiceExtensions,
     /// Attached as the server's skill catalog (`skill.list`).
     pub skills: Option<Arc<dyn craft_application::ports::SkillCatalog>>,
+    /// Attach the agentic memory service over the harness store (`memory.*`).
+    pub memory: bool,
 }
 
 impl Default for Options {
@@ -39,6 +41,7 @@ impl Default for Options {
             tune: |_| {},
             extensions: |_| ServiceExtensions::default(),
             skills: None,
+            memory: false,
         }
     }
 }
@@ -87,6 +90,14 @@ impl TestServer {
             .relay(relay);
         if let Some(skills) = opts.skills {
             builder = builder.skill_catalog(skills);
+        }
+        if opts.memory {
+            builder = builder.memory_service(Arc::new(
+                craft_application::services::AgenticMemoryService::new(
+                    Arc::clone(&harness.ctx),
+                    Arc::new(harness.store.clone()),
+                ),
+            ));
         }
         let server = builder.build().unwrap();
         let handle = server.serve().await.unwrap();

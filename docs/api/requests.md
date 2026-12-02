@@ -406,6 +406,40 @@ Rules shared by these methods:
 | `retention.set` | `RetentionSetParams` | `RetentionResult` | owner | `natural` | Patch semantics. `confirm: true` required when a change shortens retention (data is purged). Raising capture above the effective level needs an administrator. |
 | `redaction.request` | `RedactionRequestParams` | `RedactionRequestResult` | owner | `natural` | Destructive: `confirm: true`, `reason` and 1..=500 targets. History envelopes and sequences are kept; the outcome lists caveats about copies the server cannot reach. |
 
+### `memory.*`
+
+Agentic memory (WP12, `docs/architecture/memory.md`): facts the model or a person saved, shared by every
+session of a project and revisioned. Every method takes a **context**, at most one of `session_id`,
+`workspace_id` and `project_id`, which decides the scopes the call may touch; access is checked on every
+call and an entry outside the context's scopes is `not_found` (never a hint that it exists).
+
+| Context | Read needs | Write needs | Scopes |
+|---|---|---|---|
+| none | authenticated | authenticated | `user` (the caller's own) |
+| `project_id` | any project access | project owner or editor | `user`, `project` |
+| `workspace_id` | access to its project | owner or editor of its project | `user`, `project`, `workspace` |
+| `session_id` | session observer | session editor | `user`, the session's `project` and `workspace`, the session and its ancestors |
+
+The `user` scope is always the **caller's**, never a session owner's. An entry is addressed by
+`memory_id`, or by `name` plus an optional `scope` kind (first match in the order `user`, `project`,
+`workspace`, `session`, `agent`). Entries carry a `revision`; writes accept `expected_revision`. Bodies and
+descriptions are untrusted, model-written text: clients render them as such. Writes made with a session
+context append a metadata-only `memory.*` event to that session (see `events.md`).
+
+| Method | Params | Result | Auth / access | Idempotency | Notes |
+|---|---|---|---|---|---|
+| `memory.list` | `MemoryListParams` | `MemoryListResult` | context read | `read_only` | Entries without bodies (`MemorySummary`), creation order, paginated. Filters `scopes` (kinds), `types`, `status` (`active` default, `deleted`, `any`). |
+| `memory.get` | `MemoryGetParams` | `MemoryResult` | context read | `read_only` | One entry with `body`, `links` and `claims` (with the latest check results). `revision` reads a past revision (tombstones are readable too). |
+| `memory.save` | `MemorySaveParams` | `MemorySaveResult` | context write | `keyed` | Creates revision 1 (actor `user`). `scope` defaults to `user` for `type: user`, `project` otherwise. An active name in the scope is `session_conflict` with `details.reason = "already_exists"` and up to three `near_duplicates` (no bodies). Secret-shaped content, oversize bodies (16 KiB, 400 lines), and full scopes (2,000 entries, 2 MiB of bodies) are refused. `index_guidance` when the scope's index nears its caps. |
+| `memory.update` | `MemoryUpdateParams` | `MemoryResult` | context write | `natural` | Patch: `new_name`, `description`, and at most one of `body` (whole), `str_replace {old, new}` (`old` must occur exactly once), `insert {line, text}`. A stale `expected_revision` is `session_conflict` with `details.reason = "revision_conflict"` and `current_revision`. Content equal to the current revision writes nothing. A tombstone must be restored first. |
+| `memory.delete` | `MemoryDeleteParams` | `MemoryResult` | context write | `natural` | Tombstone revision; the entry leaves the index, history stays, the name is free. Deleting a tombstone returns it unchanged. Optional `reason` (one line, at most 200 characters, never secret-bearing). No `confirm`: it is reversible. |
+| `memory.restore` | `MemoryRestoreParams` | `MemoryResult` | context write | `natural` | New revision copying `from_revision` (undo, or undelete). History is never rewritten. |
+| `memory.revisions` | `MemoryRevisionsParams` | `MemoryRevisionsResult` | context read | `read_only` | Every revision, oldest first, with `change`, `status`, `content_sha256`, `origin` (actor, session, turn, tool execution, `tainted_by`) and `reason`; no bodies. |
+| `memory.link` | `MemoryLinkParams` | `MemoryResult` | context write | `natural` | Adds (or with `remove: true` removes) an explicit edge `to` a name (`related`, `supersedes`, `contradicts`); the target may not exist yet. A new revision; repeating it changes nothing. |
+| `memory.changes` | `MemoryChangesParams` | `MemoryChangesResult` | context read | `read_only` | The durable change feed of the context's scopes after `since` (global sequence), at most `limit` (1 to 500). Pass `next_since` next: it advances past changes of other scopes. A cursor below the retained floor is `cursor_expired`, one above the head `cursor_invalid`; both carry `details: {feed: "memory", requested_since, floor, head, resync_from}`. Re-list, then continue from `resync_from`, applying changes idempotently by `(memory_id, revision)`. |
+| `memory.export` | `MemoryExportParams` | `MemoryExportResult` | context read | `read_only` | One `scope` (default `project`) in the Claude Code layout: `MEMORY.md` then one `<name>.md` per active entry (frontmatter `name`, `description`, `metadata.type`, `originSessionId`, `modified`). The files are in the result; the daemon writes nothing to disk. |
+| `memory.import` | `MemoryImportParams` | `MemoryImportResult` | context write | `keyed` | Files of that layout (`MEMORY.md` is ignored). Each file is a single `.md` name (no directories). Target `scope` for all files, or each type's default. `on_conflict: skip` (default) or `update`. One result per file (`created`, `updated`, `unchanged`, `skipped`, `failed` with a `reason` that never quotes content). Imported text passes the same checks as `memory.save`; at most 2,001 files, 64 KiB each, 8 MiB in all. |
+
 ## Server-initiated requests and notifications
 
 Sent by the server; defined in `craft_protocol::events` (`ServerRequest`,

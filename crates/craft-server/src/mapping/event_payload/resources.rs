@@ -1154,6 +1154,13 @@ pub(super) fn payload(ev: &Event, l: &Loaded) -> HandlerResult<Value> {
         P::SessionRewound(p) => to_value(p),
         P::FilesRestored(p) => to_value(p),
         P::SnapshotPruned(p) => to_value(p),
+        // ---- agentic memory (WP12): self-contained, metadata only ----------
+        P::MemorySaved(p) | P::MemoryUpdated(p) | P::MemoryDeleted(p) | P::MemoryRestored(p) => {
+            to_value(p)
+        }
+        P::MemoryLinked(p) => to_value(p),
+        P::MemoryRecalled(p) => to_value(p),
+        P::MemoryClaimFailed(p) => to_value(p),
         // ---- forward compatibility ---------------------------------------
         P::Unknown(raw) => Ok(raw.clone()),
     }

@@ -161,6 +161,10 @@ pub const fn method_status(method: Method) -> Status {
         ReplayStart => Partial(
             "executing modes need the replay-aware runtime (the daemon installs it); inspection and comparative always work",
         ),
+        MemoryList | MemoryGet | MemorySave | MemoryUpdate | MemoryDelete | MemoryRestore
+        | MemoryRevisions | MemoryLink | MemoryChanges | MemoryExport | MemoryImport => {
+            Partial("needs a memory store attached (the daemon attaches one)")
+        }
         RetentionGet | RetentionSet | RedactionRequest => {
             NotYet("no retention/redaction service yet")
         }

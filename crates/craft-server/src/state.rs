@@ -183,6 +183,9 @@ pub struct ServerShared {
     /// Checkpoints and rewind (ADR 0021); `None` when no file snapshot store
     /// is attached.
     pub rewind: Option<Arc<craft_application::services::RewindService>>,
+    /// Agentic memory (WP12); `None` answers `memory.*` with
+    /// `unsupported_capability`.
+    pub memory: Option<Arc<craft_application::services::AgenticMemoryService>>,
     /// Instance facts.
     pub info: ServerInfo,
     /// Drain coordination.

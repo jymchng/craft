@@ -34,7 +34,8 @@ use std::sync::Arc;
 
 use craft_application::ports::{IdGenerator, RandomIdGenerator, UsageRepo};
 use craft_application::services::{
-    Collaborators, ControlsConfig, ServiceContext, ServiceExtensions, ServiceLimits, Services,
+    AgenticMemoryService, Collaborators, ControlsConfig, ServiceContext, ServiceExtensions,
+    ServiceLimits, Services,
 };
 use craft_config::{CraftConfig, CraftPaths, WorkerMode};
 use craft_domain::clock::{Clock, SystemClock};
@@ -47,8 +48,8 @@ use craft_server::ProcessControl;
 use craft_storage::SqliteStore;
 
 use crate::adapters::{
-    ExecutorWorkspaceInspector, ManagedProcessControl, ProcessEventRecorder, RegistryModelCatalog,
-    SkillsAdapter,
+    ExecutorWorkspaceInspector, ManagedProcessControl, ProcessEventRecorder,
+    RedactorSecretDetector, RegistryModelCatalog, SkillsAdapter,
 };
 use crate::error::DaemonError;
 
@@ -127,6 +128,9 @@ pub struct Composition {
     pub skills: SkillsAdapter,
     /// Checkpoints and rewind (ADR 0021).
     pub rewind: Arc<craft_application::services::RewindService>,
+    /// Agentic memory (WP12): the service behind `memory.*`, over the SQLite
+    /// store, refusing secrets with the shared redactor.
+    pub memory: Arc<AgenticMemoryService>,
 }
 
 impl std::fmt::Debug for Composition {
@@ -222,6 +226,13 @@ pub async fn build(
             Some(Arc::clone(&storage.artifacts) as _),
         );
 
+    // Agentic memory: entries in the daemon database; secrets refused with the
+    // same redactor the logs use (it knows runtime-registered secrets).
+    let memory = Arc::new(
+        AgenticMemoryService::new(Arc::clone(&ctx), Arc::new(storage.store.clone()))
+            .with_detector(Arc::new(RedactorSecretDetector::new(Arc::clone(&redactor)))),
+    );
+
     // One fenced gateway for the worker(s) and the tools' live output.
     let gateway = runtime::store_gateway(
         &storage.ports,
@@ -314,5 +325,6 @@ pub async fn build(
         mcp,
         skills,
         rewind: checkpoints.service,
+        memory,
     })
 }

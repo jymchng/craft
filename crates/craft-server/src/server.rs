@@ -88,6 +88,7 @@ pub struct ServerBuilder {
     process: Option<Arc<dyn ProcessControl>>,
     skills: Option<Arc<dyn SkillCatalog>>,
     rewind: Option<Arc<craft_application::services::RewindService>>,
+    memory: Option<Arc<craft_application::services::AgenticMemoryService>>,
     metrics: Option<MetricsRegistry>,
     relay: Option<RelayHandle>,
     sweeper: Option<SweeperHandle>,
@@ -148,6 +149,17 @@ impl ServerBuilder {
         rewind: Arc<craft_application::services::RewindService>,
     ) -> Self {
         self.rewind = Some(rewind);
+        self
+    }
+
+    /// The agentic memory service behind `memory.*` (WP12). Without it those
+    /// methods answer `unsupported_capability`.
+    #[must_use]
+    pub fn memory_service(
+        mut self,
+        memory: Arc<craft_application::services::AgenticMemoryService>,
+    ) -> Self {
+        self.memory = Some(memory);
         self
     }
 
@@ -230,6 +242,7 @@ impl ServerBuilder {
                 .unwrap_or_else(|| Arc::new(UnavailableProcessControl)),
             skills: self.skills,
             rewind: self.rewind,
+            memory: self.memory,
             lifecycle: Arc::new(Lifecycle::new()),
             owner: tokio::sync::OnceCell::new(),
         });

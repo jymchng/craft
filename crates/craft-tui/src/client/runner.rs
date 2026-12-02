@@ -34,8 +34,8 @@ use craft_protocol::methods::{
     PermissionRejectParams, ProcessListParams, SessionAttachParams, SessionCancelParams,
     SessionDetachParams, SessionForkParams, SessionIdParams, SessionInterruptParams,
     SessionListParams, SessionResumeParams, SessionSetExecutionModeParams, SessionTreeParams,
-    TranscriptGetParams, TurnInput, TurnStartParams, TurnSteerParams, WorkspaceGetParams,
-    WorkspaceListParams,
+    SessionUpdateParams, TranscriptGetParams, TurnInput, TurnStartParams, TurnSteerParams,
+    WorkspaceGetParams, WorkspaceListParams,
 };
 use craft_protocol::pagination::PageRequest;
 use craft_protocol::{ErrorCode, dto::ApprovalStatus};
@@ -54,6 +54,11 @@ use crate::events::{
 
 /// Rows requested per list call.
 const LIST_LIMIT: u32 = 200;
+/// Pages of `session.list` followed per refresh (the cache keeps
+/// `state::MAX_SESSIONS` rows; more pages would be dropped anyway).
+const SESSION_PAGES: usize = 3;
+/// Transcript entries fetched for the hub's peek.
+const PEEK_ENTRIES: u32 = 8;
 
 /// Executes client requests and owns the session subscription.
 #[derive(Debug)]
@@ -219,11 +224,84 @@ fn page() -> PageRequest {
 async fn perform(client: &Client, request: ClientRequest) -> Result<ResponseData, ClientError> {
     Ok(match request {
         ClientRequest::ListSessions => {
-            let params = SessionListParams {
+            // Paginated with a cap: at most `SESSION_PAGES` pages.
+            let mut items = Vec::new();
+            let mut cursor = None;
+            for _ in 0..SESSION_PAGES {
+                let params = SessionListParams {
+                    page: PageRequest {
+                        cursor: cursor.take(),
+                        limit: Some(LIST_LIMIT),
+                    },
+                    ..SessionListParams::default()
+                };
+                let result = client.sessions().list(params).await?;
+                items.extend(result.items);
+                match result.page.next_cursor {
+                    Some(next) if items.len() < crate::state::MAX_SESSIONS => cursor = Some(next),
+                    _ => break,
+                }
+            }
+            ResponseData::Sessions(items)
+        }
+        ClientRequest::ListSessionApprovals { session_id } => {
+            let params = PermissionListParams {
+                session_id: Some(session_id),
+                status: vec![ApprovalStatus::Pending],
                 page: page(),
-                ..SessionListParams::default()
             };
-            ResponseData::Sessions(client.sessions().list(params).await?.items)
+            ResponseData::Approvals(client.permissions().list(params).await?.items)
+        }
+        ClientRequest::PeekTranscript { session_id } => {
+            let mut params = TranscriptGetParams::new(session_id);
+            params.latest = true;
+            params.page.limit = Some(PEEK_ENTRIES);
+            let result = client.transcripts().get(params).await?;
+            ResponseData::History(HistoryPage {
+                entries: result.entries,
+                has_more_before: result.has_more_before,
+                cursor: result.prev_cursor,
+            })
+        }
+        ClientRequest::DispatchSession { params, .. } => {
+            ResponseData::Session(Box::new(client.sessions().create(*params).await?.session))
+        }
+        ClientRequest::DispatchTurn {
+            session_id,
+            key: idempotency,
+            text,
+        } => {
+            let params = TurnStartParams {
+                session_id,
+                input: TurnInput {
+                    text,
+                    artifact_ids: Vec::new(),
+                },
+                configuration: None,
+                queue_if_busy: true,
+            };
+            let result = client
+                .turns()
+                .start(params)
+                .idempotency_key(key(&idempotency)?)
+                .await?;
+            ResponseData::Turn(Box::new(result.turn))
+        }
+        ClientRequest::RenameSession {
+            session_id,
+            title,
+            expected_revision,
+        } => {
+            let params = SessionUpdateParams {
+                session_id,
+                expected_revision,
+                title: Some(title),
+                description: None,
+                tags: None,
+                metadata: craft_protocol::dto::JsonObject::default(),
+                configuration: None,
+            };
+            ResponseData::Session(Box::new(client.sessions().update(params).await?.session))
         }
         ClientRequest::ListApprovals => {
             let params = PermissionListParams {

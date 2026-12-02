@@ -32,6 +32,8 @@ pub struct AppliedConfig {
     pub toast_secs: Option<i64>,
     /// Refresh interval in seconds, if valid.
     pub refresh_secs: Option<i64>,
+    /// Agent hub poll interval in seconds, if valid.
+    pub hub_refresh_secs: Option<i64>,
     /// Status-line segments, if valid ones were configured.
     pub status_segments: Option<Vec<String>>,
     /// Output lines of a collapsed tool result, if valid.
@@ -293,6 +295,7 @@ impl Registries {
         };
         applied.toast_secs = seconds("toast_secs", config.toast_secs, 60);
         applied.refresh_secs = seconds("refresh_secs", config.refresh_secs, 3600);
+        applied.hub_refresh_secs = seconds("hub_refresh_secs", config.hub_refresh_secs, 60);
         if let Some(segments) = &config.status_line {
             let mut valid = Vec::new();
             for (index, id) in segments.iter().enumerate() {

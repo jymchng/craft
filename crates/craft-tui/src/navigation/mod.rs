@@ -37,7 +37,7 @@ pub mod routes {
     pub const CONVERSATION: &str = "conversation";
     /// Execution monitor of the open session.
     pub const EXECUTIONS: &str = "executions";
-    /// Agent hierarchy of the open session.
+    /// The agent hub: every session at a glance (a primary screen).
     pub const AGENTS: &str = "agents";
     /// Pending approvals of every session.
     pub const APPROVALS: &str = "approvals";

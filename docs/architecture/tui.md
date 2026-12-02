@@ -268,13 +268,16 @@ destinations. `AppState::navigation_snapshot()` returns the restorable
 essence (route and session id); a host passes it back through
 `TuiOptions::with_restore`.
 
-Presentation is conversation-first: the conversation is the one
-`Presentation::Primary` screen; every other route is a temporary overlay
-panel. There is no sidebar.
+Presentation is conversation-first: the conversation and the agent hub are
+the two `Presentation::Primary` screens; every other route is a temporary
+overlay panel, drawn over the primary screen it was opened from
+(`layouts::base_route`: the current route when it is primary, else the most
+recent primary route on the back stack). There is no sidebar.
 
 | Route | Screen | Presentation |
 |---|---|---|
 | `conversation` | transcript, queued inputs, composer or approval prompt | primary |
+| `agents` | the agent hub: every session grouped by what it needs, peek, dispatch input (`docs/tui/design.md` §15) | primary |
 | `sessions` | session browser: filters, search, archive | overlay |
 | `new-session` | form: title, workspace, project, mode, first message | overlay |
 | `executions` | tasks: processes and child agents of the open session | overlay |
@@ -283,8 +286,18 @@ panel. There is no sidebar.
 | `settings` | status and the configuration in effect | overlay |
 | `help` | keys and commands, generated from the registries | overlay |
 
-Route ids still reserved: `home`, `workspaces`, `agents`, `artifacts`
+Route ids still reserved: `home`, `workspaces`, `artifacts`
 (`navigation::routes`).
+
+`Left` twice on an empty composer (`ClientAction::LeaveToHub`) detaches from
+the open session (`session.detach`, the subscription closes with its final
+acknowledgement), parks its presentation state and shows the hub; opening a
+row from the hub is the ordinary open path, so the parked state comes back.
+The hub polls (`session.list`, then `permission.list` per waiting session,
+then the peeked transcript) only while it is visible (`dispatch::hub`); its
+rows are a pure function of the cache and the hub's UI state
+(`state::hub::rows`). `TuiOptions::with_entry(Entry::Agents)` starts on the
+hub (`craft agents`).
 
 A child session opened from a delegation or from the tasks overlay pushes
 its parent on `ConversationUi::session_stack`; `/back` returns. The parked

@@ -1,0 +1,28 @@
+---
+source: crates/craft-tui/src/screens/agents/tests.rs
+expression: screen
+---
+craft · agents
+1 need you · 1 running · 1 failed · 32 idle
+new sessions: background · the server's default workspace · first line becomes …
+left "Fix flaky checkout test" — still running · Enter opens it · Esc returns ·…
+  Needs you 1
+  ▲ Migrate billing schema               waiting for approval:…  approval     0s
+  Running 1
+▶ ◐ Fix flaky checkout test       ● 2    running                              4m
+  Failed 1
+  ✘ Bump the toolchain                   failed                               3m
+  Idle 32
+  ○ Empty session                        new, no message yet
+  ○ Release notes draft                  done                                 1m
+  ○ Old task 0                           done                                 0s
+  ○ Old task 1                           done                                 1m
+  ○ Old task 2                           done                                 2m
+  ○ Old task 3                           done                                 3m
+  ○ Old task 4                           done                                 4m
+  ○ Old task 5                           done                                 5m
+    … 24 more (Enter lists them)
+────────────────────────────────────────────────────────────────────────────────
+❯ describe a task; Enter starts it as a new background session
+Enter open  ? help  Space peek  Alt+Down group  Alt+p pin  Alt+r rename  Alt+x …
+no session · 1 approval(s) · connected                                   F1 help

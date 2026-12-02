@@ -20,9 +20,9 @@ craft · api-server · Fix the flaky login test
   /approvals                     approvals waiting in any session
   /tasks                         processes of this session and its child agents
   /agents                        child agents of this session; Enter opens one
+  /hub                           every session at a glance (Left twice on an em…
   /new [title]                   create a session (no argument: a form with wor…
-  /clear                         start a new session in the same workspace (his…
-  ↓ 24 more
+  ↓ 25 more
 ────────────────────────────────────────────────────────────────────────────────
 ❯ /
 completed · craft-large · src/api-server (fix/login)                     F1 help

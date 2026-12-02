@@ -201,6 +201,10 @@ pub struct AnimationSpecs {
     pub unfocused_after: Duration,
     /// Spinner of running turns, recovery and reconnects.
     pub spinner: SpinnerSpec,
+    /// Spinner of running rows in the agent hub: slower than the
+    /// conversation's (one shared phase for every row; at most
+    /// `state::hub::MAX_ANIMATED_ROWS` rows move).
+    pub hub_spinner: SpinnerSpec,
     /// Sweep over the activity label.
     pub sweep: SweepSpec,
     /// Marker of a running tool.
@@ -228,6 +232,15 @@ impl AnimationSpecs {
             ascii: &["-", "\\", "|", "/"],
             interval: Duration::from_millis(80),
             ascii_interval: Duration::from_millis(120),
+            unfocused_interval: Duration::from_millis(320),
+            reduced_unicode: "•",
+            reduced_ascii: "*",
+        },
+        hub_spinner: SpinnerSpec {
+            unicode: &["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"],
+            ascii: &["-", "\\", "|", "/"],
+            interval: Duration::from_millis(160),
+            ascii_interval: Duration::from_millis(240),
             unfocused_interval: Duration::from_millis(320),
             reduced_unicode: "•",
             reduced_ascii: "*",
@@ -342,6 +355,8 @@ pub enum Motion {
     Reconnecting,
     /// A completion flash stamped by the dispatcher is still showing.
     Flash,
+    /// Running rows of the agent hub with fresh activity (shared phase).
+    HubRows,
 }
 
 /// What the open session is doing, as a literal label for the status line.
@@ -493,6 +508,9 @@ pub fn motions(state: &AppState) -> Vec<Motion> {
     if full && animation.elapsed < animation.hold_until {
         out.push(Motion::Flash);
     }
+    if !crate::screens::agents::layout::animated(state).is_empty() {
+        out.push(Motion::HubRows);
+    }
     out
 }
 
@@ -506,6 +524,21 @@ pub fn demand(state: &AppState) -> Option<Duration> {
     }
     let animation = &state.ui.animation;
     let specs = &animation.specs;
+    // The hub's rows step more slowly than the conversation: when they are
+    // the only motion, frames follow their interval (one paint per step).
+    if motions == [Motion::HubRows] {
+        let hub = &specs.hub_spinner;
+        let step = if state.ui.terminal.capabilities.unicode {
+            hub.interval
+        } else {
+            hub.ascii_interval
+        };
+        return Some(match animation.level() {
+            Level::Frozen => hub.unfocused_interval,
+            _ if animation.slow_link => hub.unfocused_interval.max(step),
+            _ => step,
+        });
+    }
     Some(match animation.level() {
         Level::Frozen => specs.spinner.unfocused_interval,
         _ if animation.slow_link => specs.slow_tick,

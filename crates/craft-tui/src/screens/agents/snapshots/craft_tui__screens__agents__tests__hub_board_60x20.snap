@@ -1,0 +1,24 @@
+---
+source: crates/craft-tui/src/screens/agents/tests.rs
+expression: screen
+---
+craft · agents
+1 need you · 1 running · 1 failed · 32 idle
+  Needs you 1
+  ▲ Migrate billing schema    waiting for …  approval     0s
+  Running 1
+▶ ◐ Fix flaky checkout test   running                     4m
+  Failed 1
+  ✘ Bump the toolchain        failed                      3m
+  Idle 32
+  ○ Empty session             new, no message yet
+  ○ Release notes draft       done                        1m
+  ○ Old task 0                done                        0s
+  ○ Old task 1                done                        1m
+  ○ Old task 2                done                        2m
+  ○ Old task 3                done                        3m
+    … 26 more (Enter lists them)
+────────────────────────────────────────────────────────────
+❯ describe a task; Enter starts it as a new background ses…
+Enter open  ? help  Space peek  Alt+Down group  Alt+p pin  …
+no session · 1 approval(s) · connected               F1 help

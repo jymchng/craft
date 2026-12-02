@@ -143,16 +143,23 @@ impl App {
             .as_ref()
             .map(|snapshot| RouteId(snapshot.route.clone()))
             .filter(|route| registries.navigation.get(route).is_some());
-        let start_route = restored
-            .or(applied.default_screen.clone())
-            .unwrap_or_else(|| RouteId::from(routes::CONVERSATION));
-        let open_session = open_session.or_else(|| {
-            options
-                .restore
-                .as_ref()
-                .and_then(|snapshot| snapshot.session.as_deref())
-                .and_then(|id| id.parse().ok())
-        });
+        let hub_entry = options.entry == crate::Entry::Agents;
+        let start_route = if hub_entry {
+            RouteId::from(routes::AGENTS)
+        } else {
+            restored
+                .or(applied.default_screen.clone())
+                .unwrap_or_else(|| RouteId::from(routes::CONVERSATION))
+        };
+        let open_session = open_session
+            .or_else(|| {
+                options
+                    .restore
+                    .as_ref()
+                    .and_then(|snapshot| snapshot.session.as_deref())
+                    .and_then(|id| id.parse().ok())
+            })
+            .filter(|_| !hub_entry);
 
         let mut state = AppState::new(client_state, start_route, now);
         let mut capabilities = options
@@ -195,6 +202,22 @@ impl App {
         if let Some(seconds) = applied.refresh_secs {
             state.ui.prefs.refresh_secs = seconds;
         }
+        if let Some(seconds) = applied.hub_refresh_secs {
+            state.ui.prefs.hub_refresh_secs = seconds;
+        }
+        state.ui.prefs.left_opens_hub = config.left_opens_hub.unwrap_or(true);
+        for (index, pin) in config.hub_pins.iter().enumerate() {
+            match pin.parse::<SessionId>() {
+                Ok(id) if !state.ui.hub.is_pinned(&id) => {
+                    state.ui.hub.toggle_pin(&id);
+                }
+                Ok(_) => {}
+                Err(error) => problems.push(format!(
+                    "config `hub_pins[{index}]`: `{pin}` is not a session id ({error}); ignored"
+                )),
+            }
+        }
+        state.ui.config_view = config_view(config, &state);
         if let Some(seconds) = applied.toast_secs {
             state.ui.notifications.ttl_secs = seconds;
         }
@@ -203,7 +226,7 @@ impl App {
                 state.ui.extensions.insert(id.clone(), value.clone());
             }
         }
-        for problem in problems.into_iter().take(8) {
+        for problem in problems.into_iter().take(10) {
             state.ui.notifications.push(NoticeLevel::Warn, problem, now);
         }
 
@@ -273,6 +296,20 @@ impl App {
             // A full channel means events are flowing and a frame follows.
             let _ = events.try_send(TuiEvent::Terminal(TerminalEvent::Redraw));
         });
+    }
+
+    /// The sessions pinned in the agent hub, in pin order. Pins are
+    /// client-local (Craft has no per-user preference store yet); a host may
+    /// keep them and pass them back through `TuiConfig::hub_pins`.
+    #[must_use]
+    pub fn hub_pins(&self) -> Vec<String> {
+        self.state
+            .ui
+            .hub
+            .pins
+            .iter()
+            .map(ToString::to_string)
+            .collect()
     }
 
     /// The state, read-only.
@@ -640,6 +677,12 @@ fn config_view(config: &TuiConfig, state: &AppState) -> Vec<(String, String)> {
             state.ui.notifications.ttl_secs.to_string(),
         ),
         ("refresh_secs".to_owned(), prefs.refresh_secs.to_string()),
+        (
+            "hub_refresh_secs".to_owned(),
+            prefs.hub_refresh_secs.to_string(),
+        ),
+        ("left_opens_hub".to_owned(), on(prefs.left_opens_hub)),
+        ("hub_pins".to_owned(), state.ui.hub.pins.len().to_string()),
         (
             "alternate_screen".to_owned(),
             on(capabilities.alternate_screen),

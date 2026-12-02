@@ -48,6 +48,7 @@ craft config validate                     # explain configuration problems
 craft doctor                              # check the installation
 craft daemon start                        # needs the daemon executable
 craft                                     # terminal UI (not implemented yet)
+craft agents                              # terminal UI on the agent hub: every session at a glance
 ```
 
 Works today without a daemon: `craft init`, `craft config

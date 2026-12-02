@@ -108,6 +108,10 @@ pub enum ComposerAction {
     /// Send the composer text (or, when it is empty, the oldest queued
     /// input) to the running turn instead of queueing it.
     Steer,
+    /// Left: a cursor movement, except on an empty composer where a first
+    /// press arms and a second press within the window leaves to the agent
+    /// hub (the session keeps running).
+    LeaveLeft,
 }
 
 /// Actions of the approval prompt.
@@ -214,6 +218,14 @@ pub enum ClientAction {
     CancelPending,
     /// Repeat the last failed request.
     RetryLast,
+    /// Poll what the agent hub shows (session list, then the approvals of
+    /// waiting sessions; the peeked transcript when it changed).
+    HubPoll,
+    /// Detach from the open session (it keeps running), park its draft and
+    /// show the agent hub.
+    LeaveToHub,
+    /// Load what the hub's peek panel shows about a session.
+    PeekSession(SessionId),
 }
 
 /// Application command actions: they ask Craft to change something. The
@@ -262,6 +274,19 @@ pub enum AppCommand {
         /// Optional comment for the audit trail.
         comment: Option<String>,
     },
+    /// Start a new background session with `text` as its first turn (the
+    /// hub's dispatch input). A line starting with `/` runs that command.
+    Dispatch(String),
+    /// Rename a session (`session.update`, guarded by its revision).
+    Rename {
+        /// The session.
+        session_id: SessionId,
+        /// The new title.
+        title: String,
+    },
+    /// Interrupt the active turn of any session (the session and its
+    /// runtime stay).
+    Stop(SessionId),
 }
 
 /// An action addressed to an extension's own handler.

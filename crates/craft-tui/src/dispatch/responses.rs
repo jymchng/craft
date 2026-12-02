@@ -176,7 +176,54 @@ fn on_failure(cx: &mut Cx<'_>, request: ClientRequest, failure: TuiFailure) {
     };
     let mut retryable = true;
     match &request {
+        ClientRequest::ListSessionApprovals { .. } => {
+            retryable = false;
+            let now = cx.state.now;
+            cx.state.ui.notifications.log_only(level, message, now);
+        }
+        ClientRequest::PeekTranscript { session_id } => {
+            retryable = false;
+            let reason = if failure.is_unsupported() {
+                format!("the transcript is {NOT_AVAILABLE}")
+            } else {
+                failure.message.clone()
+            };
+            cx.hub_peek_failed(session_id, reason);
+            let now = cx.state.now;
+            cx.state.ui.notifications.log_only(level, message, now);
+        }
+        ClientRequest::DispatchSession { text, .. } => {
+            retryable = false;
+            let input = &mut cx.state.ui.hub.input;
+            if input.is_empty() {
+                input.set_text(text);
+            }
+            cx.notify(
+                level,
+                format!("{message}. Your text was kept; press Enter to try again"),
+            );
+        }
+        ClientRequest::DispatchTurn {
+            session_id, text, ..
+        } => {
+            retryable = false;
+            let detail = failure.message.clone();
+            cx.hub_dispatch_turn_failed(session_id, text, &detail);
+            cx.hub_after_action();
+        }
+        ClientRequest::RenameSession { .. } if failure.kind == FailureKind::Conflict => {
+            retryable = false;
+            cx.notify(
+                NoticeLevel::Warn,
+                "The session changed elsewhere; the list was refreshed, rename it again",
+            );
+            cx.hub_after_action();
+        }
         ClientRequest::ListSessions | ClientRequest::ListApprovals => {
+            if matches!(request, ClientRequest::ListSessions) && cx.hub_visible() {
+                let hub = &mut cx.state.ui.hub;
+                hub.poll_failures = hub.poll_failures.saturating_add(1);
+            }
             // Periodic refreshes fail repeatedly while the connection is
             // down: the connection banner covers that. The failure is still
             // recorded, and shown once if nothing was ever loaded.
@@ -326,6 +373,10 @@ fn opened(cx: &mut Cx<'_>, session_id: &SessionId, opened: Opened) {
         live,
     } = opened;
     let session = snapshot.session.clone();
+    cx.state
+        .ui
+        .hub
+        .mark_seen(session_id, snapshot.last_event_sequence);
     let reload = cx.state.session_id() == Some(session_id);
     if reload {
         if let Some(view) = cx.state.app.open.as_mut() {
@@ -374,10 +425,52 @@ fn close_if_open(cx: &mut Cx<'_>, session_id: &SessionId) {
 fn on_success(cx: &mut Cx<'_>, request: ClientRequest, data: ResponseData) {
     match (request, data) {
         (ClientRequest::ListSessions, ResponseData::Sessions(mut sessions)) => {
-            announce_session_changes(cx, &sessions);
             sessions.truncate(MAX_SESSIONS);
-            cx.state.app.sessions = sessions;
+            // A list asked for before a hub dispatch returned does not know
+            // the new session yet: keep its row until a list does.
+            let starting = &cx.state.ui.hub.starting;
+            let missing: Vec<_> = cx
+                .state
+                .app
+                .sessions
+                .iter()
+                .filter(|s| starting.contains(&s.id) && !sessions.iter().any(|x| x.id == s.id))
+                .cloned()
+                .collect();
+            sessions.splice(0..0, missing);
+            sessions.truncate(MAX_SESSIONS);
+            let same = cx.state.app.sessions_loaded && cx.state.app.sessions == sessions;
+            announce_session_changes(cx, &sessions);
+            let approvals = cx.state.app.approvals.len();
+            cx.hub_sessions_listed(&sessions);
+            let pruned = cx.state.app.approvals.len() != approvals;
+            if same && !pruned {
+                cx.unchanged = true;
+            } else {
+                cx.state.app.sessions = sessions;
+            }
             cx.state.app.sessions_loaded = true;
+        }
+        (
+            ClientRequest::ListSessionApprovals { session_id },
+            ResponseData::Approvals(approvals),
+        ) => cx.hub_session_approvals(&session_id, approvals),
+        (ClientRequest::PeekTranscript { session_id }, ResponseData::History(page)) => {
+            cx.hub_peek_loaded(&session_id, page);
+        }
+        (ClientRequest::DispatchSession { text, key, .. }, ResponseData::Session(session)) => {
+            let title = session.title.clone();
+            cx.hub_dispatched(*session, text, key);
+            cx.notify(
+                NoticeLevel::Success,
+                format!("Started \"{title}\" in the background"),
+            );
+        }
+        (ClientRequest::DispatchTurn { .. }, ResponseData::Turn(_)) => cx.hub_after_action(),
+        (ClientRequest::RenameSession { .. }, ResponseData::Session(session)) => {
+            let title = session.title.clone();
+            cx.state.app.upsert_session(*session);
+            cx.notify(NoticeLevel::Success, format!("Renamed to \"{title}\""));
         }
         (ClientRequest::ListApprovals, ResponseData::Approvals(mut approvals)) => {
             approvals.retain(|a| a.status == ApprovalStatus::Pending);
@@ -428,7 +521,10 @@ fn on_success(cx: &mut Cx<'_>, request: ClientRequest, data: ResponseData) {
             }
             (SessionOp::Detach, _) => {
                 close_if_open(cx, &session_id);
-                cx.notify(NoticeLevel::Info, "Detached; the session keeps running");
+                // The hub's banner already says so.
+                if cx.state.ui.navigation.current().as_str() != routes::AGENTS {
+                    cx.notify(NoticeLevel::Info, "Detached; the session keeps running");
+                }
             }
             (SessionOp::Fork { .. }, ResponseData::Session(fork)) => {
                 let id = fork.id.clone();
@@ -446,6 +542,7 @@ fn on_success(cx: &mut Cx<'_>, request: ClientRequest, data: ResponseData) {
                     NoticeLevel::Success,
                     format!("Archived \"{}\"", session.title),
                 );
+                cx.hub_after_action();
             }
             (op, ResponseData::Session(session)) => {
                 // Without a live stream the response is the only news.
@@ -465,6 +562,7 @@ fn on_success(cx: &mut Cx<'_>, request: ClientRequest, data: ResponseData) {
                     NoticeLevel::Info,
                     format!("{} requested", capitalize(op.label())),
                 );
+                cx.hub_after_action();
             }
             (op, _) => cx.notify(
                 NoticeLevel::Info,
@@ -488,6 +586,8 @@ fn on_success(cx: &mut Cx<'_>, request: ClientRequest, data: ResponseData) {
         (ClientRequest::SessionTree { session_id }, ResponseData::Tree(tree)) => {
             if cx.state.session_id() == Some(&session_id) {
                 cx.state.app.tree = Some(*tree);
+            } else if cx.state.app.hub_peek.session_id.as_ref() == Some(&session_id) {
+                cx.state.app.hub_peek.tree = Some(*tree);
             }
         }
         (ClientRequest::DecideApproval { scope, .. }, ResponseData::Approval(approval)) => {
@@ -523,6 +623,8 @@ fn on_success(cx: &mut Cx<'_>, request: ClientRequest, data: ResponseData) {
                     approval.action_description
                 ),
             );
+            // The hub polls: refresh the row now rather than in 2 s.
+            cx.hub_after_action();
         }
         (request, _) => {
             // The runner answered with data of another shape: a programming

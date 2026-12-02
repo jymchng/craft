@@ -14,6 +14,7 @@
 
 pub mod activity;
 pub mod client;
+pub mod hub;
 pub mod ring;
 pub mod session;
 pub mod ui;
@@ -81,9 +82,30 @@ pub struct ApplicationCache {
     pub unknown_workspaces: Vec<WorkspaceId>,
     /// The open session with its child sessions (`session.tree`).
     pub tree: Option<SessionTreeNode>,
+    /// What the hub's peek panel shows about the peeked session.
+    pub hub_peek: hub::HubPeekData,
 }
 
 impl ApplicationCache {
+    /// Every pending approval known to this client: those of the open session
+    /// (from its event stream, always current) first, then those of other
+    /// sessions (from `permission.list`).
+    #[must_use]
+    pub fn pending_approvals(&self) -> Vec<&ApprovalRequest> {
+        let mut all: Vec<&ApprovalRequest> = Vec::new();
+        if let Some(view) = self.open.as_ref() {
+            all.extend(view.pending_approvals.iter());
+        }
+        let current = self.open.as_ref().map(|view| &view.session.id);
+        for approval in &self.approvals {
+            let from_stream = current == Some(&approval.session_id);
+            if !from_stream && !all.iter().any(|a| a.id == approval.id) {
+                all.push(approval);
+            }
+        }
+        all
+    }
+
     /// Sessions matching a search text (title, id, tags), most recent first
     /// as delivered by the server.
     #[must_use]
@@ -170,18 +192,7 @@ impl AppState {
     /// sessions (from the last `permission.list`).
     #[must_use]
     pub fn pending_approvals(&self) -> Vec<&ApprovalRequest> {
-        let mut all: Vec<&ApprovalRequest> = Vec::new();
-        if let Some(view) = self.view() {
-            all.extend(view.pending_approvals.iter());
-        }
-        let current = self.session_id();
-        for approval in &self.app.approvals {
-            let from_stream = current == Some(&approval.session_id);
-            if !from_stream && !all.iter().any(|a| a.id == approval.id) {
-                all.push(approval);
-            }
-        }
-        all
+        self.app.pending_approvals()
     }
 
     /// A pending approval by id.

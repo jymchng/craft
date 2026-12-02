@@ -321,8 +321,7 @@ pub trait SnapshotBlobStore: Send + Sync {
 #[async_trait]
 pub trait WorkspaceFiles: Send + Sync {
     /// Read the pre-image of `rel`, up to `max_bytes`.
-    async fn read_pre_image(&self, root: &Path, rel: &str, max_bytes: u64)
-    -> PortResult<PreImage>;
+    async fn read_pre_image(&self, root: &Path, rel: &str, max_bytes: u64) -> PortResult<PreImage>;
 
     /// The current state of `rel` (hashes the content).
     async fn current_state(&self, root: &Path, rel: &str) -> PortResult<FileState>;

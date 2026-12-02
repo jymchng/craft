@@ -56,8 +56,9 @@ use std::time::Duration;
 
 use async_trait::async_trait;
 use craft_application::ports::{
-    ArtifactStore, EventPublisher, FileMutationHook, ToolCallRequest, ToolDisposition, ToolExecutionRepo, ToolHost,
-    ToolHostError, ToolInvocationContext, ToolScope, ToolSpec, UnitOfWork,
+    ArtifactStore, EventPublisher, FileMutationHook, ToolCallRequest, ToolDisposition,
+    ToolExecutionRepo, ToolHost, ToolHostError, ToolInvocationContext, ToolScope, ToolSpec,
+    UnitOfWork,
 };
 use craft_domain::clock::{Clock, SystemClock};
 use craft_domain::ids::{ExecutorId, ToolExecutionId};

@@ -17,7 +17,7 @@ use crate::client::{ClientRequest, ClientResponse, Opened, ResponseData, Session
 use crate::events::{AppEvent, ErrorClass, FailureKind, StreamEvent, TuiFailure};
 use crate::navigation::routes;
 use crate::state::{
-    FailedRequest, MAX_APPROVALS, MAX_SESSIONS, MAX_WORKSPACES, NOT_AVAILABLE, NoticeLevel,
+    Dialog, FailedRequest, MAX_APPROVALS, MAX_SESSIONS, MAX_WORKSPACES, NOT_AVAILABLE, NoticeLevel,
     SessionNotice, SessionView, StreamLink, SubscriptionState,
 };
 
@@ -238,6 +238,14 @@ fn on_failure(cx: &mut Cx<'_>, request: ClientRequest, failure: TuiFailure) {
             } else {
                 cx.notify(level, message);
             }
+        }
+        ClientRequest::ListCheckpoints { .. } => {
+            // The picker cannot show anything: close it instead of loading forever.
+            if matches!(cx.state.ui.overlays.dialog, Some(Dialog::Rewind(_))) {
+                cx.state.ui.overlays.dialog = None;
+            }
+            retryable = false;
+            cx.notify(level, message);
         }
         ClientRequest::CreateSession(_) => {
             // The first message typed into the form is not lost.
@@ -618,7 +626,10 @@ fn on_rewound(
         cx.state.ui.conversation.composer.set_text(prompt);
     }
     if let Some(fork) = result.forked_session_id {
-        cx.push(NavAction::To(NavTarget::session(routes::CONVERSATION, fork)));
+        cx.push(NavAction::To(NavTarget::session(
+            routes::CONVERSATION,
+            fork,
+        )));
         cx.push(ClientAction::Refresh);
     }
 }

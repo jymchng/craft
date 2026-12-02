@@ -104,10 +104,7 @@ impl World {
 
     /// What the tool runtime does around a file-writing tool.
     async fn tool_writes(&self, turn: TurnId, rel: &str, content: Option<&[u8]>) {
-        let m = self.mutation(
-            turn,
-            FileEffect::Paths(vec![PathBuf::from(ROOT).join(rel)]),
-        );
+        let m = self.mutation(turn, FileEffect::Paths(vec![PathBuf::from(ROOT).join(rel)]));
         self.recorder.before_mutation(&m).await;
         match content {
             Some(c) => self.files.put(self.root(), rel, c, 0o644),
@@ -183,7 +180,11 @@ async fn write_edit_delete_create_are_snapshotted_and_restored_exactly() {
         }),
         "a deleted file is recreated with its mode"
     );
-    let actions: Vec<_> = out.files.iter().map(|f| (f.path.as_str(), f.action)).collect();
+    let actions: Vec<_> = out
+        .files
+        .iter()
+        .map(|f| (f.path.as_str(), f.action))
+        .collect();
     assert!(actions.contains(&("new/file.txt", Some(FileRestoreAction::Deleted))));
     assert!(actions.contains(&("gone.txt", Some(FileRestoreAction::Recreated))));
     assert!(actions.contains(&("keep.txt", Some(FileRestoreAction::Rewritten))));
@@ -231,7 +232,11 @@ async fn a_file_over_the_cap_is_not_restorable() {
         .unwrap();
     assert_eq!(out.files[0].status, FileRestoreStatus::NotRestorable);
     assert_eq!(w.bytes("big.bin").unwrap(), b"small");
-    let cps = w.rewind.checkpoints(&w.k.h.owner, &w.session.id).await.unwrap();
+    let cps = w
+        .rewind
+        .checkpoints(&w.k.h.owner, &w.session.id)
+        .await
+        .unwrap();
     assert_eq!(cps[1].not_restorable, 1);
 }
 
@@ -251,7 +256,11 @@ async fn retention_prunes_the_oldest_turns_with_a_durable_record() {
     let rows = w.repo.list_snapshots(&w.session.id).await.unwrap();
     let pruned: Vec<_> = rows.iter().filter(|r| r.pruned).collect();
     assert_eq!(pruned.len(), 2, "the two oldest turns are pruned");
-    assert!(pruned.iter().all(|r| r.snapshot.turn_id == turns[0] || r.snapshot.turn_id == turns[1]));
+    assert!(
+        pruned
+            .iter()
+            .all(|r| r.snapshot.turn_id == turns[0] || r.snapshot.turn_id == turns[1])
+    );
     assert!(
         w.event_types()
             .iter()
@@ -421,7 +430,11 @@ async fn shell_turns_are_flagged() {
     let t1 = w.turn("one").await;
     let t2 = w.turn("two").await;
     w.shell(t2).await;
-    let cps = w.rewind.checkpoints(&w.k.h.owner, &w.session.id).await.unwrap();
+    let cps = w
+        .rewind
+        .checkpoints(&w.k.h.owner, &w.session.id)
+        .await
+        .unwrap();
     assert_eq!(cps.len(), 2);
     assert!(!cps[0].shell_caveat);
     assert!(cps[1].shell_caveat);
@@ -463,7 +476,11 @@ async fn files_changed_reports_net_changes() {
         .await
         .unwrap();
     assert_eq!(one.len(), 1);
-    let cps = w.rewind.checkpoints(&w.k.h.owner, &w.session.id).await.unwrap();
+    let cps = w
+        .rewind
+        .checkpoints(&w.k.h.owner, &w.session.id)
+        .await
+        .unwrap();
     assert_eq!(cps[0].files_changed, 2);
     assert_eq!(cps[0].files_created, 1);
     assert_eq!(cps[1].files_deleted, 1);
@@ -490,7 +507,9 @@ async fn outsiders_cannot_list_or_rewind() {
             .kind(),
         ErrorKind::NotFound
     );
-    let observer = w.k.h.member(&w.session, craft_domain::authz::AccessLevel::Observer);
+    let observer =
+        w.k.h
+            .member(&w.session, craft_domain::authz::AccessLevel::Observer);
     assert_eq!(
         w.rewind
             .rewind(&observer, w.req(t1, RewindMode::Code))

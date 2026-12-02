@@ -333,12 +333,7 @@ impl MemoryWorkspaceFiles {
 
 #[async_trait]
 impl WorkspaceFiles for MemoryWorkspaceFiles {
-    async fn read_pre_image(
-        &self,
-        root: &Path,
-        rel: &str,
-        max_bytes: u64,
-    ) -> PortResult<PreImage> {
+    async fn read_pre_image(&self, root: &Path, rel: &str, max_bytes: u64) -> PortResult<PreImage> {
         self.check(root, rel)?;
         Ok(match self.get(root, rel) {
             None => PreImage::Missing,

@@ -83,9 +83,13 @@ force, interrupt, dry_run }`.
   is written back (or the file removed when it did not exist), processing paths newest change
   first. This is the result of applying every undone pre-image in reverse order, without the
   intermediate writes.
-* **Conflicts.** Before touching a path its current hash is compared with the post-image hash
-  Craft recorded for its latest change. A mismatch (or an unknown post-image) is a conflict: the
-  whole rewind is refused (`applied: false`, conflicts listed) unless `force: true`. A path that
+* **Conflicts.** Before touching a path its current hash is compared with the states Craft
+  recorded for it: the post-image of its latest change, or any pre- or post-image recorded in the
+  session (which covers a state an earlier rewind restored). A state Craft never recorded is a
+  conflict: the whole rewind is refused (`applied: false`, conflicts listed) unless
+  `force: true`. The cost of this rule: an outside edit that happens to reproduce an earlier
+  Craft version of the file is not reported, which is harmless because that content is
+  recoverable from the snapshots anyway. A path that
   already equals its target is `unchanged` (so a repeated rewind is idempotent). A path that is
   now a symlink or a directory is **blocked** and never written, even when forced.
 * **Conversation.** A non-destructive fork (`session.fork` with a turn fork point, or

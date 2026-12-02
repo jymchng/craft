@@ -40,11 +40,7 @@ pub(crate) async fn handle(call: &Call<'_>, request: Request) -> HandlerResult<R
             Response::SessionRewind(SessionRewindResult {
                 rewind_id: out.rewind_id,
                 applied: out.applied,
-                forked_session_id: out
-                    .forked_session_id
-                    .as_ref()
-                    .map(wire)
-                    .transpose()?,
+                forked_session_id: out.forked_session_id.as_ref().map(wire).transpose()?,
                 files: out
                     .files
                     .iter()

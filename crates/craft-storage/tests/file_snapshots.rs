@@ -140,7 +140,12 @@ async fn exercise(store: &SqliteStore) -> SessionId {
     assert_eq!(rewinds[0].summary, Some(serde_json::json!({"files": 1})));
     assert!(
         store
-            .finish_rewind("missing", RewindStatus::Failed, serde_json::json!({}), test_epoch())
+            .finish_rewind(
+                "missing",
+                RewindStatus::Failed,
+                serde_json::json!({}),
+                test_epoch()
+            )
             .await
             .is_err()
     );

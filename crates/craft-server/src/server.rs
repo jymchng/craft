@@ -109,7 +109,10 @@ impl ServerBuilder {
     /// `session.checkpoints.list` and `files.changed` (ADR 0018). Without it
     /// those methods answer `unsupported_capability`.
     #[must_use]
-    pub fn rewind_service(mut self, rewind: Arc<craft_application::services::RewindService>) -> Self {
+    pub fn rewind_service(
+        mut self,
+        rewind: Arc<craft_application::services::RewindService>,
+    ) -> Self {
         self.rewind = Some(rewind);
         self
     }

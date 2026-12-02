@@ -187,7 +187,11 @@ scroll.
   text, or the oldest queued input, to the running turn *now* with
   `turn.steer`.
 * **Esc** closes the popup, leaves history search or the focus, then
-  interrupts the running turn; it never discards the draft. **Ctrl+C** clears
+  interrupts the running turn; it never discards the draft. With an empty
+  composer and no running turn, a second **Esc** within 800 ms opens the
+  rewind picker (`/rewind`, Claude Code's Esc Esc): pick a prompt, then
+  restore code and conversation, the conversation only (a fork), or the
+  code only; the prompt returns to the composer. **Ctrl+C** clears
   the draft (Up brings it back) and, with nothing to clear, asks for a second
   press within 800 ms to leave. Leaving detaches: it never stops a session.
 * Draft, cursor, scroll position, expansions and collapsed pastes are parked

@@ -97,7 +97,10 @@ async fn rewinding_code_restores_the_pre_turn_two_state_after_a_restart() {
     let t2 = start_turn(&client, &s.session_id, "second prompt: write two").await;
     wait_for_status(&client, &s.session_id, "completed").await;
     assert_eq!(read(repo.path(), "notes.txt").as_deref(), Some("two\n"));
-    assert_eq!(read(repo.path(), "sub/extra.txt").as_deref(), Some("extra\n"));
+    assert_eq!(
+        read(repo.path(), "sub/extra.txt").as_deref(),
+        Some("extra\n")
+    );
     let t1 = t1.turn.id.to_string();
     let t2 = t2.turn.id.to_string();
 
@@ -145,7 +148,11 @@ async fn rewinding_code_restores_the_pre_turn_two_state_after_a_restart() {
     assert!(out.applied, "{out:?}");
     assert_eq!(out.conflicts, 0);
     assert_eq!(read(repo.path(), "notes.txt").as_deref(), Some("one\n"));
-    assert_eq!(read(repo.path(), "sub/extra.txt"), None, "created file removed");
+    assert_eq!(
+        read(repo.path(), "sub/extra.txt"),
+        None,
+        "created file removed"
+    );
     let events = events_until(&mut sub, "files.restored").await;
     let seen = types(&events);
     assert!(seen.contains(&"session.rewound"), "{seen:?}");
@@ -232,7 +239,10 @@ async fn conflicts_refuse_until_forced_and_running_turns_refuse() {
             "session_id": s.session_id, "to_turn_id": t1, "mode": "code",
         })))
         .await;
-    assert!(refused.is_err(), "rewind during an active turn: {refused:?}");
+    assert!(
+        refused.is_err(),
+        "rewind during an active turn: {refused:?}"
+    );
 
     // Approve; the shell turn is flagged in the checkpoint listing.
     let pending = client
@@ -253,11 +263,7 @@ async fn conflicts_refuse_until_forced_and_running_turns_refuse() {
         .unwrap();
     wait_for_status(&client, &s.session_id, "completed").await;
     let list = checkpoints(&client, &s.session_id).await;
-    let shell = list
-        .items
-        .iter()
-        .find(|c| c.turn_id == t2.turn.id)
-        .unwrap();
+    let shell = list.items.iter().find(|c| c.turn_id == t2.turn.id).unwrap();
     assert!(shell.shell_caveat);
     assert!(!list.items[0].shell_caveat);
 

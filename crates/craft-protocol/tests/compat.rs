@@ -192,8 +192,13 @@ fn event_catalog_matches_prd_section_8_3() {
         "replay.failed",
         "replay.diverged",
     ];
-    assert_eq!(event_types::ALL.len(), prd.len() + prd04.len());
-    for t in prd.iter().chain(prd04.iter()) {
+    // Checkpoints and rewind (ADR 0018).
+    let rewind = ["session.rewound", "files.restored", "snapshot.pruned"];
+    assert_eq!(
+        event_types::ALL.len(),
+        prd.len() + prd04.len() + rewind.len()
+    );
+    for t in prd.iter().chain(prd04.iter()).chain(rewind.iter()) {
         assert!(event_types::is_known(t), "{t} missing from the catalog");
     }
     let unique: std::collections::BTreeSet<_> = event_types::ALL.iter().collect();

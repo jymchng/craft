@@ -135,7 +135,9 @@ fn locate(root: &Path, rel: &str, create: bool) -> PortResult<Located> {
         // the parent resolves inside the root.
         let real = fs::canonicalize(&cur).map_err(|e| io_err("parent directory", &e))?;
         if !real.starts_with(&root) {
-            return Err(constraint("the parent directory resolves outside the workspace"));
+            return Err(constraint(
+                "the parent directory resolves outside the workspace",
+            ));
         }
         parent_missing = false;
     }
@@ -243,7 +245,9 @@ fn write_file(root: &Path, rel: &str, bytes: &[u8], mode: Option<u32>) -> PortRe
     let loc = locate(root, rel, true)?;
     match fs::symlink_metadata(&loc.target) {
         Ok(m) if !m.is_file() => {
-            return Err(constraint("the path is not a regular file; it is never written"));
+            return Err(constraint(
+                "the path is not a regular file; it is never written",
+            ));
         }
         Ok(_) => {}
         Err(e) if e.kind() == io::ErrorKind::NotFound => {}
@@ -298,10 +302,10 @@ fn remove_file(root: &Path, rel: &str) -> PortResult<()> {
         return Ok(());
     }
     match fs::symlink_metadata(&loc.target) {
-        Ok(m) if m.is_file() => {
-            fs::remove_file(&loc.target).map_err(|e| io_err("remove file", &e))
-        }
-        Ok(_) => Err(constraint("the path is not a regular file; it is never removed")),
+        Ok(m) if m.is_file() => fs::remove_file(&loc.target).map_err(|e| io_err("remove file", &e)),
+        Ok(_) => Err(constraint(
+            "the path is not a regular file; it is never removed",
+        )),
         Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(()),
         Err(e) => Err(io_err("inspect file", &e)),
     }
@@ -321,12 +325,7 @@ pub struct LocalWorkspaceFiles;
 
 #[async_trait]
 impl WorkspaceFiles for LocalWorkspaceFiles {
-    async fn read_pre_image(
-        &self,
-        root: &Path,
-        rel: &str,
-        max_bytes: u64,
-    ) -> PortResult<PreImage> {
+    async fn read_pre_image(&self, root: &Path, rel: &str, max_bytes: u64) -> PortResult<PreImage> {
         let (root, rel) = (root.to_path_buf(), rel.to_owned());
         blocking(move || read_pre_image(&root, &rel, max_bytes)).await
     }
@@ -557,7 +556,10 @@ mod tests {
         assert!(matches!(e, PortError::Constraint(_)), "{e:?}");
         let e = files.remove_file(dir.path(), "link.txt").await.unwrap_err();
         assert!(matches!(e, PortError::Constraint(_)), "{e:?}");
-        assert_eq!(fs::read(outside.path().join("target.txt")).unwrap(), b"keep");
+        assert_eq!(
+            fs::read(outside.path().join("target.txt")).unwrap(),
+            b"keep"
+        );
         assert_eq!(
             files.current_state(dir.path(), "link.txt").await.unwrap(),
             FileState::Other {
@@ -565,10 +567,7 @@ mod tests {
             }
         );
         assert!(matches!(
-            files
-                .read_pre_image(dir.path(), "out/x", 10)
-                .await
-                .unwrap(),
+            files.read_pre_image(dir.path(), "out/x", 10).await.unwrap(),
             PreImage::Other { .. }
         ));
     }

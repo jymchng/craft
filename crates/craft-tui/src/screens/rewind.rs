@@ -184,7 +184,10 @@ impl RewindPicker {
         };
         if turns.is_empty() {
             return vec![
-                ("Nothing to rewind: this session has no prompts yet.".to_owned(), false),
+                (
+                    "Nothing to rewind: this session has no prompts yet.".to_owned(),
+                    false,
+                ),
                 (String::new(), false),
                 ("Esc close".to_owned(), false),
             ];
@@ -192,10 +195,7 @@ impl RewindPicker {
         let blank = " ".repeat(text::width(pointer));
         match self.stage {
             Stage::Turns => {
-                let mut out = vec![(
-                    "Restore to the point before a prompt:".to_owned(),
-                    false,
-                )];
+                let mut out = vec![("Restore to the point before a prompt:".to_owned(), false)];
                 for (i, t) in turns.iter().enumerate() {
                     let mark = if i == self.selected { pointer } else { &blank };
                     out.push((
@@ -209,7 +209,10 @@ impl RewindPicker {
                     ));
                 }
                 out.push((String::new(), false));
-                out.push(("Up/Down choose   Enter select   Esc close".to_owned(), false));
+                out.push((
+                    "Up/Down choose   Enter select   Esc close".to_owned(),
+                    false,
+                ));
                 out
             }
             Stage::Choices(choice) => {
@@ -237,7 +240,9 @@ impl RewindPicker {
                 ));
                 if unrestorable > 0 {
                     out.push((
-                        format!("{unrestorable} change(s) cannot be restored (too large or pruned)."),
+                        format!(
+                            "{unrestorable} change(s) cannot be restored (too large or pruned)."
+                        ),
                         false,
                     ));
                 }
@@ -307,9 +312,16 @@ pub fn render(picker: &RewindPicker, ctx: &RenderContext<'_>, frame: &mut Frame<
         let line = text::sanitize(&line);
         if selected {
             // Selected rows stay on one line so the highlight is readable.
-            wrapped.push((text::truncate(&line, inner_width, ctx.glyphs.ellipsis), true));
+            wrapped.push((
+                text::truncate(&line, inner_width, ctx.glyphs.ellipsis),
+                true,
+            ));
         } else {
-            wrapped.extend(text::wrap(&line, inner_width).into_iter().map(|l| (l, false)));
+            wrapped.extend(
+                text::wrap(&line, inner_width)
+                    .into_iter()
+                    .map(|l| (l, false)),
+            );
         }
     }
     let inner = widgets::panel(
@@ -365,9 +377,8 @@ mod tests {
     }
 
     fn picker() -> RewindPicker {
-        let mut p = RewindPicker::loading(
-            "ses_01926f1c-3b7a-7d2e-8c11-5a4b9e0f7d21".parse().unwrap(),
-        );
+        let mut p =
+            RewindPicker::loading("ses_01926f1c-3b7a-7d2e-8c11-5a4b9e0f7d21".parse().unwrap());
         p.loaded(vec![
             cp(1, Some("first"), 1, false),
             cp(2, None, 0, false),
@@ -426,21 +437,29 @@ mod tests {
     fn lines_show_change_counts_choices_and_the_shell_caveat() {
         let mut p = picker();
         let rows: Vec<String> = p.lines(">").into_iter().map(|(l, _)| l).collect();
-        assert!(rows.iter().any(|l| l.contains("3. second") && l.contains("2 file(s)") && l.contains("shell")));
+        assert!(
+            rows.iter()
+                .any(|l| l.contains("3. second") && l.contains("2 file(s)") && l.contains("shell"))
+        );
         p.reduce(&UiAction::Move(-1));
         p.reduce(&UiAction::Activate);
         let rows: Vec<(String, bool)> = p.lines(">");
-        assert!(rows.iter().any(|(l, sel)| *sel && l.contains("Restore code and conversation")));
+        assert!(
+            rows.iter()
+                .any(|(l, sel)| *sel && l.contains("Restore code and conversation"))
+        );
         assert!(rows.iter().any(|(l, _)| l.contains("3 file change(s)")));
-        assert!(rows.iter().any(|(l, _)| l.contains("their changes are not undone")));
+        assert!(
+            rows.iter()
+                .any(|(l, _)| l.contains("their changes are not undone"))
+        );
         assert!(rows.iter().any(|(l, _)| l.contains("Never mind")));
     }
 
     #[test]
     fn an_empty_or_loading_picker_says_so() {
-        let mut p = RewindPicker::loading(
-            "ses_01926f1c-3b7a-7d2e-8c11-5a4b9e0f7d21".parse().unwrap(),
-        );
+        let mut p =
+            RewindPicker::loading("ses_01926f1c-3b7a-7d2e-8c11-5a4b9e0f7d21".parse().unwrap());
         assert!(p.lines(">")[0].0.contains("Loading"));
         assert_eq!(p.reduce(&UiAction::Activate), PickerOutcome::Stay);
         p.loaded(Vec::new());

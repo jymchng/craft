@@ -502,8 +502,15 @@ impl SessionService {
         source: &SessionId,
         req: ForkRequest,
     ) -> ServiceResult<Versioned<Session>> {
-        self.derive(principal, source, req, Operation::Fork, "session.fork", false)
-            .await
+        self.derive(
+            principal,
+            source,
+            req,
+            Operation::Fork,
+            "session.fork",
+            false,
+        )
+        .await
     }
 
     /// Like [`fork`](Self::fork), but the fork point itself is **excluded**:
@@ -516,8 +523,15 @@ impl SessionService {
         source: &SessionId,
         req: ForkRequest,
     ) -> ServiceResult<Versioned<Session>> {
-        self.derive(principal, source, req, Operation::Fork, "session.fork", true)
-            .await
+        self.derive(
+            principal,
+            source,
+            req,
+            Operation::Fork,
+            "session.fork",
+            true,
+        )
+        .await
     }
 
     /// Clone the entire conversation (a fork at `EntireConversation`).

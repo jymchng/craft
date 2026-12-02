@@ -30,13 +30,12 @@ use craft_protocol::dto::{DecisionKind, SessionConfig};
 use craft_protocol::error::ErrorKind;
 use craft_protocol::ids::{IdempotencyKey, SessionId};
 use craft_protocol::methods::{
-    EventSnapshotParams, ForkPoint, RewindBoundary, SessionCheckpointsListParams,
-    SessionRewindParams, PermissionApproveParams, PermissionListParams,
-    PermissionRejectParams, ProcessListParams, SessionAttachParams, SessionCancelParams,
-    SessionDetachParams, SessionForkParams, SessionIdParams, SessionInterruptParams,
-    SessionListParams, SessionResumeParams, SessionSetExecutionModeParams, SessionTreeParams,
-    TranscriptGetParams, TurnInput, TurnStartParams, TurnSteerParams, WorkspaceGetParams,
-    WorkspaceListParams,
+    EventSnapshotParams, ForkPoint, PermissionApproveParams, PermissionListParams,
+    PermissionRejectParams, ProcessListParams, RewindBoundary, SessionAttachParams,
+    SessionCancelParams, SessionCheckpointsListParams, SessionDetachParams, SessionForkParams,
+    SessionIdParams, SessionInterruptParams, SessionListParams, SessionResumeParams,
+    SessionRewindParams, SessionSetExecutionModeParams, SessionTreeParams, TranscriptGetParams,
+    TurnInput, TurnStartParams, TurnSteerParams, WorkspaceGetParams, WorkspaceListParams,
 };
 use craft_protocol::pagination::PageRequest;
 use craft_protocol::{ErrorCode, dto::ApprovalStatus};

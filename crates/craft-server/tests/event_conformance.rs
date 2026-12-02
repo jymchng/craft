@@ -198,6 +198,9 @@ fn documented(t: EventType) -> Documented {
             doc!(we::ReplayEventPayload, Event)
         }
         T::ReplayDiverged => doc!(we::ReplayDivergedPayload, Event),
+        T::SessionRewound => doc!(we::SessionRewoundPayload, Event),
+        T::FilesRestored => doc!(we::FilesRestoredPayload, Event),
+        T::SnapshotPruned => doc!(we::SnapshotPrunedPayload, Event),
     }
 }
 

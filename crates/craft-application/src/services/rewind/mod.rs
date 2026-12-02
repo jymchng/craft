@@ -15,9 +15,11 @@
 //! * **Code**: for every path changed by an undone turn, the pre-image of its
 //!   *earliest* undone change is written back (or the file removed when it did
 //!   not exist). Paths are processed newest-change first. Before touching a
-//!   path its current state is compared with the post-image Craft recorded
-//!   for its latest change: a mismatch is a **conflict** (the file changed
-//!   outside Craft). Conflicts refuse the whole rewind unless `force` is set.
+//!   path its current state is compared with the states Craft recorded for
+//!   it (the post-image of its latest change, or any pre- or post-image of
+//!   the session, which covers the state a previous rewind restored): an
+//!   unknown state is a **conflict** (the file changed outside Craft).
+//!   Conflicts refuse the whole rewind unless `force` is set.
 //!   A path that is now a symlink or a directory is never written.
 //! * **Conversation**: a non-destructive fork of the session ending at the
 //!   boundary ([`SessionService::fork`] / [`SessionService::fork_before`]).
@@ -418,10 +420,12 @@ impl RewindService {
                 let mut plan = Vec::new();
                 if req.mode.restores_code() {
                     let rows = self.deps.repo.list_snapshots(&session_id).await?;
-                    let affected: Vec<&FileSnapshot> =
-                        rows.iter().filter(|r| undone(&r.snapshot.turn_id)).collect();
+                    let affected: Vec<&FileSnapshot> = rows
+                        .iter()
+                        .filter(|r| undone(&r.snapshot.turn_id))
+                        .collect();
                     let root = self.workspace_root(&session).await?;
-                    plan = self.plan(&root, &affected).await;
+                    plan = self.plan(&root, &affected, &rows).await;
                 }
                 let conflicts = count(
                     plan.iter()
@@ -441,7 +445,7 @@ impl RewindService {
                     return Ok(outcome);
                 }
 
-                let rewind_id = format!("rwd_{}", self.ctx.ids.causation_id());
+                let rewind_id = format!("rwd_{}", self.ctx.ids.causation_id().as_uuid());
                 self.deps
                     .repo
                     .begin_rewind(RewindRecord {
@@ -510,31 +514,33 @@ impl RewindService {
                         .into_iter()
                         .take(FilesRestoredPayload::MAX_LISTED)
                         .collect();
-                    events.push(self.ctx.event(
-                        &cmd,
-                        session_id,
-                        EventPayload::FilesRestored(FilesRestoredPayload {
-                            rewind_id: rewind_id.clone(),
-                            to_turn_id: target.id,
-                            omitted: count(total - listed.len()),
-                            files: listed,
-                            not_restorable: count(
-                                outcome
-                                    .files
-                                    .iter()
-                                    .filter(|f| {
-                                        matches!(
-                                            f.status,
-                                            FileRestoreStatus::NotRestorable
-                                                | FileRestoreStatus::Blocked
-                                        )
-                                    })
-                                    .count(),
-                            ),
-                            forced_conflicts: if req.force { conflicts } else { 0 },
-                            shell_caveat,
-                        }),
-                    )?);
+                    events.push(
+                        self.ctx.event(
+                            &cmd,
+                            session_id,
+                            EventPayload::FilesRestored(FilesRestoredPayload {
+                                rewind_id: rewind_id.clone(),
+                                to_turn_id: target.id,
+                                omitted: count(total - listed.len()),
+                                files: listed,
+                                not_restorable: count(
+                                    outcome
+                                        .files
+                                        .iter()
+                                        .filter(|f| {
+                                            matches!(
+                                                f.status,
+                                                FileRestoreStatus::NotRestorable
+                                                    | FileRestoreStatus::Blocked
+                                            )
+                                        })
+                                        .count(),
+                                ),
+                                forced_conflicts: if req.force { conflicts } else { 0 },
+                                shell_caveat,
+                            }),
+                        )?,
+                    );
                 }
                 self.ctx
                     .ports
@@ -572,7 +578,14 @@ impl RewindService {
         session_id: &SessionId,
         interrupt: bool,
     ) -> ServiceResult<()> {
-        if self.ctx.ports.turns.active_turn(session_id).await?.is_none() {
+        if self
+            .ctx
+            .ports
+            .turns
+            .active_turn(session_id)
+            .await?
+            .is_none()
+        {
             return Ok(());
         }
         if !interrupt {
@@ -583,7 +596,14 @@ impl RewindService {
         interrupt_session(&self.ctx, principal, session_id, Some("rewind")).await?;
         let deadline = tokio::time::Instant::now() + INTERRUPT_WAIT;
         loop {
-            if self.ctx.ports.turns.active_turn(session_id).await?.is_none() {
+            if self
+                .ctx
+                .ports
+                .turns
+                .active_turn(session_id)
+                .await?
+                .is_none()
+            {
                 return Ok(());
             }
             if tokio::time::Instant::now() >= deadline {
@@ -600,7 +620,12 @@ impl RewindService {
         Ok(ws.working_directory)
     }
 
-    async fn plan(&self, root: &str, affected: &[&FileSnapshot]) -> Vec<Planned> {
+    async fn plan(
+        &self,
+        root: &str,
+        affected: &[&FileSnapshot],
+        all: &[FileSnapshot],
+    ) -> Vec<Planned> {
         // Per path: the earliest undone change holds the target pre-image; the
         // latest holds the post-image Craft expects to find now.
         let mut by_path: BTreeMap<&str, (&FileSnapshot, &FileSnapshot)> = BTreeMap::new();
@@ -619,7 +644,15 @@ impl RewindService {
         }
         let mut entries: Vec<(i64, Planned)> = Vec::with_capacity(by_path.len());
         for (path, (first, last)) in by_path {
-            let planned = self.plan_one(root, path, first, last).await;
+            // Every state Craft recorded for the path: its pre-images and
+            // post-images, including those a previous rewind restored.
+            let known: Vec<FileState> = all
+                .iter()
+                .filter(|r| r.snapshot.path == path)
+                .flat_map(|r| [r.pre_state(), r.post.clone()])
+                .flatten()
+                .collect();
+            let planned = self.plan_one(root, path, first, last, &known).await;
             entries.push((last.seq, planned));
         }
         // Newest change first (reverse order of recording).
@@ -633,6 +666,7 @@ impl RewindService {
         path: &str,
         first: &FileSnapshot,
         last: &FileSnapshot,
+        known: &[FileState],
     ) -> Planned {
         let entry = |action, status, reason: Option<String>| FileRestore {
             path: path.to_owned(),
@@ -695,7 +729,8 @@ impl RewindService {
             planned.entry = entry(None, FileRestoreStatus::Unchanged, None);
             return planned;
         }
-        let expected_ok = last.post.as_ref().is_some_and(|post| *post == current);
+        let expected_ok =
+            last.post.as_ref().is_some_and(|post| *post == current) || known.contains(&current);
         if expected_ok {
             planned.entry = entry(Some(action), FileRestoreStatus::Planned, None);
         } else {
@@ -763,7 +798,11 @@ impl RewindService {
         target: &Turn,
         boundary: RewindBoundary,
     ) -> ServiceResult<SessionId> {
-        let title = Some(rewound_title(&session.title, target.ordinal.get(), boundary));
+        let title = Some(rewound_title(
+            &session.title,
+            target.ordinal.get(),
+            boundary,
+        ));
         let req = ForkRequest {
             point: ForkPoint::Turn(target.id),
             title,

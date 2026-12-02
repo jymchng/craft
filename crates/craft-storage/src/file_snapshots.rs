@@ -227,8 +227,7 @@ impl FileSnapshotRepo for SqliteStore {
                     )?,
                     turn_id: TurnId::from_db(&row.try_get::<Vec<u8>, _>("turn_id").map_err(db)?)?,
                     tool_execution_id: ToolExecutionId::from_db(
-                        &row.try_get::<Vec<u8>, _>("tool_execution_id")
-                            .map_err(db)?,
+                        &row.try_get::<Vec<u8>, _>("tool_execution_id").map_err(db)?,
                     )?,
                     tool_name: row.try_get("tool_name").map_err(db)?,
                     reason: row.try_get("reason").map_err(db)?,

@@ -81,13 +81,14 @@ false, dry_run = false }`
    up to 10 s for it to stop. Dry runs skip this check.
 3. **Plan (code).** Undone turns are those after the target (`after`) or from the target on
    (`before`). For each path they changed: the target state is the pre-image of the earliest
-   undone change; the expected current state is the post-image of the latest change. The current
-   state decides:
+   undone change; the current state is *known* when it equals the post-image of the latest
+   change or any pre- or post-image Craft recorded for the path in this session (so a second
+   rewind after a first one is not a conflict). The current state decides:
 
    | Current state | Plan |
    |---|---|
    | equals the target | `unchanged` (a repeated rewind is a no-op) |
-   | equals the expected post-image | `planned` (`rewritten`, `deleted` or `recreated`) |
+   | a known state | `planned` (`rewritten`, `deleted` or `recreated`) |
    | anything else, or no post-image recorded | `conflict` |
    | a symlink or directory | `blocked` (never written, even when forced) |
    | pre-image not restorable | `not_restorable` with the reason |

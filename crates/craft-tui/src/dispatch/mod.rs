@@ -48,12 +48,12 @@ use crate::layouts;
 use crate::navigation::routes;
 use crate::screens::conversation::completion::{self, Completion, CompletionKind};
 use crate::screens::conversation::prompt::{self, Decision};
+use crate::screens::rewind::{PickerOutcome, RewindPicker};
 use crate::screens::{Presentation, Screen, UpdateContext};
 use crate::state::ui::{MAX_FIELD_CHARS, MAX_QUEUED_INPUTS, MAX_SESSION_STACK};
 use crate::state::{
     AppState, ApprovalPromptUi, Dialog, NOT_AVAILABLE, NoticeLevel, QueuedInput, StreamLink,
 };
-use crate::screens::rewind::{PickerOutcome, RewindPicker};
 
 /// How long a prompt that interrupts typing ignores decisions (milliseconds).
 const PROMPT_GUARD_MS: i64 = 1_000;

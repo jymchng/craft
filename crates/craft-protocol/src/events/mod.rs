@@ -60,6 +60,7 @@ mod debug_payloads;
 pub mod event_types;
 mod gap;
 mod payloads;
+mod rewind_payloads;
 mod server;
 mod stream;
 pub mod streaming;
@@ -72,6 +73,7 @@ use serde_json::Value;
 pub use debug_payloads::*;
 pub use gap::{BatchOutcome, Gap, GapDetector, Observation};
 pub use payloads::*;
+pub use rewind_payloads::*;
 pub use server::*;
 pub use stream::{
     AgentProgressStreamPayload, METHOD_STREAM_NOTIFY, StreamNotifyParams, StreamObservation,

@@ -466,6 +466,34 @@ fn sample_prd04(t: EventType) -> EventPayload {
             replay_sequence: Some(Sequence::new(7).unwrap()),
             description: "different tool order".into(),
         }),
+        T::SessionRewound => P::SessionRewound(SessionRewoundPayload {
+            rewind_id: "rwd_1".into(),
+            to_turn_id: TurnId::new(),
+            boundary: RewindBoundary::Before,
+            mode: RewindMode::Both,
+            forked_session_id: Some(SessionId::new()),
+            files_restored: 2,
+            conflicts: 0,
+            forced: false,
+        }),
+        T::FilesRestored => P::FilesRestored(FilesRestoredPayload {
+            rewind_id: "rwd_1".into(),
+            to_turn_id: TurnId::new(),
+            files: vec![RestoredFile {
+                path: "src/main.rs".into(),
+                action: FileRestoreAction::Rewritten,
+            }],
+            omitted: 0,
+            not_restorable: 0,
+            forced_conflicts: 0,
+            shell_caveat: false,
+        }),
+        T::SnapshotPruned => P::SnapshotPruned(SnapshotPrunedPayload {
+            turn_ids: vec![TurnId::new()],
+            snapshots: 1,
+            bytes: 10,
+            reason: SnapshotPruneReason::ByteLimit,
+        }),
         // The original 50 types are handled by `sample`.
         T::SessionCreated
         | T::SessionUpdated

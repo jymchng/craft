@@ -1,0 +1,19 @@
+# Isolated hub, attached probe session (gpt-6-luna). After launching two background agents and sending them messages, the
+# parent model spent 7 minutes 26 seconds in one reasoning step ("Thinking for 6m 21s…", no tool call) while the child had
+# long finished. Transcript view (Ctrl+O) after pressing Esc showed the model's own wait notes and the completion notice
+# printed only afterwards. Observed: notifications are consumed at tool-round or turn boundaries, not during reasoning.
+# This is model behaviour on this gateway; it is kept as evidence of WHERE the harness injects, not of a Claude model flaw.
+
+● The three parallel messages are queued, and the one-time agent listing showed A still running. I'm waiting for A's
+  final response.
+
+  Thinking for 6m 21s…
+
+✢ Burrowing… (7m 26s · ↓ 128.8k tokens · deep in thought)
+
+∴ Waiting for completion notice.
+∴ Awaiting agent completion
+∴ Waiting for A completion
+  ⎿  Interrupted · What should Claude do instead?
+
+● Agent "recv A" finished · 1m 13s

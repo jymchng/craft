@@ -660,6 +660,8 @@ pub struct UiState {
     pub new_session: NewSessionUi,
     /// Status and configuration overlay.
     pub info: InfoUi,
+    /// Model picker, diff, context and usage overlays, `@` listing debounce.
+    pub controls: super::controls::ControlsUi,
     /// Dialogs.
     pub overlays: OverlayState,
     /// Toasts and the notification log.
@@ -721,6 +723,7 @@ impl UiState {
             tasks: TasksUi::default(),
             new_session: NewSessionUi::default(),
             info: InfoUi::default(),
+            controls: super::controls::ControlsUi::default(),
             status_segments: Vec::new(),
             recent_commands: Vec::new(),
             config_view: Vec::new(),

@@ -23,6 +23,7 @@
 //! processing: a key press and a server event are both a few microseconds of
 //! pure state transition.
 
+mod controls;
 mod responses;
 
 use std::collections::VecDeque;
@@ -1173,6 +1174,11 @@ impl<'a> Cx<'a> {
                     None => self.notify(NoticeLevel::Info, "Nothing to cancel"),
                 }
             }
+            action @ (ClientAction::LoadModels
+            | ClientAction::LoadContext
+            | ClientAction::LoadUsage
+            | ClientAction::LoadWorkspaceDiff
+            | ClientAction::LoadFileDiff(_)) => self.control_read(action),
             ClientAction::RetryLast => match self.state.client.last_failure.take() {
                 Some(failed) => {
                     let label = failed.request.label();
@@ -1219,6 +1225,7 @@ impl<'a> Cx<'a> {
             return;
         };
         let session_id = view.session.id;
+        controls::session_changed(self, None);
         let lost = self.state.ui.conversation.unsent();
         self.state.ui.conversation.park(&session_id);
         self.state.client.subscription = None;
@@ -1315,6 +1322,8 @@ impl<'a> Cx<'a> {
             AppCommand::SetMode(mode) => SessionOp::SetMode(mode),
             AppCommand::Attach => SessionOp::Attach,
             AppCommand::Detach => SessionOp::Detach,
+            AppCommand::SetModel(change) => return self.set_model(session_id, change),
+            AppCommand::Compact(instructions) => return self.compact(session_id, instructions),
             AppCommand::CreateSession(_)
             | AppCommand::Archive(_)
             | AppCommand::Approve { .. }
@@ -1564,6 +1573,7 @@ impl<'a> Cx<'a> {
         self.sync_approval_dialog();
         self.sync_prompt();
         self.flush_queue();
+        self.settle_listing();
     }
 
     /// The prompt's selection and comment belong to one approval: when

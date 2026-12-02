@@ -12,7 +12,11 @@ use craft_protocol::dto::{
     SessionSnapshot, SessionTreeNode, TranscriptEntry, Turn, Workspace,
 };
 use craft_protocol::ids::{ApprovalId, SessionId, TurnId, WorkspaceId};
-use craft_protocol::methods::SessionCreateParams;
+use craft_protocol::dto::ModelInfo;
+use craft_protocol::methods::{
+    SessionCompactResult, SessionContextResult, SessionCreateParams, SessionSetModelResult,
+    SessionUsageResult, WorkspaceDiffResult, WorkspaceListFilesResult, WorkspaceStatusResult,
+};
 
 use crate::events::TuiFailure;
 
@@ -141,6 +145,60 @@ pub enum ClientRequest {
         /// The session.
         session_id: SessionId,
     },
+    /// `model.list`, every page (bounded).
+    ListModels,
+    /// `session.set_model`. Patch semantics: `None` leaves a field as it is,
+    /// `Some(None)` clears the override.
+    SetModel {
+        /// The session.
+        session_id: SessionId,
+        /// Provider.
+        provider: Option<Option<String>>,
+        /// Model.
+        model: Option<Option<String>>,
+        /// Reasoning effort.
+        effort: Option<Option<String>>,
+    },
+    /// `session.compact` with an idempotency key.
+    Compact {
+        /// The session.
+        session_id: SessionId,
+        /// Idempotency key.
+        key: String,
+        /// Guidance for the summary.
+        instructions: Option<String>,
+    },
+    /// `session.context`.
+    SessionContext {
+        /// The session.
+        session_id: SessionId,
+    },
+    /// `session.usage`.
+    SessionUsage {
+        /// The session.
+        session_id: SessionId,
+    },
+    /// `workspace.list_files` of the session's workspace (directories too).
+    ListFiles {
+        /// The session.
+        session_id: SessionId,
+        /// Path prefix (empty: everything).
+        prefix: String,
+        /// Continue from this cursor.
+        cursor: Option<String>,
+    },
+    /// `workspace.status`.
+    WorkspaceStatus {
+        /// The session.
+        session_id: SessionId,
+    },
+    /// `workspace.diff` (empty `paths`: the whole working tree).
+    WorkspaceDiff {
+        /// The session.
+        session_id: SessionId,
+        /// Restrict to these paths.
+        paths: Vec<String>,
+    },
 }
 
 impl ClientRequest {
@@ -161,6 +219,14 @@ impl ClientRequest {
             Self::ListWorkspaces => "workspaces",
             Self::ListProcesses { .. } => "processes",
             Self::SessionTree { .. } => "agents",
+            Self::ListModels => "models",
+            Self::SetModel { .. } => "model change",
+            Self::Compact { .. } => "compaction",
+            Self::SessionContext { .. } => "context",
+            Self::SessionUsage { .. } => "usage",
+            Self::ListFiles { .. } => "files",
+            Self::WorkspaceStatus { .. } => "workspace status",
+            Self::WorkspaceDiff { .. } => "diff",
         }
     }
 
@@ -177,6 +243,12 @@ impl ClientRequest {
                 | Self::ListWorkspaces
                 | Self::ListProcesses { .. }
                 | Self::SessionTree { .. }
+                | Self::ListModels
+                | Self::SessionContext { .. }
+                | Self::SessionUsage { .. }
+                | Self::ListFiles { .. }
+                | Self::WorkspaceStatus { .. }
+                | Self::WorkspaceDiff { .. }
         )
     }
 
@@ -192,6 +264,9 @@ impl ClientRequest {
                 | Self::ListWorkspaces
                 | Self::ListProcesses { .. }
                 | Self::SessionTree { .. }
+                | Self::SessionContext { .. }
+                | Self::SessionUsage { .. }
+                | Self::ListFiles { .. }
         )
     }
 }
@@ -247,6 +322,27 @@ pub enum ResponseData {
     Processes(Vec<Process>),
     /// `SessionTree`.
     Tree(Box<SessionTreeNode>),
+    /// `ListModels`.
+    Models {
+        /// The models.
+        items: Vec<ModelInfo>,
+        /// More exist than were loaded.
+        truncated: bool,
+    },
+    /// `SetModel`.
+    ModelSet(Box<SessionSetModelResult>),
+    /// `Compact`.
+    Compaction(Box<SessionCompactResult>),
+    /// `SessionContext`.
+    Context(Box<SessionContextResult>),
+    /// `SessionUsage`.
+    Usage(Box<SessionUsageResult>),
+    /// `ListFiles`.
+    Files(Box<WorkspaceListFilesResult>),
+    /// `WorkspaceStatus`.
+    GitStatus(Box<WorkspaceStatusResult>),
+    /// `WorkspaceDiff`.
+    Diff(Box<WorkspaceDiffResult>),
 }
 
 /// The answer to a [`ClientRequest`].

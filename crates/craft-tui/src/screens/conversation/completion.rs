@@ -7,22 +7,30 @@
 //!   command registry, with their description, and after the command name
 //!   its **arguments** from the command's completer. Commands that cannot run
 //!   stay listed, dimmed, with the reason.
-//! * `@` in front of the word under the cursor completes **paths**. The
-//!   protocol has no method that lists the files of a workspace (and the TUI
-//!   may run on another machine), so the candidates are the paths that
-//!   already appeared in the session's file reads and file changes. The
-//!   popup says so.
+//! * `@` in front of the word under the cursor completes **paths** of the
+//!   session's workspace, listed by the daemon (`workspace.list_files`,
+//!   through the workspace's executor, so it works when the TUI runs on
+//!   another machine). The directory part of what is typed is the listing
+//!   prefix (`@src/ma` lists `src/`); the rest is matched fuzzily over the
+//!   path, file names first. The dispatcher debounces the request and
+//!   follows further pages while too few candidates match. A server without
+//!   the method (or a workspace that cannot be listed) falls back to the
+//!   paths that already appeared in the session's file reads and file
+//!   changes; the popup says which source it shows.
 
 use ratatui::Frame;
 use ratatui::layout::Rect;
 use ratatui::text::{Line, Span};
 use ratatui::widgets::{Clear, Paragraph};
 
+use crate::client::ClientRequest;
 use crate::commands::{CommandRegistry, fuzzy_score};
 use crate::components::rich;
 use crate::screens::RenderContext;
 use crate::state::AppState;
+use crate::state::controls::{FileListing, MAX_FILE_PAGES, listing_prefix};
 use craft_protocol::dto::ItemKind;
+use craft_protocol::methods::{FileListingSource, WorkspaceEntryKind};
 
 /// Rows the popup shows at most.
 pub const MAX_ROWS: usize = 8;
@@ -66,7 +74,7 @@ pub struct Completion {
     /// The candidates, best first.
     pub items: Vec<Candidate>,
     /// A note under the candidates.
-    pub hint: Option<&'static str>,
+    pub hint: Option<String>,
     /// For references: the column where the completed word starts.
     pub from: usize,
 }
@@ -144,6 +152,96 @@ pub fn seen_paths(state: &AppState) -> Vec<String> {
     paths
 }
 
+/// What a listing source means, for the popup's note.
+#[must_use]
+pub const fn source_label(source: Option<FileListingSource>) -> &'static str {
+    match source {
+        Some(FileListingSource::Git) => "workspace files (.gitignore applies)",
+        _ => "workspace files",
+    }
+}
+
+/// Score of `query` against a listed path: the best of the whole path
+/// (below the listed directory) and the file name, which counts more.
+fn path_score(query: &str, rest: &str) -> Option<i32> {
+    if query.is_empty() {
+        return Some(0);
+    }
+    let name = rest.trim_end_matches('/').rsplit('/').next().unwrap_or(rest);
+    let whole = fuzzy_score(query, rest);
+    let base = fuzzy_score(query, name).map(|score| score + 12);
+    whole.max(base)
+}
+
+fn listed_candidates(listing: &FileListing, query: &str) -> Vec<Candidate> {
+    let prefix = listing.prefix.as_str();
+    let name = &query[prefix.len().min(query.len())..];
+    let mut scored: Vec<(i32, &str, bool)> = listing
+        .entries
+        .iter()
+        .filter(|entry| entry.path.len() > prefix.len())
+        .filter_map(|entry| {
+            let rest = entry.path.get(prefix.len()..)?;
+            let directory = entry.kind == WorkspaceEntryKind::Directory;
+            path_score(name, rest).map(|score| (score, entry.path.as_str(), directory))
+        })
+        .collect();
+    scored.sort_by(|a, b| {
+        b.0.cmp(&a.0)
+            .then_with(|| a.1.len().cmp(&b.1.len()))
+            .then_with(|| a.1.cmp(b.1))
+    });
+    scored
+        .into_iter()
+        .take(MAX_CANDIDATES)
+        .map(|(_, path, directory)| {
+            // A directory keeps the completion open for its contents.
+            let (label, insert) = if directory {
+                (format!("{path}/"), format!("@{path}/"))
+            } else {
+                (path.to_owned(), format!("@{path} "))
+            };
+            Candidate {
+                label,
+                detail: if directory {
+                    "directory".to_owned()
+                } else {
+                    String::new()
+                },
+                insert,
+                disabled: false,
+                needs_arguments: false,
+            }
+        })
+        .collect()
+}
+
+/// Candidates and note from the daemon's workspace listing; `None` when the
+/// server cannot list the workspace (the caller falls back to seen paths).
+fn workspace_references(state: &AppState, query: &str) -> Option<(Vec<Candidate>, String)> {
+    let controls = &state.app.controls;
+    if !state.client.caps.controls.list_files || controls.listing_error.is_some() {
+        return None;
+    }
+    let prefix = listing_prefix(query);
+    let Some(listing) = controls.listing(prefix) else {
+        return Some((Vec::new(), "loading workspace files...".to_owned()));
+    };
+    let items = listed_candidates(listing, query);
+    let mut hint = source_label(listing.source).to_owned();
+    let loading = state.client.is_pending(
+        |r| matches!(r, ClientRequest::ListFiles { prefix: p, .. } if p == prefix),
+    );
+    if loading {
+        hint.push_str(" · loading more...");
+    } else if listing.truncated
+        || (listing.next_cursor.is_some() && listing.pages >= MAX_FILE_PAGES)
+    {
+        hint.push_str(" · more exist: type a directory to narrow");
+    }
+    Some((items, hint))
+}
+
 fn references(state: &AppState, query: &str) -> Vec<Candidate> {
     let mut scored: Vec<(i32, usize, String)> = seen_paths(state)
         .into_iter()
@@ -214,10 +312,12 @@ pub fn completion(state: &AppState, registry: &CommandRegistry) -> Option<Comple
     }
     let (from, token) = editor.token_before_cursor();
     let query = token.strip_prefix('@')?;
+    let (items, hint) = workspace_references(state, query)
+        .unwrap_or_else(|| (references(state, query), REFERENCE_HINT.to_owned()));
     Some(Completion {
         kind: CompletionKind::Reference,
-        items: references(state, query),
-        hint: Some(REFERENCE_HINT),
+        items,
+        hint: Some(hint),
         from,
     })
 }
@@ -306,7 +406,7 @@ pub fn render(ctx: &RenderContext<'_>, frame: &mut Frame<'_>, area: Rect, comple
             theme.dim,
         ));
     }
-    if let Some(hint) = completion.hint {
+    if let Some(hint) = &completion.hint {
         lines.push(Line::from(rich::truncate(
             vec![Span::styled(format!("  {hint}"), theme.dim)],
             width,

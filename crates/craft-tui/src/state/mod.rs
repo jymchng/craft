@@ -14,6 +14,7 @@
 
 pub mod activity;
 pub mod client;
+pub mod controls;
 pub mod ring;
 pub mod session;
 pub mod ui;
@@ -24,9 +25,10 @@ use craft_protocol::ids::{ApprovalId, SessionId, WorkspaceId};
 
 pub use activity::{Activity, ActivityKind, ActivityState};
 pub use client::{
-    Caps, ClientState, ClientStats, FailedRequest, PendingRequest, SubscriptionState,
+    Caps, ControlCaps, ClientState, ClientStats, FailedRequest, PendingRequest, SubscriptionState,
     recommended_capabilities,
 };
+pub use controls::{ControlsCache, ControlsUi};
 pub use ring::RingBuffer;
 pub use session::{
     ItemView, LogBuffer, LogKey, Notice as SessionNotice, Projection, SessionView, StreamLink,
@@ -81,6 +83,8 @@ pub struct ApplicationCache {
     pub unknown_workspaces: Vec<WorkspaceId>,
     /// The open session with its child sessions (`session.tree`).
     pub tree: Option<SessionTreeNode>,
+    /// Model catalog, context, usage and workspace views (session controls).
+    pub controls: controls::ControlsCache,
 }
 
 impl ApplicationCache {

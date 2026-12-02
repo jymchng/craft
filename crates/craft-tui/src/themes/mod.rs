@@ -819,6 +819,8 @@ pub struct Glyphs {
     pub middot: &'static str,
     /// Minus sign of removed lines.
     pub minus: &'static str,
+    /// Marker of a conversation compaction.
+    pub compacted: &'static str,
 }
 
 impl Glyphs {
@@ -850,6 +852,7 @@ impl Glyphs {
         warning: "⚠",
         middot: " · ",
         minus: "−",
+        compacted: "✻",
     };
 
     /// 7-bit ASCII symbols.
@@ -889,6 +892,7 @@ impl Glyphs {
         warning: "!",
         middot: " - ",
         minus: "-",
+        compacted: "*",
     };
 
     /// Picks the flavour for a terminal.
@@ -899,7 +903,7 @@ impl Glyphs {
 
     /// Every symbol except the border set and the spinner frames.
     #[must_use]
-    pub const fn symbols(&self) -> [&'static str; 24] {
+    pub const fn symbols(&self) -> [&'static str; 25] {
         [
             self.pointer,
             self.bullet,
@@ -925,6 +929,7 @@ impl Glyphs {
             self.warning,
             self.middot,
             self.minus,
+            self.compacted,
         ]
     }
 }

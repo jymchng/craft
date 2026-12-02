@@ -44,7 +44,7 @@ use tokio::sync::mpsc;
 use tokio::task::{AbortHandle, JoinSet};
 use tokio_util::sync::CancellationToken;
 
-use super::intake;
+use super::{controls, intake};
 use super::request::{
     ClientRequest, ClientResponse, HistoryPage, Opened, RequestId, ResponseData, SessionOp,
 };
@@ -236,6 +236,14 @@ async fn perform(client: &Client, request: ClientRequest) -> Result<ResponseData
         ClientRequest::OpenSession { .. } => {
             return Err(ClientError::Config("open is handled separately".to_owned()));
         }
+        request @ (ClientRequest::ListModels
+        | ClientRequest::SetModel { .. }
+        | ClientRequest::Compact { .. }
+        | ClientRequest::SessionContext { .. }
+        | ClientRequest::SessionUsage { .. }
+        | ClientRequest::ListFiles { .. }
+        | ClientRequest::WorkspaceStatus { .. }
+        | ClientRequest::WorkspaceDiff { .. }) => return controls::perform(client, request).await,
         ClientRequest::LoadHistory {
             session_id,
             cursor,
@@ -592,5 +600,12 @@ fn failure_of(error: &ClientError) -> TuiFailure {
         }
         _ => (ErrorClass::Application, FailureKind::Other),
     };
-    TuiFailure::new(class, kind, message)
+    let failure = TuiFailure::new(class, kind, message);
+    match error {
+        ClientError::Rpc(rpc) => failure.with_rpc(
+            rpc.code.as_i64(),
+            rpc.error_data().and_then(|data| data.details),
+        ),
+        _ => failure,
+    }
 }

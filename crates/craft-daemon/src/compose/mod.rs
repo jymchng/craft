@@ -27,8 +27,7 @@ use std::sync::Arc;
 
 use craft_application::ports::{IdGenerator, RandomIdGenerator, UsageRepo};
 use craft_application::services::{
-    Collaborators, ControlsConfig, DomainRulesOnly, ServiceContext, ServiceExtensions,
-    ServiceLimits, Services,
+    Collaborators, ControlsConfig, ServiceContext, ServiceExtensions, ServiceLimits, Services,
 };
 use craft_config::{CraftConfig, CraftPaths};
 use craft_domain::clock::{Clock, SystemClock};
@@ -159,13 +158,17 @@ pub async fn build(
         supervisor_config.clone(),
     );
 
+    // One policy store for the broker (evaluation, grants from the broker
+    // API) and the application (grants after `permission.approve`, the
+    // policy listing): configured rule ids must be the same in both.
+    let policies = tools::policy_store(config, &storage, clock.now())?;
     let ctx = Arc::new(ServiceContext::new(
         storage.ports.clone(),
         Collaborators {
             runtime_control: Arc::clone(&supervisor) as _,
             scheduler: Arc::clone(&supervisor) as _,
             workspace_ops: Arc::clone(&execution.workspace_ops),
-            approval_policy: Arc::new(DomainRulesOnly),
+            approval_policy: Arc::new(tools::policy_admin(config, &storage, policies.clone())),
         },
         Arc::clone(&clock),
         Arc::clone(&ids),
@@ -186,7 +189,9 @@ pub async fn build(
         },
     });
 
-    let tools = tools::build(config, &ctx, &storage, &execution, &redactor, &metrics)?;
+    let tools = tools::build(
+        config, &ctx, &storage, &execution, &redactor, &metrics, policies,
+    )?;
     let mcp = mcp::build(config, &tools.registry, &redactor)?;
 
     let worker = runtime::worker(runtime::WorkerParts {

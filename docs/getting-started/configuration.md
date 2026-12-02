@@ -187,6 +187,7 @@ No provider or model is built in.
 | Key | Type | Default | Description |
 |-----|------|---------|-------------|
 | `default_policy` | `"ask"` \| `"allow"` \| `"deny"` | `"ask"` | Policy when no rule matches. `allow` produces a warning. |
+| `allow_bypass_mode` | boolean | `false` | Lets sessions select the `bypass` permission mode (`session.set_permission_mode`), which approves every action policy would ask about; `deny` rules still win. Produces a warning when enabled. Only the daemon owner can set it (system and user layers). |
 
 #### `[[permissions.rules]]`
 

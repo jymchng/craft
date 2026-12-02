@@ -1,0 +1,10 @@
+{
+  "jsonrpc": "2.0",
+  "id": "req-7",
+  "method": "session.set_permission_mode",
+  "params": {
+    "session_id": "ses_01JSESSION",
+    "permission_mode": "plan",
+    "reason": "review the design first"
+  }
+}

@@ -151,6 +151,12 @@ pub struct ApprovalRequest {
     /// The decision, once made.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub decision: Option<ApprovalDecision>,
+    /// Scopes the approver may choose in `permission.approve` (always
+    /// starting with `once`; `session` / `workspace` / `project` only when the
+    /// server would actually create such a grant). Absent from servers that
+    /// predate the field: treat as `["once"]`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub offered_scopes: Vec<ApprovalScope>,
 }
 
 wire_enum!(
@@ -168,6 +174,8 @@ wire_enum!(
 wire_enum!(
     /// Where a policy rule applies.
     PolicyScope {
+        /// Everywhere (configured rules).
+        Global => "global",
         /// One session.
         Session => "session",
         /// One workspace.
@@ -196,4 +204,93 @@ pub struct PolicyRule {
     /// Expiry for time-limited rules.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub expires_at: Option<DateTime<Utc>>,
+}
+
+wire_enum!(
+    /// The daemon-enforced permission mode of a session.
+    PermissionMode {
+        /// Policy alone decides.
+        Default => "default",
+        /// File writes inside the workspace that policy would ask about are
+        /// approved automatically; shell, git and network still ask.
+        AcceptEdits => "accept_edits",
+        /// Read-only: file writes, shell, git and other mutations are denied
+        /// with a model-visible "plan mode: read-only" result.
+        Plan => "plan",
+        /// Everything policy would ask about is approved; policy `deny` still
+        /// wins. Only available when the daemon operator enables it.
+        Bypass => "bypass",
+    }
+);
+
+/// What became of the grant requested with `permission.approve` (`scope`
+/// other than `once`). A refused grant never undoes the approval.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct GrantResult {
+    /// The requested scope.
+    pub scope: ApprovalScope,
+    /// Whether a policy was created.
+    pub created: bool,
+    /// Created policies (empty when refused).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub policy_ids: Vec<PolicyId>,
+    /// Stable refusal code (`grant.risk_too_high`, `grant.not_grantable`, ...).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub refused_code: Option<String>,
+    /// Sanitized refusal reason.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub refused_reason: Option<String>,
+}
+
+wire_enum!(
+    /// Origin of an effective policy rule.
+    PolicySource {
+        /// The daemon configuration (`[[permissions.rules]]`).
+        Config => "config",
+        /// A grant created from an approval for a workspace or project.
+        Grant => "grant",
+        /// A grant created from an approval for one session.
+        Session => "session",
+    }
+);
+
+/// A rule in effect for a session (`permission.list_policies`). Contains no
+/// secrets: only categories, tool names, approved patterns and identifiers.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct EffectivePolicyRule {
+    /// Policy id.
+    pub id: PolicyId,
+    /// Where it applies.
+    pub scope: PolicyScope,
+    /// Id of the scoped resource (session, workspace or project); absent for
+    /// `global`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub scope_id: Option<String>,
+    /// Category covered; absent: every category.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub category: Option<PermissionCategory>,
+    /// Tool the rule is limited to.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tool: Option<String>,
+    /// Exact command the rule is limited to.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub command: Option<String>,
+    /// Target pattern (command, path, host or tool glob).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pattern: Option<String>,
+    /// Effect.
+    pub effect: PolicyEffect,
+    /// Origin.
+    pub source: PolicySource,
+    /// Expiry (a rule at or past it no longer applies).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub expires_at: Option<DateTime<Utc>>,
+    /// Whether the rule had expired when listed.
+    #[serde(default)]
+    pub expired: bool,
+    /// Creation time.
+    pub created_at: DateTime<Utc>,
+    /// Why the rule exists (e.g. `granted via approval apr_...`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reason: Option<String>,
 }

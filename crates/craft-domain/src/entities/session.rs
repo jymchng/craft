@@ -8,6 +8,7 @@ use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 
 use super::common::{Metadata, validate_label};
+use super::permission::PermissionMode;
 use super::provider::ReasoningEffort;
 use crate::errors::{ConflictError, DomainResult, ValidationError};
 use crate::hierarchy::{DelegationLimits, SessionDepth};
@@ -292,6 +293,11 @@ pub struct Session {
     pub status: SessionStatus,
     /// Execution mode.
     pub execution_mode: ExecutionMode,
+    /// Permission mode the daemon enforces on every tool permission
+    /// evaluation of this session. Sessions stored before the field existed
+    /// read as [`PermissionMode::Default`].
+    #[serde(default)]
+    pub permission_mode: PermissionMode,
     /// Configuration overrides.
     #[serde(default)]
     pub config: SessionConfig,
@@ -408,6 +414,7 @@ impl Session {
             description: params.description,
             status: SessionStatus::INITIAL,
             execution_mode: params.execution_mode,
+            permission_mode: PermissionMode::Default,
             config: params.config,
             tags: params.tags,
             metadata: Metadata::new(),
@@ -489,6 +496,17 @@ impl Session {
             return false;
         }
         self.execution_mode = mode;
+        self.updated_at = now;
+        true
+    }
+
+    /// Change the permission mode. Returns `false` (and changes nothing)
+    /// when the mode is already `mode`.
+    pub fn set_permission_mode(&mut self, mode: PermissionMode, now: DateTime<Utc>) -> bool {
+        if self.permission_mode == mode {
+            return false;
+        }
+        self.permission_mode = mode;
         self.updated_at = now;
         true
     }

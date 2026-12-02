@@ -74,6 +74,7 @@ pub fn permission_requested(h: &Harness, sid: SessionId) -> NewEvent {
                 request_payload_summary: String::new(),
                 rule: ApprovalRule::AnyApprover,
                 expires_at: h.ctx.now() + Duration::hours(1),
+                approval: None,
             }),
         )
         .unwrap()

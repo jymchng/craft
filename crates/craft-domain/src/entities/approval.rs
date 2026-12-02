@@ -17,7 +17,7 @@ use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 
 use super::common::validate_label;
-use super::permission::{PermissionCategory, RiskLevel};
+use super::permission::{GrantScope, PermissionCategory, RiskLevel};
 use crate::authz::{AccessLevel, Operation};
 use crate::errors::{ConflictError, DomainError, DomainResult, UnauthorizedError, ValidationError};
 use crate::ids::{ApprovalId, ClientId, RuntimeId, SessionId, ToolExecutionId, TurnId, UserId};
@@ -196,6 +196,12 @@ pub struct ApprovalRequest {
     /// When the request left `Pending`.
     #[serde(default)]
     pub resolved_at: Option<DateTime<Utc>>,
+    /// "Allow for ..." grant scopes an approver may choose besides a
+    /// one-time approval. Filled by the permission broker with exactly the
+    /// scopes it would accept (empty: one-time approval only). Requests
+    /// stored before this field existed read as empty.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub offered_scopes: Vec<GrantScope>,
 }
 
 impl ApprovalRequest {
@@ -237,6 +243,7 @@ impl ApprovalRequest {
             status: ApprovalStatus::INITIAL,
             decisions: Vec::new(),
             resolved_at: None,
+            offered_scopes: Vec::new(),
         })
     }
 

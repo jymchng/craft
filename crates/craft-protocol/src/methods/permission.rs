@@ -9,7 +9,10 @@
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 
-use crate::dto::{ApprovalRequest, ApprovalScope, ApprovalStatus, PolicyRule, PolicyScope};
+use crate::dto::{
+    ApprovalRequest, ApprovalScope, ApprovalStatus, EffectivePolicyRule, GrantResult,
+    PermissionMode, PolicyRule, PolicyScope,
+};
 use crate::ids::{ApprovalId, PolicyId, SessionId};
 use crate::pagination::{PageInfo, PageRequest};
 
@@ -56,10 +59,14 @@ pub struct PermissionResult {
 pub struct PermissionApproveParams {
     /// Approval.
     pub approval_id: ApprovalId,
-    /// How long the approval applies (default `once`).
+    /// How long the approval applies (default `once`). Any other scope must
+    /// be listed in the approval's `offered_scopes`, otherwise the call fails
+    /// with `validation_error` and nothing is decided. The approval itself
+    /// stands even when the server then refuses to create the grant
+    /// (`PermissionDecisionResult::grant`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub scope: Option<ApprovalScope>,
-    /// Time limit for non-`once` scopes.
+    /// End of the grant for non-`once` scopes (must be in the future).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub expires_at: Option<DateTime<Utc>>,
     /// Justification.
@@ -85,6 +92,38 @@ pub struct PermissionDecisionResult {
     /// True when this call applied the decision; false when an identical
     /// decision had already been applied (idempotent repeat).
     pub applied: bool,
+    /// Outcome of the grant requested with a non-`once` scope; absent for
+    /// one-time approvals, rejections and idempotent repeats.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub grant: Option<GrantResult>,
+}
+
+/// Params of `permission.list_policies`: the rules in effect for a session.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PermissionListPoliciesParams {
+    /// Session whose effective rules (configured, project, workspace and
+    /// session grants) are listed.
+    pub session_id: SessionId,
+    /// Include rules that have expired (default `false`).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub include_expired: bool,
+    /// Pagination.
+    #[serde(flatten)]
+    pub page: PageRequest,
+}
+
+/// Result of `permission.list_policies`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PermissionListPoliciesResult {
+    /// The session's permission mode.
+    pub permission_mode: PermissionMode,
+    /// Whether the operator enabled the `bypass` mode.
+    pub bypass_mode_enabled: bool,
+    /// Rules, ordered by source (config, grant, session), scope and age.
+    pub items: Vec<EffectivePolicyRule>,
+    /// Pagination.
+    #[serde(flatten)]
+    pub page: PageInfo,
 }
 
 /// Params of `permission.update_policy`.

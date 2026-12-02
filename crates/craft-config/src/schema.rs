@@ -78,6 +78,7 @@ const PERMISSION_RULE: &[(&str, Node)] = &[
 const PERMISSIONS: &[(&str, Node)] = &[
     ("default_policy", Node::Leaf),
     ("rules", Node::TableArray(PERMISSION_RULE)),
+    ("allow_bypass_mode", Node::Leaf),
 ];
 const REDACTION: &[(&str, Node)] = &[("enabled", Node::Leaf), ("extra_patterns", Node::Leaf)];
 const OBSERVABILITY: &[(&str, Node)] = &[

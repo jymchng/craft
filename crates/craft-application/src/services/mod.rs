@@ -22,6 +22,7 @@ pub mod external;
 pub mod facade;
 pub mod hub;
 pub mod orchestration;
+pub mod permission;
 pub mod principal;
 pub mod project;
 pub mod recovery;
@@ -54,8 +55,9 @@ pub use diagnostics::{
 pub use error::{ErrorKind, ServiceError, ServiceResult};
 pub use event::{EventPage, EventService};
 pub use external::{
-    ApprovalPolicyEngine, ControlAck, DomainRulesOnly, PolicyVerdict, RuntimeControl, SteerInput,
-    TurnScheduler, WorkspaceOps, WorkspaceProvision, WorkspaceSource,
+    ApprovalPolicyEngine, ControlAck, DomainRulesOnly, EffectivePolicy, GrantOutcome, GrantRequest,
+    PolicySource, PolicyVerdict, RuntimeControl, SteerInput, TurnScheduler, WorkspaceOps,
+    WorkspaceProvision, WorkspaceSource,
 };
 pub use facade::{ServiceExtensions, Services};
 pub use hub::{
@@ -65,6 +67,7 @@ pub use hub::{
 pub use orchestration::{
     ChildInspection, ChildStop, ChildView, CollectedResult, OrchestrationService, SpawnChild,
 };
+pub use permission::{MAX_MODE_REASON_CHARS, PermissionService, PolicyListing};
 pub use principal::{Grant, Principal, SessionAccess};
 pub use project::{
     CreateProject, CreateWorkspace, ProjectNeed, ProjectPatch, ProjectService, WorkspaceService,

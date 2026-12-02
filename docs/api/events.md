@@ -473,6 +473,7 @@ embedded resources). Payload schemas are versioned per event type through
 | `session.forked` | `SessionEventPayload` | Emitted on the new session (payload: new session) and on the source. |
 | `session.status.changed` | `SessionStatusChangedPayload` | Status transition. |
 | `session.execution_mode.changed` | `ExecutionModeChangedPayload` | Foreground/background/scheduled changed. |
+| `session.permission_mode.changed` | `PermissionModeChangedPayload` | The daemon-enforced permission mode changed (`from`, `to`, `changed_by`, `reason`). Applies to permission evaluations after the event; pending approvals are unaffected. |
 | `session.attached` | `SessionAttachmentPayload` | A client attached. |
 | `session.detached` | `SessionAttachmentPayload` | A client detached (never stops the session). |
 
@@ -527,11 +528,17 @@ embedded resources). Payload schemas are versioned per event type through
 
 | Event type | Payload type | Meaning |
 |---|---|---|
-| `permission.requested` | `PermissionEventPayload` | Approval request created (all authorized clients are notified). |
+| `permission.requested` | `PermissionEventPayload` | Approval request created. Delivered to **every** subscriber that may see the session, whatever capabilities it negotiated (it is session history; `interactive_approval` only governs the server-initiated `permission.request`). Whether the subscriber may decide is an authorization question answered by `permission.approve`. `approval.offered_scopes` lists the scopes an approver may choose. |
 | `permission.approved` | `PermissionEventPayload` | Approved. |
 | `permission.rejected` | `PermissionEventPayload` | Rejected. |
-| `permission.expired` | `PermissionEventPayload` | Expired; never implies approval. |
-| `permission.evaluated` | `PermissionEvaluatedPayload` | A policy was evaluated for a tool invocation: outcome, applicable policy, reason (needs `debug.inspect`). Never contains credentials. |
+| `permission.expired` | `PermissionEventPayload` | Expired; never implies approval. The waiting tool call resumes with a model-visible denial. |
+| `permission.evaluated` | `PermissionEvaluatedPayload` | A policy was evaluated for a tool invocation: outcome, applicable policy, reason (needs `debug.inspect`). `tool_invocation_id` and `tool_name` are optional (absent when no tool execution is recorded). Never contains credentials. |
+
+`permission.*` payloads also carry the server's flat legacy fields
+(`approval_id`, `action_description`, ...) next to `approval`; read
+`approval`. Events written by servers before approval snapshots existed carry
+`approval` only for `permission.requested`; for the others, fetch the request
+with `permission.get`.
 
 ### `agent.*`
 

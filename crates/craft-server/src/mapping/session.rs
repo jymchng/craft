@@ -182,6 +182,7 @@ pub fn session(v: &Versioned<Session>, attached_clients: u32) -> HandlerResult<d
         description: (!s.description.is_empty()).then(|| s.description.clone()),
         status: enum_to_wire(&s.status)?,
         execution_mode: enum_to_wire(&s.execution_mode)?,
+        permission_mode: Some(enum_to_wire(&s.permission_mode)?),
         configuration: config_to_wire(&s.config)?,
         tags: s.tags.clone(),
         metadata: s

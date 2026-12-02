@@ -301,6 +301,7 @@ impl Needs {
             // Self-contained payloads: nothing to load.
             P::SessionStatusChanged(_)
             | P::SessionExecutionModeChanged(_)
+            | P::SessionPermissionModeChanged(_)
             | P::ProviderRetryScheduled(_)
             | P::WorkerAssigned(_)
             | P::WorkerLeaseAcquired(_)

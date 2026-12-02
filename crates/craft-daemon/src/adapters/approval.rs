@@ -23,7 +23,13 @@
 //! ```
 //!
 //! Decisions made through the protocol are therefore exactly what the broker
-//! reads; there is no second store to reconcile. `decide_atomic` (used when a
+//! reads; there is no second store to reconcile.
+//!
+//! [`PolicyAdmin`] is the application's door to the same policy store: it
+//! creates "allow for ..." grants after `permission.approve` (with the
+//! broker's own rules, from the stored subject), lists the rules in effect and
+//! carries the operator's bypass-mode switch. [`StoredPolicyStore`] also
+//! answers the broker's question for the session's durable permission mode. `decide_atomic` (used when a
 //! decision is taken through the broker API instead of the protocol) goes
 //! through the same `ApprovalRepo::decide` and then lets `ApprovalService`
 //! complete the follow-up, so both entry points converge.
@@ -33,13 +39,17 @@ use std::sync::Arc;
 use async_trait::async_trait;
 use chrono::{DateTime, Utc};
 use craft_application::ports::{
-    AppendOptions, ConfigScope, ConfigStore, PortError, Precondition, WriteBatch,
+    AppendOptions, ConfigScope, ConfigStore, PortError, PortResult, Precondition, SessionRepo,
+    WriteBatch,
 };
-use craft_application::services::{ApprovalService, Principal, ServiceContext};
+use craft_application::services::{
+    ApprovalPolicyEngine, ApprovalService, EffectivePolicy, GrantOutcome, GrantRequest,
+    PolicySource, PolicyVerdict, Principal, ServiceContext,
+};
 use craft_config::{PermissionPolicy as ConfiguredEffect, PermissionsConfig};
 use craft_domain::entities::{
-    ApprovalRequest, CategoryFilter, PermissionCategory, PermissionPolicy, PolicyEffect,
-    PolicyScope, TargetFilter,
+    ApprovalRequest, CategoryFilter, DecisionKind, PermissionCategory, PermissionMode,
+    PermissionPolicy, PolicyEffect, PolicyScope, Session, TargetFilter,
 };
 use craft_domain::errors::ConflictError;
 use craft_domain::events::EventPayload;
@@ -50,8 +60,8 @@ use craft_domain::names::ToolId;
 use craft_domain::state::{ApprovalStatus, SessionStatus, TurnStatus};
 use craft_permissions::{
     ApprovalRecord, ApprovalSink, ApprovalSubject, AuditError, AuditRecord, AuditSink,
-    DecisionApplied, DecisionRequest, PolicyRule, PolicyStore, RequestScope, SinkError, StoreError,
-    apply_decision,
+    DecisionApplied, DecisionRequest, GrantLimits, GrantSpec, GrantTarget, PolicyRule, PolicyStore,
+    RequestScope, SinkError, StoreError, apply_decision, grant_rules_for_approval,
 };
 
 /// Key prefix of approval subjects in the `ConfigStore`.
@@ -93,7 +103,7 @@ impl DurableApprovalSink {
     }
 
     fn subject_key(id: ApprovalId) -> String {
-        format!("{SUBJECT_PREFIX}{id}")
+        subject_key(id)
     }
 
     async fn put_subject(
@@ -117,17 +127,7 @@ impl DurableApprovalSink {
         &self,
         request: &ApprovalRequest,
     ) -> Result<Option<ApprovalSubject>, SinkError> {
-        let scope = ConfigScope::Session(request.session_id);
-        let doc = self
-            .subjects
-            .get(&scope, &Self::subject_key(request.id))
-            .await
-            .map_err(|e| backend(&e))?;
-        doc.map(|d| {
-            serde_json::from_value(d.value)
-                .map_err(|e| SinkError::Backend(format!("approval subject is corrupt: {e}")))
-        })
-        .transpose()
+        load_subject(self.subjects.as_ref(), request).await
     }
 
     async fn record_of(
@@ -184,6 +184,7 @@ impl DurableApprovalSink {
                 request_payload_summary: approval.request_payload_summary.clone(),
                 rule: approval.rule.clone(),
                 expires_at: approval.expires_at,
+                approval: Some(Box::new(approval.clone())),
             },
         ))?];
 
@@ -415,14 +416,38 @@ impl ApprovalSink for DurableApprovalSink {
     }
 }
 
+fn subject_key(id: ApprovalId) -> String {
+    format!("{SUBJECT_PREFIX}{id}")
+}
+
+/// The broker's subject of `request`, stored next to the approval row.
+async fn load_subject(
+    subjects: &dyn ConfigStore,
+    request: &ApprovalRequest,
+) -> Result<Option<ApprovalSubject>, SinkError> {
+    let scope = ConfigScope::Session(request.session_id);
+    let doc = subjects
+        .get(&scope, &subject_key(request.id))
+        .await
+        .map_err(|e| backend(&e))?;
+    doc.map(|d| {
+        serde_json::from_value(d.value)
+            .map_err(|e| SinkError::Backend(format!("approval subject is corrupt: {e}")))
+    })
+    .transpose()
+}
+
 // ---- StoredPolicyStore -------------------------------------------------------
 
 /// Policy rules: the configured ones (`[[permissions.rules]]`, rebuilt at each
 /// start) plus the grants approvers add at run time, which are persisted.
+/// With [`with_sessions`](Self::with_sessions) it also answers the session's
+/// durable permission mode (read from the session row on every evaluation).
 #[derive(Clone)]
 pub struct StoredPolicyStore {
     configured: Arc<Vec<PolicyRule>>,
     grants: Arc<dyn ConfigStore>,
+    sessions: Option<Arc<dyn SessionRepo>>,
 }
 
 impl std::fmt::Debug for StoredPolicyStore {
@@ -441,7 +466,16 @@ impl StoredPolicyStore {
         Self {
             configured: Arc::new(configured),
             grants,
+            sessions: None,
         }
+    }
+
+    /// Read permission modes from `sessions`. Without it every session is
+    /// evaluated in [`PermissionMode::Default`].
+    #[must_use]
+    pub fn with_sessions(mut self, sessions: Arc<dyn SessionRepo>) -> Self {
+        self.sessions = Some(sessions);
+        self
     }
 
     /// The rules that came from the configuration.
@@ -520,6 +554,192 @@ impl PolicyStore for StoredPolicyStore {
             }
         }
         Ok(())
+    }
+
+    async fn permission_mode(&self, scope: &RequestScope) -> Result<PermissionMode, StoreError> {
+        let Some(sessions) = &self.sessions else {
+            return Ok(PermissionMode::Default);
+        };
+        // Fail closed: an unreadable session denies the evaluation.
+        sessions
+            .get(&scope.session_id)
+            .await
+            .map(|s| s.value.permission_mode)
+            .map_err(|e| StoreError(format!("cannot read the session's permission mode: {e}")))
+    }
+}
+
+// ---- PolicyAdmin -------------------------------------------------------------
+
+/// The daemon's [`ApprovalPolicyEngine`]: no extra veto, grants created with
+/// the broker's rules into the [`StoredPolicyStore`], the policy listing and
+/// the operator's bypass switch.
+#[derive(Clone)]
+pub struct PolicyAdmin {
+    policies: StoredPolicyStore,
+    subjects: Arc<dyn ConfigStore>,
+    limits: GrantLimits,
+    allow_bypass_mode: bool,
+}
+
+impl std::fmt::Debug for PolicyAdmin {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("PolicyAdmin")
+            .field("limits", &self.limits)
+            .field("allow_bypass_mode", &self.allow_bypass_mode)
+            .finish_non_exhaustive()
+    }
+}
+
+impl PolicyAdmin {
+    /// Grants go into `policies` under `limits` (use the broker's limits);
+    /// subjects are read from `subjects` (where [`DurableApprovalSink`]
+    /// writes them).
+    #[must_use]
+    pub fn new(
+        policies: StoredPolicyStore,
+        subjects: Arc<dyn ConfigStore>,
+        limits: GrantLimits,
+        allow_bypass_mode: bool,
+    ) -> Self {
+        Self {
+            policies,
+            subjects,
+            limits,
+            allow_bypass_mode,
+        }
+    }
+
+    fn source_of(&self, rule: &PolicyRule) -> PolicySource {
+        if self
+            .policies
+            .configured()
+            .iter()
+            .any(|c| c.policy.id == rule.policy.id)
+        {
+            PolicySource::Config
+        } else if matches!(rule.policy.scope, PolicyScope::Session(_)) {
+            PolicySource::Session
+        } else {
+            PolicySource::Grant
+        }
+    }
+}
+
+fn port_error(e: impl std::fmt::Display) -> PortError {
+    PortError::Other(e.to_string())
+}
+
+#[async_trait]
+impl ApprovalPolicyEngine for PolicyAdmin {
+    async fn check_decision(
+        &self,
+        _request: &ApprovalRequest,
+        _decision: DecisionKind,
+        _approver_user: UserId,
+    ) -> PortResult<PolicyVerdict> {
+        Ok(PolicyVerdict::Allow)
+    }
+
+    async fn create_grant(
+        &self,
+        approval: &ApprovalRequest,
+        grant: &GrantRequest,
+        approver: UserId,
+        now: DateTime<Utc>,
+    ) -> PortResult<GrantOutcome> {
+        let ttl_seconds = match grant.expires_at {
+            None => None,
+            Some(e) => match (e - now).num_seconds() {
+                s if s > 0 => Some(s),
+                _ => {
+                    return Ok(GrantOutcome::refused(
+                        grant.scope,
+                        "grant.invalid_ttl",
+                        "the grant would already have expired",
+                    ));
+                }
+            },
+        };
+        let subject = load_subject(self.subjects.as_ref(), approval)
+            .await
+            .map_err(port_error)?;
+        let Some(subject) = subject else {
+            return Ok(GrantOutcome::refused(
+                grant.scope,
+                "grant.not_grantable",
+                "the approved action was not recorded by the permission broker",
+            ));
+        };
+        let record = ApprovalRecord {
+            request: approval.clone(),
+            subject,
+            fencing: None,
+        };
+        let spec = GrantSpec {
+            scope: grant.scope,
+            target: GrantTarget::Exact,
+            ttl_seconds,
+        };
+        match grant_rules_for_approval(&record, &spec, approver, now, &self.limits) {
+            Ok(rules) => {
+                let ids = rules.iter().map(|r| r.policy.id).collect::<Vec<_>>();
+                self.policies.add_rules(rules).await.map_err(port_error)?;
+                tracing::info!(
+                    component = "audit",
+                    kind = "grant_created",
+                    session_id = %approval.session_id,
+                    approval_id = %approval.id,
+                    approver = %approver,
+                    scope = grant.scope.as_str(),
+                    policies = ids.len(),
+                    "permission audit"
+                );
+                Ok(GrantOutcome::created(grant.scope, ids))
+            }
+            Err(e) => {
+                tracing::info!(
+                    component = "audit",
+                    kind = "grant_refused",
+                    session_id = %approval.session_id,
+                    approval_id = %approval.id,
+                    approver = %approver,
+                    scope = grant.scope.as_str(),
+                    code = e.code(),
+                    "permission audit"
+                );
+                Ok(GrantOutcome::refused(grant.scope, e.code(), e.to_string()))
+            }
+        }
+    }
+
+    async fn list_policies(&self, session: &Session) -> PortResult<Vec<EffectivePolicy>> {
+        let scope = RequestScope {
+            session_id: session.id,
+            project_id: session.project_id,
+            workspace_id: session.workspace_id,
+            agent: None,
+        };
+        let rules = self.policies.rules_for(&scope).await.map_err(port_error)?;
+        Ok(rules
+            .iter()
+            .map(|r| EffectivePolicy {
+                id: r.policy.id,
+                scope: r.policy.scope,
+                category: r.policy.category,
+                target: r.policy.target.clone(),
+                pattern: r.pattern.as_ref().map(|p| p.source().to_owned()),
+                effect: r.policy.effect,
+                source: self.source_of(r),
+                expires_at: r.policy.expires_at,
+                created_at: r.policy.created_at,
+                reason: r.policy.reason.clone(),
+            })
+            .collect())
+    }
+
+    fn bypass_mode_enabled(&self) -> bool {
+        self.allow_bypass_mode
     }
 }
 
@@ -651,6 +871,7 @@ mod tests {
     #[test]
     fn rules_are_built_from_config() {
         let config = PermissionsConfig {
+            allow_bypass_mode: false,
             default_policy: ConfiguredEffect::Ask,
             rules: vec![
                 PermissionRuleConfig {
@@ -686,6 +907,7 @@ mod tests {
         let bad = |rule: PermissionRuleConfig| {
             configured_rules(
                 &PermissionsConfig {
+                    allow_bypass_mode: false,
                     default_policy: ConfiguredEffect::Ask,
                     rules: vec![rule],
                 },

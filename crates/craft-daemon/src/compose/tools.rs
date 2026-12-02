@@ -3,19 +3,20 @@
 
 use std::sync::Arc;
 
+use chrono::{DateTime, Utc};
 use craft_application::ports::{ConfigStore, ToolHost};
 use craft_application::services::ServiceContext;
 use craft_config::CraftConfig;
 use craft_domain::ids::UserId;
 use craft_observability::{MetricsRegistry, Redactor};
-use craft_permissions::{BrokerConfig, PermissionBroker};
+use craft_permissions::{BrokerConfig, GrantLimits, PermissionBroker};
 use craft_tools::{BuiltinConfig, ToolRegistry, ToolRuntime, ToolRuntimeDeps, register_builtins};
 
 use super::execution::Execution;
 use super::storage::Storage;
 use crate::adapters::{
-    DurableApprovalSink, LogAuditSink, StoreEventPublisher, StoredPolicyStore, configured_rules,
-    default_effect,
+    DurableApprovalSink, LogAuditSink, PolicyAdmin, StoreEventPublisher, StoredPolicyStore,
+    configured_rules, default_effect,
 };
 use crate::error::DaemonError;
 
@@ -30,11 +31,47 @@ pub struct Tools {
     pub broker: Arc<PermissionBroker>,
 }
 
-/// Build broker, registry and tool runtime.
+/// The grant limits shared by the broker and [`PolicyAdmin`].
+fn grant_limits() -> GrantLimits {
+    GrantLimits::default()
+}
+
+/// The policy store: `[[permissions.rules]]` plus persisted grants, and the
+/// sessions' durable permission modes.
 ///
 /// # Errors
 ///
-/// [`DaemonError::Config`] for an invalid `[[permissions.rules]]` entry;
+/// [`DaemonError::Config`] for an invalid `[[permissions.rules]]` entry.
+pub fn policy_store(
+    config: &CraftConfig,
+    storage: &Storage,
+    now: DateTime<Utc>,
+) -> Result<StoredPolicyStore, DaemonError> {
+    let documents: Arc<dyn ConfigStore> = Arc::new(storage.store.clone());
+    let rules =
+        configured_rules(&config.permissions, UserId::new(), now).map_err(DaemonError::Config)?;
+    Ok(StoredPolicyStore::new(rules, documents).with_sessions(Arc::clone(&storage.ports.sessions)))
+}
+
+/// The application's door to `policies` (grants, listing, bypass switch).
+#[must_use]
+pub fn policy_admin(
+    config: &CraftConfig,
+    storage: &Storage,
+    policies: StoredPolicyStore,
+) -> PolicyAdmin {
+    PolicyAdmin::new(
+        policies,
+        Arc::new(storage.store.clone()),
+        grant_limits(),
+        config.permissions.allow_bypass_mode,
+    )
+}
+
+/// Build broker, registry and tool runtime over `policies`.
+///
+/// # Errors
+///
 /// [`DaemonError::Compose`] when a built-in tool or the runtime is refused.
 pub fn build(
     config: &CraftConfig,
@@ -43,21 +80,22 @@ pub fn build(
     execution: &Execution,
     redactor: &Arc<Redactor>,
     metrics: &MetricsRegistry,
+    policies: StoredPolicyStore,
 ) -> Result<Tools, DaemonError> {
     let documents: Arc<dyn ConfigStore> = Arc::new(storage.store.clone());
-    let rules = configured_rules(&config.permissions, UserId::new(), ctx.now())
-        .map_err(DaemonError::Config)?;
     let broker = Arc::new(PermissionBroker::new(
         Arc::new(DurableApprovalSink::new(
             Arc::clone(ctx),
             Arc::clone(&documents),
         )),
-        Arc::new(StoredPolicyStore::new(rules, documents)),
+        Arc::new(policies),
         Arc::new(LogAuditSink),
         Arc::clone(&ctx.clock),
         Arc::clone(redactor),
         BrokerConfig {
             default_policy: default_effect(&config.permissions),
+            grant_limits: grant_limits(),
+            allow_bypass_mode: config.permissions.allow_bypass_mode,
             ..BrokerConfig::default()
         },
     ));

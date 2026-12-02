@@ -151,6 +151,14 @@ The most restrictive matching rule wins (deny, then ask, then allow). Rules can 
 the system and user configuration layers: project and workspace layers are untrusted and may not
 set `[permissions]`.
 
+`[permissions] allow_bypass_mode` (default `false`) is the operator switch for the `bypass`
+session permission mode. The composition root builds **one** `StoredPolicyStore` (configured
+rules, persisted grants, the sessions' durable `permission_mode`) and shares it between the
+broker and `PolicyAdmin`, the application's `ApprovalPolicyEngine` (grants after
+`permission.approve`, `permission.list_policies`, the bypass switch), so configured rule ids are
+the same in evaluations and in the listing. See
+[permissions-and-approvals.md](permissions-and-approvals.md#permission-modes).
+
 ## 2. Process lifecycle
 
 ### Command line

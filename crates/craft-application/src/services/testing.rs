@@ -13,8 +13,8 @@ use craft_domain::ids::{ApprovalId, RuntimeId, SessionId, TurnId, UserId};
 use craft_domain::state::ApprovalStatus;
 
 use super::external::{
-    ApprovalPolicyEngine, ControlAck, PolicyVerdict, RuntimeControl, SteerInput, TurnScheduler,
-    WorkspaceOps, WorkspaceProvision, WorkspaceSource,
+    ApprovalPolicyEngine, ControlAck, GrantOutcome, GrantRequest, PolicyVerdict, RuntimeControl,
+    SteerInput, TurnScheduler, WorkspaceOps, WorkspaceProvision, WorkspaceSource,
 };
 use crate::ports::{PortError, PortResult};
 
@@ -247,16 +247,31 @@ impl WorkspaceOps for FakeWorkspaceOps {
     }
 }
 
-/// An [`ApprovalPolicyEngine`] that denies the listed users.
+/// An [`ApprovalPolicyEngine`] that denies the listed users, records the
+/// grants it is asked for (creating each one) and has a scriptable bypass
+/// switch.
 #[derive(Debug, Default)]
 pub struct DenyUsersPolicy {
     denied: Mutex<Vec<UserId>>,
+    grants: Mutex<Vec<(ApprovalId, GrantRequest)>>,
+    bypass: AtomicBool,
 }
 
 impl DenyUsersPolicy {
     /// Deny every decision by `user`.
     pub fn deny(&self, user: UserId) {
         lock(&self.denied).push(user);
+    }
+
+    /// The grants requested so far.
+    #[must_use]
+    pub fn grants(&self) -> Vec<(ApprovalId, GrantRequest)> {
+        lock(&self.grants).clone()
+    }
+
+    /// Enable or disable the bypass mode.
+    pub fn set_bypass(&self, enabled: bool) {
+        self.bypass.store(enabled, Ordering::SeqCst);
     }
 }
 
@@ -275,6 +290,24 @@ impl ApprovalPolicyEngine for DenyUsersPolicy {
         } else {
             Ok(PolicyVerdict::Allow)
         }
+    }
+
+    async fn create_grant(
+        &self,
+        approval: &ApprovalRequest,
+        grant: &GrantRequest,
+        _approver: UserId,
+        _now: chrono::DateTime<chrono::Utc>,
+    ) -> PortResult<GrantOutcome> {
+        lock(&self.grants).push((approval.id, *grant));
+        Ok(GrantOutcome::created(
+            grant.scope,
+            vec![craft_domain::ids::PolicyId::new()],
+        ))
+    }
+
+    fn bypass_mode_enabled(&self) -> bool {
+        self.bypass.load(Ordering::SeqCst)
     }
 }
 

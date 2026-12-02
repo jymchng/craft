@@ -1,7 +1,7 @@
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 
-use super::{JsonObject, default_schema_version, is_empty_object};
+use super::{JsonObject, PermissionMode, default_schema_version, is_empty_object};
 use crate::ids::{
     AgentId, AttachmentId, ClientId, ConnectionId, ProjectId, RuntimeId, SessionId, TurnId, UserId,
     WorkspaceId,
@@ -130,6 +130,11 @@ pub struct Session {
     pub status: SessionStatus,
     /// Execution policy.
     pub execution_mode: ExecutionMode,
+    /// Permission mode the daemon enforces for this session's tool calls
+    /// (`session.set_permission_mode`). Absent from servers that predate
+    /// permission modes: treat as `default`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub permission_mode: Option<PermissionMode>,
     /// Configuration overrides.
     #[serde(default)]
     pub configuration: SessionConfig,

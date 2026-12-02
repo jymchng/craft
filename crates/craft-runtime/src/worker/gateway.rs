@@ -545,6 +545,7 @@ impl GatewayCore {
                 request_payload_summary: approval.request_payload_summary.clone(),
                 rule: approval.rule.clone(),
                 expires_at: approval.expires_at,
+                approval: Some(Box::new(approval.clone())),
             }),
         )?];
         let mut batch = WriteBatch::new().approval(approval.clone(), None);

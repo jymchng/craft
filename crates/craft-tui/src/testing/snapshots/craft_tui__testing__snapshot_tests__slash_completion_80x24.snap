@@ -22,7 +22,7 @@ craft · api-server · Fix the flaky login test
   /agents                        child agents of this session; Enter opens one
   /new [title]                   create a session (no argument: a form with wor…
   /clear                         start a new session in the same workspace (his…
-  ↓ 24 more
+  ↓ 25 more
 ────────────────────────────────────────────────────────────────────────────────
 ❯ /
 completed · craft-large · src/api-server (fix/login)                     F1 help

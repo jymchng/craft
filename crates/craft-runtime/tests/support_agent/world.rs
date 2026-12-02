@@ -334,8 +334,28 @@ impl World {
             .collect()
     }
 
+    /// Durable events of type `t` plus the live (ephemeral) ones.
     pub fn count_events(&self, t: EventType) -> usize {
-        self.event_types().into_iter().filter(|x| *x == t).count()
+        let live = self
+            .gateway
+            .live
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|e| e.event_type.known() == Some(t))
+            .count();
+        self.event_types().into_iter().filter(|x| *x == t).count() + live
+    }
+
+    /// Payloads of the live (ephemeral) events, in publication order.
+    pub fn live_payloads(&self) -> Vec<craft_domain::events::EventPayload> {
+        self.gateway
+            .live
+            .lock()
+            .unwrap()
+            .iter()
+            .map(|e| e.payload.clone())
+            .collect()
     }
 
     pub async fn invocations(&self) -> Vec<ProviderInvocation> {

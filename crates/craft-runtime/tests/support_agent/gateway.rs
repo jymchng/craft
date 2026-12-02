@@ -27,6 +27,8 @@ pub struct TestGateway {
     calls: AtomicUsize,
     rejected: AtomicUsize,
     pub finished: Mutex<Vec<(TurnId, TurnOutcome)>>,
+    /// Ephemeral stream updates the loop published (live path, ADR 0015).
+    pub live: Mutex<Vec<NewEvent>>,
 }
 
 impl TestGateway {
@@ -37,6 +39,7 @@ impl TestGateway {
             calls: AtomicUsize::new(0),
             rejected: AtomicUsize::new(0),
             finished: Mutex::new(Vec::new()),
+            live: Mutex::new(Vec::new()),
         }
     }
 
@@ -104,7 +107,19 @@ impl WorkerGateway for TestGateway {
         options: AppendOptions,
     ) -> PortResult<Vec<Event>> {
         self.validate(token).await?;
-        EventStore::append(&self.store, &token.session_id, events, options).await
+        // Like the production gateway: ephemeral stream updates (ADR 0015)
+        // go to the live path, never to the event log (which refuses them).
+        let (durable, live): (Vec<NewEvent>, Vec<NewEvent>) =
+            events.into_iter().partition(|e| {
+                e.event_type.known().is_none_or(|t| {
+                    t.durability() == craft_domain::events::EventDurability::Durable
+                })
+            });
+        self.live.lock().unwrap().extend(live);
+        if durable.is_empty() {
+            return Ok(Vec::new());
+        }
+        EventStore::append(&self.store, &token.session_id, durable, options).await
     }
 
     async fn put_item(&self, token: &FencingToken, item: Item) -> PortResult<()> {

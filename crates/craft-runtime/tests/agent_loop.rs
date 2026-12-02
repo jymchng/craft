@@ -372,8 +372,8 @@ async fn long_streams_are_coalesced_and_snapshotted_not_per_token() {
     // Deltas are contiguous from 1 and reproduce the text.
     let mut joined = String::new();
     let mut expected_index = 1;
-    for e in w.events() {
-        if let EventPayload::ItemDelta(d) = &e.envelope.payload {
+    for p in w.live_payloads() {
+        if let EventPayload::ItemDelta(d) = &p {
             assert_eq!(d.delta_index, expected_index);
             expected_index += 1;
             joined.push_str(&d.text);

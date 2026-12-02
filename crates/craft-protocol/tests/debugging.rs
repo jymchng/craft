@@ -79,9 +79,9 @@ fn registry_counts_and_dispatch_for_the_new_methods() {
     // 87 base methods, the PRD 04 additions, the 7 session-control and
     // workspace-view methods (see golden_session_controls.rs), the approval
     // additions (`session.set_permission_mode`, `permission.list_policies`)
-    // the 3 checkpoint-and-rewind methods (ADR 0021) and the 3 messaging
-    // methods (WP11).
-    assert_eq!(Method::ALL.len(), 87 + NEW_METHODS.len() + 7 + 2 + 3 + 3);
+    // the 3 checkpoint-and-rewind methods (ADR 0021), `auth.token.list`
+    // (server hardening) and the 3 messaging methods (WP11).
+    assert_eq!(Method::ALL.len(), 87 + NEW_METHODS.len() + 7 + 2 + 3 + 1 + 3);
     for name in NEW_METHODS {
         let method: Method = name.parse().unwrap();
         assert_eq!(method.as_str(), *name);

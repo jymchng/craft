@@ -32,6 +32,11 @@ All notable changes to this project are documented here, following
   live stream, with `stream_seq` = the child's durable tool-call count.
 - Steering items record their author (`UserMessage.author`, wire `UserMessagePayload.author`).
 - Workspace scaffolding.
+- Line coverage with `cargo tarpaulin` (`tarpaulin.toml`, LLVM engine): per-crate report and
+  floors in `docs/development/coverage.md`, `scripts/coverage-check.py` (summary, least-covered
+  files, floor check against `scripts/coverage-floors.toml`) and a non-blocking
+  `.github/workflows/coverage.yml` job that uploads `target/coverage/`.
+- CI and release packaging (ADR 0020, `docs/development/ci.md`): GitHub Actions CI (fmt, clippy, rustdoc, MSRV 1.94, cargo-deny, grouped tests, e2e, best-effort macOS), tag-driven release archives with SHA-256 checksums and `install.sh`, a sandboxed systemd user unit and a launchd template (`docs/deployment/systemd.md`), and a `Makefile`.
 - Ephemeral stream delivery (ADR 0015): `stream.notify` notification (`StreamUpdate`,
   `StreamNotifyParams`, `StreamSequencer`), `EphemeralSink` port implemented by the subscription
   hub, `StoreGateway::with_ephemeral_sink`, SSE `event: stream`, SDK `SessionEvent::Stream` and a

@@ -51,9 +51,7 @@ The workflow engine must support:
 - Extensible workflow registration.
 - Built-in and user-defined workflows.
 
-The implementation must learn from the mature workflow architecture in agenthicc, particularly its separation between workflow definitions, runners, phase lifecycle, execution handles, checkpoints, recovery coordination, and nested workflow stacks.
-
-However, Craft must implement these concepts using Rust-native abstractions and its own durable session architecture.
+Craft must implement the workflow engine using Rust-native abstractions and its own durable session architecture.
 
 The workflow engine must remain independent of the TUI. A workflow started through the TUI must be inspectable, controllable, and resumable through any other authorized Craft client.
 
@@ -104,102 +102,9 @@ The workflow engine is not intended to:
 
 ---
 
-# 3. Lessons from agenthicc
+# 3. (Removed)
 
-The following architectural ideas from agenthicc should influence Craft's design.
-
-## 3.1 A Workflow Is an Orchestration Layer
-
-A workflow defines how an agent should progress through a task.
-
-It does not independently implement:
-
-- Provider communication.
-- Agent turn execution.
-- Tool invocation.
-- Conversation management.
-- Permission enforcement.
-- Event persistence.
-- Worker supervision.
-
-These remain responsibilities of the corresponding Craft subsystems.
-
-A workflow phase requests an agent turn using the existing runtime interfaces.
-
-This ensures that direct turns and workflow turns share:
-
-- Provider routing.
-- Conversation history.
-- Tool execution.
-- Permission checks.
-- Approval handling.
-- Telemetry.
-- Event persistence.
-- Cancellation.
-- Resource accounting.
-
-## 3.2 Declarative and Custom Workflows
-
-agenthicc supports two execution styles:
-
-1. Declarative workflows whose phases are interpreted by a generic runner.
-2. Custom workflows whose specialized runner implements a state machine.
-
-Craft should preserve this flexibility.
-
-A simple workflow should require only a definition.
-
-A complicated workflow should be able to provide a custom Rust implementation without forcing the generic engine to understand its internal business logic.
-
-## 3.3 Workflow Stack
-
-A workflow may invoke another workflow.
-
-The parent workflow suspends while the child executes. When the child returns, the parent receives a structured result and continues.
-
-This is preferable to implementing workflow composition by manually copying messages between unrelated sessions.
-
-## 3.4 Durable Checkpoints
-
-Workflow state must survive:
-
-- Client disconnection.
-- TUI exit.
-- Daemon restart.
-- Worker restart.
-- Provider failure.
-- Tool failure.
-- Explicit pause.
-
-A checkpoint must preserve typed workflow state and its execution position.
-
-The workflow must resume from its saved state rather than silently starting again.
-
-## 3.5 Explicit Recovery and Ownership
-
-A workflow execution must have a durable identity and a clear execution owner.
-
-Two workers must not resume the same workflow execution concurrently.
-
-A workflow checkpoint alone does not guarantee exclusive ownership.
-
-Use the existing Craft worker supervision and lease architecture to enforce execution ownership.
-
-## 3.6 Policy Is Inherited and Narrowed
-
-A workflow phase may reduce the capabilities available to an agent.
-
-It must never increase the authority granted by the session, workspace, user, or parent workflow.
-
-## 3.7 Workflow Is Not Subagent Orchestration
-
-A workflow coordinates phases and state transitions.
-
-A subagent pool delegates independent tasks to concurrent agents.
-
-These concepts can be composed, but they must remain separate.
-
----
+This section listed lessons from agenthicc. Owner decision (2026-12-02): no agenthicc recommendation is adopted.
 
 # 4. Terminology
 
@@ -917,8 +822,6 @@ retry:
 
 ## 10.3 Progress-Aware Retry
 
-Learn from agenthicc's distinction between an agent that is not completing the phase because it is merely talking and one that is actively making progress.
-
 A workflow may define different budgets for:
 
 - No observable progress.
@@ -1190,8 +1093,6 @@ The parent explicitly consumes and validates the return packet.
 A child workflow inherits the parent's effective policy.
 
 It may narrow permissions further.
-
-It cannot exceed the parent's capability ceiling.
 
 The parent must be able to inspect the child's declared capability requirements before invocation.
 
@@ -2651,7 +2552,6 @@ Require each subagent to report:
 
 - [ ] Effective permissions are calculated through capability intersection.
 - [ ] A phase cannot elevate session permissions.
-- [ ] Child workflows inherit the parent's capability ceiling.
 - [ ] Approval requests are durable.
 - [ ] User input requests are durable.
 - [ ] Headless execution handles interactive gates explicitly.

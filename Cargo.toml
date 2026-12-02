@@ -5,9 +5,9 @@ members = ["crates/*"]
 [workspace.package]
 version = "0.1.0"
 edition = "2024"
-rust-version = "1.90"
+rust-version = "1.94"
 license = "MIT OR Apache-2.0"
-repository = "https://example.invalid/craft"
+repository = "https://github.com/jymchng/craft"
 publish = false
 
 [workspace.dependencies]
@@ -88,3 +88,13 @@ missing_debug_implementations = "warn"
 all = { level = "warn", priority = -1 }
 unwrap_used = "warn"
 expect_used = "warn"
+
+# Release profile used by `cargo build --release` and by the release workflow
+# (ADR 0020). `panic` stays "unwind": the runtime isolates turn and extension
+# panics with `catch_unwind` and Tokio `JoinError::is_panic`, which "abort"
+# would turn into whole-daemon crashes.
+[profile.release]
+lto = "thin"
+codegen-units = 1
+strip = "debuginfo"
+panic = "unwind"

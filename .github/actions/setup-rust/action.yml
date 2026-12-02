@@ -1,0 +1,61 @@
+name: Set up Rust
+description: >-
+  Install the toolchain pinned by rust-toolchain.toml (or an explicit one),
+  optional extra targets, and the Cargo cache.
+
+inputs:
+  toolchain:
+    description: Explicit toolchain (e.g. the MSRV). Empty uses rust-toolchain.toml.
+    required: false
+    default: ""
+  targets:
+    description: Space-separated extra targets to install.
+    required: false
+    default: ""
+  cache-key:
+    description: Cache key suffix shared by jobs that build the same thing.
+    required: true
+  cache:
+    description: Whether to restore and save the Cargo cache.
+    required: false
+    default: "true"
+
+runs:
+  using: composite
+  steps:
+    - name: Install toolchain
+      shell: bash
+      env:
+        TOOLCHAIN: ${{ inputs.toolchain }}
+        TARGETS: ${{ inputs.targets }}
+      run: |
+        set -euo pipefail
+        if ! command -v rustup >/dev/null 2>&1; then
+          # Some runner images (e.g. older arm64 ones) ship without rustup.
+          curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs |
+            sh -s -- -y --profile minimal --default-toolchain none --no-modify-path
+          echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+          export PATH="$HOME/.cargo/bin:$PATH"
+        fi
+        if [ -n "$TOOLCHAIN" ]; then
+          rustup toolchain install "$TOOLCHAIN" --profile minimal --no-self-update
+          echo "RUSTUP_TOOLCHAIN=$TOOLCHAIN" >> "$GITHUB_ENV"
+        else
+          # rustup >= 1.28 installs the toolchain named by rust-toolchain.toml,
+          # with the components it lists.
+          rustup toolchain install
+        fi
+        for target in $TARGETS; do
+          rustup target add "$target"
+        done
+        rustc --version --verbose
+        cargo --version
+
+    - name: Cargo cache
+      if: inputs.cache == 'true'
+      uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      with:
+        shared-key: ${{ inputs.cache-key }}
+        # Only main writes caches; pull requests restore them. Keeps the
+        # 10 GB repository cache from filling with per-branch entries.
+        save-if: ${{ github.ref == 'refs/heads/main' }}

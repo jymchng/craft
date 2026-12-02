@@ -5,6 +5,9 @@ Date: 2026-12-02.
 Feeds: `prds/05-workflows.md`, `prds/02-wave-plan.md` Wave 7 (steps 7.0 to 7.6), the future
 `workflow-engine` ADR.
 
+
+> **Owner decision (2026-12-02):** every session is equivalent to every other session. Child sessions, subagents and child workflows are not narrowed or clamped against their parent. G5 is not a bug, and the capability-intersection and "capability ceiling" recommendations in this study are withdrawn. Per-phase or per-agent-type tool sets chosen by a definition remain possible.
+
 ## Scope, method and evidence conventions
 
 This study reads the Python project **agenthicc** (local checkout, read-only) to find out what a
@@ -558,7 +561,7 @@ design using only primitives from §5.1 unless a gap (G1 to G8, §5.4) is named.
 
 | PRD requirement | Prec. | Recommended Craft design |
 |---|---|---|
-| §11.1 capability intersection, no escalation | Mode blocked caps ∩ phase caps; `restrict_by` for children | Binding carries the **intersected** policy: `session ∩ workspace ∩ parent run ceiling ∩ phase ∩ role`; computed in the application layer with `craft-permissions` types; offered tools = profile allow-list ∩ session lists ∩ binding. **Fix first**: `SessionConfig::overlay_on` replaces rather than intersects `tool_permissions` (G5) |
+| §11.1 capability intersection, no escalation | Mode blocked caps ∩ phase caps; `restrict_by` for children | Binding carries the **intersected** policy: `session ∩ workspace ∩ parent run ceiling ∩ phase ∩ role`; computed in the application layer with `craft-permissions` types; offered tools = profile allow-list ∩ session lists ∩ binding. (G5 withdrawn by owner decision 2026-12-02: sessions are equivalent; a child is never narrowed against its parent) |
 | §11.2 vocabulary reuse | `ToolCapability` | Use Craft's permission categories and tool ids only; no workflow-specific permission model |
 | §11.3 durable approval gate bound to run, phase, action | Awaited in-process request (`ah:workflows/default/runner.py:966-974`) | `Gate` phase creates a durable `ApprovalRequest` bound to `(run, attempt, action_description)` (G2); run status `WaitingForApproval`; any authorised client decides via `permission.*` or `workflow_run.approval`; reactor resumes on `permission.approved/rejected/expired`; expiry applies the gate's `on_timeout` |
 | §11.4 durable user input | `ask_user` (in-process) | `Input` phase: `workflow.input.requested` event + `WaitingForInput`; `workflow_run.input` method supplies a value validated against the phase schema; deadline and default as for gates |

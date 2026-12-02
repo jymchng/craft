@@ -1191,8 +1191,6 @@ A child workflow inherits the parent's effective policy.
 
 It may narrow permissions further.
 
-It cannot exceed the parent's capability ceiling.
-
 The parent must be able to inspect the child's declared capability requirements before invocation.
 
 ## 12.5 Stack Limits
@@ -2651,7 +2649,6 @@ Require each subagent to report:
 
 - [ ] Effective permissions are calculated through capability intersection.
 - [ ] A phase cannot elevate session permissions.
-- [ ] Child workflows inherit the parent's capability ceiling.
 - [ ] Approval requests are durable.
 - [ ] User input requests are durable.
 - [ ] Headless execution handles interactive gates explicitly.

@@ -173,6 +173,27 @@ fn deny_rules_win() {
 }
 
 #[test]
+fn hazards_still_ask_under_a_blanket_bash_pre_approval() {
+    let s = scope();
+    let e = engine(Effect::Ask).with_pre_approvals(skill_pre(&s, "git-helper", &["Bash"]));
+    // A clean line is pre-approved.
+    assert_eq!(
+        e.evaluate(&shell_run(&s, "git status"), now()).decision,
+        Decision::Allow
+    );
+    // Substitution and redirection are hazards: the call asks, and the
+    // skill is not named as the reason.
+    for line in ["git add $(cat list)", "git log > /tmp/out.txt"] {
+        let ev = e.evaluate(&shell_run(&s, line), now());
+        assert_eq!(ev.decision, Decision::Ask, "{line}");
+        assert!(!ev.hazards.is_empty(), "{line}");
+        assert_eq!(ev.reason_kind, ReasonKind::Hazards, "{line}");
+        assert!(ev.pre_approved_by.is_empty(), "{line}");
+        assert_ne!(ev.reason_code(), "SkillPreApproval(git-helper)", "{line}");
+    }
+}
+
+#[test]
 fn explicit_ask_rules_still_ask() {
     let s = scope();
     let ask = rule(

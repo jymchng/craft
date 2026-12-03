@@ -1,0 +1,3 @@
+2026-12-03T07:11:30.209Z [INFO] [uds-messaging] Listening: /home/ai-slave/.cache/craft-ux-daemondir/ctmp/cc-socks/622820.sock
+2026-12-03T07:11:30.210Z [DEBUG] [uds-messaging] Inject messages (auth line optional here): { echo '{"type":"auth","token":"[REDACTED]"$CLAUDE_CODE_MESSAGING_TOKEN"'"}'; echo '{"type":"user","message":{"role":"user","content":"hello"}}'; } | socat - UNIX-CONNECT:/home/ai-slave/.cache/craft-ux-daemondir/ctmp/cc-socks/622820.sock
+2026-12-03T07:11:30.213Z [DEBUG] [uds-messaging] Connect when the data is ready (e.g. out=$(cmd); printf '%s\n' "$out" | nc -N -U "$CLAUDE_CODE_MESSAGING_SOCKET" — or the socat form above): a connection that sends no complete line within 30000 ms is closed

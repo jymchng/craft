@@ -1,0 +1,218 @@
+2026-12-03T07:10:38.610Z [DEBUG] MDM settings load completed in 0ms
+2026-12-03T07:10:38.696Z [DEBUG] Broken symlink or missing file encountered for settings.json at path: /home/ai-slave/.cache/craft-ux-daemondir/claude-config/settings.json
+2026-12-03T07:10:38.699Z [DEBUG] Broken symlink or missing file encountered for settings.json at path: /etc/claude-code/managed-settings.json
+2026-12-03T07:10:38.709Z [DEBUG] Broken symlink or missing file encountered for settings.json at path: /home/ai-slave/.cache/craft-ux-daemondir/sandbox-repo/.claude/settings.json
+2026-12-03T07:10:38.710Z [DEBUG] Broken symlink or missing file encountered for settings.json at path: /home/ai-slave/.cache/craft-ux-daemondir/sandbox-repo/.claude/settings.local.json
+2026-12-03T07:10:38.812Z [DEBUG] Broken symlink or missing file encountered for settings.json at path: /etc/claude-code/managed-settings.json
+2026-12-03T07:10:38.906Z [DEBUG] CA certs: Config fallback - globalEnv keys: , settingsEnv keys: none
+2026-12-03T07:10:39.396Z [DEBUG] [init] configureGlobalMTLS starting
+2026-12-03T07:10:39.396Z [DEBUG] [init] configureGlobalMTLS complete
+2026-12-03T07:10:39.396Z [DEBUG] [init] configureGlobalAgents starting
+2026-12-03T07:10:39.396Z [DEBUG] CA certs: stores=bundled,system, extraCertsPath=undefined
+2026-12-03T07:10:39.400Z [DEBUG] CA certs: Loaded 117 bundled root certificates
+2026-12-03T07:10:39.412Z [DEBUG] CA certs: Loaded 113 system CA certificates
+2026-12-03T07:10:39.493Z [DEBUG] mTLS: Creating HTTPS agent with custom certificates
+2026-12-03T07:10:39.498Z [DEBUG] [init] configureGlobalAgents complete
+2026-12-03T07:10:39.507Z [DEBUG] Error log sink initialized
+2026-12-03T07:10:40.095Z [DEBUG] [Claude in Chrome] Disabled: OAuth token has no scope accepted by /api/oauth/validate (needs user:profile, user:office, or user:ccr_inference; env-var and setup-token sessions default to user:inference only)
+2026-12-03T07:10:40.194Z [DEBUG] [ToolSearch:optimistic] mode=tst, ENABLE_TOOL_SEARCH=undefined, result=true
+2026-12-03T07:10:40.288Z [DEBUG] [STARTUP] Loading MCP configs...
+2026-12-03T07:10:40.294Z [DEBUG] [STARTUP] Running setup()...
+2026-12-03T07:10:40.498Z [DEBUG] Loading skills from: managed=/etc/claude-code/.claude/skills, user=/home/ai-slave/.cache/craft-ux-daemondir/claude-config/skills, project=[]
+2026-12-03T07:10:40.503Z [DEBUG] installed_plugins.json doesn't exist, returning empty V2 object
+2026-12-03T07:10:40.594Z [DEBUG] Found 10 plugins (10 enabled, 0 disabled)
+2026-12-03T07:10:40.692Z [DEBUG] getPluginSkills: Processing 10 enabled plugins
+2026-12-03T07:10:40.692Z [DEBUG] Checking plugin cc-plugin-agents-md: skillsPath=none, skillsPaths=0 paths
+2026-12-03T07:10:40.692Z [DEBUG] Checking plugin cc-plugin-privacy: skillsPath=none, skillsPaths=0 paths
+2026-12-03T07:10:40.692Z [DEBUG] Checking plugin cc-plugin-plugin-authoring: skillsPath=none, skillsPaths=0 paths
+2026-12-03T07:10:40.692Z [DEBUG] Checking plugin cc-plugin-tips: skillsPath=none, skillsPaths=0 paths
+2026-12-03T07:10:40.692Z [DEBUG] Checking plugin cc-plugin-diff: skillsPath=none, skillsPaths=0 paths
+2026-12-03T07:10:40.692Z [DEBUG] Checking plugin cc-plugin-promos: skillsPath=none, skillsPaths=0 paths
+2026-12-03T07:10:40.692Z [DEBUG] Checking plugin cc-plugin-title-mark: skillsPath=none, skillsPaths=0 paths
+2026-12-03T07:10:40.692Z [DEBUG] Checking plugin cc-plugin-terminal-progress: skillsPath=none, skillsPaths=0 paths
+2026-12-03T07:10:40.692Z [DEBUG] Checking plugin cc-plugin-example-prompts: skillsPath=none, skillsPaths=0 paths
+2026-12-03T07:10:40.693Z [DEBUG] Checking plugin cc-plugin-verbs: skillsPath=none, skillsPaths=0 paths
+2026-12-03T07:10:40.693Z [DEBUG] Total plugin workflows loaded: 0
+2026-12-03T07:10:40.693Z [DEBUG] Total plugin commands loaded: 0
+2026-12-03T07:10:40.694Z [DEBUG] Total plugin skills loaded: 0 (0 duplicate/user-owned entries skipped)
+2026-12-03T07:10:40.694Z [DEBUG] Failed to stat directory /home/ai-slave/.cache/craft-ux-daemondir/claude-config/agents: ENOENT: no such file or directory, stat '/home/ai-slave/.cache/craft-ux-daemondir/claude-config/agents'
+2026-12-03T07:10:40.695Z [DEBUG] Failed to stat directory /etc/claude-code/.claude/agents: ENOENT: no such file or directory, stat '/etc/claude-code/.claude/agents'
+2026-12-03T07:10:40.695Z [DEBUG] Total plugin agents loaded: 0
+2026-12-03T07:10:41.103Z [DEBUG] Failed to stat directory /home/ai-slave/.cache/craft-ux-daemondir/claude-config/commands: ENOENT: no such file or directory, stat '/home/ai-slave/.cache/craft-ux-daemondir/claude-config/commands'
+2026-12-03T07:10:41.103Z [DEBUG] Failed to stat directory /etc/claude-code/.claude/commands: ENOENT: no such file or directory, stat '/etc/claude-code/.claude/commands'
+2026-12-03T07:10:41.104Z [DEBUG] Loaded 0 unique skills (0 unconditional, 0 conditional, managed: 0, user: 0, project: 0, additional: 0, legacy commands: 0)
+2026-12-03T07:10:41.104Z [DEBUG] Git remote URL: null
+2026-12-03T07:10:41.104Z [DEBUG] No git remote URL found
+2026-12-03T07:10:41.115Z [WARN] [uds-messaging] sockets directory /run/user/0/cc-socks refused (EACCES: permission denied, lstat '/run/user/0/cc-socks'); trying the per-uid fallback /tmp/cc-socks-1000
+2026-12-03T07:10:41.606Z [ERROR] [uds-messaging] Failed to set up sockets directory /tmp/cc-socks-1000 (refusing to bind — cross-session messaging is OFF for this session): sockets directory is owned by another user — refusing to use it. Refused component: '/tmp/cc-socks-1000' is owned by another user (owner 0:0, mode 0700) — use a private directory (XDG_RUNTIME_DIR / CLAUDE_CODE_TMPDIR), or pass --messaging-socket-path. Point XDG_RUNTIME_DIR or CLAUDE_CODE_TMPDIR at a private (0700) directory you own to use a different location.
+2026-12-03T07:10:41.616Z [DEBUG] Error log sink initialized
+2026-12-03T07:10:41.990Z [DEBUG] cc-plugin-sec-default@builtin not seated: no managed settings and not a Team or Enterprise organization (none)
+2026-12-03T07:10:42.002Z [DEBUG] plugin cc-plugin-agents-md: no pluginConfigs["agents-md@builtin" or "cc-plugin-agents-md@builtin"].options in user, --settings or managed settings (project settings are not read); every option is its default
+2026-12-03T07:10:42.007Z [DEBUG] [STARTUP] setup() completed in 1713ms
+2026-12-03T07:10:42.013Z [DEBUG] [STARTUP] Loading commands and agents...
+2026-12-03T07:10:42.094Z [DEBUG] getSkills returning: 0 skill dir commands, 0 plugin skills, 31 bundled skills, 1 builtin plugin skills
+2026-12-03T07:10:42.112Z [DEBUG] [STARTUP] Commands and agents loaded in 99ms
+2026-12-03T07:10:42.301Z [DEBUG] [STARTUP] Running showSetupScreens()...
+2026-12-03T07:10:42.387Z [DEBUG] plugin cc-plugin-privacy: no pluginConfigs["cc-plugin-privacy@builtin"].options in user, --settings or managed settings (project settings are not read); every option is its default
+2026-12-03T07:10:42.388Z [DEBUG] hooks native host made (for the plugins the binary carries)
+2026-12-03T07:10:42.393Z [DEBUG] hooks module cc-plugin-agents-md@builtin loaded (native, environment 1, tier builtin); events: session.start,prompt.context,command.run,session.compact,prompt.submit,turn.start,turn.complete,agent.spawn,tool.call,prompt.mention
+2026-12-03T07:10:42.395Z [DEBUG] hooks module cc-plugin-plugin-authoring@builtin loaded (native, environment 2, tier builtin); events: skill.prompt,tool.check,tool.call
+2026-12-03T07:10:42.396Z [DEBUG] hooks module cc-plugin-tips@builtin loaded (native, environment 3, tier builtin); events: ui.tip
+2026-12-03T07:10:42.398Z [DEBUG] hooks module cc-plugin-diff@builtin loaded (native, environment 4, tier builtin); events: session.start,ui.render,command.run,ui.close,ui.focus,ui.scroll,tool.call,turn.complete,prompt.submit
+2026-12-03T07:10:42.400Z [DEBUG] hooks module cc-plugin-promos@builtin loaded (native, environment 5, tier builtin); events: session.start,command.run
+2026-12-03T07:10:42.400Z [DEBUG] hooks module cc-plugin-title-mark@builtin loaded (native, environment 6, tier builtin); events: ui.title
+2026-12-03T07:10:42.406Z [DEBUG] hooks module cc-plugin-terminal-progress@builtin loaded (native, environment 7, tier builtin); events: ui.title
+2026-12-03T07:10:42.407Z [DEBUG] hooks module cc-plugin-example-prompts@builtin loaded (native, environment 8, tier builtin); events: ui.render
+2026-12-03T07:10:42.411Z [DEBUG] hooks module cc-plugin-verbs@builtin loaded (native, environment 9, tier builtin); events: ui.verbs
+2026-12-03T07:10:42.412Z [DEBUG] hooks module cc-plugin-privacy@builtin loaded (native, environment 10, tier builtin); events: tool.check,session.identity
+2026-12-03T07:10:42.493Z [DEBUG] engine.create: no plugin-provided interfaces; $ built for cc-plugin-agents-md,cc-plugin-plugin-authoring,cc-plugin-tips,cc-plugin-diff,cc-plugin-promos,cc-plugin-title-mark,cc-plugin-terminal-progress,cc-plugin-example-prompts,cc-plugin-verbs,cc-plugin-privacy
+2026-12-03T07:10:42.494Z [DEBUG] plugin.register: cc-plugin-agents-md (builtin, cc-plugin-agents-md@builtin), judged by core alone: admitted
+2026-12-03T07:10:42.495Z [DEBUG] plugin.register: cc-plugin-plugin-authoring (builtin, cc-plugin-plugin-authoring@builtin), judged by core alone: admitted
+2026-12-03T07:10:42.499Z [DEBUG] plugin.register: cc-plugin-tips (builtin, cc-plugin-tips@builtin), judged by core alone: admitted
+2026-12-03T07:10:42.499Z [DEBUG] plugin.register: cc-plugin-diff (builtin, cc-plugin-diff@builtin), judged by core alone: admitted
+2026-12-03T07:10:42.500Z [DEBUG] plugin.register: cc-plugin-promos (builtin, cc-plugin-promos@builtin), judged by core alone: admitted
+2026-12-03T07:10:42.500Z [DEBUG] plugin.register: cc-plugin-title-mark (builtin, cc-plugin-title-mark@builtin), judged by core alone: admitted
+2026-12-03T07:10:42.500Z [DEBUG] plugin.register: cc-plugin-terminal-progress (builtin, cc-plugin-terminal-progress@builtin), judged by core alone: admitted
+2026-12-03T07:10:42.501Z [DEBUG] plugin.register: cc-plugin-example-prompts (builtin, cc-plugin-example-prompts@builtin), judged by core alone: admitted
+2026-12-03T07:10:42.501Z [DEBUG] plugin.register: cc-plugin-verbs (builtin, cc-plugin-verbs@builtin), judged by core alone: admitted
+2026-12-03T07:10:42.502Z [DEBUG] plugin.register: cc-plugin-privacy (builtin, cc-plugin-privacy@builtin), judged by core alone: admitted
+2026-12-03T07:10:42.589Z [DEBUG] Registered 0 hooks from 10 plugins
+2026-12-03T07:10:42.591Z [DEBUG] hooks module cc-plugin-example-prompts@builtin ui.render settled in 80.3ms (native link, next() included)
+2026-12-03T07:10:42.592Z [DEBUG] hooks module cc-plugin-verbs@builtin ui.verbs settled in 82.6ms (native link, next() included)
+2026-12-03T07:10:42.592Z [DEBUG] hooks module cc-plugin-verbs@builtin ui.verbs settled in 81.6ms (native link, next() included)
+2026-12-03T07:10:42.592Z [DEBUG] settings.read: the engine's merge was raised (the loaded plugins changed) in 2.1 ms; 0 keys answered otherwise than the files.
+2026-12-03T07:10:42.593Z [DEBUG] settings.read: the engine's merge is not raised again (the loaded plugins changed): neither the loaded plugins nor the settings changed.
+2026-12-03T07:10:42.599Z [DEBUG] Cleared mTLS configuration cache
+2026-12-03T07:10:42.603Z [DEBUG] [STARTUP] showSetupScreens() completed in 302ms
+2026-12-03T07:10:42.604Z [DEBUG] [LSP MANAGER] initializeLspServerManager() called
+2026-12-03T07:10:42.604Z [DEBUG] [LSP MANAGER] Created manager instance, state=pending
+2026-12-03T07:10:42.607Z [DEBUG] [LSP MANAGER] Starting async initialization (generation 1)
+2026-12-03T07:10:42.609Z [DEBUG] Starting background startup prefetches
+2026-12-03T07:10:42.610Z [DEBUG] [Bootstrap] Skipped: Nonessential traffic disabled
+2026-12-03T07:10:42.693Z [DEBUG] [STARTUP] MCP configs resolved in 406ms (awaited at +2405ms)
+2026-12-03T07:10:42.694Z [DEBUG] Artifacts MCP server not added: artifact_tool_off (login)
+2026-12-03T07:10:42.790Z [DEBUG] Total LSP servers loaded: 0
+2026-12-03T07:10:42.791Z [DEBUG] [LSP SERVER MANAGER] getAllLspServers returned 0 server(s)
+2026-12-03T07:10:42.791Z [DEBUG] LSP manager initialized with 0 servers
+2026-12-03T07:10:42.791Z [DEBUG] LSP server manager initialized successfully
+2026-12-03T07:10:42.791Z [DEBUG] LSP notification handlers registered successfully for all 0 server(s)
+2026-12-03T07:10:42.800Z [DEBUG] Fast mode unavailable: Fast mode is currently unavailable
+2026-12-03T07:10:42.802Z [DEBUG] Initialized versioned plugins system with 0 plugins
+2026-12-03T07:10:43.500Z [DEBUG] [Perfetto] initializePerfettoTracing called, env value: undefined
+2026-12-03T07:10:43.500Z [DEBUG] [3P telemetry] isTelemetryEnabled=false (CLAUDE_CODE_ENABLE_TELEMETRY=undefined)
+2026-12-03T07:10:43.501Z [DEBUG] [3P telemetry] Exporters that may carry the Authorization of the start: 0, of which 0 follow the host's credential
+2026-12-03T07:10:43.692Z [DEBUG] [3P telemetry] Event dropped (no event logger initialized): plugin_loaded
+2026-12-03T07:10:43.897Z [DEBUG] Git remote URL: null
+2026-12-03T07:10:43.897Z [DEBUG] No git remote URL found
+2026-12-03T07:10:43.897Z [DEBUG] Not in a GitHub repository, skipping path mapping update
+2026-12-03T07:10:43.904Z [DEBUG] Lock acquisition took longer than expected - another Claude instance may be running
+2026-12-03T07:10:44.101Z [DEBUG] [sessionRegistry] sweep permitted (domain linux:770934f37dd987353b64d80bc7b5034f:pid:[4026531836])
+2026-12-03T07:10:44.192Z [DEBUG] Preserving file permissions: 100664
+2026-12-03T07:10:44.193Z [DEBUG] Writing to temp file: /home/ai-slave/.cache/craft-ux-daemondir/claude-config/.claude.json.tmp.618534.ef080a8214d7
+2026-12-03T07:10:44.193Z [DEBUG] Applied original permissions to temp file
+2026-12-03T07:10:44.203Z [DEBUG] Temp file written successfully, size: 2816 bytes
+2026-12-03T07:10:44.204Z [DEBUG] Renaming /home/ai-slave/.cache/craft-ux-daemondir/claude-config/.claude.json.tmp.618534.ef080a8214d7 to /home/ai-slave/.cache/craft-ux-daemondir/claude-config/.claude.json
+2026-12-03T07:10:44.204Z [DEBUG] File /home/ai-slave/.cache/craft-ux-daemondir/claude-config/.claude.json written atomically
+2026-12-03T07:10:44.291Z [DEBUG] Preserving file permissions: 100664
+2026-12-03T07:10:44.291Z [DEBUG] Writing to temp file: /home/ai-slave/.cache/craft-ux-daemondir/claude-config/.claude.json.tmp.618534.6d060c23427e
+2026-12-03T07:10:44.293Z [DEBUG] Applied original permissions to temp file
+2026-12-03T07:10:44.297Z [DEBUG] Temp file written successfully, size: 2988 bytes
+2026-12-03T07:10:44.297Z [DEBUG] Renaming /home/ai-slave/.cache/craft-ux-daemondir/claude-config/.claude.json.tmp.618534.6d060c23427e to /home/ai-slave/.cache/craft-ux-daemondir/claude-config/.claude.json
+2026-12-03T07:10:44.297Z [DEBUG] File /home/ai-slave/.cache/craft-ux-daemondir/claude-config/.claude.json written atomically
+2026-12-03T07:10:44.693Z [DEBUG] [keybindings] KeybindingSetup initialized with 234 bindings, 0 warnings
+2026-12-03T07:10:45.294Z [DEBUG] Fast mode unavailable: Fast mode is currently unavailable
+2026-12-03T07:10:45.609Z [DEBUG] [engine] send set_max_thinking_tokens max=null
+2026-12-03T07:10:45.609Z [DEBUG] [engine] send set_model model=claude-sonnet-5
+2026-12-03T07:10:45.810Z [DEBUG] prompt.edit: unhooked; the composer relays nothing
+2026-12-03T07:10:45.986Z [DEBUG] [claudeai-mcp] Disabled: API-key auth precedence active
+2026-12-03T07:10:45.995Z [DEBUG] performStartupChecks called
+2026-12-03T07:10:46.096Z [DEBUG] [jobStateNameSync] watch skipped: Error: ENOENT: no such file or directory, watch '/home/ai-slave/.cache/craft-ux-daemondir/claude-config/jobs/4ad79834'
+2026-12-03T07:10:46.190Z [DEBUG] [REPL:mount] REPL mounted, disabled=false
+2026-12-03T07:10:46.192Z [DEBUG] Official marketplace auto-install skipped: already_installed
+2026-12-03T07:10:46.195Z [DEBUG] [Claude in Chrome] Disabled: OAuth token has no scope accepted by /api/oauth/validate (needs user:profile, user:office, or user:ccr_inference; env-var and setup-token sessions default to user:inference only)
+2026-12-03T07:10:46.200Z [DEBUG] [ScheduledTasks] scheduler start() — enabled=false, hasTasks=false
+2026-12-03T07:10:46.202Z [DEBUG] Broken symlink or missing file encountered for settings.json at path: /home/ai-slave/.cache/craft-ux-daemondir/claude-config/settings.json
+2026-12-03T07:10:46.202Z [DEBUG] Broken symlink or missing file encountered for settings.json at path: /home/ai-slave/.cache/craft-ux-daemondir/sandbox-repo/.claude/settings.json
+2026-12-03T07:10:46.203Z [DEBUG] Broken symlink or missing file encountered for settings.json at path: /home/ai-slave/.cache/craft-ux-daemondir/sandbox-repo/.claude/settings.local.json
+2026-12-03T07:10:46.203Z [DEBUG] Broken symlink or missing file encountered for settings.json at path: /etc/claude-code/managed-settings.json
+2026-12-03T07:10:46.511Z [DEBUG] [servedCatalog] off (essential_traffic)
+2026-12-03T07:10:47.096Z [DEBUG] Starting background plugin installations
+2026-12-03T07:10:47.098Z [DEBUG] session.start: raised (surface terminal, interactive)
+2026-12-03T07:10:47.105Z [DEBUG] [auto-mode] verifyAutoModeGateAccess: enabledState=enabled disabledBySettings=false model=claude-sonnet-5 modelSupported=true disableFastModeBreakerFires=false carouselAvailable=true canEnterAuto=true
+2026-12-03T07:10:47.114Z [DEBUG] performBackgroundPluginInstallations called
+2026-12-03T07:10:47.199Z [DEBUG] hooks module cc-plugin-title-mark@builtin ui.title settled in 301.0ms (native link, next() included)
+2026-12-03T07:10:47.204Z [DEBUG] hooks module cc-plugin-diff@builtin ui.render settled in 297.6ms (native link, next() included)
+2026-12-03T07:10:47.211Z [DEBUG] [keybindings] Watching for changes to /home/ai-slave/.cache/craft-ux-daemondir/claude-config/keybindings.json
+2026-12-03T07:10:47.211Z [DEBUG] installed_plugins.json doesn't exist, returning empty V2 object
+2026-12-03T07:10:47.590Z [DEBUG] [sessionRegistry] sweep permitted (domain linux:770934f37dd987353b64d80bc7b5034f:pid:[4026531836])
+2026-12-03T07:10:47.591Z [DEBUG] [sessionRegistry] sweep permitted (domain linux:770934f37dd987353b64d80bc7b5034f:pid:[4026531836])
+2026-12-03T07:10:47.601Z [DEBUG] memory index backfill: ENOENT: no such file or directory, scandir '/home/ai-slave/.cache/craft-ux-daemondir/claude-config/projects/-home-ai-slave--cache-craft-ux-daemondir-sandbox-repo/memory/'
+2026-12-03T07:10:47.602Z [DEBUG] No CLAUDE.md/rules files found
+2026-12-03T07:10:47.911Z [DEBUG] [FileIndex] getProjectFiles called, respectGitignore=true
+2026-12-03T07:10:47.912Z [DEBUG] [FileIndex] getFilesUsingGit called
+2026-12-03T07:10:48.190Z [DEBUG] XTVERSION: terminal identified as "tmux 3.6"
+2026-12-03T07:10:48.794Z [DEBUG] Lock acquisition took longer than expected - another Claude instance may be running
+2026-12-03T07:10:48.796Z [DEBUG] Failed to stat directory /home/ai-slave/.cache/craft-ux-daemondir/claude-config/output-styles: ENOENT: no such file or directory, stat '/home/ai-slave/.cache/craft-ux-daemondir/claude-config/output-styles'
+2026-12-03T07:10:48.796Z [DEBUG] Failed to stat directory /etc/claude-code/.claude/output-styles: ENOENT: no such file or directory, stat '/etc/claude-code/.claude/output-styles'
+2026-12-03T07:10:48.798Z [DEBUG] Failed to stat directory /etc/claude-code/.claude/skills: ENOENT: no such file or directory, stat '/etc/claude-code/.claude/skills'
+2026-12-03T07:10:48.798Z [DEBUG] Failed to stat directory /home/ai-slave/.cache/craft-ux-daemondir/claude-config/skills: ENOENT: no such file or directory, stat '/home/ai-slave/.cache/craft-ux-daemondir/claude-config/skills'
+2026-12-03T07:10:48.798Z [DEBUG] Failed to stat directory /etc/claude-code/.claude/workflows: ENOENT: no such file or directory, stat '/etc/claude-code/.claude/workflows'
+2026-12-03T07:10:48.798Z [DEBUG] Failed to stat directory /home/ai-slave/.cache/craft-ux-daemondir/claude-config/workflows: ENOENT: no such file or directory, stat '/home/ai-slave/.cache/craft-ux-daemondir/claude-config/workflows'
+2026-12-03T07:10:48.798Z [DEBUG] Failed to stat directory /home/ai-slave/.cache/craft-ux-daemondir/claude-config/routines: ENOENT: no such file or directory, stat '/home/ai-slave/.cache/craft-ux-daemondir/claude-config/routines'
+2026-12-03T07:10:48.798Z [DEBUG] Failed to stat directory /etc/claude-code/.claude/routines: ENOENT: no such file or directory, stat '/etc/claude-code/.claude/routines'
+2026-12-03T07:10:48.810Z [DEBUG] Watching /home/ai-slave/.cache/craft-ux-daemondir/sandbox-repo for /home/ai-slave/.cache/craft-ux-daemondir/sandbox-repo/.claude to appear
+2026-12-03T07:10:48.810Z [DEBUG] Watching for changes in setting files /home/ai-slave/.cache/craft-ux-daemondir/claude-config/settings.json...
+2026-12-03T07:10:48.811Z [DEBUG] Preserving file permissions: 100664
+2026-12-03T07:10:48.811Z [DEBUG] Writing to temp file: /home/ai-slave/.cache/craft-ux-daemondir/claude-config/.claude.json.tmp.618534.22c6cdb12631
+2026-12-03T07:10:49.189Z [DEBUG] Loaded plugins - Enabled: 10, Disabled: 0, Commands: 0, Agents: 0, Errors: 0
+2026-12-03T07:10:49.190Z [DEBUG] Plugin autoupdate: command-source refresh disabled by tengu_plugin_command_source_refresh (still excluding command-sourced plugins from the regular pass)
+2026-12-03T07:10:49.204Z [DEBUG] [FileIndex] git ls-files (tracked) took 1292ms
+2026-12-03T07:10:49.318Z [DEBUG] Terminal capabilities: extendedKeys=no (env: terminal=xterm-256color, no answer); synchronizedOutput=no (env: no known terminal, no answer); kittyKeyboard=no (probe: no reply to CSI ? u); kittyGraphics=no (probe: no reply to the graphics query); itermImages=no (probe: XTVERSION tmux 3.6); mousePixels=no (env: terminal=xterm-256color, not asked yet, no answer); programStatus=no (probe: no reply to OSC 7501 ; ?); terminal said: no reply to CSI ? u; no reply to DECRQM 2026
+2026-12-03T07:10:49.318Z [DEBUG] DECSTBM: gated (TMUX=unset ZELLIJ=unset TERM_PROGRAM=unset TERM=xterm-256color)
+2026-12-03T07:10:49.489Z [DEBUG] [FileIndex] git ls-files: 1 tracked files in 1577ms
+2026-12-03T07:10:49.496Z [DEBUG] [FileIndex] using git ls-files result (1 files)
+2026-12-03T07:10:49.497Z [DEBUG] [FileIndex] cache refresh completed in 1586ms
+2026-12-03T07:10:49.498Z [DEBUG] Applied original permissions to temp file
+2026-12-03T07:10:49.508Z [DEBUG] [FileIndex] background untracked fetch: 0 files (0 re-included by .ignore)
+2026-12-03T07:10:49.604Z [DEBUG] Temp file written successfully, size: 2989 bytes
+2026-12-03T07:10:49.604Z [DEBUG] Renaming /home/ai-slave/.cache/craft-ux-daemondir/claude-config/.claude.json.tmp.618534.22c6cdb12631 to /home/ai-slave/.cache/craft-ux-daemondir/claude-config/.claude.json
+2026-12-03T07:10:49.604Z [DEBUG] File /home/ai-slave/.cache/craft-ux-daemondir/claude-config/.claude.json written atomically
+2026-12-03T07:10:49.691Z [DEBUG] $.command.register (cc-plugin-diff): /diff listed
+2026-12-03T07:10:49.712Z [DEBUG] $.command.register (cc-plugin-promos): /stickers listed
+2026-12-03T07:10:49.808Z [DEBUG] $.command.register (cc-plugin-promos): /radio listed
+2026-12-03T07:10:49.992Z [DEBUG] hooks module cc-plugin-promos@builtin session.start settled in 283.5ms (native link, next() included)
+2026-12-03T07:10:49.992Z [DEBUG] hooks module cc-plugin-diff@builtin session.start settled in 2801.1ms (native link, next() included)
+2026-12-03T07:10:49.992Z [DEBUG] hooks module cc-plugin-agents-md@builtin session.start settled in 2886.0ms (native link, next() included)
+2026-12-03T07:10:51.692Z [DEBUG] High write ratio: blit=0, write=1261 (100.0% writes), screen=50x200
+2026-12-03T07:10:51.695Z [DEBUG] Plugin autoupdate: skipped (auto-updater disabled)
+2026-12-03T07:10:51.704Z [DEBUG] hooks module cc-plugin-terminal-progress@builtin ui.title settled in 5.8ms (native link, next() included)
+2026-12-03T07:10:51.707Z [DEBUG] hooks module cc-plugin-diff@builtin ui.render settled in 13.0ms (native link, next() included)
+2026-12-03T07:10:51.707Z [DEBUG] hooks module cc-plugin-diff@builtin ui.render settled in 12.4ms (native link, next() included)
+2026-12-03T07:10:51.712Z [DEBUG] hooks module cc-plugin-diff@builtin ui.render settled in 15.0ms (native link, next() included)
+2026-12-03T07:10:51.712Z [DEBUG] hooks module cc-plugin-diff@builtin ui.render settled in 14.7ms (native link, next() included)
+2026-12-03T07:10:51.712Z [DEBUG] hooks module cc-plugin-diff@builtin ui.render settled in 14.5ms (native link, next() included)
+2026-12-03T07:10:51.713Z [DEBUG] hooks module cc-plugin-title-mark@builtin ui.title settled in 17.5ms (native link, next() included)
+2026-12-03T07:10:51.810Z [DEBUG] [REPL:unmount] REPL unmounting
+2026-12-03T07:10:52.191Z [DEBUG] LSP server manager shut down successfully
+2026-12-03T07:10:52.209Z [DEBUG] AutoUpdaterWrapper: Installation type: native
+2026-12-03T07:10:52.407Z [DEBUG] [fs.watch probe] verdict: delivers
+2026-12-03T07:10:52.717Z [ERROR] install check: claude command at /home/ai-slave/.cache/craft-ux-daemondir/home/.local/bin/claude missing or broken (/home/ai-slave/.cache/craft-ux-daemondir/home/.local/bin does not exist)
+2026-12-03T07:10:52.717Z [ERROR] install check: claude command at /home/ai-slave/.cache/craft-ux-daemondir/home/.local/bin/claude missing or broken
+2026-12-03T07:10:52.718Z [INFO] "install check: Native installation exists but ~/.local/bin is not in your PATH. Run:\n\necho 'export PATH=\"$HOME/.local/bin:$PATH\"' >> your shell config file && source your shell config file"
+2026-12-03T07:10:52.718Z [DEBUG] Lock acquisition took longer than expected - another Claude instance may be running
+2026-12-03T07:10:52.805Z [DEBUG] Preserving file permissions: 100664
+2026-12-03T07:10:52.805Z [DEBUG] Writing to temp file: /home/ai-slave/.cache/craft-ux-daemondir/claude-config/.claude.json.tmp.618534.6a7eaaafab44
+2026-12-03T07:10:52.806Z [DEBUG] $.fs.ancestors (cc-plugin-agents-md): CLAUDE.md, .claude/CLAUDE.md, CLAUDE.local.md found 0 of 5 directories
+2026-12-03T07:10:52.813Z [DEBUG] Applied original permissions to temp file
+2026-12-03T07:10:52.991Z [DEBUG] Temp file written successfully, size: 2988 bytes
+2026-12-03T07:10:52.991Z [DEBUG] Renaming /home/ai-slave/.cache/craft-ux-daemondir/claude-config/.claude.json.tmp.618534.6a7eaaafab44 to /home/ai-slave/.cache/craft-ux-daemondir/claude-config/.claude.json
+2026-12-03T07:10:52.991Z [DEBUG] File /home/ai-slave/.cache/craft-ux-daemondir/claude-config/.claude.json written atomically
+2026-12-03T07:10:53.003Z [DEBUG] Preserving file permissions: 100664
+2026-12-03T07:10:53.003Z [DEBUG] Writing to temp file: /home/ai-slave/.cache/craft-ux-daemondir/claude-config/.claude.json.tmp.618534.c692e24259ad
+2026-12-03T07:10:53.006Z [DEBUG] $.fs.ancestors (cc-plugin-agents-md): AGENTS.md, .claude/AGENTS.md found 0 of 5 directories
+2026-12-03T07:10:53.013Z [DEBUG] hooks module cc-plugin-agents-md@builtin prompt.context settled in 5401.6ms (native link, next() included)
+2026-12-03T07:10:53.087Z [DEBUG] Applied original permissions to temp file
+2026-12-03T07:10:53.612Z [DEBUG] Temp file written successfully, size: 2816 bytes
+2026-12-03T07:10:53.612Z [DEBUG] Renaming /home/ai-slave/.cache/craft-ux-daemondir/claude-config/.claude.json.tmp.618534.c692e24259ad to /home/ai-slave/.cache/craft-ux-daemondir/claude-config/.claude.json
+2026-12-03T07:10:53.694Z [DEBUG] File /home/ai-slave/.cache/craft-ux-daemondir/claude-config/.claude.json written atomically
+2026-12-03T07:10:53.702Z [DEBUG] fullscreen boot canary: healthy

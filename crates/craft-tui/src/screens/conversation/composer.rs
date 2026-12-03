@@ -347,7 +347,7 @@ pub fn render_queue(ctx: &RenderContext<'_>, frame: &mut Frame<'_>, area: Rect) 
             } else {
                 " ".repeat(PROMPT_WIDTH)
             };
-            let text = rich::clean(&queued.text.replace('\n', " "), 1);
+            let text = rich::clean(&queued.shown().replace('\n', " "), 1);
             Line::from(rich::truncate(
                 vec![Span::styled(lead, theme.dim), Span::styled(text, theme.dim)],
                 width,

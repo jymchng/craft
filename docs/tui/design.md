@@ -201,7 +201,8 @@ scroll.
   bound to the same commands as Up and Down.
 * **History** remembers 500 inputs with the workspace and session they were
   sent to. Up from the first displayed row and Down from the last browse the
-  inputs of the open session's workspace; the draft being typed is kept and
+  inputs of the open session's workspace, those of the open session first
+  and then the other sessions', each by time; the draft being typed is kept and
   comes back after the newest entry, and an edit made to a recalled entry
   stays with that entry until the input is sent or cleared (both property
   tested). While an entry is shown the rule reads `History n/m`, the oldest
@@ -209,7 +210,9 @@ scroll.
   with Down at its start, so the same key keeps walking. A recalled entry
   opens no `/` or `@` popup until it is edited. An input enters the history
   when it is sent (directly, from the queue, or into the running turn) or
-  taken back from the queue, never while it is only queued. **Ctrl+R**
+  taken back from the queue, never while it is only queued. A draft
+  cleared with Ctrl+C or Esc Esc is kept for Up as well (pasted text
+  included), in memory only: the newest ten, never in the store. **Ctrl+R**
   searches backwards; the rule shows
   `search prompts (this workspace): <query>_` and **Ctrl+S** in the search
   cycles the scope: this workspace, this session, all sessions. Enter sends
@@ -275,6 +278,9 @@ scroll.
     moves **every** queued input into the composer, one per line in queue
     order, ahead of the draft; the cursor is left after the queued block.
     Enter queues the result again as one input; `/unqueue` drops the queue.
+    A queued input keeps its collapsed pastes: the list and a take back
+    show the `[Pasted text #N +L lines]` placeholder, and the full text is
+    what is sent.
   * *Delivery inside the turn*: when a tool result arrives after an input
     was queued, and no tool call of the turn is still open, the inputs
     queued before it are sent into the running turn as **one** `turn.steer`
@@ -297,8 +303,8 @@ scroll.
   back into an empty composer. While a turn runs the rule says
   `esc to interrupt · enter queues · ctrl+x ctrl+s sends now`. With a draft
   and no running turn, the first **Esc** shows `esc again to clear` and a
-  second one within 800 ms clears the draft, which stays in the history (Up
-  brings it back); a single Esc never discards the draft. With an empty
+  second one within 800 ms clears the draft, which is kept for Up (a cleared
+  draft, see History); a single Esc never discards the draft. With an empty
   composer and no running turn, a second **Esc** within 800 ms opens the
   rewind picker (`/rewind`, Claude Code's Esc Esc): pick a prompt, then
   restore code and conversation, the conversation only (a fork), or the

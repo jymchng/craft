@@ -40,7 +40,8 @@ pub use session::{
 pub use ui::{
     ApprovalPromptUi, CompletionUi, ConversationUi, Dialog, HistorySearch, InfoTab, InfoUi, ListUi,
     NewSessionUi, Notice, NoticeLevel, NotificationState, OverlayState, PaletteUi, ParkedSession,
-    QueuedInput, SessionBrowserUi, SessionFilter, TasksTab, TasksUi, TerminalUi, UiPrefs, UiState,
+    QueuedInput, SessionBrowserUi, SessionFilter, TasksTab, TasksUi, TerminalUi, TypedDraft,
+    UiPrefs, UiState,
 };
 
 use crate::navigation::{GuardContext, NavigationSnapshot, RouteId};

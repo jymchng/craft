@@ -67,9 +67,10 @@ use crate::screens::rewind::{PickerOutcome, RewindPicker};
 use crate::screens::{Screen, UpdateContext};
 use crate::state::controls::file_references;
 use crate::state::ui::StashedDraft;
-use crate::state::ui::{MAX_FIELD_CHARS, MAX_QUEUED_INPUTS, MAX_SESSION_STACK};
+use crate::state::ui::{MAX_FIELD_CHARS, MAX_PASTES, MAX_QUEUED_INPUTS, MAX_SESSION_STACK};
 use crate::state::{
     AppState, ApprovalPromptUi, Dialog, NOT_AVAILABLE, NoticeLevel, QueuedInput, StreamLink,
+    TypedDraft,
 };
 
 /// How long a prompt that interrupts typing ignores decisions (milliseconds).
@@ -1045,13 +1046,24 @@ impl<'a> Cx<'a> {
     /// (spec cell U6; unverified until `probe-composer-keys.sh` stage Q2).
     fn take_back_queue(&mut self) -> usize {
         let conversation = &mut self.state.ui.conversation;
-        let queued: Vec<String> = conversation.queue.drain(..).map(|q| q.text).collect();
+        let taken: Vec<QueuedInput> = conversation.queue.drain(..).collect();
         conversation.queue_paused = false;
-        if queued.is_empty() {
+        if taken.is_empty() {
             return 0;
         }
-        for item in &queued {
-            conversation.composer.remember(item);
+        let mut queued = Vec::with_capacity(taken.len());
+        for item in taken {
+            conversation.composer.remember(&item.text);
+            // An input with collapsed pastes comes back as it was typed.
+            // Paste numbers are never reused, so the placeholders of the
+            // inputs and of the draft cannot collide.
+            match item.typed {
+                Some(typed) if conversation.pastes.len() + typed.pastes.len() <= MAX_PASTES => {
+                    conversation.pastes.extend(typed.pastes);
+                    queued.push(typed.text);
+                }
+                _ => queued.push(item.text),
+            }
         }
         let block = queued.join("\n");
         let draft = conversation.composer.text();
@@ -1111,12 +1123,16 @@ impl<'a> Cx<'a> {
         {
             let text = conversation.expand_pastes(&draft);
             conversation.composer.clear();
-            conversation.pastes.clear();
+            let pastes = std::mem::take(&mut conversation.pastes);
             conversation.queue.push_back(QueuedInput {
                 key,
                 text,
                 skills: Vec::new(),
                 mark,
+                typed: (!pastes.is_empty()).then_some(TypedDraft {
+                    text: draft,
+                    pastes,
+                }),
             });
         }
         conversation.queue_paused = false;
@@ -1401,8 +1417,8 @@ impl<'a> Cx<'a> {
         }
         if conversation.clear_armed.is_some_and(|until| now <= until) {
             conversation.clear_armed = None;
-            let draft = conversation.composer.text();
-            conversation.composer.remember(&draft);
+            let draft = conversation.expand_pastes(&conversation.composer.text());
+            conversation.composer.remember_cleared(&draft);
             conversation.composer.clear();
             conversation.pastes.clear();
             if let Some(vim) = conversation.vim.as_mut() {
@@ -1515,7 +1531,7 @@ impl<'a> Cx<'a> {
         {
             let input = &mut self.state.ui.hub.input;
             let text = input.text();
-            input.remember(&text);
+            input.remember_cleared(&text);
             input.clear();
             self.state.ui.conversation.quit_armed = None;
             self.notify(NoticeLevel::Info, "Input cleared (Up brings it back)");
@@ -1531,8 +1547,9 @@ impl<'a> Cx<'a> {
             return;
         }
         if plain_conversation && !conversation.composer.is_empty() {
-            let draft = conversation.composer.text();
-            conversation.composer.remember(&draft);
+            // Kept for Up, pasted text included, for this run only.
+            let draft = conversation.expand_pastes(&conversation.composer.text());
+            conversation.composer.remember_cleared(&draft);
             conversation.composer.clear();
             conversation.pastes.clear();
             conversation.search = None;
@@ -1577,10 +1594,16 @@ impl<'a> Cx<'a> {
             // The message enters the history where it is delivered (sent,
             // or taken back from the queue), never when it is only queued.
             let conversation = &mut self.state.ui.conversation;
-            let text = conversation.expand_pastes(&conversation.composer.text());
+            let typed = conversation.composer.text();
+            let text = conversation.expand_pastes(&typed);
             conversation.composer.clear();
-            conversation.pastes.clear();
+            let pastes = std::mem::take(&mut conversation.pastes);
+            conversation.submitted = (!pastes.is_empty()).then_some(TypedDraft {
+                text: typed,
+                pastes,
+            });
             if self.send_feedback(&text) {
+                self.state.ui.conversation.submitted = None;
                 self.state.ui.conversation.composer.remember(&text);
             } else {
                 self.push(AppCommand::SendMessage(text));
@@ -2002,6 +2025,11 @@ impl<'a> Cx<'a> {
         let mark = self.queue_mark();
         self.state.ui.notifications.dismiss_errors();
         let conversation = &mut self.state.ui.conversation;
+        // The typed form belongs to this text only; anything else drops it.
+        let typed = conversation
+            .submitted
+            .take()
+            .filter(|typed| typed.expanded() == text);
         conversation.queue_paused = false;
         conversation.scroll = 0;
         if !busy && conversation.sending.is_none() && conversation.queue.is_empty() {
@@ -2010,6 +2038,7 @@ impl<'a> Cx<'a> {
                 text: text.clone(),
                 skills: skills.clone(),
                 mark,
+                typed: None,
             });
             let references = file_references(&self.state.app.controls, &text);
             let sent = self.request(ClientRequest::StartTurn {
@@ -2042,6 +2071,7 @@ impl<'a> Cx<'a> {
             text,
             skills,
             mark,
+            typed,
         });
         let position = conversation.queue.len();
         self.notify(
@@ -2094,6 +2124,7 @@ impl<'a> Cx<'a> {
             text,
             skills: Vec::new(),
             mark: QueuedInput::AT_TURN_END,
+            typed: None,
         });
     }
 
@@ -2317,6 +2348,7 @@ impl<'a> Cx<'a> {
                 next.text.push('\n');
                 next.text.push_str(&more.text);
             }
+            next.typed = None;
         }
         let request = ClientRequest::StartTurn {
             session_id,

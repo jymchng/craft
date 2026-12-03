@@ -343,6 +343,7 @@ fn snapshot_status_line_at_every_width() {
             text: "then update the changelog".into(),
             skills: Vec::new(),
             mark: 0,
+            typed: None,
         });
     let mut rows = String::new();
     for (width, height) in [(160, 50), (120, 40), (80, 24), (60, 20), (40, 10)] {

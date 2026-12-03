@@ -328,6 +328,7 @@ fn on_failure(cx: &mut Cx<'_>, request: ClientRequest, failure: TuiFailure) {
                     text: text.clone(),
                     skills: skills.clone(),
                     mark: crate::state::QueuedInput::AT_TURN_END,
+                    typed: None,
                 });
                 conversation.queue_paused = true;
             }

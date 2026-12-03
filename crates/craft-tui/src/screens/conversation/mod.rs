@@ -860,6 +860,9 @@ impl Screen for ConversationScreen {
                         };
                         return vec![UiAction::Composer(action).into()];
                     }
+                    Some(VimOutcome::Search) => {
+                        return vec![UiAction::Screen("history_search".to_owned()).into()];
+                    }
                     Some(VimOutcome::PassThrough) | None => {
                         conversation.composer.handle_key(*chord);
                     }

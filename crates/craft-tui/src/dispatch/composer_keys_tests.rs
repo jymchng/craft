@@ -15,7 +15,7 @@ use serde_json::{Value, json};
 
 use crate::client::{ClientRequest, ResponseData, SessionOp};
 use crate::components::vim::Vim;
-use crate::events::{ErrorClass, FailureKind, TuiEvent, TuiFailure};
+use crate::events::{ErrorClass, FailureKind, InputEvent, TuiEvent, TuiFailure};
 use crate::screens::conversation::completion;
 use crate::testing::fixtures::{Harness, SES, item, turn, turn_dto};
 use crate::testing::{alt, char_key, ctrl, key, typed};
@@ -513,6 +513,7 @@ fn a_queued_skill_activation_is_not_merged_into_a_message() {
             text: "/review".into(),
             skills: vec![activation],
             mark: 0,
+            typed: None,
         });
     queue_more(&mut h, "b");
     end_turn(&mut h, "completed");
@@ -900,4 +901,220 @@ fn history_search_end_keys() {
     h.event(key(KeyCode::Backspace));
     assert!(h.state.ui.conversation.search.is_none());
     assert_eq!(h.composer(), "draft");
+}
+
+// ----- the remaining differences -------------------------------------------------------------
+
+fn stored(h: &Harness) -> Vec<String> {
+    h.effects
+        .iter()
+        .filter_map(|effect| match effect {
+            crate::effects::Effect::RememberPrompt(entry) => Some(entry.text.clone()),
+            _ => None,
+        })
+        .collect()
+}
+
+// Δ16, cells U18 and K3 (Documented; the cursor and the order after a send
+// wait for probe H5): a draft cleared with Ctrl+C or Esc Esc comes back with
+// Up, also after a send, and is never written to the prompt history store.
+#[test]
+fn a_cleared_draft_is_kept_for_up_but_not_stored() {
+    let mut h = open();
+    h.state.ui.prefs.persist_history = true;
+    h.events(typed("half a thought"));
+    h.event(ctrl(KeyCode::Char('c')));
+    assert!(h.composer().is_empty());
+    h.events(typed("another"));
+    h.event(key(KeyCode::Esc)).event(key(KeyCode::Esc));
+    assert!(h.composer().is_empty());
+    assert!(stored(&h).is_empty(), "cleared drafts stay in memory");
+
+    h.event(key(KeyCode::Up));
+    assert_eq!(h.composer(), "another");
+    h.event(key(KeyCode::Up));
+    assert_eq!(h.composer(), "half a thought");
+    h.event(key(KeyCode::Down)).event(key(KeyCode::Down));
+    assert!(h.composer().is_empty());
+
+    // After a send the cleared drafts are still there, behind the input.
+    h.events(typed("sent")).event(key(KeyCode::Enter));
+    assert_eq!(stored(&h), ["sent"]);
+    h.event(key(KeyCode::Up));
+    assert_eq!(h.composer(), "sent");
+    h.event(key(KeyCode::Up));
+    assert_eq!(h.composer(), "another");
+}
+
+fn big_paste() -> String {
+    (1..=12)
+        .map(|n| format!("line {n}"))
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+// Δ19, cell K7 (Documented, changelog 2.1.72 and 2.1.288): a queued input
+// keeps its collapsed paste. The queue and a take back show the
+// placeholder; what is sent is the full text. Paste numbers are never
+// reused in craft, so a taken-back placeholder needs no renumbering.
+#[test]
+fn a_queued_input_keeps_its_collapsed_paste() {
+    let pasted = big_paste();
+    let placeholder = "[Pasted text #1 +12 lines]";
+    let mut h = open();
+    running(&mut h);
+    h.events(typed("see "));
+    h.event(TuiEvent::Input(InputEvent::Paste(pasted.clone())));
+    assert_eq!(h.composer(), format!("see {placeholder}"));
+    h.event(key(KeyCode::Enter));
+    assert_eq!(queued(&h), [format!("see {pasted}")], "sent in full");
+    let screen = h.screen(80, 24);
+    assert!(screen.contains(placeholder), "{screen}");
+    assert!(!screen.contains("line 7"), "{screen}");
+
+    // Take back: the placeholder and its content return to the composer.
+    h.events(typed("draft"));
+    h.event(key(KeyCode::Up));
+    assert_eq!(h.composer(), format!("see {placeholder}\ndraft"));
+    assert_eq!(h.state.ui.conversation.pastes.len(), 1);
+
+    // Queued again and delivered at the end of the turn: the full text.
+    h.event(key(KeyCode::Enter));
+    assert!(h.state.ui.conversation.pastes.is_empty());
+    end_turn(&mut h, "completed");
+    assert_eq!(started(&h), [format!("see {pasted}\ndraft")]);
+}
+
+// Δ19: send now queues the draft behind the queue with its paste collapsed.
+#[test]
+fn send_now_keeps_the_collapsed_paste_of_the_draft() {
+    let pasted = big_paste();
+    let mut h = open();
+    h.emit(
+        "turn.started",
+        json!({"turn": turn(SES, "trn_1", 1, "queued")}),
+    );
+    queue(&mut h, &["first"]);
+    h.event(TuiEvent::Input(InputEvent::Paste(pasted.clone())));
+    h.event(ctrl_enter());
+    let queue = &h.state.ui.conversation.queue;
+    assert_eq!(queue.len(), 2);
+    assert_eq!(queue[1].text, pasted);
+    assert_eq!(queue[1].shown(), "[Pasted text #1 +12 lines]");
+}
+
+// Δ20, cell K6 (Documented): `/` in vim NORMAL mode opens the history
+// search; in INSERT mode it is a character.
+#[test]
+fn vim_slash_in_normal_mode_opens_the_history_search() {
+    let mut h = open();
+    h.state.ui.conversation.vim = Some(Vim::default());
+    remember(&mut h, &["cargo test"]);
+    h.event(char_key('/'));
+    assert_eq!(h.composer(), "/", "INSERT mode types it");
+    assert!(h.state.ui.conversation.search.is_none());
+    h.event(key(KeyCode::Backspace)).event(key(KeyCode::Esc));
+    h.event(char_key('/'));
+    assert!(h.state.ui.conversation.search.is_some());
+    h.events(typed("cargo"));
+    assert_eq!(h.composer(), "cargo test");
+}
+
+// Δ21, cell U1 (Documented, changelog 2.1.72): Up meets the open session's
+// inputs before those of the workspace's other sessions.
+#[test]
+fn up_recalls_this_sessions_inputs_first() {
+    use crate::components::editor::HistoryEntry;
+    let mut h = open();
+    let context = h.state.ui.conversation.composer.history_context().clone();
+    assert!(
+        context.session.is_some(),
+        "the open session tags its inputs"
+    );
+    remember(&mut h, &["mine"]);
+    // A newer input of another session of the same workspace.
+    h.state
+        .ui
+        .conversation
+        .composer
+        .load_history([HistoryEntry {
+            text: "theirs".to_owned(),
+            workspace: context.workspace.clone(),
+            session: Some("ses_other".to_owned()),
+        }]);
+    h.event(key(KeyCode::Up));
+    assert_eq!(h.composer(), "mine");
+    assert!(h.screen(80, 24).contains("History 2/2"));
+    h.event(key(KeyCode::Up));
+    assert_eq!(h.composer(), "theirs");
+}
+
+// Δ23, second half of cell E4: in Claude Code, Up after an interrupt
+// restores the prompt and rewinds the conversation in one step. craft's
+// conversation rewind is a fork into a new session (`session.rewind`, ADR
+// 0021), which a plain Up must not trigger: Up recalls the interrupted
+// prompt and the turn stays. The in-place rewind needs the daemon.
+#[test]
+fn up_after_an_interrupt_recalls_the_prompt_and_does_not_rewind() {
+    let mut h = open();
+    h.events(typed("fix the tset")).event(key(KeyCode::Enter));
+    running(&mut h);
+    turn_item(
+        &mut h,
+        1,
+        "user_message",
+        "completed",
+        json!({"text": "fix the tset"}),
+    );
+    turn_item(
+        &mut h,
+        2,
+        "assistant_message",
+        "completed",
+        json!({"text": "Looking"}),
+    );
+    h.event(key(KeyCode::Esc));
+    assert!(interrupted(&h));
+    end_turn(&mut h, "interrupted");
+    h.event(key(KeyCode::Up));
+    assert_eq!(h.composer(), "fix the tset");
+    assert!(
+        !h.requests()
+            .iter()
+            .any(|(_, r)| matches!(r, ClientRequest::Rewind { .. })),
+        "no rewind (it would fork the session)"
+    );
+}
+
+// Δ24, cell U17 (Documented, changelog 2.1.172): in a child's view Up never
+// moves the parent's queued inputs into the child's composer. The queue is
+// local to the open session and is dropped when another one is opened.
+#[test]
+fn a_childs_view_never_takes_back_the_parents_queue() {
+    let mut h = open();
+    running(&mut h);
+    queue(&mut h, &["for the parent"]);
+    h.action(crate::actions::ClientAction::OpenChild(
+        "ses_child".parse().unwrap(),
+    ));
+    h.event(key(KeyCode::Up));
+    assert!(
+        !h.composer().contains("for the parent"),
+        "{:?}",
+        h.composer()
+    );
+    assert!(queued(&h).is_empty());
+}
+
+// Δ25, cell K8: Left with queued inputs is not defined for craft yet (the
+// hub decides what backgrounding a session with a queue means). Until then
+// Left neither moves nor drops the queue.
+#[test]
+fn left_leaves_the_queue_alone() {
+    let mut h = open();
+    running(&mut h);
+    queue(&mut h, &["a", "b"]);
+    h.event(key(KeyCode::Left));
+    assert_eq!(queued(&h), ["a", "b"]);
+    assert!(h.composer().is_empty());
 }

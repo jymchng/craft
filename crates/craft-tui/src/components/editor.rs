@@ -14,7 +14,7 @@
 //! first or the last visual row (Claude Code's rule; see
 //! `docs/research/tui/claude-code-composer-keys.md`).
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::ops::Range;
 
 use crate::commands::keybindings::KeyChord;
@@ -27,6 +27,9 @@ use unicode_segmentation::UnicodeSegmentation;
 pub const MAX_INPUT_BYTES: usize = 256 * 1024;
 /// Submitted inputs remembered for history navigation and search.
 pub const HISTORY_CAPACITY: usize = 500;
+/// Cleared drafts (Ctrl+C, Esc Esc) Up can bring back; older ones are out
+/// of reach (Claude Code keeps ten for the session).
+pub const CLEARED_DRAFTS: usize = 10;
 /// Killed texts remembered for yank and yank-pop (Alt+Y).
 pub const KILL_RING_CAPACITY: usize = 16;
 /// Remembered inputs waiting to be handed to the host's history store.
@@ -273,6 +276,10 @@ pub struct Editor {
     /// Edits made to recalled entries, by history index: an edit stays with
     /// its entry while Up/Down move on, until the input is sent or cleared.
     edits: BTreeMap<usize, String>,
+    /// History indexes of cleared drafts: kept for this run only (never
+    /// handed to the host's store), and only the newest
+    /// [`CLEARED_DRAFTS`] are reachable.
+    cleared: BTreeSet<usize>,
     /// Width of the field that shows the text, in cells (0: no wrapping).
     wrap: usize,
     /// The display cell vertical moves aim for, with the cursor position
@@ -301,6 +308,7 @@ impl Default for Editor {
             history_pos: None,
             stash: None,
             edits: BTreeMap::new(),
+            cleared: BTreeSet::new(),
             wrap: 0,
             goal: None,
             kills: RingBuffer::new(KILL_RING_CAPACITY),
@@ -388,7 +396,7 @@ impl Editor {
     pub fn load_history(&mut self, entries: impl IntoIterator<Item = HistoryEntry>) {
         for entry in entries {
             if !entry.text.trim().is_empty() && entry.text.len() <= MAX_INPUT_BYTES {
-                self.history.push(entry);
+                self.push_entry(entry);
             }
         }
         self.history_pos = None;
@@ -1037,26 +1045,58 @@ impl Editor {
     /// Consecutive duplicates in the same session are skipped. The entry is
     /// also queued for the host's store ([`Self::take_unsaved`]).
     pub fn remember(&mut self, text: &str) {
-        let entry = HistoryEntry {
-            text: text.to_owned(),
-            workspace: self.context.workspace.clone(),
-            session: self.context.session.clone(),
-        };
+        let entry = self.entry(text);
         if self.history.back() == Some(&entry) {
-            return;
-        }
-        if self.history.push(entry.clone()).is_some() {
-            // The oldest entry left: positions shift by one.
-            self.history_pos = self.history_pos.and_then(|pos| pos.checked_sub(1));
-            self.edits = std::mem::take(&mut self.edits)
-                .into_iter()
-                .filter_map(|(pos, text)| Some((pos.checked_sub(1)?, text)))
-                .collect();
+            // The same text again. When the earlier one was only a cleared
+            // draft, it is a real input from now on.
+            let newest = self.history.len() - 1;
+            if !self.cleared.remove(&newest) {
+                return;
+            }
+        } else {
+            self.push_entry(entry.clone());
         }
         if self.unsaved.len() >= MAX_UNSAVED {
             self.unsaved.remove(0);
         }
         self.unsaved.push(entry);
+    }
+
+    /// Keeps a draft the user cleared (Ctrl+C, Esc Esc) so that Up brings
+    /// it back. Unlike [`Self::remember`] it is not an input that was sent:
+    /// it lives for this run only, is never handed to the host's store, and
+    /// only the newest [`CLEARED_DRAFTS`] stay reachable.
+    pub fn remember_cleared(&mut self, text: &str) {
+        let entry = self.entry(text);
+        if text.trim().is_empty() || self.history.back() == Some(&entry) {
+            return;
+        }
+        self.push_entry(entry);
+        self.cleared.insert(self.history.len() - 1);
+    }
+
+    fn entry(&self, text: &str) -> HistoryEntry {
+        HistoryEntry {
+            text: text.to_owned(),
+            workspace: self.context.workspace.clone(),
+            session: self.context.session.clone(),
+        }
+    }
+
+    /// Appends to the history. When the oldest entry leaves, every position
+    /// shifts by one.
+    fn push_entry(&mut self, entry: HistoryEntry) {
+        if self.history.push(entry).is_some() {
+            self.history_pos = self.history_pos.and_then(|pos| pos.checked_sub(1));
+            self.edits = std::mem::take(&mut self.edits)
+                .into_iter()
+                .filter_map(|(pos, text)| Some((pos.checked_sub(1)?, text)))
+                .collect();
+            self.cleared = std::mem::take(&mut self.cleared)
+                .into_iter()
+                .filter_map(|pos| pos.checked_sub(1))
+                .collect();
+        }
     }
 
     /// Number of remembered inputs.
@@ -1072,9 +1112,36 @@ impl Editor {
     }
 
     fn in_scope(&self, pos: usize) -> bool {
-        self.history
-            .get(pos)
-            .is_some_and(|entry| HistoryScope::Workspace.admits(entry, &self.context))
+        let expired = self.cleared.contains(&pos)
+            && !self
+                .cleared
+                .iter()
+                .rev()
+                .take(CLEARED_DRAFTS)
+                .any(|kept| *kept == pos);
+        !expired
+            && self
+                .history
+                .get(pos)
+                .is_some_and(|entry| HistoryScope::Workspace.admits(entry, &self.context))
+    }
+
+    /// The history indexes Up and Down walk, farthest first: the inputs of
+    /// other sessions of this workspace by time, then those of the open
+    /// session by time. Up therefore meets the open session's inputs first
+    /// (Claude Code's order; spec cell U1).
+    fn walk(&self) -> Vec<usize> {
+        let session = &self.context.session;
+        let (mine, others): (Vec<usize>, Vec<usize>) = (0..self.history.len())
+            .filter(|pos| self.in_scope(*pos))
+            .partition(|pos| {
+                session.is_some()
+                    && self
+                        .history
+                        .get(*pos)
+                        .is_some_and(|entry| &entry.session == session)
+            });
+        others.into_iter().chain(mine).collect()
     }
 
     /// While browsing: `(n, m)` for the `History n/m` label, where `m` is the
@@ -1083,8 +1150,9 @@ impl Editor {
     #[must_use]
     pub fn history_position(&self) -> Option<(usize, usize)> {
         let pos = self.history_pos?;
-        let reachable = |range: Range<usize>| range.filter(|at| self.in_scope(*at)).count();
-        Some((reachable(0..pos + 1), reachable(0..self.history.len())))
+        let walk = self.walk();
+        let at = walk.iter().position(|entry| *entry == pos)?;
+        Some((at + 1, walk.len()))
     }
 
     /// True while the composer shows a recalled entry exactly as it was
@@ -1129,8 +1197,12 @@ impl Editor {
     /// The draft being typed is kept and comes back after the newest entry;
     /// an edit made to the entry being left stays with that entry.
     pub fn history_prev(&mut self) -> bool {
-        let start = self.history_pos.unwrap_or(self.history.len());
-        let Some(next) = (0..start).rev().find(|pos| self.in_scope(*pos)) else {
+        let walk = self.walk();
+        let at = self
+            .history_pos
+            .and_then(|pos| walk.iter().position(|entry| *entry == pos))
+            .unwrap_or(walk.len());
+        let Some(next) = at.checked_sub(1).and_then(|at| walk.get(at).copied()) else {
             return false;
         };
         if self.history_pos.is_none() {
@@ -1148,7 +1220,12 @@ impl Editor {
             return false;
         };
         self.keep_edit();
-        match (pos + 1..self.history.len()).find(|pos| self.in_scope(*pos)) {
+        let walk = self.walk();
+        let newer = walk
+            .iter()
+            .position(|entry| *entry == pos)
+            .and_then(|at| walk.get(at + 1).copied());
+        match newer {
             Some(next) => self.show_history(next, RecallEdge::Start),
             None => {
                 let draft = self.stash.take().unwrap_or_default();
@@ -1188,6 +1265,94 @@ mod tests {
     use proptest::prelude::*;
 
     use super::*;
+
+    fn in_session(session: &str) -> HistoryContext {
+        HistoryContext {
+            workspace: Some("w".to_owned()),
+            session: Some(session.to_owned()),
+        }
+    }
+
+    // Spec difference 21 (cell U1, changelog 2.1.72): Up meets the open
+    // session's inputs first, then the workspace's other sessions.
+    #[test]
+    fn up_walks_the_open_sessions_inputs_before_other_sessions() {
+        let mut editor = Editor::default();
+        editor.set_history_context(in_session("a"));
+        editor.remember("a1");
+        editor.set_history_context(in_session("b"));
+        editor.remember("b1");
+        editor.set_history_context(in_session("a"));
+        editor.remember("a2");
+        // Newest by time is a2, then b1, then a1; session a walks a2, a1, b1.
+        let mut seen = Vec::new();
+        while editor.history_prev() {
+            seen.push((editor.text(), editor.history_position()));
+        }
+        assert_eq!(
+            seen,
+            [
+                ("a2".to_owned(), Some((3, 3))),
+                ("a1".to_owned(), Some((2, 3))),
+                ("b1".to_owned(), Some((1, 3))),
+            ]
+        );
+        let mut back = Vec::new();
+        while editor.history_next() && editor.browsing_history() {
+            back.push(editor.text());
+        }
+        assert_eq!(back, ["a1", "a2"]);
+        // Seen from session b the same history starts with b1.
+        editor.set_history_context(in_session("b"));
+        assert!(editor.history_prev());
+        assert_eq!(editor.text(), "b1");
+        assert!(editor.history_prev());
+        assert_eq!(editor.text(), "a2");
+    }
+
+    // Spec difference 16 (cells U18, K3; cursor and order wait for probe
+    // H5): a cleared draft comes back with Up, also after a send, is not
+    // handed to the store, and only the newest ten stay reachable.
+    #[test]
+    fn cleared_drafts_come_back_but_are_not_stored_and_only_ten_are_kept() {
+        let mut editor = Editor::default();
+        editor.remember("sent");
+        assert_eq!(editor.take_unsaved().len(), 1);
+        editor.remember_cleared("cleared");
+        assert!(editor.take_unsaved().is_empty(), "not for the store");
+        assert!(editor.history_prev());
+        assert_eq!(editor.text(), "cleared");
+        editor.clear();
+        // After a send it is one step further away.
+        editor.remember("later");
+        editor.take_unsaved();
+        assert!(editor.history_prev());
+        assert_eq!(editor.text(), "later");
+        assert!(editor.history_prev());
+        assert_eq!(editor.text(), "cleared");
+        editor.clear();
+
+        // Sending a cleared draft as it is makes it a stored input.
+        let mut editor = Editor::default();
+        editor.remember_cleared("again");
+        editor.remember("again");
+        assert_eq!(editor.take_unsaved().len(), 1);
+        assert_eq!(editor.history_len(), 1);
+
+        let mut editor = Editor::default();
+        editor.remember("sent");
+        for n in 0..CLEARED_DRAFTS + 2 {
+            editor.remember_cleared(&format!("draft {n}"));
+        }
+        let mut seen = Vec::new();
+        while editor.history_prev() {
+            seen.push(editor.text());
+        }
+        assert_eq!(seen.len(), CLEARED_DRAFTS + 1);
+        assert_eq!(seen.first().map(String::as_str), Some("draft 11"));
+        assert_eq!(seen[CLEARED_DRAFTS - 1], "draft 2");
+        assert_eq!(seen.last().map(String::as_str), Some("sent"));
+    }
 
     #[test]
     fn typing_and_multiline_editing() {

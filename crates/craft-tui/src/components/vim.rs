@@ -53,6 +53,9 @@ pub enum VimOutcome {
     /// caller applies its Up (`true`) or Down, which knows about queued
     /// inputs and the history.
     Vertical(bool),
+    /// `/` in normal mode: the caller opens its history search (Claude
+    /// Code's vim mode; spec cell K6).
+    Search,
 }
 
 /// Vim state of the composer: mode, pending operator, count, register.
@@ -275,6 +278,10 @@ impl Vim {
             let count = self.count.unwrap_or(0) * 10 + digit as usize;
             self.count = Some(count.min(MAX_COUNT));
             return VimOutcome::Handled;
+        }
+        if self.mode == VimMode::Normal && key == '/' {
+            self.count = None;
+            return VimOutcome::Search;
         }
         // At the first or last line `k` and `j` are the composer's Up and
         // Down (queued inputs, then the history).

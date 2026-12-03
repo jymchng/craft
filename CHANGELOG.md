@@ -31,6 +31,14 @@ All notable changes to this project are documented here, following
   - An input enters the prompt history when it is sent or taken back, not when it is queued, so
     `/unqueue` leaves no entry behind. History stores the text as sent (collapsed pastes
     expanded).
+  - **Cleared drafts** (Ctrl+C, Esc Esc) are kept in memory for this run only, the newest ten,
+    and are no longer written to the prompt history store. Up still brings them back, also
+    after a send.
+  - **History order**: Up meets the open session's inputs first, then those of the workspace's
+    other sessions (each by time). It used to walk the workspace's inputs by time alone.
+  - A queued input keeps its collapsed pastes: the queue and a take back show the
+    `[Pasted text #N +L lines]` placeholder; the full text is sent.
+  - Vim mode: `/` in NORMAL mode opens the history search.
   - Queued inputs are listed dimmed at the end of the conversation with
     `⎿  Queued · ctrl+x ctrl+s to send now`; the placeholder becomes
     `Press up to edit queued messages`.

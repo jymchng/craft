@@ -34,8 +34,12 @@ See the "Progress" list at the end of this file; it is updated with every commit
 | 15 | `dispatch/mod.rs` `clear_on_double_escape`, `ConversationUi::clear_armed` |
 | 17 | `dispatch/mod.rs` `submit`, `send_turn`, `flush_queue`, `take_queued_messages`, `take_back_queue` |
 | 18 | `composer.rs` `render_queue`, `send_now_keys`, `queue_rows`; `MAX_QUEUE_ROWS` = 4 |
-| 20 (part) | `components/vim.rs` `VimOutcome::Vertical`; the screen turns it into `ComposerAction::Up/Down` |
-| 23 (part) | `dispatch/mod.rs` `restore_unanswered_prompt` |
+| 16 | `Editor::remember_cleared`, `cleared`, `CLEARED_DRAFTS`; `dispatch/mod.rs` `clear_or_quit`, `clear_on_double_escape` |
+| 19 | `state/ui.rs` `TypedDraft`, `QueuedInput::typed` / `shown`, `ConversationUi::submitted`; `dispatch/mod.rs` `submit`, `send_turn`, `send_now`, `take_back_queue`; `composer.rs` `render_queue` |
+| 20 | `components/vim.rs` `VimOutcome::Vertical` and `VimOutcome::Search`; the screen turns them into `ComposerAction::Up/Down` and the `history_search` screen action |
+| 21 | `Editor::walk` (other sessions by time, then the open session by time), used by `history_prev`, `history_next`, `history_position` |
+| 23 (part) | `dispatch/mod.rs` `restore_unanswered_prompt`; Up after an interrupt recalls the prompt through the history (test only) |
+| 24, 25 | tests only (`a_childs_view_never_takes_back_the_parents_queue`, `left_leaves_the_queue_alone`) |
 
 Tests: `components/editor.rs` (unit and property tests), `dispatch/composer_keys_tests.rs`
 (one test per acceptance criterion and per difference; each cites its cell, difference and
@@ -59,14 +63,16 @@ probe), `testing/snapshot_tests.rs` (`queued_*`, `history_rule_*`), and updated 
 
 ## Remaining work
 
-- Δ16 cleared-draft ring (in memory, ten entries) instead of the persistent history.
-- Δ19 paste placeholders kept in queued and recalled entries.
-- Δ20 vim NORMAL `/` for history search.
-- Δ21 session-first history ordering.
-- Δ22 `!` shell mode (out of scope).
-- Δ23 second half: remove the interrupted turn (rewind) when the prompt is given back, and Up
-  after an interrupt restoring and rewinding.
-- Δ24 a test for take-back in a child view; Δ25 `←` with a queue.
+Everything below needs the daemon or the protocol; none of it is TUI-only.
+
+- Δ22 `!` shell mode: the mode itself is missing (parity row `T-BANG-01`, daemon: run a user
+  shell command into context). Its history and take-back rules follow it.
+- Δ23 second half: removing the interrupted turn when the prompt is given back or recalled.
+  craft's conversation rewind is a fork into a new session (`session.rewind`, ADR 0021), which
+  a plain Esc or Up must not trigger; an in-place conversation rewind is a daemon change.
+- Δ19 leftovers: image chips (image input does not exist), and placeholders in recalled
+  history entries (the history stores the text as sent).
+- Δ25: what Left does with a queue waits for the hub to define backgrounding with a queue.
 - Send now does not move running shell commands or subagents to the background (daemon, `MSG-27`).
 - A daemon-owned queue (visible to other clients, exact tool-round delivery) needs a protocol
   addition; nothing was changed in the daemon.

@@ -195,9 +195,36 @@ pub struct QueuedInput {
     /// The input goes to the running turn once a tool call finishes after
     /// that; [`QueuedInput::AT_TURN_END`] keeps it for the end of the turn.
     pub mark: u64,
+    /// The input as it was typed, when it holds collapsed pastes: the
+    /// queue shows this and a take back restores it, placeholders included.
+    /// `text` is always what is sent.
+    pub typed: Option<TypedDraft>,
+}
+
+/// A draft as typed: placeholders in the text, their content beside it.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct TypedDraft {
+    /// The text with `[Pasted text #N +L lines]` placeholders.
+    pub text: String,
+    /// The collapsed pastes the placeholders stand for, by number.
+    pub pastes: Vec<(u32, String)>,
+}
+
+impl TypedDraft {
+    /// The text with every placeholder replaced by its content.
+    #[must_use]
+    pub fn expanded(&self) -> String {
+        expand_placeholders(&self.text, &self.pastes)
+    }
 }
 
 impl QueuedInput {
+    /// What the queue shows and a take back restores: the input as typed.
+    #[must_use]
+    pub fn shown(&self) -> &str {
+        self.typed.as_ref().map_or(&self.text, |typed| &typed.text)
+    }
+
     /// A [`QueuedInput::mark`] that no tool call can pass: the input waits
     /// for the end of the turn.
     pub const AT_TURN_END: u64 = u64::MAX;
@@ -325,6 +352,10 @@ pub struct ConversationUi {
     pub search: Option<HistorySearch>,
     /// Large pastes shown as placeholders in the composer, by number.
     pub pastes: Vec<(u32, String)>,
+    /// The draft being submitted, as typed, when it holds collapsed pastes.
+    /// Set by the submission and taken by the send that follows it, which
+    /// keeps it with the input if that is queued.
+    pub submitted: Option<TypedDraft>,
     /// Number of the next collapsed paste.
     pub next_paste: u32,
     /// Approval prompt selection and comment.
@@ -452,13 +483,17 @@ impl ConversationUi {
     /// content.
     #[must_use]
     pub fn expand_pastes(&self, text: &str) -> String {
-        let mut out = text.to_owned();
-        for (number, content) in &self.pastes {
-            let lines = content.lines().count();
-            out = out.replace(&paste_placeholder(*number, lines), content);
-        }
-        out
+        expand_placeholders(text, &self.pastes)
     }
+}
+
+fn expand_placeholders(text: &str, pastes: &[(u32, String)]) -> String {
+    let mut out = text.to_owned();
+    for (number, content) in pastes {
+        let lines = content.lines().count();
+        out = out.replace(&paste_placeholder(*number, lines), content);
+    }
+    out
 }
 
 /// The placeholder shown in the composer for collapsed paste `number`

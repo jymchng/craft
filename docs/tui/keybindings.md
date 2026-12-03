@@ -251,10 +251,12 @@ Notes:
   an empty composer and nothing stashed, Ctrl+S still opens the sessions.
 * **Vim mode** (`editor_mode = "vim"`) adds normal and visual modes to the
   composer: `h l j k w b e 0 ^ $ gg G`, counts, `d c y` with motions and
-  doubled, `x X D C s S r p P u`, `i a I A o O`, `v`. These keys are the vim
+  doubled, `x X D C s S r p P u`, `i a I A o O`, `v`; `/` in normal mode opens
+  the history search, and `k` / `j` at the first / last line are Up / Down. These keys are the vim
   model's own, like the editing keys below.
-* **Ctrl+C** clears the draft and keeps it in the history (Up brings it
-  back). In the history search it cancels the search and restores the input
+* **Ctrl+C** clears the draft and keeps it for Up, like Esc twice. The
+  newest ten cleared drafts stay reachable while craft runs, also after an
+  input was sent; they are not written to the prompt history store. In the history search it cancels the search and restores the input
   as it was. With an empty draft the first press asks, and a second press
   within 800 ms leaves. Leaving only detaches this client.
 * **History search** (Ctrl+R): typing narrows, Ctrl+R again goes to an older

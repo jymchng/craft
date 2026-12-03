@@ -32,9 +32,19 @@ not listed there has only been written, not executed.
 
 | Command | Result |
 |---|---|
-| `cargo test -p craft-config` | pass (before the merge) |
-| `cargo test -p craft-permissions --test scratch` | 20 passed (before the merge) |
-| `cargo test -p craft-tools --lib scratch` | 8 passed (before the merge) |
+| `cargo check -p craft-tools -p craft-runtime -p craft-application -p craft-protocol -p craft-server -p craft-daemon -p craft-tui --all-targets` | exit 0 (at `9a54137`, before the later test files) |
+| `cargo test -p craft-config` | pass (57 unit + 21 loader) |
+| `cargo test -p craft-permissions` | pass, all targets (`tests/scratch.rs`: 20) |
+| `cargo test -p craft-tools --lib scratch` | 8 passed |
+| `cargo test -p craft-tools --test scratch --test builtin_shell --test builtin_fs` | 6 + 13 + 13 passed |
+
+The integration branch `origin/worktree-agent-aaa3567c50192b347` was still at `14ec5d2` (this
+branch's base) when last fetched and no `integration-wave-2` tag existed, so there was nothing
+to merge. Fetch again before the final gates.
+
+The remaining commands of "Still to run" item 2 are driven by
+`/tmp/craft-scratch-work/run_tests.sh` (log `/tmp/craft-scratch-tests.log`); that script is not
+in the repository, the list below is what it runs.
 
 ### Still to run or do
 

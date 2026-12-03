@@ -36,6 +36,7 @@ mod hub;
 mod instructions;
 mod invocation;
 mod item;
+mod memory;
 mod messaging;
 mod permission;
 mod process;
@@ -127,6 +128,7 @@ pub(crate) async fn route(call: &Call<'_>, request: Request) -> HandlerResult<Re
         "instructions" => instructions::handle(call, request).await,
         "replay" => replay::handle(call, request).await,
         "trace" | "span" => trace::handle(call, request).await,
+        "memory" => memory::handle(call, request).await,
         _ => unsupported::handle(call, request).await,
     }
 }

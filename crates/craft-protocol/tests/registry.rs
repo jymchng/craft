@@ -210,6 +210,7 @@ fn every_prd_namespace_has_methods() {
                 || ns == "diagnostics"
                 || ns == "files"
                 || ns == "instructions"
+                || ns == "memory"
                 || DEBUGGING_NAMESPACES.contains(&ns)
                 || BACKGROUND_NAMESPACES.contains(&ns)
                 || ["feed", "hub"].contains(&ns),

@@ -23,6 +23,7 @@
 //! | `replay` | [`ReplayManifest`], [`ReplayMode`] |
 //! | `capture` / `retention` / `redaction` | [`CapturePolicy`], [`RetentionPolicy`], [`RedactionRecord`] |
 //! | `recovery` | [`IncompleteOperation`], [`RecoveryClass`], [`classify_incomplete`] |
+//! | `memory` | [`MemoryEntry`], [`MemoryRevision`], [`MemoryChange`], [`MemoryScope`] (agentic memory, WP12) |
 //! | `transcript` | [`TranscriptEntryKind`], [`MessageLifecycle`] (views over [`Item`]) |
 
 mod agent;
@@ -35,6 +36,7 @@ mod common;
 mod execution;
 mod item;
 mod lease;
+mod memory;
 mod message;
 mod permission;
 mod process;
@@ -83,6 +85,13 @@ pub use item::{
     ToolCallPayload, ToolResultPayload, UserMessage,
 };
 pub use lease::{ExecutionLease, FencingToken};
+pub use memory::{
+    AgentMemoryOwner, ApplicableScopes, ClaimCheckResult, ClaimKind, LinkRelation, LinkSource,
+    MAX_CLAIM_VALUE_LEN, MAX_MEMORY_DESCRIPTION_CHARS, MAX_MEMORY_NAME_LEN, MemoryActor,
+    MemoryChange, MemoryChangeKind, MemoryClaim, MemoryClaimCheck, MemoryContent, MemoryEntry,
+    MemoryLink, MemoryName, MemoryOrigin, MemoryRevision, MemoryScope, MemoryScopeKind,
+    MemoryStatus, MemoryType,
+};
 pub use message::{
     DeliveryOutcome, IdleWatch, MAX_MESSAGE_BODY_BYTES, MAX_SENDER_NAME_CHARS, MessagePayload,
     MessageRelation, MessageSender, MessageType, SHORT_ID_LEN, SenderKind, clean_sender_name,

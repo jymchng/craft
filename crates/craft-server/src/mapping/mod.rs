@@ -27,6 +27,7 @@ pub mod event_payload;
 pub mod execution;
 pub mod invocation;
 pub mod item;
+pub mod memory;
 pub mod permission;
 pub mod process;
 pub mod project;

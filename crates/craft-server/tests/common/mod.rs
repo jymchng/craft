@@ -32,6 +32,8 @@ pub struct Options {
     /// Enable the agent-hub store (feed, attention, preferences) over the
     /// harness's memory backend.
     pub hub: bool,
+    /// Attach the agentic memory service over the harness store (`memory.*`).
+    pub memory: bool,
 }
 
 impl Default for Options {
@@ -43,6 +45,7 @@ impl Default for Options {
             extensions: |_| ServiceExtensions::default(),
             skills: None,
             hub: false,
+            memory: false,
         }
     }
 }
@@ -94,6 +97,14 @@ impl TestServer {
             .relay(relay);
         if let Some(skills) = opts.skills {
             builder = builder.skill_catalog(skills);
+        }
+        if opts.memory {
+            builder = builder.memory_service(Arc::new(
+                craft_application::services::AgenticMemoryService::new(
+                    Arc::clone(&harness.ctx),
+                    Arc::new(harness.store.clone()),
+                ),
+            ));
         }
         let server = builder.build().unwrap();
         let handle = server.serve().await.unwrap();

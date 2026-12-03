@@ -48,6 +48,7 @@ mod events;
 mod file_snapshots;
 mod hub;
 mod instructions;
+mod memories;
 mod misc;
 mod records;
 mod runtime;
@@ -76,6 +77,8 @@ struct Shared {
     state: Mutex<State>,
     blobs: Mutex<BlobState>,
     hub: Mutex<hub::HubMem>,
+    /// Agentic memory (WP12); apart from `state` so commits do not clone it.
+    memories: Mutex<memories::MemoriesState>,
     clock: Arc<dyn Clock>,
 }
 
@@ -108,6 +111,7 @@ impl MemoryStore {
                 state: Mutex::new(State::default()),
                 blobs: Mutex::new(BlobState::default()),
                 hub: Mutex::new(hub::HubMem::default()),
+                memories: Mutex::new(memories::MemoriesState::default()),
                 clock,
             }),
             partial_stream_policy: PartialStreamPolicy::default(),

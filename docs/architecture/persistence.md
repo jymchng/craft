@@ -67,6 +67,30 @@ replayed activation is a no-op. Purely additive; numbers 20 to 22 are reserved b
 (`0020_memory`, `0021_memory_search`). Instruction files themselves are never stored: they are
 re-read from the workspace on every request (see `docs/architecture/memory.md`).
 
+Version 20 (`0020_memory.sql`, WP12, `docs/architecture/memory.md`) adds agentic memory. It is
+purely additive and independent of every earlier version (versions 10 and 11 are background work and
+the agent hub, 22 is instruction activations; the runner applies missing versions by number). Tables, all `STRICT`:
+
+| Table | Holds | Notes |
+|---|---|---|
+| `memory_entries` | current state of each entry: typed `scope_kind`, `scope_id`, `name`, `memory_type`, `status`, `revision`, `change_seq`, timestamps, and the JSON `doc` (authoritative) | partial unique index `(scope_kind, scope_id, name) WHERE status = 'active'`: one active entry per name and scope, tombstones free the name |
+| `memory_revisions` | one row per revision, `PRIMARY KEY (memory_id, revision)`, full content in `doc`, `content_sha256`, `change_seq` (unique), actor and session/turn/tool ids | append-only: a trigger rejects `UPDATE`; only an owner-level purge (later task) may delete |
+| `memory_links` | links of the **current** revision, for backlink queries (`to_name` index) | replaced on every revision; each revision's own links stay in its `doc` |
+| `memory_claims` | path and symbol claims of every revision with the latest check (`last_checked_at`, `last_result`) | a check updates only the rows of the revision it checked |
+| `memory_changes` | the global change feed: `change_seq` primary key, entry, revision, kind, scope, name, time; never a body | indexed by `(scope_kind, scope_id, change_seq)` for scope-filtered reads |
+| `memory_feed` | one row: `head_seq` (highest sequence ever assigned, never reused) and `floor_seq` (highest pruned sequence) | sequences are allocated from `head_seq` inside the write transaction |
+
+Every memory write is one `BEGIN IMMEDIATE` transaction: preconditions (expected revision,
+status, active-name uniqueness), the entry row, the revision row, derived link and claim rows, the
+change row and the new head commit together. **Change-feed retention**: `prune_changes(through)`
+deletes feed rows up to `through` (clamped to the head) and raises the floor; revisions are never
+touched, so history and replay (`list_as_of`) are unaffected. **Floor semantics**: a cursor
+`since` is valid when `floor <= since <= head`; below the floor the reader gets a typed resync
+(`cursor_expired`), above the head a typed resync (`cursor_invalid`), each naming `resync_from` =
+the head; never an empty page that would skip changes. No pruning job exists yet: the feed grows
+by one small row per memory write until a retention workflow calls `prune_changes`.
+
+```mermaid
 ```mermaid
 erDiagram
     projects ||--o{ workspaces : "FK"
@@ -450,5 +474,6 @@ sort B-trees.
 | `tests/migrations.rs` | fresh database has every table; upgrade from the frozen version-1 schema (`tests/fixtures/v0`) preserves rows and writes the pre-migration backup, both with a synthetic version 2 and with the real `0002_api_tokens`; upgrade of a version-1 database with rows to the full embedded set, whose background tables are then usable; API token records survive a restart and malformed digests or a duplicate configuration reference are refused; checksum tampering; interrupted migration; newer-than-binary database; a lower-numbered migration shipped after a higher one is applied (`{1, 3}` to `{1, 2, 3}`, read-only pending check, backup); frozen baseline equals the embedded migration |
 | `tests/storage.rs` | historical ephemeral rows stay readable after appends of their type are refused; restart persistence (graceful and not), rollback atomicity under injected failure (failing precondition, trigger-injected SQL error), 64-appender stress, 32-way turn-lease / approval / idempotency races, recovery-generation and worker-slot races, readers vs writer, read-only and quota ("disk full") behaviour, corruption detection, backup, opaque future events, archive + dedupe + outbox, redaction, streaming snapshots, error hygiene, id encoding, session delete cascade |
 | `tests/file_snapshots.rs` | migration 0004: the `FileSnapshotRepo` on a fresh database (first pre-image wins, post-images, idempotent caveats, pruning and blob references, rewind records), persistence across a reopen, upgrade from the frozen version-1 schema with rows kept |
+| `tests/memory.rs` | migration 0020: the agentic-memory repository contract (`craft_application::contract::memory`: every scope kind, name uniqueness, revisions and `expected_revision`, tombstone and recreate, restore and undelete, links and backlinks, claim checks, change-feed order and paging, cursor below the floor and above the head, `list_as_of`, concurrent writers) on a temp-file and an in-memory database; fresh schema; restart persistence (sequences never reused); append-only revisions and the active-name index enforced by the schema; upgrade from the previous schema and from the frozen version-1 fixture with rows kept |
 | `tests/instruction_activations.rs` | migration 0022: the `InstructionActivationRepo` on a fresh database (activation order, idempotent per session and path, sessions independent), the same scenario on the in-memory double, malformed rows refused by the schema, persistence across a reopen, upgrade from the frozen version-1 schema with rows kept and a backup taken |
 | `tests/plans.rs` | `EXPLAIN QUERY PLAN` of the hot queries on 50k events / 5k items |

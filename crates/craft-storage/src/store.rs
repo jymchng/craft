@@ -59,6 +59,7 @@ const EMBEDDED: &[(i64, &str, &str)] = &[
         include_str!("../migrations/0010_background_work.sql"),
     ),
     (11, "hub", include_str!("../migrations/0011_hub.sql")),
+    (20, "memory", include_str!("../migrations/0020_memory.sql")),
     (
         22,
         "instruction_activations",

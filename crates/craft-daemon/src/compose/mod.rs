@@ -37,8 +37,8 @@ use craft_application::ports::{
     IdGenerator, InstructionActivationRepo, RandomIdGenerator, UsageRepo,
 };
 use craft_application::services::{
-    Collaborators, ControlsConfig, MessagingLimits, ServiceContext, ServiceExtensions,
-    ServiceLimits, Services,
+    AgenticMemoryService, Collaborators, ControlsConfig, MessagingLimits, ServiceContext,
+    ServiceExtensions, ServiceLimits, Services,
 };
 use craft_config::{CraftConfig, CraftPaths, WorkerMode};
 use craft_domain::clock::{Clock, SystemClock};
@@ -52,7 +52,8 @@ use craft_storage::SqliteStore;
 
 use crate::adapters::{
     ExecutorInstructionFiles, ExecutorWorkspaceInspector, InstructionSettings,
-    ManagedProcessControl, ProcessEventRecorder, RegistryModelCatalog, SkillsAdapter,
+    ManagedProcessControl, ProcessEventRecorder, RedactorSecretDetector, RegistryModelCatalog,
+    SkillsAdapter,
 };
 use crate::error::DaemonError;
 use craft_runtime::context::InstructionFiles;
@@ -141,6 +142,9 @@ pub struct Composition {
     pub skills: SkillsAdapter,
     /// Checkpoints and rewind (ADR 0021).
     pub rewind: Arc<craft_application::services::RewindService>,
+    /// Agentic memory (WP12): the service behind `memory.*`, over the SQLite
+    /// store, refusing secrets with the shared redactor.
+    pub memory: Arc<AgenticMemoryService>,
 }
 
 impl std::fmt::Debug for Composition {
@@ -263,6 +267,13 @@ pub async fn build(
         // Agent hub: feed, attention, preferences, activity and usage (ADR 0022).
         .with_hub_state(Arc::new(storage.store.clone()));
 
+    // Agentic memory: entries in the daemon database; secrets refused with the
+    // same redactor the logs use (it knows runtime-registered secrets).
+    let memory = Arc::new(
+        AgenticMemoryService::new(Arc::clone(&ctx), Arc::new(storage.store.clone()))
+            .with_detector(Arc::new(RedactorSecretDetector::new(Arc::clone(&redactor)))),
+    );
+
     // One fenced gateway for the worker(s) and the tools' live output.
     let gateway = runtime::store_gateway(
         &storage.ports,
@@ -373,6 +384,7 @@ pub async fn build(
         mcp,
         skills,
         rewind: checkpoints.service,
+        memory,
     })
 }
 

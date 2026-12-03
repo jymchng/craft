@@ -26,6 +26,7 @@ pub mod facade;
 pub mod file_references;
 pub mod hub;
 pub mod instructions;
+pub mod memory;
 pub mod messaging;
 pub mod orchestration;
 pub mod overview;
@@ -87,6 +88,11 @@ pub use hub::{
     SubscriptionFilter, SubscriptionFrame, SubscriptionHub,
 };
 pub use instructions::{InstructionService, InstructionsView, session_activations};
+pub use memory::{
+    AgenticMemoryService, ExportedFile, ImportConflict, ImportFile, ImportOutcome, ImportRequest,
+    ImportResult, MemoryAccess, MemoryContext, MemoryListFilter, MemoryServiceConfig,
+    TransferLimits,
+};
 pub use messaging::{
     IdleWatchView, MessageOrigin, MessagingLimits, MessagingService, PeerDirectory, PeerEntry,
     SendMessage, SentMessage,

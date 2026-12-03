@@ -185,6 +185,9 @@ pub struct ServerShared {
     pub rewind: Option<Arc<craft_application::services::RewindService>>,
     /// Background-work port (`monitor.*`, `tool.background`).
     pub background: Arc<dyn BackgroundControl>,
+    /// Agentic memory (WP12); `None` answers `memory.*` with
+    /// `unsupported_capability`.
+    pub memory: Option<Arc<craft_application::services::AgenticMemoryService>>,
     /// Instance facts.
     pub info: ServerInfo,
     /// Drain coordination.

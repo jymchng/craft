@@ -11,9 +11,10 @@ use craft_protocol::error::ErrorCode;
 use craft_protocol::events::event_types;
 use craft_protocol::ids::{
     AgentId, ApprovalId, ArtifactId, AttachmentId, CheckpointId, ClientId, ConnectionId,
-    DelegationId, EventId, ExecutionId, ExecutorId, ItemId, MessageId, PolicyId, ProcessId,
-    ProjectId, ProviderInvocationId, ReplayId, RuntimeId, SessionId, SubscriptionId, TokenId,
-    ToolExecutionId, ToolInvocationId, TurnId, UserId, WorkerId, WorkspaceId, WorkspaceSnapshotId,
+    DelegationId, EventId, ExecutionId, ExecutorId, ItemId, MemoryId, MessageId, PolicyId,
+    ProcessId, ProjectId, ProviderInvocationId, ReplayId, RuntimeId, SessionId, SubscriptionId,
+    TokenId, ToolExecutionId, ToolInvocationId, TurnId, UserId, WorkerId, WorkspaceId,
+    WorkspaceSnapshotId,
 };
 use craft_protocol::methods::{AccessRequirement, Idempotency, Method};
 
@@ -92,6 +93,7 @@ fn every_id_prefix_and_capability_is_documented() {
         ProviderInvocationId::PREFIX,
         ToolInvocationId::PREFIX,
         ReplayId::PREFIX,
+        MemoryId::PREFIX,
     ] {
         assert!(
             protocol.contains(&format!("`{prefix}`")),

@@ -436,7 +436,8 @@ impl Screen for AgentsScreen {
                 ui.hub.input.handle_key(*chord);
             }
             UiAction::Paste(text) => {
-                if !ui.hub.input.insert_str(text) {
+                let fitted = ui.hub.input.insert_str(text);
+                if !fitted {
                     return vec![TuiAction::notify(
                         NoticeLevel::Warn,
                         "The pasted text was truncated to the input limit",

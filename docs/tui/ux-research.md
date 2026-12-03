@@ -307,6 +307,20 @@ These are the structural habits of the interface. Sections 8–13 give the detai
 - **[Observed]** In the detailed transcript each assistant message gets a right-aligned
   `<time> <model>` stamp and reasoning summaries appear as `∴ <summary>` lines.
 
+#### 8.1.1 User-message band: what is not yet known (2026-12-03)
+
+The observation above comes from plain-text captures. None of the raw SGR captures in `research-captures/` (`07-markdown-rendering.ansi`, `13-permission-edit-diff.ansi`) contains a user message, so these details are unverified:
+
+- whether the band spans the full pane width or ends at the text;
+- whether the `❯` glyph sits on the band;
+- whether a padding row is drawn above and below the message;
+- the exact foreground colour, and how inline code is coloured on the band;
+- what Claude Code draws on a 16-colour terminal (it is believed to keep a visible band).
+
+`scripts/research/capture-user-message.sh` (run by the owner, isolated config, sandbox and tmux socket) records `research-captures/97-user-message-band.{ansi,txt}` with one short and one wrapping message to settle them.
+
+Comparison with craft at the time of writing: craft draws the `❯` mark and a band as wide as the widest line, in `#2a2d36`, which is darker than 256-colour 237 (about `#3a3a3a`). Craft detects colour depth from `COLORTERM` and `TERM`; when neither indicates 256 or 24-bit colour (for example tmux with `TERM=screen`), it assumes 16 colours and drops subtle background bands, so the user message is shown as bold text only.
+
 ### 8.2 Markdown (capture `07-markdown-rendering`)
 
 | Element | Rendering |

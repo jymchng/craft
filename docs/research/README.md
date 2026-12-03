@@ -14,6 +14,7 @@ Evidence labels used throughout: **Observed** (seen hands-on in a terminal),
 
 | Document | Subject | Status |
 |---|---|---|
+| [sxh-exchange.md](sxh-exchange.md) | Split of Claude Code studies with the sxh project; read sxh `docs/cc-parity/research/craft-exchange.md` before any new study | active |
 | [codex-architecture.md](codex-architecture.md) | OpenAI Codex app-server architecture | complete |
 | [opencode-architecture.md](opencode-architecture.md) | OpenCode server/client architecture | complete |
 | [architectural-comparison.md](architectural-comparison.md) | Codex vs OpenCode vs Craft | complete |

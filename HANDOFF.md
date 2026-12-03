@@ -1,41 +1,54 @@
 # HANDOFF: WP12 T4 (memory tool, index, recall, verifier)
 
-- Branch: `worktree-agent-a802bc8e44792d276`
-- Base: T1 + T3 (merged in `ae6a57c`), and **`integration-wave-1` merged** (see "Resume state").
-- Status: **in progress** (resumed after an account switch; gates running).
+**Finished; ready for integration wave 3.**
 
-## Resume state (newest first)
+- Branch: `worktree-agent-a802bc8e44792d276` (pushed to `origin`)
+- Base: T1 + T3 (merged in `ae6a57c`) and `integration-wave-1` (merged in `bb2116a`).
+- `Cargo.lock` is not committed by this branch beyond the tag's version; the coordinator
+  regenerates it (this branch needs the `craft-memory` entries).
 
-1. `integration-wave-1` is merged. Conflicts were the method count in
-   `crates/craft-protocol/tests/debugging.rs` (union: `+ 1 + 11`, 136 methods) and the two generated
-   docs (`docs/api/events.md`, `docs/api/implementation-status.md`). The generated docs were taken
-   from the tag and **must be regenerated**:
-   `CRAFT_BLESS=1 cargo test -p craft-server --test status_doc --test event_conformance`
-   (expected: 136 methods, 96 event types). Check `git diff docs/api` afterwards and commit.
-2. `ccfa39e` flipped 1470 files to mode 100755 by accident; the next commit restores them
-   (`git diff --summary integration-wave-1 HEAD | grep 'mode change'` must print nothing).
-3. `CHANGELOG.md` has the agentic memory entry.
-4. The gate script is the "Next steps" list below, run in order with `CARGO_INCREMENTAL=0`.
-   Results are recorded under "Gate results" once they exist. Nothing below has been re-run on the
-   merged tree unless "Gate results" says so.
+## What happened after the account switch
 
-## Gate results (merged tree, head `4c07e31` or later, `CARGO_INCREMENTAL=0`)
+1. `e35204d` restores file modes: `ccfa39e` had flipped 1470 files to 100755 by accident.
+   `git diff --summary integration-wave-1 HEAD | grep 'mode change'` prints nothing.
+2. `bb2116a` merges `integration-wave-1`. Conflicts:
+   - `crates/craft-protocol/tests/debugging.rs`: method count is the union,
+     `87 + NEW_METHODS.len() + 7 + 2 + 3 + 1 + 11` = 136 (the tag's `+ 1` fixes a count that was
+     already one short; the 11 are the `memory.*` methods).
+   - `docs/api/events.md`, `docs/api/implementation-status.md`: regenerated with `CRAFT_BLESS=1`
+     in `4c07e31` (136 methods, 96 event types); hand-written text of both sides is kept.
+3. Numbering: migration `0021_memory_search` is used by no other branch (others: `0010`, `0011`,
+   `0020`, `0022_instruction_activations`). This branch adds no ADR.
+4. Clippy 1.95 fixes: `bf719d5` (craft-memory, craft-tools), `4fbe61c` (craft-runtime), and
+   `0cb30e5` in **craft-provider** (`sse.rs`, `collapsible_match`). The last one is not memory
+   code: the lint fails on `integration-wave-1` itself and blocks clippy of every dependent crate.
+   Behaviour is unchanged.
+5. No test needed a changed count or assertion for the two built-in memory rules or the two
+   new categories. No code bug was found by the stale tests.
+6. `CHANGELOG.md` has the agentic memory entry.
+
+## Gate results (merged tree, `CARGO_INCREMENTAL=0`, load average 45 to 55)
 
 | Command | Result |
 |---|---|
-| `cargo test -p craft-tools --test builtin_memory` | 6 passed |
-| `cargo test -p craft-runtime --test context_memory --test worker_remote` | 5 + 11 passed |
+| `cargo test -p craft-tools --test builtin_memory` | 6 passed (re-run after the lint fix: 6 passed) |
+| `cargo test -p craft-runtime --test context_memory --test worker_remote` | 5 + 11 passed (`context_memory` re-run after the lint fix: 5 passed) |
 | `cargo test -p craft-daemon --test e2e_memory_tool --test e2e_memory` | 3 + 1 passed |
 | `cargo test -p craft-worker --test e2e_worker_memory` (first run ever) | 1 passed |
-| `CRAFT_BLESS=1 cargo test -p craft-server --test status_doc --test event_conformance` | 3 + 8 passed; docs regenerated and committed (136 methods, 96 event types) |
-| `cargo test -p craft-domain -p craft-permissions -p craft-config -p craft-protocol -p craft-memory` | all passed (exit 0) |
+| `CRAFT_BLESS=1 cargo test -p craft-server --test status_doc --test event_conformance` | 3 + 8 passed |
+| the same without `CRAFT_BLESS` (docs are in sync) | 3 + 8 passed |
+| `cargo test -p craft-domain -p craft-permissions -p craft-config -p craft-protocol -p craft-memory` | exit 0, no failure |
+| `cargo test -p craft-memory --lib` (after the lint fix) | 48 passed |
 | `cargo test -p craft-application --test session_memory --test services_memory --test memory_contract` | 8 + 11 + 7 passed |
 | `cargo test -p craft-storage --test memory_search --test memory --test migrations` | 5 + 7 + 11 passed |
 | `cargo test -p craft-runtime --lib` | 60 passed |
-| `craft-daemon --lib --test adapters_approval --test e2e_permission_modes --test e2e_tools --test e2e_skills --test e2e_children` | pending |
-| clippy `-D warnings` (list in "Next steps", plus `craft-protocol`, `craft-server`, `craft-domain`) | pending |
-| `cargo fmt --all --check` | pending |
-| `cargo test -p craft-server --test status_doc --test event_conformance` without `CRAFT_BLESS` | pending |
+| `cargo test -p craft-daemon --lib --test adapters_approval --test e2e_permission_modes --test e2e_tools --test e2e_skills --test e2e_children` | 66 + 8 + 3 + 3 + 1 + 3 passed |
+| `cargo test -p craft-provider sse` (after the `sse.rs` lint fix) | exit 0 (25 lib tests and the matching integration tests) |
+| `cargo clippy --keep-going -p craft-memory -p craft-application -p craft-storage -p craft-tools -p craft-runtime -p craft-daemon -p craft-config -p craft-worker -p craft-protocol -p craft-server -p craft-domain --all-targets --all-features -- -D warnings` | exit 0 |
+| `cargo fmt --all --check` | clean |
+
+Not run here (left to the integration gate): the full workspace test run, `craft-tui`,
+`craft-client`, `craft-e2e`, and clippy for crates outside the list above.
 
 ## Done
 
@@ -53,39 +66,12 @@
 | Config `[memory]` (`enabled`, `auto_recall`, `recall_max_entries`, `recall_max_bytes`; daemon-only) | `craft-config` model/schema/validate |
 | Docs | `docs/architecture/memory.md` (§8 to §16), `agent-runtime.md` (context order), `persistence.md` (0021), `deployment/workers.md`, `getting-started/configuration.md`, `tui/claude-code-parity.md` (WP12 rows) |
 
-## Tests
+## For T5 and later
 
-Passed before the last WIP commit (pre-merge and post-merge where noted):
-
-- `craft-memory` lib (48), `craft-application` `session_memory` (8, post-merge), `services_memory` (T3, 11, post-merge), `memory_contract`
-- `craft-storage` `memory_search`, `memory`, `migrations` (pre-merge; storage unchanged by the merge)
-- `craft-tools` `builtin_memory`: 5/6 post-merge; the failing one (`view` of a deleted name now returns the tombstone under T3) is fixed in `4172ef8`, **not yet re-run**
-- `craft-runtime` `context_memory`: 4/5 post-merge; the failing one hit T3's 100-writes-per-session limit, fixed in `4172ef8` (writes spread over 3 sessions), **not yet re-run**; `worker_remote` passed post-merge
-- `craft-daemon` `e2e_memory_tool` passed **pre-merge** (with the old test service); not yet re-run on T3's service
-- `craft-worker` `e2e_worker_memory` (process mode): **never run yet**
-
-Not run yet: clippy `-D warnings`; the broader regression set (`craft-domain`, `craft-permissions`, `craft-config`, `craft-protocol`, `craft-runtime --lib`, `craft-daemon --lib` + `adapters_approval`, `e2e_permission_modes`, `e2e_tools`, `e2e_skills`, `e2e_children`). Risk: tests that count policies or category lists may see the two new built-in rules / categories.
-
-## Next steps
-
-```bash
-cd /root/rust_projects/craft/.claude/worktrees/agent-a802bc8e44792d276
-cargo fmt --all
-cargo test -p craft-tools --test builtin_memory
-cargo test -p craft-runtime --test context_memory --test worker_remote
-cargo test -p craft-daemon --test e2e_memory_tool --test e2e_memory
-cargo test -p craft-worker --test e2e_worker_memory
-cargo test -p craft-domain -p craft-permissions -p craft-config -p craft-protocol -p craft-memory
-cargo test -p craft-application --test session_memory --test services_memory
-cargo test -p craft-storage --test memory_search --test memory --test migrations
-cargo test -p craft-runtime --lib
-cargo test -p craft-daemon --lib --test adapters_approval --test e2e_permission_modes --test e2e_tools --test e2e_skills --test e2e_children
-cargo clippy -p craft-memory -p craft-application -p craft-storage -p craft-tools -p craft-runtime -p craft-daemon -p craft-config -p craft-worker --all-targets --all-features -- -D warnings
-# when it exists:
-git tag -l integration-wave-1 && git merge integration-wave-1
-```
-
-Do not commit `Cargo.lock` (`git checkout -- Cargo.lock` before committing).
+- Agent scope, `PinnedFacts` and replay of the index (T5); client surfaces (T6).
+- The `memory.search`, `memory.verify`, `memory.purge` and `memory.settings.*` protocol methods
+  are not built; the tool uses the ports directly.
+- Change-feed retention (`prune_changes`) is not scheduled by the daemon.
 
 ## Known limitations
 

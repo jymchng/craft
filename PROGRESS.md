@@ -24,7 +24,7 @@ Every worktree is under `.claude/worktrees/agent-<id>/` on branch `worktree-agen
 | `a22bc0fe633ff00d3` | Sonnet | Study Claude Code's `/usage` family; expand the usage rows of the parity matrix; gap list | **Finished** (`34751e1`, pushed; docs only). 11 rows expanded to 39, plus 1 new (net +29); backlog in study §7. Based on `14ec5d2`: merge 7 later added priced/unpriced fields to `session.usage`, but there is still no price table or cost estimator, so its main finding stands. Waiting for wave 3. |
 | `a855fdbf02ff61297` | Sonnet | Composer Up/Down and queue spec | **Finished** (`738d9a4`, pushed; docs only). 47 spec cells, 25 differences; 6 rows has→partial, 2 new missing rows (no §4.1 recount). Probe `scripts/research/probe-composer-keys.sh` is owner-run, not yet run. |
 | `aabdec75e8df7b805` | Fable | Composer key parity from the composer-keys spec | Code for Δ1–12, 14, 15, 17, 18 (plus parts of 13, 20, 23) written; `cargo check` passes; pushed at `ea857eb`. Tests, snapshots, `UPDATE_DOCS`, fmt and clippy, and the wave 2 merge remain. |
-| `a2b199d970fa53762` | Sonnet | Hands-on subagent panel study in an isolated Claude Code 2.1.335 | The isolated launch worked (`claude-sonnet-5` via the gateway; not refused). Captures `panel-00`–`panel-28` pushed at `1675d7c`. Writing the study, doc and parity updates; a second run for `x`-to-stop and 80x24. |
+| `a2b199d970fa53762` | Sonnet | Hands-on subagent panel study (isolated Claude Code 2.1.335) | **Finished** (`9939bf0`, pushed; docs and 44 captures). New study `claude-code-subagent-panel.md`; parity rows PNL-01–08 added, one row changed from has to partial (no §4.1 recount). Waiting for wave 3. |
 | Fable worktree (configuration profiles) | Fable | Configuration profiles: `[profiles.<name>]`, `--profile` / `CRAFT_PROFILE` / `default_profile` / per-session, `profile.list`, CLI and TUI surfaces, trust rules for project profiles, ADR | Launched 2026-12-03, based on wave 2 `030dd62`. |
 | `a3b0f239e013dd182` | none | WP12 T6: `/memory`, `/remember`, `craft memory` | Finished (`3b48953`). Waiting for wave 3. Before merging, re-bless the generated docs and check the protocol method count. |
 
@@ -45,16 +45,20 @@ Every worktree is under `.claude/worktrees/agent-<id>/` on branch `worktree-agen
 7. Usage parity gaps (usage study §7), after wave 3:
    - P1: a price table and a `CostEstimator` wired in the daemon, with `[pricing]` overrides; until then nothing shows `$0.0000` (the turn summary and the status segment hide cost when unpriced); session-lifetime cost with the child roll-up (`include_children: true`); per-category context reported by the runtime for a `/context` grid; API and wall duration in `session.usage` (`UsageRecord.duration_ms` exists); cache-write tokens kept (dropped in `runtime/agent/model.rs` `to_tokens`);
    - P2: headless `modelUsage` and `duration_api_ms`; `--max-budget-usd` (today `max_cost_micro_usd` is never enforced because cost is 0); provider rate-limit headers and retry state in the TUI; `/stats`; a live token counter; OTel counters (check the suspected `craft_provider_tokens_total` double count).
-8. WP12 T5: compaction, agents and replay for memory. It starts after T4.
-9. TUI follow-ups:
+8. Subagent panel parity (panel study §9). Start after composer key parity lands, since both change TUI dispatch:
+   - P1: focus stays on the panel after Enter, so Up/Down switch between `main` and agents directly (PNL-01); `x` stops at once with no confirmation, Claude Code's stopped-row format, and `x` on the viewed row types into the composer (PNL-02);
+   - P2: Ctrl+X Ctrl+K stop-all with a second-press confirm (PNL-03); layout: the mode line as footer, a blank line, `● main`, then agent rows, with a focus hint that replaces the footer (PNL-04); colours, and the agent description as a chip on the composer's rule (PNL-05); blocked-row text `waiting on N shells, M monitors` and the pill kinds (PNL-06);
+   - P3: the finished-row and `/tasks to see subagents` hints; the `Completed` group (PNL-07, PNL-08).
+9. WP12 T5: compaction, agents and replay for memory. T4 is done; start it after the wave 2 gate, on wave 2 plus T4.
+10. TUI follow-ups:
    - the `/tasks` shell rows and Ctrl+B;
    - the messaging UI (`/peers`, message lines);
    - the `/context` breakdown and priced cost;
    - `/agents` from `agent.definitions.list`.
-10. `permission.update_policy` on the daemon.
-11. Deterministic timing tests, and the SQLite writer starvation finding.
-12. The 49 broken rustdoc links.
-13. The visual tmux parity gate (`docs/tui/parity-verification.md`).
+11. `permission.update_policy` on the daemon.
+12. Deterministic timing tests, and the SQLite writer starvation finding.
+13. The 49 broken rustdoc links.
+14. The visual tmux parity gate (`docs/tui/parity-verification.md`).
 
 ## Open owner questions
 

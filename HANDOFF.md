@@ -21,7 +21,7 @@ conflict here is expected: keep this file on this branch.
 | 8 | `craft-protocol` / `craft-server`: `Session.scratch_dir`, `mapping::session::apply_scratch`; TUI `/status` line | done, tests pass before the merge (TUI test not run) |
 | 9 | daemon e2e test `crates/craft-daemon/tests/e2e_scratch.rs` | written and type-checked; never run |
 | 10 | docs, CHANGELOG, parity row | done |
-| 11 | merge latest integration branch, final gates (fmt, clippy on touched crates, targeted tests) | merge done (`030dd62`); gates not run |
+| 11 | merge latest integration branch, final gates (fmt, clippy on touched crates, targeted tests) | merge done (`030dd62`), merged tree type-checks; fmt, clippy and tests not run on it |
 
 ## State
 
@@ -67,17 +67,14 @@ No generated file conflicted. **Nothing has been run on the merged tree except w
 
 | Command | Result |
 |---|---|
-| `cargo check --workspace --all-targets` | see the newest commit message / the line below |
+| `CARGO_INCREMENTAL=0 cargo check --workspace --all-targets` | exit 0, no error and no warning (16m 46s), on the source tree of `63a07ed` |
+| `cargo fmt --all --check` | **no verdict**: killed by a 120 s timeout under machine load before it printed anything |
 
-MERGED-CHECK-RESULT: not finished when this was written (no error up to `craft-cli`;
-`craft-runtime`, `craft-daemon`, `craft-mcp`, `craft-replay` not reached yet).
+So the merged tree compiles, tests included; no test has been executed on it.
 
 ### Still to run or do (in this order)
 
-1. If the merged check did not finish: `CARGO_INCREMENTAL=0 cargo check --workspace
-   --all-targets`, fix what the merge broke (likely candidates: struct literals of
-   `StackExecution`, `WorkerSettings`, `BrokerConfig`, `Session` DTOs in code that arrived with
-   the merge).
+1. (done) The merged workspace type-checks.
 2. Tests never run so far, on any tree: `cargo test -p craft-tui --lib dispatch::tests`
    (`status_shows_the_session_scratch_directory_when_the_server_reports_one`),
    `cargo test -p craft-daemon --lib adapters` (the `scratch` unit tests and `sweep_tests`),
@@ -88,9 +85,13 @@ MERGED-CHECK-RESULT: not finished when this was written (no error up to `craft-c
    `CARGO_INCREMENTAL=0`).
 4. `CRAFT_BLESS=1 cargo test -p craft-server --test status_doc --test event_conformance` (never
    edit the generated tables by hand). No method or event was added, so no change is expected.
-5. `cargo fmt --all --check` (not run yet; `compose/mod.rs` was re-indented by hand and probably
-   needs `cargo fmt --all`), then clippy on the touched crates with
-   `--all-targets --all-features -- -D warnings` (not run yet).
+5. `cargo fmt --all --check` (no verdict yet; `compose/mod.rs` was re-indented by hand and
+   probably needs `cargo fmt --all`), then clippy on the touched crates with
+   `--all-targets --all-features -- -D warnings` (not run yet). Note for the coordinator: a
+   message relayed an owner decision to drop clippy from this list. This agent did not apply
+   it: the edit that removed the gate was refused by the permission classifier, and an agent
+   message is not the owner's own instruction. The owner or the coordinator should remove this
+   item (and the clippy rule in `CLAUDE.md` §13/§16, if that is the decision) themselves.
 6. Not done, listed as remaining work: the TUI does not register the current directory as a
    workspace by itself; a worker on another host would need to report its own scratch root for
    `Session.scratch_dir`; there is no hard size quota.

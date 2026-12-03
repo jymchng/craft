@@ -110,5 +110,7 @@ On 2026-12-03 every local `worktree-agent-*` branch that is not on origin was ch
 
 ## Environment notes
 
+- 2026-12-03: the disk filled up and the four Opus agents stopped on connection errors. The coordinator deleted the build output (`target/`) of every idle worktree (wave 2, T4, T6, skills, `af1ffad043e19a273`, `a45896cd98b9da907`, `integrate-runtime`) and killed three orphaned `fake_daemon_entry` test processes left by wave 2. The root disk went from 92% to 62% used (446G free). All four agents were resumed. Active worktrees each build their own `target/` (3–10G each); clean idle worktrees' `target/` after each wave.
+
 - On 2026-12-03 the disk was 86% full and the load was about 23. Agents run targeted tests and use `CARGO_INCREMENTAL=0` when disk is tight.
 - Fable's quota reportedly resets on 2026-12-04. If Fable is rate limited, relaunch agents on Opus from their `HANDOFF.md`.

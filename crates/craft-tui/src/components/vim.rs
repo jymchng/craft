@@ -13,8 +13,9 @@
 //!   `x X D C s S r p P u`; `i a I A o O` enter insert mode;
 //! * visual mode: motions extend, `d x y c` act on the selection.
 //!
-//! `j` and `k` at the first and last line browse the history like Up and
-//! Down. Keys with Ctrl or Alt pass through to the usual editing keys; any
+//! `j` and `k` at the first and last line are the composer's Up and Down
+//! (queued inputs, then the history): [`VimOutcome::Vertical`].
+//! Keys with Ctrl or Alt pass through to the usual editing keys; any
 //! other unknown key in normal mode is ignored (never typed). Esc leaves
 //! insert or visual mode; in normal mode the caller gives Esc its usual
 //! meaning (interrupt the turn).
@@ -48,6 +49,10 @@ pub enum VimOutcome {
     Handled,
     /// Not a vim key in this mode: the caller applies its usual editing.
     PassThrough,
+    /// `k` on the first line or `j` on the last one in normal mode: the
+    /// caller applies its Up (`true`) or Down, which knows about queued
+    /// inputs and the history.
+    Vertical(bool),
 }
 
 /// Vim state of the composer: mode, pending operator, count, register.
@@ -271,6 +276,16 @@ impl Vim {
             self.count = Some(count.min(MAX_COUNT));
             return VimOutcome::Handled;
         }
+        // At the first or last line `k` and `j` are the composer's Up and
+        // Down (queued inputs, then the history).
+        if self.mode == VimMode::Normal && matches!(key, 'k' | 'j') {
+            let (row, _) = editor.cursor();
+            let up = key == 'k';
+            if (up && row == 0) || (!up && row + 1 >= editor.lines().len()) {
+                self.count = None;
+                return VimOutcome::Vertical(up);
+            }
+        }
         if self.mode == VimMode::Visual {
             self.visual(editor, key);
         } else {
@@ -317,18 +332,6 @@ impl Vim {
         if let Some(row) = line {
             editor.set_cursor(row, 0);
             return;
-        }
-        // At the first or last line j and k browse the history (Up/Down).
-        let (row, _) = editor.cursor();
-        if self.mode == VimMode::Normal {
-            if motion == 'k' && row == 0 {
-                editor.history_prev();
-                return;
-            }
-            if motion == 'j' && row + 1 >= editor.lines().len() {
-                editor.history_next();
-                return;
-            }
         }
         if let Some((row, col)) = Self::target(editor, motion, count) {
             editor.set_cursor(row, col);
@@ -742,19 +745,32 @@ mod tests {
         assert_eq!(editor.cursor(), (0, 1));
     }
 
+    // `k` and `j` at the edges used to call the editor's history directly.
+    // They are now handed to the composer, whose Up and Down take queued
+    // inputs back before they browse the history (composer-keys spec
+    // difference 20); the end-to-end case is
+    // `vim_k_and_j_at_the_edges_are_up_and_down` in the dispatcher tests.
     #[test]
-    fn j_and_k_at_the_edges_browse_the_history() {
+    fn j_and_k_at_the_edges_are_the_composers_up_and_down() {
         let mut editor = Editor::default();
         editor.insert_str("older");
         editor.take();
-        editor.insert_str("draft");
+        editor.insert_str("one\ntwo");
+        editor.set_cursor(0, 0);
         let mut vim = Vim {
             mode: VimMode::Normal,
             ..Vim::default()
         };
-        keys(&mut vim, &mut editor, "k");
-        assert_eq!(editor.text(), "older");
-        keys(&mut vim, &mut editor, "j");
-        assert_eq!(editor.text(), "draft");
+        let press = |vim: &mut Vim, editor: &mut Editor, c: char| {
+            vim.handle_key(editor, KeyChord::plain(KeyCode::Char(c)))
+        };
+        assert_eq!(press(&mut vim, &mut editor, 'k'), VimOutcome::Vertical(true));
+        assert_eq!(editor.text(), "one\ntwo", "vim itself recalls nothing");
+        assert_eq!(press(&mut vim, &mut editor, 'j'), VimOutcome::Handled);
+        assert_eq!(editor.cursor(), (1, 0), "inside the text j moves");
+        assert_eq!(press(&mut vim, &mut editor, '3'), VimOutcome::Handled);
+        assert_eq!(press(&mut vim, &mut editor, 'j'), VimOutcome::Vertical(false));
+        assert_eq!(press(&mut vim, &mut editor, 'k'), VimOutcome::Handled);
+        assert_eq!(editor.cursor(), (0, 0), "the count did not linger");
     }
 }

@@ -327,12 +327,23 @@ fn on_failure(cx: &mut Cx<'_>, request: ClientRequest, failure: TuiFailure) {
                     key: key.clone(),
                     text: text.clone(),
                     skills: skills.clone(),
+                    mark: crate::state::QueuedInput::AT_TURN_END,
                 });
                 conversation.queue_paused = true;
             }
             cx.notify(
                 level,
                 format!("{message}. Your text was kept; submit it again"),
+            );
+        }
+        ClientRequest::Steer { text, .. } => {
+            // The turn may have ended in the meantime. The text goes to the
+            // head of the queue and is sent when no turn is active.
+            retryable = false;
+            cx.requeue_unsent(text.clone());
+            cx.notify(
+                level,
+                format!("{message}. Your text was kept in the queue"),
             );
         }
         ClientRequest::DecideApproval { .. } if failure.kind == FailureKind::Conflict => {

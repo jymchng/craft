@@ -18,19 +18,20 @@ when this file and the code disagree
 | Send the message | Enter |
 | Start a new line | Ctrl+J, Alt+Enter, or `\` then Enter (Shift+Enter where the terminal reports it; F1 says whether yours does) |
 | Complete a command or path | Tab (Up/Down choose) |
-| Interrupt the running turn | Esc |
-| Send to the running turn now | Alt+S (Ctrl+Enter where the terminal reports it) |
-| Clear the draft | Ctrl+C |
+| Interrupt the running turn | Esc (queued input is sent next; the draft stays) |
+| Send queued input to the running turn now | Ctrl+X Ctrl+S (Ctrl+Enter where the terminal reports it; Alt+S) |
+| Clear the draft | Ctrl+C, or Esc twice (Up brings it back) |
 | Leave (sessions keep running) | Ctrl+C twice, Ctrl+Q, `/exit` |
 | Scroll | PgUp / PgDn, Ctrl+Home / Ctrl+End, the mouse wheel |
 | Expand everything | Ctrl+O |
 | Expand one item | Ctrl+Up / Ctrl+Down to focus it, Enter; or click it |
 | Search the conversation | Ctrl+F (Enter: older match, Esc: close) |
 | Jump between your prompts | Alt+{ / Alt+} |
-| Search earlier inputs | Ctrl+R (Ctrl+S: this workspace / session / all) |
+| Earlier inputs | Up from the first row, Down from the last (Ctrl+P / Ctrl+N are the same keys) |
+| Search earlier inputs | Ctrl+R (Ctrl+S: this workspace / session / all; Enter sends the match, Tab or Esc edits it, Ctrl+C cancels) |
 | Put the draft aside, bring it back | Ctrl+S |
 | Edit the draft in `$EDITOR` | Ctrl+G |
-| Take back queued input | Up on an empty composer; Esc returns all of it |
+| Take back queued input | Up from the first row of the composer (Alt+Up from any row): all of it, one per line, ahead of the draft |
 | Copy the last response | `/copy` (`/copy 2` the one before) |
 | Sessions, tasks, approvals | Ctrl+S (empty composer, nothing stashed), Ctrl+T, Alt+A |
 | Every session at a glance (agent hub) | Left twice on an empty composer, `/hub`, `craft agents` |
@@ -48,6 +49,7 @@ when this file and the code disagree
 | `global` | always (lowest priority) |
 | `component:composer` | the conversation has the focus |
 | `component:composer-empty` | the composer is empty (in front of the composer scope; `?` is text otherwise) |
+| `component:composer-prefix` | only for the key pressed right after the prefix key (`composer.prefix`, Ctrl+X): Ctrl+X Ctrl+S is `composer.steer` bound here |
 | `component:history-search` | Ctrl+R history search is active |
 | `component:transcript-search` | Ctrl+F transcript search is active |
 | `component:transcript` | a transcript item is focused (in front of the composer scope) |
@@ -221,10 +223,25 @@ Notes:
   Shift+Enter arrives as Enter and submits; use Ctrl+J or Alt+Enter.
 * **Esc** in the composer does the first thing that applies: close the
   completion popup, leave vim insert or visual mode, close transcript search,
-  cancel history search, leave the transcript focus, close the shortcuts
-  panel, dismiss an error notification and interrupt the running turn
-  (queued inputs come back into the composer), return to the newest content.
-  It never discards the draft.
+  leave history search (the match stays, ready to edit), leave the
+  transcript focus, close the shortcuts panel, dismiss an error
+  notification, interrupt the running turn, return to the newest content.
+  Interrupting keeps the queue and the draft: the queued inputs are sent as
+  the next message once the turn has stopped. A single Esc never discards
+  the draft. With a draft and no running turn, the first Esc shows `esc
+  again to clear` and a second one within 800 ms clears the draft and keeps
+  it in the history (Up brings it back). On an empty composer Esc twice
+  opens the rewind picker. Interrupting a turn that has produced nothing
+  yet puts its prompt back into an empty composer.
+* **Two-key bindings.** `composer.prefix` (Ctrl+X) makes the next key
+  resolve in the `component:composer-prefix` scope; a key that is not bound
+  there is handled as usual. Ctrl+X Ctrl+S is "send now" on every terminal.
+  Rebind either half like any other binding.
+* **Send now** (`composer.steer`): the queued inputs go to the running turn
+  at once, as one message (`turn.steer`), and the draft queues behind them.
+  With nothing queued the draft itself goes to the turn. A queued skill
+  activation (`/skill-name`) is a command and keeps waiting for the end of
+  the turn.
 * **Ctrl+S** and **Ctrl+G** follow Claude Code in the composer (stash, external
   editor) and keep Craft's meaning everywhere else (sessions, palette). With
   an empty composer and nothing stashed, Ctrl+S still opens the sessions.
@@ -233,8 +250,13 @@ Notes:
   doubled, `x X D C s S r p P u`, `i a I A o O`, `v`. These keys are the vim
   model's own, like the editing keys below.
 * **Ctrl+C** clears the draft and keeps it in the history (Up brings it
-  back). With an empty draft the first press asks, and a second press within
-  800 ms leaves. Leaving only detaches this client.
+  back). In the history search it cancels the search and restores the input
+  as it was. With an empty draft the first press asks, and a second press
+  within 800 ms leaves. Leaving only detaches this client.
+* **History search** (Ctrl+R): typing narrows, Ctrl+R again goes to an older
+  match, Ctrl+S changes the scope. Enter accepts the match and sends it; Tab
+  and Esc accept it for editing; Ctrl+C, or Backspace on an empty query,
+  cancels and restores the input.
 * In the approval prompt a **digit** chooses an option at once, except for a
   high-risk request, where it moves the focus and Enter confirms. `a`, `s`
   and `r` approve once, approve for the session (when offered) and reject.
@@ -251,10 +273,24 @@ Notes:
   (`left_opens_hub = false` turns this off). In the hub, `Space`, `Right`,
   `Home`, `End` and `?` act on the list only while the input is empty;
   otherwise they edit the input. See [`design.md`](design.md) §15.
-* Up and Down in the composer move in the completion popup when it is open,
-  between focused transcript items when one is focused, and in the text
-  otherwise (history at the first and last line). Up on an empty composer
-  first takes back the newest queued input.
+* **Up and Down** in the composer (Ctrl+P and Ctrl+N are the same
+  commands) move in the completion popup when it is open and between
+  focused transcript items when one is focused. Otherwise they move the
+  cursor by *displayed row*: a long line that wraps is walked row by row,
+  and the column is kept across short and blank rows. Only from the first
+  row does Up leave the text: it takes the queued inputs back when there
+  are any (all of them, one per line, ahead of the draft; Enter queues the
+  result again as one input), else it recalls the previous input. Down from
+  the last row goes to the next newer input and, past the newest, back to
+  the draft. While an earlier input is shown the rule above the composer
+  reads `History n/m` (the oldest is 1). An edit made to a recalled input
+  stays with it while you move on and is there when you come back. A
+  recalled `/command` or `@path` opens no completion popup until it is
+  edited, so Up and Down keep walking the history. In vim normal mode `k`
+  on the first line and `j` on the last are these same keys.
+* The behaviour of these keys follows Claude Code; the cell-by-cell
+  comparison and the cells still waiting for a hands-on probe are in
+  [`../research/tui/claude-code-composer-keys.md`](../research/tui/claude-code-composer-keys.md).
 
 ## Editing text in the composer
 

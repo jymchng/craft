@@ -7,10 +7,21 @@
 //!
 //! Bounds: the text is capped at [`MAX_INPUT_BYTES`] and the history at
 //! [`HISTORY_CAPACITY`] entries.
+//!
+//! Up and Down move by *visual row*: the rows the text takes once it is
+//! wrapped at [`Editor::wrap_width`] (the width of the field that shows it),
+//! keeping the column they started from. History is reached only from the
+//! first or the last visual row (Claude Code's rule; see
+//! `docs/research/tui/claude-code-composer-keys.md`).
+
+use std::collections::BTreeMap;
+use std::ops::Range;
 
 use crate::commands::keybindings::KeyChord;
+use crate::components::rich;
 use crate::state::ring::RingBuffer;
 use crossterm::event::{KeyCode, KeyModifiers};
+use unicode_segmentation::UnicodeSegmentation;
 
 /// Hard cap on the composer content (bytes). Larger pastes are truncated.
 pub const MAX_INPUT_BYTES: usize = 256 * 1024;
@@ -34,7 +45,7 @@ pub const EDITING_KEYS: &[(&str, &str)] = &[
     ("Home / End, Ctrl+A / Ctrl+E", "start / end of the line"),
     (
         "Up / Down",
-        "move by line; history at the first / last line",
+        "move by displayed row, keeping the column; history at the first / last row",
     ),
     (
         "Backspace, Ctrl+H / Delete, Ctrl+D",
@@ -133,6 +144,111 @@ struct Yanked {
     to: (usize, usize),
 }
 
+/// One visual row of a wrapped logical line.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RowSpan {
+    /// First character of the row (index within the line).
+    pub start: usize,
+    /// One past its last character.
+    pub end: usize,
+    /// Display cells the row takes.
+    pub cells: usize,
+    /// The same range in bytes, for slicing the line.
+    pub bytes: Range<usize>,
+}
+
+/// Splits `line` into the rows it takes in a field of `width` cells. A width
+/// of 0 means "no wrapping": the line is one row. There is always at least
+/// one row; a grapheme wider than the field gets a row of its own.
+#[must_use]
+pub fn wrap_line(line: &str, width: usize) -> Vec<RowSpan> {
+    let mut rows = Vec::new();
+    let mut row = RowSpan {
+        start: 0,
+        end: 0,
+        cells: 0,
+        bytes: 0..0,
+    };
+    for grapheme in line.graphemes(true) {
+        let cells = rich::width(grapheme);
+        if width > 0 && row.cells + cells > width && row.cells > 0 {
+            let next = RowSpan {
+                start: row.end,
+                end: row.end,
+                cells: 0,
+                bytes: row.bytes.end..row.bytes.end,
+            };
+            rows.push(std::mem::replace(&mut row, next));
+        }
+        row.end += grapheme.chars().count();
+        row.bytes.end += grapheme.len();
+        row.cells += cells;
+    }
+    rows.push(row);
+    rows
+}
+
+/// [`wrap_line`] for a line that holds the cursor at character `cursor`:
+/// at the end of a line whose last row is full the cursor gets an empty row
+/// of its own, so that it is never drawn outside the field.
+#[must_use]
+pub fn wrap_line_with_cursor(line: &str, width: usize, cursor: Option<usize>) -> Vec<RowSpan> {
+    let mut rows = wrap_line(line, width);
+    if let (Some(last), Some(col)) = (rows.last(), cursor)
+        && width > 0
+        && col >= last.end
+        && last.cells >= width
+    {
+        let (end, bytes) = (last.end, last.bytes.end);
+        rows.push(RowSpan {
+            start: end,
+            end,
+            cells: 0,
+            bytes: bytes..bytes,
+        });
+    }
+    rows
+}
+
+/// The visual row of `rows` that holds character `col`, and the cell of that
+/// character within the row.
+#[must_use]
+pub fn locate(line: &str, rows: &[RowSpan], col: usize) -> (usize, usize) {
+    let index = rows
+        .iter()
+        .position(|row| col < row.end)
+        .unwrap_or(rows.len().saturating_sub(1));
+    let Some(row) = rows.get(index) else {
+        return (0, 0);
+    };
+    let mut cell = 0;
+    let mut at = row.start;
+    for grapheme in line[row.bytes.clone()].graphemes(true) {
+        if at >= col {
+            break;
+        }
+        cell += rich::width(grapheme);
+        at += grapheme.chars().count();
+    }
+    (index, cell)
+}
+
+/// The character of `row` that sits at display cell `goal` (the last one
+/// that starts at or before it).
+fn column_at(line: &str, row: &RowSpan, goal: usize) -> usize {
+    let mut cell = 0;
+    let mut at = row.start;
+    for grapheme in line[row.bytes.clone()].graphemes(true) {
+        let cells = rich::width(grapheme);
+        if cell + cells > goal {
+            break;
+        }
+        cell += cells;
+        at += grapheme.chars().count();
+    }
+    at
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct Snapshot {
     lines: Vec<String>,
@@ -154,6 +270,14 @@ pub struct Editor {
     history_pos: Option<usize>,
     /// The draft that was being typed when history browsing started.
     stash: Option<String>,
+    /// Edits made to recalled entries, by history index: an edit stays with
+    /// its entry while Up/Down move on, until the input is sent or cleared.
+    edits: BTreeMap<usize, String>,
+    /// Width of the field that shows the text, in cells (0: no wrapping).
+    wrap: usize,
+    /// The display cell vertical moves aim for, with the cursor position
+    /// the last vertical move ended on. Any other cursor change voids it.
+    goal: Option<((usize, usize), usize)>,
     /// What kill commands removed, newest last (Ctrl+Y inserts the newest).
     kills: RingBuffer<String>,
     /// The range the last yank inserted, while Alt+Y may still replace it.
@@ -176,6 +300,9 @@ impl Default for Editor {
             context: HistoryContext::default(),
             history_pos: None,
             stash: None,
+            edits: BTreeMap::new(),
+            wrap: 0,
+            goal: None,
             kills: RingBuffer::new(KILL_RING_CAPACITY),
             yanked: None,
             unsaved: Vec::new(),
@@ -247,6 +374,7 @@ impl Editor {
     pub fn set_history_context(&mut self, context: HistoryContext) {
         if self.context != context {
             self.context = context;
+            self.edits.clear();
             if self.history_pos.is_some() {
                 let draft = self.stash.take().unwrap_or_default();
                 self.set_text(&draft);
@@ -265,6 +393,7 @@ impl Editor {
         }
         self.history_pos = None;
         self.stash = None;
+        self.edits.clear();
     }
 
     /// Takes the entries remembered since the last call (for the host's
@@ -420,6 +549,8 @@ impl Editor {
         self.col = 0;
         self.history_pos = None;
         self.stash = None;
+        self.edits.clear();
+        self.goal = None;
         self.undo.clear();
         self.typing = false;
     }
@@ -669,23 +800,104 @@ impl Editor {
         }
     }
 
-    /// Moves one line up. Returns false when already on the first line.
-    pub fn move_up(&mut self) -> bool {
-        if self.row == 0 {
-            return false;
-        }
-        self.row -= 1;
-        self.col = self.col.min(self.line_chars(self.row));
-        true
+    /// The width of the field that shows the text, in cells (0: the text
+    /// is not wrapped).
+    #[must_use]
+    pub const fn wrap_width(&self) -> usize {
+        self.wrap
     }
 
-    /// Moves one line down. Returns false when already on the last line.
+    /// Tells the editor how wide the field that shows it is, so that Up and
+    /// Down move by the rows the user sees. The owner of the field sets it
+    /// before it applies a key.
+    pub const fn set_wrap_width(&mut self, width: usize) {
+        self.wrap = width;
+    }
+
+    /// The visual rows of logical line `row` at the wrap width (see
+    /// [`wrap_line_with_cursor`]).
+    #[must_use]
+    pub fn visual_rows(&self, row: usize) -> Vec<RowSpan> {
+        let line = self.lines.get(row).map_or("", String::as_str);
+        wrap_line_with_cursor(line, self.wrap, (row == self.row).then_some(self.col))
+    }
+
+    /// Where the cursor is within its logical line: `(visual row, cell)`.
+    #[must_use]
+    pub fn visual_cursor(&self) -> (usize, usize) {
+        locate(&self.lines[self.row], &self.visual_rows(self.row), self.col)
+    }
+
+    /// True when the cursor is on the first visual row of the text: Up has
+    /// no row to move to.
+    #[must_use]
+    pub fn on_first_row(&self) -> bool {
+        self.row == 0 && self.visual_cursor().0 == 0
+    }
+
+    /// True when the cursor is on the last visual row of the text.
+    #[must_use]
+    pub fn on_last_row(&self) -> bool {
+        self.row + 1 >= self.lines.len()
+            && self.visual_cursor().0 + 1 >= self.visual_rows(self.row).len()
+    }
+
+    /// Moves one visual row up, keeping the column. Returns false when
+    /// already on the first row.
+    pub fn move_up(&mut self) -> bool {
+        self.move_vertically(true)
+    }
+
+    /// Moves one visual row down, keeping the column. Returns false when
+    /// already on the last row.
     pub fn move_down(&mut self) -> bool {
-        if self.row + 1 >= self.lines.len() {
+        self.move_vertically(false)
+    }
+
+    fn move_vertically(&mut self, up: bool) -> bool {
+        let rows = self.visual_rows(self.row);
+        let (index, cell) = locate(&self.lines[self.row], &rows, self.col);
+        // The column is kept across short and blank rows for as long as the
+        // cursor only moves vertically.
+        let goal = match self.goal {
+            Some((at, goal)) if at == (self.row, self.col) => goal,
+            _ => cell,
+        };
+        let (row, target) = if up && index > 0 {
+            (self.row, rows[index - 1].clone())
+        } else if up && self.row > 0 {
+            let above = wrap_line(&self.lines[self.row - 1], self.wrap);
+            let Some(last) = above.last().cloned() else {
+                return false;
+            };
+            (self.row - 1, last)
+        } else if !up && index + 1 < rows.len() {
+            (self.row, rows[index + 1].clone())
+        } else if !up && self.row + 1 < self.lines.len() {
+            let below = wrap_line(&self.lines[self.row + 1], self.wrap);
+            let Some(first) = below.first().cloned() else {
+                return false;
+            };
+            (self.row + 1, first)
+        } else {
             return false;
+        };
+        let line = &self.lines[row];
+        let mut col = column_at(line, &target, goal);
+        // A row that the text continues after (or that fills the field)
+        // holds the cursor on its last character at most: one further would
+        // be the start of the next row.
+        let continues = target.end < line.chars().count();
+        let full = self.wrap > 0 && target.cells >= self.wrap;
+        if col >= target.end && target.end > target.start && (continues || full) {
+            col = line[target.bytes.clone()]
+                .graphemes(true)
+                .next_back()
+                .map_or(target.start, |last| target.end - last.chars().count());
         }
-        self.row += 1;
-        self.col = self.col.min(self.line_chars(self.row));
+        self.row = row;
+        self.col = col;
+        self.goal = Some(((row, col), goal));
         true
     }
 
@@ -743,6 +955,10 @@ impl Editor {
             self.checkpoint();
         }
         self.typing = typed;
+        // Only an unbroken run of Up and Down keeps the goal column.
+        if !(plain && matches!(chord.code, KeyCode::Up | KeyCode::Down)) {
+            self.goal = None;
+        }
         // Alt+Y only applies directly after a yank.
         let yank_pop = alt && chord.code == KeyCode::Char('y');
         if !yank_pop {
@@ -832,6 +1048,10 @@ impl Editor {
         if self.history.push(entry.clone()).is_some() {
             // The oldest entry left: positions shift by one.
             self.history_pos = self.history_pos.and_then(|pos| pos.checked_sub(1));
+            self.edits = std::mem::take(&mut self.edits)
+                .into_iter()
+                .filter_map(|(pos, text)| Some((pos.checked_sub(1)?, text)))
+                .collect();
         }
         if self.unsaved.len() >= MAX_UNSAVED {
             self.unsaved.remove(0);
@@ -857,9 +1077,57 @@ impl Editor {
             .is_some_and(|entry| HistoryScope::Workspace.admits(entry, &self.context))
     }
 
+    /// While browsing: `(n, m)` for the `History n/m` label, where `m` is the
+    /// number of entries Up/Down can reach and `n` the place of the shown
+    /// one among them, the oldest being 1.
+    #[must_use]
+    pub fn history_position(&self) -> Option<(usize, usize)> {
+        let pos = self.history_pos?;
+        let reachable = |range: Range<usize>| range.filter(|at| self.in_scope(*at)).count();
+        Some((reachable(0..pos + 1), reachable(0..self.history.len())))
+    }
+
+    /// True while the composer shows a recalled entry exactly as it was
+    /// recalled. Completion menus stay closed until it is edited, so that
+    /// Up and Down keep walking the history.
+    #[must_use]
+    pub fn recalled_unedited(&self) -> bool {
+        self.history_pos
+            .is_some_and(|pos| self.text_is(self.shown_text(pos)))
+    }
+
+    fn text_is(&self, text: &str) -> bool {
+        text.split('\n').eq(self.lines.iter().map(String::as_str))
+    }
+
+    /// What recalling entry `pos` shows: the user's edit of it, else the
+    /// entry itself.
+    fn shown_text(&self, pos: usize) -> &str {
+        self.edits
+            .get(&pos)
+            .map(String::as_str)
+            .or_else(|| self.history.get(pos).map(|entry| entry.text.as_str()))
+            .unwrap_or_default()
+    }
+
+    /// Keeps what the user changed in the entry being left, so that coming
+    /// back to it shows the edit.
+    fn keep_edit(&mut self) {
+        let Some(pos) = self.history_pos else {
+            return;
+        };
+        let original = self.history.get(pos).map(|entry| entry.text.as_str());
+        if original.is_some_and(|text| self.text_is(text)) {
+            self.edits.remove(&pos);
+        } else {
+            self.edits.insert(pos, self.text());
+        }
+    }
+
     /// Replaces the content with the previous history entry of this
     /// workspace. Returns false at the oldest entry or when there is none.
-    /// The draft being typed is kept and comes back after the newest entry.
+    /// The draft being typed is kept and comes back after the newest entry;
+    /// an edit made to the entry being left stays with that entry.
     pub fn history_prev(&mut self) -> bool {
         let start = self.history_pos.unwrap_or(self.history.len());
         let Some(next) = (0..start).rev().find(|pos| self.in_scope(*pos)) else {
@@ -868,7 +1136,8 @@ impl Editor {
         if self.history_pos.is_none() {
             self.stash = Some(self.text());
         }
-        self.show_history(next);
+        self.keep_edit();
+        self.show_history(next, RecallEdge::End);
         true
     }
 
@@ -878,8 +1147,9 @@ impl Editor {
         let Some(pos) = self.history_pos else {
             return false;
         };
+        self.keep_edit();
         match (pos + 1..self.history.len()).find(|pos| self.in_scope(*pos)) {
-            Some(next) => self.show_history(next),
+            Some(next) => self.show_history(next, RecallEdge::Start),
             None => {
                 let draft = self.stash.take().unwrap_or_default();
                 self.set_text(&draft);
@@ -889,15 +1159,28 @@ impl Editor {
         true
     }
 
-    fn show_history(&mut self, pos: usize) {
-        let text = self
-            .history
-            .get(pos)
-            .map(|entry| entry.text.clone())
-            .unwrap_or_default();
+    /// Shows entry `pos` with the cursor at the edge the walk came from, so
+    /// that the next key in the same direction moves on (spec difference
+    /// 13; the exact cell in Claude Code waits for probe M3).
+    fn show_history(&mut self, pos: usize, edge: RecallEdge) {
+        let text = self.shown_text(pos).to_owned();
         self.set_text(&text);
+        if edge == RecallEdge::Start {
+            self.row = 0;
+            self.col = 0;
+        }
+        self.goal = None;
         self.history_pos = Some(pos);
     }
+}
+
+/// Where the cursor goes in a recalled entry.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum RecallEdge {
+    /// Its first character: the entry was reached with Down.
+    Start,
+    /// Its end: the entry was reached with Up.
+    End,
 }
 
 #[cfg(test)]
@@ -1143,6 +1426,190 @@ mod tests {
         assert_eq!(editor.history_len(), 0);
     }
 
+    fn up(editor: &mut Editor) {
+        editor.handle_key(KeyChord::plain(KeyCode::Up));
+    }
+
+    fn down(editor: &mut Editor) {
+        editor.handle_key(KeyChord::plain(KeyCode::Down));
+    }
+
+    // Spec difference 8 (cells U4, D3; acceptance criterion 5).
+    #[test]
+    fn up_and_down_walk_the_wrapped_rows_before_the_history() {
+        let mut editor = Editor::default();
+        editor.remember("older");
+        editor.set_wrap_width(4);
+        // Shown as `abcd` / `efgh` / `ij`.
+        editor.insert_str("abcdefghij");
+        assert_eq!(editor.visual_cursor(), (2, 2));
+        assert!(!editor.on_first_row() && editor.on_last_row());
+        up(&mut editor);
+        assert_eq!(editor.cursor(), (0, 6), "one displayed row up, same column");
+        assert!(!editor.browsing_history());
+        up(&mut editor);
+        assert_eq!(editor.cursor(), (0, 2));
+        assert!(editor.on_first_row());
+        assert_eq!(editor.text(), "abcdefghij", "the history is untouched");
+        up(&mut editor);
+        assert_eq!(editor.text(), "older", "history only from the first row");
+        down(&mut editor);
+        assert_eq!(editor.text(), "abcdefghij", "the draft is back");
+        // Down walks the rows the same way; on the last row it has nowhere
+        // to go while nothing is recalled.
+        editor.set_cursor(0, 1);
+        down(&mut editor);
+        assert_eq!(editor.cursor(), (0, 5));
+        down(&mut editor);
+        assert_eq!(editor.cursor(), (0, 9));
+        down(&mut editor);
+        assert_eq!((editor.text().as_str(), editor.cursor()), ("abcdefghij", (0, 9)));
+    }
+
+    #[test]
+    fn a_full_row_keeps_the_cursor_inside_it() {
+        let mut editor = Editor::default();
+        editor.set_wrap_width(4);
+        // `abcd` / `efgh` and, for the cursor at the end, an empty row.
+        editor.insert_str("abcdefgh");
+        assert_eq!(editor.visual_rows(0).len(), 3);
+        assert_eq!(editor.visual_cursor(), (2, 0));
+        up(&mut editor);
+        assert_eq!(editor.cursor(), (0, 4), "the start of `efgh`");
+        editor.set_cursor(0, 7);
+        up(&mut editor);
+        assert_eq!(editor.cursor(), (0, 3), "the last cell of `abcd`");
+        down(&mut editor);
+        assert_eq!(editor.cursor(), (0, 7));
+    }
+
+    // Spec difference 9 (changelog 2.1.327): the column survives short and
+    // blank rows.
+    #[test]
+    fn vertical_moves_keep_the_goal_column() {
+        let mut editor = Editor::default();
+        editor.insert_str("abcdef\n\nxy\nabcdef");
+        editor.set_cursor(3, 5);
+        up(&mut editor);
+        assert_eq!(editor.cursor(), (2, 2), "a short row: its end");
+        up(&mut editor);
+        assert_eq!(editor.cursor(), (1, 0), "a blank row");
+        up(&mut editor);
+        assert_eq!(editor.cursor(), (0, 5), "the column is back");
+        down(&mut editor);
+        down(&mut editor);
+        down(&mut editor);
+        assert_eq!(editor.cursor(), (3, 5));
+        // Another movement resets the column.
+        up(&mut editor);
+        editor.handle_key(KeyChord::plain(KeyCode::Left));
+        assert_eq!(editor.cursor(), (2, 1));
+        up(&mut editor);
+        up(&mut editor);
+        assert_eq!(editor.cursor(), (0, 1));
+    }
+
+    #[test]
+    fn the_goal_column_counts_display_cells() {
+        let mut editor = Editor::default();
+        editor.set_wrap_width(4);
+        // Shown as `日本` / `語ab`: the cursor on `b` is in cell 3.
+        editor.insert_str("日本語ab");
+        editor.set_cursor(0, 4);
+        assert_eq!(editor.visual_cursor(), (1, 3));
+        up(&mut editor);
+        assert_eq!(editor.cursor(), (0, 1), "`本` covers cells 2 and 3");
+        down(&mut editor);
+        assert_eq!(editor.cursor(), (0, 4));
+    }
+
+    // Spec difference 10 (cells U10, D6; acceptance criterion 6; changelog
+    // 2.1.149; probe H3).
+    #[test]
+    fn an_edit_stays_with_its_recalled_entry() {
+        let mut editor = Editor::default();
+        editor.remember("e1");
+        editor.remember("e2");
+        editor.insert_str("draft");
+        up(&mut editor);
+        assert_eq!(editor.text(), "e2");
+        editor.handle_key(KeyChord::plain(KeyCode::Char('!')));
+        up(&mut editor);
+        assert_eq!(editor.text(), "e1");
+        down(&mut editor);
+        assert_eq!(editor.text(), "e2!", "the edit is back with its entry");
+        down(&mut editor);
+        assert_eq!(editor.text(), "draft", "past the newest: the draft");
+        assert!(!editor.browsing_history());
+        up(&mut editor);
+        assert_eq!(editor.text(), "e2!", "and it survives the way back");
+        // The history itself is not rewritten, and sending starts afresh.
+        assert_eq!(editor.history().cloned().collect::<Vec<_>>(), ["e1", "e2"]);
+        editor.take();
+        up(&mut editor);
+        assert_eq!(editor.text(), "e2!", "what was sent is the newest entry");
+        up(&mut editor);
+        assert_eq!(editor.text(), "e2", "the original entry is unchanged");
+    }
+
+    // Spec difference 11 (cells U1, U11, D5). The numbering follows the
+    // spec's expectation for probes H1 and H2 (`3/3`, `2/3`, `1/3`; it
+    // stays at `1/3`; no label at the draft): unverified until
+    // `probe-composer-keys.sh` stages H1 and H2 have run.
+    #[test]
+    fn history_position_counts_from_the_oldest_entry() {
+        let mut editor = Editor::default();
+        let context = |workspace: &str| HistoryContext {
+            workspace: Some(workspace.to_owned()),
+            session: None,
+        };
+        editor.set_history_context(context("here"));
+        editor.remember("one");
+        editor.set_history_context(context("elsewhere"));
+        editor.remember("not reachable from here");
+        editor.set_history_context(context("here"));
+        editor.remember("two");
+        editor.remember("three");
+        assert_eq!(editor.history_position(), None);
+        up(&mut editor);
+        assert_eq!(editor.history_position(), Some((3, 3)));
+        up(&mut editor);
+        assert_eq!(editor.history_position(), Some((2, 3)));
+        up(&mut editor);
+        assert_eq!(editor.history_position(), Some((1, 3)));
+        up(&mut editor);
+        assert_eq!(editor.history_position(), Some((1, 3)), "the oldest stays");
+        assert_eq!(editor.text(), "one");
+        down(&mut editor);
+        down(&mut editor);
+        down(&mut editor);
+        assert_eq!(editor.history_position(), None, "no label at the draft");
+    }
+
+    // Spec difference 12 (cell U14; probe H4) and 13 (probe M3).
+    #[test]
+    fn a_recalled_entry_is_unedited_until_typed_in_and_enters_at_the_near_edge() {
+        let mut editor = Editor::default();
+        editor.remember("first\nentry");
+        editor.remember("/model");
+        assert!(!editor.recalled_unedited());
+        up(&mut editor);
+        assert!(editor.recalled_unedited());
+        editor.handle_key(KeyChord::plain(KeyCode::Char('x')));
+        assert!(!editor.recalled_unedited());
+        editor.handle_key(KeyChord::plain(KeyCode::Backspace));
+        assert!(editor.recalled_unedited());
+        up(&mut editor);
+        assert_eq!(editor.cursor(), (1, 5), "reached with Up: the cursor is at the end");
+        up(&mut editor);
+        assert_eq!(editor.cursor(), (0, 5), "Up walks the entry's rows first");
+        down(&mut editor);
+        down(&mut editor);
+        assert_eq!(editor.text(), "/model");
+        assert_eq!(editor.cursor(), (0, 0), "reached with Down: at the start");
+        assert!(editor.recalled_unedited());
+    }
+
     #[derive(Debug, Clone)]
     enum Op {
         Char(char),
@@ -1253,6 +1720,45 @@ mod tests {
             }
             while editor.history_next() {}
             prop_assert_eq!(editor.text(), typed);
+        }
+
+        /// No sequence of Up, Down and typing loses text (spec difference
+        /// 10): every typed character is still in the draft or in the
+        /// entry it was typed into, and nothing else changed.
+        #[test]
+        fn history_walks_with_edits_lose_nothing(
+            entries in proptest::collection::vec("[a-y]{1,6}", 0..8),
+            draft in "[a-y]{0,6}",
+            moves in proptest::collection::vec(0u8..3, 0..60),
+        ) {
+            let mut editor = Editor::default();
+            for text in &entries {
+                editor.remember(text);
+            }
+            let originals: Vec<String> = editor.history().cloned().collect();
+            editor.insert_str(&draft);
+            let mut typed = 0usize;
+            for step in moves {
+                match step {
+                    0 => up(&mut editor),
+                    1 => down(&mut editor),
+                    _ => {
+                        editor.handle_key(KeyChord::plain(KeyCode::Char('z')));
+                        typed += 1;
+                    }
+                }
+            }
+            while editor.history_next() {}
+            let mut shown = vec![editor.text()];
+            while editor.history_prev() {
+                shown.push(editor.text());
+            }
+            let kept: usize = shown.iter().map(|text| text.matches('z').count()).sum();
+            prop_assert_eq!(kept, typed);
+            let mut expected = vec![draft];
+            expected.extend(originals.into_iter().rev());
+            let stripped: Vec<String> = shown.iter().map(|text| text.replace('z', "")).collect();
+            prop_assert_eq!(stripped, expected);
         }
     }
 }

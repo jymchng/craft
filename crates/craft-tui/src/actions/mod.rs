@@ -93,26 +93,32 @@ pub enum ComposerAction {
     Newline,
     /// Complete the command or path being typed.
     Complete,
-    /// Up: move in the completion popup or the transcript focus, else in the
-    /// text (history at the first line).
+    /// Up (and Ctrl+P): move in the completion popup or the transcript
+    /// focus; from the first displayed row take the queued inputs back,
+    /// else browse the history; otherwise move one displayed row up.
     Up,
     /// Down: the counterpart of [`ComposerAction::Up`].
     Down,
     /// Esc: close the popup, leave history search or the transcript focus,
-    /// else interrupt the active turn, else return to the newest content.
-    /// Never discards the draft.
+    /// else interrupt the active turn (queued inputs are sent next, the
+    /// draft stays), else return to the newest content. With a draft and no
+    /// turn, a second Esc clears the draft (Up brings it back).
     Escape,
     /// Previous input from the history.
     HistoryPrev,
     /// Next input from the history.
     HistoryNext,
-    /// Move the newest queued input back into the composer.
+    /// Take every queued input back into the composer, one per line, ahead
+    /// of the draft (what Up does from the first row).
     EditQueued,
     /// Drop every queued input.
     ClearQueue,
-    /// Send the composer text (or, when it is empty, the oldest queued
-    /// input) to the running turn instead of queueing it.
+    /// Send now: the queued inputs go to the running turn at once and the
+    /// draft queues behind them; with nothing queued the draft itself goes.
     Steer,
+    /// The first key of a two-key binding (Ctrl+X): the next key is looked
+    /// up in the `composer-prefix` scope.
+    Prefix,
     /// Left: a cursor movement, except on an empty composer where a first
     /// press arms and a second press within the window leaves to the agent
     /// hub (the session keeps running).

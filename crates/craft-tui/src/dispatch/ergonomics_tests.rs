@@ -210,8 +210,13 @@ fn question_mark_on_an_empty_composer_toggles_the_shortcuts_panel() {
     assert!(h.screen(100, 30).contains("F1 help"));
 }
 
+// Rewritten for the composer-keys spec (differences 1 and 4): Up used to
+// take back only the newest queued input and Esc used to move the rest into
+// the composer. Claude Code takes all of them back with Up, and Esc
+// interrupts and leaves the queue to be sent. The detailed cases are in
+// `composer_keys_tests.rs`.
 #[test]
-fn up_takes_back_queued_input_and_esc_returns_all_of_it() {
+fn up_takes_back_all_queued_input_and_esc_leaves_the_queue_to_be_sent() {
     let mut h = Harness::new();
     h.open_default();
     running(&mut h);
@@ -222,14 +227,15 @@ fn up_takes_back_queued_input_and_esc_returns_all_of_it() {
     h.event(key(KeyCode::Up));
     assert_eq!(
         h.composer(),
-        "two",
-        "Up on an empty composer edits the newest"
+        "one\ntwo",
+        "Up on an empty composer takes every queued input back"
     );
-    assert_eq!(h.state.ui.conversation.queue.len(), 1);
-    h.event(ctrl(KeyCode::Char('c')));
-    h.event(key(KeyCode::Esc));
-    assert_eq!(h.composer(), "one", "Esc moves the rest back for editing");
     assert!(h.state.ui.conversation.queue.is_empty());
+    h.event(key(KeyCode::Enter));
+    assert_eq!(h.state.ui.conversation.queue.len(), 1);
+    h.event(key(KeyCode::Esc));
+    assert!(h.composer().is_empty(), "Esc moves nothing into the composer");
+    assert_eq!(h.state.ui.conversation.queue.len(), 1);
     assert!(
         h.requests()
             .iter()

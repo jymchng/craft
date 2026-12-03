@@ -206,24 +206,39 @@ fn input_is_queued_while_a_turn_is_active_and_sent_afterwards() {
         "nothing is sent while the turn runs"
     );
     assert_eq!(h.state.ui.conversation.queue.len(), 2);
-    assert!(h.screen(80, 24).contains("queued 1: second"));
+    let screen = h.screen(80, 24);
+    assert!(
+        screen.contains("❯ second") && screen.contains("  third"),
+        "{screen}"
+    );
 
-    // Editing: Alt+Up moves the newest queued input back into the composer.
+    // Editing: Alt+Up (like Up) takes every queued input back into the
+    // composer, one per line (Claude Code's take-back; composer-keys spec
+    // differences 1 and 2). Enter queues the result again as one input.
     h.event(alt(KeyCode::Up));
-    assert_eq!(h.composer(), "third");
-    assert_eq!(h.state.ui.conversation.queue.len(), 1);
+    assert_eq!(h.composer(), "second\nthird");
+    assert!(h.state.ui.conversation.queue.is_empty());
     h.events(typed("!")).event(key(KeyCode::Enter));
+    h.events(typed("fourth")).event(key(KeyCode::Enter));
+    assert_eq!(h.state.ui.conversation.queue.len(), 2);
 
+    // When the turn ends the queue goes out in typing order as one message
+    // (spec difference 5), not as one turn per input.
     h.emit(
         "turn.completed",
         json!({"turn": turn(SES, "trn_1", 1, "completed")}),
     );
     let (key_1, text) = start_turn(&h).unwrap();
-    assert_eq!(text, "second", "the queue drains in order, one at a time");
-    assert_eq!(h.state.ui.conversation.queue.len(), 1);
+    assert_eq!(text, "second\nthird!\nfourth");
+    assert!(h.state.ui.conversation.queue.is_empty());
     let (id, _) = h
         .take_request(|r| matches!(r, ClientRequest::StartTurn { .. }))
         .unwrap();
+    h.events(typed("fifth")).event(key(KeyCode::Enter));
+    assert!(
+        start_turn(&h).is_none(),
+        "an input typed while the message is on its way waits"
+    );
     h.respond(
         id,
         ResponseData::Turn(Box::new(turn_dto(SES, "trn_2", 2, "running"))),
@@ -234,7 +249,7 @@ fn input_is_queued_while_a_turn_is_active_and_sent_afterwards() {
         json!({"turn": turn(SES, "trn_2", 2, "completed")}),
     );
     let (key_2, text) = start_turn(&h).unwrap();
-    assert_eq!(text, "third!");
+    assert_eq!(text, "fifth");
     assert_ne!(key_1, key_2, "every input has its own idempotency key");
 }
 
@@ -296,14 +311,19 @@ fn steering_targets_the_running_turn() {
     );
 }
 
+// Owner direction (composer-keys spec difference 15): Esc Esc with a draft
+// now clears it, as in Claude Code; a single Esc still never does. The
+// double press is covered by
+// `esc_esc_with_a_draft_clears_it_and_up_brings_it_back`. This test used to
+// press Esc twice and assert that the draft survived both.
 #[test]
-fn escape_never_discards_the_draft_and_ctrl_c_clears_then_asks_to_quit() {
+fn a_single_escape_keeps_the_draft_and_ctrl_c_clears_then_asks_to_quit() {
     let mut h = Harness::new();
     h.open_default();
-    h.events(typed("draft")).event(key(KeyCode::Esc));
-    assert_eq!(h.composer(), "draft", "Esc keeps what was typed");
+    h.events(typed("draft"));
     h.state.ui.conversation.scroll = 5;
     h.event(key(KeyCode::Esc));
+    assert_eq!(h.composer(), "draft", "Esc keeps what was typed");
     assert_eq!(
         h.state.ui.conversation.scroll, 0,
         "Esc returns to the newest content"
@@ -1875,17 +1895,27 @@ fn history_search_finds_older_inputs_and_can_be_cancelled() {
         "run the parser tests",
         "Ctrl+R again goes further back"
     );
-    h.event(key(KeyCode::Esc));
-    assert_eq!(h.composer(), "draft", "Esc restores the draft");
+    // The end keys follow Claude Code (composer-keys spec difference 14):
+    // Ctrl+C cancels and restores the input, Esc and Tab keep the match for
+    // editing, Enter sends it. Before, Esc restored and Enter only kept.
+    h.event(ctrl(KeyCode::Char('c')));
+    assert_eq!(h.composer(), "draft", "Ctrl+C restores the draft");
     h.event(ctrl(KeyCode::Char('r')));
     h.events(typed("lexer"));
+    h.event(key(KeyCode::Esc));
+    assert_eq!(h.composer(), "fix the lexer", "Esc keeps the match");
+    assert!(h.state.ui.conversation.search.is_none());
+    assert!(start_turn(&h).is_none());
+    h.event(ctrl(KeyCode::Char('c')));
+    h.event(ctrl(KeyCode::Char('r')));
+    h.events(typed("clippy"));
     h.event(key(KeyCode::Enter));
     assert_eq!(
-        h.composer(),
-        "fix the lexer",
-        "Enter keeps the match without sending"
+        start_turn(&h).map(|(_, text)| text).as_deref(),
+        Some("run clippy"),
+        "Enter accepts the match and sends it"
     );
-    assert!(start_turn(&h).is_none());
+    assert!(h.composer().is_empty());
 }
 
 #[test]
@@ -2529,12 +2559,16 @@ fn rewind_conflicts_ask_before_forcing_and_a_draft_blocks_esc_esc() {
         .expect("forced rewind");
     assert!(matches!(request, ClientRequest::Rewind { force: true, .. }));
 
-    // With text in the composer Esc Esc never opens the picker.
+    // With text in the composer Esc Esc never opens the picker (it clears
+    // the draft instead; a third Esc only arms the picker again).
     let mut h = Harness::new();
     h.open_default();
     h.event(char_key('x'));
     h.event(key(KeyCode::Esc));
     h.event(key(KeyCode::Esc));
+    assert!(h.composer().is_empty());
+    h.event(key(KeyCode::Esc));
+    assert!(h.state.ui.overlays.dialog.is_none());
     assert!(
         h.requests()
             .iter()

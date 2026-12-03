@@ -10,17 +10,20 @@ use ratatui::Frame;
 use ratatui::layout::{Position, Rect};
 use ratatui::text::{Line, Span};
 use ratatui::widgets::Paragraph;
-use unicode_segmentation::UnicodeSegmentation;
 
 use crate::commands::CommandId;
 use crate::commands::keybindings::KeyScope;
-use crate::components::editor::Editor;
+use crate::components::editor::{Editor, locate, wrap_line_with_cursor};
 use crate::components::rich;
 use crate::screens::RenderContext;
 use crate::state::UiState;
 
-/// Queued inputs listed above the composer.
-pub const MAX_QUEUE_ROWS: u16 = 3;
+/// Rows the queued inputs take at most, between the transcript and the
+/// composer: up to three inputs and the `Queued` line under them.
+pub const MAX_QUEUE_ROWS: u16 = 4;
+/// The key scope that is looked up for the key after the prefix key
+/// (`composer.prefix`, Ctrl+X by default).
+pub const PREFIX_SCOPE: &str = "composer-prefix";
 /// Cells taken by the prompt in front of the text.
 pub const PROMPT_WIDTH: usize = 2;
 
@@ -44,8 +47,19 @@ pub struct ComposerLayout {
     pub cursor: (usize, usize),
 }
 
+/// The width of the composer's text field in a terminal of this size: the
+/// composer spans the terminal, the prompt takes [`PROMPT_WIDTH`] cells.
+/// Up and Down move by the rows this width produces.
+#[must_use]
+pub fn field_width(ui: &UiState) -> usize {
+    usize::from(ui.terminal.size.0)
+        .saturating_sub(PROMPT_WIDTH)
+        .max(1)
+}
+
 /// Lays the editor out for a text field of `width` cells (the prompt is not
-/// part of it).
+/// part of it). The rows are the editor's own ([`wrap_line_with_cursor`]),
+/// so what is drawn and what Up and Down walk through cannot differ.
 #[must_use]
 pub fn layout(editor: &Editor, width: usize) -> ComposerLayout {
     let width = width.max(1);
@@ -54,46 +68,17 @@ pub fn layout(editor: &Editor, width: usize) -> ComposerLayout {
     let mut cursor = (0usize, 0usize);
     for (logical, line) in editor.lines().iter().enumerate() {
         let first_row = rows.len();
-        let mut text = String::new();
-        let mut used = 0usize;
-        let mut chars_before = 0usize;
-        let mut placed = logical != cursor_row;
-        for grapheme in line.graphemes(true) {
-            let cells = rich::width(grapheme);
-            if used + cells > width && used > 0 {
-                rows.push(VisualRow {
-                    text: std::mem::take(&mut text),
-                    starts_line: rows.len() == first_row,
-                    logical,
-                });
-                used = 0;
-            }
-            if !placed && chars_before >= cursor_col {
-                cursor = (rows.len(), used);
-                placed = true;
-            }
-            text.push_str(grapheme);
-            used += cells;
-            chars_before += grapheme.chars().count();
+        let here = (logical == cursor_row).then_some(cursor_col);
+        let spans = wrap_line_with_cursor(line, width, here);
+        if let Some(col) = here {
+            let (index, cell) = locate(line, &spans, col);
+            cursor = (first_row + index, cell);
         }
-        if !placed {
-            // The cursor is at the end of the line; a full row pushes it to
-            // a fresh one so that it is never drawn outside the field.
-            if used >= width {
-                rows.push(VisualRow {
-                    text: std::mem::take(&mut text),
-                    starts_line: rows.len() == first_row,
-                    logical,
-                });
-                used = 0;
-            }
-            cursor = (rows.len(), used);
-        }
-        rows.push(VisualRow {
-            text,
-            starts_line: rows.len() == first_row,
+        rows.extend(spans.into_iter().enumerate().map(|(index, span)| VisualRow {
+            text: line[span.bytes].to_owned(),
+            starts_line: index == 0,
             logical,
-        });
+        }));
     }
     ComposerLayout { rows, cursor }
 }
@@ -136,6 +121,32 @@ fn key(ctx: &RenderContext<'_>, command: &str, scope: &str) -> Option<String> {
         .map(|chord| chord.hint())
 }
 
+/// The keys that send the queued inputs now, as shown in hints: the
+/// two-key binding (`ctrl+x ctrl+s`), which works on every terminal, else
+/// whatever single key `composer.steer` has.
+#[must_use]
+pub fn send_now_keys(ctx: &RenderContext<'_>) -> Option<String> {
+    let steer = CommandId::from("composer.steer");
+    let prefix = ctx.keys.chord_for(
+        &CommandId::from("composer.prefix"),
+        &[KeyScope::component("composer")],
+    );
+    let second = ctx
+        .keys
+        .chord_for(&steer, &[KeyScope::component(PREFIX_SCOPE)]);
+    match (prefix, second) {
+        (Some(prefix), Some(second)) => Some(format!("{} {}", prefix.hint(), second.hint())),
+        _ => key(ctx, "composer.steer", "composer"),
+    }
+}
+
+/// Rows the queued inputs want between the transcript and the composer:
+/// one per input and the `Queued` line under them.
+#[must_use]
+pub const fn queue_rows(queued: usize) -> usize {
+    if queued == 0 { 0 } else { queued + 1 }
+}
+
 /// The commands listed by the `?` shortcuts panel, in order. Keys come from
 /// the registry, so the panel shows the bindings in effect.
 pub const SHORTCUTS: &[&str] = &[
@@ -164,7 +175,12 @@ pub fn shortcut_rows(ctx: &RenderContext<'_>) -> Vec<(String, String)> {
         ("@".to_owned(), "file paths".to_owned()),
     ];
     for id in SHORTCUTS {
-        let Some(chord) = key(ctx, id, "composer") else {
+        let chord = if *id == "composer.steer" {
+            send_now_keys(ctx)
+        } else {
+            key(ctx, id, "composer")
+        };
+        let Some(chord) = chord else {
             continue;
         };
         let title = ctx.commands.get(&CommandId::from(*id)).map_or_else(
@@ -225,6 +241,10 @@ fn rule_hint(ctx: &RenderContext<'_>) -> Option<String> {
     if conversation.focus.is_some() {
         return Some("Enter expand/collapse, Up/Down move, Tab open child, Esc back".to_owned());
     }
+    // Browsing the input history: which entry is shown, the oldest being 1.
+    if let Some((shown, total)) = conversation.composer.history_position() {
+        return Some(format!("History {shown}/{total}"));
+    }
     // A child opened from the agent panel: the rule names it (Claude Code
     // B13) and says where Enter sends the text.
     if let Some(child) = crate::screens::subagents::viewed_child(&state.app, &state.ui) {
@@ -248,7 +268,7 @@ fn rule_hint(ctx: &RenderContext<'_>) -> Option<String> {
     let busy = state.view().is_some_and(|v| v.active_turn().is_some());
     if busy {
         let interrupt = key(ctx, "composer.escape", "composer").unwrap_or_default();
-        let steer = key(ctx, "composer.steer", "composer").unwrap_or_default();
+        let steer = send_now_keys(ctx).unwrap_or_default();
         return Some(format!(
             "{interrupt} to interrupt{dot}enter queues{dot}{steer} sends now"
         ));
@@ -294,7 +314,10 @@ pub fn render_shortcuts(ctx: &RenderContext<'_>, frame: &mut Frame<'_>, area: Re
     frame.render_widget(Paragraph::new(lines), area);
 }
 
-/// Draws the queued inputs: one row each, oldest first.
+/// Draws the queued inputs the way Claude Code lists them at the end of
+/// the conversation: dimmed, the oldest first under a prompt glyph, one row
+/// each, and a `Queued` line that names the keys that send them now.
+/// When they do not all fit, the newest ones are counted on that line.
 pub fn render_queue(ctx: &RenderContext<'_>, frame: &mut Frame<'_>, area: Rect) {
     if area.width == 0 || area.height == 0 {
         return;
@@ -303,37 +326,46 @@ pub fn render_queue(ctx: &RenderContext<'_>, frame: &mut Frame<'_>, area: Rect) 
     let glyphs = ctx.glyphs;
     let conversation = &ctx.state.ui.conversation;
     let total = conversation.queue.len();
-    let rows = usize::from(area.height);
+    if total == 0 {
+        return;
+    }
     let width = usize::from(area.width);
-    let lines: Vec<Line<'static>> = conversation
+    let shown = total.min(usize::from(area.height) - 1);
+    let mut lines: Vec<Line<'static>> = conversation
         .queue
         .iter()
+        .take(shown)
         .enumerate()
-        .take(rows)
         .map(|(index, queued)| {
-            let last = index + 1 == rows;
-            let more = if last && total > rows {
-                format!("  (+{} more)", total - rows)
-            } else if index + 1 == total.min(rows) {
-                "  (Up edits, Esc edits all, /unqueue drops)".to_owned()
+            let lead = if index == 0 {
+                format!("{} ", glyphs.prompt)
             } else {
-                String::new()
+                " ".repeat(PROMPT_WIDTH)
             };
-            let head = format!("{} queued {}: ", glyphs.pending, index + 1);
-            let room = width.saturating_sub(rich::width(&head) + rich::width(&more));
-            let mut spans = vec![Span::styled(head, theme.dim)];
-            spans.extend(rich::truncate(
-                vec![Span::styled(
-                    rich::clean(&queued.text.replace('\n', " "), 1),
-                    theme.base,
-                )],
-                room,
+            let text = rich::clean(&queued.text.replace('\n', " "), 1);
+            Line::from(rich::truncate(
+                vec![Span::styled(lead, theme.dim), Span::styled(text, theme.dim)],
+                width,
                 glyphs.ellipsis,
-            ));
-            spans.push(Span::styled(more, theme.dim));
-            Line::from(rich::truncate(spans, width, glyphs.ellipsis))
+            ))
         })
         .collect();
+    let more = match total - shown {
+        0 => String::new(),
+        hidden if shown == 0 => format!(" ({hidden})"),
+        hidden => format!(" (+{hidden} more)"),
+    };
+    let send = send_now_keys(ctx)
+        .map(|keys| format!("{}{keys} to send now", glyphs.middot))
+        .unwrap_or_default();
+    lines.push(Line::from(rich::truncate(
+        vec![Span::styled(
+            format!("  {}  Queued{more}{send}", glyphs.result),
+            theme.dim,
+        )],
+        width,
+        glyphs.ellipsis,
+    )));
     frame.render_widget(Paragraph::new(lines), area);
 }
 
@@ -421,6 +453,10 @@ pub fn render(ctx: &RenderContext<'_>, frame: &mut Frame<'_>, area: Rect, focuse
                 "Tell craft what to do differently".to_owned()
             }
             (Some(child), _) => format!("Message @{}{}", child.agent_type, glyphs.ellipsis),
+            (None, true) if !state.ui.conversation.queue.is_empty() => {
+                let up = key(ctx, "composer.up", "composer").unwrap_or_else(|| "up".to_owned());
+                format!("Press {up} to edit queued messages")
+            }
             (None, true) => "Message craft, / for commands, @ for paths".to_owned(),
             (None, false) => {
                 "No session open: /sessions to pick one, /new to create one".to_owned()

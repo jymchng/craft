@@ -342,6 +342,7 @@ fn snapshot_status_line_at_every_width() {
             key: "k".into(),
             text: "then update the changelog".into(),
             skills: Vec::new(),
+            mark: 0,
         });
     let mut rows = String::new();
     for (width, height) in [(160, 50), (120, 40), (80, 24), (60, 20), (40, 10)] {
@@ -611,6 +612,24 @@ fn snapshot_queued_messages_while_a_turn_runs() {
     h.event(key(KeyCode::Enter));
     h.state.ui.notifications.toasts.clear();
     snap("queued", &h, &BIG);
+    // The queued rows, the `Queued` line and the placeholder at the sizes
+    // of the composer-keys spec (differences 3 and 18).
+    snap("queued", &h, &[(60, 20)]);
+}
+
+#[test]
+fn snapshot_history_rule_label() {
+    let mut h = open();
+    finish_turn(&mut h);
+    for text in ["cargo test login", "fix the flaky test", "/model"] {
+        h.state.ui.conversation.composer.remember(text);
+    }
+    h.event(key(KeyCode::Up));
+    h.event(key(KeyCode::Up));
+    h.state.ui.notifications.toasts.clear();
+    // `History n/m`, the oldest entry being 1 (composer-keys spec
+    // difference 11; numbering unverified until probes H1 and H2).
+    snap("history_rule", &h, &SIZES);
 }
 
 #[test]

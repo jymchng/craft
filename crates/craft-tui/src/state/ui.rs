@@ -191,6 +191,16 @@ pub struct QueuedInput {
     pub text: String,
     /// Skills activated for the turn (`/<skill-name>`).
     pub skills: Vec<craft_protocol::dto::SkillActivation>,
+    /// Sequence of the newest conversation item when the input was queued.
+    /// The input goes to the running turn once a tool call finishes after
+    /// that; [`QueuedInput::AT_TURN_END`] keeps it for the end of the turn.
+    pub mark: u64,
+}
+
+impl QueuedInput {
+    /// A [`QueuedInput::mark`] that no tool call can pass: the input waits
+    /// for the end of the turn.
+    pub const AT_TURN_END: u64 = u64::MAX;
 }
 
 /// The parked presentation state of a session that is not open: what comes
@@ -282,7 +292,8 @@ pub struct ApprovalPromptUi {
 pub struct ConversationUi {
     /// The composer model.
     pub composer: Editor,
-    /// Inputs typed while a turn was active, sent one by one afterwards.
+    /// Inputs typed while a turn was active. They are sent to the running
+    /// turn when its tool calls finish, else together when it ends.
     pub queue: VecDeque<QueuedInput>,
     /// The input whose `turn.start` is in flight.
     pub sending: Option<QueuedInput>,
@@ -322,6 +333,11 @@ pub struct ConversationUi {
     pub quit_armed: Option<DateTime<Utc>>,
     /// Until when a second Esc on an empty composer opens the rewind picker.
     pub rewind_armed: Option<DateTime<Utc>>,
+    /// Until when a second Esc clears the draft.
+    pub clear_armed: Option<DateTime<Utc>>,
+    /// The prefix key of a two-key binding was pressed: the next key is
+    /// looked up in the `composer-prefix` scope.
+    pub key_prefix: bool,
     /// Sessions to return to (`/back`) after opening a child session.
     pub session_stack: Vec<SessionId>,
     /// A message to send as soon as a session created by this TUI is open.

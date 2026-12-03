@@ -264,7 +264,7 @@ fn definitions() -> Vec<CommandDefinition> {
             Cat::Conversation,
             |ctx| {
                 if ctx.args.is_empty() {
-                    // Without text: send the oldest queued input now.
+                    // Without text: send the queued inputs now.
                     return Ok(vec![TuiAction::Ui(UiAction::Composer(
                         ComposerAction::Steer,
                     ))]);
@@ -274,7 +274,7 @@ fn definitions() -> Vec<CommandDefinition> {
         )
         .slash("steer")
         .args("[text]")
-        .describe("send guidance to the running turn now (no text: the oldest queued input)")
+        .describe("send guidance to the running turn now (no text: every queued input)")
         .available(need_session),
         CommandDefinition::new(
             "session.archive",
@@ -541,16 +541,28 @@ fn definitions() -> Vec<CommandDefinition> {
             "Complete command or path",
             ComposerAction::Complete,
         ),
-        composer("composer.up", "Up (popup, focus, text)", ComposerAction::Up),
+        composer(
+            "composer.up",
+            "Up (popup, focus, queued inputs, text, history)",
+            ComposerAction::Up,
+        )
+        .describe(
+            "move in the popup or the text; from the first row take the queued inputs back, \
+             else browse the history",
+        ),
         composer(
             "composer.down",
-            "Down (popup, focus, text)",
+            "Down (popup, focus, text, history)",
             ComposerAction::Down,
         ),
         composer(
             "composer.escape",
-            "Close popup / interrupt the turn",
+            "Close popup / interrupt the turn / twice: clear the draft",
             ComposerAction::Escape,
+        )
+        .describe(
+            "interrupting sends the queued inputs next and keeps the draft; \
+             twice with a draft clears it (Up brings it back), twice on an empty composer rewinds",
         ),
         composer(
             "composer.history_prev",
@@ -569,13 +581,23 @@ fn definitions() -> Vec<CommandDefinition> {
         ),
         composer(
             "composer.edit_queued",
-            "Edit the newest queued input",
+            "Take back the queued inputs",
             ComposerAction::EditQueued,
-        ),
+        )
+        .describe("move every queued input into the composer, one per line, ahead of the draft"),
         composer(
             "composer.steer",
-            "Send to the running turn now",
+            "Send queued input now",
             ComposerAction::Steer,
+        )
+        .describe(
+            "send the queued inputs to the running turn now and queue the draft behind them \
+             (nothing queued: send the draft)",
+        ),
+        composer(
+            "composer.prefix",
+            "Key prefix (then Ctrl+S: send now)",
+            ComposerAction::Prefix,
         ),
         composer(
             "conversation.leave_to_hub",
@@ -774,6 +796,8 @@ pub fn register_keybindings(keys: &mut KeybindingRegistry) {
     let global = || KeyScope::Global;
     let composer = || KeyScope::component("composer");
     let composer_empty = || KeyScope::component("composer-empty");
+    let composer_prefix =
+        || KeyScope::component(crate::screens::conversation::composer::PREFIX_SCOPE);
     let history_search = || KeyScope::component("history-search");
     let transcript_search = || KeyScope::component("transcript-search");
     let transcript = || KeyScope::component("transcript");
@@ -804,11 +828,18 @@ pub fn register_keybindings(keys: &mut KeybindingRegistry) {
         (composer(), shift(Enter), "composer.newline"),
         (composer(), ctrl(Enter), "composer.steer"),
         (composer(), alt(Char('s')), "composer.steer"),
+        // Ctrl+X Ctrl+S: send now on every terminal (Ctrl+Enter needs one
+        // that reports it).
+        (composer(), ctrl(Char('x')), "composer.prefix"),
+        (composer_prefix(), ctrl(Char('s')), "composer.steer"),
         (composer(), plain(Tab), "composer.complete"),
         (composer(), plain(Up), "composer.up"),
         (composer(), plain(Down), "composer.down"),
-        (composer(), ctrl(Char('p')), "composer.history_prev"),
-        (composer(), ctrl(Char('n')), "composer.history_next"),
+        // Ctrl+P and Ctrl+N are Up and Down (rows first, then the queue
+        // and the history). `composer.history_prev` / `_next` stay
+        // available to bind.
+        (composer(), ctrl(Char('p')), "composer.up"),
+        (composer(), ctrl(Char('n')), "composer.down"),
         (composer(), ctrl(Char('r')), "composer.history_search"),
         (composer(), alt(Up), "composer.edit_queued"),
         (composer(), alt(Char('v')), "composer.expand_pastes"),

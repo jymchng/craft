@@ -34,7 +34,7 @@ Related: [`keybindings.md`](keybindings.md),
 ```text
 craft · <workspace> · <session title>            header, 1 row
 <transcript>                                      scrolls, app-owned
-<queued inputs, up to 3 rows>
+<queued inputs, dimmed, up to 3, and a `⎿  Queued · …` row>
 ──────────────────────────────────────────────    rule (carries a hint when useful)
 ❯ <composer, grows to max(3, rows/3)>            or the approval prompt
 <notification, 0-2 rows>
@@ -192,14 +192,31 @@ scroll.
   field scrolls and keeps the cursor row visible.
 * Readline/emacs editing keys, a kill ring (Ctrl+Y yanks, Alt+Y right after
   it cycles to older kills), undo. See [`keybindings.md`](keybindings.md).
+* **Up and Down move by displayed row.** The editor knows the width of the
+  field (`Editor::set_wrap_width`, set by the conversation screen from the
+  terminal width) and shares its row computation with the layout
+  (`editor::wrap_line_with_cursor`), so what is drawn and what the keys walk
+  through cannot differ. The column is kept (in display cells) across short
+  and blank rows until another key moves the cursor. Ctrl+P and Ctrl+N are
+  bound to the same commands as Up and Down.
 * **History** remembers 500 inputs with the workspace and session they were
-  sent to. Up at the first line and Down at the last browse the inputs of the
-  open session's workspace; the draft being typed is kept and comes back
-  after the newest entry (property tested). **Ctrl+R** searches backwards;
-  the rule shows `search prompts (this workspace): <query>_` and **Ctrl+S**
-  in the search cycles the scope: this workspace, this session, all
-  sessions. The history is in memory unless the host passes a
-  `PromptHistoryStore` ([`configuration.md`](configuration.md#prompt-history)).
+  sent to. Up from the first displayed row and Down from the last browse the
+  inputs of the open session's workspace; the draft being typed is kept and
+  comes back after the newest entry, and an edit made to a recalled entry
+  stays with that entry until the input is sent or cleared (both property
+  tested). While an entry is shown the rule reads `History n/m`, the oldest
+  being 1. An entry reached with Up has the cursor at its end, one reached
+  with Down at its start, so the same key keeps walking. A recalled entry
+  opens no `/` or `@` popup until it is edited. An input enters the history
+  when it is sent (directly, from the queue, or into the running turn) or
+  taken back from the queue, never while it is only queued. **Ctrl+R**
+  searches backwards; the rule shows
+  `search prompts (this workspace): <query>_` and **Ctrl+S** in the search
+  cycles the scope: this workspace, this session, all sessions. Enter sends
+  the match, Tab and Esc keep it for editing, Ctrl+C (or Backspace on an
+  empty query) cancels and restores the input. The history is in memory
+  unless the host passes a `PromptHistoryStore`
+  ([`configuration.md`](configuration.md#prompt-history)).
 * **Stash** (Ctrl+S, Claude Code's key): puts the draft aside with its
   cursor and collapsed pastes; Ctrl+S on an empty composer brings it back;
   with both a draft and a stash the two swap. With nothing to stash or
@@ -248,30 +265,69 @@ scroll.
   `file_references`). Without the method, or when the workspace cannot be
   listed, the popup falls back to paths seen in the session's file reads and
   changes and says so.
-* **Queue**: input submitted while a turn runs is queued, shown above the
-  composer, editable (Up on an empty composer, or Alt+Up, takes the newest
-  back), removable (`/unqueue`) and sent one by one when the turn ends.
-  Alt+S or Ctrl+Enter (or `/steer`) sends the composer text, or the oldest
-  queued input, to the running turn *now* with `turn.steer`.
+* **Queue**: input submitted while a turn runs is queued. The queued
+  inputs are listed at the end of the conversation the way Claude Code
+  lists them: dimmed, the oldest under a `❯`, one row each (three at most,
+  the rest counted), then `⎿  Queued · ctrl+x ctrl+s to send now` with the
+  keys taken from the registry. While something is queued the empty
+  composer's placeholder is `Press up to edit queued messages`.
+  * *Take back*: Up from the first displayed row (Alt+Up from any row)
+    moves **every** queued input into the composer, one per line in queue
+    order, ahead of the draft; the cursor is left after the queued block.
+    Enter queues the result again as one input; `/unqueue` drops the queue.
+  * *Delivery inside the turn*: when a tool result arrives after an input
+    was queued, and no tool call of the turn is still open, the inputs
+    queued before it are sent into the running turn as **one** `turn.steer`
+    (texts joined by line breaks). The runtime reads a steer at exactly that
+    tool-round boundary, so the model sees the message before its next
+    step. A refused steer puts the text back at the head of the queue.
+  * *Delivery at the end of the turn*: what is still queued goes out as
+    **one** `turn.start`, joined by line breaks in typing order. A queued
+    skill activation (`/skill-name`) is a command: it is never merged or
+    steered and runs as a turn of its own.
+  * *Send now* (Ctrl+X Ctrl+S, Ctrl+Enter where the terminal reports it,
+    Alt+S, `/steer`): the queued inputs go to the running turn at once and
+    the draft queues behind them; with nothing queued the draft itself is
+    steered.
 * **Esc** closes the popup, leaves vim insert mode, the transcript or
   history search, the focus or the shortcuts panel, then interrupts the
-  running turn and moves queued inputs back into the composer for editing
-  (Claude Code's behaviour); it never discards the draft. While a turn runs
-  the rule says `esc to interrupt · enter queues · alt+s sends now`. With an
-  empty composer and no running turn, a second **Esc** within 800 ms opens
-  the rewind picker (`/rewind`, Claude Code's Esc Esc): pick a prompt, then
+  running turn. Interrupting keeps the queue and the draft (Claude Code
+  2.1.333): the queued inputs are sent as the next message once the turn has
+  stopped. Interrupting a turn that has produced nothing yet puts its prompt
+  back into an empty composer. While a turn runs the rule says
+  `esc to interrupt · enter queues · ctrl+x ctrl+s sends now`. With a draft
+  and no running turn, the first **Esc** shows `esc again to clear` and a
+  second one within 800 ms clears the draft, which stays in the history (Up
+  brings it back); a single Esc never discards the draft. With an empty
+  composer and no running turn, a second **Esc** within 800 ms opens the
+  rewind picker (`/rewind`, Claude Code's Esc Esc): pick a prompt, then
   restore code and conversation, the conversation only (a fork), or the
   code only; the prompt returns to the composer. An Esc that interrupts a
-  turn or brings queued input back never arms the picker. **Ctrl+C** clears
-  the draft (Up brings it back) and, with nothing to clear, asks for a second
-  press within 800 ms to leave. Leaving detaches: it never stops a session.
+  turn never arms either. **Ctrl+C** clears the draft (Up brings it back)
+  and, with nothing to clear, asks for a second press within 800 ms to
+  leave. Leaving detaches: it never stops a session.
+* **Two-key bindings**: `composer.prefix` (Ctrl+X) sets a one-key prefix
+  state; the next key is looked up in the `component:composer-prefix` scope
+  of the registry, and handled as usual when nothing is bound there. The
+  registry stays a table of single chords.
 * Draft, cursor, scroll position, expansions and collapsed pastes are parked
   per session and survive overlays, session switches and reconnects.
 
 Deliberate difference from the research: queued input stays **local** to
 this TUI instead of using `turn.start{queue_if_busy}`. A local queue can be
 edited and removed without a racy cancel of a durable queued turn; the status
-line and the queue rows state that these inputs are not sent yet.
+line and the queue rows state that these inputs are not sent yet. The
+consequence is that the queue belongs to this client: another client
+attached to the same session does not see it, and it is lost if the TUI
+exits (the quit confirmation says so). A queue owned by the daemon, with
+take-back, would need a protocol addition; the TUI uses only `turn.start`
+and `turn.steer`.
+
+The composer's key behaviour is specified cell by cell against Claude Code in
+[`../research/tui/claude-code-composer-keys.md`](../research/tui/claude-code-composer-keys.md);
+the tests in `dispatch/composer_keys_tests.rs` cite its cell and difference
+numbers, and name the probe for every cell that is still Inferred or
+Unknown.
 
 ## 5. Approval prompt (research §14.2, §15.4 to §15.6)
 

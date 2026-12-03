@@ -6,6 +6,34 @@ All notable changes to this project are documented here, following
 ## [Unreleased]
 
 ### Changed
+- TUI composer keys follow Claude Code (spec:
+  `docs/research/tui/claude-code-composer-keys.md`; keys: `docs/tui/keybindings.md`):
+  - **Up / Down** move by displayed (wrapped) row at the composer width and keep the column;
+    history is reached only from the first or last row. **Ctrl+P / Ctrl+N** are now the same
+    commands (`composer.up`, `composer.down`) instead of jumping straight to history.
+  - **Up from the first row takes back every queued input**, one per line in queue order, ahead
+    of the draft (it used to take only the newest, and only on an empty composer). Enter queues
+    the result again as one input. Alt+Up does the same from any row.
+  - **Esc** while a turn runs interrupts and leaves the queue and the draft alone; the queued
+    inputs are sent next. It used to move the queue into the composer. Interrupting a turn that
+    has produced nothing puts its prompt back into an empty composer.
+  - **Esc Esc with a draft clears it** (first press: `esc again to clear`); Up brings it back.
+    A single Esc still never discards the draft; Esc Esc on an empty composer still opens rewind.
+  - **Queued inputs are delivered as one message**: into the running turn when its tool calls
+    finish (`turn.steer`), otherwise as one `turn.start` when the turn ends, joined by line
+    breaks. They used to run as one turn each, after the turn.
+  - **Send now** (`composer.steer`: Ctrl+X Ctrl+S, Ctrl+Enter, Alt+S, `/steer`) sends all queued
+    inputs to the running turn and queues the draft behind them. It used to steer the draft, or
+    only the oldest queued input.
+  - **History search (Ctrl+R)**: Enter accepts the match and sends it, Tab and Esc accept it for
+    editing, Ctrl+C (or Backspace on an empty query) cancels and restores the input. Enter used
+    to keep the match without sending and Esc used to cancel.
+  - An input enters the prompt history when it is sent or taken back, not when it is queued, so
+    `/unqueue` leaves no entry behind. History stores the text as sent (collapsed pastes
+    expanded).
+  - Queued inputs are listed dimmed at the end of the conversation with
+    `⎿  Queued · ctrl+x ctrl+s to send now`; the placeholder becomes
+    `Press up to edit queued messages`.
 - Child sessions are **equivalent sessions** (owner decision): a child inherits the settings it
   does not set (model, provider, tool lists, budgets, ...) and is never narrowed against its
   parent. Its budgets are no longer clamped to the parent's configured budgets
@@ -14,6 +42,13 @@ All notable changes to this project are documented here, following
   live-descendant limits still apply.
 
 ### Added
+- TUI: an edit made to a recalled history entry stays with that entry while Up/Down move on;
+  the composer rule shows `History n/m` while an earlier input is shown; a recalled `/command`
+  or `@path` opens no completion popup until it is edited.
+- TUI: two-key bindings through a prefix key: `composer.prefix` (Ctrl+X) and the
+  `component:composer-prefix` key scope; Ctrl+X Ctrl+S is "send now" on every terminal.
+- TUI: vim normal mode `k` on the first line and `j` on the last are the composer's Up and Down
+  (queued inputs first, then history).
 - Custom agent definitions (`docs/extensions/agents.md`): `.claude/agents/*.md` and
   `.agents/agents/*.md` (project), `~/.claude/agents` and `~/.agents/agents` (user), parsed
   with budgeted `serde-saphyr` YAML; Claude Code tool names mapped to Craft tools; project over

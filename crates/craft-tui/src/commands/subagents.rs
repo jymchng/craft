@@ -64,6 +64,9 @@ pub fn register_keybindings(keys: &mut KeybindingRegistry) {
     let table: Vec<(KeyScope, KeyChord, &str)> = vec![
         (panel(), plain(Up), "subagents.up"),
         (panel(), plain(Down), "subagents.down"),
+        // Ctrl+P and Ctrl+N are Up and Down everywhere.
+        (panel(), KeyChord::ctrl(Char('p')), "subagents.up"),
+        (panel(), KeyChord::ctrl(Char('n')), "subagents.down"),
         (panel(), plain(Enter), "subagents.open"),
         (panel(), plain(Char('x')), "subagents.stop"),
         (panel(), plain(Char('f')), "subagents.foreground"),

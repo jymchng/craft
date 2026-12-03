@@ -154,7 +154,9 @@ async fn queued_input_steering_and_interrupting() {
     assert_eq!(server.requests("turn.start").len(), 1, "nothing was sent");
     let text = screen(&app);
     assert!(
-        text.contains("queued 1: second") && text.contains("queued 2: third"),
+        text.contains("❯ second")
+            && text.contains("  third")
+            && text.contains("Queued · ctrl+x ctrl+s to send now"),
         "{text}"
     );
     assert!(
@@ -162,28 +164,38 @@ async fn queued_input_steering_and_interrupting() {
         "the status line counts them\n{text}"
     );
 
-    // "Send now": Alt+S with an empty composer steers the oldest queued one.
-    app.handle(craft_tui::testing::alt(KeyCode::Char('s')));
+    // "Send now" (Ctrl+X Ctrl+S; Alt+S is an alias): every queued input
+    // goes to the running turn as one message, and the draft queues behind
+    // them (composer-keys spec difference 6). It used to steer only the
+    // oldest queued input.
+    send(&mut app, typed("fourth"));
+    app.handle(craft_tui::testing::ctrl(KeyCode::Char('x')));
+    app.handle(craft_tui::testing::ctrl(KeyCode::Char('s')));
     until(&mut app, "the steering call", |_| true).await;
     assert!(
         server
             .eventually(|s| s.requests("turn.steer").len() == 1)
             .await
     );
-    assert_eq!(server.requests("turn.steer")[0]["params"]["text"], "second");
+    assert_eq!(
+        server.requests("turn.steer")[0]["params"]["text"],
+        "second\nthird"
+    );
     assert_eq!(app.state().ui.conversation.queue.len(), 1);
+    assert!(app.state().ui.conversation.composer.is_empty());
 
-    // Esc interrupts the running turn; the queued input comes back into the
-    // composer to be edited (Claude Code's behaviour), nothing is lost.
+    // Esc interrupts the running turn. The queued input stays queued and
+    // the composer is left alone (Claude Code 2.1.333; spec difference 4).
+    // It used to come back into the composer.
     app.handle(key(KeyCode::Esc));
+    assert!(app.state().ui.conversation.composer.is_empty());
+    assert_eq!(app.state().ui.conversation.queue.len(), 1);
     assert!(
         server
             .eventually(|s| s.requests("session.interrupt").len() == 1)
             .await
     );
     assert!(!app.state().should_quit);
-    assert!(app.state().ui.conversation.queue.is_empty());
-    assert_eq!(app.state().ui.conversation.composer.text(), "third");
     app.shutdown(Duration::from_secs(3)).await;
 }
 

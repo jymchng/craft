@@ -23,6 +23,8 @@
 //! processing: a key press and a server event are both a few microseconds of
 //! pure state transition.
 
+#[cfg(test)]
+mod composer_keys_tests;
 mod controls;
 #[cfg(test)]
 mod ergonomics_tests;
@@ -59,6 +61,7 @@ use crate::extensions::{ExtensionView, isolate};
 use crate::layouts;
 use crate::navigation::routes;
 use crate::screens::conversation::completion::{self, Completion, CompletionKind};
+use crate::screens::conversation::composer;
 use crate::screens::conversation::prompt::{self, Decision};
 use crate::screens::rewind::{PickerOutcome, RewindPicker};
 use crate::screens::{Screen, UpdateContext};
@@ -156,6 +159,10 @@ pub fn start(
     state.ui.redraw = true;
     effects
 }
+
+/// How long a first Esc arms the second one (clear the draft, or open the
+/// rewind picker), in milliseconds.
+const DOUBLE_ESCAPE_MS: i64 = 800;
 
 /// The dispatcher's working context for one event.
 struct Cx<'a> {
@@ -365,6 +372,23 @@ impl<'a> Cx<'a> {
         // Only an immediate second Left leaves to the hub.
         if chord != KeyChord::plain(KeyCode::Left) {
             self.disarm_left();
+        }
+        // Only an immediate second Esc clears the draft.
+        if chord != KeyChord::plain(KeyCode::Esc) {
+            self.state.ui.conversation.clear_armed = None;
+        }
+        // The second key of a two-key binding (Ctrl+X Ctrl+S). A key the
+        // prefix scope does not bind is handled as if no prefix was pressed.
+        let prefixed = std::mem::take(&mut self.state.ui.conversation.key_prefix);
+        if prefixed
+            && self.on_conversation()
+            && let Some(command) = self
+                .reg
+                .keys
+                .lookup(&[KeyScope::component(composer::PREFIX_SCOPE)], chord)
+        {
+            self.run_command(&command.clone(), "");
+            return;
         }
         let scopes = self.key_scopes();
         match self.reg.keys.lookup(&scopes, chord) {
@@ -920,18 +944,11 @@ impl<'a> Cx<'a> {
                 self.state.ui.conversation.composer.history_next();
             }
             ComposerAction::EditQueued => {
-                let conversation = &mut self.state.ui.conversation;
-                if !conversation.composer.is_empty() {
-                    self.notify(
-                        NoticeLevel::Info,
-                        "Clear or send the current input before editing a queued one",
-                    );
-                } else if let Some(queued) = conversation.queue.pop_back() {
-                    conversation.composer.set_text(&queued.text);
-                } else {
+                if self.take_back_queue() == 0 {
                     self.notify(NoticeLevel::Info, "No input is queued");
                 }
             }
+            ComposerAction::Prefix => self.state.ui.conversation.key_prefix = true,
             ComposerAction::ClearQueue => {
                 let dropped = self.state.ui.conversation.queue.len();
                 self.state.ui.conversation.queue.clear();
@@ -941,18 +958,7 @@ impl<'a> Cx<'a> {
                     format!("{dropped} queued input(s) dropped"),
                 );
             }
-            ComposerAction::Steer => {
-                let conversation = &mut self.state.ui.conversation;
-                if let Some(text) = conversation.composer.take() {
-                    let text = conversation.expand_pastes(&text);
-                    conversation.pastes.clear();
-                    self.push(AppCommand::Steer(text));
-                } else if let Some(queued) = conversation.queue.pop_front() {
-                    self.push(AppCommand::Steer(queued.text));
-                } else {
-                    self.notify(NoticeLevel::Info, "Nothing to send to the running turn");
-                }
-            }
+            ComposerAction::Steer => self.send_now(),
             ComposerAction::Stash => self.stash(),
             ComposerAction::ExternalEditor => {
                 let conversation = &mut self.state.ui.conversation;
@@ -1030,31 +1036,142 @@ impl<'a> Cx<'a> {
         }
     }
 
-    /// Moves every queued input back into the composer for editing (after
-    /// the draft, if there is one). Returns how many there were.
-    fn unqueue_into_composer(&mut self) -> usize {
+    /// Takes every queued input back into the composer: one per line, in
+    /// queue order, ahead of the draft. Each one becomes a history entry of
+    /// its own, since it is no longer on its way. Enter queues the result
+    /// again as one input. Returns how many there were.
+    ///
+    /// The cursor ends after the queued block, where the draft starts
+    /// (spec cell U6; unverified until `probe-composer-keys.sh` stage Q2).
+    fn take_back_queue(&mut self) -> usize {
         let conversation = &mut self.state.ui.conversation;
         let queued: Vec<String> = conversation.queue.drain(..).map(|q| q.text).collect();
         conversation.queue_paused = false;
         if queued.is_empty() {
             return 0;
         }
-        let mut text = conversation.composer.text();
         for item in &queued {
-            if !text.is_empty() {
-                text.push('\n');
-            }
-            text.push_str(item);
+            conversation.composer.remember(item);
         }
+        let block = queued.join("\n");
+        let draft = conversation.composer.text();
+        let (row, col) = {
+            let mut lines = block.split('\n');
+            let last = lines.next_back().unwrap_or_default();
+            (lines.count(), last.chars().count())
+        };
+        let text = if draft.is_empty() {
+            block
+        } else {
+            format!("{block}\n{draft}")
+        };
+        conversation.composer.begin_change();
         conversation.composer.set_text(&text);
+        conversation.composer.set_cursor(row, col);
         queued.len()
+    }
+
+    /// Send now (Ctrl+X Ctrl+S, Ctrl+Enter): the queued inputs go to the
+    /// running turn at once, as one message, and the draft queues behind
+    /// them. With nothing queued the draft itself is sent to the turn.
+    /// Queued skill activations are commands: they keep waiting for the end
+    /// of the turn.
+    fn send_now(&mut self) {
+        let view = self.state.view();
+        let running = view.is_some_and(|v| v.running_turn().is_some());
+        let busy = view.is_some_and(|v| v.active_turn().is_some());
+        let mark = self.queue_mark();
+        let conversation = &mut self.state.ui.conversation;
+        if conversation.queue.is_empty() {
+            if let Some(text) = conversation.composer.take() {
+                let text = conversation.expand_pastes(&text);
+                conversation.pastes.clear();
+                self.push(AppCommand::Steer(text));
+            } else {
+                self.notify(NoticeLevel::Info, "Nothing to send to the running turn");
+            }
+            return;
+        }
+        if busy && !running {
+            self.notify(
+                NoticeLevel::Info,
+                "The turn has not started yet; queued input is sent when it ends",
+            );
+            return;
+        }
+        // The draft goes behind what is queued. A command line stays in the
+        // composer: commands are run, not queued.
+        let draft = conversation.composer.text();
+        let ready = conversation.queue.len();
+        let key = self.state.client.mint_key();
+        let conversation = &mut self.state.ui.conversation;
+        if !draft.trim().is_empty()
+            && !is_command_line(&draft)
+            && conversation.queue.len() < MAX_QUEUED_INPUTS
+        {
+            let text = conversation.expand_pastes(&draft);
+            conversation.composer.clear();
+            conversation.pastes.clear();
+            conversation.queue.push_back(QueuedInput {
+                key,
+                text,
+                skills: Vec::new(),
+                mark,
+            });
+        }
+        conversation.queue_paused = false;
+        if !running {
+            // No turn: the queue (paused by a failed submission) goes out as
+            // the next turn.
+            return;
+        }
+        let Some(text) = self.take_queued_messages(ready) else {
+            self.notify(
+                NoticeLevel::Info,
+                "Queued commands run when the turn ends",
+            );
+            return;
+        };
+        self.push(AppCommand::Steer(text));
+    }
+
+    /// Removes the first `limit` queued inputs that are plain messages from
+    /// the queue (skill activations stay), records each in the history, and
+    /// returns them joined by line breaks: the one message they are sent as.
+    fn take_queued_messages(&mut self, limit: usize) -> Option<String> {
+        let conversation = &mut self.state.ui.conversation;
+        let mut texts = Vec::new();
+        let mut kept = VecDeque::new();
+        for (index, queued) in conversation.queue.drain(..).enumerate() {
+            if index < limit && queued.skills.is_empty() {
+                texts.push(queued.text);
+            } else {
+                kept.push_back(queued);
+            }
+        }
+        conversation.queue = kept;
+        for text in &texts {
+            conversation.composer.remember(text);
+        }
+        (!texts.is_empty()).then(|| texts.join("\n"))
+    }
+
+    /// The [`QueuedInput::mark`] of an input queued now.
+    fn queue_mark(&self) -> u64 {
+        self.state
+            .view()
+            .and_then(|view| view.items.last())
+            .map_or(0, |item| item.item.sequence)
     }
 
     /// Enter in the composer.
     fn enter(&mut self) {
         let conversation = &mut self.state.ui.conversation;
         if conversation.search.take().is_some() {
-            // The match stays in the composer, ready to edit or send.
+            // Enter accepts the match and runs it at once (Tab and Esc
+            // accept it for editing).
+            let text = conversation.composer.text();
+            self.submit(&text);
             return;
         }
         if let Some(completion) = self.completion()
@@ -1143,6 +1260,10 @@ impl<'a> Cx<'a> {
 
     /// Tab in the composer: complete without running anything.
     fn complete(&mut self) {
+        // In the history search Tab accepts the match for editing.
+        if self.state.ui.conversation.search.take().is_some() {
+            return;
+        }
         let Some(completion) = self.completion() else {
             return;
         };
@@ -1197,15 +1318,14 @@ impl<'a> Cx<'a> {
             }));
             return;
         }
-        // Up on an empty composer takes queued input back first (Claude
-        // Code's behaviour), then browses the history.
-        let conversation = &self.state.ui.conversation;
-        if up
-            && conversation.composer.is_empty()
-            && !conversation.composer.browsing_history()
-            && !conversation.queue.is_empty()
-        {
-            self.push(UiAction::Composer(ComposerAction::EditQueued));
+        // Up from the first displayed row takes the queued inputs back
+        // (with or without a draft) before it browses the history; on any
+        // other row it moves the cursor and leaves the queue alone.
+        let width = composer::field_width(&self.state.ui);
+        let conversation = &mut self.state.ui.conversation;
+        conversation.composer.set_wrap_width(width);
+        if up && !conversation.queue.is_empty() && conversation.composer.on_first_row() {
+            self.take_back_queue();
             return;
         }
         // Down on an empty composer: the footer pill (Claude Code B9).
@@ -1216,7 +1336,7 @@ impl<'a> Cx<'a> {
         self.push(UiAction::Input(KeyChord::plain(code)));
     }
 
-    /// Esc in the composer. It never discards the draft.
+    /// Esc in the composer. A single Esc never discards the draft.
     fn escape(&mut self) {
         if self.popup_open() {
             let text = self.state.ui.conversation.composer.text();
@@ -1233,8 +1353,9 @@ impl<'a> Cx<'a> {
         if conversation.transcript_search.take().is_some() {
             return;
         }
-        if let Some(search) = conversation.search.take() {
-            conversation.composer.set_text(&search.saved);
+        if conversation.search.take().is_some() {
+            // The match stays in the composer, ready to edit (Ctrl+C
+            // brings the original input back).
             return;
         }
         if conversation.focus.take().is_some() {
@@ -1246,33 +1367,104 @@ impl<'a> Cx<'a> {
         // Errors stay until they are dismissed; Esc does that too.
         let dismissed = self.state.ui.notifications.dismiss_errors();
         let busy = self.state.view().is_some_and(|v| v.active_turn().is_some());
-        // Queued input comes back into the composer to be edited instead of
-        // being sent after the interrupted turn.
-        let returned = if busy || self.state.ui.conversation.queue_paused {
-            self.unqueue_into_composer()
-        } else {
-            0
-        };
-        if returned > 0 {
-            self.notify(
-                NoticeLevel::Info,
-                format!("{returned} queued input(s) moved back to the composer"),
-            );
-        }
         if busy {
-            // Esc while a turn runs interrupts it; it never arms the rewind
-            // picker.
+            // Esc while a turn runs interrupts it. The queue stays: it is
+            // sent as the next message once the turn has stopped, and the
+            // draft is left alone. (Up and /unqueue take the queue back.)
+            // It never arms the rewind picker or the draft clearing.
             self.state.ui.conversation.rewind_armed = None;
+            self.state.ui.conversation.clear_armed = None;
+            self.restore_unanswered_prompt();
             self.push(AppCommand::Interrupt);
             return;
         }
-        if !dismissed && returned == 0 {
-            // Esc Esc on an empty composer with no running turn: the rewind
-            // picker (the first press arms it).
-            if self.rewind_on_double_escape() {
+        if !dismissed {
+            // Esc Esc with a draft clears it; on an empty composer it opens
+            // the rewind picker. The first press arms either.
+            if self.clear_on_double_escape() || self.rewind_on_double_escape() {
                 return;
             }
             self.push(UiAction::Cancel);
+        }
+    }
+
+    /// Esc Esc with a draft and no running turn clears the draft and keeps
+    /// it in the history, so Up brings it back (Claude Code parity; spec
+    /// cell K1). The first press says so and arms the second. Returns
+    /// whether the second press cleared.
+    fn clear_on_double_escape(&mut self) -> bool {
+        let now = self.state.now;
+        let drafting = self.on_conversation()
+            && self.state.ui.overlays.dialog.is_none()
+            && !self.state.ui.conversation.composer.is_empty();
+        let conversation = &mut self.state.ui.conversation;
+        if !drafting {
+            conversation.clear_armed = None;
+            return false;
+        }
+        if conversation.clear_armed.is_some_and(|until| now <= until) {
+            conversation.clear_armed = None;
+            let draft = conversation.composer.text();
+            conversation.composer.remember(&draft);
+            conversation.composer.clear();
+            conversation.pastes.clear();
+            if let Some(vim) = conversation.vim.as_mut() {
+                vim.reset();
+            }
+            self.notify(NoticeLevel::Info, "Draft cleared (Up brings it back)");
+            return true;
+        }
+        let window = Duration::milliseconds(DOUBLE_ESCAPE_MS);
+        conversation.clear_armed = Some(now + window);
+        let key = self
+            .reg
+            .keys
+            .chord_for(
+                &CommandId::from("composer.escape"),
+                &[KeyScope::component("composer")],
+            )
+            .map_or_else(|| "esc".to_owned(), |chord| chord.hint());
+        self.state
+            .ui
+            .notifications
+            .push_hint(format!("{key} again to clear"), now, window);
+        false
+    }
+
+    /// Esc on a turn that has produced nothing yet gives the prompt back to
+    /// an empty composer, to be corrected and sent again (spec cell E4).
+    /// The interrupted turn itself stays in the transcript: undoing it is
+    /// the rewind picker's job.
+    fn restore_unanswered_prompt(&mut self) {
+        let conversation = &self.state.ui.conversation;
+        if !conversation.composer.is_empty()
+            || !conversation.queue.is_empty()
+            || conversation.sending.is_some()
+            || self.viewing_child()
+        {
+            return;
+        }
+        let Some(view) = self.state.view() else {
+            return;
+        };
+        let Some(turn) = view.running_turn() else {
+            return;
+        };
+        let mut prompt = None;
+        for item in view
+            .items
+            .iter()
+            .filter(|item| item.item.turn_id.as_ref() == Some(&turn.id))
+        {
+            if item.item.kind != craft_protocol::dto::ItemKind::UserMessage || prompt.is_some() {
+                // Something was produced (or the turn was steered): the
+                // prompt stays where it is.
+                return;
+            }
+            prompt = item.text().map(str::to_owned);
+        }
+        if let Some(text) = prompt.filter(|text| !text.trim().is_empty()) {
+            self.state.ui.conversation.composer.set_text(&text);
         }
     }
 
@@ -1294,7 +1486,7 @@ impl<'a> Cx<'a> {
             self.push(AppCommand::OpenRewind);
             return true;
         }
-        conversation.rewind_armed = Some(now + chrono::Duration::milliseconds(800));
+        conversation.rewind_armed = Some(now + Duration::milliseconds(DOUBLE_ESCAPE_MS));
         false
     }
 
@@ -1334,6 +1526,13 @@ impl<'a> Cx<'a> {
         }
         let plain_conversation = self.on_conversation() && self.state.ui.overlays.dialog.is_none();
         let conversation = &mut self.state.ui.conversation;
+        if plain_conversation && let Some(search) = conversation.search.take() {
+            // Ctrl+C cancels the history search: the input is what it was
+            // before the search.
+            conversation.composer.set_text(&search.saved);
+            conversation.quit_armed = None;
+            return;
+        }
         if plain_conversation && !conversation.composer.is_empty() {
             let draft = conversation.composer.text();
             conversation.composer.remember(&draft);
@@ -1377,11 +1576,16 @@ impl<'a> Cx<'a> {
             conversation.composer.clear();
             conversation.pastes.clear();
             self.run_slash(text);
-        } else if let Some(text) = self.state.ui.conversation.composer.take() {
+        } else if !text.trim().is_empty() {
+            // The message enters the history where it is delivered (sent,
+            // or taken back from the queue), never when it is only queued.
             let conversation = &mut self.state.ui.conversation;
-            let text = conversation.expand_pastes(&text);
+            let text = conversation.expand_pastes(&conversation.composer.text());
+            conversation.composer.clear();
             conversation.pastes.clear();
-            if !self.send_feedback(&text) {
+            if self.send_feedback(&text) {
+                self.state.ui.conversation.composer.remember(&text);
+            } else {
                 self.push(AppCommand::SendMessage(text));
             }
         }
@@ -1603,6 +1807,7 @@ impl<'a> Cx<'a> {
         if let AppCommand::SendMessage(text) = &command
             && self.viewing_child()
         {
+            self.state.ui.conversation.composer.remember(text);
             return self.subagent_command(crate::actions::SubagentCommand::Message(text.clone()));
         }
         match command {
@@ -1789,6 +1994,7 @@ impl<'a> Cx<'a> {
     ) {
         let key = self.state.client.mint_key();
         let busy = self.state.view().is_some_and(|v| v.active_turn().is_some());
+        let mark = self.queue_mark();
         self.state.ui.notifications.dismiss_errors();
         let conversation = &mut self.state.ui.conversation;
         conversation.queue_paused = false;
@@ -1798,6 +2004,7 @@ impl<'a> Cx<'a> {
                 key: key.clone(),
                 text: text.clone(),
                 skills: skills.clone(),
+                mark,
             });
             let references = file_references(&self.state.app.controls, &text);
             let sent = self.request(ClientRequest::StartTurn {
@@ -1814,6 +2021,8 @@ impl<'a> Cx<'a> {
                     NoticeLevel::Error,
                     "Too many requests are pending; try again",
                 );
+            } else {
+                self.state.ui.conversation.composer.remember(&text);
             }
             return;
         }
@@ -1825,16 +2034,22 @@ impl<'a> Cx<'a> {
             );
             return;
         }
-        conversation
-            .queue
-            .push_back(QueuedInput { key, text, skills });
+        // Not in the history yet: a queued input can still be dropped.
+        conversation.queue.push_back(QueuedInput {
+            key,
+            text,
+            skills,
+            mark,
+        });
         let position = conversation.queue.len();
         self.notify(
             NoticeLevel::Info,
-            format!("Queued (#{position}); sent when the active turn ends"),
+            format!("Queued (#{position}); sent after the running tool calls or when the turn ends"),
         );
     }
 
+    /// Sends `text` into the running turn (`turn.steer`): the runtime reads
+    /// it at its next tool round or before it settles on a final answer.
     fn steer(&mut self, session_id: SessionId, text: String) {
         let key = self.state.client.mint_key();
         let Some(turn_id) = self
@@ -1850,12 +2065,35 @@ impl<'a> Cx<'a> {
             );
             return;
         };
-        self.request(ClientRequest::Steer {
+        let sent = self.request(ClientRequest::Steer {
             session_id,
             turn_id,
             key,
-            text,
+            text: text.clone(),
         });
+        if sent.is_none() {
+            self.requeue_unsent(text);
+            self.notify(
+                NoticeLevel::Warn,
+                "Too many requests are pending; the text waits in the queue",
+            );
+        }
+    }
+
+    /// Puts text that could not be sent into the running turn at the head
+    /// of the queue: it goes out when the turn ends. Nothing typed is lost.
+    pub(super) fn requeue_unsent(&mut self, text: String) {
+        let key = self.state.client.mint_key();
+        self.state
+            .ui
+            .conversation
+            .queue
+            .push_front(QueuedInput {
+                key,
+                text,
+                skills: Vec::new(),
+                mark: QueuedInput::AT_TURN_END,
+            });
     }
 
     // ----- extensions ---------------------------------------------------------------------------
@@ -1956,6 +2194,7 @@ impl<'a> Cx<'a> {
         self.sync_approval_dialog();
         self.sync_prompt();
         self.flush_queue();
+        self.deliver_mid_turn();
         self.sync_history();
         self.settle_listing();
         self.settle_subagents();
@@ -2041,7 +2280,9 @@ impl<'a> Cx<'a> {
         }
     }
 
-    /// Sends the next queued input once no turn is active.
+    /// Sends what is queued once no turn is active: the queued messages as
+    /// one turn, joined by line breaks in the order they were typed. A
+    /// queued skill activation is a command and runs as a turn of its own.
     fn flush_queue(&mut self) {
         let Some(view) = self.state.view() else {
             return;
@@ -2057,9 +2298,25 @@ impl<'a> Cx<'a> {
             return;
         }
         let session_id = view.session.id.clone();
-        let Some(next) = self.state.ui.conversation.queue.pop_front() else {
+        let Some(mut next) = self.state.ui.conversation.queue.pop_front() else {
             return;
         };
+        let conversation = &mut self.state.ui.conversation;
+        if next.skills.is_empty() {
+            conversation.composer.remember(&next.text);
+            while conversation
+                .queue
+                .front()
+                .is_some_and(|queued| queued.skills.is_empty())
+            {
+                let Some(more) = conversation.queue.pop_front() else {
+                    break;
+                };
+                conversation.composer.remember(&more.text);
+                next.text.push('\n');
+                next.text.push_str(&more.text);
+            }
+        }
         let request = ClientRequest::StartTurn {
             session_id,
             key: next.key.clone(),
@@ -2074,6 +2331,69 @@ impl<'a> Cx<'a> {
             self.state.ui.conversation.queue_paused = true;
         }
     }
+
+    /// Queued messages reach the running turn when its tool calls finish:
+    /// once a tool result arrives after a message was queued (and no call is
+    /// still open), the messages queued before it are sent into the turn as
+    /// one `turn.steer`, which the runtime reads at that tool-round
+    /// boundary. Until then they can be taken back. What is still queued
+    /// when the turn ends is sent by [`Self::flush_queue`].
+    fn deliver_mid_turn(&mut self) {
+        let conversation = &self.state.ui.conversation;
+        if conversation.queue.is_empty() || conversation.queue_paused {
+            return;
+        }
+        let Some(view) = self.state.view() else {
+            return;
+        };
+        let Some(turn) = view
+            .running_turn()
+            .filter(|turn| turn.status == craft_protocol::dto::TurnStatus::Running)
+        else {
+            return;
+        };
+        let Some(boundary) = tool_round_boundary(view, &turn.id) else {
+            return;
+        };
+        let ready = conversation
+            .queue
+            .iter()
+            .take_while(|queued| queued.skills.is_empty() && queued.mark < boundary)
+            .count();
+        let session_id = view.session.id.clone();
+        if let Some(text) = self.take_queued_messages(ready) {
+            self.steer(session_id, text);
+        }
+    }
+}
+
+/// The sequence of the newest tool result of turn `turn_id`, when every
+/// tool call of the turn has its result: the point where the runtime starts
+/// the next model round. `None` while a call is open or no tool ran.
+fn tool_round_boundary(
+    view: &crate::state::session::SessionView,
+    turn_id: &craft_protocol::ids::TurnId,
+) -> Option<u64> {
+    use craft_protocol::dto::ItemKind;
+    let (mut calls, mut results, mut newest) = (0usize, 0usize, None);
+    for item in view.items.iter().rev() {
+        match &item.item.turn_id {
+            Some(id) if id == turn_id => {}
+            // Items are in sequence order: an older turn ends the scan.
+            Some(_) => break,
+            None => continue,
+        }
+        match item.item.kind {
+            ItemKind::ToolCall => calls += 1,
+            ItemKind::ToolResult if item.in_progress() => return None,
+            ItemKind::ToolResult => {
+                results += 1;
+                newest.get_or_insert(item.item.sequence);
+            }
+            _ => {}
+        }
+    }
+    newest.filter(|_| results >= calls)
 }
 
 impl From<ErrorClass> for NoticeLevel {

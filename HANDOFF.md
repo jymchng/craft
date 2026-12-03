@@ -1,126 +1,86 @@
-# Integration wave 2: handoff
+# Composer key parity with Claude Code: handoff
 
-Delete this file before `main` is fast-forwarded to the final head.
+Delete this file before `main` is fast-forwarded to a head that contains this branch.
 
 ## Where things stand
 
-- Worktree: `/root/rust_projects/craft/.claude/worktrees/agent-aaa3567c50192b347`
-- Branch: `worktree-agent-aaa3567c50192b347`, based on tag `integration-wave-1` (`8398e6a`).
-- Last merge commit: see the table. `HANDOFF.md` is updated and committed after each merge.
-- The branch is pushed to `origin` after each merge (backup). Nothing is tagged; `main` is untouched.
-- Scratch logs live in `/tmp/iw2b/` (not authoritative).
+- Worktree: `/root/rust_projects/craft/.claude/worktrees/agent-aabdec75e8df7b805`
+- Branch: `worktree-agent-aabdec75e8df7b805`, based on `origin/worktree-agent-a855fdbf02ff61297`
+  (`738d9a4`: integration wave 2 at `3de57f0` plus the composer-keys study).
+- Spec: `docs/research/tui/claude-code-composer-keys.md` (cells `U1`–`U22`, `D1`–`D9`, `E1`–`E8`,
+  `K1`–`K8`; differences `Δ1`–`Δ25`; acceptance criteria 1–11).
+- Only `craft-tui` and docs are touched. No protocol, client or daemon change.
 
-## The 9 merges
+## State of the work
 
-| # | Branch | State |
-|---|---|---|
-| 1 | `worktree-agent-a6c9e95dcc73d0ed5` (TUI hub on live feed) | done: `c52a9db` |
-| 2 | `worktree-agent-a4ae803442a63daf5` (subagent parity) | done: `d01900e`, fix-up `c994e24` |
-| 3 | `worktree-agent-a62f1b68cbf105ac5` (WP5 background + Monitor) | done: `f7328c3` (ADR renumbered to 0024) |
-| 4 | `worktree-agent-afafe87a3db89a090` (TUI approvals, modes, /permissions, /plan, /skills) | done: `79bd690` |
-| 5 | `worktree-agent-ad70099d953a1d28c` (TUI subagent display) | done: `68ff94a`, fix-up `03c1d49`. `cargo test -p craft-tui`: 465 passed |
-| 6 | `worktree-agent-aab5cb2ba76455337` (WP11 messaging) | not started |
-| 7 | `worktree-agent-a035078f2e1b1ed6b` (context protocol gaps) | not started |
-| 8 | `worktree-agent-a51dc2f790dd5b579` (WP12 T2 instructions) | not started |
-| 9 | `worktree-agent-a0cd8a7569671ccc3` (WP12 T3 memory service) | not started |
+See the "Progress" list at the end of this file; it is updated with every commit.
 
-## Conflict resolutions so far
+## What was implemented (by difference number)
 
-### Merge 1 (hub)
-- `crates/craft-protocol/tests/debugging.rs`: the method count is the union of both sides: `+ 1` for `auth.token.list` and `+ 6` for the hub methods.
-- `docs/api/implementation-status.md`: regenerated with `CRAFT_BLESS=1` (`status_doc`, `event_conformance`). Both pass.
-- `cargo test -p craft-protocol` passed after the merge.
+| Δ | Where |
+|---|---|
+| 1, 2 | `dispatch/mod.rs` `take_back_queue`, `vertical`; `ComposerAction::EditQueued` (Alt+Up) |
+| 3 | `screens/conversation/composer.rs` `render` (placeholder) |
+| 4 | `dispatch/mod.rs` `escape` (no unqueue; the queue is flushed after the interrupt) |
+| 5 | `dispatch/mod.rs` `flush_queue` (one merged `turn.start`), `deliver_mid_turn` + `tool_round_boundary` (one `turn.steer` at a tool-round boundary), `QueuedInput::mark` |
+| 6 | `dispatch/mod.rs` `send_now`; prefix key: `ComposerAction::Prefix`, `ConversationUi::key_prefix`, scope `composer-prefix`, `on_key` |
+| 7 | `commands/builtin.rs` (Ctrl+P / Ctrl+N bound to `composer.up` / `composer.down`), `commands/subagents.rs` (footer) |
+| 8, 9 | `components/editor.rs` `wrap_line`, `wrap_line_with_cursor`, `locate`, `move_vertically`, `set_wrap_width`; `composer::layout` uses the same rows; `composer::field_width` |
+| 10 | `components/editor.rs` `edits`, `keep_edit`, `shown_text` |
+| 11 | `Editor::history_position`, `composer.rs` `rule_hint` |
+| 12 | `Editor::recalled_unedited`, `completion.rs` `completion` |
+| 13 | `Editor::show_history` with `RecallEdge` (Up: end, Down: start) |
+| 14 | `dispatch/mod.rs` `enter`, `complete`, `escape`, `clear_or_quit`; `screens/conversation/mod.rs` (Backspace on an empty query) |
+| 15 | `dispatch/mod.rs` `clear_on_double_escape`, `ConversationUi::clear_armed` |
+| 17 | `dispatch/mod.rs` `submit`, `send_turn`, `flush_queue`, `take_queued_messages`, `take_back_queue` |
+| 18 | `composer.rs` `render_queue`, `send_now_keys`, `queue_rows`; `MAX_QUEUE_ROWS` = 4 |
+| 20 (part) | `components/vim.rs` `VimOutcome::Vertical`; the screen turns it into `ComposerAction::Up/Down` |
+| 23 (part) | `dispatch/mod.rs` `restore_unanswered_prompt` |
 
-### Merge 2 (subagent parity)
-- **Owner decision kept.** No parent clamp, attenuation or ceiling survives.
-  - The delegation adapter (`crates/craft-daemon/src/adapters/delegation.rs`) is identical to the branch's non-clamping version.
-  - In orchestration, nothing is clamped or narrowed between parent and child.
-  - `profile.budgets.clamp_to(&session.config.budgets)` in `craft-runtime/src/agent/turn.rs` stays. It limits an agent profile by its own session's budgets. It is not parent-to-child.
-- **Method count.** Union, `+ 1` for `agent.definitions.list`.
-- **`session.usage`.** It now takes `SessionUsageParams` with `include_children` in:
-  - `craft-protocol` `methods/mod.rs`;
-  - `craft-client` `api.rs`;
-  - the TUI (`craft-tui/src/client/controls.rs`, `include_children: false`).
+Tests: `components/editor.rs` (unit and property tests), `dispatch/composer_keys_tests.rs`
+(one test per acceptance criterion and per difference; each cites its cell, difference and
+probe), `testing/snapshot_tests.rs` (`queued_*`, `history_rule_*`), and updated older tests in
+`dispatch/tests.rs`, `dispatch/ergonomics_tests.rs`, `components/vim.rs`,
+`tests/interactive.rs`.
 
-  The change is wire-compatible.
-- **`SessionSummary`.** It has both the hub fields (`attention`, `activity`, `usage`) and `child_count` / `active_children`. Both server mappings set them to `None`.
-- **`delegation_agent_types(config)`.** Moved into `compose/stack.rs`. It is built from `FsAgentCatalog` (`agents::catalog_config`). Callers updated: `compose/tools.rs` and `worker_process.rs`.
-- **`compose/mod.rs`.** Has both `pub mod agents;` and `pub mod checkpoints;`. The `ServiceContext` keeps wave 1's shared `policy_store` / `policy_admin` and adds:
-  - the delegation limits and timeouts in `ServiceLimits`;
-  - `.with_agent_catalog(agents::catalog(config)?)`.
-- **`daemon.rs`.** Keeps the replay reconciler and adds the delegation timeout sweeper, both at startup and at shutdown. The startup doc list was renumbered.
-- **`craft-config/src/validate.rs`.** Keeps `validate_workers` and adds `validate_delegation`.
-- **`craft-runtime/src/agent/turn.rs` `tool_specs`.** The branch's `tool_deny_list` filter was added. Wave 1's skill `allowed-tools` intersection is still there.
-  - That intersection contradicts the owner decision.
-  - The brief says the fix comes in a separate skills branch, so it was left alone.
-  - The same applies to `docs/architecture/agent-runtime.md:267`.
-- **`craft-tools/src/delegation.rs` `DelegationBudget`.** Keeps the `Serialize, Deserialize` derive, which the worker wire needs, and takes the branch's doc.
-- **Taken from HEAD:** `facade.rs` (`with_hub_state`) and the `Cargo.toml` comment.
-- **Fix-ups in wave-1 code:**
-  - `UserMessage { text, author: None }` in `services/debug/replay.rs`;
-  - `tool_call_count` / `last_tool: None` in `contract/mod.rs`.
+## Behaviour changes that changed existing tests (deliberate)
 
-### Merge 5 (TUI subagent display)
-- Registries (`actions`, `commands`, `navigation`, `screens`, `state`, `dispatch`, `client`): both sides kept (permissions/skills and subagents).
-- `/agents` reads `agent.definitions.list` (merge 2) and falls back to the built-in types on an older server.
-- `← N agents`: the pill uses the hub attention count (`state::hub::attention_count`); the status row leaves the hint to the pill while the pill row is shown.
-- `slash_completion_*` snapshots re-accepted from a test run. Expected diff: `/tasks` description, `/agents` moved below the fold, `/clear` visible.
-- Fix-up `03c1d49`: `historical_fixtures` (39 files in `v1_prd04`), `file_snapshots` (schema version is `latest_schema_version()`).
+- `escape_never_discards_the_draft_and_ctrl_c_clears_then_asks_to_quit` is now
+  `a_single_escape_keeps_the_draft_and_ctrl_c_clears_then_asks_to_quit` (Δ15, owner direction).
+- `input_is_queued_while_a_turn_is_active_and_sent_afterwards`: Alt+Up takes all, the queue is
+  flushed as one message (Δ1, Δ5).
+- `history_search_finds_older_inputs_and_can_be_cancelled`: end keys (Δ14).
+- `rewind_conflicts_ask_before_forcing_and_a_draft_blocks_esc_esc`: Esc Esc clears (Δ15).
+- `up_takes_back_queued_input_and_esc_returns_all_of_it` became
+  `up_takes_back_all_queued_input_and_esc_leaves_the_queue_to_be_sent` (Δ1, Δ4).
+- vim `j_and_k_at_the_edges_browse_the_history` became
+  `j_and_k_at_the_edges_are_the_composers_up_and_down` (Δ20).
+- `tests/interactive.rs` `queued_input_steering_and_interrupting`: send now and Esc (Δ4, Δ6).
 
-### Planned for merges 6 to 9
-- Merge 6: delegation follow-ups (`delegation_message`) go through `MessagingService` (WP11, ADR 0023: a `message` item, never a user message of the child). `TurnService::steer_as` and `MessageAuthor` stay for user steers and background notices. Keep HEAD's non-clamping budget doc and catalog-based agent types in `adapters/delegation.rs`. Events, methods and counts: union.
-- Merge 7: `UserMessage` keeps both `author` (merge 2) and `file_references`.
-- Merges 8 and 9: unions (`mod hub` + `mod instructions` / `mod memories`; migrations 10, 11, 20, 22; server builder keeps `background_control` and adds `memory_service`).
-- After all merges: recount `docs/tui/claude-code-parity.md` §4.1 from §2 (script: count rows by the first word of the "Craft today" cell and the `P0..P3` of the last cell).
+## Remaining work
 
-## Coherence decisions (merges 1 to 3, applied)
+- Δ16 cleared-draft ring (in memory, ten entries) instead of the persistent history.
+- Δ19 paste placeholders kept in queued and recalled entries.
+- Δ20 vim NORMAL `/` for history search.
+- Δ21 session-first history ordering.
+- Δ22 `!` shell mode (out of scope).
+- Δ23 second half: remove the interrupted turn (rewind) when the prompt is given back, and Up
+  after an interrupt restoring and rewinding.
+- Δ24 a test for take-back in a child view; Δ25 `←` with a queue.
+- Send now does not move running shell commands or subagents to the background (daemon, `MSG-27`).
+- A daemon-owned queue (visible to other clients, exact tool-round delivery) needs a protocol
+  addition; nothing was changed in the daemon.
+- Run `scripts/research/probe-composer-keys.sh` (owner) and adjust the cells marked unverified
+  in the tests: Q2 (cursor after take-back), H1/H2 (`History n/m`), H4, M3, E1, E3, E4, S1, V2.
 
-- **Background notice outbox vs `SettlementReactor`: keep them separate.**
-  - Background notices are produced by daemon-local watchers. They are settled atomically with task state (`settle_task`), and carry batch membership that event replay cannot.
-  - The reactor is event-driven: child settlement and steers.
-  - The background branch's ADR already records this alternative.
-  - Exactly-once comes from the claim/batch-id idempotency key `bg-wake:<batch>`.
-  - Document this in the merge 3 commit.
-- **Background ADR renumbering.** `docs/adr/0022-background-work-and-monitors.md` becomes `0024-background-work-and-monitors.md`. Taken: 0016 to 0021, 0022 (hub feed), 0023 (messaging). Fix every link with `grep -rn "0022-background" docs crates`, and update the ADR's own title and "Numbering" note.
-- **Migrations.** 0010 (background), 0011 (hub), 0020 (memory) and 0022 (instructions) do not collide. No renumbering is needed.
-- **`tool.background` is in-process only.** Worker processes build their stack with `process_manager: None`. Register background on the in-process tool runtime only, and document this.
-- **Merge 3 wiring.**
-  - Branch 3 adds `runtime: Arc<ToolRuntime>` to `compose::tools::Tools` and calls `tools.runtime.register_background(background.host(), background.promotions())`.
-  - In HEAD, tools come from `stack::tools`, so `StackTools` must also expose the `ToolRuntime`.
-  - `compose::execution` uses `crate::background::manager_config(config, paths, redactor)`.
-  - `daemon.rs`:
-    - recover background before supervisor recovery;
-    - `background.start()` and `sweep_logs` after the relay;
-    - `background_control` on the server builder;
-    - background shutdown before the supervisor.
-
-## Next commands
+## How to verify
 
 ```bash
-cd /root/rust_projects/craft/.claude/worktrees/agent-aaa3567c50192b347
-# 1. Finish verifying merge 2:
-CARGO_INCREMENTAL=0 cargo check --workspace --all-targets --all-features --message-format short
-#    Fix errors and commit as "fix(integration): ...".
-# 2. Merge 3:
-git merge --no-ff worktree-agent-a62f1b68cbf105ac5 -m "merge: WP5 background work and Monitor"
-#    About 29 conflicts are expected (config, daemon, protocol events, server,
-#    storage, docs). Then renumber the ADR (see above).
-# 3. Merges 4 to 9 in order, each with --no-ff and the Co-Authored-By trailer.
-#    Check for markers before every commit:
-git grep -nE '^(<<<<<<<|=======$|>>>>>>>)' -- .
-# 4. Regenerate the generated files:
-CRAFT_BLESS=1 cargo test -p craft-server --test status_doc --test event_conformance
-UPDATE_DOCS=1 cargo test -p craft-tui --test docs
-#    Insta snapshots: accept only the diffs you expected.
-#    Recompute the docs/tui/claude-code-parity.md counts from the §2 matrix.
-# 5. Run the gate (see the brief), regenerate and commit Cargo.lock, run the
-#    secret scan of `git diff integration-wave-1`, and delete this file.
+cargo fmt --all --check
+cargo clippy -p craft-tui --all-targets --all-features -- -D warnings
+cargo test -p craft-tui
+UPDATE_DOCS=1 cargo test -p craft-tui --test docs   # only to regenerate the key tables
 ```
 
-## Gate status
-Not run yet. Done so far:
-- after merge 1: `status_doc` and `event_conformance` (bless) passed, and `craft-protocol` tests passed;
-- merge 2: workspace check in progress.
-
-## Known failures
-None confirmed yet.
+## Progress
+- WIP commit 1: implementation, tests and docs written; not yet compiled or run (machine load). Next: cargo check, tests, snapshots, UPDATE_DOCS, gates, merge of integration wave 2.

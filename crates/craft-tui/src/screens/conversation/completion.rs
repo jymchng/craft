@@ -280,6 +280,11 @@ pub fn completion(state: &AppState, registry: &CommandRegistry) -> Option<Comple
         return None;
     }
     let editor = &conversation.composer;
+    // A prompt recalled from the history opens no menu until it is edited:
+    // Up and Down keep walking the history past `/commands` and `@paths`.
+    if editor.recalled_unedited() {
+        return None;
+    }
     let text = editor.text();
     if conversation.completion.dismissed.as_deref() == Some(text.as_str()) {
         return None;

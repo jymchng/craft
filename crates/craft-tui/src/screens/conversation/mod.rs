@@ -36,7 +36,7 @@ use ratatui::widgets::Paragraph;
 
 use self::transcript::LayoutParams;
 use super::{Presentation, RenderContext, Screen, UpdateContext};
-use crate::actions::{ClientAction, TuiAction, UiAction};
+use crate::actions::{ClientAction, ComposerAction, TuiAction, UiAction};
 use crate::animation::{self, Level};
 use crate::commands::keybindings::KeyScope;
 use crate::components::editor::HistoryScope;
@@ -75,14 +75,15 @@ pub struct Regions {
 }
 
 /// Splits `area`: the bottom region gets the rows it asks for (never more
-/// than the area), the queue up to [`MAX_QUEUE_ROWS`] of what is left while
-/// keeping one transcript row, the transcript the rest. The bottom region is
+/// than the area), the `queued` inputs their rows ([`composer::queue_rows`])
+/// up to [`MAX_QUEUE_ROWS`] of what is left while keeping one transcript
+/// row, the transcript the rest. The bottom region is
 /// therefore always on screen.
 #[must_use]
 pub fn regions(area: Rect, bottom_rows: u16, queued: usize) -> Regions {
     let bottom_height = bottom_rows.max(1).min(area.height);
     let rest = area.height - bottom_height;
-    let queue_height = u16::try_from(queued)
+    let queue_height = u16::try_from(composer::queue_rows(queued))
         .unwrap_or(u16::MAX)
         .min(MAX_QUEUE_ROWS)
         .min(rest.saturating_sub(1));
@@ -766,7 +767,10 @@ impl Screen for ConversationScreen {
                 // Typing while the agent footer has the focus returns the
                 // focus to the composer and types there.
                 ui.subagents.focus = crate::state::subagents::PanelFocus::None;
+                // Up and Down move by the rows the composer shows.
+                let field = composer::field_width(ui);
                 let conversation = &mut ui.conversation;
+                conversation.composer.set_wrap_width(field);
                 conversation.shortcuts = false;
                 if conversation.transcript_search.is_some() {
                     let plain = chord.modifiers.is_empty();
@@ -806,6 +810,14 @@ impl Screen for ConversationScreen {
                             return Vec::new();
                         }
                         KeyCode::Backspace => {
+                            // Backspace on an empty query cancels the
+                            // search: the input is what it was before.
+                            if let Some(search) =
+                                conversation.search.take_if(|s| s.query.is_empty())
+                            {
+                                conversation.composer.set_text(&search.saved);
+                                return Vec::new();
+                            }
                             if let Some(search) = conversation.search.as_mut() {
                                 search.query.pop();
                                 search.skip = 0;
@@ -836,8 +848,21 @@ impl Screen for ConversationScreen {
                     .vim
                     .as_mut()
                     .map(|vim| vim.handle_key(&mut conversation.composer, *chord));
-                if vim != Some(VimOutcome::Handled) {
-                    conversation.composer.handle_key(*chord);
+                match vim {
+                    Some(VimOutcome::Handled) => {}
+                    // Vim's `k`/`j` at the edge of the text: the same Up
+                    // and Down as the arrow keys.
+                    Some(VimOutcome::Vertical(up)) => {
+                        let action = if up {
+                            ComposerAction::Up
+                        } else {
+                            ComposerAction::Down
+                        };
+                        return vec![UiAction::Composer(action).into()];
+                    }
+                    Some(VimOutcome::PassThrough) | None => {
+                        conversation.composer.handle_key(*chord);
+                    }
                 }
             }
             UiAction::Click(column, row) => return Self::click(ui, ctx, *column, *row),

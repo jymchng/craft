@@ -143,6 +143,13 @@ pub struct SessionConfig {
     /// Agent profile.
     #[serde(default)]
     pub agent_profile: Option<AgentId>,
+    /// The configuration profile (ADR 0031) whose values were applied to this
+    /// session, as a label: the values themselves are materialised in the
+    /// fields above and in the session's permission mode. Not to be confused
+    /// with [`agent_profile`](Self::agent_profile). Records written before
+    /// the field existed have none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub config_profile: Option<String>,
     /// Sampling temperature (0.0..=2.0), where supported.
     #[serde(default)]
     pub temperature: Option<f32>,
@@ -175,6 +182,15 @@ impl SessionConfig {
             && !(t.is_finite() && (0.0..=2.0).contains(&t))
         {
             return Err(ValidationError::new("temperature", "must be within 0.0..=2.0").into());
+        }
+        if let Some(name) = &self.config_profile
+            && !is_valid_config_profile_name(name)
+        {
+            return Err(ValidationError::new(
+                "config_profile",
+                "must be 1 to 64 letters, digits, `_` or `-`",
+            )
+            .into());
         }
         let b = &self.budgets;
         if b.max_tokens == Some(0)
@@ -212,6 +228,7 @@ impl SessionConfig {
             provider: self.provider.or_else(|| base.provider.clone()),
             reasoning_effort: self.reasoning_effort.or(base.reasoning_effort),
             agent_profile: self.agent_profile.or_else(|| base.agent_profile.clone()),
+            config_profile: self.config_profile.or_else(|| base.config_profile.clone()),
             temperature: self.temperature.or(base.temperature),
             tool_permissions: if self.tool_permissions == ToolPermissions::default() {
                 base.tool_permissions.clone()
@@ -244,6 +261,20 @@ impl SessionConfig {
             },
         }
     }
+}
+
+/// Longest configuration profile name.
+pub const MAX_CONFIG_PROFILE_NAME_LEN: usize = 64;
+
+/// Whether `name` is a valid configuration profile name
+/// (`[A-Za-z0-9_-]{1,64}`, ADR 0031).
+#[must_use]
+pub fn is_valid_config_profile_name(name: &str) -> bool {
+    !name.is_empty()
+        && name.len() <= MAX_CONFIG_PROFILE_NAME_LEN
+        && name
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
 }
 
 /// Whether any client is currently attached. Orthogonal to execution status.
@@ -917,6 +948,50 @@ mod tests {
         let inherited = SessionConfig::default().overlay_on(&base);
         assert_eq!(inherited.budgets, base.budgets);
         assert_eq!(inherited.tool_permissions, base.tool_permissions);
+    }
+
+    #[test]
+    fn the_configuration_profile_is_inherited_unless_set() {
+        let base = SessionConfig {
+            config_profile: Some("work".into()),
+            model: Some(ModelId::new("work-model").unwrap()),
+            ..SessionConfig::default()
+        };
+        let inherited = SessionConfig::default().overlay_on(&base);
+        assert_eq!(inherited.config_profile.as_deref(), Some("work"));
+        assert_eq!(inherited.model, base.model);
+        let own = SessionConfig {
+            config_profile: Some("fast".into()),
+            ..SessionConfig::default()
+        }
+        .overlay_on(&base);
+        assert_eq!(own.config_profile.as_deref(), Some("fast"));
+    }
+
+    #[test]
+    fn configuration_profile_names_are_validated() {
+        for ok in ["work", "local-models_2", &"x".repeat(64)] {
+            let c = SessionConfig {
+                config_profile: Some(ok.to_owned()),
+                ..SessionConfig::default()
+            };
+            assert!(c.validate().is_ok(), "{ok}");
+        }
+        for bad in ["", "a b", "../x", "é", &"x".repeat(65)] {
+            let c = SessionConfig {
+                config_profile: Some(bad.to_owned()),
+                ..SessionConfig::default()
+            };
+            assert!(c.validate().is_err(), "{bad}");
+        }
+    }
+
+    #[test]
+    fn records_without_a_configuration_profile_still_load() {
+        let c: SessionConfig = serde_json::from_str("{}").unwrap();
+        assert_eq!(c.config_profile, None);
+        let json = serde_json::to_value(&SessionConfig::default()).unwrap();
+        assert!(json.get("config_profile").is_none());
     }
 
     #[test]

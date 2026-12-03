@@ -123,8 +123,9 @@ pub use retention::{
 };
 pub use runtime::Runtime;
 pub use session::{
-    AttachmentState, Budgets, CompactionStrategy, ContextSettings, ExecutionMode, NewSession,
-    Session, SessionConfig, SessionStatusView, TitleSource, ToolPermissions,
+    AttachmentState, Budgets, CompactionStrategy, ContextSettings, ExecutionMode,
+    MAX_CONFIG_PROFILE_NAME_LEN, NewSession, Session, SessionConfig, SessionStatusView,
+    TitleSource, ToolPermissions, is_valid_config_profile_name,
 };
 pub use snapshot::{SESSION_SNAPSHOT_SCHEMA_VERSION, SessionSnapshot, Snapshot, SnapshotKind};
 pub use span::{SpanKind, SpanRecord, SpanStatus, span_id_for};

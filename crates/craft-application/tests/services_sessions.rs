@@ -1215,7 +1215,10 @@ async fn delete_removes_the_scratch_directory_and_only_on_a_real_delete() {
 
     // Refused deletes touch nothing.
     let editor = k.h.member(&doomed, AccessLevel::Editor);
-    sessions.delete(&editor, &doomed.id, true).await.unwrap_err();
+    sessions
+        .delete(&editor, &doomed.id, true)
+        .await
+        .unwrap_err();
     sessions
         .delete(&k.h.owner, &doomed.id, false)
         .await

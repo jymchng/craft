@@ -228,9 +228,7 @@ impl ScratchStore {
     ) -> Option<Verdict> {
         let lookup = sessions.get(&session).await.map(|s| s.value.is_archived());
         let orphan = is_orphan(&lookup)?;
-        let stale = now
-            .duration_since(newest)
-            .is_ok_and(|age| age >= retention);
+        let stale = now.duration_since(newest).is_ok_and(|age| age >= retention);
         Some(if orphan && stale {
             Verdict::Remove
         } else {
@@ -252,8 +250,7 @@ impl ScratchStore {
             let mut out: Vec<(String, bool)> = Vec::new();
             if let Ok(entries) = std::fs::read_dir(&root) {
                 for entry in entries.flatten() {
-                    let is_dir =
-                        std::fs::symlink_metadata(entry.path()).is_ok_and(|m| m.is_dir());
+                    let is_dir = std::fs::symlink_metadata(entry.path()).is_ok_and(|m| m.is_dir());
                     out.push((entry.file_name().to_string_lossy().into_owned(), is_dir));
                 }
             }
@@ -550,7 +547,12 @@ mod tests {
         // The executor stopped serving it.
         assert!(
             f.executor
-                .write_file(&dir_a.join("z"), b"z", Default::default(), &ExecContext::new())
+                .write_file(
+                    &dir_a.join("z"),
+                    b"z",
+                    Default::default(),
+                    &ExecContext::new()
+                )
                 .await
                 .is_err()
         );
@@ -660,7 +662,9 @@ mod sweep_tests {
             now,
         )
         .unwrap();
-        let (stored, _) = SessionRepo::create(sessions, new, Vec::new()).await.unwrap();
+        let (stored, _) = SessionRepo::create(sessions, new, Vec::new())
+            .await
+            .unwrap();
         if archived {
             let mut s = stored.value.clone();
             s.archive(now).unwrap();
@@ -723,7 +727,9 @@ mod sweep_tests {
             let report = scratch.sweep(&sessions, config(7 * DAY), at).await;
             assert!(report.removed.is_empty(), "{report:?}");
         }
-        let report = scratch.sweep(&sessions, config(7 * DAY), now + 7 * DAY + DAY).await;
+        let report = scratch
+            .sweep(&sessions, config(7 * DAY), now + 7 * DAY + DAY)
+            .await;
         assert_eq!(report.removed, vec![gone]);
     }
 

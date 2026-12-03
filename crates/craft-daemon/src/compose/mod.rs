@@ -203,21 +203,21 @@ pub async fn build(
     // policy listing): configured rule ids must be the same in both.
     let policies = tools::policy_store(config, &storage, clock.now())?;
     let mut service_context = ServiceContext::new(
-            storage.ports.clone(),
-            Collaborators {
-                runtime_control: Arc::clone(&supervisor) as _,
-                scheduler: Arc::clone(&supervisor) as _,
-                workspace_ops: Arc::clone(&execution.workspace_ops),
-                approval_policy: Arc::new(tools::policy_admin(config, &storage, policies.clone())),
-            },
-            Arc::clone(&clock),
-            Arc::clone(&ids),
-            ServiceLimits {
-                delegation: agents::delegation_limits(config),
-                delegation_timeouts: agents::delegation_timeouts(config),
-                messaging: messaging_limits(&config.messaging),
-                ..ServiceLimits::default()
-            },
+        storage.ports.clone(),
+        Collaborators {
+            runtime_control: Arc::clone(&supervisor) as _,
+            scheduler: Arc::clone(&supervisor) as _,
+            workspace_ops: Arc::clone(&execution.workspace_ops),
+            approval_policy: Arc::new(tools::policy_admin(config, &storage, policies.clone())),
+        },
+        Arc::clone(&clock),
+        Arc::clone(&ids),
+        ServiceLimits {
+            delegation: agents::delegation_limits(config),
+            delegation_timeouts: agents::delegation_timeouts(config),
+            messaging: messaging_limits(&config.messaging),
+            ..ServiceLimits::default()
+        },
     )
     .with_agent_catalog(agents::catalog(config)?);
     if let Some(scratch) = &execution.scratch {

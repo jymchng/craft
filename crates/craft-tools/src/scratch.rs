@@ -163,7 +163,13 @@ mod tests {
             PathBuf::from(format!("/state/scratch/{id}"))
         );
         assert_eq!(ScratchDirs::session_of(&id.to_string()), Some(id));
-        for bad in ["", "notes", "ses_", "trn_0192", &id.to_string().to_uppercase()] {
+        for bad in [
+            "",
+            "notes",
+            "ses_",
+            "trn_0192",
+            &id.to_string().to_uppercase(),
+        ] {
             assert_eq!(ScratchDirs::session_of(bad), None, "{bad}");
         }
     }
@@ -268,7 +274,10 @@ mod tests {
         let fresh = SessionId::new();
         let p = f.dirs.session_dir(fresh).join("x");
         assert_eq!(f.dirs.path_scope(fresh, &p, true), None);
-        assert_eq!(f.dirs.command_scope(fresh, &f.dirs.session_dir(fresh)), None);
+        assert_eq!(
+            f.dirs.command_scope(fresh, &f.dirs.session_dir(fresh)),
+            None
+        );
     }
 
     #[test]
@@ -277,7 +286,11 @@ mod tests {
         let dir = f.dirs.session_dir(f.me);
         // The executor's sensitive-path rules also apply in scratch.
         assert_eq!(f.dirs.path_scope(f.me, &dir.join(".env"), true), None);
-        assert!(f.dirs.path_scope(f.me, &dir.join("env.txt"), true).is_some());
+        assert!(
+            f.dirs
+                .path_scope(f.me, &dir.join("env.txt"), true)
+                .is_some()
+        );
     }
 
     #[test]

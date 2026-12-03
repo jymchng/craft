@@ -598,7 +598,10 @@ mod tests {
         let id = s.id;
         let v = Versioned::new(Revision::from_raw(1), s);
         let mut w = session(&v, 0).unwrap();
-        assert_eq!(w.scratch_dir, None, "the plain mapping never invents a path");
+        assert_eq!(
+            w.scratch_dir, None,
+            "the plain mapping never invents a path"
+        );
         apply_scratch(&mut w, &id, &NoScratchSpace);
         assert_eq!(w.scratch_dir, None);
         apply_scratch(&mut w, &id, &Fixed);

@@ -22,8 +22,8 @@ pub mod contributors;
 pub mod engine;
 pub mod envelope;
 pub mod groups;
-pub mod scratch;
 pub mod instructions;
+pub mod scratch;
 pub mod source;
 pub mod strategies;
 pub mod tokens;
@@ -36,7 +36,6 @@ pub use contributors::{
     ContextContributor, ContextSnippet, ContributionContext, ProjectInstructions, SkillProvider,
     SnippetKind, render_snippets,
 };
-pub use scratch::{SCRATCH_SECTION_TITLE, ScratchWorkspace};
 pub use engine::{
     Applied, BuiltContext, ContextConfig, ContextEngine, ContextInput, ManualCompaction,
     WindowLimits,
@@ -48,6 +47,7 @@ pub use groups::{
 pub use instructions::{
     InstructionActivator, InstructionContributor, InstructionFiles, StaticInstructionFiles,
 };
+pub use scratch::{SCRATCH_SECTION_TITLE, ScratchWorkspace};
 pub use source::{ConversationSource, InMemoryConversationSource, SessionInfo};
 pub use tokens::{CalibratedCounter, EstimatingCounter, TokenCounter};
 

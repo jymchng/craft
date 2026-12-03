@@ -141,11 +141,8 @@ async fn another_sessions_scratch_directory_is_not_covered() {
         .await,
     );
     awaiting(
-        h.begin(
-            "shell_run",
-            json!({"argv": ["ls"], "cwd": text(&theirs)}),
-        )
-        .await,
+        h.begin("shell_run", json!({"argv": ["ls"], "cwd": text(&theirs)}))
+            .await,
     );
     assert!(!theirs.join("mine.txt").exists());
 }
@@ -233,7 +230,10 @@ async fn deny_rules_win_and_files_mode_keeps_commands_asking() {
     // A deny rule on writes applies inside scratch too.
     let h = harness(
         ScratchPolicy::FilesAndShell,
-        vec![rule(PolicyEffect::Deny, PermissionCategory::FilesystemWrite)],
+        vec![rule(
+            PolicyEffect::Deny,
+            PermissionCategory::FilesystemWrite,
+        )],
     );
     let dir = scratch_of(&h, h.session_id);
     let out = rejected(
@@ -257,11 +257,8 @@ async fn deny_rules_win_and_files_mode_keeps_commands_asking() {
         .await,
     );
     awaiting(
-        h.begin(
-            "shell_run",
-            json!({"argv": ["ls"], "cwd": text(&dir)}),
-        )
-        .await,
+        h.begin("shell_run", json!({"argv": ["ls"], "cwd": text(&dir)}))
+            .await,
     );
 
     // `off`: nothing is pre-approved.

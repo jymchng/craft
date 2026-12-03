@@ -1019,7 +1019,9 @@ mod tests {
         assert_eq!(c.scratch.auto_approve, ScratchAutoApprove::Files);
         assert_eq!(c.scratch.orphan_retention_hours, 24);
         assert_eq!(c.scratch.sweep_interval_seconds, 3600);
-        assert!(toml::from_str::<CraftConfig>("[scratch]\nauto_approve = \"everything\"\n").is_err());
+        assert!(
+            toml::from_str::<CraftConfig>("[scratch]\nauto_approve = \"everything\"\n").is_err()
+        );
         let d = ScratchConfig::default();
         assert!(d.enabled);
         assert_eq!(d.auto_approve, ScratchAutoApprove::FilesAndShell);

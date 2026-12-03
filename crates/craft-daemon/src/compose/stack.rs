@@ -29,8 +29,7 @@ use craft_permissions::{
 use craft_runtime::agent::{AgentProfile, AgentRegistry, AgentRunner, RunnerConfig};
 use craft_runtime::context::{
     ContextConfig, ContextEngine, ConversationSource, InstructionContributor, InstructionFiles,
-    ScratchWorkspace,
-    SkillProvider,
+    ScratchWorkspace, SkillProvider,
 };
 use craft_runtime::seam::TurnRunner;
 use craft_runtime::spans::SpanRecordingToolHost;

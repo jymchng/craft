@@ -21,12 +21,12 @@ mod support;
 use std::path::{Path, PathBuf};
 
 use craft_client::Client;
+use craft_client::SessionSubscription;
 use craft_client::protocol::events::EventEnvelope;
 use craft_client::protocol::ids::SessionId;
 use craft_config::CraftPaths;
 use craft_provider_testing::server::emulation::ToolCall;
 use serde_json::{Value, json};
-use craft_client::SessionSubscription;
 use support::{
     chat_requests, connect, events_until, events_until_matching, mock, params, scenario, start,
     start_turn, stop, subscribe, types, wait_for_status,
@@ -158,7 +158,9 @@ async fn scratch_is_usable_without_prompts_and_the_project_still_asks() {
     let events = events_until_parked(&mut sub).await;
     let seen = types(&events);
     assert_eq!(
-        seen.iter().filter(|t| **t == "permission.requested").count(),
+        seen.iter()
+            .filter(|t| **t == "permission.requested")
+            .count(),
         1,
         "{seen:?}"
     );
@@ -215,7 +217,10 @@ async fn scratch_is_usable_without_prompts_and_the_project_still_asks() {
     assert!(!plain.path().join("project.txt").exists());
     let waiting = pending(&client, &s.session_id).await;
     assert_eq!(waiting.len(), 1, "{waiting:?}");
-    assert!(waiting[0].to_string().contains("project.txt"), "{waiting:?}");
+    assert!(
+        waiting[0].to_string().contains("project.txt"),
+        "{waiting:?}"
+    );
     client
         .permissions()
         .approve(params(json!({ "approval_id": waiting[0]["id"] })))

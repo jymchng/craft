@@ -186,7 +186,12 @@ fn scratch_dir_is_optional_and_round_trips() {
     });
     let old: Session = serde_json::from_value(base.clone()).unwrap();
     assert_eq!(old.scratch_dir, None);
-    assert!(serde_json::to_value(&old).unwrap().get("scratch_dir").is_none());
+    assert!(
+        serde_json::to_value(&old)
+            .unwrap()
+            .get("scratch_dir")
+            .is_none()
+    );
 
     let mut with = base;
     with["scratch_dir"] =
@@ -196,5 +201,8 @@ fn scratch_dir_is_optional_and_round_trips() {
         new.scratch_dir.as_deref(),
         Some("/home/u/.local/state/craft/scratch/ses_0190d4a0b0c07c3a8f1e2d3c4b5a6978")
     );
-    assert_eq!(serde_json::to_value(&new).unwrap()["scratch_dir"], with["scratch_dir"]);
+    assert_eq!(
+        serde_json::to_value(&new).unwrap()["scratch_dir"],
+        with["scratch_dir"]
+    );
 }

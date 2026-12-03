@@ -446,10 +446,9 @@ impl Daemon {
         // Removes the scratch directories of deleted and archived sessions
         // once they are stale (ADR 0030). First pass now, then periodically.
         if let Some((scratch, sweep)) = &composition.scratch {
-            running.scratch_sweeper = Some(scratch.start_sweeper(
-                Arc::clone(&composition.services.ctx.ports.sessions),
-                *sweep,
-            ));
+            running.scratch_sweeper = Some(
+                scratch.start_sweeper(Arc::clone(&composition.services.ctx.ports.sessions), *sweep),
+            );
         }
         composition.background.start();
         let swept = composition.background.sweep_logs().await;

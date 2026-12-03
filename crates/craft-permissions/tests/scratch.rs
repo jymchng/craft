@@ -111,12 +111,11 @@ fn the_scope_applies_only_to_file_and_shell_categories_of_its_own_kind() {
         dir: DIR.to_owned(),
     });
     assert_eq!(decide(&e, &req).0, Decision::Ask);
-    let req = file(&s, Cat::FilesystemWrite, &format!("{DIR}/x")).with_scratch(
-        ScratchScope::Command {
+    let req =
+        file(&s, Cat::FilesystemWrite, &format!("{DIR}/x")).with_scratch(ScratchScope::Command {
             dir: DIR.to_owned(),
             cwd: DIR.to_owned(),
-        },
-    );
+        });
     assert_eq!(decide(&e, &req).0, Decision::Ask);
     // Other categories are never pre-approved.
     for cat in [Cat::GitMutation, Cat::NetworkAccess, Cat::ProcessManagement] {
@@ -161,7 +160,10 @@ fn a_deny_rule_wins_over_scratch() {
     );
     let e = eng(ScratchPolicy::FilesAndShell, vec![deny_writes, deny_rm]);
     let write = in_scratch(file(&s, Cat::FilesystemWrite, &format!("{DIR}/x")));
-    assert_eq!(decide(&e, &write), (Decision::Deny, ReasonKind::ExplicitDeny));
+    assert_eq!(
+        decide(&e, &write),
+        (Decision::Deny, ReasonKind::ExplicitDeny)
+    );
     let rm = cmd(&s, "rm -rf build", DIR);
     assert_eq!(decide(&e, &rm), (Decision::Deny, ReasonKind::ExplicitDeny));
     // Reads are not denied by these rules and stay pre-approved.
@@ -221,15 +223,17 @@ fn a_default_policy_of_deny_is_not_overridden() {
 #[test]
 fn plan_mode_still_blocks_writes_and_commands_in_scratch() {
     let s = scope();
-    let e =
-        eng(ScratchPolicy::FilesAndShell, vec![]).with_mode(PermissionMode::Plan, false);
+    let e = eng(ScratchPolicy::FilesAndShell, vec![]).with_mode(PermissionMode::Plan, false);
     let write = in_scratch(file(&s, Cat::FilesystemWrite, &format!("{DIR}/x")));
     assert_eq!(
         decide(&e, &write),
         (Decision::Deny, ReasonKind::PermissionMode)
     );
     let run = cmd(&s, "bash run.sh", DIR);
-    assert_eq!(decide(&e, &run), (Decision::Deny, ReasonKind::PermissionMode));
+    assert_eq!(
+        decide(&e, &run),
+        (Decision::Deny, ReasonKind::PermissionMode)
+    );
     // Plan mode is read-only, not blind: reading scratch stays pre-approved.
     let read = in_scratch(file(&s, Cat::FilesystemRead, &format!("{DIR}/x")));
     assert_eq!(decide(&e, &read), (Decision::Allow, ReasonKind::Scratch));

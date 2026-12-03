@@ -83,4 +83,27 @@ UPDATE_DOCS=1 cargo test -p craft-tui --test docs   # only to regenerate the key
 ```
 
 ## Progress
-- WIP commit 1: implementation, tests and docs written; not yet compiled or run (machine load). Next: cargo check, tests, snapshots, UPDATE_DOCS, gates, merge of integration wave 2.
+
+Exact state at the last push:
+
+- Code for Δ1–Δ12, Δ14, Δ15, Δ17, Δ18 is written; Δ13 (recall edge), Δ20 (vim `k`/`j` only) and
+  Δ23 (prompt back on an interrupt before output) are written in part, as the table above says.
+- `cargo check -p craft-tui --all-targets` passes on this commit.
+- **Not yet run**: `cargo test -p craft-tui` (the first `--lib` run was in progress when this
+  was written), so the new tests in `dispatch/composer_keys_tests.rs` and
+  `components/editor.rs` are unverified, and the insta snapshots are not accepted yet
+  (`queued_*`, `shortcuts_*`, any screen with the busy rule or queued rows will differ; new:
+  `queued_60x20`, `history_rule_80x24`, `history_rule_60x20`).
+- **Not yet done**: `UPDATE_DOCS=1 cargo test -p craft-tui --test docs` (the generated key and
+  command tables in `docs/tui/keybindings.md` and `docs/tui/design.md` are stale: new scope
+  `component:composer-prefix`, `composer.prefix`, Ctrl+P/Ctrl+N, changed titles), `cargo fmt`,
+  clippy, and the merge of `origin/worktree-agent-aaa3567c50192b347` (at `d602019`, merge 9
+  still pending there; no `integration-wave-2` tag yet).
+- Prose docs (`keybindings.md`, `design.md` §2 and §4, parity §2.2 rows, `CHANGELOG.md`) are
+  written and describe the implemented behaviour.
+- Left (not started): Δ16, Δ19, Δ20 `/`, Δ21, Δ22, Δ23 rewind half, Δ24, Δ25.
+
+Next steps, in order: run the lib tests and fix failures; review and accept snapshot diffs
+(`INSTA_UPDATE=always cargo test -p craft-tui snapshot`, then read every changed `.snap`);
+`tests/` (interactive, flows, docs with `UPDATE_DOCS=1`); fmt; clippy; merge the integration
+branch; rerun the gates; final commit and push.

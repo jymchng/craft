@@ -796,8 +796,8 @@ pub fn register_keybindings(keys: &mut KeybindingRegistry) {
     let global = || KeyScope::Global;
     let composer = || KeyScope::component("composer");
     let composer_empty = || KeyScope::component("composer-empty");
-    let composer_prefix =
-        || KeyScope::component(crate::screens::conversation::composer::PREFIX_SCOPE);
+    // The scope of the key after the prefix key (`composer::PREFIX_SCOPE`).
+    let composer_prefix = || KeyScope::component("composer-prefix");
     let history_search = || KeyScope::component("history-search");
     let transcript_search = || KeyScope::component("transcript-search");
     let transcript = || KeyScope::component("transcript");

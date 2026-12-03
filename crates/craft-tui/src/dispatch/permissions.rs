@@ -113,7 +113,9 @@ impl Cx<'_> {
                 }
                 let planning = self.shown_mode() == PermissionMode::Plan;
                 match text {
-                    Some(text) if planning => self.send_turn(session_id, text, Vec::new()),
+                    Some(text) if planning => {
+                        self.send_turn(session_id, text, Vec::new());
+                    }
                     Some(text) => {
                         self.state.ui.permissions.plan_text = Some(text);
                         self.ask_mode(session_id, PermissionMode::Plan);

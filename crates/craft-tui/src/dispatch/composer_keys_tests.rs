@@ -778,9 +778,10 @@ fn history_search_end_keys() {
 
     // Backspace on an empty query cancels too.
     let mut h = open();
-    searching(&mut h, "draft", "l");
+    searching(&mut h, "draft", "lo");
     h.event(key(KeyCode::Backspace));
-    assert!(h.state.ui.conversation.search.is_some());
+    h.event(key(KeyCode::Backspace));
+    assert!(h.state.ui.conversation.search.is_some(), "the query is empty");
     h.event(key(KeyCode::Backspace));
     assert!(h.state.ui.conversation.search.is_none());
     assert_eq!(h.composer(), "draft");

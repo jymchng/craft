@@ -1981,17 +1981,25 @@ impl<'a> Cx<'a> {
 
     /// Sends `text` as a new turn, or queues it locally while a turn is
     /// active or another input is still on its way.
+    ///
+    /// A message enters the input history when it is on its way to the
+    /// server, never while it is only queued: a queued input can still be
+    /// dropped or taken back.
     fn send_message(&mut self, session_id: SessionId, text: String) {
-        self.send_turn(session_id, text, Vec::new());
+        if self.send_turn(session_id, text.clone(), Vec::new()) {
+            self.state.ui.conversation.composer.remember(&text);
+        }
     }
 
-    /// [`Self::send_message`] with skills activated for the turn.
+    /// [`Self::send_message`] with skills activated for the turn. Returns
+    /// true when the turn was requested at once, false when the input was
+    /// queued or handed back.
     fn send_turn(
         &mut self,
         session_id: SessionId,
         text: String,
         skills: Vec<craft_protocol::dto::SkillActivation>,
-    ) {
+    ) -> bool {
         let key = self.state.client.mint_key();
         let busy = self.state.view().is_some_and(|v| v.active_turn().is_some());
         let mark = self.queue_mark();
@@ -2021,10 +2029,8 @@ impl<'a> Cx<'a> {
                     NoticeLevel::Error,
                     "Too many requests are pending; try again",
                 );
-            } else {
-                self.state.ui.conversation.composer.remember(&text);
             }
-            return;
+            return sent.is_some();
         }
         if conversation.queue.len() >= MAX_QUEUED_INPUTS {
             conversation.composer.set_text(&text);
@@ -2032,9 +2038,8 @@ impl<'a> Cx<'a> {
                 NoticeLevel::Error,
                 format!("The queue is full ({MAX_QUEUED_INPUTS}); wait for the active turn"),
             );
-            return;
+            return false;
         }
-        // Not in the history yet: a queued input can still be dropped.
         conversation.queue.push_back(QueuedInput {
             key,
             text,
@@ -2044,8 +2049,11 @@ impl<'a> Cx<'a> {
         let position = conversation.queue.len();
         self.notify(
             NoticeLevel::Info,
-            format!("Queued (#{position}); sent after the running tool calls or when the turn ends"),
+            format!(
+                "Queued (#{position}); sent after the running tool calls or when the turn ends"
+            ),
         );
+        false
     }
 
     /// Sends `text` into the running turn (`turn.steer`): the runtime reads

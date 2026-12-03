@@ -60,7 +60,7 @@ pub fn tokenize(text: &str) -> Vec<String> {
 
 fn is_searchable(token: &str) -> bool {
     let n = token.chars().count();
-    n >= 2 && n <= MAX_TERM_CHARS && !STOP_WORDS.contains(&token)
+    (2..=MAX_TERM_CHARS).contains(&n) && !STOP_WORDS.contains(&token)
 }
 
 /// The distinct searchable terms of `text`, in order of first appearance, at

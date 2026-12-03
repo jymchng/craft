@@ -126,10 +126,8 @@ async fn find_symbols(
             let rel = dir.join(&entry.path);
             let rel_str = rel.to_string_lossy().replace('\\', "/");
             match entry.kind {
-                FileKind::Directory => {
-                    if !skip_dir(&entry.path) {
-                        queue.push_back(rel);
-                    }
+                FileKind::Directory if !skip_dir(&entry.path) => {
+                    queue.push_back(rel);
                 }
                 FileKind::File if searchable_file(&rel_str) => {
                     if entry.size > budget.max_file_bytes {

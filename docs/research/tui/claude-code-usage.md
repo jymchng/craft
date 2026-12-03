@@ -7,7 +7,7 @@ No live Claude Code session was started or touched for this study.
 Companion files:
 
 - [source-notes/claude-code-usage-changelog-extract.md](source-notes/claude-code-usage-changelog-extract.md): 600 verbatim changelog entries with versions.
-- [../../tui/claude-code-parity.md](../../tui/claude-code-parity.md): the parity matrix; the rows this study adds or replaces are marked `U:` in the Evidence column.
+- [../../tui/claude-code-parity.md](../../tui/claude-code-parity.md): the parity matrix; the rows this study adds or replaces cite `Usage §n` (a section of this file) in the Evidence column; the count delta is in its §4.1.
 - Earlier evidence reused: [../../tui/claude-code-hands-on-journal.md](../../tui/claude-code-hands-on-journal.md) T-MISC-01, T-STATUS-01, T-HEAD-01, T-GOAL-01; [../../tui/ux-research.md](../../tui/ux-research.md) §12; captures `docs/tui/research-captures/25-status-dialog.txt`, `26-config-tab.txt`, `28-context-command.txt`, `06-first-exchange.txt`.
 
 ## 0. Evidence labels and sources

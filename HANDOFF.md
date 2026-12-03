@@ -21,8 +21,8 @@ Delete this file before `main` is fast-forwarded to the final head.
 | 5 | `worktree-agent-ad70099d953a1d28c` (TUI subagent display) | done: `68ff94a`, fix-up `03c1d49`. `cargo test -p craft-tui`: 465 passed |
 | 6 | `worktree-agent-aab5cb2ba76455337` (WP11 messaging) | done: `c924515`. Workspace check passed; `status_doc` and `event_conformance` blessed and passing |
 | 7 | `worktree-agent-a035078f2e1b1ed6b` (context protocol gaps) | done: `3de57f0`. Workspace check passed; `status_doc` and `event_conformance` blessed and passing |
-| 8 | `worktree-agent-a51dc2f790dd5b579` (WP12 T2 instructions) | done: see `git log` (the commit that carries this line). Conflicts were unions; workspace check run before the commit |
-| 9 | `worktree-agent-a0cd8a7569671ccc3` (WP12 T3 memory service) | not started |
+| 8 | `worktree-agent-a51dc2f790dd5b579` (WP12 T2 instructions) | done: `d602019`. Conflicts were unions; workspace check passed |
+| 9 | `worktree-agent-a0cd8a7569671ccc3` (WP12 T3 memory service, includes T1) | done: `67bf97f`. Workspace check passed; `status_doc` (9) and `event_conformance` (3) blessed and passing |
 
 ## Conflict resolutions so far
 
@@ -88,11 +88,17 @@ Delete this file before `main` is fast-forwarded to the final head.
 - Parity doc: the memory section is `§2.12` (the branch had a second `§2.10`); it stays outside the §4.1 counts, as the branch states.
 - README crate table: `craft-instructions` added.
 
-### Planned for merge 9 and the gate
-- Merge 9: unions (`mod memories`; events: background 4 + messaging 4 + memory 7; methods: + 11 memory; migration 20; server builder keeps `background_control` and adds `memory_service`). README row for `craft-memory` comes with the branch.
-- After merge 9: `CRAFT_BLESS=1 cargo test -p craft-server --test status_doc --test event_conformance`, `UPDATE_DOCS=1 cargo test -p craft-tui --test docs`, recount `docs/tui/claude-code-parity.md` §4.1 from §2.1 to §2.11 (rows by the first word of "Craft today" and the `P0..P3` of the last cell; §2.12 is excluded).
-- Then the full gate, `Cargo.lock` commit, secret scan, delete this file.
-- Load on the machine is 60 to 80 on 8 cores: a workspace check takes about 15 minutes, a test build longer. Run long commands with `nohup` and a log file.
+### Merge 9 (WP12 T1 and T3 agentic memory)
+- Unions everywhere: events are background 4 + messaging 4 + memory 7; `debugging.rs` method count adds `instructions.resolve` and the 11 `memory.*` methods; migrations in order 10, 11, 20, 22; server builder has `background_control` and `memory_service`.
+- `docs/architecture/memory.md` is one document: agentic memory in §1 to §11 (code comments cite those numbers), instruction memory as §12.
+- `docs/api/events.md`: 104 event types (85 did not conform, 19 did).
+- `Cargo.lock` is deliberately not in the merge commits; it is committed once as `build: refresh Cargo.lock after integration wave 2`.
+
+### Remaining (in order)
+1. `UPDATE_DOCS=1 cargo test -p craft-tui --test docs`; recount `docs/tui/claude-code-parity.md` §4.1 from §2.1 to §2.11 (rows by the first word of "Craft today" and the `P0..P3` of the last cell; §2.12 is excluded, as the status line says).
+2. Full gate: `cargo fmt --all --check`, `cargo clippy --workspace --all-targets --all-features -- -D warnings`, `CARGO_INCREMENTAL=0 cargo test --workspace --all-features`. Not yet run on the merged tree: the tests of `craft-protocol`, `craft-domain`, `craft-application`, `craft-storage`, `craft-daemon` for merges 6 to 9 (only `cargo check`, the two blessed server tests and `craft-tui` after merge 5 were run).
+3. Commit `Cargo.lock`, secret scan against `integration-wave-1`, delete this file.
+- Load on the machine is 60 to 80 on 8 cores: a workspace check takes 15 to 22 minutes, a test build longer. Run long commands with `nohup` and a log file.
 
 ## Coherence decisions (merges 1 to 3, applied)
 

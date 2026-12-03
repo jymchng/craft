@@ -2,7 +2,7 @@
 
 The coordinating agent keeps this snapshot current (see `CLAUDE.md` §5.4). The dated decision log is in [`prds/02-wave-plan.md`](prds/02-wave-plan.md). Owner rules are in [`docs/development/lessons-learned.md`](docs/development/lessons-learned.md) §1 and `CLAUDE.md` §5.3–5.4.
 
-**Last updated:** 2026-12-03
+**Last updated:** 2026-12-03, progress save requested by the owner
 
 ## `main`
 
@@ -15,16 +15,17 @@ Every worktree is under `.claude/worktrees/agent-<id>/` on branch `worktree-agen
 
 | Branch `worktree-agent-…` | Model | Task | State |
 |---|---|---|---|
-| `aaa3567c50192b347` | Fable | Integration wave 2: 9 merges, regenerated files, full gate, `Cargo.lock`, secret scan | Merges 1–8 done (merge 8 = WP12 T2 instructions, `d602019`, pushed). Merge 9 (T3 memory service) and the gate remain. Known gate issue: clippy `collapsible_match` in `craft-provider/src/sse.rs:170` on clippy 0.1.95. |
-| `a802bc8e44792d276` | Fable | WP12 T4: memory tool, FTS index `0021`, recall, verifier, worker memory | Implemented (`ccfa39e`). Relaunched 2026-12-03 to re-run stale tests, merge `integration-wave-1`, and run the gates. |
+| `aaa3567c50192b347` | Fable | Integration wave 2: 9 merges, regenerated files, full gate, `Cargo.lock`, secret scan | All 9 merges done (5 `68ff94a`, 6 `c924515`, 7 `3de57f0`, 8 `d602019`, 9 `67bf97f`), plus the clippy fix `b80324a`, a `Cargo.lock` refresh and a parity recount (310 rows). Pushed at `030dd62`. The full gate is running. |
+| `a802bc8e44792d276` | Fable | WP12 T4: memory tool, FTS index `0021`, recall, verifier, worker memory | In progress; pushed at `4fbe61c`. Re-running tests and gates. |
 | `a0fdbcacbddc610af` | Fable | Skills `allowed-tools` as pre-approval, plus the narrowing-removal docs sweep | **Finished** (`2927e4e`, pushed). Test matrix complete; fmt, clippy (`--no-deps`) and targeted tests green. At the wave 3 merge, take wave 2's version of `session.rs`, `overlay_on`, `new_child` and `adapters/delegation.rs` (this branch still has the old parent clamps and the `budgets_clamp_to_the_remainder` test, which wave 2 removed). Delete its `HANDOFF.md` at merge. |
 | `research-monitor-study` | Sonnet | Study Claude Code's Monitor; update parity §2.8; write a gap list | **Finished** (`083e44b`, pushed; docs only). §2.8 now has 38 Monitor/background rows; totals recomputed to 306 rows. Waiting for wave 3. |
-| Fable worktree (scratch workspace) | Fable | Per-session scratch workspace: ADR, permissions source `scratch`, context, lifecycle, protocol | Launched 2026-12-03, based on wave 2 `14ec5d2`. |
+| `a78ae0a155fc4dc20` | Fable | Per-session scratch workspace (ADR 0030): permissions source `scratch`, context, lifecycle, protocol | Implemented, tests and docs committed; pushed at `ef80023`. Daemon e2e, TUI tests, bless, fmt and clippy still to run, then merge wave 2. |
 | `aae1539cf5fdcb08f` | Sonnet | Study Claude Code's `/effort`; expand the effort rows of the parity matrix; write a gap list | **Finished** (`5425b7e`, pushed; docs only). Replaced 3 rows with 27 (net +24); study §9 has gaps G1–G18. Waiting for wave 3. |
 | `a22bc0fe633ff00d3` | Sonnet | Study Claude Code's `/usage` family; expand the usage rows of the parity matrix; gap list | **Finished** (`34751e1`, pushed; docs only). 11 rows expanded to 39, plus 1 new (net +29); backlog in study §7. Based on `14ec5d2`: merge 7 later added priced/unpriced fields to `session.usage`, but there is still no price table or cost estimator, so its main finding stands. Waiting for wave 3. |
 | `a855fdbf02ff61297` | Sonnet | Composer Up/Down and queue spec | **Finished** (`738d9a4`, pushed; docs only). 47 spec cells, 25 differences; 6 rows has→partial, 2 new missing rows (no §4.1 recount). Probe `scripts/research/probe-composer-keys.sh` is owner-run, not yet run. |
-| Fable worktree (composer key parity) | Fable | Implement the P1/P2 differences from the composer-keys spec. Covers Esc delivering the queue and Esc Esc clearing a draft, which change existing craft behaviour to match Claude Code. | Launched 2026-12-03, based on `738d9a4`. |
-| Sonnet worktree (subagent panel, hands-on) | Sonnet | Isolated Claude Code 2.1.335: spawn 3 agents; capture the `main` and agent rows below the prompt, Down and Enter navigation, the panel staying while attached, return to `main`, switching agents; parity rows and gap list | Launched 2026-12-03, based on wave 2. Own config, sandbox and tmux socket; never the owner's sessions. If the launch is refused, it writes the owner-run `scripts/research/probe-subagent-panel.sh`. |
+| `aabdec75e8df7b805` | Fable | Composer key parity from the composer-keys spec | Code for Δ1–12, 14, 15, 17, 18 (plus parts of 13, 20, 23) written; `cargo check` passes; pushed at `ea857eb`. Tests, snapshots, `UPDATE_DOCS`, fmt and clippy, and the wave 2 merge remain. |
+| `a2b199d970fa53762` | Sonnet | Hands-on subagent panel study in an isolated Claude Code 2.1.335 | The isolated launch worked (`claude-sonnet-5` via the gateway; not refused). Captures `panel-00`–`panel-28` pushed at `1675d7c`. Writing the study, doc and parity updates; a second run for `x`-to-stop and 80x24. |
+| Fable worktree (configuration profiles) | Fable | Configuration profiles: `[profiles.<name>]`, `--profile` / `CRAFT_PROFILE` / `default_profile` / per-session, `profile.list`, CLI and TUI surfaces, trust rules for project profiles, ADR | Launched 2026-12-03, based on wave 2 `030dd62`. |
 | `a3b0f239e013dd182` | none | WP12 T6: `/memory`, `/remember`, `craft memory` | Finished (`3b48953`). Waiting for wave 3. Before merging, re-bless the generated docs and check the protocol method count. |
 
 ## Next
@@ -60,6 +61,10 @@ Every worktree is under `.claude/worktrees/agent-<id>/` on branch `worktree-agen
 - Run the owner-only probes when convenient: `scripts/research/capture-user-message.sh` (user-message band) and `scripts/research/probe-composer-keys.sh` (composer cells marked Inferred or Unknown).
 
 - Should the reject option in the approval prompt say "craft" or, as Claude Code does, "Claude"?
+
+## Backups
+
+On 2026-12-03 every local `worktree-agent-*` branch that is not on origin was checked: each is already merged into `main` or wave 2, except `ae7041c72f38af251`, which must never be pushed.
 
 ## Environment notes
 

@@ -1,6 +1,5 @@
 ---
 source: crates/craft-tui/src/testing/snapshot_tests.rs
-assertion_line: 443
 expression: before
 ---
 craft · api-server · Fix the flaky login test
@@ -24,6 +23,6 @@ craft · api-server · Fix the flaky login test
 
 
 
-── esc to interrupt · enter queues · ctrl+enter sends now ──────────────────────
+── esc to interrupt · enter queues · ctrl+x ctrl+s sends now ───────────────────
 ❯ Message craft, / for commands, @ for paths
 • running bash · 0s · craft-large · src/api-server (fix/login)            ? help

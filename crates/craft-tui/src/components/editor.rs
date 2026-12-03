@@ -1463,7 +1463,10 @@ mod tests {
         down(&mut editor);
         assert_eq!(editor.cursor(), (0, 9));
         down(&mut editor);
-        assert_eq!((editor.text().as_str(), editor.cursor()), ("abcdefghij", (0, 9)));
+        assert_eq!(
+            (editor.text().as_str(), editor.cursor()),
+            ("abcdefghij", (0, 9))
+        );
     }
 
     #[test]
@@ -1600,7 +1603,11 @@ mod tests {
         editor.handle_key(KeyChord::plain(KeyCode::Backspace));
         assert!(editor.recalled_unedited());
         up(&mut editor);
-        assert_eq!(editor.cursor(), (1, 5), "reached with Up: the cursor is at the end");
+        assert_eq!(
+            editor.cursor(),
+            (1, 5),
+            "reached with Up: the cursor is at the end"
+        );
         up(&mut editor);
         assert_eq!(editor.cursor(), (0, 5), "Up walks the entry's rows first");
         down(&mut editor);

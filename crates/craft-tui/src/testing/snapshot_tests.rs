@@ -653,7 +653,9 @@ fn snapshot_history_and_transcript_search() {
     h.event(ctrl(KeyCode::Char('r')));
     h.events(typed("login"));
     assert_snapshot!("history_search_80x24", h.screen(80, 24));
-    h.event(key(KeyCode::Esc));
+    // Ctrl+C cancels the history search and restores the (empty) input; Esc
+    // now keeps the match for editing (composer-keys spec difference 14).
+    h.event(ctrl(KeyCode::Char('c')));
     h.event(ctrl(KeyCode::Char('f')));
     h.events(typed("case_2"));
     assert_snapshot!("transcript_search_80x24", h.screen(80, 24));

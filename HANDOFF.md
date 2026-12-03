@@ -86,24 +86,38 @@ UPDATE_DOCS=1 cargo test -p craft-tui --test docs   # only to regenerate the key
 
 Exact state at the last push:
 
-- Code for Δ1–Δ12, Δ14, Δ15, Δ17, Δ18 is written; Δ13 (recall edge), Δ20 (vim `k`/`j` only) and
-  Δ23 (prompt back on an interrupt before output) are written in part, as the table above says.
-- `cargo check -p craft-tui --all-targets` passes on this commit.
-- **Not yet run**: `cargo test -p craft-tui` (the first `--lib` run was in progress when this
-  was written), so the new tests in `dispatch/composer_keys_tests.rs` and
-  `components/editor.rs` are unverified, and the insta snapshots are not accepted yet
-  (`queued_*`, `shortcuts_*`, any screen with the busy rule or queued rows will differ; new:
-  `queued_60x20`, `history_rule_80x24`, `history_rule_60x20`).
-- **Not yet done**: `UPDATE_DOCS=1 cargo test -p craft-tui --test docs` (the generated key and
-  command tables in `docs/tui/keybindings.md` and `docs/tui/design.md` are stale: new scope
-  `component:composer-prefix`, `composer.prefix`, Ctrl+P/Ctrl+N, changed titles), `cargo fmt`,
-  clippy, and the merge of `origin/worktree-agent-aaa3567c50192b347` (at `d602019`, merge 9
-  still pending there; no `integration-wave-2` tag yet).
-- Prose docs (`keybindings.md`, `design.md` §2 and §4, parity §2.2 rows, `CHANGELOG.md`) are
-  written and describe the implemented behaviour.
-- Left (not started): Δ16, Δ19, Δ20 `/`, Δ21, Δ22, Δ23 rewind half, Δ24, Δ25.
+**Done and verified**
 
-Next steps, in order: run the lib tests and fix failures; review and accept snapshot diffs
-(`INSTA_UPDATE=always cargo test -p craft-tui snapshot`, then read every changed `.snap`);
-`tests/` (interactive, flows, docs with `UPDATE_DOCS=1`); fmt; clippy; merge the integration
-branch; rerun the gates; final commit and push.
+- Code for Δ1–Δ12, Δ14, Δ15, Δ17, Δ18; in part Δ13 (recall edge: Up enters at the end, Down at
+  the start), Δ20 (vim `k`/`j` only) and Δ23 (prompt back on an interrupt before any output).
+- `cargo test -p craft-tui --lib`: **442 passed, 0 failed** (this includes every new test in
+  `dispatch/composer_keys_tests.rs` and `components/editor.rs`, and the timing-sensitive
+  `animation_frames_stay_within_the_budget`, which failed once under load at 29 s for 300
+  frames and passed on the rerun; it was not changed).
+- Insta snapshots accepted after reading every diff. Changed: the busy rule
+  (`ctrl+enter sends now` became `ctrl+x ctrl+s sends now`) in `animation_reduced`,
+  `agent_result_expanded`, `finished_notice`, `spawn_block`; the queued rows and the placeholder
+  in `queued_80x24`, `queued_120x40`; the send-now row in `shortcuts_*`. New: `queued_60x20`,
+  `history_rule_80x24`, `history_rule_60x20`.
+- `cargo fmt --all` applied.
+- Prose docs: `docs/tui/keybindings.md`, `docs/tui/design.md` §2 and §4, the §2.2 rows of
+  `docs/tui/claude-code-parity.md`, `CHANGELOG.md`.
+
+**Not done yet (do these next, in order)**
+
+1. `UPDATE_DOCS=1 cargo test -p craft-tui --test docs`: the generated key and command tables in
+   `docs/tui/keybindings.md` and `docs/tui/design.md` are **stale** until this runs (new scope
+   `component:composer-prefix`, command `composer.prefix`, Ctrl+P/Ctrl+N on `composer.up` /
+   `composer.down`, changed command titles, the `Up / Down` editing-keys row, `/steer`'s
+   description). The plain `--test docs` run fails until then. A run was started and may not
+   have finished; check `git status` for changes to those two files.
+2. `cargo test -p craft-tui` for the integration tests in `tests/`. `tests/interactive.rs`
+   (`queued_input_steering_and_interrupting`) was rewritten for send now and Esc and has **not
+   been run**; `tests/flows.rs` should pass unchanged (its queued input is delivered at turn end
+   because the fake server sends no `tool_result` item).
+3. `cargo clippy -p craft-tui --all-targets --all-features -- -D warnings` (**not run**).
+4. Merge `origin/worktree-agent-aaa3567c50192b347` (at `d602019` when last fetched; merge 9 was
+   still pending there and there was no `integration-wave-2` tag). Expected conflicts:
+   `docs/tui/claude-code-parity.md` (other rows only), `CHANGELOG.md`. Then rerun the gates.
+
+**Left, not started**: Δ16, Δ19, Δ20 `/`, Δ21, Δ22, Δ23 rewind half, Δ24, Δ25.

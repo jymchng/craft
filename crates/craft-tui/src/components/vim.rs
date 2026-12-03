@@ -764,12 +764,18 @@ mod tests {
         let press = |vim: &mut Vim, editor: &mut Editor, c: char| {
             vim.handle_key(editor, KeyChord::plain(KeyCode::Char(c)))
         };
-        assert_eq!(press(&mut vim, &mut editor, 'k'), VimOutcome::Vertical(true));
+        assert_eq!(
+            press(&mut vim, &mut editor, 'k'),
+            VimOutcome::Vertical(true)
+        );
         assert_eq!(editor.text(), "one\ntwo", "vim itself recalls nothing");
         assert_eq!(press(&mut vim, &mut editor, 'j'), VimOutcome::Handled);
         assert_eq!(editor.cursor(), (1, 0), "inside the text j moves");
         assert_eq!(press(&mut vim, &mut editor, '3'), VimOutcome::Handled);
-        assert_eq!(press(&mut vim, &mut editor, 'j'), VimOutcome::Vertical(false));
+        assert_eq!(
+            press(&mut vim, &mut editor, 'j'),
+            VimOutcome::Vertical(false)
+        );
         assert_eq!(press(&mut vim, &mut editor, 'k'), VimOutcome::Handled);
         assert_eq!(editor.cursor(), (0, 0), "the count did not linger");
     }

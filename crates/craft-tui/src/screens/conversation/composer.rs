@@ -74,11 +74,16 @@ pub fn layout(editor: &Editor, width: usize) -> ComposerLayout {
             let (index, cell) = locate(line, &spans, col);
             cursor = (first_row + index, cell);
         }
-        rows.extend(spans.into_iter().enumerate().map(|(index, span)| VisualRow {
-            text: line[span.bytes].to_owned(),
-            starts_line: index == 0,
-            logical,
-        }));
+        rows.extend(
+            spans
+                .into_iter()
+                .enumerate()
+                .map(|(index, span)| VisualRow {
+                    text: line[span.bytes].to_owned(),
+                    starts_line: index == 0,
+                    logical,
+                }),
+        );
     }
     ComposerLayout { rows, cursor }
 }

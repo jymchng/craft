@@ -39,6 +39,6 @@ craft · Fix the flaky login test
 
 
 
-── esc to interrupt · enter queues · ctrl+enter sends now ──────────────────────────────────────────────────────────────
+── esc to interrupt · enter queues · ctrl+x ctrl+s sends now ───────────────────────────────────────────────────────────
 ❯ Message craft, / for commands, @ for paths
 ⠦ waiting for model · 0s · craft-large · viewing (not attached) · connected                              ? for shortcuts

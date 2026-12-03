@@ -1,6 +1,5 @@
 ---
 source: crates/craft-tui/src/testing/snapshot_tests.rs
-assertion_line: 30
 expression: "h.screen(*width, *height)"
 ---
 craft · api-server · Fix the flaky login test
@@ -37,9 +36,9 @@ craft · api-server · Fix the flaky login test
 
 
 
-
-◇ queued 1: also update the docs
-◇ queued 2: and run the tests  (Up edits, Esc edits all, /unqueue drops)
-── esc to interrupt · enter queues · ctrl+enter sends now ──────────────────────────────────────────────────────────────
-❯ Message craft, / for commands, @ for paths
+❯ also update the docs
+  and run the tests
+  ⎿  Queued · ctrl+x ctrl+s to send now
+── esc to interrupt · enter queues · ctrl+x ctrl+s sends now ───────────────────────────────────────────────────────────
+❯ Press up to edit queued messages
 ⠋ waiting for model · 0s · craft-large · 2 queued · src/api-server (fix/login) · viewing (not attached)           ? help

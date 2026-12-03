@@ -11,12 +11,12 @@ use crossterm::event::KeyCode;
 use serde_json::json;
 
 use crate::actions::Effect;
-use crate::client::ClientRequest;
+use crate::client::{ClientRequest, ResponseData};
 use crate::components::editor::{HistoryEntry, HistoryScope};
 use crate::components::vim::Vim;
 use crate::events::{InputEvent, TuiEvent};
 use crate::navigation::routes;
-use crate::testing::fixtures::{Harness, SES, item, turn};
+use crate::testing::fixtures::{Harness, SES, item, turn, turn_dto};
 use crate::testing::{alt, char_key, ctrl, key, typed};
 
 fn start_turn(h: &Harness) -> Option<String> {
@@ -130,6 +130,16 @@ fn remembered_inputs_become_effects_only_with_a_store() {
             .iter()
             .any(|e| matches!(e, Effect::RememberPrompt(_)))
     );
+    // The first turn ends, so the next input is sent at once. An input that
+    // is only queued is not remembered yet (composer-keys spec difference
+    // 17): before, `again` was remembered while `hello` was still on its way.
+    let (id, _) = h
+        .take_request(|r| matches!(r, ClientRequest::StartTurn { .. }))
+        .unwrap();
+    h.respond(
+        id,
+        ResponseData::Turn(Box::new(turn_dto(SES, "trn_1", 1, "completed"))),
+    );
     h.state.ui.prefs.persist_history = true;
     h.events(typed("again")).event(key(KeyCode::Enter));
     let remembered: Vec<&HistoryEntry> = h
@@ -234,7 +244,10 @@ fn up_takes_back_all_queued_input_and_esc_leaves_the_queue_to_be_sent() {
     h.event(key(KeyCode::Enter));
     assert_eq!(h.state.ui.conversation.queue.len(), 1);
     h.event(key(KeyCode::Esc));
-    assert!(h.composer().is_empty(), "Esc moves nothing into the composer");
+    assert!(
+        h.composer().is_empty(),
+        "Esc moves nothing into the composer"
+    );
     assert_eq!(h.state.ui.conversation.queue.len(), 1);
     assert!(
         h.requests()

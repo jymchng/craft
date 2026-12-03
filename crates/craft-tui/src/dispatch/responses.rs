@@ -341,10 +341,7 @@ fn on_failure(cx: &mut Cx<'_>, request: ClientRequest, failure: TuiFailure) {
             // head of the queue and is sent when no turn is active.
             retryable = false;
             cx.requeue_unsent(text.clone());
-            cx.notify(
-                level,
-                format!("{message}. Your text was kept in the queue"),
-            );
+            cx.notify(level, format!("{message}. Your text was kept in the queue"));
         }
         ClientRequest::DecideApproval { .. } if failure.kind == FailureKind::Conflict => {
             retryable = false;

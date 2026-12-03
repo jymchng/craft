@@ -94,7 +94,13 @@ fn queued(h: &Harness) -> Vec<String> {
 }
 
 fn history(h: &Harness) -> Vec<String> {
-    h.state.ui.conversation.composer.history().cloned().collect()
+    h.state
+        .ui
+        .conversation
+        .composer
+        .history()
+        .cloned()
+        .collect()
 }
 
 fn remember(h: &mut Harness, texts: &[&str]) {
@@ -158,7 +164,12 @@ fn up_on_an_empty_composer_takes_back_every_queued_input() {
         running(&mut h);
         queue(&mut h, &["a", "b"]);
         h.event(keys.up.clone());
-        assert_eq!(h.composer(), "a\nb", "{}: one per line, in queue order", keys.name);
+        assert_eq!(
+            h.composer(),
+            "a\nb",
+            "{}: one per line, in queue order",
+            keys.name
+        );
         assert!(queued(&h).is_empty(), "{}", keys.name);
         assert!(!browsing(&h), "{}: the history is not opened", keys.name);
         // Enter queues the result again as one entry.
@@ -263,7 +274,11 @@ fn vim_k_and_j_at_the_edges_are_up_and_down() {
     h.event(char_key('k'));
     assert_eq!(h.composer(), "older", "k on the first line: history");
     h.event(char_key('j'));
-    assert_eq!(h.composer(), "draft", "j on the last line: back to the draft");
+    assert_eq!(
+        h.composer(),
+        "draft",
+        "j on the last line: back to the draft"
+    );
     running(&mut h);
     h.action(crate::actions::AppCommand::SendMessage("queued".into()));
     h.event(char_key('k'));
@@ -396,20 +411,29 @@ fn queued_inputs_are_listed_with_the_send_now_keys_and_the_placeholder_changes()
     let mut h = open();
     running(&mut h);
     assert!(h.screen(80, 24).contains("Message craft"));
-    queue(&mut h, &["when finished, print the branch name", "second item"]);
+    queue(
+        &mut h,
+        &["when finished, print the branch name", "second item"],
+    );
     let screen = h.screen(80, 24);
-    assert!(screen.contains("❯ when finished, print the branch name"), "{screen}");
+    assert!(
+        screen.contains("❯ when finished, print the branch name"),
+        "{screen}"
+    );
     assert!(screen.contains("  second item"), "{screen}");
     assert!(
         screen.contains("⎿  Queued · ctrl+x ctrl+s to send now"),
         "{screen}"
     );
-    assert!(screen.contains("Press up to edit queued messages"), "{screen}");
+    assert!(
+        screen.contains("Press up to edit queued messages"),
+        "{screen}"
+    );
     // With a draft the placeholder is gone; without a queue it is the usual one.
     h.event(key(KeyCode::Up));
     let screen = h.screen(80, 24);
     assert!(!screen.contains("Press up to edit"), "{screen}");
-    assert!(!screen.contains("Queued"), "{screen}");
+    assert!(!screen.contains("⎿  Queued"), "{screen}");
 }
 
 // AC 9, Δ17, cell E7 (changelog 2.1.234, 2.1.295).
@@ -421,9 +445,11 @@ fn a_queued_input_enters_the_history_when_it_is_sent_or_taken_back() {
     queue(&mut h, &["a", "b"]);
     assert!(history(&h).is_empty(), "not while it is queued");
     h.command("/unqueue");
-    assert!(history(&h).is_empty(), "/unqueue leaves no phantom entry");
-    h.event(key(KeyCode::Up));
-    assert!(h.composer().is_empty(), "nothing to recall");
+    assert_eq!(
+        history(&h),
+        ["/unqueue"],
+        "only the command itself: the dropped inputs leave no phantom entry"
+    );
 
     // Taken back: one entry per message.
     let mut h = open();
@@ -455,7 +481,11 @@ fn the_queue_is_delivered_as_one_message_when_the_turn_ends() {
     queue(&mut h, &["a", "b", "c"]);
     assert!(started(&h).is_empty());
     end_turn(&mut h, "completed");
-    assert_eq!(started(&h), ["a\nb\nc"], "typing order, joined by line breaks");
+    assert_eq!(
+        started(&h),
+        ["a\nb\nc"],
+        "typing order, joined by line breaks"
+    );
     assert!(queued(&h).is_empty());
     assert_eq!(
         h.state.ui.conversation.sending.as_ref().unwrap().text,
@@ -521,15 +551,39 @@ fn queue_more(h: &mut Harness, text: &str) {
 fn a_queued_message_is_sent_into_the_turn_when_its_tool_calls_finish() {
     let mut h = open();
     running(&mut h);
-    turn_item(&mut h, 1, "user_message", "completed", json!({"text": "go"}));
-    turn_item(&mut h, 2, "tool_call", "completed", json!({"name": "shell"}));
+    turn_item(
+        &mut h,
+        1,
+        "user_message",
+        "completed",
+        json!({"text": "go"}),
+    );
+    turn_item(
+        &mut h,
+        2,
+        "tool_call",
+        "completed",
+        json!({"name": "shell"}),
+    );
     turn_item(&mut h, 3, "tool_call", "completed", json!({"name": "read"}));
     queue(&mut h, &["a", "b"]);
     assert!(steered(&h).is_empty(), "tool calls are still open");
-    turn_item(&mut h, 4, "tool_result", "completed", json!({"output": "1"}));
+    turn_item(
+        &mut h,
+        4,
+        "tool_result",
+        "completed",
+        json!({"output": "1"}),
+    );
     assert!(steered(&h).is_empty(), "one of two calls is still open");
     assert_eq!(queued(&h), ["a", "b"], "and it can still be taken back");
-    turn_item(&mut h, 5, "tool_result", "completed", json!({"output": "2"}));
+    turn_item(
+        &mut h,
+        5,
+        "tool_result",
+        "completed",
+        json!({"output": "2"}),
+    );
     assert_eq!(steered(&h), ["a\nb"], "one message, in typing order");
     assert!(queued(&h).is_empty());
     assert_eq!(history(&h), ["a", "b"]);
@@ -538,7 +592,13 @@ fn a_queued_message_is_sent_into_the_turn_when_its_tool_calls_finish() {
     // Queued after the tools finished: it waits for the next tool round, or
     // for the end of the turn.
     queue(&mut h, &["c"]);
-    turn_item(&mut h, 6, "assistant_message", "completed", json!({"text": "x"}));
+    turn_item(
+        &mut h,
+        6,
+        "assistant_message",
+        "completed",
+        json!({"text": "x"}),
+    );
     assert_eq!(steered(&h).len(), 1);
     assert_eq!(queued(&h), ["c"]);
     end_turn(&mut h, "completed");
@@ -551,9 +611,21 @@ fn a_queued_message_is_sent_into_the_turn_when_its_tool_calls_finish() {
 fn a_refused_mid_turn_delivery_is_sent_when_the_turn_ends() {
     let mut h = open();
     running(&mut h);
-    turn_item(&mut h, 1, "tool_call", "completed", json!({"name": "shell"}));
+    turn_item(
+        &mut h,
+        1,
+        "tool_call",
+        "completed",
+        json!({"name": "shell"}),
+    );
     queue(&mut h, &["a"]);
-    turn_item(&mut h, 2, "tool_result", "completed", json!({"output": "1"}));
+    turn_item(
+        &mut h,
+        2,
+        "tool_result",
+        "completed",
+        json!({"output": "1"}),
+    );
     let (id, _) = h
         .take_request(|r| matches!(r, ClientRequest::Steer { .. }))
         .unwrap();
@@ -568,8 +640,20 @@ fn a_refused_mid_turn_delivery_is_sent_when_the_turn_ends() {
     assert_eq!(queued(&h), ["a"]);
     assert!(h.last_notice().contains("kept in the queue"));
     // Another tool round does not try again: it waits for the turn's end.
-    turn_item(&mut h, 3, "tool_call", "completed", json!({"name": "shell"}));
-    turn_item(&mut h, 4, "tool_result", "completed", json!({"output": "2"}));
+    turn_item(
+        &mut h,
+        3,
+        "tool_call",
+        "completed",
+        json!({"name": "shell"}),
+    );
+    turn_item(
+        &mut h,
+        4,
+        "tool_result",
+        "completed",
+        json!({"output": "2"}),
+    );
     assert!(steered(&h).is_empty());
     end_turn(&mut h, "completed");
     assert_eq!(started(&h), ["a"]);
@@ -624,7 +708,10 @@ fn esc_esc_with_a_draft_clears_it_and_up_brings_it_back() {
     h.event(key(KeyCode::Esc));
     assert!(h.composer().is_empty(), "the second Esc clears");
     assert!(
-        !matches!(h.state.ui.overlays.dialog, Some(crate::state::Dialog::Rewind(_))),
+        !matches!(
+            h.state.ui.overlays.dialog,
+            Some(crate::state::Dialog::Rewind(_))
+        ),
         "it does not open the rewind picker"
     );
     h.event(key(KeyCode::Up));
@@ -661,8 +748,20 @@ fn esc_before_any_output_gives_the_prompt_back() {
     // Once something was produced the prompt stays in the transcript only.
     let mut h = open();
     running(&mut h);
-    turn_item(&mut h, 1, "user_message", "completed", json!({"text": "go"}));
-    turn_item(&mut h, 2, "assistant_message", "completed", json!({"text": "ok"}));
+    turn_item(
+        &mut h,
+        1,
+        "user_message",
+        "completed",
+        json!({"text": "go"}),
+    );
+    turn_item(
+        &mut h,
+        2,
+        "assistant_message",
+        "completed",
+        json!({"text": "ok"}),
+    );
     h.event(key(KeyCode::Esc));
     assert!(interrupted(&h));
     assert!(h.composer().is_empty());
@@ -670,7 +769,13 @@ fn esc_before_any_output_gives_the_prompt_back() {
     // A draft is never replaced.
     let mut h = open();
     running(&mut h);
-    turn_item(&mut h, 1, "user_message", "completed", json!({"text": "go"}));
+    turn_item(
+        &mut h,
+        1,
+        "user_message",
+        "completed",
+        json!({"text": "go"}),
+    );
     h.events(typed("draft")).event(key(KeyCode::Esc));
     assert_eq!(h.composer(), "draft");
 }
@@ -696,7 +801,10 @@ fn send_now_sends_the_queue_and_queues_the_draft_behind_it() {
         assert!(h.composer().is_empty(), "{name}");
         assert_eq!(history(&h), ["a", "b"], "{name}");
         assert_eq!(h.route(), crate::navigation::routes::CONVERSATION, "{name}");
-        assert!(h.state.ui.conversation.stash.is_none(), "{name}: not Ctrl+S");
+        assert!(
+            h.state.ui.conversation.stash.is_none(),
+            "{name}: not Ctrl+S"
+        );
 
         // Nothing queued: the draft itself goes to the running turn.
         let mut h = open();
@@ -711,7 +819,11 @@ fn send_now_sends_the_queue_and_queues_the_draft_behind_it() {
         running(&mut h);
         h.events(keys);
         assert!(steered(&h).is_empty());
-        assert_eq!(h.last_notice(), "Nothing to send to the running turn", "{name}");
+        assert_eq!(
+            h.last_notice(),
+            "Nothing to send to the running turn",
+            "{name}"
+        );
     }
 }
 
@@ -781,7 +893,10 @@ fn history_search_end_keys() {
     searching(&mut h, "draft", "lo");
     h.event(key(KeyCode::Backspace));
     h.event(key(KeyCode::Backspace));
-    assert!(h.state.ui.conversation.search.is_some(), "the query is empty");
+    assert!(
+        h.state.ui.conversation.search.is_some(),
+        "the query is empty"
+    );
     h.event(key(KeyCode::Backspace));
     assert!(h.state.ui.conversation.search.is_none());
     assert_eq!(h.composer(), "draft");

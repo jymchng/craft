@@ -1,6 +1,5 @@
 ---
 source: crates/craft-tui/src/testing/snapshot_tests.rs
-assertion_line: 30
 expression: "h.screen(*width, *height)"
 ---
 craft · api-server · Fix the flaky login test
@@ -34,8 +33,8 @@ craft · api-server · Fix the flaky login test
 
 
 
-  / commands                              ctrl+enter send to the running turn n…  f2 command palette
-  @ file paths                            esc close popup / interrupt the turn    ctrl+t background tasks
+  / commands                              ctrl+x ctrl+s send queued input now     f2 command palette
+  @ file paths                            esc close popup / interrupt the turn …  ctrl+t background tasks
   ctrl+j new line                         ctrl+o toggle the detailed view         alt+a pending approvals
   ctrl+r search the input history         ctrl+f search the transcript            f1 help and keyboard shortcuts
   ctrl+s stash or restore the draft       ctrl+up focus the previous item

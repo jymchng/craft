@@ -1126,10 +1126,7 @@ impl<'a> Cx<'a> {
             return;
         }
         let Some(text) = self.take_queued_messages(ready) else {
-            self.notify(
-                NoticeLevel::Info,
-                "Queued commands run when the turn ends",
-            );
+            self.notify(NoticeLevel::Info, "Queued commands run when the turn ends");
             return;
         };
         self.push(AppCommand::Steer(text));
@@ -2092,16 +2089,12 @@ impl<'a> Cx<'a> {
     /// of the queue: it goes out when the turn ends. Nothing typed is lost.
     pub(super) fn requeue_unsent(&mut self, text: String) {
         let key = self.state.client.mint_key();
-        self.state
-            .ui
-            .conversation
-            .queue
-            .push_front(QueuedInput {
-                key,
-                text,
-                skills: Vec::new(),
-                mark: QueuedInput::AT_TURN_END,
-            });
+        self.state.ui.conversation.queue.push_front(QueuedInput {
+            key,
+            text,
+            skills: Vec::new(),
+            mark: QueuedInput::AT_TURN_END,
+        });
     }
 
     // ----- extensions ---------------------------------------------------------------------------

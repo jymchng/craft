@@ -23,6 +23,17 @@ All notable changes to this project are documented here, following
   `env_passthrough`, `headers`, `header_refs`, `bearer_token`, `connect`,
   `request_timeout_seconds`, `tool_timeout_seconds`, `max_restarts`, `allow_tools`,
   `deny_tools`, `read_only_tools`, `trust`; server names are now validated.
+- Agentic memory (WP12 T1, T3, T4; `docs/architecture/memory.md`): the `craft-memory` core and a
+  revisioned store with a change feed (migration `0020_memory`), the memory service with the
+  `memory.*` protocol methods and events, and the model-facing `memory` tool (`list`, `view`,
+  `search`, `save`, `update`, `delete`, `link`, `unlink`, `verify`) available to every session.
+  Full-text search uses SQLite FTS5 (migration `0021_memory_search`). The memory index is added to
+  every model request; `[memory] auto_recall` (default off) also adds the most relevant bodies.
+  Path and symbol claims in a memory are checked against the workspace on `view` and `verify`.
+  New permission categories `memory_read` and `memory_write`, allowed by built-in global rules
+  that a configured `deny` or `ask` rule overrides. Worker processes reach the store through the
+  daemon (`WorkerRequest::Memory`). New `[memory]` keys: `enabled`, `auto_recall`,
+  `recall_max_entries`, `recall_max_bytes`.
 
 ### Fixed
 - `craft-server` now sends the **documented wire payload** for every durable event type on every

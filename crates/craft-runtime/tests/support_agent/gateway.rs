@@ -7,7 +7,7 @@ use craft_application::memory::MemoryStore;
 use craft_application::ports::{
     AppendOptions, ApprovalRepo, CheckpointStore, Clock, EventFilter, EventStore, ItemRepo,
     LeaseRepo, PortError, PortResult, ProcessRepo, ProviderInvocationRepo, ResumeContext,
-    ToolExecutionRepo, TurnOutcome, WorkerGateway,
+    ToolExecutionRepo, TurnOutcome, WorkerGateway, log_accepts,
 };
 use craft_domain::entities::{
     ApprovalRequest, Checkpoint, ExecutionLease, FencingToken, Item, NewApprovalRequest,
@@ -20,10 +20,18 @@ use std::sync::Arc;
 
 /// A gateway over `MemoryStore` that validates the fencing token against the
 /// session's lease **before every call**, like the production gateway must.
+/// Like the production gateway it never appends ephemeral stream updates
+/// (`item.delta`, ...) to the event log (ADR 0015): it keeps them, in
+/// publish order, in [`TestGateway::stream`].
 #[derive(Debug)]
 pub struct TestGateway {
     pub store: MemoryStore,
     pub clock: Arc<craft_domain::clock::ManualClock>,
+    /// Ephemeral stream updates the gateway accepted, in publish order.
+    pub stream: Mutex<Vec<NewEvent>>,
+    /// Taken for every event append and item write, like the single writer
+    /// connection of the SQLite store.
+    writer: Arc<tokio::sync::Mutex<()>>,
     calls: AtomicUsize,
     rejected: AtomicUsize,
     pub finished: Mutex<Vec<(TurnId, TurnOutcome)>>,
@@ -34,10 +42,19 @@ impl TestGateway {
         Self {
             store,
             clock,
+            stream: Mutex::new(Vec::new()),
+            writer: Arc::new(tokio::sync::Mutex::new(())),
             calls: AtomicUsize::new(0),
             rejected: AtomicUsize::new(0),
             finished: Mutex::new(Vec::new()),
         }
+    }
+
+    /// Share `writer` with whoever else models a store writer.
+    #[must_use]
+    pub fn with_writer(mut self, writer: Arc<tokio::sync::Mutex<()>>) -> Self {
+        self.writer = writer;
+        self
     }
 
     /// Calls that reached the gateway (accepted or rejected).
@@ -104,11 +121,26 @@ impl WorkerGateway for TestGateway {
         options: AppendOptions,
     ) -> PortResult<Vec<Event>> {
         self.validate(token).await?;
-        EventStore::append(&self.store, &token.session_id, events, options).await
+        let (durable, stream): (Vec<_>, Vec<_>) = events
+            .into_iter()
+            .partition(|e| e.known_type().is_none_or(log_accepts));
+        if let Some(foreign) = stream.iter().find(|e| e.session_id != token.session_id) {
+            return Err(PortError::Constraint(format!(
+                "event {} belongs to {}, not {}",
+                foreign.event_id, foreign.session_id, token.session_id
+            )));
+        }
+        self.stream.lock().unwrap().extend(stream);
+        if durable.is_empty() {
+            return Ok(Vec::new());
+        }
+        let _writer = self.writer.lock().await;
+        EventStore::append(&self.store, &token.session_id, durable, options).await
     }
 
     async fn put_item(&self, token: &FencingToken, item: Item) -> PortResult<()> {
         self.validate(token).await?;
+        let _writer = self.writer.lock().await;
         if item.session_id != token.session_id {
             return Err(PortError::conflict(
                 "item",

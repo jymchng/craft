@@ -184,8 +184,8 @@ async fn secrets_are_redacted_from_persisted_content_and_events() {
         assert!(!json.contains(FAKE_SECRET), "item leaks: {json}");
     }
     // Events (including item.delta text and item.created payloads).
-    for ev in w.events() {
-        let json = format!("{:?}", ev.envelope.payload);
+    for ev in w.envelopes() {
+        let json = format!("{:?}", ev.payload);
         assert!(!json.contains(FAKE_SECRET), "event leaks: {json}");
     }
     // The tool itself still received the real arguments (it needs them).

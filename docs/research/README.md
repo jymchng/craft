@@ -57,6 +57,8 @@ not `~/.config/agents/skills/` as the package docs say.
 
 ## Where findings become decisions
 
+- Process and engineering lessons from building craft with parallel agents: [../development/lessons-learned.md](../development/lessons-learned.md).
+
 - ADRs in [../adr/](../adr/) (0013 TUI dependencies, 0014 approval flow, 0015 ephemeral stream delivery, …).
 - Capability backlog and wave status: [../../prds/02-wave-plan.md](../../prds/02-wave-plan.md).
 - Acceptance status: [../development/acceptance-matrix.md](../development/acceptance-matrix.md).

@@ -1,9 +1,23 @@
 # HANDOFF: WP12 T4 (memory tool, index, recall, verifier)
 
 - Branch: `worktree-agent-a802bc8e44792d276`
-- Head before this file: `4172ef8` (the commit adding this file is the new head)
-- Base: T1 (`worktree-agent-a39c71a209d297603`), with T3 (`worktree-agent-a0cd8a7569671ccc3`,
-  `a74ea62`) **merged** in `ae6a57c`. The `integration-wave-1` tag did not exist yet.
+- Base: T1 + T3 (merged in `ae6a57c`), and **`integration-wave-1` merged** (see "Resume state").
+- Status: **in progress** (resumed after an account switch; gates running).
+
+## Resume state (newest first)
+
+1. `integration-wave-1` is merged. Conflicts were the method count in
+   `crates/craft-protocol/tests/debugging.rs` (union: `+ 1 + 11`, 136 methods) and the two generated
+   docs (`docs/api/events.md`, `docs/api/implementation-status.md`). The generated docs were taken
+   from the tag and **must be regenerated**:
+   `CRAFT_BLESS=1 cargo test -p craft-server --test status_doc --test event_conformance`
+   (expected: 136 methods, 96 event types). Check `git diff docs/api` afterwards and commit.
+2. `ccfa39e` flipped 1470 files to mode 100755 by accident; the next commit restores them
+   (`git diff --summary integration-wave-1 HEAD | grep 'mode change'` must print nothing).
+3. `CHANGELOG.md` has the agentic memory entry.
+4. The gate script is the "Next steps" list below, run in order with `CARGO_INCREMENTAL=0`.
+   Results are recorded under "Gate results" once they exist. Nothing below has been re-run on the
+   merged tree unless "Gate results" says so.
 
 ## Done
 

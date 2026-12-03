@@ -7,15 +7,15 @@
     clippy::disallowed_methods
 )]
 
-use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use async_trait::async_trait;
 use craft_application::memory::MemoryStore;
 use craft_application::ports::{
     AppendOptions, EventPublisher, EventStore, PortResult, ToolCallRequest, ToolDisposition,
-    ToolHost, ToolInvocationContext, ToolPrincipal, ToolWorkspace,
+    ToolHost, ToolInvocationContext, ToolPrincipal, ToolWorkspace, log_accepts,
 };
 use craft_domain::authz::AccessLevel;
 use craft_domain::clock::{Clock, ManualClock};
@@ -42,9 +42,15 @@ use craft_tools::{
 use serde_json::{Value, json};
 use tokio_util::sync::CancellationToken;
 
-/// Publishes through the event store so tests can read live events back.
+/// Publishes durable events through the event store and keeps ephemeral
+/// stream updates (`tool.execution.output`, ...) in memory, like the daemon's
+/// publisher routes them to the ephemeral sink: the event log never accepts
+/// them (ADR 0015). Tests read both back.
 #[derive(Debug)]
-pub struct StorePublisher(pub MemoryStore);
+pub struct StorePublisher {
+    pub store: MemoryStore,
+    pub live: Arc<Mutex<Vec<NewEvent>>>,
+}
 
 #[async_trait]
 impl EventPublisher for StorePublisher {
@@ -54,7 +60,14 @@ impl EventPublisher for StorePublisher {
         events: Vec<NewEvent>,
         options: AppendOptions,
     ) -> PortResult<Vec<Event>> {
-        self.0.append(session, events, options).await
+        let (durable, live): (Vec<_>, Vec<_>) = events
+            .into_iter()
+            .partition(|e| e.known_type().is_none_or(log_accepts));
+        self.live.lock().unwrap().extend(live);
+        if durable.is_empty() {
+            return Ok(Vec::new());
+        }
+        self.store.append(session, durable, options).await
     }
 
     async fn notify_committed(&self, _events: &[Event]) {}
@@ -79,6 +92,8 @@ pub fn rule(effect: PolicyEffect, category: PermissionCategory) -> PolicyRule {
 
 pub struct Harness {
     pub store: MemoryStore,
+    /// Ephemeral stream updates the publisher received (never appended).
+    pub live: Arc<Mutex<Vec<NewEvent>>>,
     pub clock: Arc<ManualClock>,
     pub sink: Arc<InMemoryApprovalSink>,
     pub policies: Arc<InMemoryPolicyStore>,
@@ -168,12 +183,17 @@ impl Harness {
         if let Some(m) = opts.metrics {
             builder = builder.metrics(m);
         }
+        let live = Arc::new(Mutex::new(Vec::new()));
         if opts.publisher {
-            builder = builder.event_publisher(Arc::new(StorePublisher(store.clone())));
+            builder = builder.event_publisher(Arc::new(StorePublisher {
+                store: store.clone(),
+                live: Arc::clone(&live),
+            }));
         }
         let runtime = Arc::new(builder.build().unwrap());
         Self {
             store,
+            live,
             clock,
             sink,
             policies,
@@ -268,19 +288,37 @@ impl Harness {
             .unwrap();
     }
 
-    pub fn events_of(&self, kind: &str) -> Vec<Event> {
-        self.store
+    /// The durable events of the session, then the ephemeral updates the
+    /// publisher received.
+    pub fn envelopes(&self) -> Vec<NewEvent> {
+        let mut all: Vec<NewEvent> = self
+            .store
             .all_events(&self.session_id)
             .into_iter()
-            .filter(|e| e.event_type().to_string() == kind)
+            .map(|e| e.envelope)
+            .collect();
+        all.extend(
+            self.live
+                .lock()
+                .unwrap()
+                .iter()
+                .filter(|e| e.session_id == self.session_id)
+                .cloned(),
+        );
+        all
+    }
+
+    pub fn events_of(&self, kind: &str) -> Vec<NewEvent> {
+        self.envelopes()
+            .into_iter()
+            .filter(|e| e.event_type.to_string() == kind)
             .collect()
     }
 
     pub fn event_kinds(&self) -> Vec<String> {
-        self.store
-            .all_events(&self.session_id)
+        self.envelopes()
             .into_iter()
-            .map(|e| e.event_type().to_string())
+            .map(|e| e.event_type.to_string())
             .collect()
     }
 }

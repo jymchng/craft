@@ -645,7 +645,7 @@ async fn recorded_arguments_are_redacted_but_the_approved_call_still_runs_with_t
         "original is kept in the artifact store"
     );
     for e in h.events_of("tool.execution.started") {
-        assert!(!format!("{:?}", e.payload()).contains("FAKEFAKE"));
+        assert!(!format!("{:?}", e.payload).contains("FAKEFAKE"));
     }
     h.approve(approval).await;
     completed(h.runtime.resume(id, h.ctx()).await.unwrap());
@@ -804,10 +804,7 @@ async fn long_running_tools_stream_redacted_output_events() {
     assert_eq!(out.model_text, "done");
     let chunks = h.events_of("tool.execution.output");
     assert!(!chunks.is_empty(), "events: {:?}", h.event_kinds());
-    let joined: String = chunks
-        .iter()
-        .map(|e| format!("{:?}", e.payload()))
-        .collect();
+    let joined: String = chunks.iter().map(|e| format!("{:?}", e.payload)).collect();
     assert!(joined.contains("line one"));
     assert!(!joined.contains("FAKEFAKE"), "{joined}");
 }

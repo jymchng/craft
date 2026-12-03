@@ -37,6 +37,10 @@ not listed there has only been written, not executed.
 | `cargo test -p craft-permissions` | pass, all targets (`tests/scratch.rs`: 20) |
 | `cargo test -p craft-tools --lib scratch` | 8 passed |
 | `cargo test -p craft-tools --test scratch --test builtin_shell --test builtin_fs` | 6 + 13 + 13 passed |
+| `cargo test -p craft-runtime --lib context` | 38 passed (5 in `context::scratch`) |
+| `cargo test -p craft-application --test services_sessions` | 24 passed (2 scratch) |
+| `cargo test -p craft-protocol --test golden_hub` | 5 passed (`scratch_dir_is_optional_and_round_trips`) |
+| `cargo test -p craft-server --lib mapping` | 17 passed (1 scratch) |
 
 The integration branch `origin/worktree-agent-aaa3567c50192b347` was still at `14ec5d2` (this
 branch's base) when last fetched and no `integration-wave-2` tag existed, so there was nothing

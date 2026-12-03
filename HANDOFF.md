@@ -95,8 +95,14 @@ Delete this file before `main` is fast-forwarded to the final head.
 - `Cargo.lock` is deliberately not in the merge commits; it is committed once as `build: refresh Cargo.lock after integration wave 2`.
 
 ### State after merge 9 (2026-12-03)
-- Done and pushed: merges 5 to 9, `style(provider)` clippy fix in `crates/craft-provider/src/sse.rs` (match guard, no `#[allow]`), the parity §4.1 recount (310 rows: has 126, partial 72, missing 91, n.a. 21), `Cargo.lock`.
-- Running: the full gate, started by `/tmp/iw2b/gate.sh` (logs `/tmp/iw2b/g_fmt.log`, `g_clippy.log`, `g_docs.log`, `g_test.log`, each ends with an `EXIT <code>` line). Order: `cargo fmt --all --check`, clippy with `-D warnings`, `UPDATE_DOCS=1 cargo test -p craft-tui --test docs`, `cargo test --workspace --all-features --no-fail-fast`. No result yet.
+- Done and pushed: merges 5 to 9, the parity §4.1 recount (310 rows: has 126, partial 72, missing 91, n.a. 21), `Cargo.lock`, and two clippy commits for `clippy::collapsible_match` (clippy 0.1.95): `crates/craft-provider/src/sse.rs` and five sites in `craft-tui` (`components/markdown.rs`, `dispatch/hub_feed.rs`, `dispatch/permissions.rs`, `screens/agents/mod.rs`, `state/hub/feed.rs`). All are match guards or a named local; no `#[allow]`. Every affected match ends in `_ => {}`, so behaviour is unchanged.
+- Gate, first run (`/tmp/iw2b/gate.sh`, logs `/tmp/iw2b/g_*.log`, each ends with `EXIT <code>`):
+  - `cargo fmt --all --check`: passed.
+  - clippy `-D warnings`: FAILED with the five `craft-tui` sites above (it stopped there, so later crates were not linted). Fixed in the commit that carries this note; the fix is NOT yet confirmed by clippy.
+  - `UPDATE_DOCS=1 cargo test -p craft-tui --test docs`: still compiling.
+  - `cargo test --workspace --all-features --no-fail-fast`: queued behind it, not started.
+- Second clippy run with `--keep-going` is queued on the build lock: log `/tmp/iw2b/cl2.log`.
+- The `craft-tui` edits landed while the gate was compiling, so rerun `cargo test -p craft-tui` on the final tree.
 
 ### Remaining (in order)
 1. Read the gate logs; fix real failures as `fix(integration): …`; rerun timing-sensitive failures alone (never weaken them). Not yet run on the merged tree: the tests of `craft-protocol`, `craft-domain`, `craft-application`, `craft-storage`, `craft-daemon` for merges 6 to 9 (only `cargo check`, the two blessed server tests and `craft-tui` after merge 5 were run).

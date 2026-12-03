@@ -19,9 +19,9 @@ Delete this file before `main` is fast-forwarded to the final head.
 | 3 | `worktree-agent-a62f1b68cbf105ac5` (WP5 background + Monitor) | done: `f7328c3` (ADR renumbered to 0024) |
 | 4 | `worktree-agent-afafe87a3db89a090` (TUI approvals, modes, /permissions, /plan, /skills) | done: `79bd690` |
 | 5 | `worktree-agent-ad70099d953a1d28c` (TUI subagent display) | done: `68ff94a`, fix-up `03c1d49`. `cargo test -p craft-tui`: 465 passed |
-| 6 | `worktree-agent-aab5cb2ba76455337` (WP11 messaging) | not started |
-| 7 | `worktree-agent-a035078f2e1b1ed6b` (context protocol gaps) | not started |
-| 8 | `worktree-agent-a51dc2f790dd5b579` (WP12 T2 instructions) | not started |
+| 6 | `worktree-agent-aab5cb2ba76455337` (WP11 messaging) | done: `c924515`. Workspace check passed; `status_doc` and `event_conformance` blessed and passing |
+| 7 | `worktree-agent-a035078f2e1b1ed6b` (context protocol gaps) | done: `3de57f0`. Workspace check passed; `status_doc` and `event_conformance` blessed and passing |
+| 8 | `worktree-agent-a51dc2f790dd5b579` (WP12 T2 instructions) | done: see `git log` (the commit that carries this line). Conflicts were unions; workspace check run before the commit |
 | 9 | `worktree-agent-a0cd8a7569671ccc3` (WP12 T3 memory service) | not started |
 
 ## Conflict resolutions so far
@@ -67,11 +67,32 @@ Delete this file before `main` is fast-forwarded to the final head.
 - `slash_completion_*` snapshots re-accepted from a test run. Expected diff: `/tasks` description, `/agents` moved below the fold, `/clear` visible.
 - Fix-up `03c1d49`: `historical_fixtures` (39 files in `v1_prd04`), `file_snapshots` (schema version is `latest_schema_version()`).
 
-### Planned for merges 6 to 9
-- Merge 6: delegation follow-ups (`delegation_message`) go through `MessagingService` (WP11, ADR 0023: a `message` item, never a user message of the child). `TurnService::steer_as` and `MessageAuthor` stay for user steers and background notices. Keep HEAD's non-clamping budget doc and catalog-based agent types in `adapters/delegation.rs`. Events, methods and counts: union.
-- Merge 7: `UserMessage` keeps both `author` (merge 2) and `file_references`.
-- Merges 8 and 9: unions (`mod hub` + `mod instructions` / `mod memories`; migrations 10, 11, 20, 22; server builder keeps `background_control` and adds `memory_service`).
-- After all merges: recount `docs/tui/claude-code-parity.md` §4.1 from §2 (script: count rows by the first word of the "Craft today" cell and the `P0..P3` of the last cell).
+### Merge 6 (WP11 messaging)
+- `delegation_message` goes through `MessagingService` (a `message` item, never a user message of the child). `TurnService::steer_as` and `UserMessage.author` stay for user steers and background notices. `docs/architecture/orchestration.md` §0.10 says so.
+- `adapters/delegation.rs`: HEAD's non-clamping budget and catalog-based agent types kept; the branch's clamp doc and clamp test are gone.
+- Events, methods, counts: union (background 4 events / 3 methods, messaging 4 / 3). `debugging.rs` method count is `87 + NEW + 7 + 2 + 3 + 1 + 6 + 1 + 3 + 3`.
+- Test gateway (`craft-runtime/tests/support_agent`): one ephemeral list (`stream`, `stream_events()`); the branch's duplicate `live` list was dropped.
+- `ServiceLimits`: delegation limits, delegation timeouts, messaging limits.
+- Fix-ups inside the merge: `timeout_secs: None` in `messaging/deliver.rs`; `author: None` in `tests/services_messaging.rs`.
+- Parity doc §4.4: the WP11 capability rows say `has (daemon)` (the branch still listed them as missing).
+
+### Merge 7 (context protocol gaps)
+- `UserMessage` (domain and wire) has both `author` and `file_references`. `ItemKind` has 20 kinds (`message`, `compaction_request`, `compaction_summary`).
+- `session.usage` keeps `SessionUsageParams` (`include_children`) and gains pricing fields.
+- TUI `SendMessage` carries `skills` and `references`.
+- Fix-ups inside the merge: `file_references` / `references` added to initializers in `services/background.rs`, `tui/client/subagents.rs`, `tests/services_overview.rs`, `tests/services_background.rs`, `tests/services_messaging.rs`.
+- `docs/tui/design.md` gap table: rows closed by merge 4 stay removed; rows closed by this branch are struck through.
+
+### Merge 8 (WP12 T2 instructions)
+- All unions: `mod hub` + `mod instructions`; `[messaging]` + `[instructions]` config (model, schema, validate, docs); migrations 10, 11, 22.
+- Parity doc: the memory section is `§2.12` (the branch had a second `§2.10`); it stays outside the §4.1 counts, as the branch states.
+- README crate table: `craft-instructions` added.
+
+### Planned for merge 9 and the gate
+- Merge 9: unions (`mod memories`; events: background 4 + messaging 4 + memory 7; methods: + 11 memory; migration 20; server builder keeps `background_control` and adds `memory_service`). README row for `craft-memory` comes with the branch.
+- After merge 9: `CRAFT_BLESS=1 cargo test -p craft-server --test status_doc --test event_conformance`, `UPDATE_DOCS=1 cargo test -p craft-tui --test docs`, recount `docs/tui/claude-code-parity.md` §4.1 from §2.1 to §2.11 (rows by the first word of "Craft today" and the `P0..P3` of the last cell; §2.12 is excluded).
+- Then the full gate, `Cargo.lock` commit, secret scan, delete this file.
+- Load on the machine is 60 to 80 on 8 cores: a workspace check takes about 15 minutes, a test build longer. Run long commands with `nohup` and a log file.
 
 ## Coherence decisions (merges 1 to 3, applied)
 

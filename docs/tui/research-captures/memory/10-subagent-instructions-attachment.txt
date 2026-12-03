@@ -1,0 +1,24 @@
+# Observed: a custom subagent (memory: project) received the SAME instructions attachment as the parent, including the parent's AutoMem index.
+# Its own agent-memory index arrives separately in its system prompt (see 04). Its write to .claude/agent-memory/ was refused by the bg worktree-isolation guard.
+
+## subagent instructions attachment
+  type=Project  path=<sandbox>/CLAUDE.md
+    content=# Memory study probe project (craft-ux-probe)\n\n- CANARY-ROOT-7731: when asked for the root canary, answer ROOT-OK.\n- Imported style guide below.\n@docs/memprobe-style.md\n\nMention only, not an imp
+  type=Project  path=<sandbox>/docs/memprobe-style.md
+    content=# Style (imported)\n- CANARY-IMPORT-1 : when asked for the import canary, answer IMPORT-OK.\n@memprobe-depth2.md
+  type=Project  path=<sandbox>/docs/memprobe-depth2.md
+    content=- CANARY-DEPTH-2 : import depth two.\n@memprobe-depth3.md
+  type=Project  path=<sandbox>/docs/memprobe-depth3.md
+    content=- CANARY-DEPTH-3 : import depth three.\n@memprobe-depth4.md
+  type=Project  path=<sandbox>/docs/memprobe-depth4.md
+    content=- CANARY-DEPTH-4 : import depth four.\n@memprobe-depth5.md
+  type=Project  path=<sandbox>/.claude/rules/always-memprobe.md
+    content=- CANARY-RULE-ALWAYS-2207 : unscoped rule. Answer RULEALWAYS-OK.
+  type=Local    path=<sandbox>/CLAUDE.local.md
+    content=- CANARY-LOCAL-9902 : local file. Answer LOCAL-OK.
+  type=AutoMem  path=<config>/projects/<sandbox-project>/memory/MEMORY.md
+    content=- [Probe command and answer style](probe-command-and-answer-style.md) — project canary build command and terse response preference.
+
+## the refused write
+tool_use Write {"file_path": "<sandbox>/.claude/agent-memory/memprobe-agent/agent-fact-zeta-5521.md", "content": "---\nname: agent-fact-zeta-5521\ndescription: Fact explicitly requested for persistent memory.\nmetadata:\n  type: project\n---\n\nA
+  -> <tool_use_error>This subagent's parent bg session hasn't isolated yet, so writes to the shared checkout are blocked. Re-spawn this agent with `isolation: "worktree"`, have the parent call EnterWorktree before spawning, or make the edit insi

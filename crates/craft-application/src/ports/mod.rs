@@ -17,6 +17,7 @@
 //! | Runtime-facing | [`ApprovalSink`], [`WorkerGateway`], [`EventPublisher`], [`ProviderUsageSink`], [`ToolHost`] |
 //! | Live-only delivery | [`EphemeralSink`] (ephemeral stream updates; never persisted) |
 //! | Extensions | [`SkillCatalog`] (installed Agent Skills) |
+//! | Instruction memory | [`InstructionActivationRepo`] (durable on-demand activations), [`InstructionResolver`] |
 //!
 //! All async traits use `async_trait` and are **dyn-compatible**: services hold
 //! `Arc<dyn Port>`. Every fallible method returns [`PortResult`].
@@ -34,6 +35,7 @@ mod file_snapshot;
 mod gateway;
 mod hub_state;
 mod ids;
+mod instructions;
 mod misc;
 mod page;
 mod recovery;
@@ -82,6 +84,10 @@ pub use hub_state::{
     SessionUsage, StoredPreferences, feed_cursor_expired,
 };
 pub use ids::{IdGenerator, RandomIdGenerator};
+pub use instructions::{
+    Activation, ActivationKind, InstructionActivation, InstructionActivationRepo,
+    InstructionBundle, InstructionResolver, NoInstructionResolver,
+};
 pub use misc::{
     ConfigScope, ConfigStore, IdempotencyRecord, IdempotencyScope, IdempotencyState,
     IdempotencyStore, UsageRepo,

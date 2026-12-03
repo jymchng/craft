@@ -93,6 +93,7 @@ const EXTRA_REQUIRED: &[&str] = &[
     "auth.token.revoke",
     "client.hello",
     "client.list",
+    "instructions.resolve",
     "event.replay",
     "event.list",
     "event.ack",
@@ -208,6 +209,7 @@ fn every_prd_namespace_has_methods() {
             PRD_NAMESPACES.contains(&ns)
                 || ns == "diagnostics"
                 || ns == "files"
+                || ns == "instructions"
                 || DEBUGGING_NAMESPACES.contains(&ns)
                 || BACKGROUND_NAMESPACES.contains(&ns)
                 || ["feed", "hub"].contains(&ns),

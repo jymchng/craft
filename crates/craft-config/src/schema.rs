@@ -244,6 +244,16 @@ const MESSAGING: &[(&str, Node)] = &[
     ("max_idle_watches", Node::Leaf),
 ];
 
+const INSTRUCTIONS: &[(&str, Node)] = &[
+    ("enabled", Node::Leaf),
+    ("sources", Node::Leaf),
+    ("exclude", Node::Leaf),
+    ("max_file_bytes", Node::Leaf),
+    ("on_demand_max_chars", Node::Leaf),
+    ("max_total_bytes", Node::Leaf),
+    ("managed_files", Node::Leaf),
+];
+
 pub(crate) const ROOT: &[(&str, Node)] = &[
     ("config_version", Node::Leaf),
     ("server", Node::Table(SERVER)),
@@ -262,6 +272,7 @@ pub(crate) const ROOT: &[(&str, Node)] = &[
     ("tui", Node::Table(TUI)),
     ("checkpoints", Node::Table(CHECKPOINTS)),
     ("messaging", Node::Table(MESSAGING)),
+    ("instructions", Node::Table(INSTRUCTIONS)),
 ];
 
 /// A deprecated configuration key.

@@ -1,6 +1,6 @@
 # Claude Code ↔ Craft parity matrix
 
-- Status: **complete for this study (2026-12-01); messaging rows (§2.11, WP11) added 2026-12-02.** One row per Claude Code feature found by the study; counts and work packages in §4.
+- Status: **complete for this study (2026-12-01); messaging rows (§2.11, WP11) added 2026-12-02.** One row per Claude Code feature found by the study; counts and work packages in §4. Memory and instruction rows were added on 2026-12-02 as §2.12 with work package **WP12** (study: `docs/research/tui/claude-code-memory.md`); they are **not** included in the §4.1 counts.
 - Inventory behind the rows: `docs/research/tui/claude-code-tui-features.md`
 - Trials: `docs/tui/claude-code-hands-on-journal.md` (ids `T-…`)
 - Web survey: `docs/research/tui/handoff/survey-sources.md` (ids `S#`)
@@ -145,7 +145,7 @@ Craft's commands on `main` (design §7): `/help /sessions /resume /approvals /ta
 | `/keybindings` | T-KEY-01 | partial — `TuiConfig.keybindings` overrides (`command: none` unbinds) exist but no file feeds them; no command | CLI wiring + `/keybindings` | P1 |
 | `/statusline` | T-STATUS-01 | missing | TUI: user status command | P2 |
 | `/output-style [style]` | T-STYLE-01 | missing | Daemon: session prompt profile | P2 |
-| `/memory`, `/init` | T-MEM-01 | partial — daemon loads `AGENTS.md`, `CLAUDE.md`, `.craft/instructions.md` from the workspace root with byte caps; no parent walk, user file, imports, listing or generator | Daemon: instruction-file discovery and listing; TUI `/memory` | P1 |
+| `/memory`, `/init` | T-MEM-01 | partial — daemon resolves the full instruction chain and serves `instructions.resolve` (WP12-T2); no TUI listing or generator yet | Daemon: instruction-file discovery and listing; TUI `/memory` | P1 |
 | `/hooks` | T-HOOK-02 | missing | Daemon: hook mechanism + listing | P2 |
 | `/skills`, `/reload-skills` | T-MEM-01 | has — overlay on `skill.list` (rescans on every call; `r` reloads): scope, available/untrusted/unavailable, integrity, argument hint, pre-approved tools, path; tabs Shadowed, Missing, Problems; Enter writes `/name ` into the composer; no token estimates or visibility toggle (tests: `src/dispatch/permissions/tests.rs`, `tests/permissions.rs` `slash_skills_shows_state_integrity_pre_approved_tools_and_the_other_lists`, `skills_are_listed_and_activated_for_a_turn`; snapshots `skills_overlay`, `skills_problems`) | — | P1 |
 | `/plugin`, `/reload-plugins` | T-PLUG-06 | missing | Daemon: extension packaging | P2 |
@@ -311,9 +311,9 @@ Craft's commands on `main` (design §7): `/help /sessions /resume /approvals /ta
 
 | Feature | Evidence | Craft today | What Craft needs | Pri · reason |
 |---|---|---|---|---|
-| Instruction files: `CLAUDE.md` chain, rules with `paths:`, `@` imports, `AGENTS.md` fallback | T-PLAN-01, Doc(memory) | partial — workspace-root `AGENTS.md`, `CLAUDE.md`, `.craft/instructions.md` with byte caps; no parent walk, user file, imports, path rules | Daemon: discovery chain, per-path rules, listing | P1 · project context |
-| Auto memory (Claude-written notes) | T-MEM-01 | missing | Daemon: memory store and tool | P2 |
-| User-level `~/.craft` instructions | Doc(memory) | missing | Daemon | P1 |
+| Instruction files: `CLAUDE.md` chain, rules with `paths:`, `@` imports, `AGENTS.md` fallback | T-PLAN-01, Doc(memory), Obs(memory O1-O5) | daemon done (WP12-T2): `craft-instructions` resolver, root-to-cwd walk, imports, rules, on-demand activation, `instructions.resolve`; TUI listing is WP12-T6 | Daemon: discovery chain, per-path rules, listing — **WP12-T2** | P1 · project context |
+| Auto memory (Claude-written notes) | T-MEM-01, Doc(memory), Obs(memory O6-O10) | missing — no memory entity, store, tool or protocol | Daemon: memory store, `memory` tool, index contributor, `memory.*` — **WP12-T1, T3, T4** (study: `docs/research/tui/claude-code-memory.md`) | P1 · raised from P2: it is the persistent half of the parity goal |
+| User-level `~/.craft` instructions | Doc(memory), Obs(memory O22) | done (WP12-T2): `~/.claude/CLAUDE.md`, `$XDG_CONFIG_HOME/craft/instructions.md`, user rules and managed files, read through a confined executor | Daemon: user and managed sources in the resolver — **WP12-T2** | P1 |
 | Hooks: lifecycle events with command handlers that can block or add context | T-HOOK-01, T-HOOK-02 | missing — only internal runtime collaborators | Daemon: hook runner at session, prompt, tool, permission, stop, compaction points; listing; JSON stdin/stdout; exit-2 blocking | P2 · power users, security surface |
 | Hook handler types `http`, `prompt`, `agent`, `mcp_tool` | Doc(hooks) | missing | later | P3 |
 | Skills: `SKILL.md`, model-loaded by description, `/name` | T-SKILL-01 | has — `craft-skills` registry and catalog; `/<skill-name> [arguments]` sends a turn with `turn.start` `skills` (queued with the activation while a turn runs), completion lists skills (tests: `src/dispatch/permissions/tests.rs`, `tests/permissions.rs` `a_skill_line_starts_a_turn_that_activates_the_skill`, `a_skill_typed_while_a_turn_runs_is_queued_with_its_activation`, `slash_completion_lists_installed_skills`) | — | P1 |
@@ -362,6 +362,34 @@ Craft's commands on `main` (design §7): `/help /sessions /resume /approvals /ta
 | PR and CI integration (`/autofix-pr`, GitHub app) | Doc(github-actions) | n.a. | — | P3 |
 | Remote and cloud execution of tools | Doc(claude-code-on-the-web) | partial — `craft-execution` remote executor | — | P3 |
 | Telemetry opt-out, privacy | Doc(data-usage) | partial — `craft-observability` | doc | P3 |
+
+### 2.12 Memory and instructions (WP12)
+
+Added 2026-12-02 from `docs/research/tui/claude-code-memory.md` (35 documented rows D1-D35, 22 observed rows O1-O23, captures in `docs/tui/research-captures/memory/`). `Doc(memory)` is `https://code.claude.com/docs/en/memory`; `Obs(memory On)` is a row of the study. The three memory rows in §2.9 point here. 21 rows (13 P1, 4 P2, 4 P3; 2 `partial`, 2 `n.a.`, 17 `missing`). Status of each row on `main` is in its fourth column.
+
+| Feature | Evidence | Craft today | What Craft needs | Pri · reason |
+|---|---|---|---|---|
+| Walk from the working directory to the repository root, on-demand nested `CLAUDE.md` / `AGENTS.md` with a `Loaded <path>` line | Doc(memory), Obs(O5) | daemon done (WP12-T2): walk from the workspace root to the working directory, nested files and path rules activate when a file tool touches a path below them, durable in `instruction_activations` (migration 0022), `instructions.loaded` event; the `Loaded` line is WP12-T6 | Resolver, durable activation (`instruction_activations`), `instructions.loaded` event — **WP12-T2** | P1 · project context |
+| `CLAUDE.local.md` and `.craft/instructions.local.md` (uncommitted) | Doc(memory), Obs(O1) | done (WP12-T2) | Resolver `local` source — **WP12-T2** | P1 |
+| `@path` imports: depth four, cycle detection, code-span skipping, external-import trust | Doc(memory), Obs(O3, O4, O22) | done (WP12-T2): external imports from repository files are refused with `external_import_untrusted` (no approval dialog yet); operator files may import any path their confined reader serves | Import expander and trust check (WP1 trust record) — **WP12-T2** | P1 |
+| Rules: `.claude/rules/*.md` unscoped at launch, `paths:` globs on demand | Doc(memory), Obs(O1, O5) | done (WP12-T2): `.claude/rules/` and `.craft/rules/`, user rules first | Read `.craft/rules/` and `.claude/rules/` — **WP12-T2** | P1 |
+| Instruction size policy, load diagnostics, `claudeMdExcludes` | Doc(memory) | done (WP12-T2): 4 MiB skip, 40,000-character on-demand cap, 192 KiB bundle budget, diagnostics in `instructions.resolve`, `instructions.exclude` | Token budget, diagnostics, `instructions.exclude` — **WP12-T2** | P1 |
+| `/memory`: instruction tree (imports, rules, local, user), memory list, auto-memory toggle, open file | Doc(commands), Obs(O12) | missing | TUI dialog over `instructions.resolve` and `memory.*` — **WP12-T6** | P1 |
+| `/context` memory-files section with token counts | Obs(O12) | missing (`/context` itself is WP3) | `session.context` categories — **WP12-T5, T6** | P1 |
+| `/init` generates `CLAUDE.md` / `AGENTS.md` | Doc(memory) | missing | Prompt template via the command registry — **WP12-T6** (after WP7) | P2 |
+| Model-written memory: typed entries, `MEMORY.md`-style index in context, dedupe, delete, links | Doc(memory), Obs(O6-O9) | missing | `memory` tool + store + index contributor — **WP12-T1, T4** | P1 |
+| Memory recall on demand and automatic relevant recall | Doc(changelog), Obs(O10, O14) | missing | `memory view/search` and deterministic FTS auto-recall — **WP12-T4** | P1 (tool), P2 (auto-recall) |
+| Staleness: verify before recommending, `modified` timestamp | Obs(O6, O16) | missing | Claim checks through the executor, age buckets — **WP12-T4** | P1 |
+| Memory size caps (index 200 lines / 25 KiB) and over-limit guidance | Doc(memory) | missing | Index renderer and write-time guidance — **WP12-T1, T4** | P1 |
+| Agent-type memory (`memory:` frontmatter, user/project/local) | Doc(sub-agents), Obs(O7, O18, O19) | missing — depends on file-based agent definitions (WP9) | `agent` scope and `AgentProfile.memory` — **WP12-T5** | P2 |
+| Subagents, forks, teammates load the same instructions | Doc(sub-agents), Obs(O18) | missing | Equivalence by construction (owner decision: no `omitClaudeMd`) — **WP12-T5** | P1 |
+| Instructions and memory survive compaction and resume | Doc(context-window), Obs(O17) | partial — instructions done (WP12-T2: rebuilt per request, durable activations survive compaction and restart); memory pending | Durable activations, `PinnedFacts.memories_changed` — **WP12-T5** | P1 |
+| Pre-compaction memory flush | Doc(memory-tool, compaction) | missing | Optional extra turn, default off — **WP12-T5** | P3 |
+| `#` quick-add | Obs(O11), Claim(S50) | n.a. — does not exist upstream | `/remember` instead — **WP12-T6** | P3 |
+| Memory viewer, hub row "wrote N memories", transcript lines | Obs(O10) | missing | `memory.*` events and viewer — **WP12-T6** | P2 |
+| Memory export and import (Claude Code layout) | Doc(managed-agents memory) pattern | missing | `memory.export/import` — **WP12-T3** | P2 |
+| Auto-extraction sidecar (a background pass that writes memories) | Doc(changelog) only | missing | not planned; the model writes through the tool | P3 · mechanism Unverified |
+| Team or shared memory stores across machines | Doc(changelog) | n.a. — daemon storage is shared by all clients of one daemon | none | P3 |
 
 ### 2.11 Agent and session messaging (WP11)
 
@@ -462,7 +490,7 @@ Order is by dependency and user value. "Daemon first" means the TUI row stays `u
 | Package | Contents (rows) | Side | Priority |
 |---|---|---|---|
 | **WP1 Approval modes, plan mode, grants** | permission modes; Shift+Tab cycle and footer indicator; "approve and switch mode"; plan mode enforced in the application with a plan item and approval dialog; plan file editable externally; `AskUserQuestion`-style question dialog; grant scopes on approve (`session`, `workspace`, `project`) and refusal reason; "don't ask again" persisted as a rule; read-only rule listing (`/permissions`); protected-path defaults; workspace trust record and dialog | Daemon first, then TUI | P0 |
-| **WP2 Workspace services** | `workspace.list_files` for `@`; `workspace.diff/status` for `/diff` and a review panel (include untracked files); `!` user shell command whose output enters context; instruction-file chain (parent walk, user file, path rules, imports) with `/memory` listing and `/init` | Daemon + TUI | P0 (`@`), P1 |
+| **WP2 Workspace services** | `workspace.list_files` for `@`; `workspace.diff/status` for `/diff` and a review panel (include untracked files); `!` user shell command whose output enters context; instruction-file chain, `/memory` and `/init` (moved to WP12-T2 and T6) | Daemon + TUI | P0 (`@`), P1 |
 | **WP3 Model, context, usage** | durable model and effort switch (`/model`, `/effort`); manual `session.compact` with focus text; context accounting (model window, categories) and `/context`; `session.usage`, pricing for cost, cache stats and `/usage` | Daemon + TUI | P0 (`/model`), P1 |
 | **WP4 Rewind and branching** | ~~file snapshots and restore; conversation rewind; Esc Esc menu~~ (done, ADR 0021: `session.rewind`, four of the six actions); ranged compaction for "summarize from/up to"; `/branch` with fork point; `/rename`; `/export` | Daemon + TUI | P1 |
 | **WP5 Background work and Monitor** | `process.logs` and stop wiring; tasks overlay with live output, stop and signal keys; footer focus; process-exit and output-line triggers that start or queue a turn; durable monitor record with deadline, expiry event, end states; batching with per-event cap; line filter; Monitor permission = shell permission; promote a running tool to the background (Ctrl+B) | Daemon + TUI | P0 (list, output, stop), P1 |
@@ -472,6 +500,7 @@ Order is by dependency and user value. "Daemon first" means the TUI row stays `u
 | **WP9 Agents** | model-facing delegate tool and `agent.delegate`; child result to parent; per-child usage; file-based agent definitions; agent hub screen (see `docs/tui/agent-hub-research.md`); steer honoured by the runner. Daemon side done except forked children; TUI hub remains | Daemon + TUI | P1 |
 | **WP11 Agent and session messaging** | **Daemon side done (2026-12-02, ADR 0023, `docs/architecture/messaging.md`):** `message` item, `session.peers` / `session.message.send` / `session.notify_when_idle`, tools `send_message` / `list_agents`, outcomes `queued` / `resumed` / refused with reasons, one `session-message` envelope with escaping (also for child results), runner delivery at the tool round with a once-only `delivered_at` mark, parent/child/sibling/peer on one path, replies, idle notices, `[messaging]` guards, durable and idempotent. **Open:** TUI (collapsed `Message from` lines, waiting list, `N queued`, child composer, `/peers`, `@` of sessions), CLI `craft peers` / `craft message`, unique session handles, `message.list` / `message.cancel`, hub peek-reply rules and footer counts, teams (rows `MSG-01`…`MSG-27`; design: `docs/research/tui/claude-code-messaging.md` §4) | TUI next; hub rows need the hub screen (`MSG-19`/`MSG-20`) | P1 (15 rows), P2, P3 |
 | **WP10 Ecosystem** | skills registry and `/skills` (`craft-skills`); MCP client and `/mcp` with per-server approval (`craft-mcp`); instruction and plugin trust rules defined before plugins land | Daemon + TUI | P1 (skills, MCP); hooks, output styles, plugins P2 |
+| **WP12 Memory** | instruction resolver (parent walk, user and managed files, `.local`, imports, rules, on-demand activation, diagnostics); memory core (entities, revisions, `0020_memory`); memory service, `memory.*` protocol and events; model `memory` tool, index and recall, staleness claims (`0021_memory_search`); compaction, agent scope and replay; `/memory`, viewer, CLI. Six tasks T1-T6, waves A (T1, T2) / B (T3, T4) / C (T5, T6): `docs/research/tui/claude-code-memory.md` §5 | Daemon first, then TUI and CLI | P1 (P2 for agent scope, auto-recall, flush) |
 
 ### 4.4 Daemon capabilities required
 
@@ -503,6 +532,11 @@ Order is by dependency and user value. "Daemon first" means the TUI row stays `u
 | Sender attribution, "not from the user" `session-message` envelope and tag escaping in the context builder | WP11 | has (daemon) |
 | `session.peers`, model tools `list_agents` and `send_message`; delegation follow-ups (`delegation_message`) on the message path | WP11, WP9 | has (daemon); unique session handles open |
 | Delivery guards (`[messaging]`) and one-shot idle subscription (`session.notify_when_idle`) | WP11 | has (daemon) |
+| Instruction resolver, `instructions.resolve`, `instructions.loaded` event, durable activations | WP12-T2 | done (`context.instructions_resolved` per-turn event not built) |
+| Memory aggregate, revisions, change feed, `0020_memory` | WP12-T1 | missing |
+| `memory.*` protocol, events, export/import, settings | WP12-T3 | missing |
+| `memory` tool, index and recall contributors, claim verifier, `0021_memory_search` | WP12-T4 | missing |
+| `PinnedFacts` memory changes, `AgentProfile.memory`, replay of instructions and index | WP12-T5 | missing |
 | Hook runner; scheduler (`/loop`); goal evaluator; output-style profile | P2 items | missing |
 | Image input | P2 | server rejects |
 

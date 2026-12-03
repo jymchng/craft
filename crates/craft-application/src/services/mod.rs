@@ -25,6 +25,7 @@ pub mod external;
 pub mod facade;
 pub mod file_references;
 pub mod hub;
+pub mod instructions;
 pub mod messaging;
 pub mod orchestration;
 pub mod overview;
@@ -85,6 +86,7 @@ pub use hub::{
     CloseReason, EphemeralEvent, EphemeralStats, ResyncReason, SubscribeRequest, Subscription,
     SubscriptionFilter, SubscriptionFrame, SubscriptionHub,
 };
+pub use instructions::{InstructionService, InstructionsView, session_activations};
 pub use messaging::{
     IdleWatchView, MessageOrigin, MessagingLimits, MessagingService, PeerDirectory, PeerEntry,
     SendMessage, SentMessage,

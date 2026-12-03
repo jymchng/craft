@@ -37,6 +37,7 @@ use super::contributors::{
 use super::groups::{
     Group, GroupKind, ToolDirectory, build_groups, groups_to_messages, render_group_for_summary,
 };
+use super::instructions::InstructionActivator;
 use super::strategies::{group_tokens, prune_tool_results, total_tokens, truncate_oldest};
 use super::tokens::{EstimatingCounter, TokenCounter};
 
@@ -180,6 +181,7 @@ pub struct ContextEngine {
     config: ContextConfig,
     contributors: Vec<Arc<dyn ContextContributor>>,
     skills: Option<Arc<dyn SkillProvider>>,
+    activator: Option<Arc<dyn InstructionActivator>>,
 }
 
 impl Default for ContextEngine {
@@ -197,6 +199,7 @@ impl ContextEngine {
             config: ContextConfig::default(),
             contributors: Vec::new(),
             skills: None,
+            activator: None,
         }
     }
 
@@ -219,6 +222,28 @@ impl ContextEngine {
     pub fn with_skill_provider(mut self, s: Arc<dyn SkillProvider>) -> Self {
         self.skills = Some(s);
         self
+    }
+
+    /// Set the on-demand instruction activator (usually the same
+    /// [`InstructionContributor`](super::instructions::InstructionContributor)
+    /// that is registered as a contributor).
+    #[must_use]
+    pub fn with_instruction_activator(mut self, a: Arc<dyn InstructionActivator>) -> Self {
+        self.activator = Some(a);
+        self
+    }
+
+    /// New on-demand instruction activations caused by `touched`
+    /// (workspace-relative paths); empty without an activator.
+    pub async fn activate_instructions(
+        &self,
+        ctx: &ContributionContext,
+        touched: &[String],
+    ) -> Vec<craft_instructions::Activation> {
+        match &self.activator {
+            Some(a) if !touched.is_empty() => a.activate(ctx, touched).await,
+            _ => Vec::new(),
+        }
     }
 
     /// The token counter (shared, for calibration and estimates).

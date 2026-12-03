@@ -28,6 +28,7 @@ mod catalog;
 mod conversation;
 mod delegation;
 mod executors;
+mod instructions;
 mod messaging;
 mod process;
 mod publisher;
@@ -47,6 +48,10 @@ pub use catalog::RegistryModelCatalog;
 pub use conversation::{ExecutorProjectFiles, RepoConversationSource};
 pub use delegation::OrchestrationBackend;
 pub use executors::WorkspaceExecutor;
+pub use instructions::{
+    ExecutorInstructionFiles, InstructionSettings, operator_sources_from_process_env,
+    resolver_config,
+};
 pub use messaging::MessagingAdapter;
 pub use process::{ManagedProcessControl, ProcessEventRecorder};
 pub use publisher::StoreEventPublisher;

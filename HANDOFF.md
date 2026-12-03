@@ -140,3 +140,26 @@ Tests written (not yet run to completion when this file was written):
    `feat(permissions): skills allowed-tools as turn-scoped pre-approval` and
    `docs(skills): allowed-tools pre-approves`. Remove `HANDOFF.md`. Do not commit `Cargo.lock`.
 4. Report the head SHA to the coordinator (wave 2 or 3).
+
+## Resume status (2026-12-03, after the account switch)
+
+- The unstaged `crates/craft-daemon/tests/e2e_skills.rs` change is part of this work and is
+  committed: the call that asks emits no separate `permission.evaluated` before
+  `permission.requested` in the awaited window, so the test expects one evaluation (the
+  pre-approved call) and checks that turn 2 completes no tool before it asks. Not yet run.
+- Passed: `cargo test -p craft-permissions -p craft-skills` (permissions: lib 44, broker 38,
+  engine 24, modes 12, preapproval 13, properties 11; skills: lib 17, cli_vectors 4,
+  disclosure 8, discovery 8, fixtures 6, sample_dir 1; all ok, 0 failed).
+- Running (log in `target/tmp/gates.log`): `cargo fmt --all --check`, then `cargo test` for
+  `craft-protocol`, `craft-application`, `craft-tools`, `craft-runtime`,
+  `craft-daemon --lib --test e2e_skills --test e2e_permission_modes --test adapters_approval`,
+  `craft-server`, `craft-worker`.
+- Still to do: clippy on the touched crates; a hazard-specific and a worker-path check of the
+  test list in the brief (hazards are covered in `bash_prefix_pre_approves_matching_commands_only`,
+  the worker path in `worker_remote.rs`); regenerate generated docs if the server tests report
+  drift; the final handoff wording.
+- Docs re-grep (`narrow|attenuat|intersect|clamp`) done: no remaining text describes
+  parent-to-child narrowing or skill tool restriction as current behaviour.
+- Code clamps still present on this branch (left for the merge, as instructed):
+  `Budgets::clamp_to` in `crates/craft-domain/src/entities/session.rs` (lines 70, 210, 375) and
+  the `budgets_clamp_to_the_remainder` test in `crates/craft-daemon/src/adapters/delegation.rs`.

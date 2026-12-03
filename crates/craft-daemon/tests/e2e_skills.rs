@@ -241,7 +241,9 @@ async fn allowed_tools_pre_approve_for_the_turn_that_activates_the_skill() {
         .filter(|e| e.event_type == "permission.evaluated")
         .map(|e| &e.payload)
         .collect();
-    assert_eq!(evaluated.len(), 2, "{:?}", types(&events));
+    // The pre-approved call's evaluation precedes the prompt of the unlisted
+    // one (whose own evaluation is recorded with the approval).
+    assert_eq!(evaluated.len(), 1, "{:?}", types(&events));
     assert_eq!(
         evaluated[0]["decision"]["outcome"], "allowed",
         "{}",
@@ -252,7 +254,6 @@ async fn allowed_tools_pre_approve_for_the_turn_that_activates_the_skill() {
         "{}",
         evaluated[0]
     );
-    assert_eq!(evaluated[1]["decision"]["outcome"], "approval_required");
     assert_eq!(
         events
             .iter()
@@ -311,15 +312,14 @@ async fn allowed_tools_pre_approve_for_the_turn_that_activates_the_skill() {
     wait_for_status(&client, &s.session_id, "completed").await;
     assert!(skill_rules(&list_policies(&client, &s.session_id).await).is_empty());
     start_turn(&client, &s.session_id, "Check again.").await;
+    // Without the skill the same command asks again.
     let events = events_until(&mut sub, "permission.requested").await;
-    let last_eval = events
-        .iter()
-        .rev()
-        .find(|e| e.event_type == "permission.evaluated")
-        .unwrap();
-    assert_eq!(
-        last_eval.payload["decision"]["outcome"],
-        "approval_required"
+    assert!(
+        !events
+            .iter()
+            .any(|e| e.event_type == "tool.execution.completed"),
+        "{:?}",
+        types(&events)
     );
     wait_for_status(&client, &s.session_id, "waiting_for_approval").await;
     reject_pending(&client, &s.session_id).await;

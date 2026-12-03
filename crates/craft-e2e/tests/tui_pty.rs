@@ -30,6 +30,8 @@ use serde_json::{Value, json};
 
 /// Generous: the machine running the suite may be loaded.
 const WAIT: Duration = Duration::from_secs(60);
+/// The first option of the approval prompt (approve once), as it is drawn.
+const APPROVE_OPTION: &str = "1. Yes";
 
 fn rule(tool: &str, effect: PermissionPolicy) -> PermissionRuleConfig {
     PermissionRuleConfig {
@@ -100,9 +102,9 @@ fn say(term: &Terminal, text: &str) {
 
 /// Waits for the approval prompt and approves once with the keyboard.
 fn approve(term: &Terminal) {
-    term.wait_for("the approval prompt", WAIT, |s| s.contains("Approve once"));
+    term.wait_for("the approval prompt", WAIT, |s| s.contains(APPROVE_OPTION));
     term.send("a");
-    term.wait_for("the prompt to close", WAIT, |s| !s.contains("Approve once"));
+    term.wait_for("the prompt to close", WAIT, |s| !s.contains(APPROVE_OPTION));
 }
 
 /// Leaves with Ctrl+Q and checks the terminal was handed back intact.
@@ -398,11 +400,11 @@ fn two_tuis_share_a_session_and_its_approvals() {
 
     say(&bob, "Run it.");
     for term in [&alice, &bob] {
-        term.wait_for("the approval prompt", WAIT, |s| s.contains("Approve once"));
+        term.wait_for("the approval prompt", WAIT, |s| s.contains(APPROVE_OPTION));
     }
     approve(&alice);
     bob.wait_for("the prompt to close in the other TUI", WAIT, |s| {
-        !s.contains("Approve once") && s.contains("Approval approved by")
+        !s.contains(APPROVE_OPTION) && s.contains("Approval approved by")
     });
     for term in [&alice, &bob] {
         term.wait_for_text("Shared approval finished.", WAIT);

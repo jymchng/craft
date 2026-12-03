@@ -122,9 +122,20 @@ pub struct TuiOptions {
     /// Scope the agent hub to sessions whose workspace directory is this
     /// absolute path or below it (`craft agents --workspace <path>`).
     pub hub_workspace: Option<String>,
+    /// Configuration profile (ADR 0031) for the sessions this instance
+    /// creates (`craft --profile`, `CRAFT_PROFILE`); `None` leaves the choice
+    /// to the daemon.
+    pub session_profile: Option<String>,
 }
 
 impl TuiOptions {
+    /// Create sessions with this configuration profile (ADR 0031).
+    #[must_use]
+    pub fn with_session_profile(mut self, profile: impl Into<String>) -> Self {
+        self.session_profile = Some(profile.into());
+        self
+    }
+
     /// Starts at `entry` (`Entry::Agents` for `craft agents`).
     #[must_use]
     pub fn with_entry(mut self, entry: Entry) -> Self {

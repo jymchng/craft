@@ -1,0 +1,14 @@
+{
+  "jsonrpc": "2.0",
+  "id": "req-83",
+  "method": "session.create",
+  "params": {
+    "project_id": "prj_01JPROJECT",
+    "workspace_id": "wks_01JWORKSPACE",
+    "title": "Plan the migration",
+    "configuration": {
+      "model": "claude-sonnet"
+    },
+    "profile": "cautious"
+  }
+}

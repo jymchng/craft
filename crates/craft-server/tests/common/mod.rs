@@ -34,6 +34,8 @@ pub struct Options {
     pub hub: bool,
     /// Attach the agentic memory service over the harness store (`memory.*`).
     pub memory: bool,
+    /// Configuration profiles (`profile.list`, `session.set_profile`).
+    pub profiles: Option<Arc<dyn craft_application::ports::ConfigProfileCatalog>>,
 }
 
 impl Default for Options {
@@ -46,6 +48,7 @@ impl Default for Options {
             skills: None,
             hub: false,
             memory: false,
+            profiles: None,
         }
     }
 }
@@ -81,6 +84,9 @@ impl TestServer {
             Services::new(Arc::clone(&harness.ctx)).with_extensions((opts.extensions)(&harness));
         if opts.hub {
             services = services.with_hub_state(Arc::new(harness.store.clone()));
+        }
+        if let Some(profiles) = opts.profiles.clone() {
+            services = services.with_config_profiles(profiles);
         }
         let relay: RelayHandle = services.start_relay();
         let mut config = ServerConfig::loopback_ephemeral().with_auth(opts.auth);

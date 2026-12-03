@@ -1,0 +1,10 @@
+{
+  "jsonrpc": "2.0",
+  "id": "req-82",
+  "method": "session.set_profile",
+  "params": {
+    "session_id": "ses_01JSESSION",
+    "profile": "fast",
+    "expected_revision": 8
+  }
+}

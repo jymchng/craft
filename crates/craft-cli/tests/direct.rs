@@ -11,7 +11,8 @@ use std::process::{Command, Stdio};
 use craft_cli::cli::GlobalArgs;
 use craft_cli::output::Output;
 use craft_cli::output::schema::{
-    ConfigMigrateOutput, ConfigShowOutput, ConfigValidateOutput, DoctorOutput, Envelope, InitOutput,
+    ConfigMigrateOutput, ConfigProfilesOutput, ConfigShowOutput, ConfigValidateOutput,
+    DoctorOutput, Envelope, InitOutput,
 };
 use craft_cli::{Ctx, ExitCode};
 use craft_config::{CraftPaths, MigrationRegistry, RenameKey};
@@ -70,6 +71,74 @@ fn write_config(root: &Path, text: &str) -> PathBuf {
     let file = dir.join("config.toml");
     std::fs::write(&file, text).unwrap();
     file
+}
+
+// ----- configuration profiles (ADR 0031) -------------------------------------------
+
+const PROFILES: &str = r#"
+[agent]
+default_model = "base-model"
+
+[profiles.fast]
+description = "Small model"
+agent.default_model = "small-model"
+
+[profiles.ops]
+server.port = 9100
+"#;
+
+#[test]
+fn config_profiles_lists_definitions_scopes_and_the_selection() {
+    let tmp = tempfile::tempdir().unwrap();
+    write_config(tmp.path(), PROFILES);
+    std::fs::create_dir_all(tmp.path().join("config/profiles")).unwrap();
+    std::fs::write(
+        tmp.path().join("config/profiles/local.toml"),
+        "description = \"Local models\"\n[agent]\ndefault_provider = \"ollama\"\n",
+    )
+    .unwrap();
+
+    let listed = craft(tmp.path(), &["config", "profiles", "--json"]);
+    assert_eq!(listed.code, 0, "{}", listed.stderr);
+    let out: ConfigProfilesOutput = listed.data();
+    let names: Vec<&str> = out.profiles.iter().map(|p| p.name.as_str()).collect();
+    assert_eq!(names, ["fast", "local", "ops"]);
+    assert_eq!(out.selected, None);
+    let ops = &out.profiles[2];
+    assert_eq!(ops.ignored_keys, ["server.port"]);
+    assert_eq!(ops.keys[0].scope, "daemon");
+    assert!(out.profiles[1].sources[0].contains("local.toml"));
+
+    let human = craft(tmp.path(), &["--profile", "fast", "config", "profiles"]);
+    assert_eq!(human.code, 0, "{}", human.stderr);
+    assert!(human.stdout.contains("selected: fast (by --profile)"), "{}", human.stdout);
+    assert!(human.stdout.contains("daemon-wide keys"), "{}", human.stdout);
+
+    // `--profile` changes what `config show` resolves, and names the layer.
+    let shown = craft(
+        tmp.path(),
+        &["--profile", "fast", "config", "show", "--provenance", "--json"],
+    );
+    assert_eq!(shown.code, 0, "{}", shown.stderr);
+    let show: ConfigShowOutput = shown.data();
+    assert_eq!(show.config["agent"]["default_model"], "small-model");
+    let row = show
+        .provenance
+        .unwrap()
+        .into_iter()
+        .find(|r| r.path == "agent.default_model")
+        .unwrap();
+    assert_eq!((row.layer.as_str(), row.source.as_str()), ("profile", "profile `fast`"));
+
+    // An unknown name is an error that lists the names.
+    let unknown = craft(tmp.path(), &["--profile", "nope", "config", "validate"]);
+    assert_eq!(unknown.code, 1, "{}", unknown.stdout);
+    assert!(
+        unknown.stdout.contains("unknown configuration profile `nope`")
+            && unknown.stdout.contains("available: fast, local, ops"),
+        "{}",
+        unknown.stdout
+    );
 }
 
 // ----- init ----------------------------------------------------------------------

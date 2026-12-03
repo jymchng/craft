@@ -103,6 +103,8 @@ const EXTRA_REQUIRED: &[&str] = &[
     "artifact.get",
     "artifact.list",
     "skill.list",
+    "profile.list",
+    "session.set_profile",
     "workflow.list",
     "diagnostics.run",
     "diagnostics.session",
@@ -134,6 +136,9 @@ const PRD_NAMESPACES: &[&str] = &[
 /// Namespaces added for background work (WP5): `monitor.list`,
 /// `monitor.stop` (`tool.background` lives in the PRD `tool` namespace).
 const BACKGROUND_NAMESPACES: &[&str] = &["monitor"];
+
+/// Namespace of the configuration profiles (ADR 0031): `profile.list`.
+const PROFILE_NAMESPACES: &[&str] = &["profile"];
 
 /// Namespaces added by the PRD 04 debugging, replay and governance surface.
 const DEBUGGING_NAMESPACES: &[&str] = &[
@@ -195,7 +200,11 @@ fn registry_covers_every_prd_method() {
 
 #[test]
 fn every_prd_namespace_has_methods() {
-    for ns in PRD_NAMESPACES.iter().chain(BACKGROUND_NAMESPACES) {
+    for ns in PRD_NAMESPACES
+        .iter()
+        .chain(BACKGROUND_NAMESPACES)
+        .chain(PROFILE_NAMESPACES)
+    {
         assert!(
             Method::in_namespace(ns).next().is_some(),
             "namespace `{ns}` has no methods"
@@ -213,6 +222,7 @@ fn every_prd_namespace_has_methods() {
                 || ns == "memory"
                 || DEBUGGING_NAMESPACES.contains(&ns)
                 || BACKGROUND_NAMESPACES.contains(&ns)
+                || PROFILE_NAMESPACES.contains(&ns)
                 || ["feed", "hub"].contains(&ns),
             "method {m} uses undocumented namespace {ns}"
         );

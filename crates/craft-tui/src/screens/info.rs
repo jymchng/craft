@@ -55,6 +55,9 @@ pub fn status_lines(state: &AppState) -> Vec<String> {
             if let Some(model) = status::model(state) {
                 lines.push(format!("  model            {model}"));
             }
+            if let Some(profile) = &session.configuration.profile {
+                lines.push(format!("  config profile   {profile}"));
+            }
             let workspace = session
                 .workspace_id
                 .as_ref()

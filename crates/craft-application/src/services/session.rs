@@ -4,7 +4,9 @@
 //! for creation, project access) and commits state **together with** its
 //! events:
 //!
-//! * `create` -> [`SessionRepo::create`] (`session.created`), the session is
+//! * `create` -> [`SessionRepo::create`] (`session.created`, plus
+//!   `session.permission_mode_changed` when a configuration profile or
+//!   `permissions.default_mode` starts it in another mode), the session is
 //!   durable before any turn exists;
 //! * `update` / `archive` / `unarchive` / `set_execution_mode` ->
 //!   [`SessionRepo::update`] with the new record, its revision guard and the
@@ -20,24 +22,26 @@ use std::sync::Arc;
 use craft_domain::authz::Operation;
 use craft_domain::entities::AttachmentState;
 use craft_domain::entities::{
-    ExecutionMode, NewSession, Session, SessionConfig, SessionStatusView,
+    ExecutionMode, NewSession, PermissionMode, Session, SessionConfig, SessionStatusView,
 };
 use craft_domain::events::EventPayload;
 use craft_domain::events::payloads::{
     ForkPoint, SessionArchivedPayload, SessionCreatedPayload, SessionDeletedPayload,
-    SessionExecutionModeChangedPayload, SessionForkedPayload, SessionUpdatedPayload,
+    SessionExecutionModeChangedPayload, SessionForkedPayload, SessionPermissionModeChangedPayload,
+    SessionUpdatedPayload,
 };
 use craft_domain::ids::{ProjectId, SessionId, WorkspaceId};
 use craft_domain::state::SessionStatus;
 
+use super::config_profiles::apply_for_create;
 use super::context::ServiceContext;
 use super::control::{self, StopOutcome};
 use super::error::{ServiceError, ServiceResult};
 use super::principal::Principal;
 use super::project::{ProjectNeed, authorize_project};
 use crate::ports::{
-    ArchivedFilter, Page, PageRequest, ParentFilter, Revision, SessionFilter, SessionQuery,
-    Versioned,
+    ArchivedFilter, ConfigProfileCatalog, Page, PageRequest, ParentFilter, Revision, SessionFilter,
+    SessionQuery, Versioned,
 };
 
 /// Fields for creating a root session.
@@ -57,6 +61,13 @@ pub struct CreateSession {
     pub config: SessionConfig,
     /// Free-form tags.
     pub tags: Vec<String>,
+    /// Configuration profile (ADR 0031) to start from. `None` uses the
+    /// daemon's selection, if any. Values set in `config` win over the
+    /// profile's.
+    pub profile: Option<String>,
+    /// Permission mode to start in; `None` takes the profile's, then the
+    /// daemon's `permissions.default_mode`, then `default`.
+    pub permission_mode: Option<PermissionMode>,
 }
 
 /// Fields to change; `None` leaves a field untouched.
@@ -103,16 +114,36 @@ impl Default for ForkRequest {
 }
 
 /// Session use cases.
-#[derive(Debug, Clone)]
+#[derive(Clone)]
 pub struct SessionService {
     ctx: Arc<ServiceContext>,
+    profiles: Option<Arc<dyn ConfigProfileCatalog>>,
+}
+
+impl std::fmt::Debug for SessionService {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("SessionService")
+            .field("profiles", &self.profiles.is_some())
+            .finish_non_exhaustive()
+    }
 }
 
 impl SessionService {
     /// New service over `ctx`.
     #[must_use]
     pub fn new(ctx: Arc<ServiceContext>) -> Self {
-        Self { ctx }
+        Self {
+            ctx,
+            profiles: None,
+        }
+    }
+
+    /// Resolve configuration profiles (ADR 0031) on [`create`](Self::create)
+    /// through `catalog`.
+    #[must_use]
+    pub fn with_config_profiles(mut self, catalog: Arc<dyn ConfigProfileCatalog>) -> Self {
+        self.profiles = Some(catalog);
+        self
     }
 
     /// Create a root session (persisted, with `session.created`, before any
@@ -147,7 +178,24 @@ impl SessionService {
                     ));
                 }
                 validate_tags(&req.tags)?;
-                let session = Session::new_root(
+                let applied = apply_for_create(
+                    self.profiles.as_deref(),
+                    Some(std::path::Path::new(&ws.working_directory)),
+                    req.profile.as_deref(),
+                    req.config,
+                    req.permission_mode,
+                )
+                .await?;
+                if applied.permission_mode == Some(PermissionMode::Bypass)
+                    && !self.ctx.collab.approval_policy.bypass_mode_enabled()
+                {
+                    return Err(ServiceError::unsupported(
+                        "permission mode `bypass` is disabled by the daemon configuration \
+                         (permissions.allow_bypass_mode)",
+                    ));
+                }
+                let now = self.ctx.now();
+                let mut session = Session::new_root(
                     project_id,
                     workspace_id,
                     principal.user_id,
@@ -155,11 +203,17 @@ impl SessionService {
                         title: req.title,
                         description: req.description,
                         execution_mode: req.execution_mode,
-                        config: req.config,
+                        config: applied.config,
                         tags: req.tags,
                     },
-                    self.ctx.now(),
+                    now,
                 )?;
+                // The creator owns the session, so it holds the approval
+                // rights a pre-approving mode needs.
+                let from = session.permission_mode;
+                let mode_changed = applied
+                    .permission_mode
+                    .filter(|mode| session.set_permission_mode(*mode, now));
                 let created = self.ctx.event(
                     &cmd,
                     session.id,
@@ -172,12 +226,26 @@ impl SessionService {
                         execution_mode: session.execution_mode,
                     }),
                 )?;
-                let (stored, _) = self
-                    .ctx
-                    .ports
-                    .sessions
-                    .create(session, vec![created])
-                    .await?;
+                let mut events = vec![created];
+                if let Some(to) = mode_changed {
+                    let reason = match &session.config.config_profile {
+                        Some(name) => format!("configuration profile `{name}`"),
+                        None => "permissions.default_mode".to_owned(),
+                    };
+                    events.push(self.ctx.event(
+                        &cmd,
+                        session.id,
+                        EventPayload::SessionPermissionModeChanged(
+                            SessionPermissionModeChangedPayload {
+                                from,
+                                to,
+                                changed_by: Some(principal.user_id),
+                                reason: Some(reason),
+                            },
+                        ),
+                    )?);
+                }
+                let (stored, _) = self.ctx.ports.sessions.create(session, events).await?;
                 Ok(stored)
             })
             .await
@@ -326,6 +394,10 @@ impl SessionService {
                                 {
                                     c.agent_definition.clone_from(&s.config.agent_definition);
                                 }
+                                // The configuration profile label changes only
+                                // through `session.set_profile`, which applies
+                                // the profile's values with it.
+                                c.config_profile.clone_from(&s.config.config_profile);
                                 c
                             });
                             if let Some(c) = patch_config

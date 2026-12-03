@@ -213,6 +213,7 @@ async fn target_session(
             "configuration": configuration,
             "tags": [SESSION_TAG],
             "initial_instructions": launch.append_system_prompt,
+            "profile": ctx.session_profile(),
         }))?)
         .await
         .map_err(|e| {

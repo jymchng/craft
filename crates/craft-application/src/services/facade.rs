@@ -63,6 +63,7 @@ use std::sync::Arc;
 use super::approval::{ApprovalService, ApprovalSweeper, SweeperHandle};
 use super::attachment::{AttachmentService, ServerCapabilities};
 use super::catalog::{CatalogService, ModelCatalog, NoModelCatalog};
+use super::config_profiles::ConfigProfileService;
 use super::context::ServiceContext;
 use super::debug::{DebugService, ReplayService};
 use super::diagnostics::DiagnosticsService;
@@ -81,7 +82,7 @@ use super::session_controls::{ControlsConfig, SessionControlService};
 use super::settlement::{ReactingSink, SettlementReactor};
 use super::turn::TurnService;
 use super::workspace_view::{NoWorkspaceInspector, WorkspaceInspector, WorkspaceViewService};
-use crate::ports::{HubStateStore, UsageRepo};
+use crate::ports::{ConfigProfileCatalog, HubStateStore, UsageRepo};
 
 /// Every service, wired over one context and one subscription hub.
 #[derive(Debug, Clone)]
@@ -130,6 +131,10 @@ pub struct Services {
     /// usage, cross-session approvals. Disabled until
     /// [`with_hub_state`](Self::with_hub_state) provides a store.
     pub overview: OverviewService,
+    /// Configuration profiles (`profile.list`, ADR 0031). Disabled until
+    /// [`with_config_profiles`](Self::with_config_profiles) provides a
+    /// catalog.
+    pub profiles: ConfigProfileService,
 }
 
 /// The out-call ports of the session controls, wired by the composition root.
@@ -206,6 +211,7 @@ impl Services {
             replay: ReplayService::new(Arc::clone(&ctx)),
             debug: DebugService::new(Arc::clone(&ctx)),
             overview: OverviewService::disabled(Arc::clone(&ctx)),
+            profiles: ConfigProfileService::new(Arc::clone(&ctx), None),
             hub,
             ctx,
         }
@@ -230,8 +236,23 @@ impl Services {
             ext.usage,
             ext.controls,
         );
+        if let Some(profiles) = self.profiles.catalog() {
+            self.controls = self.controls.with_config_profiles(profiles);
+        }
         self.turns = self.turns.with_inspector(Arc::clone(&ext.inspector));
         self.workspace_view = WorkspaceViewService::new(Arc::clone(&self.ctx), ext.inspector);
+        self
+    }
+
+    /// Attach the configuration profiles (ADR 0031): `profile.list`, the
+    /// `profile` of `session.create` and `session.set_profile`. Without them
+    /// sessions are created as before and naming a profile is a
+    /// `validation_error`.
+    #[must_use]
+    pub fn with_config_profiles(mut self, catalog: Arc<dyn ConfigProfileCatalog>) -> Self {
+        self.sessions = self.sessions.with_config_profiles(Arc::clone(&catalog));
+        self.controls = self.controls.with_config_profiles(Arc::clone(&catalog));
+        self.profiles = ConfigProfileService::new(Arc::clone(&self.ctx), Some(catalog));
         self
     }
 

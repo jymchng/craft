@@ -128,6 +128,7 @@ async fn one_shot(ctx: &mut Ctx, client: &Client, command: SessionCommand) -> Re
                 "configuration": {"provider": provider, "model": model},
                 "tags": tags,
                 "initial_instructions": instructions,
+                "profile": ctx.session_profile(),
             }))?;
             let result = client.sessions().create(request).await?;
             emit_session(ctx, "session.create", &result)

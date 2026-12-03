@@ -132,6 +132,9 @@ pub const fn method_status(method: Method) -> Status {
         SkillList => Partial(
             "needs a SkillCatalog (the daemon attaches one); reads skills from the daemon host's file system",
         ),
+        ProfileList | SessionSetProfile => Partial(
+            "needs a ConfigProfileCatalog (the daemon attaches one); reads configuration files on the daemon host",
+        ),
         InstructionsResolve => Partial(
             "needs an InstructionResolver (the daemon attaches one); reads through the workspace's executor",
         ),

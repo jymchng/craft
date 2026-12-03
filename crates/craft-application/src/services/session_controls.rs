@@ -4,6 +4,7 @@
 //! | Operation | Access | Durable effect |
 //! |---|---|---|
 //! | [`set_model`](SessionControlService::set_model) | editor (`Operation::Update`) | session configuration + `session.updated` |
+//! | [`set_profile`](SessionControlService::set_profile) | editor (`Operation::Update`); a pre-approving permission mode also needs approval rights | session configuration and permission mode + `session.updated` (+ `session.permission_mode_changed`) |
 //! | [`compact`](SessionControlService::compact) | editor (`Operation::SubmitInput`) | a queued compaction turn (see [`compaction`](super::compaction)) |
 //! | [`context`](SessionControlService::context) | observer | none (read) |
 //! | [`usage`](SessionControlService::usage) | observer | none (read) |
@@ -19,11 +20,11 @@ use std::sync::Arc;
 use chrono::{DateTime, Utc};
 use craft_domain::authz::Operation;
 use craft_domain::entities::{
-    CompactionStrategy, ContextAccounting, ModelInfo, ProviderInvocation, ReasoningEffort, Session,
-    Turn, UsageRecord, UsageTotals,
+    CompactionStrategy, ContextAccounting, ModelInfo, PermissionMode, ProviderInvocation,
+    ReasoningEffort, Session, Turn, UsageRecord, UsageTotals,
 };
 use craft_domain::events::EventPayload;
-use craft_domain::events::payloads::SessionUpdatedPayload;
+use craft_domain::events::payloads::{SessionPermissionModeChangedPayload, SessionUpdatedPayload};
 use craft_domain::ids::{ItemId, SessionId};
 use craft_domain::names::{ModelId, ProviderId};
 
@@ -31,12 +32,14 @@ use super::catalog::{ModelCatalog, validate_selection};
 use super::compaction::{
     CompactionRequest, SummaryFacts, create_compaction_turn, validate_instructions,
 };
+use super::config_profiles::{check_profile_name, resolve_profile};
 use super::context::ServiceContext;
 use super::control::warn;
 use super::error::{ServiceError, ServiceResult};
 use super::principal::Principal;
 use crate::ports::{
-    PageRequest, Revision, TranscriptAnchor, TranscriptFilter, UsageRepo, Versioned,
+    ConfigProfileCatalog, PageRequest, ProfileSessionValues, Revision, TranscriptAnchor,
+    TranscriptFilter, UsageRepo, Versioned,
 };
 
 /// Patch of the model selection: `None` = unchanged, `Some(None)` = clear the
@@ -60,6 +63,16 @@ pub struct ModelChange {
     pub session: Versioned<Session>,
     /// Facts about the selected model, when known.
     pub model: Option<ModelInfo>,
+}
+
+/// Params of [`SessionControlService::set_profile`].
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct ProfileSelection {
+    /// The configuration profile to apply; `None` clears the label and keeps
+    /// the values.
+    pub profile: Option<String>,
+    /// Optimistic concurrency guard.
+    pub expected_revision: Option<Revision>,
 }
 
 /// Result of [`SessionControlService::compact`].
@@ -217,6 +230,7 @@ pub struct SessionControlService {
     catalog: Arc<dyn ModelCatalog>,
     usage: Option<Arc<dyn UsageRepo>>,
     config: ControlsConfig,
+    profiles: Option<Arc<dyn ConfigProfileCatalog>>,
 }
 
 impl std::fmt::Debug for SessionControlService {
@@ -224,6 +238,7 @@ impl std::fmt::Debug for SessionControlService {
         f.debug_struct("SessionControlService")
             .field("config", &self.config)
             .field("usage", &self.usage.is_some())
+            .field("profiles", &self.profiles.is_some())
             .finish_non_exhaustive()
     }
 }
@@ -242,7 +257,216 @@ impl SessionControlService {
             catalog,
             usage,
             config,
+            profiles: None,
         }
+    }
+
+    /// Resolve configuration profiles for
+    /// [`set_profile`](Self::set_profile) through `catalog`.
+    #[must_use]
+    pub fn with_config_profiles(mut self, catalog: Arc<dyn ConfigProfileCatalog>) -> Self {
+        self.profiles = Some(catalog);
+        self
+    }
+
+    /// Apply a configuration profile (ADR 0031) to a session from its next
+    /// turn on: the profile's provider, model and reasoning effort replace
+    /// the session's (keys the profile leaves unset are kept), its permission
+    /// mode follows the rules of `session.set_permission_mode`, and its name
+    /// becomes `configuration.profile`. `profile: None` clears the name and
+    /// keeps the values. Idempotent.
+    ///
+    /// # Errors
+    ///
+    /// `validation` (`profile`) for an unknown or broken profile and for a
+    /// model the catalog does not know; `authorization` when the profile's
+    /// permission mode pre-approves actions and the caller holds no approval
+    /// rights; `unsupported` for `bypass` when the operator has not enabled
+    /// it or when no catalog is attached; `conflict` for a stale
+    /// `expected_revision`.
+    pub async fn set_profile(
+        &self,
+        principal: &Principal,
+        id: &SessionId,
+        selection: ProfileSelection,
+    ) -> ServiceResult<ModelChange> {
+        let cmd = self.ctx.command(principal, "session.set_profile");
+        if let Some(name) = &selection.profile {
+            check_profile_name(name)?;
+        }
+        self.ctx
+            .traced(&cmd, Some(*id), async {
+                // Resolve once, outside the retry loop: it reads files.
+                let (current, _) = self
+                    .ctx
+                    .authorize_session(principal, id, Operation::Update)
+                    .await?;
+                let values = match &selection.profile {
+                    None => ProfileSessionValues::default(),
+                    Some(name) => {
+                        let catalog = self.profiles.as_deref().ok_or_else(|| {
+                            ServiceError::unsupported("no configuration profiles are available")
+                        })?;
+                        let ws = self
+                            .ctx
+                            .ports
+                            .workspaces
+                            .get(&current.value.workspace_id)
+                            .await?;
+                        resolve_profile(
+                            catalog,
+                            Some(std::path::Path::new(&ws.working_directory)),
+                            name,
+                        )
+                        .await?
+                    }
+                };
+                if values.permission_mode == Some(PermissionMode::Bypass)
+                    && !self.ctx.collab.approval_policy.bypass_mode_enabled()
+                {
+                    return Err(ServiceError::unsupported(
+                        "permission mode `bypass` is disabled by the daemon configuration \
+                         (permissions.allow_bypass_mode)",
+                    ));
+                }
+                self.ctx
+                    .retry_races(|| {
+                        let selection = selection.clone();
+                        let values = values.clone();
+                        async move {
+                            self.apply_profile(principal, id, &cmd, selection, values)
+                                .await
+                        }
+                    })
+                    .await
+            })
+            .await
+    }
+
+    async fn apply_profile(
+        &self,
+        principal: &Principal,
+        id: &SessionId,
+        cmd: &super::context::CommandCtx,
+        selection: ProfileSelection,
+        values: ProfileSessionValues,
+    ) -> ServiceResult<ModelChange> {
+        let (current, access) = self
+            .ctx
+            .authorize_session(principal, id, Operation::Update)
+            .await?;
+        if let Some(want) = selection.expected_revision
+            && want != current.revision
+        {
+            return Err(ServiceError::conflict(format!(
+                "session changed: expected revision {}, found {}",
+                want.get(),
+                current.revision.get()
+            ))
+            .with_detail("current_revision", current.revision.get()));
+        }
+        let before = &current.value.config;
+        let mut config = before.clone();
+        if values.provider.is_some() {
+            config.provider.clone_from(&values.provider);
+        }
+        if values.model.is_some() {
+            config.model.clone_from(&values.model);
+        }
+        if values.reasoning_effort.is_some() {
+            config.reasoning_effort = values.reasoning_effort;
+        }
+        config.config_profile.clone_from(&selection.profile);
+        let mut changed = Vec::new();
+        if config.provider != before.provider {
+            changed.push("config.provider");
+        }
+        if config.model != before.model {
+            changed.push("config.model");
+        }
+        if config.reasoning_effort != before.reasoning_effort {
+            changed.push("config.reasoning_effort");
+        }
+        let info = if changed.is_empty() {
+            None
+        } else {
+            validate_selection(
+                self.catalog.as_ref(),
+                config.provider.as_ref(),
+                config.model.as_ref(),
+                config.reasoning_effort,
+            )
+            .await?
+        };
+        if config.config_profile != before.config_profile {
+            changed.push("config.profile");
+        }
+        let mode = values
+            .permission_mode
+            .filter(|m| *m != current.value.permission_mode);
+        if matches!(
+            mode,
+            Some(PermissionMode::AcceptEdits | PermissionMode::Bypass)
+        ) && !access.allows(Operation::ResolveApproval)
+        {
+            return Err(ServiceError::authorization(
+                "session.set_profile",
+                "owner (the profile's permission mode pre-approves actions, which needs approval rights)",
+            ));
+        }
+        if changed.is_empty() && mode.is_none() {
+            return Ok(ModelChange {
+                session: current,
+                model: info,
+            });
+        }
+        let mut s = current.value.clone();
+        let now = self.ctx.now();
+        let mut events = Vec::new();
+        if !changed.is_empty() {
+            s.update_config(config, now)?;
+            let mut fields = vec!["config".to_owned()];
+            fields.extend(changed.into_iter().map(str::to_owned));
+            events.push(self.ctx.event(
+                cmd,
+                s.id,
+                EventPayload::SessionUpdated(SessionUpdatedPayload {
+                    changed_fields: fields,
+                }),
+            )?);
+        }
+        if let Some(to) = mode {
+            let from = s.permission_mode;
+            s.set_permission_mode(to, now);
+            events.push(
+                self.ctx.event(
+                    cmd,
+                    s.id,
+                    EventPayload::SessionPermissionModeChanged(
+                        SessionPermissionModeChangedPayload {
+                            from,
+                            to,
+                            changed_by: Some(principal.user_id),
+                            reason: selection
+                                .profile
+                                .as_ref()
+                                .map(|name| format!("configuration profile `{name}`")),
+                        },
+                    ),
+                )?,
+            );
+        }
+        s.updated_at = now;
+        let (stored, _) = self
+            .ctx
+            .ports
+            .sessions
+            .update(s, current.revision, events)
+            .await?;
+        Ok(ModelChange {
+            session: stored,
+            model: info,
+        })
     }
 
     /// Change the provider / model / reasoning effort of a session from its

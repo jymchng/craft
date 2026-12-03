@@ -535,6 +535,8 @@ async fn daemon_without_clients_is_operational() {
                 execution_mode: craft_domain::entities::ExecutionMode::Background,
                 config: Default::default(),
                 tags: vec![],
+                profile: None,
+                permission_mode: None,
             },
         )
         .await

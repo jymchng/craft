@@ -47,6 +47,7 @@ See [docs/roadmap.md](docs/roadmap.md) for what is not built yet.
 cargo build --release -p craft-cli        # target/release/craft
 craft init                                # directories and a default config
 craft config validate                     # explain configuration problems
+craft config profiles                     # named configuration profiles (`craft --profile fast ...`)
 craft doctor                              # check the installation
 craft daemon start                        # needs the daemon executable
 craft                                     # terminal UI
@@ -60,7 +61,7 @@ Headless mode (`-p`, output formats, exit codes, approvals):
 [docs/getting-started/headless.md](docs/getting-started/headless.md).
 
 Works today without a daemon: `craft init`, `craft config
-show|validate|migrate`, `craft doctor --local`, `craft completions <shell>`,
+show|validate|profiles|migrate`, `craft doctor --local`, `craft completions <shell>`,
 `craft daemon install --dry-run`.
 
 Implemented as protocol clients and tested against a protocol-level fake

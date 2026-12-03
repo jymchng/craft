@@ -301,6 +301,10 @@ pub struct ClientState {
     pub last_failure: Option<FailedRequest>,
     /// Diagnostics counters.
     pub stats: ClientStats,
+    /// Configuration profile (ADR 0031) the host selected for this client
+    /// (`craft --profile`, `CRAFT_PROFILE`): sent as `profile` with every
+    /// `session.create` that names none.
+    pub session_profile: Option<String>,
     instance: String,
     next_request: u64,
     next_key: u64,
@@ -319,6 +323,7 @@ impl ClientState {
             pending: Vec::new(),
             last_failure: None,
             stats: ClientStats::default(),
+            session_profile: None,
             instance: instance.into(),
             next_request: 0,
             next_key: 0,

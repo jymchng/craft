@@ -352,6 +352,8 @@ pub(crate) fn session_config(c: &w::SessionConfig) -> HandlerResult<d::SessionCo
             max_duration_secs: c.max_duration_secs,
         },
         context,
+        // Inherited from the parent through `SessionConfig::overlay_on`.
+        config_profile: None,
         agent_definition: None,
     })
 }

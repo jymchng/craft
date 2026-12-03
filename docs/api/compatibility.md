@@ -285,6 +285,22 @@ variants, so an exhaustive `match` needs new arms. Forward-compatibility tests:
 `crates/craft-protocol/tests/compat.rs` (`turn_input_references_are_additive`,
 `context_and_usage_results_of_older_servers_still_decode`).
 
+## Additive revision: configuration profiles (ADR 0031)
+
+Added **within protocol version 1**: `PROTOCOL_VERSION` is unchanged. No event
+type, storage migration or worker message was added.
+
+| Change | Old clients | Old servers |
+|---|---|---|
+| Methods `profile.list`, `session.set_profile` | never call them | answer `-32601 method_not_found`; clients check `system.capabilities` (`methods`) before offering profiles |
+| `SessionCreateParams.profile` | never send it; a server without a selection of its own creates sessions exactly as before. A daemon started with a profile (or `default_profile`) applies it to sessions created without one | ignore the unknown member, so the session starts without the profile. A client can tell: `configuration.profile` is absent from the result |
+| `SessionConfig.profile` (`Session.configuration.profile`) | ignore the member | never send it. `session.update` ignores it: the label changes only through `session.set_profile`, so a client that drops the member cannot clear it |
+| `ConfigProfileKeyScope` wire enum | n.a. | n.a.; unknown values deserialize to `unknown` |
+
+Rust notes: `SessionCreateParams` and `SessionConfig` gained public fields, so
+struct literals must name them or use `..Default::default()`.
+Forward-compatibility tests: `crates/craft-protocol/tests/golden_profiles.rs`.
+
 ## Obligations on receivers (what makes additions safe)
 
 Every implementation, client or server, MUST:

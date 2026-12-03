@@ -16,7 +16,7 @@
 //! | Cross-cutting | [`UsageRepo`], [`ConfigStore`], [`IdempotencyStore`], [`ArtifactStore`], [`TelemetrySink`], [`IdGenerator`], `Clock` |
 //! | Runtime-facing | [`ApprovalSink`], [`WorkerGateway`], [`EventPublisher`], [`ProviderUsageSink`], [`ToolHost`] |
 //! | Live-only delivery | [`EphemeralSink`] (ephemeral stream updates; never persisted) |
-//! | Extensions | [`SkillCatalog`] (installed Agent Skills) |
+//! | Extensions | [`SkillCatalog`] (installed Agent Skills), [`ConfigProfileCatalog`] (configuration profiles, ADR 0031) |
 //! | Instruction memory | [`InstructionActivationRepo`] (durable on-demand activations), [`InstructionResolver`] |
 //! | Agentic memory | [`MemoryRepository`] (entries, revisions, change feed), [`MemoryService`] (WP12) |
 //!
@@ -28,6 +28,7 @@ mod approval;
 mod artifact;
 mod attachment;
 mod background;
+mod config_profiles;
 mod ephemeral;
 mod error;
 mod event_store;
@@ -60,6 +61,11 @@ pub use attachment::{AttachmentRepo, ClientRepo};
 pub use background::{
     BackgroundNotice, BackgroundStore, BackgroundTask, BackgroundTaskKind, BackgroundTaskStatus,
     NoticeKind, NoticeState,
+};
+pub use config_profiles::{
+    ConfigProfileCatalog, ConfigProfileKey, ConfigProfileKeyScope, ConfigProfileListing,
+    ConfigProfileResolution, ConfigProfileSource, ConfigProfileSummary, ProfileSessionValues,
+    SessionProfileDefaults,
 };
 pub use ephemeral::{
     DroppingEphemeralSink, EphemeralEvent, EphemeralReceipt, EphemeralRejected, EphemeralSink,

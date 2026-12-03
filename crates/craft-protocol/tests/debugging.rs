@@ -82,8 +82,9 @@ fn registry_counts_and_dispatch_for_the_new_methods() {
     // the 3 checkpoint-and-rewind methods (ADR 0021), `auth.token.list`, the
     // 6 agent-hub methods (see golden_hub.rs, ADR 0022),
     // `agent.definitions.list`, the 3 background-work methods, the 3
-    // messaging methods (WP11, ADR 0023), `instructions.resolve` and the 11
-    // agentic memory methods (WP12).
+    // messaging methods (WP11, ADR 0023), `instructions.resolve`, the 11
+    // agentic memory methods (WP12) and the 2 configuration-profile methods
+    // (`profile.list`, `session.set_profile`, ADR 0031).
     let background = ["monitor.list", "monitor.stop", "tool.background"];
     let messaging = [
         "session.peers",
@@ -115,6 +116,7 @@ fn registry_counts_and_dispatch_for_the_new_methods() {
             + messaging.len()
             + 1
             + memory
+            + 2
     );
     for name in NEW_METHODS {
         let method: Method = name.parse().unwrap();

@@ -202,6 +202,50 @@ pub struct ConfigValidateOutput {
     pub layers: Vec<ConfigLayer>,
 }
 
+/// One configuration profile in [`ConfigProfilesOutput`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ConfigProfileRow {
+    /// Name.
+    pub name: String,
+    /// The profile's `description`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub description: Option<String>,
+    /// Whether this invocation selected it.
+    pub selected: bool,
+    /// The layers that define it, lowest first (`layer: source`).
+    pub sources: Vec<String>,
+    /// The keys it sets with their scope (`session`, `client`, `daemon`).
+    pub keys: Vec<ConfigProfileKeyRow>,
+    /// Daemon-scoped keys, ignored for a session.
+    pub ignored_keys: Vec<String>,
+    /// Findings of validating the configuration with the profile applied.
+    pub problems: Vec<ConfigDiagnostic>,
+}
+
+/// One key of a [`ConfigProfileRow`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ConfigProfileKeyRow {
+    /// Dotted path.
+    pub key: String,
+    /// `session`, `client` or `daemon`.
+    pub scope: String,
+}
+
+/// `craft config profiles`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ConfigProfilesOutput {
+    /// Profiles, sorted by name.
+    pub profiles: Vec<ConfigProfileRow>,
+    /// The selected profile, if any.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub selected: Option<String>,
+    /// What selected it: `--profile`, `CRAFT_PROFILE` or `default_profile`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub selected_by: Option<String>,
+    /// Findings of the load that are not about one profile.
+    pub diagnostics: Vec<ConfigDiagnostic>,
+}
+
 /// `craft config migrate`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ConfigMigrateOutput {

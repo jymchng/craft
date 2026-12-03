@@ -3,48 +3,49 @@
 Branch `worktree-agent-af21a48f7f3fd7761`, based on `origin/worktree-agent-aaa3567c50192b347` (`030dd62`).
 Task: implement named configuration profiles (owner request).
 Design, fully decided: `docs/adr/0031-configuration-profiles.md`. Read it first; implement exactly that.
+Continued by Opus 5.5 after the Fable agent was rate limited.
 
-Stopped on 2026-12-03 at the owner's request (winding down), at a clean point.
+## State (2026-12-03)
 
-## Done
+Code for all nine steps is written. Verified so far:
 
-- ADR 0031 (definition, merge, selection, precedence, scopes, protocol, trust, naming, prior art incl. Claude Code docs).
-- `craft-config`: the two new ordinary keys and the selector key, in model, schema and validation:
-  `default_profile`, `agent.default_reasoning_effort` (`ReasoningEffortSetting`),
-  `permissions.default_mode` (`PermissionModeSetting`; `bypass` without `allow_bypass_mode` is an error).
-  `cargo check -p craft-config --all-targets` passes. **No tests were run** and nothing consumes the keys yet.
-  Other crates were not re-checked: a struct literal of `AgentConfig`/`PermissionsConfig`/`CraftConfig` without `..Default::default()` elsewhere would now fail to compile (none was found by grep, not verified by a workspace check).
+- `craft-config` (loader, profile layer, selection, untrusted filtering, profile files,
+  per-profile validation, `ConfigProfiles`): `cargo test -p craft-config` green.
+- `craft-domain` (`SessionConfig.config_profile`, inherited in `overlay_on`): tests green.
 
-## Not started (in the intended order)
+Written, **not yet compiled/tested** (verify in this order, one crate at a time):
 
-1. `craft-config/src/loader.rs` (see ADR §1 to §3, §6):
-   - `LayerKind::Profile` between `Workspace` and `Session` (`merge.rs`).
-   - In `load_outcome`: expand all sources to pieces first; merge file pieces (<= Workspace); take `profiles` out of the merged table (and out of later pieces) into the definitions; pick the selection (`with_profile(name)` > `CRAFT_PROFILE` in the env snapshot > `default_profile`); overlay the profile as a `Profile` layer; then merge session/env/CLI pieces. Unknown name: error diagnostic listing the names.
-   - `prepare_file_layer`: for untrusted project/workspace layers keep `profiles` but filter each profile to `UNTRUSTED_LAYER_ALLOWED_SECTIONS` + `description`; drop `default_profile` with a warning.
-   - `<config dir>/profiles/<name>.toml` as user-layer pieces (list the directory; never join a requested name into a path).
-   - Validation per defined profile: structure (root schema minus `config_version`/`default_profile`/`profiles`, plus `description`), type errors, and `CraftConfig::validate` with the profile applied; report only findings that the no-profile run does not have, with path `profiles.<name>.<key>`.
-   - Public result: `ConfigProfiles` / `ConfigProfile` (name, description, origins, keys with scope `Session|Client|Daemon`, ignored daemon keys, session-scoped values won by the `Profile` layer), on `LoadOutcome` and `ResolvedConfig`.
-   - Tests in `tests/loader.rs`: parse, multi-layer merge, precedence vs layers/env/`--set`, unknown name, `default_profile`, daemon-scoped keys, untrusted project profiles, profile files.
-2. Domain: `SessionConfig.config_profile: Option<String>` (JSON-stored; no migration), inherited in `overlay_on`.
-3. Application: port `ConfigProfileCatalog` (model it on `SkillCatalog`); `CreateSession` gains the profile name and an optional permission mode (check the bypass gate before creating; emit `session.permission_mode_changed` with `session.created`); `SessionControlService::set_profile` mirroring `set_model`.
-4. Protocol: `profile.list`, `profile` on `session.create`, `configuration.profile`, `session.set_profile`; golden tests; method-count tests (`tests/registry.rs`, `tests/debugging.rs`); `Method::ALL` in `craft-client/src/api.rs`.
-5. Server: handlers `profile` namespace + `session.create`/`set_profile`, mapping, `status.rs`; then `CRAFT_BLESS=1 cargo test -p craft-server --test status_doc --test event_conformance`.
-6. Daemon: adapter over `ConfigLoader` (daemon files + the session workspace's `.craft/config.toml` and `.craft/workspace.toml`, untrusted), `craft-daemon --profile`, base defaults from the two new keys for sessions without a profile; e2e test (two sessions, two profiles, one without).
-7. CLI: global `--profile`, `craft config profiles`, pass the name on `session.create`; flag parsing test.
-8. TUI: profile line in `/status` (+ snapshot); `/profile` picker is optional.
-9. Docs: `docs/getting-started/configuration.md` (Profiles section, reference rows for the three new keys), `docs/api/*`, README, CHANGELOG, parity row in `docs/tui/claude-code-parity.md` (do not recompute §4.1).
+1. `craft-application`: port `ports/config_profiles.rs` (`ConfigProfileCatalog`), service
+   `services/config_profiles.rs` (`ConfigProfileService`, `apply_for_create`), `CreateSession`
+   `profile` + `permission_mode`, `SessionControlService::set_profile`, tests
+   `tests/services_config_profiles.rs`.
+2. `craft-protocol`: `dto/profile.rs`, `methods/profile.rs`, `profile` on `session.create`,
+   `configuration.profile`, registry lines, fixtures, `tests/golden_profiles.rs`, counts.
+3. `craft-client`: `sessions().set_profile`, `profiles().list`.
+4. `craft-server`: `handlers/profile.rs`, mapping, `status.rs`, `tests/ns_profiles.rs`; then
+   `CRAFT_BLESS=1 cargo test -p craft-server --test status_doc --test event_conformance`.
+5. `craft-daemon`: `adapters/config_profiles.rs`, `--profile`, compose wiring, `tests/e2e_profiles.rs`.
+6. `craft-cli`: global `--profile`, `Ctx::session_profile`, `craft config profiles`, profile on
+   `session create`, `-p` and TUI; tests in `tests/cli_args.rs`, `tests/direct.rs` (run under `umask 022`).
+7. `craft-tui`: `TuiOptions::session_profile` added to every `session.create`, `/status` line
+   `config profile`, snapshot `status_configuration_profile_80x24` (new: accept with
+   `INSTA_UPDATE=always`, review), `UPDATE_DOCS=1 cargo test -p craft-tui --test docs`.
+8. Docs done: configuration reference, `docs/api/{requests,compatibility,cli-output}.md`, README,
+   CHANGELOG, parity row (§2.9). `docs/api/implementation-status.md` comes from the bless step.
 
-## Findings worth keeping
+Struct literals of `SessionConfig` / `SessionCreateParams` / `CreateSession` elsewhere may need the new fields.
 
-- The daemon loads system + user + env only (`craft-daemon/src/cli.rs::load`); the CLI adds the project layer of the cwd (`craft-cli/src/context.rs`).
-- Nearly all of `CraftConfig` is consumed once at daemon composition; per-session settings live on the session (`configuration.*`, `permission_mode`). `session.default_execution_mode` has no consumer today.
-- New sessions always start in permission mode `default` (`Session::build`); `set_permission_mode` gates `bypass` on `approval_policy.bypass_mode_enabled()`.
-- Claude Code has no named profiles (`--settings`, `--setting-sources`, `CLAUDE_CONFIG_DIR` are the nearest); URLs are in the ADR.
-- The worktree guard rejects compound `git` commands (loops, `$(...)`); use plain single git commands.
+## Decisions
+
+- Explicit request fields beat the profile field by field (provider and model are not paired).
+- Sessions naming no profile get the daemon's startup selection (no file I/O per create);
+  base defaults (`agent.default_reasoning_effort`, `permissions.default_mode`) only fill effort and mode.
+- `configuration.profile` is output-only on `session.update` (label preserved); accepted as an alias on `session.create`.
+- The CLI sends `profile` only when `--profile` or `CRAFT_PROFILE` selects one; `default_profile` is applied by the daemon.
 
 ## Rules
 
 Commit and push after each step (`git push origin worktree-agent-af21a48f7f3fd7761`). Never commit `Cargo.lock`.
-Scan diffs for secret-shaped literals before pushing. Merge the latest
-`origin/worktree-agent-aaa3567c50192b347` (or the `integration-wave-2` tag) before the final gates.
+Scan diffs for secret-shaped literals before pushing. No clippy. Plain single git commands only.
+Merge the latest `origin/worktree-agent-aaa3567c50192b347` before the final gates.
 Commit trailer follows the model that did the work.

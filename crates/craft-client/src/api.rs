@@ -265,6 +265,7 @@ api_namespaces! {
         context => "session.context", SessionContext(m::SessionIdParams) -> m::SessionContextResult;
         usage => "session.usage", SessionUsage(m::SessionUsageParams) -> m::SessionUsageResult;
         set_permission_mode => "session.set_permission_mode", SessionSetPermissionMode(m::SessionSetPermissionModeParams) -> m::SessionResult;
+        set_profile => "session.set_profile", SessionSetProfile(m::SessionSetProfileParams) -> m::SessionSetProfileResult;
         rewind => "session.rewind", SessionRewind(m::SessionRewindParams) -> m::SessionRewindResult;
         checkpoints_list => "session.checkpoints.list", SessionCheckpointsList(m::SessionCheckpointsListParams) -> m::SessionCheckpointsListResult;
         mark_seen => "session.mark_seen", SessionMarkSeen(m::SessionMarkSeenParams) -> m::SessionMarkSeenResult;
@@ -336,6 +337,9 @@ api_namespaces! {
     }
     skills => SkillsApi, "skill" {
         list => "skill.list", SkillList(m::CatalogScopeParams) -> m::SkillListResult;
+    }
+    profiles => ProfilesApi, "profile" {
+        list => "profile.list", ProfileList(m::ProfileListParams) -> m::ProfileListResult;
     }
     instructions => InstructionsApi, "instructions" {
         resolve => "instructions.resolve", InstructionsResolve(m::InstructionsResolveParams) -> m::InstructionsResolveResult;

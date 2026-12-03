@@ -20,12 +20,14 @@
 //! | [`ProcessEventRecorder`] | (owned task) | `ProcessRepo`, `EventStore` |
 //! | [`RegistryModelCatalog`] | `craft_application::services::ModelCatalog` | `craft_provider::ProviderRegistry` |
 //! | [`RedactorSecretDetector`] | `craft_memory::SecretDetector` | built-in rules + `craft_observability::Redactor` |
+//! | [`ConfigProfileAdapter`] | `craft_application::ports::ConfigProfileCatalog` | `craft_config::ConfigLoader` over [`ProfileSources`] (ADR 0031) |
 //! | [`SkillsAdapter`] | `craft_runtime::context::SkillProvider`, `craft_application::ports::SkillCatalog` | `craft_skills::SkillRegistry` |
 
 mod admission;
 mod approval;
 mod artifact_store;
 mod catalog;
+mod config_profiles;
 mod conversation;
 mod delegation;
 mod executors;
@@ -47,6 +49,7 @@ pub use approval::{
 };
 pub use artifact_store::FsArtifactStore;
 pub use catalog::RegistryModelCatalog;
+pub use config_profiles::{ConfigProfileAdapter, ProfileSources};
 pub use conversation::{ExecutorProjectFiles, RepoConversationSource};
 pub use delegation::OrchestrationBackend;
 pub use executors::WorkspaceExecutor;

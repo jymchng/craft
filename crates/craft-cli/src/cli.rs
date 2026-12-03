@@ -207,6 +207,9 @@ pub struct GlobalArgs {
     /// File holding the API token (the token itself is never a command-line argument)
     #[arg(long, global = true, value_name = "FILE")]
     pub token_file: Option<PathBuf>,
+    /// Configuration profile for this invocation and the sessions it creates (beats CRAFT_PROFILE and default_profile)
+    #[arg(long, global = true, value_name = "NAME")]
+    pub profile: Option<String>,
 }
 
 /// Top-level commands.
@@ -1092,6 +1095,8 @@ pub enum ConfigCommand {
     },
     /// Validate the configuration; exits non-zero when it has errors
     Validate,
+    /// List the configuration profiles defined in the configuration files
+    Profiles,
     /// Migrate a configuration file to the current schema version (dry run unless --write)
     Migrate {
         /// File to migrate (default: --config, then the user configuration file)

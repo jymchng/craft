@@ -224,6 +224,8 @@ const VALID: &[&[&str]] = &[
     &["model", "list", "--provider", "anthropic"],
     &["config", "show", "--provenance"],
     &["config", "validate"],
+    &["config", "profiles"],
+    &["--profile", "fast", "config", "show"],
     &["config", "migrate"],
     &["config", "migrate", "old.toml", "--write"],
     &["execution", "inspect", "exn_1"],
@@ -515,6 +517,21 @@ fn arguments_land_in_the_right_fields() {
     assert!(start.foreground);
     assert_eq!(start.launch.daemon_args, vec!["--port", "9"]);
     assert_eq!(start.launch.wait_timeout, 30);
+
+    // `--profile` is global: before or after the subcommand.
+    for args in [
+        &["--profile", "fast", "session", "create"][..],
+        &["session", "create", "--profile", "fast"][..],
+    ] {
+        let cli = parse(args).unwrap();
+        assert_eq!(cli.global.profile.as_deref(), Some("fast"));
+    }
+    assert!(matches!(
+        parse(&["config", "profiles"]).unwrap().command,
+        Some(Command::Config {
+            command: ConfigCommand::Profiles
+        })
+    ));
 
     let cli = parse(&["config", "migrate", "--write"]).unwrap();
     assert!(matches!(

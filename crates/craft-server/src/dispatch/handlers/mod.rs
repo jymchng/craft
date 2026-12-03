@@ -40,6 +40,7 @@ mod memory;
 mod messaging;
 mod permission;
 mod process;
+mod profile;
 mod project;
 mod replay;
 mod rewind;
@@ -95,6 +96,10 @@ pub(crate) async fn route(call: &Call<'_>, request: Request) -> HandlerResult<Re
     }
     if messaging::handles(&request) {
         return messaging::handle(call, request).await;
+    }
+    // Configuration profiles span the `profile` and `session` namespaces.
+    if profile::handles(&request) {
+        return profile::handle(call, request).await;
     }
     match request.method().namespace() {
         "system" => system::handle(call, request).await,

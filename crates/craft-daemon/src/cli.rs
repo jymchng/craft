@@ -12,6 +12,7 @@
 //! | `--no-tcp` | Do not open a TCP listener at all (unix socket only). |
 //! | `--log-level <level>` | Override `[observability] log_level`. |
 //! | `--log-file <path>` | Write logs to exactly this file (appending) instead of stderr. |
+//! | `--profile <name>` | Start with this configuration profile (ADR 0031); beats `CRAFT_PROFILE` and `default_profile`. Sessions created without a profile get it. |
 //! | `--check` | Load and validate the configuration, print diagnostics, exit `0` (usable) or `1` (errors). Starts nothing, takes no lock. |
 //!
 //! Exit codes: see [`ExitCode`].
@@ -27,7 +28,7 @@ use craft_config::{
 use craft_domain::ids::UserId;
 use craft_observability::{InitOptions, Redactor, TracingGuard};
 
-use crate::adapters::configured_rules;
+use crate::adapters::{ProfileSources, configured_rules};
 use crate::compose::server::Listen;
 use crate::daemon::Daemon;
 use crate::error::{DaemonError, ExitCode};
@@ -62,6 +63,10 @@ pub struct Cli {
     /// Validate the configuration and exit.
     #[arg(long)]
     pub check: bool,
+    /// Configuration profile to start with (beats `CRAFT_PROFILE` and
+    /// `default_profile`).
+    #[arg(long, value_name = "NAME")]
+    pub profile: Option<String>,
     /// Trust the project skills (`.agents/skills/`) of every workspace, so
     /// they appear in the model's skill catalog and agent profiles can use
     /// them. Without it, project skills are only used when the user
@@ -91,6 +96,9 @@ pub struct Loaded {
     pub config: Option<CraftConfig>,
     /// Errors, warnings and notes, in the loader's order.
     pub diagnostics: Vec<Diagnostic>,
+    /// Where configuration profiles are read from: the same files,
+    /// environment, overrides and `--profile`.
+    pub profile_sources: ProfileSources,
 }
 
 /// Load the configuration the way the daemon will use it.
@@ -101,20 +109,29 @@ pub struct Loaded {
 /// parsed. Validation findings are returned in [`Loaded::diagnostics`].
 pub fn load(cli: &Cli) -> Result<Loaded, ConfigError> {
     let paths = CraftPaths::detect()?;
+    let env = ProfileSources::process_env();
     let mut loader = match &cli.config {
         Some(path) => ConfigLoader::new()
             .with_file(LayerKind::User, path.clone(), true)
-            .with_process_env(),
+            .with_env_vars(env.clone()),
         None => ConfigLoader::standard(&paths, None, None),
     };
+    let mut profile_sources = match &cli.config {
+        Some(path) => ProfileSources::file(path.clone(), env),
+        None => ProfileSources::standard(&paths, env),
+    };
     if let Some(level) = &cli.log_level {
-        loader = loader.with_cli_overrides([format!("observability.log_level={level}")]);
+        let set = format!("observability.log_level={level}");
+        loader = loader.with_cli_overrides([set.clone()]);
+        profile_sources.cli_overrides.push(set);
     }
-    let outcome = loader.load_outcome()?;
+    profile_sources.profile.clone_from(&cli.profile);
+    let outcome = loader.with_profile(cli.profile.clone()).load_outcome()?;
     Ok(Loaded {
         paths,
         config: outcome.config,
         diagnostics: outcome.diagnostics,
+        profile_sources,
     })
 }
 
@@ -276,7 +293,12 @@ fn default_agent_dirs(config: &mut CraftConfig) {
     }
 }
 
-async fn serve(cli: &Cli, config: CraftConfig, paths: CraftPaths) -> Result<ExitCode, DaemonError> {
+async fn serve(
+    cli: &Cli,
+    config: CraftConfig,
+    paths: CraftPaths,
+    profile_sources: ProfileSources,
+) -> Result<ExitCode, DaemonError> {
     let mut config = config;
     default_agent_dirs(&mut config);
     let redactor = Arc::new(
@@ -300,7 +322,8 @@ async fn serve(cli: &Cli, config: CraftConfig, paths: CraftPaths) -> Result<Exit
         .handle_signals(true)
         .redactor(redactor)
         .skills(skills)
-        .instruction_sources(instruction_sources);
+        .instruction_sources(instruction_sources)
+        .config_profiles(profile_sources);
     if let Some(socket) = &cli.socket {
         builder = builder.socket(socket.clone());
     }
@@ -335,7 +358,7 @@ pub async fn run(cli: Cli) -> ExitCode {
         eprintln!("craft-daemon: configuration is invalid (run with --check for details)");
         return ExitCode::Config;
     };
-    match serve(&cli, config, loaded.paths).await {
+    match serve(&cli, config, loaded.paths, loaded.profile_sources).await {
         Ok(code) => code,
         Err(e) => {
             tracing::error!(component = "daemon", error = %e, "daemon failed");
@@ -377,6 +400,9 @@ mod tests {
         assert_eq!(cli.listen(), Listen::Addr("127.0.0.1:0".parse().unwrap()));
         assert_eq!(cli.log_level.as_deref(), Some("debug"));
         assert!(!cli.check);
+        assert_eq!(cli.profile, None);
+        let cli = Cli::try_parse_from(["craft-daemon", "--profile", "work"]).unwrap();
+        assert_eq!(cli.profile.as_deref(), Some("work"));
 
         let cli = Cli::try_parse_from(["craft-daemon", "--check", "--no-tcp"]).unwrap();
         assert!(cli.check);

@@ -49,6 +49,11 @@ pub struct SessionCreateParams {
     /// Configuration overrides (model, provider, agent, backend, budgets, permissions).
     #[serde(default)]
     pub configuration: SessionConfig,
+    /// Configuration profile (ADR 0031) to start from; absent: the daemon's
+    /// selection, if any. Values in `configuration` win over the profile's.
+    /// An unknown name is a `validation_error` on `profile`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub profile: Option<String>,
     /// Tags.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub tags: Vec<String>,

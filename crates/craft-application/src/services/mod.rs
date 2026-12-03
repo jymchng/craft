@@ -15,6 +15,7 @@ pub mod attachment;
 pub mod background;
 pub mod catalog;
 pub mod compaction;
+pub mod config_profiles;
 pub mod context;
 pub mod control;
 pub mod debug;
@@ -62,6 +63,7 @@ pub use catalog::{CatalogService, ModelCatalog, ModelLookup, NoModelCatalog, Pro
 pub use compaction::{
     COMPACTION_REQUEST_MARKER, COMPACTION_SUMMARY_MARKER, CompactionRequest, SummaryFacts,
 };
+pub use config_profiles::{ConfigProfileService, PROFILE_FIELD, ProfileScope};
 pub use context::{
     ApprovalConfig, Collaborators, CommandCtx, DelegationTimeouts, DiagnosticsConfig, Ports,
     QueuePolicy, RelayConfig, ServiceContext, ServiceLimits, SubscriptionLimits,
@@ -121,7 +123,7 @@ pub use session::{CreateSession, ForkRequest, SessionPatch, SessionService};
 pub use session_controls::{
     CompactionInfo, CompactionStarted, ContextBreakdownReport, ContextReport, ControlsConfig,
     ModelChange, ModelSelection, ModelSource, ModelUsageTotals, PRICE_SOURCE_MIXED,
-    SessionControlService, UsageReport,
+    ProfileSelection, SessionControlService, UsageReport,
 };
 pub use settlement::{ReactingSink, SettlementReactor};
 pub use snapshot::SessionSnapshotView;

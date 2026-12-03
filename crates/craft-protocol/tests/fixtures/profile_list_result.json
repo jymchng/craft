@@ -1,0 +1,58 @@
+{
+  "items": [
+    {
+      "name": "cautious",
+      "description": "Read-only planning",
+      "sources": [
+        {
+          "layer": "user",
+          "source": "/home/me/.config/craft/config.toml"
+        }
+      ],
+      "keys": [
+        {
+          "key": "agent.default_reasoning_effort",
+          "scope": "session"
+        },
+        {
+          "key": "permissions.default_mode",
+          "scope": "session"
+        }
+      ]
+    },
+    {
+      "name": "ops",
+      "sources": [
+        {
+          "layer": "user",
+          "source": "/home/me/.config/craft/config.toml"
+        },
+        {
+          "layer": "project",
+          "source": "/work/demo/.craft/config.toml"
+        }
+      ],
+      "keys": [
+        {
+          "key": "agent.default_model",
+          "scope": "session"
+        },
+        {
+          "key": "server.port",
+          "scope": "daemon"
+        },
+        {
+          "key": "tui.theme",
+          "scope": "client"
+        }
+      ],
+      "ignored_keys": [
+        "server.port"
+      ],
+      "problems": [
+        "profiles.ops.agent.default_modle: unknown key"
+      ]
+    }
+  ],
+  "default_profile": "cautious"
+}

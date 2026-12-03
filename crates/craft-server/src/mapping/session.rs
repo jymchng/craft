@@ -61,6 +61,7 @@ pub fn config_to_wire(c: &SessionConfig) -> HandlerResult<dto::SessionConfig> {
             .map(|r| enum_to_wire::<_, String>(&r))
             .transpose()?,
         agent_profile,
+        profile: c.config_profile.clone(),
         temperature: c.temperature,
         execution_backend: c.executor.as_ref().map(ToString::to_string),
         max_tokens: c.budgets.max_tokens,
@@ -145,6 +146,9 @@ pub fn config_from_wire(c: &dto::SessionConfig) -> HandlerResult<SessionConfig> 
             max_duration_secs: c.max_duration_secs,
         },
         context,
+        // Set by the services only (`profile` on `session.create`,
+        // `session.set_profile`); `session.update` keeps the stored label.
+        config_profile: None,
         agent_definition: None,
     })
 }
@@ -366,7 +370,24 @@ pub fn create(p: &SessionCreateParams) -> HandlerResult<CreateSession> {
             .unwrap_or_default(),
         config: config_from_wire(&p.configuration)?,
         tags: p.tags.clone(),
+        profile: create_profile(p)?,
+        permission_mode: None,
     })
+}
+
+/// The configuration profile of `session.create`: the `profile` param, or
+/// `configuration.profile` when only that is given (the same request read
+/// back from a session). Two different names are a validation error.
+fn create_profile(p: &SessionCreateParams) -> HandlerResult<Option<String>> {
+    match (&p.profile, &p.configuration.profile) {
+        (Some(a), Some(b)) if a != b => Err(validation_error(
+            "profile",
+            "differs from configuration.profile; name the configuration profile once",
+        )
+        .into()),
+        (Some(name), _) | (None, Some(name)) => Ok(Some(name.clone())),
+        (None, None) => Ok(None),
+    }
 }
 
 /// `session.update` to the service patch. `null` description clears it.
@@ -531,6 +552,38 @@ mod tests {
         assert_eq!(w.reasoning_effort.as_deref(), Some("high"));
         assert_eq!(w.agent_profile.as_ref().unwrap().as_str(), "agt_coder");
         assert_eq!(config_from_wire(&w).unwrap(), c);
+    }
+
+    #[test]
+    fn the_configuration_profile_is_output_only() {
+        let c = SessionConfig {
+            config_profile: Some("fast".into()),
+            ..SessionConfig::default()
+        };
+        let w = config_to_wire(&c).unwrap();
+        assert_eq!(w.profile.as_deref(), Some("fast"));
+        // A configuration from the wire never sets the label: only
+        // `session.create`'s profile and `session.set_profile` do.
+        assert_eq!(config_from_wire(&w).unwrap().config_profile, None);
+    }
+
+    #[test]
+    fn session_create_reads_the_profile_from_either_member() {
+        let mut p = SessionCreateParams {
+            profile: Some("fast".into()),
+            ..SessionCreateParams::default()
+        };
+        assert_eq!(create(&p).unwrap().profile.as_deref(), Some("fast"));
+        p.configuration.profile = Some("fast".into());
+        assert_eq!(create(&p).unwrap().profile.as_deref(), Some("fast"));
+        p.profile = None;
+        assert_eq!(create(&p).unwrap().profile.as_deref(), Some("fast"));
+        p.profile = Some("work".into());
+        assert!(create(&p).is_err());
+        assert_eq!(
+            create(&SessionCreateParams::default()).unwrap().profile,
+            None
+        );
     }
 
     #[test]

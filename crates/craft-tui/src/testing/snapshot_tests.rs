@@ -132,6 +132,22 @@ fn user(h: &mut Harness, text: &str) {
     );
 }
 
+/// `/status` names the session's configuration profile.
+#[test]
+fn snapshot_status_with_a_configuration_profile() {
+    let mut h = Harness::new();
+    let mut s = serde_json::to_value(session(SES, "Plan the migration", "created")).unwrap();
+    s["configuration"] = json!({"model": "craft-large", "profile": "cautious"});
+    s["permission_mode"] = json!("plan");
+    h.open(snapshot(serde_json::from_value(s).unwrap(), 0));
+    h.state.ui.notifications.toasts.clear();
+    h.state.ui.notifications.log.clear();
+    h.command("/status");
+    let screen = h.screen(80, 24);
+    assert!(screen.contains("config profile   cautious"), "{screen}");
+    snap("status_configuration_profile", &h, &[(80, 24)]);
+}
+
 #[test]
 fn snapshot_initial_screen() {
     let mut h = Harness::new();

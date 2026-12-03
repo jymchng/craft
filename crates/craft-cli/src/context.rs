@@ -6,7 +6,10 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
-use craft_config::{ConfigLoader, CraftConfig, CraftPaths, LayerKind};
+use craft_config::{
+    ConfigLoader, CraftConfig, CraftPaths, LayerKind, PROFILE_ENV_VAR, ProfileSelector,
+    ResolvedConfig,
+};
 
 use crate::cli::GlobalArgs;
 use crate::error::CliError;
@@ -113,8 +116,10 @@ impl Ctx {
     }
 
     /// The configuration loader: system file, user file (`--config` replaces
-    /// it and must exist), project layer of the current directory, then the
-    /// `CRAFT_<SECTION>__<KEY>` environment layer.
+    /// it and must exist) with the user's `profiles/` directory, project layer
+    /// of the current directory, the `CRAFT_<SECTION>__<KEY>` environment
+    /// layer, and the configuration profile selected by `--profile` (else
+    /// `CRAFT_PROFILE`, else `default_profile`).
     #[must_use]
     pub fn config_loader(&self) -> ConfigLoader {
         let mut loader = ConfigLoader::new().with_file(
@@ -124,12 +129,28 @@ impl Ctx {
         );
         loader = match &self.global.config {
             Some(file) => loader.with_file(LayerKind::User, file, true),
-            None => loader.with_file(LayerKind::User, self.paths.user_config_file(), false),
+            None => loader
+                .with_file(LayerKind::User, self.paths.user_config_file(), false)
+                .with_profile_dir(LayerKind::User, self.paths.config_dir().join("profiles")),
         };
         if let Some(dir) = &self.project_dir {
             loader = loader.with_file(LayerKind::Project, project_config_file(dir), false);
         }
-        loader.with_env_vars(self.config_env.clone())
+        loader
+            .with_env_vars(self.config_env.clone())
+            .with_profile(self.global.profile.clone())
+    }
+
+    /// The configuration profile this client sends with `session.create`:
+    /// `--profile`, else `CRAFT_PROFILE`. `default_profile` is left to the
+    /// daemon, which reads the same files.
+    #[must_use]
+    pub fn session_profile(&self) -> Option<String> {
+        self.global
+            .profile
+            .clone()
+            .filter(|p| !p.is_empty())
+            .or_else(|| self.env_var(PROFILE_ENV_VAR))
     }
 
     /// Loads the configuration for commands that only need connection
@@ -138,13 +159,42 @@ impl Ctx {
     /// `craft config validate` explains what is wrong.
     pub fn config_or_default(&mut self) -> CraftConfig {
         match self.config_loader().load() {
-            Ok(resolved) => resolved.config,
+            Ok(resolved) => {
+                self.warn_daemon_scoped_profile_keys(&resolved);
+                resolved.config
+            }
             Err(error) => {
                 self.out.note(&format!(
                     "warning: configuration ignored ({error}); run `craft config validate`"
                 ));
                 CraftConfig::default()
             }
+        }
+    }
+
+    /// A profile chosen for this client (`--profile`, `CRAFT_PROFILE`) that
+    /// sets daemon-wide keys: those apply only when the daemon itself starts
+    /// with the profile, so say so.
+    fn warn_daemon_scoped_profile_keys(&mut self, resolved: &ResolvedConfig) {
+        let Some(selected) = resolved
+            .profiles
+            .selected()
+            .filter(|s| s.by != ProfileSelector::DefaultKey)
+        else {
+            return;
+        };
+        let Some(profile) = resolved.profiles.get(&selected.name) else {
+            return;
+        };
+        let keys: Vec<&str> = profile.daemon_keys().collect();
+        if !keys.is_empty() {
+            self.out.note(&format!(
+                "warning: configuration profile `{}` sets daemon-wide keys that its sessions ignore: {} \
+                 (they apply when the daemon starts with the profile: craft-daemon --profile {})",
+                selected.name,
+                keys.join(", "),
+                selected.name
+            ));
         }
     }
 

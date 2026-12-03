@@ -14,6 +14,15 @@ All notable changes to this project are documented here, following
   live-descendant limits still apply.
 
 ### Added
+- Configuration profiles (ADR 0031, `docs/getting-started/configuration.md#configuration-profiles`):
+  named partial configurations in `[profiles.<name>]` or `<config dir>/profiles/<name>.toml`, a
+  profile layer between the files and `CRAFT_*`/`--set`, selected by the session, `--profile`
+  (`craft`, `craft-daemon`), `CRAFT_PROFILE` or `default_profile`. Session-scoped keys are copied
+  into the session; daemon-scoped keys are ignored per session with a warning; untrusted
+  repository files may only refine `agent`/`session` keys of a profile. New keys
+  `default_profile`, `agent.default_reasoning_effort`, `permissions.default_mode`. Protocol
+  (additive): `profile.list`, `session.set_profile`, `profile` on `session.create`,
+  `configuration.profile` on sessions. CLI `craft config profiles`; `/status` shows the profile.
 - Custom agent definitions (`docs/extensions/agents.md`): `.claude/agents/*.md` and
   `.agents/agents/*.md` (project), `~/.claude/agents` and `~/.agents/agents` (user), parsed
   with budgeted `serde-saphyr` YAML; Claude Code tool names mapped to Craft tools; project over

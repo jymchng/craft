@@ -105,7 +105,11 @@ fn tui_options(ctx: &mut Ctx, config: &CraftConfig) -> TuiOptions {
     for issue in tui_config_issues(&tui) {
         ctx.out.note(&format!("warning: {issue}"));
     }
-    TuiOptions::default().with_config(tui)
+    let options = TuiOptions::default().with_config(tui);
+    match ctx.session_profile() {
+        Some(profile) => options.with_session_profile(profile),
+        None => options,
+    }
 }
 
 /// Connects and runs the TUI. Without a running daemon the exact command to

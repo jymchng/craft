@@ -488,6 +488,32 @@ fn commands_needing_a_session_say_so() {
 }
 
 #[test]
+fn the_host_profile_goes_with_created_sessions() {
+    let mut h = Harness::new();
+    h.state.client.session_profile = Some("fast".to_owned());
+    h.command("/new With a profile");
+    let request = h
+        .take_request(|r| matches!(r, ClientRequest::CreateSession(_)))
+        .unwrap()
+        .1;
+    assert!(
+        matches!(&request, ClientRequest::CreateSession(p) if p.profile.as_deref() == Some("fast")),
+        "{request:?}"
+    );
+    // Without one, nothing is added: the daemon decides.
+    let mut h = Harness::new();
+    h.command("/new Without");
+    let request = h
+        .take_request(|r| matches!(r, ClientRequest::CreateSession(_)))
+        .unwrap()
+        .1;
+    assert!(
+        matches!(&request, ClientRequest::CreateSession(p) if p.profile.is_none()),
+        "{request:?}"
+    );
+}
+
+#[test]
 fn capabilities_gate_commands() {
     let mut h = Harness::with_registries(crate::app::Registries::builtin(), Caps::default());
     h.command("/new x");

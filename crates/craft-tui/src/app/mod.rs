@@ -161,6 +161,9 @@ impl App {
             instance,
         );
         client_state.server_version = info.server.server_version.clone();
+        client_state
+            .session_profile
+            .clone_from(&options.session_profile);
 
         let mut problems: Vec<String> = registries.problems.clone();
         problems.extend(applied.issues.iter().map(ToString::to_string));

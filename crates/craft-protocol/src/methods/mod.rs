@@ -58,6 +58,7 @@ mod memory;
 mod messaging;
 mod permission;
 mod process;
+mod profile;
 mod project;
 mod replay;
 mod rewind;
@@ -88,6 +89,7 @@ pub use memory::*;
 pub use messaging::*;
 pub use permission::*;
 pub use process::*;
+pub use profile::*;
 pub use project::*;
 pub use replay::*;
 pub use rewind::*;
@@ -482,6 +484,8 @@ define_methods! {
     SessionUsage => "session.usage", SessionUsageParams, SessionUsageResult, A::Observer, I::ReadOnly;
     /// `session.set_permission_mode`: the daemon-enforced permission mode.
     SessionSetPermissionMode => "session.set_permission_mode", SessionSetPermissionModeParams, SessionResult, A::Editor, I::Natural;
+    /// `session.set_profile`: apply a configuration profile (ADR 0031) from the next turn on.
+    SessionSetProfile => "session.set_profile", SessionSetProfileParams, SessionSetProfileResult, A::Editor, I::Natural;
     /// `session.rewind`: restore files and/or the conversation to a turn boundary (ADR 0021).
     SessionRewind => "session.rewind", SessionRewindParams, SessionRewindResult, A::Editor, I::Keyed;
     /// `session.checkpoints.list`: user turns with change summaries (rewind picker).
@@ -584,6 +588,8 @@ define_methods! {
     ToolList => "tool.list", ToolListParams, ToolListResult, A::Authenticated, I::ReadOnly;
     /// `skill.list`
     SkillList => "skill.list", CatalogScopeParams, SkillListResult, A::Authenticated, I::ReadOnly;
+    /// `profile.list`: the configuration profiles (ADR 0031), not agent profiles.
+    ProfileList => "profile.list", ProfileListParams, ProfileListResult, A::Authenticated, I::ReadOnly;
     /// `instructions.resolve`: the instruction files (`CLAUDE.md` family) a session's requests carry.
     InstructionsResolve => "instructions.resolve", InstructionsResolveParams, InstructionsResolveResult, A::Observer, I::ReadOnly;
     /// `workflow.list`

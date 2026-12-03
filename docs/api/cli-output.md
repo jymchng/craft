@@ -121,7 +121,7 @@ adds and removes nothing.
 | `craft version` | `version` | [`VersionOutput`](#versionoutput) |
 | `craft init` | `init` | [`InitOutput`](#initoutput) |
 | `craft doctor` | `doctor` | [`DoctorOutput`](#doctoroutput) |
-| `craft config show\|validate\|migrate` | `config.<verb>` | [`ConfigShowOutput`](#config-outputs) etc. |
+| `craft config show\|validate\|profiles\|migrate` | `config.<verb>` | [`ConfigShowOutput`](#config-outputs) etc. |
 | `craft daemon start\|stop\|restart` | `daemon.start`, `daemon.stop` | [`DaemonActionOutput`](#daemonactionoutput) |
 | `craft daemon status` | `daemon.status` | [`DaemonStatusOutput`](#daemonstatusoutput) |
 | `craft daemon install\|uninstall` | `daemon.install`, `daemon.uninstall` | [`DaemonServiceOutput`](#daemonserviceoutput) |
@@ -190,6 +190,13 @@ detaches (exit 130) and **never** affects the session. Every `event` has a
 `ConfigValidateOutput`: `valid` (boolean), `errors`, `warnings` (counts),
 `diagnostics[]` and `layers[]` as above. The command exits 1 when `valid` is
 false; the envelope is still printed.
+
+`ConfigProfilesOutput` (`craft config profiles`, ADR 0031): `profiles[]`
+(`name`, `description?`, `selected`, `sources[]` as `layer: source`,
+`keys[]` as `{key, scope}` with scope `session`, `client` or `daemon`,
+`ignored_keys[]` (daemon-scoped, ignored for a session), `problems[]` as
+diagnostics), `selected?`, `selected_by?` (`--profile`, `CRAFT_PROFILE`,
+`default_profile`) and `diagnostics[]` (findings not about one profile).
 
 `ConfigMigrateOutput`: `file`, `from_version`, `to_version`, `migrated`,
 `steps[]`, `written`, `backup` (path, when written), `output` (the migrated

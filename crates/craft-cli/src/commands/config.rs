@@ -1,4 +1,4 @@
-//! `craft config show|validate|migrate` (direct mode: files only, no daemon).
+//! `craft config show|validate|profiles|migrate` (direct mode: files only, no daemon).
 
 use std::path::{Path, PathBuf};
 
@@ -13,8 +13,8 @@ use crate::connect::redact_url;
 use crate::context::Ctx;
 use crate::error::CliError;
 use crate::output::schema::{
-    ConfigDiagnostic, ConfigLayer, ConfigMigrateOutput, ConfigProvenance, ConfigShowOutput,
-    ConfigValidateOutput,
+    ConfigDiagnostic, ConfigLayer, ConfigMigrateOutput, ConfigProfileKeyRow, ConfigProfileRow,
+    ConfigProfilesOutput, ConfigProvenance, ConfigShowOutput, ConfigValidateOutput,
 };
 use crate::output::table::Table;
 
@@ -23,6 +23,7 @@ pub fn run(ctx: &mut Ctx, command: ConfigCommand) -> Result<(), CliError> {
     match command {
         ConfigCommand::Show { provenance } => show(ctx, provenance),
         ConfigCommand::Validate => validate(ctx),
+        ConfigCommand::Profiles => profiles(ctx),
         ConfigCommand::Migrate { file, write } => migrate(ctx, file, write),
     }
 }
@@ -210,6 +211,92 @@ fn validate(ctx: &mut Ctx) -> Result<(), CliError> {
         ))
         .with_hint("fix the findings above; `craft config show --provenance` shows where each key comes from"))
     }
+}
+
+/// `craft config profiles`: the configuration profiles of the files, the
+/// selected one, and what each would do. Reads files only.
+fn profiles(ctx: &mut Ctx) -> Result<(), CliError> {
+    let outcome = load(ctx)?;
+    let selected = outcome.profiles.selected();
+    let rows: Vec<ConfigProfileRow> = outcome
+        .profiles
+        .iter()
+        .map(|p| ConfigProfileRow {
+            name: p.name.clone(),
+            description: p.description.clone(),
+            selected: selected.is_some_and(|s| s.name == p.name),
+            sources: p
+                .sources
+                .iter()
+                .map(|o| format!("{}: {}", o.layer.as_str(), o.source))
+                .collect(),
+            keys: p
+                .keys
+                .iter()
+                .map(|k| ConfigProfileKeyRow {
+                    key: k.path.clone(),
+                    scope: k.scope.as_str().to_owned(),
+                })
+                .collect(),
+            ignored_keys: p.daemon_keys().map(str::to_owned).collect(),
+            problems: diagnostics(&p.problems),
+        })
+        .collect();
+    // Findings about one profile are listed with it.
+    let general: Vec<Diagnostic> = outcome
+        .diagnostics
+        .iter()
+        .filter(|d| !d.path.starts_with("profiles."))
+        .cloned()
+        .collect();
+    let output = ConfigProfilesOutput {
+        profiles: rows,
+        selected: selected.map(|s| s.name.clone()),
+        selected_by: selected.map(|s| s.by.describe().to_owned()),
+        diagnostics: diagnostics(&general),
+    };
+    ctx.out.emit("config.profiles", &output, |_, out| {
+        let mut text = String::new();
+        if output.profiles.is_empty() {
+            text.push_str(
+                "no configuration profiles are defined; add [profiles.<name>] to the configuration \
+                 or a file to the profiles/ directory\n",
+            );
+        } else {
+            let mut table = Table::new(&["", "PROFILE", "DESCRIPTION", "KEYS"]);
+            for p in &output.profiles {
+                table.row(vec![
+                    if p.selected { "*" } else { "" }.to_owned(),
+                    p.name.clone(),
+                    p.description.clone().unwrap_or_default(),
+                    p.keys
+                        .iter()
+                        .map(|k| k.key.clone())
+                        .collect::<Vec<_>>()
+                        .join(", "),
+                ]);
+            }
+            text.push_str(&table.render(out.color()));
+        }
+        for p in &output.profiles {
+            if !p.ignored_keys.is_empty() {
+                text.push_str(&format!(
+                    "{}: daemon-wide keys, ignored for a session (apply with craft-daemon --profile {}): {}\n",
+                    p.name,
+                    p.name,
+                    p.ignored_keys.join(", ")
+                ));
+            }
+            for d in &p.problems {
+                text.push_str(&format!("{}: {}: {}: {}\n", p.name, d.severity, d.path, d.message));
+            }
+        }
+        if let (Some(name), Some(by)) = (&output.selected, &output.selected_by) {
+            text.push_str(&format!("selected: {name} (by {by})\n"));
+        }
+        text.push_str(&render_diagnostics(&output.diagnostics));
+        text
+    })
 }
 
 fn backup_path(file: &Path, from_version: u32) -> PathBuf {

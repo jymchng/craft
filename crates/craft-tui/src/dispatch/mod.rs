@@ -263,7 +263,16 @@ impl<'a> Cx<'a> {
     /// Issues a client request: registers it as pending and emits the effect.
     /// Returns `None` when an identical read is already in flight or the
     /// pending table is full.
-    fn request(&mut self, request: ClientRequest) -> Option<RequestId> {
+    fn request(&mut self, mut request: ClientRequest) -> Option<RequestId> {
+        // The host's configuration profile goes with every session this
+        // instance creates, unless the request names one itself.
+        if let Some(profile) = &self.state.client.session_profile
+            && let ClientRequest::CreateSession(params)
+            | ClientRequest::DispatchSession { params, .. } = &mut request
+            && params.profile.is_none()
+        {
+            params.profile = Some(profile.clone());
+        }
         let id = self.state.client.begin(&request, self.state.now)?;
         self.fx.push(Effect::Request { id, request });
         Some(id)

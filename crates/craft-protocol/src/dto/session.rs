@@ -82,6 +82,12 @@ pub struct SessionConfig {
     /// Agent profile.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub agent_profile: Option<AgentId>,
+    /// The configuration profile (ADR 0031) the session was started from or
+    /// last given with `session.set_profile`; its values are in the fields
+    /// of this object and in `permission_mode`. Not an agent profile. Output
+    /// only: `session.update` ignores it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub profile: Option<String>,
     /// Sampling temperature where supported.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub temperature: Option<f32>,

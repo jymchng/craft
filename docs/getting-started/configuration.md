@@ -19,9 +19,10 @@ Layers are merged from lowest to highest precedence; a later layer wins.
 | 3 | User | `$XDG_CONFIG_HOME/craft/config.toml`, else `~/.config/craft/config.toml` (see [Directories](#directories) for macOS and Windows) |
 | 4 | Project | `<project root>/.craft/config.toml` |
 | 5 | Workspace | `<workspace root>/.craft/workspace.toml` |
-| 6 | Session | Overrides supplied when a session is created |
-| 7 | Environment | `CRAFT_<SECTION>__<KEY>` variables |
-| 8 | CLI | `--set section.key=value` |
+| 6 | Profile | The selected [configuration profile](#configuration-profiles) (`[profiles.<name>]`) |
+| 7 | Session | Overrides supplied when a session is created |
+| 8 | Environment | `CRAFT_<SECTION>__<KEY>` variables |
+| 9 | CLI | `--set section.key=value` |
 
 Merge semantics:
 
@@ -47,6 +48,87 @@ prevents a cloned repository from enabling an MCP server (which runs a command),
 changing the permission policy, redirecting a provider's `base_url`, or opening a
 network listener.
 
+The same allow-list applies to every `[profiles.<name>]` table such a file
+defines (plus the profile's `description`), and `default_profile` in such a
+file is ignored with a warning: a repository can neither select which of the
+user's profiles is active nor use a profile to reach a section it may not set.
+
+## Configuration profiles
+
+A **configuration profile** is a named partial configuration you switch to
+with one flag, for example `work`, `local-models`, `cautious` or `fast`
+(ADR 0031). It is not an *agent profile* (the definition of an agent type,
+`configuration.agent_profile` on a session).
+
+```toml
+default_profile = "work"            # optional
+
+[profiles.work]
+description = "Day job: hosted models"
+agent.default_provider = "anthropic"
+agent.default_model = "claude-sonnet-4-5"
+
+[profiles.cautious]
+description = "Read-only planning"
+permissions.default_mode = "plan"
+agent.default_reasoning_effort = "high"
+
+[profiles.fast]
+agent.default_model = "claude-haiku-4-5"
+agent.default_reasoning_effort = "low"
+```
+
+* Inside `[profiles.<name>]` the keys are those of the top level, except
+  `config_version`, `default_profile` and `profiles` (no nesting). The one
+  extra key is `description`. Names are 1 to 64 letters, digits, `_` or `-`.
+* A profile can also be one file, `<config dir>/profiles/<name>.toml`, whose
+  top level is the profile's content. It belongs to the user layer and is
+  merged over the user file's `[profiles.<name>]`.
+* Definitions merge like every table: key by key across layers, so a project
+  file can refine the user's `work` profile for one repository (within the
+  trust rules above).
+
+**Selection**, highest first: the session's own choice (`profile` on
+`session.create`, `session.set_profile`), `craft --profile <name>`, the
+`CRAFT_PROFILE` environment variable, then `default_profile`. The daemon
+accepts `craft-daemon --profile` and its own `CRAFT_PROFILE` the same way; a
+session created without a profile gets the daemon's selection. An unknown name
+is an error that lists the names that exist. With no profile selected and the
+two keys below unset, nothing changes.
+
+**Precedence of values.** The profile is a layer between the files and the
+overrides (see [Precedence](#precedence)): it beats every file, and
+`CRAFT_*` variables and `--set` still beat it. `craft config show --provenance`
+names the layer `profile` and the source ``profile `fast` ``.
+
+**Scopes.** Every key a profile sets is applied in one of three places:
+
+| Scope | Keys | Applies |
+|---|---|---|
+| Session | `agent.default_provider`, `agent.default_model`, `agent.default_reasoning_effort`, `permissions.default_mode` | To each session that uses the profile. |
+| Client | `tui.*` | In the client process started with the profile. |
+| Daemon | Everything else | Only when the daemon itself starts with the profile (a restart). |
+
+A session's profile applies **only its session-scoped keys**; daemon-scoped
+keys are ignored with a warning (`profile.list` `ignored_keys`,
+`craft config profiles`, and stderr when `craft --profile` selects such a
+profile). The values are **copied into the session** when the profile is
+applied (`configuration.provider`, `.model`, `.reasoning_effort`, the
+permission mode, and the name as `configuration.profile`); explicit values in
+the request win. Later edits of the profile do not change existing sessions;
+`session.set_profile` re-applies one. Child sessions and forks inherit their
+parent's profile and values unless they set their own; nothing is narrowed
+against the parent.
+
+**Validation.** Every defined profile is checked like the top level (unknown
+keys, literal secrets, types) and with the profile applied (for example a
+profile that sets `server.allow_remote = true` without token authentication).
+Findings carry the path `profiles.<name>.<key>`. A profile that is not
+selected only produces warnings; once selected, its errors are errors.
+`craft config validate` and `craft-daemon --check` report them;
+`craft config profiles` lists the profiles with their keys, scopes and
+problems.
+
 ## Environment variables
 
 Variables are named `CRAFT_` followed by the key path, with `__` (double
@@ -63,7 +145,8 @@ CRAFT_EXECUTION__ENV_PASSTHROUGH='["PATH","LANG"]'       -> execution.env_passth
   another type, quote it: `CRAFT_AGENT__DEFAULT_MODEL='"123"'`.
 * Only names containing `__` are configuration keys. Variables such as
   `CRAFT_CONFIG_DIR`, `CRAFT_DATA_DIR`, `CRAFT_STATE_DIR`, `CRAFT_RUNTIME_DIR`
-  (directory overrides) and `CRAFT_LOG` (log filter) are not configuration keys
+  (directory overrides), `CRAFT_LOG` (log filter) and `CRAFT_PROFILE` (selects a
+  [configuration profile](#configuration-profiles)) are not configuration keys
   and never produce "unknown key" errors.
 * Arrays of tables (`[[providers]]`, `[[mcp.servers]]`) cannot be addressed by
   individual environment variables; set them in a file.
@@ -119,6 +202,8 @@ defaults are shown.
 | Key | Type | Default | Description |
 |-----|------|---------|-------------|
 | `config_version` | integer | `1` | Schema version. Older files are migrated; newer files are rejected. |
+| `default_profile` | string | unset | The [configuration profile](#configuration-profiles) used when neither `--profile` nor `CRAFT_PROFILE` selects one. Ignored in project and workspace files. |
+| `profiles.<name>` | table | none | A configuration profile: top-level keys (except `config_version`, `default_profile`, `profiles`) plus `description`. |
 
 ### `[server]`
 
@@ -166,6 +251,7 @@ No provider or model is built in.
 |-----|------|---------|-------------|
 | `default_provider` | string | unset | Name of a `[[providers]]` entry. |
 | `default_model` | string | unset | Model identifier understood by that provider. |
+| `default_reasoning_effort` | `"minimal"` \| `"low"` \| `"medium"` \| `"high"` | unset | Reasoning effort of new sessions that do not set one (written into the session when it is created). |
 
 ### `[agent.delegation]`
 
@@ -227,6 +313,7 @@ Where turns run. See [Worker processes](../deployment/workers.md).
 |-----|------|---------|-------------|
 | `default_policy` | `"ask"` \| `"allow"` \| `"deny"` | `"ask"` | Policy when no rule matches. `allow` produces a warning. |
 | `allow_bypass_mode` | boolean | `false` | Lets sessions select the `bypass` permission mode (`session.set_permission_mode`), which approves every action policy would ask about; `deny` rules still win. Produces a warning when enabled. Only the daemon owner can set it (system and user layers). |
+| `default_mode` | `"default"` \| `"accept_edits"` \| `"plan"` \| `"bypass"` | unset (`"default"`) | Permission mode of new sessions. `bypass` is an error unless `allow_bypass_mode` is set. |
 
 #### `[[permissions.rules]]`
 

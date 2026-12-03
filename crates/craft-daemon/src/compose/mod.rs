@@ -83,6 +83,13 @@ pub struct ComposeOptions {
     /// the real home directory; the daemon binary fills them from the
     /// environment ([`crate::adapters::operator_sources_from_process_env`]).
     pub instruction_sources: craft_instructions::OperatorSources,
+    /// Where configuration profiles (ADR 0031) are read from. The default
+    /// has no files, so embedders and tests never read the real home
+    /// directory: no profile is defined, and only the base defaults of the
+    /// configuration (`agent.default_reasoning_effort`,
+    /// `permissions.default_mode`) apply to new sessions. The daemon binary
+    /// passes its own files, environment and `--profile`.
+    pub config_profiles: crate::adapters::ProfileSources,
 }
 
 impl Default for ComposeOptions {
@@ -94,6 +101,7 @@ impl Default for ComposeOptions {
             runner_decorator: None,
             skills: craft_skills::SkillsConfig::default(),
             instruction_sources: craft_instructions::OperatorSources::default(),
+            config_profiles: crate::adapters::ProfileSources::default(),
         }
     }
 }
@@ -249,6 +257,12 @@ pub async fn build(
                 compaction_threshold: Some(runtime::context_config().compaction_threshold),
             },
         })
+        // Configuration profiles: `profile` on `session.create`,
+        // `session.set_profile`, `profile.list` (ADR 0031).
+        .with_config_profiles(Arc::new(crate::adapters::ConfigProfileAdapter::new(
+            options.config_profiles.clone(),
+            config,
+        )))
         // Replay and debugging: the replay-aware runner is installed by
         // `runtime::worker`, so executing replay modes are enabled here; export
         // bundles are sanitized with the shared redactor and stored as artifacts.

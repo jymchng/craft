@@ -167,6 +167,15 @@ impl DaemonBuilder {
         self
     }
 
+    /// Where configuration profiles are read from (ADR 0031; default: no
+    /// files, see
+    /// [`ComposeOptions::config_profiles`](crate::compose::ComposeOptions)).
+    #[must_use]
+    pub fn config_profiles(mut self, sources: crate::adapters::ProfileSources) -> Self {
+        self.compose.config_profiles = sources;
+        self
+    }
+
     /// Wrap the turn runner (embedding hook; see [`RunnerDecorator`]).
     #[must_use]
     pub fn runner_decorator(mut self, decorator: RunnerDecorator) -> Self {

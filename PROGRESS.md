@@ -26,8 +26,9 @@ When the wave 2 gate is green, the coordinator reviews it, fast-forwards `main`,
    - composer key parity (`aabdec75e8df7b805`);
    - configuration profiles (`af21a48f7f3fd7761`);
    - scratch workspace (`a78ae0a155fc4dc20`).
-3. When all three are finished and green, integrate them as **wave 2.5** into `main`, tag `integration-wave-2.5`, and push.
-4. Then stop. Nothing else starts; everything under **Next** waits for a later session.
+3. Also for wave 2.5 (owner request, 2026-12-03): the Claude Code daemon-directory study (Sonnet, running), then its implementation (Fable) from the study's spec. This covers runtime-dir resolution with an ownership check and fallbacks, warnings with remedies, and lock and stale-socket recovery. On this machine `XDG_RUNTIME_DIR=/run/user/0` is root's, so craft's default runtime dir is unusable for uid 1000.
+4. When all four are finished and green, integrate them as **wave 2.5** into `main`, tag `integration-wave-2.5`, and push.
+5. Then stop. Nothing else starts; everything under **Next** waits for a later session.
 
 ## In flight
 
@@ -46,6 +47,7 @@ Every worktree is under `.claude/worktrees/agent-<id>/` on branch `worktree-agen
 | `aabdec75e8df7b805` | Fable | Composer key parity | **Stopped (wind-down)** at `70ad524`, pushed. Δ1–12, 14, 15, 17, 18 done (parts of 13, 20, 23). fmt passes; `craft-tui --lib` 442, `--test interactive` 8 and `--test flows` 9 passed (including the rewritten queue test). Not run: the other `craft-tui/tests/` files. Wave 2 not merged in yet. |
 | `a2b199d970fa53762` | Sonnet | Hands-on subagent panel study (isolated Claude Code 2.1.335) | **Finished** (`9939bf0`, pushed; docs and 44 captures). New study `claude-code-subagent-panel.md`; parity rows PNL-01–08 added, one row changed from has to partial (no §4.1 recount). Waiting for wave 3. |
 | `af21a48f7f3fd7761` | Fable | Configuration profiles (ADR 0031) | **Stopped (wind-down)** at `4b2ac68`, pushed. ADR complete; `craft-config` keys `default_profile`, `agent.default_reasoning_effort` and `permissions.default_mode` compile (`cargo check -p craft-config`). The loader, protocol, daemon, CLI, TUI, docs and tests are not started; `HANDOFF.md` lists the steps. Not yet merged with the latest wave 2. |
+| Sonnet worktree (daemon directories study) | Sonnet | Claude Code's daemon, runtime and socket directories: layout, resolution, ownership checks, warnings, locks; craft comparison and implementation spec | Launched 2026-12-03 on wave 2 `1e898aa`. Isolated launch under `~/.cache/craft-ux-daemondir`. |
 | `a3b0f239e013dd182` | none | WP12 T6: `/memory`, `/remember`, `craft memory` | Finished (`3b48953`). Waiting for wave 3. Before merging, re-bless the generated docs and check the protocol method count. |
 
 ## Next

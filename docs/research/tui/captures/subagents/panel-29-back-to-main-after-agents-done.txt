@@ -1,0 +1,40 @@
+
+✻ Baked for 1m 51s · done 6:30 AM
+
+● Agent "Sleep then reply DONE" is waiting on its own background work · 4m 24s
+
+● Agent "Sleep then reply DONE" was resumed by the user
+
+  Thought for 17s
+
+● The first two agents have completed their waits. The final agent is still running.
+
+✻ Sautéed for 10s · done 6:33 AM
+
+● Agent "Sleep then reply DONE" finished · 4m 44s
+
+  Thought for 15s
+
+● Agent "Sleep then reply DONE" finished · 4m 37s
+
+● Agent "Sleep then reply DONE" is waiting on its own background work · 4m 55s
+
+  Thought for 19s
+  ⎿  Resuming agent a441ad7
+
+  Thought for 10s
+
+● Two agents have reported DONE; the third is being prompted to return the required exact response.
+
+✻ Worked for 36s · done 6:34 AM
+
+● Agent "Sleep then reply DONE" finished · 5m 18s
+
+● All three agents have completed and reported DONE.
+
+✻ Cooked for 1m 1s · done 6:34 AM
+
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+❯ 
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  ⏸ manual mode on · ? for shortcuts

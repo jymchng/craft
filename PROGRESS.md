@@ -19,6 +19,16 @@ The owner asked to wind down: no new agents. The four running agents finish thei
 
 When the wave 2 gate is green, the coordinator reviews it, fast-forwards `main`, and tags `integration-wave-2`. Everything under **Next** is for a later session, starting with integration wave 3.
 
+
+**Owner plan (2026-12-03), after the wind-down:**
+1. Merge wave 2 into `main`, tag `integration-wave-2`, push.
+2. Resume three branches, each merging the final wave 2 first, on Fable (Opus if Fable is rate limited):
+   - composer key parity (`aabdec75e8df7b805`);
+   - configuration profiles (`af21a48f7f3fd7761`);
+   - scratch workspace (`a78ae0a155fc4dc20`).
+3. When all three are finished and green, integrate them as **wave 2.5** into `main`, tag `integration-wave-2.5`, and push.
+4. Then stop. Nothing else starts; everything under **Next** waits for a later session.
+
 ## In flight
 
 Every worktree is under `.claude/worktrees/agent-<id>/` on branch `worktree-agent-<id>`, with a committed `HANDOFF.md`.

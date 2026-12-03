@@ -6,18 +6,19 @@ Delete this file before `main` is fast-forwarded to the final head.
 
 - Worktree: `/root/rust_projects/craft/.claude/worktrees/agent-aaa3567c50192b347`
 - Branch: `worktree-agent-aaa3567c50192b347`, based on tag `integration-wave-1` (`8398e6a`).
-- Last merge commit: `d01900e` (merge 2). This file is committed on top of it.
-- Nothing has been pushed or tagged.
+- Last merge commit: see the table. `HANDOFF.md` is updated and committed after each merge.
+- The branch is pushed to `origin` after each merge (backup). Nothing is tagged; `main` is untouched.
+- Scratch logs live in `/tmp/iw2b/` (not authoritative).
 
 ## The 9 merges
 
 | # | Branch | State |
 |---|---|---|
 | 1 | `worktree-agent-a6c9e95dcc73d0ed5` (TUI hub on live feed) | done: `c52a9db` |
-| 2 | `worktree-agent-a4ae803442a63daf5` (subagent parity) | committed: `d01900e`. The workspace `cargo check` was still running when this file was written. Fix-ups may still be needed. |
-| 3 | `worktree-agent-a62f1b68cbf105ac5` (WP5 background + Monitor) | not started |
-| 4 | `worktree-agent-afafe87a3db89a090` (TUI approvals, modes, /permissions, /plan, /skills) | not started |
-| 5 | `worktree-agent-ad70099d953a1d28c` (TUI subagent display) | not started |
+| 2 | `worktree-agent-a4ae803442a63daf5` (subagent parity) | done: `d01900e`, fix-up `c994e24` |
+| 3 | `worktree-agent-a62f1b68cbf105ac5` (WP5 background + Monitor) | done: `f7328c3` (ADR renumbered to 0024) |
+| 4 | `worktree-agent-afafe87a3db89a090` (TUI approvals, modes, /permissions, /plan, /skills) | done: `79bd690` |
+| 5 | `worktree-agent-ad70099d953a1d28c` (TUI subagent display) | done: `68ff94a`, fix-up `03c1d49`. `cargo test -p craft-tui`: 465 passed |
 | 6 | `worktree-agent-aab5cb2ba76455337` (WP11 messaging) | not started |
 | 7 | `worktree-agent-a035078f2e1b1ed6b` (context protocol gaps) | not started |
 | 8 | `worktree-agent-a51dc2f790dd5b579` (WP12 T2 instructions) | not started |
@@ -59,7 +60,20 @@ Delete this file before `main` is fast-forwarded to the final head.
   - `UserMessage { text, author: None }` in `services/debug/replay.rs`;
   - `tool_call_count` / `last_tool: None` in `contract/mod.rs`.
 
-## Coherence decisions (planned, not yet applied)
+### Merge 5 (TUI subagent display)
+- Registries (`actions`, `commands`, `navigation`, `screens`, `state`, `dispatch`, `client`): both sides kept (permissions/skills and subagents).
+- `/agents` reads `agent.definitions.list` (merge 2) and falls back to the built-in types on an older server.
+- `← N agents`: the pill uses the hub attention count (`state::hub::attention_count`); the status row leaves the hint to the pill while the pill row is shown.
+- `slash_completion_*` snapshots re-accepted from a test run. Expected diff: `/tasks` description, `/agents` moved below the fold, `/clear` visible.
+- Fix-up `03c1d49`: `historical_fixtures` (39 files in `v1_prd04`), `file_snapshots` (schema version is `latest_schema_version()`).
+
+### Planned for merges 6 to 9
+- Merge 6: delegation follow-ups (`delegation_message`) go through `MessagingService` (WP11, ADR 0023: a `message` item, never a user message of the child). `TurnService::steer_as` and `MessageAuthor` stay for user steers and background notices. Keep HEAD's non-clamping budget doc and catalog-based agent types in `adapters/delegation.rs`. Events, methods and counts: union.
+- Merge 7: `UserMessage` keeps both `author` (merge 2) and `file_references`.
+- Merges 8 and 9: unions (`mod hub` + `mod instructions` / `mod memories`; migrations 10, 11, 20, 22; server builder keeps `background_control` and adds `memory_service`).
+- After all merges: recount `docs/tui/claude-code-parity.md` §4.1 from §2 (script: count rows by the first word of the "Craft today" cell and the `P0..P3` of the last cell).
+
+## Coherence decisions (merges 1 to 3, applied)
 
 - **Background notice outbox vs `SettlementReactor`: keep them separate.**
   - Background notices are produced by daemon-local watchers. They are settled atomically with task state (`settle_task`), and carry batch membership that event replay cannot.

@@ -9,6 +9,16 @@ The coordinating agent keeps this snapshot current (see `CLAUDE.md` §5.4). The 
 - Head: the commit that adds this file (the previous head was `bed0b3a`).
 - The latest integration tag is `integration-wave-1` (`8398e6a`), a local tag. Its full gate passed: 3547 tests, 0 failed.
 
+## Wind-down (owner, 2026-12-03)
+
+The owner asked to wind down: no new agents. The four running agents finish their current work:
+- integration wave 2 (the full gate);
+- the scratch workspace;
+- composer key parity;
+- configuration profiles.
+
+When the wave 2 gate is green, the coordinator reviews it, fast-forwards `main`, and tags `integration-wave-2`. Everything under **Next** is for a later session, starting with integration wave 3.
+
 ## In flight
 
 Every worktree is under `.claude/worktrees/agent-<id>/` on branch `worktree-agent-<id>`, with a committed `HANDOFF.md`.

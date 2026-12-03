@@ -16,8 +16,9 @@
 //! | Windows | `%APPDATA%\craft` | `%LOCALAPPDATA%\craft\data` | `%LOCALAPPDATA%\craft\state` | `%LOCALAPPDATA%\craft\run` |
 //!
 //! On macOS an explicitly set `XDG_*` variable wins over the Library defaults.
-//! `--runtime-dir` and `CRAFT_RUNTIME_DIR` come first on every platform and
-//! are explicit: when they name an unusable directory nothing else is tried.
+//! An explicit override ([`PathOverrides::runtime_dir`]) and
+//! `CRAFT_RUNTIME_DIR` come first on every platform and are explicit: when
+//! they name an unusable directory nothing else is tried.
 
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
@@ -96,8 +97,8 @@ pub struct PathOverrides {
     pub data_dir: Option<PathBuf>,
     /// State / log directory.
     pub state_dir: Option<PathBuf>,
-    /// Runtime directory (socket, pid and lock files): `--runtime-dir`.
-    /// Explicit, like `CRAFT_RUNTIME_DIR`: never replaced by a fallback.
+    /// Runtime directory (socket, pid and lock files). Explicit, like
+    /// `CRAFT_RUNTIME_DIR` (which it beats): never replaced by a fallback.
     pub runtime_dir: Option<PathBuf>,
 }
 
@@ -158,9 +159,9 @@ impl CraftPaths {
             data_dir: root.join("data"),
             state_dir: root.join("state"),
             runtime_dir: root.join("run"),
-            runtime_source: RuntimeDirSource::Flag,
+            runtime_source: RuntimeDirSource::Override,
             runtime_candidates: vec![RuntimeDirCandidate::new(
-                RuntimeDirSource::Flag,
+                RuntimeDirSource::Override,
                 root.join("run"),
             )],
             runtime_outcome: None,
@@ -339,7 +340,7 @@ impl CraftPaths {
         let explicit = overrides
             .runtime_dir
             .clone()
-            .map(|p| RuntimeDirCandidate::new(RuntimeDirSource::Flag, p))
+            .map(|p| RuntimeDirCandidate::new(RuntimeDirSource::Override, p))
             .or_else(|| {
                 non_empty(env(runtime_dir::RUNTIME_DIR_ENV))
                     .map(|p| RuntimeDirCandidate::new(RuntimeDirSource::Env, p))
@@ -673,13 +674,9 @@ mod tests {
             ("XDG_RUNTIME_DIR", "/run/user/1000"),
             ("CRAFT_RUNTIME_DIR", "/env/run"),
         ]);
-        let p = CraftPaths::resolve_for(
-            Platform::Unix,
-            &env,
-            &PathOverrides::default(),
-            Some(1000),
-        )
-        .unwrap();
+        let p =
+            CraftPaths::resolve_for(Platform::Unix, &env, &PathOverrides::default(), Some(1000))
+                .unwrap();
         assert_eq!(
             candidates(&p),
             [(RuntimeDirSource::Env, Path::new("/env/run"))]
@@ -694,7 +691,7 @@ mod tests {
         let p = CraftPaths::resolve_for(Platform::Unix, &env, &ov, Some(1000)).unwrap();
         assert_eq!(
             candidates(&p),
-            [(RuntimeDirSource::Flag, Path::new("/flag/run"))]
+            [(RuntimeDirSource::Override, Path::new("/flag/run"))]
         );
     }
 
@@ -826,7 +823,10 @@ mod tests {
             std::fs::set_permissions(&explicit, std::fs::Permissions::from_mode(0o755)).unwrap();
             let pairs = [
                 ("HOME".to_owned(), root.path().join("home").into_os_string()),
-                ("CRAFT_RUNTIME_DIR".to_owned(), explicit.clone().into_os_string()),
+                (
+                    "CRAFT_RUNTIME_DIR".to_owned(),
+                    explicit.clone().into_os_string(),
+                ),
             ];
             let env = move |k: &str| pairs.iter().find(|(n, _)| n == k).map(|(_, v)| v.clone());
             let me = Identity::current();
@@ -911,7 +911,10 @@ mod tests {
         assert_eq!(
             candidates(&p),
             [
-                (RuntimeDirSource::TempDir, Path::new("/var/folders/ab/T/craft")),
+                (
+                    RuntimeDirSource::TempDir,
+                    Path::new("/var/folders/ab/T/craft")
+                ),
                 (
                     RuntimeDirSource::StateDir,
                     Path::new("/Users/u/Library/Logs/craft/run")

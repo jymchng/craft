@@ -184,6 +184,16 @@ pub fn request_fingerprint(req: &PermissionRequest) -> String {
     field("kind", req.target.label());
     field("target", req.target.raw());
     field("root", req.workspace_root.as_deref().unwrap_or(""));
+    // Only a present scope adds fields, so fingerprints of requests without
+    // one (and of approvals stored before scopes existed) are unchanged.
+    match &req.scratch {
+        None => {}
+        Some(crate::request::ScratchScope::Path { dir }) => field("scratch_path", dir),
+        Some(crate::request::ScratchScope::Command { dir, cwd }) => {
+            field("scratch_command", dir);
+            field("scratch_cwd", cwd);
+        }
+    }
     let digest = h.finalize();
     let mut out = String::with_capacity(64);
     for b in digest {

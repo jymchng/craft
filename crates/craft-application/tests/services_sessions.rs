@@ -1166,3 +1166,81 @@ async fn workspace_in_use_cannot_be_removed() {
     assert!(k.h.workspace_ops.removed().is_empty(), "disk untouched");
     let _ = EventStore::last_sequence(&k.h.store, &_s.id).await;
 }
+
+/// Records which scratch directories were removed (ADR 0030).
+#[derive(Debug, Default)]
+struct RecordingScratch {
+    removed: std::sync::Mutex<Vec<craft_domain::ids::SessionId>>,
+    fail: bool,
+}
+
+#[async_trait::async_trait]
+impl craft_application::ports::ScratchSpace for RecordingScratch {
+    fn session_dir(&self, session: &craft_domain::ids::SessionId) -> Option<std::path::PathBuf> {
+        Some(std::path::PathBuf::from("/scratch").join(session.to_string()))
+    }
+
+    async fn remove(
+        &self,
+        session: &craft_domain::ids::SessionId,
+    ) -> craft_application::ports::PortResult<bool> {
+        self.removed.lock().unwrap().push(*session);
+        if self.fail {
+            return Err(craft_application::ports::PortError::Other(
+                "disk error".to_owned(),
+            ));
+        }
+        Ok(true)
+    }
+}
+
+#[tokio::test]
+async fn delete_removes_the_scratch_directory_and_only_on_a_real_delete() {
+    use std::sync::Arc;
+
+    let k = Kit::new().await;
+    let scratch = Arc::new(RecordingScratch::default());
+    let sessions = craft_application::services::SessionService::new(Arc::new(
+        k.h.ctx.as_ref().clone().with_scratch(scratch.clone()),
+    ));
+    let doomed = k.session("doomed").await;
+    let kept = k.session("kept").await;
+
+    // Refused deletes touch nothing.
+    let editor = k.h.member(&doomed, AccessLevel::Editor);
+    sessions.delete(&editor, &doomed.id, true).await.unwrap_err();
+    sessions
+        .delete(&k.h.owner, &doomed.id, false)
+        .await
+        .unwrap_err();
+    assert!(scratch.removed.lock().unwrap().is_empty());
+
+    // Archiving keeps the directory: the retention sweep decides later.
+    sessions.archive(&k.h.owner, &kept.id).await.unwrap();
+    assert!(scratch.removed.lock().unwrap().is_empty());
+
+    sessions.delete(&k.h.owner, &doomed.id, true).await.unwrap();
+    assert_eq!(*scratch.removed.lock().unwrap(), vec![doomed.id]);
+}
+
+#[tokio::test]
+async fn a_scratch_directory_that_cannot_be_removed_does_not_fail_the_delete() {
+    use std::sync::Arc;
+
+    let k = Kit::new().await;
+    let scratch = Arc::new(RecordingScratch {
+        fail: true,
+        ..RecordingScratch::default()
+    });
+    let sessions = craft_application::services::SessionService::new(Arc::new(
+        k.h.ctx.as_ref().clone().with_scratch(scratch.clone()),
+    ));
+    let s = k.session("doomed").await;
+    sessions.delete(&k.h.owner, &s.id, true).await.unwrap();
+    assert_eq!(*scratch.removed.lock().unwrap(), vec![s.id]);
+    assert_eq!(
+        sessions.get(&k.h.owner, &s.id).await.unwrap_err().kind(),
+        ErrorKind::NotFound,
+        "the session is gone; the sweep collects the directory later"
+    );
+}

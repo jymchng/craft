@@ -41,7 +41,9 @@ async fn dto_of(
     v: &Versioned<Session>,
 ) -> HandlerResult<craft_protocol::dto::Session> {
     let n = attached(call, &v.value.id).await?;
-    map::session(v, n)
+    let mut dto = map::session(v, n)?;
+    map::apply_scratch(&mut dto, &v.value.id, call.svc.ctx.scratch.as_ref());
+    Ok(dto)
 }
 
 async fn runtime_of(

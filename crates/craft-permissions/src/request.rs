@@ -70,6 +70,44 @@ pub struct RequestScope {
     pub agent: Option<AgentId>,
 }
 
+/// The fact that an action stays inside the **calling session's own** scratch
+/// directory (ADR 0030).
+///
+/// Built by the tool layer, and only after it resolved the target
+/// canonically (symlinks expanded) and found it inside the directory; the
+/// engine decides what the fact is worth. The paths here are absolute and
+/// lexically normalised, in the spelling the session is told (`dir`) and the
+/// call used (`cwd`), so that the engine can compare them with the target's
+/// own text. A request for another session's scratch directory never carries
+/// a scope.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub enum ScratchScope {
+    /// The [`Target::Path`] resolves to a path inside `dir`.
+    Path {
+        /// The session's scratch directory.
+        dir: String,
+    },
+    /// The [`Target::Command`] runs with working directory `cwd`, which is
+    /// `dir` or lies beneath it.
+    Command {
+        /// The session's scratch directory.
+        dir: String,
+        /// The command's working directory.
+        cwd: String,
+    },
+}
+
+impl ScratchScope {
+    /// The session's scratch directory.
+    #[must_use]
+    pub fn dir(&self) -> &str {
+        match self {
+            Self::Path { dir } | Self::Command { dir, .. } => dir,
+        }
+    }
+}
+
 /// One action that needs authorization.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PermissionRequest {
@@ -92,6 +130,9 @@ pub struct PermissionRequest {
     /// Human-readable description shown to approvers (redacted before use).
     #[serde(default)]
     pub description: Option<String>,
+    /// Set when the action stays inside the session's scratch directory.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub scratch: Option<ScratchScope>,
 }
 
 impl PermissionRequest {
@@ -106,7 +147,15 @@ impl PermissionRequest {
             risk: None,
             workspace_root: None,
             description: None,
+            scratch: None,
         }
+    }
+
+    /// State that the action stays inside the session's scratch directory.
+    #[must_use]
+    pub fn with_scratch(mut self, scope: ScratchScope) -> Self {
+        self.scratch = Some(scope);
+        self
     }
 
     /// Set the tool.

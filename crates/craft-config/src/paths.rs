@@ -299,6 +299,12 @@ impl CraftPaths {
         self.data_dir.join("craft.db")
     }
     /// Default daemon unix socket.
+    /// Root of the per-session scratch workspaces (`<state>/scratch`, ADR
+    /// 0030). The content survives restarts but is disposable.
+    pub fn scratch_root(&self) -> PathBuf {
+        self.state_dir.join("scratch")
+    }
+
     pub fn socket_path(&self) -> PathBuf {
         self.runtime_dir.join("craft.sock")
     }
@@ -526,6 +532,8 @@ mod tests {
         let p = CraftPaths::rooted("/tmp/t");
         assert!(p.config_dir().starts_with("/tmp/t"));
         assert!(p.socket_path().starts_with("/tmp/t"));
+        assert_eq!(p.scratch_root(), p.state_dir().join("scratch"));
+        assert!(p.scratch_root().starts_with("/tmp/t"));
     }
 
     #[test]

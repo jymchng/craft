@@ -14,6 +14,20 @@ All notable changes to this project are documented here, following
   live-descendant limits still apply.
 
 ### Added
+- Session scratch directories (ADR 0030, `docs/adr/0030-session-scratch-workspace.md`): every
+  session, child sessions included, gets its own `<state>/scratch/<session-id>/` (mode `0700`),
+  owned by the daemon and created before the session's first turn. The model is told the absolute
+  path and how to use it (`ScratchWorkspace` context contributor). File reads and writes there,
+  and commands confined to it, are approved without a prompt by a new, auditable policy source
+  (`ReasonKind::Scratch`, reason `... (policy source: scratch)`); `deny` rules, explicit `ask`
+  rules, command hazards and plan mode still win, and another session's directory is not
+  covered. The directory survives daemon restarts, is removed by `session.delete`, and a
+  retention sweep removes directories of missing or archived sessions. New `[scratch]`
+  configuration (`enabled`, `auto_approve`, `orphan_retention_hours`, `sweep_interval_seconds`,
+  `warn_bytes`); new optional protocol field `Session.scratch_dir`; the TUI's `/status` shows it.
+  Worker processes receive the root in `WorkerSettings.scratch_root`. The pre-approval is a
+  convenience boundary, not a sandbox: set `auto_approve = "files"` to keep a prompt for every
+  command.
 - Custom agent definitions (`docs/extensions/agents.md`): `.claude/agents/*.md` and
   `.agents/agents/*.md` (project), `~/.claude/agents` and `~/.agents/agents` (user), parsed
   with budgeted `serde-saphyr` YAML; Claude Code tool names mapped to Craft tools; project over

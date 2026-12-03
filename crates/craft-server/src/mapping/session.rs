@@ -208,7 +208,21 @@ pub fn session(v: &Versioned<Session>, attached_clients: u32) -> HandlerResult<d
         seen_sequence: None,
         activity: None,
         usage: None,
+        scratch_dir: None,
     })
+}
+
+/// Fills `scratch_dir` from the control plane's scratch space (ADR 0030).
+/// The path is derived from the session id; it is not stored with the
+/// session. A path that is not valid UTF-8 is not reported.
+pub fn apply_scratch(
+    dto: &mut dto::Session,
+    session: &craft_domain::ids::SessionId,
+    scratch: &dyn craft_application::ports::ScratchSpace,
+) {
+    dto.scratch_dir = scratch
+        .session_dir(session)
+        .and_then(|p| p.to_str().map(str::to_owned));
 }
 
 /// Fills the per-principal hub fields (attention, seen marker, activity,
@@ -557,5 +571,47 @@ mod tests {
         assert_eq!(w.attached_clients, 2);
         assert_eq!(w.status, dto::SessionStatus::Unknown);
         assert!(w.id.as_str().starts_with("ses_"));
+    }
+
+    #[test]
+    fn scratch_dir_comes_from_the_scratch_space_and_is_absent_without_one() {
+        use craft_application::ports::{NoScratchSpace, PortResult, ScratchSpace};
+
+        #[derive(Debug)]
+        struct Fixed;
+        #[async_trait::async_trait]
+        impl ScratchSpace for Fixed {
+            fn session_dir(
+                &self,
+                session: &craft_domain::ids::SessionId,
+            ) -> Option<std::path::PathBuf> {
+                Some(std::path::PathBuf::from("/state/scratch").join(session.to_string()))
+            }
+            async fn remove(&self, _: &craft_domain::ids::SessionId) -> PortResult<bool> {
+                Ok(false)
+            }
+        }
+
+        let now = chrono::Utc::now();
+        let s =
+            Session::new_root(DP::new(), DW::new(), DU::new(), NewSession::default(), now).unwrap();
+        let id = s.id;
+        let v = Versioned::new(Revision::from_raw(1), s);
+        let mut w = session(&v, 0).unwrap();
+        assert_eq!(w.scratch_dir, None, "the plain mapping never invents a path");
+        apply_scratch(&mut w, &id, &NoScratchSpace);
+        assert_eq!(w.scratch_dir, None);
+        apply_scratch(&mut w, &id, &Fixed);
+        assert_eq!(
+            w.scratch_dir.as_deref(),
+            Some(format!("/state/scratch/{id}").as_str())
+        );
+        // Another session, another directory.
+        let other = craft_domain::ids::SessionId::new();
+        apply_scratch(&mut w, &other, &Fixed);
+        assert_eq!(
+            w.scratch_dir.as_deref(),
+            Some(format!("/state/scratch/{other}").as_str())
+        );
     }
 }

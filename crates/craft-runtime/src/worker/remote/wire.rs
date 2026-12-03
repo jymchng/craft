@@ -199,6 +199,10 @@ pub struct WorkerSettings {
     pub executor_id: ExecutorId,
     /// Root of the daemon-managed workspaces (clones, worktrees).
     pub managed_root: PathBuf,
+    /// Root of the per-session scratch directories on this host (ADR 0030).
+    /// `None`: scratch is disabled, or the daemon predates it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub scratch_root: Option<PathBuf>,
     /// Display name for the worker record.
     pub name: String,
     /// Concurrent turns.

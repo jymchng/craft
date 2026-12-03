@@ -235,6 +235,7 @@ Craft's commands on `main` (design §7): `/help /sessions /resume /approvals /ta
 | Hook-based deny with message | T-HOOK-02 | missing | with hooks | P2 |
 | Protected paths and critical-path removal prompts | Doc(permission-modes) | partial — `risk_level` and path matcher exist | Daemon policy defaults | P1 · safety |
 | Working directories (`--add-dir`, `additionalDirectories`) | Doc(permissions) | partial — workspace roots per session | Daemon: add roots at runtime | P2 |
+| Session scratchpad: a per-session directory the model is told about and may use without permission prompts | (Claude Code system prompt) | has — `<state>/scratch/<session-id>/` owned by the daemon (ADR 0030): named in the system prompt, files and confined commands pre-approved by the policy source `scratch` (`deny`, explicit `ask` and plan mode still win), own directory per session and per child, removed on delete and by a retention sweep; path in `Session.scratch_dir`, shown by `/status` | — | P1 · keeps helper files out of the project |
 | Sandbox: OS-level confinement, `/sandbox` | T-MISC-01 | partial — `craft-execution` has local, container, remote backends; no UI | TUI listing | P2 |
 | Workspace trust record | T-LAUNCH-01 | missing | Daemon + TUI | P1 |
 | Subagent attribution in prompts | T-BG-04 | has — requesting agent shown | — | P1 |
@@ -392,13 +393,13 @@ Rows in §2 (a row may stand for several commands or keys; the bundled-skill and
 
 | Craft today | Rows | of which P0 | P1 | P2 | P3 |
 |---|---|---|---|---|---|
-| has | 93 | 43 | 40 | 8 | 2 |
+| has | 94 | 43 | 41 | 8 | 2 |
 | partial | 71 | 7 | 38 | 19 | 7 |
 | missing | 96 | 0 | 25 | 39 | 32 |
 | n.a. | 18 | 0 | 0 | 0 | 18 |
-| **Total** | **278** | **50** | **103** | **66** | **59** |
+| **Total** | **279** | **50** | **104** | **66** | **59** |
 
-The counts are recomputed from §2 after WP8 (`craft -p` and the launch flags), WP4 (the rewind rows of ADR 0021) the WP2/WP3 TUI wiring (2026-12-02), which flipped `@`, `/model`, `/compact`, `/diff`, busy-time commands and the compaction rows to `has` and several others to `partial`, and the WP1/WP10 TUI wiring (2026-12-02: mode cycle and indicator, `/plan`, grant scopes and feedback, `/permissions`, `/skills`, `/<skill-name>`); the one P2–P3 row is counted under P2. Reading: of 50 P0 rows Craft has 43, and 7 are open (all partial). Of 103 P1 rows Craft has 40 and 63 are open. The strongest areas are transcript rendering, approval prompt, queue and steer, palette, themes, animation and durable detach and reattach. The weakest are approval modes and plan mode, context and model control, Monitor-style triggers, customisation (nothing reaches the TUI from a config file) and the whole extension family.
+The counts are recomputed from §2 after WP8 (`craft -p` and the launch flags), WP4 (the rewind rows of ADR 0021) the WP2/WP3 TUI wiring (2026-12-02), which flipped `@`, `/model`, `/compact`, `/diff`, busy-time commands and the compaction rows to `has` and several others to `partial`, and the WP1/WP10 TUI wiring (2026-12-02: mode cycle and indicator, `/plan`, grant scopes and feedback, `/permissions`, `/skills`, `/<skill-name>`); the one P2–P3 row is counted under P2. Reading: of 50 P0 rows Craft has 43, and 7 are open (all partial). Of 104 P1 rows Craft has 41 (the session scratchpad row was added with ADR 0030) and 63 are open. The strongest areas are transcript rendering, approval prompt, queue and steer, palette, themes, animation and durable detach and reattach. The weakest are approval modes and plan mode, context and model control, Monitor-style triggers, customisation (nothing reaches the TUI from a config file) and the whole extension family.
 
 ### 4.2 The 7 open P0 rows
 

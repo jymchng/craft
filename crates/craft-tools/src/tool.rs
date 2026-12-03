@@ -225,6 +225,10 @@ pub struct ToolPermission {
     pub risk: Option<RiskLevel>,
     /// Description shown to approvers (redacted by the broker).
     pub description: Option<String>,
+    /// Working directory of a command (absolute, lexically resolved). Only
+    /// used to recognise commands that run in the session's scratch
+    /// directory; `None` for everything that is not a command.
+    pub cwd: Option<PathBuf>,
 }
 
 impl ToolPermission {
@@ -236,6 +240,7 @@ impl ToolPermission {
             target,
             risk: None,
             description: None,
+            cwd: None,
         }
     }
 
@@ -250,6 +255,13 @@ impl ToolPermission {
     #[must_use]
     pub fn describe(mut self, d: impl Into<String>) -> Self {
         self.description = Some(d.into());
+        self
+    }
+
+    /// State the working directory a command runs in.
+    #[must_use]
+    pub fn in_dir(mut self, cwd: impl Into<PathBuf>) -> Self {
+        self.cwd = Some(cwd.into());
         self
     }
 }
@@ -269,6 +281,19 @@ impl PermissionEnv<'_> {
     /// Empty/NUL/overlong paths and relative paths that climb out of the root.
     pub fn resolve_path(&self, raw: &str) -> Result<PathBuf, ToolError> {
         resolve_in_workspace(Path::new(self.workspace_root), raw)
+    }
+
+    /// The working directory of a command: `cwd` resolved like any path, or
+    /// the workspace root when the call names none.
+    ///
+    /// # Errors
+    ///
+    /// See [`PermissionEnv::resolve_path`].
+    pub fn command_cwd(&self, cwd: Option<&str>) -> Result<PathBuf, ToolError> {
+        match cwd {
+            Some(c) => self.resolve_path(c),
+            None => Ok(PathBuf::from(self.workspace_root)),
+        }
     }
 }
 

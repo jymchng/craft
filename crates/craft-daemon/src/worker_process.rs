@@ -304,6 +304,7 @@ async fn start(
         // them, then the calls record nothing).
         file_hook: Some(Arc::new(RemoteFileMutationHook::new(Arc::clone(&control)))),
     };
+    let executor_for_scratch = Arc::clone(&executor);
     let execution = StackExecution {
         executor,
         executor_id: settings.executor_id,
@@ -311,6 +312,14 @@ async fn start(
         // Background processes stay with the daemon, which can control and
         // reconcile them; a worker process does not offer them.
         process_manager: None,
+        // The daemon's scratch root on this host: the worker creates and
+        // admits session directories, the daemon removes and sweeps them.
+        scratch: settings.scratch_root.clone().map(|root| {
+            crate::adapters::ScratchStore::new(
+                craft_tools::ScratchDirs::new(root),
+                Arc::clone(&executor_for_scratch),
+            )
+        }),
     };
     let shared = StackShared {
         clock: Arc::clone(&clock),

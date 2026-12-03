@@ -68,6 +68,11 @@ pub fn status_lines(state: &AppState) -> Vec<String> {
                     lines.push(format!("  branch           {branch} (as stored; may lag)"));
                 }
             }
+            if let Some(scratch) = &session.scratch_dir {
+                // The session's private scratch directory (outside the
+                // workspace; created before the first turn).
+                lines.push(format!("  scratch          {scratch}"));
+            }
             lines.push(format!(
                 "  clients          {} attached",
                 session.attached_clients

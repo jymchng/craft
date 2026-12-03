@@ -360,6 +360,8 @@ pub struct ServiceContext {
     pub telemetry: Arc<dyn TelemetrySink>,
     /// Agent definitions (built-in, user, project).
     pub agents: Arc<dyn AgentCatalog>,
+    /// Session scratch directories (ADR 0030).
+    pub scratch: Arc<dyn crate::ports::ScratchSpace>,
 }
 
 impl fmt::Debug for ServiceContext {
@@ -388,6 +390,7 @@ impl ServiceContext {
             limits,
             telemetry: Arc::new(NoopTelemetrySink),
             agents: Arc::new(NoAgentCatalog),
+            scratch: Arc::new(crate::ports::NoScratchSpace),
         }
     }
 
@@ -395,6 +398,13 @@ impl ServiceContext {
     #[must_use]
     pub fn with_agent_catalog(mut self, catalog: Arc<dyn AgentCatalog>) -> Self {
         self.agents = catalog;
+        self
+    }
+
+    /// Use `scratch` for session scratch directories.
+    #[must_use]
+    pub fn with_scratch(mut self, scratch: Arc<dyn crate::ports::ScratchSpace>) -> Self {
+        self.scratch = scratch;
         self
     }
 

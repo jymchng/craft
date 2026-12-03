@@ -186,6 +186,7 @@ pub async fn worker(parts: WorkerParts<'_>) -> Result<Arc<WorkerHost>, DaemonErr
             executor_id: parts.execution.executor_id,
             executors: Arc::clone(&parts.execution.executors),
             process_manager: Some(Arc::clone(&parts.execution.process_manager)),
+            scratch: parts.execution.scratch.clone(),
         },
         &StackShared {
             clock: Arc::clone(parts.clock),

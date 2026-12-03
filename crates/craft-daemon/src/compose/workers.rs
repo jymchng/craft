@@ -119,6 +119,11 @@ pub fn pool(parts: PoolParts<'_>) -> Result<WorkerPool, DaemonError> {
             .map_err(|e| DaemonError::compose("the worker configuration", e))?,
         executor_id: parts.execution.executor_id,
         managed_root: parts.paths.data_dir().join("workspaces"),
+        scratch_root: parts
+            .execution
+            .scratch
+            .as_ref()
+            .map(|s| s.dirs().root().to_path_buf()),
         name: String::new(),
         capacity: workers.capacity.max(1),
         heartbeat_interval_ms: millis(parts.supervisor_config.heartbeat_interval),

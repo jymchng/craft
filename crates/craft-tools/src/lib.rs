@@ -92,6 +92,7 @@ pub mod error;
 pub mod registry;
 pub mod runtime;
 pub mod schema;
+pub mod scratch;
 pub mod tool;
 
 pub use background::{
@@ -105,6 +106,7 @@ pub use registry::{RegisteredTool, ToolRegistry};
 pub use runtime::{
     ArgumentRecording, ToolRuntime, ToolRuntimeBuilder, ToolRuntimeConfig, ToolRuntimeDeps,
 };
+pub use scratch::ScratchDirs;
 pub use tool::{
     ExecutionMode, OutputSink, PermissionEnv, TimeoutPolicy, Tool, ToolExecContext, ToolLimits,
     ToolMeta, ToolOutput, ToolPermission, parse_args, resolve_in_workspace, shell_effect,

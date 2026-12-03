@@ -347,6 +347,54 @@ runs (the resumed tool reads the approval, not the mode). Child sessions start
 in `default`; `plan` denies `AgentDelegation`, so a plan-mode session cannot
 escape through a child.
 
+## Session scratch directory (policy source `scratch`)
+
+Every session has a private directory under the daemon's state directory
+(`<state>/scratch/<session-id>/`, ADR 0030). Actions confined to it are
+approved without a prompt, as a named and auditable policy source rather than
+a hidden shortcut.
+
+The decision is split so that neither half can be fooled alone:
+
+| Layer | What it establishes |
+|---|---|
+| Tool layer (`craft_tools::ScratchDirs`, `ToolRuntime`) | **Fact.** Resolves the path, or the command's working directory, canonically through `PathGuard` against the calling session's own directory and attaches a `ScratchScope` to the `PermissionRequest` only when it is inside. A symlink that leaves the directory, a directory that was replaced by a symlink, a sensitive file name (`.env`, keys) and any other session's directory produce **no** scope. |
+| Engine (`PolicyEngine::apply_scratch`) | **Decision.** Runs after policy resolution and before the permission mode. It turns an `Ask` into `Allow` with `ReasonKind::Scratch` only when the `Ask` came from the default policy or from the outside-workspace rule. |
+
+Consequences, each covered by `crates/craft-permissions/tests/scratch.rs`:
+
+* a `deny` rule wins, and so does an explicit `ask` rule: the scratch source
+  never overrides a decision somebody wrote down;
+* hazards (substitution, redirection to an unknown place, unparseable
+  commands) keep their `Ask`;
+* the permission mode is applied afterwards, so **plan mode still denies**
+  writes and commands in the scratch directory, and reads stay allowed;
+* a request without a scope is evaluated exactly as before.
+
+What counts as "inside" (`[scratch] auto_approve`):
+
+| Value | Files (`FilesystemRead`, `FilesystemWrite`) | Shell (`ShellExecution`) |
+|---|---|---|
+| `files_and_shell` (default) | the path is inside the directory | the command's working directory is inside, the command has no wrapper (`sudo`, `env`, nested shells) and no hazard, and every word that names a path (contains `/`, including option values such as `--out=/x`) normalises to a place inside; a word with `~` or a URL scheme is never accepted |
+| `files` | as above | follows the usual rules |
+| `off` | follows the usual rules | follows the usual rules |
+
+The scope is part of the request fingerprint, so an approval or permit issued
+for a scratch request cannot be replayed for a different directory.
+
+The audit trail is the ordinary one: `permission.evaluated` carries
+`decision: allow`, `requires_approval: false` and the reason
+`inside the session's scratch directory: approved automatically (policy source: scratch)`.
+
+**This is a convenience boundary, not a sandbox.** A script the agent writes
+to its scratch directory and runs from there executes with the daemon user's
+rights and can reach anything that user can; the check constrains what the
+*command line* names, not what the program does. That is the same trust the
+operator already extends when approving `sh script.sh` in the workspace, minus
+the prompt. Operators who want a prompt for every command set
+`auto_approve = "files"`; `"off"` removes the source entirely. Isolation
+proper is the execution backend's job (containers, remote workers).
+
 ## Who sees `permission.requested`
 
 `permission.*` events are durable session history. The subscription hub
@@ -444,8 +492,14 @@ define them; when it does, `profile.rs` becomes `pub use` re-exports.
 | Secrets in diagnostics | Redactor on targets, explanations, reasons and descriptions; raw target stored only when redaction is a no-op; fingerprints are hashes |
 | Stale worker | `AuthContext::fencing` is stored with the approval for the sink to validate |
 | Resource exhaustion | Command length cap, nesting cap, DP glob matching with bounded input, bounded patterns |
+| Scratch pre-approval used to reach outside (traversal, symlink, another session's directory) | Canonical containment in the tool layer before a scope is attached; the engine re-checks lexically; scopes name one session's directory only; `deny`, explicit `ask`, hazards and plan mode still apply |
 
 ## Testing
+
+`crates/craft-permissions/tests/scratch.rs` covers the `scratch` policy source
+(allowed without a prompt, `deny` and explicit `ask` win, plan mode, hazards,
+wrappers, other directories, fingerprint); `crates/craft-daemon/tests/e2e_scratch.rs`
+drives it end to end.
 
 `crates/craft-permissions/tests/modes.rs` covers permission modes (including
 the property "no mode overrides a policy deny") and offered scopes;

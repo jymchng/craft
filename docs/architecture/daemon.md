@@ -110,6 +110,7 @@ lives in the composition root.
 | `WorkspaceExecutor` | `craft_execution::Executor` | one `LocalExecutor` per workspace root | Routes by root; a path under no recorded workspace is denied before any I/O. `is_sensitive(path)` exposes the routed policy's sensitive-path check (unrouted paths count as sensitive) for paths learned outside the executor |
 | `ExecutorWorkspaceInspector` | `services::WorkspaceInspector` | `WorkspaceExecutor` files + `craft_git` over `ExecutorGitRunner` | Git workspaces list with `git ls-files` (ignore rules apply), others with the executor's walk; status/diff are git-only (`unsupported` otherwise). Sensitive paths are dropped from every view, diff text is redacted, untracked files are read through the executor. Wired in `compose` (`ServiceExtensions`) |
 | `WorkspaceAdmission`, `AdmittingRunner` | `TurnRunner` decorator | workspace records | Admits the assignment's recorded workspace directory before a turn runs |
+| `ScratchStore` | `craft_application::ports::ScratchSpace`; owned sweeper task | `craft_tools::ScratchDirs`, `WorkspaceExecutor`, `SessionRepo` | Session scratch directories under `<state>/scratch` (ADR 0030). `ensure` creates the directory `0700` (refusing a symlink or a file in its place) and admits it as an executor root; `AdmittingRunner` calls it before every turn. `remove` serves `session.delete`. The sweep removes only entries that are real directories directly under the root, are named by a session id, belong to a missing or archived session and are older than `[scratch] orphan_retention_hours`; a failed session lookup never deletes |
 | `RepoConversationSource` | `craft_runtime::context::ConversationSource` | repository ports, executor registry | Project instruction files are read through the executor's path guard |
 | `DurableApprovalSink` | `craft_permissions::ApprovalSink` | `ApprovalRepo`, `UnitOfWork`, `ApprovalService`, `ConfigStore` | ADR 0014 |
 | `StoredPolicyStore` | `craft_permissions::PolicyStore` | `[[permissions.rules]]` + `ConfigStore` | Configured rules are not persisted; grants are |
@@ -183,7 +184,8 @@ belong to the `craft` CLI, which starts this binary.
 | `--trust-project-skills` | Trust the Agent Skills of every workspace (`.agents/skills/`): they enter the model's skill catalog and agent profiles may use them. Without it, project skills are used only when the user activates one for a turn. User skills (`$XDG_CONFIG_HOME/agents/skills`, `~/.agents/skills`) are always trusted. See `docs/extensions/skills.md` |
 
 Directories come from `CraftPaths` (`CRAFT_CONFIG_DIR`, `CRAFT_DATA_DIR`, `CRAFT_STATE_DIR`,
-`CRAFT_RUNTIME_DIR`, then the XDG variables, then the home directory).
+`CRAFT_RUNTIME_DIR`, then the XDG variables, then the home directory). Session scratch
+directories are `CraftPaths::scratch_root()` = `<state>/scratch`, one sub-directory per session.
 
 ### Exit codes
 
@@ -307,6 +309,7 @@ completion, then close. A client that stays subscribed receives the events that 
 | outbox relay (session hub, then the agent-hub projection; ADR 0022) | `RelayHandle` | flushed in step 4, stopped in step 6 |
 | approval sweeper | `SweeperHandle` | step 6 |
 | replay reconciler (finishes replays whose turn ended; `docs/architecture/replay.md`) | `ReconcilerHandle` | step 6 |
+| scratch sweeper (orphaned session scratch directories; first pass at start, then every `[scratch] sweep_interval_seconds`) | `ScratchSweeperHandle` | step 6 |
 | `system.shutdown` watcher, signal listener | `DaemonHandle` | step 9 |
 
 Every channel between them is bounded. A panic inside a turn task is caught by the worker host,
@@ -329,6 +332,14 @@ nothing else (tested: `e2e_isolation`).
   are admitted from the durable `Workspace` record, never from a path supplied by a client or the
   model. Routing is by root, not by caller: confinement of a session to *its own* workspace is the
   tool layer's lexical normalisation (`tool-execution.md` section 6).
+* **Scratch directories.** Each session's scratch directory (`<state>/scratch/<session-id>/`,
+  `0700` under a `0700` root) is admitted as an executor root when the session's turn starts, so
+  it is served like a workspace directory. Only the **calling session's own** directory is ever
+  pre-approved (`permissions-and-approvals.md`, policy source `scratch`); another session's
+  directory is an ordinary outside-workspace path that follows the normal rules. The path
+  contains the session id and nothing else. The pre-approval is not a sandbox: a program run
+  from there has the daemon user's rights. There is no hard quota; the sweep warns above
+  `[scratch] warn_bytes`.
 * **Untrusted repository content.** Project instruction files are read through the executor's
   path guard and rendered as user-authored context that cannot grant permissions. Repository
   configuration layers cannot set `[permissions]`, `[server]` or `[[providers]]`.

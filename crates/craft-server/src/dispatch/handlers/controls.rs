@@ -50,7 +50,10 @@ async fn session_dto(
         .attachments
         .list_by_session(&v.value.id, true)
         .await?;
-    crate::mapping::session::session(v, u32::try_from(attached.len()).unwrap_or(u32::MAX))
+    let mut dto =
+        crate::mapping::session::session(v, u32::try_from(attached.len()).unwrap_or(u32::MAX))?;
+    crate::mapping::session::apply_scratch(&mut dto, &v.value.id, call.svc.ctx.scratch.as_ref());
+    Ok(dto)
 }
 
 pub(crate) async fn handle(call: &Call<'_>, request: Request) -> HandlerResult<Response> {

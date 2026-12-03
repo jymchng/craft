@@ -95,6 +95,9 @@ Derived files: `craft.db` (data dir), `craft.sock`, `craftd.pid`, `craftd.lock`
 accessible to group or others. Verifying that the directory is owned by the
 current user is the responsibility of the daemon, which holds the lock file.
 
+Session scratch directories live in `scratch/<session-id>/` under the state
+directory (`CraftPaths::scratch_root`, owner-only; see `[scratch]`).
+
 ## Credential references
 
 Wherever a credential is needed, configuration holds a reference:
@@ -356,6 +359,21 @@ File snapshots for `session.rewind` (`docs/architecture/checkpoints-and-rewind.m
 | `skip_binary` | boolean | `false` | Record binary files as not restorable instead of storing them. |
 | `ignored_dirs` | list of strings | `[".git"]` | Paths below a directory with one of these names are never snapshotted. |
 
+### `[scratch]`
+
+Session scratch directories (`docs/adr/0030-session-scratch-workspace.md`).
+Every session gets `<state>/scratch/<session-id>/` (mode `0700`), created
+before its first turn; the model is told the path. Daemon-level only: a
+repository or workspace layer cannot set this section.
+
+| Key | Type | Default | Description |
+|-----|------|---------|-------------|
+| `enabled` | boolean | `true` | Give sessions a scratch directory. `false`: nothing is created, the model is not told about one, `Session.scratch_dir` is absent and the sweep does not run (existing directories are left alone). |
+| `auto_approve` | `files_and_shell`, `files`, `off` | `files_and_shell` | What is approved without a prompt inside the session's own directory (policy source `scratch`): file reads and writes plus commands confined to it, files only, or nothing. `deny` rules, explicit `ask` rules and plan mode always win. See `docs/architecture/permissions-and-approvals.md`. |
+| `orphan_retention_hours` | integer | `168` | A directory whose session no longer exists or is archived is removed once nothing in it changed for this long (1 to 8760). |
+| `sweep_interval_seconds` | integer | `3600` | How often the daemon looks for such directories (60 to 86400). It also looks once at start. |
+| `warn_bytes` | integer | `1073741824` | The sweep logs a warning for a directory larger than this. `0` disables the warning. There is no hard quota. |
+
 ## Example
 
 ```toml
@@ -417,6 +435,7 @@ Loading fails if any diagnostic is an error.
 | Non-loopback bind without `allow_remote`; `allow_remote` without token auth | error |
 | `lease_ttl_seconds <= heartbeat_interval_seconds`; worker timeout above the shutdown deadline | error |
 | Missing required fields (`database.url` for postgres, `command` for stdio MCP, ...) | error |
+| `scratch.orphan_retention_hours` or `scratch.sweep_interval_seconds` out of range | error |
 | Lease shorter than interval x missed-heartbeat threshold | warning |
 | `permissions.default_policy = "allow"`, redaction disabled, plain-http provider URL | warning |
 | Repository layer tried to set a section it is not trusted with | warning |

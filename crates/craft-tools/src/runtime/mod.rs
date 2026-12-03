@@ -152,6 +152,7 @@ pub struct ToolRuntime {
     pub(crate) redactor: Arc<Redactor>,
     pub(crate) metrics: Option<Arc<MetricsRegistry>>,
     pub(crate) file_hook: Option<Arc<dyn FileMutationHook>>,
+    pub(crate) scratch: Option<crate::scratch::ScratchDirs>,
     pub(crate) process_managers: RwLock<HashMap<ExecutorId, Arc<ProcessManager>>>,
     pub(crate) background: RwLock<Option<BackgroundParts>>,
     pub(crate) config: ToolRuntimeConfig,
@@ -216,6 +217,7 @@ impl ToolRuntime {
             redactor: None,
             metrics: None,
             file_hook: None,
+            scratch: None,
             config: ToolRuntimeConfig::default(),
         }
     }
@@ -289,6 +291,7 @@ pub struct ToolRuntimeBuilder {
     redactor: Option<Arc<Redactor>>,
     metrics: Option<Arc<MetricsRegistry>>,
     file_hook: Option<Arc<dyn FileMutationHook>>,
+    scratch: Option<crate::scratch::ScratchDirs>,
     config: ToolRuntimeConfig,
 }
 
@@ -339,6 +342,15 @@ impl ToolRuntimeBuilder {
         self
     }
 
+    /// Recognise calls that stay inside the calling session's scratch
+    /// directory (ADR 0030) and say so on the permission request. Without it
+    /// no request ever carries a scratch scope.
+    #[must_use]
+    pub fn scratch(mut self, dirs: crate::scratch::ScratchDirs) -> Self {
+        self.scratch = Some(dirs);
+        self
+    }
+
     /// Replace the configuration.
     #[must_use]
     pub fn config(mut self, config: ToolRuntimeConfig) -> Self {
@@ -371,6 +383,7 @@ impl ToolRuntimeBuilder {
             redactor,
             metrics: self.metrics,
             file_hook: self.file_hook,
+            scratch: self.scratch,
             process_managers: RwLock::new(HashMap::new()),
             background: RwLock::new(None),
             config: self.config,

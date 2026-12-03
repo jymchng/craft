@@ -210,6 +210,7 @@ Added **within protocol version 1**: `PROTOCOL_VERSION` is unchanged.
 | Methods `session.set_permission_mode`, `permission.list_policies` | New methods; consult `system.capabilities`. |
 | Event type `session.permission_mode.changed` (`PermissionModeChangedPayload`) | New type; old clients skip it. |
 | `Session.permission_mode` | Optional field; absent from older servers (treat as `default`). |
+| `Session.scratch_dir` | Optional string: the absolute path, **on the daemon's host**, of the session's scratch directory (ADR 0030). Absent from older servers and when `[scratch] enabled = false`; not carried by `SessionSummary` or by event payloads. Informational: the directory is created before the session's first turn, so the path may not exist yet; a client on another host cannot open it. Clients that do not know the field ignore it. |
 | `ApprovalRequest.offered_scopes` | Optional field (`["once", ...]`); absent from older servers (treat as `["once"]`). |
 | `PermissionDecisionResult.grant` (`GrantResult`) | Optional field; present only when a non-`once` scope was requested. |
 | `permission.approve` with `scope` other than `once` | Previously always `unsupported_capability`; now accepted when the scope is offered, `validation_error` otherwise. |

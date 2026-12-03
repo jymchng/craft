@@ -329,6 +329,7 @@ pub fn settings() -> craft_runtime::worker::remote::WorkerSettings {
         config: serde_json::json!({}),
         executor_id: craft_domain::ids::ExecutorId::new(),
         managed_root: std::path::PathBuf::from("/nonexistent"),
+        scratch_root: None,
         name: "test".into(),
         capacity: 4,
         heartbeat_interval_ms: 10_000,

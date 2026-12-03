@@ -16,7 +16,7 @@ use craft_observability::Redactor;
 use tokio::sync::mpsc;
 
 use super::storage::create_private_dir;
-use crate::adapters::{GitWorkspaceOps, WorkspaceAdmission, WorkspaceExecutor};
+use crate::adapters::{GitWorkspaceOps, ScratchStore, WorkspaceAdmission, WorkspaceExecutor};
 use crate::error::DaemonError;
 
 /// Bound of the process-event channel between the manager and the recorder.
@@ -39,6 +39,8 @@ pub struct Execution {
     pub workspace_ops: Arc<dyn WorkspaceOps>,
     /// Admission of recorded workspaces to the executor.
     pub admission: WorkspaceAdmission,
+    /// Session scratch directories (`None`: `[scratch] enabled = false`).
+    pub scratch: Option<ScratchStore>,
 }
 
 impl std::fmt::Debug for Execution {
@@ -106,6 +108,20 @@ pub async fn build(
         Arc::new(GitWorkspaceOps::new(manager, Arc::clone(&executor)));
     let admission = WorkspaceAdmission::new(Arc::clone(&ports.workspaces), Arc::clone(&executor));
 
+    // Session scratch directories live under the state directory (ADR 0030).
+    // The root is created here, so a broken state directory fails the start
+    // and not the first turn; session directories are created lazily.
+    let scratch = if config.scratch.enabled {
+        let root = paths.scratch_root();
+        create_scratch_root(&root).await?;
+        Some(ScratchStore::new(
+            craft_tools::ScratchDirs::new(root),
+            Arc::clone(&executor),
+        ))
+    } else {
+        None
+    };
+
     Ok(Execution {
         executor,
         executor_id,
@@ -114,5 +130,26 @@ pub async fn build(
         process_events,
         workspace_ops,
         admission,
+        scratch,
     })
+}
+
+/// Create the scratch root owner-only, and re-assert the mode of an existing
+/// one: unlike a workspace directory, nobody but the daemon has a reason to
+/// widen it.
+async fn create_scratch_root(root: &std::path::Path) -> Result<(), DaemonError> {
+    create_private_dir(root).await?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        tokio::fs::set_permissions(root, std::fs::Permissions::from_mode(0o700))
+            .await
+            .map_err(|e| {
+                DaemonError::Storage(format!(
+                    "cannot restrict the scratch directory `{}`: {e}",
+                    root.display()
+                ))
+            })?;
+    }
+    Ok(())
 }

@@ -177,8 +177,13 @@ pub(crate) async fn handle(call: &Call<'_>, request: Request) -> HandlerResult<R
                 .iter()
                 .map(session_map::attachment)
                 .collect::<HandlerResult<Vec<_>>>()?;
-            let session_dto =
+            let mut session_dto =
                 session_map::session(&stored, u32::try_from(connected.len()).unwrap_or(u32::MAX))?;
+            session_map::apply_scratch(
+                &mut session_dto,
+                &stored.value.id,
+                call.svc.ctx.scratch.as_ref(),
+            );
             Response::EventSnapshot(EventSnapshotResult {
                 snapshot: snapshot(&view, session_dto, attachments, p.max_turns, p.max_items)?,
             })

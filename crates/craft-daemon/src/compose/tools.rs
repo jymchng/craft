@@ -135,6 +135,7 @@ pub fn build(
             executor_id: execution.executor_id,
             executors: Arc::clone(&execution.executors),
             process_manager: Some(Arc::clone(&execution.process_manager)),
+            scratch: execution.scratch.clone(),
         },
         &StackShared {
             clock: Arc::clone(&ctx.clock),

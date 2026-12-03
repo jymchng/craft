@@ -130,6 +130,9 @@ pub struct Composition {
     pub skills: SkillsAdapter,
     /// Checkpoints and rewind (ADR 0021).
     pub rewind: Arc<craft_application::services::RewindService>,
+    /// Session scratch directories and their sweep settings (`None`:
+    /// `[scratch] enabled = false`).
+    pub scratch: Option<(crate::adapters::ScratchStore, crate::adapters::SweepConfig)>,
 }
 
 impl std::fmt::Debug for Composition {
@@ -184,8 +187,7 @@ pub async fn build(
     // API) and the application (grants after `permission.approve`, the
     // policy listing): configured rule ids must be the same in both.
     let policies = tools::policy_store(config, &storage, clock.now())?;
-    let ctx = Arc::new(
-        ServiceContext::new(
+    let mut service_context = ServiceContext::new(
             storage.ports.clone(),
             Collaborators {
                 runtime_control: Arc::clone(&supervisor) as _,
@@ -200,9 +202,13 @@ pub async fn build(
                 delegation_timeouts: agents::delegation_timeouts(config),
                 ..ServiceLimits::default()
             },
-        )
-        .with_agent_catalog(agents::catalog(config)?),
-    );
+    )
+    .with_agent_catalog(agents::catalog(config)?);
+    if let Some(scratch) = &execution.scratch {
+        // `Session.scratch_dir` and removal with `session.delete` (ADR 0030).
+        service_context = service_context.with_scratch(Arc::new(scratch.clone()));
+    }
+    let ctx = Arc::new(service_context);
     let checkpoints = checkpoints::build(&config.checkpoints, paths, &ctx, &storage)?;
     let providers = providers::build(config, &redactor, Some(&metrics)).await?;
 
@@ -308,6 +314,12 @@ pub async fn build(
         }
     };
 
+    let scratch = execution.scratch.clone().map(|store| {
+        (
+            store,
+            crate::adapters::SweepConfig::from_config(&config.scratch),
+        )
+    });
     let process_control: Arc<dyn ProcessControl> = Arc::new(
         ManagedProcessControl::new(
             Arc::clone(&ctx),
@@ -339,5 +351,6 @@ pub async fn build(
         mcp,
         skills,
         rewind: checkpoints.service,
+        scratch,
     })
 }

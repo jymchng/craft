@@ -158,6 +158,7 @@ pub use broker::{
 };
 pub use engine::{
     Decision, Evaluation, PLAN_MODE_REASON, PartEvaluation, PolicyEngine, PolicyRule, ReasonKind,
+    SCRATCH_REASON, ScratchPolicy,
 };
 pub use error::{AuditError, PermissionError, SinkError, StoreError};
 pub use grant::{
@@ -165,7 +166,7 @@ pub use grant::{
     grant_rules_for_approval, offered_scopes,
 };
 pub use permit::{ExecutionPermit, PermitError, PermitSource, request_fingerprint};
-pub use request::{AuthContext, PermissionRequest, RequestScope, Target};
+pub use request::{AuthContext, PermissionRequest, RequestScope, ScratchScope, Target};
 pub use sink::{
     ApprovalRecord, ApprovalSink, ApprovalSubject, DecisionApplied, DecisionRequest,
     InMemoryApprovalSink, apply_decision,

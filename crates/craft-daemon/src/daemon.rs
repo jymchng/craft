@@ -17,8 +17,8 @@
 //!    runs `RecoveryService::recover`): fence what the previous incarnation
 //!    left, keep pending approvals pending, mark interrupted side effects for
 //!    intervention, resume what is safe;
-//! 8. start the outbox relay, the approval sweeper and the delegation
-//!    timeout sweeper;
+//! 8. start the outbox relay, the approval sweeper, the delegation timeout
+//!    sweeper and the scratch sweeper;
 //! 9. open the durable API token store, import the configured token, bind
 //!    and serve (unix socket, optional TCP);
 //! 10. write the pid file (only now: its presence means "serving").
@@ -290,6 +290,7 @@ impl Daemon {
             sweeper: None,
             replays: None,
             delegation_sweeper: None,
+            scratch_sweeper: None,
             server: None,
             pid: None,
             lock: Some(lock),
@@ -433,6 +434,14 @@ impl Daemon {
         );
         // Times out delegations past their wall-clock limit.
         running.delegation_sweeper = Some(composition.services.start_delegation_sweeper());
+        // Removes the scratch directories of deleted and archived sessions
+        // once they are stale (ADR 0030). First pass now, then periodically.
+        if let Some((scratch, sweep)) = &composition.scratch {
+            running.scratch_sweeper = Some(scratch.start_sweeper(
+                Arc::clone(&composition.services.ctx.ports.sessions),
+                *sweep,
+            ));
+        }
         composition.background.start();
         let swept = composition.background.sweep_logs().await;
         if swept > 0 {
@@ -543,6 +552,7 @@ struct Running {
     sweeper: Option<SweeperHandle>,
     replays: Option<craft_application::services::debug::ReconcilerHandle>,
     delegation_sweeper: Option<DelegationSweeperHandle>,
+    scratch_sweeper: Option<crate::adapters::ScratchSweeperHandle>,
     server: Option<ServerHandle>,
     pid: Option<PidFile>,
     lock: Option<DaemonLock>,
@@ -762,6 +772,16 @@ impl Running {
                     .await
                     .unwrap_or(false);
                 report.sweeper_graceful &= graceful;
+            }
+            if let Some(sweeper) = self.scratch_sweeper.take() {
+                let budget = remaining(STORAGE_RESERVE);
+                let _ = self
+                    .bounded(
+                        "scratch sweeper",
+                        budget + FAST_STEP_GRACE,
+                        sweeper.shutdown(budget),
+                    )
+                    .await;
             }
 
             // 7. executors.

@@ -156,7 +156,7 @@ request never undoes persisted effects; to stop agent work use `session.interrup
 | Method | Params | Result | Auth / access | Idempotency | Notes |
 |---|---|---|---|---|---|
 | `session.create` | `SessionCreateParams` | `SessionResult` | authenticated | `keyed` | The session is persisted before its first turn can start. |
-| `session.get` | `SessionGetParams` | `SessionResult` | session observer | `read_only` |  |
+| `session.get` | `SessionGetParams` | `SessionResult` | session observer | `read_only` | `Session.scratch_dir` (every method that returns a `Session`, and the subscribe snapshot) is the absolute path of the session's scratch directory on the daemon's host, when scratch directories are enabled (ADR 0030). |
 | `session.list` | `SessionListParams` | `SessionListResult` | authenticated | `read_only` | Filters per PRD 6.3 (project, workspace, status, mode, agent, parent, dates, owner, tags, archived); sort by `last_activity` (default), `created_at`, `name`, `status`. With the agent-hub store (the daemon always has one) each item also carries the **calling principal's** `attention` and `seen_sequence`, the daemon-kept `activity` line and the `usage` aggregate (see [`feed.*` and `hub.*`](#feed-and-hub-agent-hub)); `title_source` is always present. |
 | `session.update` | `SessionUpdateParams` | `SessionResult` | session editor | `natural` | Patch semantics and `expected_revision`, as `project.update`. |
 | `session.archive` | `SessionIdParams` | `SessionResult` | session editor | `natural` | Removes from active listings; history is kept. |

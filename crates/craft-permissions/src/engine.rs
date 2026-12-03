@@ -68,7 +68,7 @@ use crate::matcher::{
     Hazard, NetTarget, NormalizedPath, Origin, Segment, TargetPattern, canonical_command,
     normalize_path, parse_command,
 };
-use crate::request::{PermissionRequest, Target};
+use crate::request::{PermissionRequest, ScratchScope, Target};
 
 /// Outcome of an evaluation.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -161,7 +161,28 @@ pub enum ReasonKind {
     /// The session's permission mode decided (plan mode denied a mutation,
     /// accept-edits or bypass pre-approved an action policy would ask about).
     PermissionMode,
+    /// The action stays inside the session's own scratch directory and the
+    /// default policy would have asked (policy source `scratch`, ADR 0030).
+    Scratch,
 }
+
+/// What a [`ScratchScope`] pre-approves.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ScratchPolicy {
+    /// Nothing: a scope on a request is ignored.
+    #[default]
+    Off,
+    /// File reads and writes inside the scratch directory.
+    Files,
+    /// Files, plus shell commands that run in the scratch directory, use no
+    /// construct the tokenizer cannot interpret and name no path outside it.
+    FilesAndShell,
+}
+
+/// The reason text of a scratch pre-approval.
+pub const SCRATCH_REASON: &str =
+    "inside the session's scratch directory: approved automatically (policy source: scratch)";
 
 /// Evaluation of one unit (a sub-command, a path, a URL).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -298,6 +319,7 @@ pub struct PolicyEngine {
     redactor: Arc<Redactor>,
     mode: PermissionMode,
     bypass_enabled: bool,
+    scratch: ScratchPolicy,
 }
 
 /// The model-visible reason of a plan-mode denial.
@@ -316,6 +338,82 @@ fn truncate(s: &str, max: usize) -> String {
     }
 }
 
+/// Lexical backstop for a [`ScratchScope::Path`]: the (already canonical)
+/// target must normalise to a path inside `dir`.
+fn path_in_scratch(raw: &str, dir: &str) -> bool {
+    let Ok(dir) = normalize_path(dir, None) else {
+        return false;
+    };
+    dir.as_str() != "/" && normalize_path(raw, Some(&dir)).is_ok_and(|p| p.is_within(&dir))
+}
+
+/// Whether `line`, run in `cwd`, stays inside the scratch directory `dir` as
+/// far as its text can tell.
+///
+/// Requirements: the tokenizer raised no hazard (so there is no redirection,
+/// substitution, expansion, nested shell, assignment or background job), the
+/// working directory is inside `dir`, no sub-command starts with a wrapper
+/// (`sudo`, `env`, `xargs`, ...), and every word that names a path stays
+/// inside `dir` ([`word_in_scratch`]).
+///
+/// This is deliberately not a sandbox: what a program does with its
+/// arguments, and what a script in the directory contains, cannot be seen
+/// here.
+fn command_in_scratch(line: &str, dir: &str, cwd: &str) -> bool {
+    let (Ok(dir), Ok(cwd)) = (normalize_path(dir, None), normalize_path(cwd, None)) else {
+        return false;
+    };
+    if dir.as_str() == "/" || !cwd.is_within(&dir) {
+        return false;
+    }
+    let parsed = parse_command(line);
+    if !parsed.hazards.is_empty() || parsed.segments.iter().any(|s| s.origin != Origin::Direct) {
+        return false;
+    }
+    let mut any = false;
+    for seg in parsed.direct_segments() {
+        any = true;
+        let Some(program) = seg.argv.first() else {
+            return false;
+        };
+        let head = program.rsplit('/').next().unwrap_or(program);
+        if WRAPPERS.contains(&head) {
+            return false;
+        }
+        if !seg.argv.iter().all(|w| word_in_scratch(w, &dir, &cwd)) {
+            return false;
+        }
+    }
+    any
+}
+
+/// Whether one word of a command is harmless for the scratch boundary: it
+/// names no path, or only paths that normalise (relative ones against `cwd`)
+/// to something inside `dir`.
+///
+/// A word names a path when it contains `/` or is `.` / `..`. Option values
+/// are checked too: the text after `=` (`--out=/x`), each piece of a
+/// `:`-separated list, and for a `-` option without `=` the text from its
+/// first `/` (`-I/usr/include`). Words with a URL scheme or a `~` are never
+/// accepted.
+fn word_in_scratch(word: &str, dir: &NormalizedPath, cwd: &NormalizedPath) -> bool {
+    if word.contains("://") || word.contains('~') || word.contains('\0') {
+        return false;
+    }
+    let inside = |text: &str| {
+        text.split(':').all(|piece| {
+            let names_path = piece.contains('/') || piece == "." || piece == "..";
+            !names_path || normalize_path(piece, Some(cwd)).is_ok_and(|p| p.is_within(dir))
+        })
+    };
+    match word.split_once('=') {
+        // `--out=/x`, `of=/x`: both sides must be harmless.
+        Some((key, value)) => inside(key.trim_start_matches('-')) && inside(value),
+        None if word.starts_with('-') => word.find('/').is_none_or(|i| inside(&word[i..])),
+        None => inside(word),
+    }
+}
+
 impl PolicyEngine {
     /// An engine with no rules. `default` applies when nothing matches; the
     /// product default is [`PolicyEffect::Ask`].
@@ -327,7 +425,16 @@ impl PolicyEngine {
             redactor,
             mode: PermissionMode::Default,
             bypass_enabled: false,
+            scratch: ScratchPolicy::Off,
         }
+    }
+
+    /// Honour [`ScratchScope`]s on requests according to `policy`. The
+    /// default is [`ScratchPolicy::Off`].
+    #[must_use]
+    pub const fn with_scratch(mut self, policy: ScratchPolicy) -> Self {
+        self.scratch = policy;
+        self
     }
 
     /// Evaluate in the session's permission `mode`. `bypass_enabled` is the
@@ -443,7 +550,51 @@ impl PolicyEngine {
         out.tool_id = req.tool_id.clone();
         out.evaluated_at = now;
         out.risk_level = out.risk_level.max(req.base_risk());
+        let out = self.apply_scratch(req, out);
         self.apply_mode(req, out)
+    }
+
+    /// Apply the session's scratch scope to a policy evaluation, before the
+    /// permission mode. It only ever turns an `Ask` into an `Allow`, and
+    /// only an `Ask` nobody configured: one that came from the default
+    /// policy, or from the rule that a category-wide allow does not reach
+    /// outside the workspace. A `Deny`, an explicit `Ask` rule, a hazard and
+    /// an uninterpretable target are left alone.
+    fn apply_scratch(&self, req: &PermissionRequest, mut e: Evaluation) -> Evaluation {
+        let Some(scope) = &req.scratch else {
+            return e;
+        };
+        if e.decision != Decision::Ask
+            || !matches!(
+                e.reason_kind,
+                ReasonKind::DefaultPolicy | ReasonKind::OutsideWorkspace
+            )
+        {
+            return e;
+        }
+        let covered = match (scope, &req.target, req.category) {
+            (
+                ScratchScope::Path { dir },
+                Target::Path(raw),
+                PermissionCategory::FilesystemRead | PermissionCategory::FilesystemWrite,
+            ) => self.scratch != ScratchPolicy::Off && path_in_scratch(raw, dir),
+            (
+                ScratchScope::Command { dir, cwd },
+                Target::Command(line),
+                PermissionCategory::ShellExecution,
+            ) => self.scratch == ScratchPolicy::FilesAndShell && command_in_scratch(line, dir, cwd),
+            _ => false,
+        };
+        if covered {
+            e.decision = Decision::Allow;
+            e.reason_kind = ReasonKind::Scratch;
+            SCRATCH_REASON.clone_into(&mut e.reason);
+            e.expires_at = None;
+            for p in e.parts.iter_mut().filter(|p| !p.extracted) {
+                p.decision = Decision::Allow;
+            }
+        }
+        e
     }
 
     /// Apply the permission mode to a policy evaluation. Never touches a

@@ -266,6 +266,14 @@ Without a `CostEstimator` the cost budget is not enforced.
    the bodies of skills activated for the turn (`TurnAssignment::activated_skills`) or by the
    profile; activated skills' `allowed-tools` can only narrow `tool_specs` (fixed at turn start).
    See `docs/extensions/skills.md`.
+   One kind of snippet is **not** untrusted text: `SnippetKind::Environment` is written by Craft
+   itself and rendered first, as its own `## <title>` section outside the user-authored block.
+   Only code in the daemon's composition can add such a contributor. Today there is one,
+   `ScratchWorkspace` (`context/scratch.rs`, ADR 0030): it tells the model the absolute path of
+   the session's scratch directory, what it is for, which actions there need no approval (worded
+   after `[scratch] auto_approve`) and that it may be cleared after the session. It contributes
+   nothing when the turn's workspace runs on another executor or when the directory is not a real
+   directory, so the model is never pointed at a place it cannot use.
 
 Token counting is a trait (`TokenCounter`): `chars / 4` by default, wrapped by
 `CalibratedCounter` which learns the ratio from provider-reported input tokens.

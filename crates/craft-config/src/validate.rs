@@ -896,6 +896,19 @@ impl CraftConfig {
                 ));
             }
         }
+        let sc = &self.scratch;
+        if !(1..=8760).contains(&sc.orphan_retention_hours) {
+            out.push(Diagnostic::error(
+                "scratch.orphan_retention_hours",
+                "must be between 1 and 8760",
+            ));
+        }
+        if !(60..=86_400).contains(&sc.sweep_interval_seconds) {
+            out.push(Diagnostic::error(
+                "scratch.sweep_interval_seconds",
+                "must be between 60 and 86400",
+            ));
+        }
     }
 }
 
@@ -935,6 +948,39 @@ mod tests {
                 .iter()
                 .any(|d| d.path == "execution.background.max_tasks_per_session")
         );
+    }
+
+    #[test]
+    fn scratch_ranges_are_validated() {
+        let mut c = CraftConfig::default();
+        c.scratch.orphan_retention_hours = 0;
+        c.scratch.sweep_interval_seconds = 5;
+        let paths: Vec<String> = errors(&c).into_iter().map(|d| d.path).collect();
+        assert!(paths.contains(&"scratch.orphan_retention_hours".to_owned()));
+        assert!(paths.contains(&"scratch.sweep_interval_seconds".to_owned()));
+        c.scratch = ScratchConfig {
+            orphan_retention_hours: 8760,
+            sweep_interval_seconds: 86_400,
+            warn_bytes: 0,
+            ..ScratchConfig::default()
+        };
+        assert!(errors(&c).is_empty());
+    }
+
+    #[test]
+    fn scratch_section_parses_and_rejects_unknown_modes() {
+        let c: CraftConfig = toml::from_str(
+            "[scratch]\nenabled = false\nauto_approve = \"files\"\norphan_retention_hours = 24\n",
+        )
+        .unwrap();
+        assert!(!c.scratch.enabled);
+        assert_eq!(c.scratch.auto_approve, ScratchAutoApprove::Files);
+        assert_eq!(c.scratch.orphan_retention_hours, 24);
+        assert_eq!(c.scratch.sweep_interval_seconds, 3600);
+        assert!(toml::from_str::<CraftConfig>("[scratch]\nauto_approve = \"everything\"\n").is_err());
+        let d = ScratchConfig::default();
+        assert!(d.enabled);
+        assert_eq!(d.auto_approve, ScratchAutoApprove::FilesAndShell);
     }
 
     #[test]

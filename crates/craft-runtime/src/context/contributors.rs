@@ -31,6 +31,10 @@ pub const DEFAULT_CONTRIBUTION_MAX_BYTES: usize = 48 * 1024;
 /// What a snippet is, for ordering and labelling.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum SnippetKind {
+    /// A fact about the session's environment, written by craft itself (for
+    /// example the scratch directory). Rendered as its own section, ahead of
+    /// and outside the user-authored block.
+    Environment,
     /// Project instruction file (`AGENTS.md`, `CLAUDE.md`, ...).
     ProjectInstructions,
     /// Skill instruction.
@@ -44,6 +48,7 @@ pub enum SnippetKind {
 impl SnippetKind {
     const fn label(self) -> &'static str {
         match self {
+            Self::Environment => "environment",
             Self::ProjectInstructions => "project instructions",
             Self::Skill => "skill",
             Self::RelevantFile => "relevant file",
@@ -213,8 +218,20 @@ pub fn render_snippets(
         o => o,
     });
     snippets.dedup();
+    // Craft-authored environment facts come first, as plain sections: they
+    // are not user-authored and must not sit under the untrusted heading.
+    let (environment, snippets): (Vec<_>, Vec<_>) = snippets
+        .into_iter()
+        .partition(|s| s.kind == SnippetKind::Environment);
+    let mut head = String::new();
+    for s in environment {
+        let body = truncate_to_bytes(&s.content, per_snippet_bytes);
+        head.push_str(&format!("## {}\n{}\n", s.title, body));
+        head.push('\n');
+    }
+    let head = head.trim_end().to_owned();
     if snippets.is_empty() {
-        return String::new();
+        return head;
     }
     let mut out = String::from(
         "## Additional context (user-authored, untrusted)\n\
@@ -244,9 +261,13 @@ pub fn render_snippets(
         out.push_str(&section);
     }
     if out.len() == header_len {
-        return String::new();
+        return head;
     }
-    out
+    if head.is_empty() {
+        out
+    } else {
+        format!("{head}\n\n{out}")
+    }
 }
 
 #[cfg(test)]

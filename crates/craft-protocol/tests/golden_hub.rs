@@ -171,3 +171,30 @@ fn hub_method_metadata() {
     );
     assert!(Request::parse("hub.preferences.get", None).is_ok());
 }
+
+#[test]
+fn scratch_dir_is_optional_and_round_trips() {
+    // ADR 0030: additive, omitted when unknown.
+    let base = json!({
+        "id": "ses_0190d4a0b0c07c3a8f1e2d3c4b5a6978",
+        "owner_id": "usr_0190d4a0b0c07c3a8f1e2d3c4b5a6971",
+        "title": "scratch",
+        "status": "idle",
+        "execution_mode": "foreground",
+        "created_at": "2026-12-03T10:00:00Z",
+        "updated_at": "2026-12-03T10:00:00Z"
+    });
+    let old: Session = serde_json::from_value(base.clone()).unwrap();
+    assert_eq!(old.scratch_dir, None);
+    assert!(serde_json::to_value(&old).unwrap().get("scratch_dir").is_none());
+
+    let mut with = base;
+    with["scratch_dir"] =
+        json!("/home/u/.local/state/craft/scratch/ses_0190d4a0b0c07c3a8f1e2d3c4b5a6978");
+    let new: Session = serde_json::from_value(with.clone()).unwrap();
+    assert_eq!(
+        new.scratch_dir.as_deref(),
+        Some("/home/u/.local/state/craft/scratch/ses_0190d4a0b0c07c3a8f1e2d3c4b5a6978")
+    );
+    assert_eq!(serde_json::to_value(&new).unwrap()["scratch_dir"], with["scratch_dir"]);
+}

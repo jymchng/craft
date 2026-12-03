@@ -134,16 +134,17 @@ impl Tool for ShellBgStart {
     ) -> Result<ToolPermission, ToolError> {
         let a: StartArgs = parse_args(args)?;
         let input = CommandInput::from_args(a.command, a.argv, self.policy)?;
-        if let Some(cwd) = &a.cwd {
-            env.resolve_path(cwd)?;
-        }
+        // Must be a valid path; it also tells the runtime where the command
+        // runs (scratch scope, ADR 0030).
+        let cwd = env.command_cwd(a.cwd.as_deref())?;
         let line = input.policy_line();
         let risk = classify_risk(&line);
         let shown: String = line.chars().take(300).collect();
         Ok(
             ToolPermission::new(PermissionCategory::ShellExecution, Target::Command(line))
                 .risk(risk)
-                .describe(format!("Start background process: {shown}")),
+                .describe(format!("Start background process: {shown}"))
+                .in_dir(cwd),
         )
     }
 

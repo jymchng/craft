@@ -102,7 +102,13 @@ The tool layer supplies facts, the engine decides:
   result lies inside the session's own scratch directory, attaches a
   `ScratchScope` to the `PermissionRequest`: `Path { dir }` for a file tool,
   `Command { dir, cwd }` for a shell command whose working directory is
-  inside. The scope takes part in the permit fingerprint.
+  inside. The scope takes part in the permit fingerprint. The canonical
+  resolution is the *proof* that the target is inside; the directories the
+  scope then carries are spelled the way the request's target is spelled
+  (the configured root, not its canonical form), because the engine compares
+  them lexically with that target. A state directory reached through a
+  symlink therefore works, and a target that only *looks* inside never gets
+  a scope in the first place.
 * The engine applies the scope **after policy resolution and before the
   permission mode**. It only turns an `Ask` into an `Allow`, and only when the
   `Ask` came from the default policy (or from the outside-the-workspace rule):

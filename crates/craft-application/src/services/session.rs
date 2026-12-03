@@ -565,6 +565,16 @@ impl SessionService {
                     .sessions
                     .delete(id, current.revision, tombstone)
                     .await?;
+                // The scratch directory goes with the session (ADR 0030).
+                // Best effort: the session is already gone, and the scratch
+                // sweep removes whatever is left of an unknown session.
+                if let Err(e) = self.ctx.scratch.remove(id).await {
+                    tracing::warn!(
+                        session_id = %id,
+                        error = %e,
+                        "could not remove the scratch directory of a deleted session"
+                    );
+                }
                 Ok(())
             })
             .await

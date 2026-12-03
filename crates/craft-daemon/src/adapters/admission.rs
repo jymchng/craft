@@ -13,7 +13,9 @@
 //!
 //! [`AdmittingRunner`] applies the second rule to every turn assignment: it
 //! re-reads the workspace record, checks that the assignment's root is the
-//! recorded directory, admits it, and only then runs the turn.
+//! recorded directory, admits it, and only then runs the turn. With a
+//! [`ScratchStore`] it also creates the session's scratch directory and admits
+//! it (ADR 0030); that directory is derived from the session id alone.
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -25,6 +27,7 @@ use craft_runtime::seam::{SteerInbox, TurnAssignment, TurnEnd, TurnRunner};
 use tokio_util::sync::CancellationToken;
 
 use super::executors::WorkspaceExecutor;
+use super::scratch::ScratchStore;
 
 /// Error code of a turn whose workspace directory cannot be used.
 pub const WORKSPACE_UNAVAILABLE_CODE: &str = "workspace_unavailable";
@@ -72,13 +75,26 @@ impl WorkspaceAdmission {
 pub struct AdmittingRunner {
     inner: Arc<dyn TurnRunner>,
     admission: WorkspaceAdmission,
+    scratch: Option<ScratchStore>,
 }
 
 impl AdmittingRunner {
     /// Admit through `admission`, then run with `inner`.
     #[must_use]
     pub fn new(inner: Arc<dyn TurnRunner>, admission: WorkspaceAdmission) -> Self {
-        Self { inner, admission }
+        Self {
+            inner,
+            admission,
+            scratch: None,
+        }
+    }
+
+    /// Also create and admit the session's scratch directory before each
+    /// turn (ADR 0030).
+    #[must_use]
+    pub fn with_scratch(mut self, scratch: ScratchStore) -> Self {
+        self.scratch = Some(scratch);
+        self
     }
 
     async fn check(&self, assignment: &TurnAssignment) -> Result<(), TurnEnd> {
@@ -96,6 +112,21 @@ impl AdmittingRunner {
             return Err(fail(
                 "the assigned workspace root is not the recorded workspace directory".to_owned(),
             ));
+        }
+        if let Some(scratch) = &self.scratch {
+            // Lazy, idempotent creation: this is the one place every kind of
+            // session passes before its tools run. A turn does not fail
+            // because its scratch directory is unavailable; the model is
+            // then simply not told about one.
+            let session = assignment.token.session_id;
+            if let Err(e) = scratch.ensure(session) {
+                tracing::warn!(
+                    component = "scratch",
+                    session_id = %session,
+                    error = %e,
+                    "the session scratch directory is unavailable"
+                );
+            }
         }
         Ok(())
     }

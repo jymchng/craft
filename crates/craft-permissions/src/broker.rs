@@ -39,7 +39,7 @@ use tokio::sync::watch;
 use tokio_util::sync::CancellationToken;
 
 use crate::audit::{AuditKind, AuditRecord, AuditSink};
-use crate::engine::{Decision, Evaluation, PolicyEngine, ReasonKind};
+use crate::engine::{Decision, Evaluation, PolicyEngine, ReasonKind, ScratchPolicy};
 use crate::error::PermissionError;
 use crate::grant::{GrantError, GrantLimits, GrantSpec, grant_rules_for_approval, offered_scopes};
 use crate::permit::{ExecutionPermit, PermitSource, request_fingerprint};
@@ -194,6 +194,9 @@ pub struct BrokerConfig {
     /// Operator switch for [`PermissionMode::Bypass`]. Off by default: a
     /// session whose stored mode is `bypass` is then evaluated as `default`.
     pub allow_bypass_mode: bool,
+    /// What a request's scratch scope pre-approves (ADR 0030). Off by
+    /// default: the composition root turns it on from `[scratch]`.
+    pub scratch: ScratchPolicy,
 }
 
 impl Default for BrokerConfig {
@@ -204,6 +207,7 @@ impl Default for BrokerConfig {
             poll_interval: StdDuration::from_millis(500),
             grant_limits: GrantLimits::default(),
             allow_bypass_mode: false,
+            scratch: ScratchPolicy::Off,
         }
     }
 }
@@ -355,7 +359,8 @@ impl PermissionBroker {
         let mode = self.policies.permission_mode(&req.scope).await?;
         let engine = PolicyEngine::new(self.config.default_policy, self.redactor.clone())
             .with_rules(rules)
-            .with_mode(mode, self.config.allow_bypass_mode);
+            .with_mode(mode, self.config.allow_bypass_mode)
+            .with_scratch(self.config.scratch);
         let eval = engine.evaluate(&req, now);
 
         match eval.decision {

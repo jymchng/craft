@@ -191,6 +191,13 @@ pub struct Session {
     /// Token and cost aggregate of completed turns.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub usage: Option<SessionUsageSummary>,
+    /// Absolute path of the session's scratch directory on the host that
+    /// runs its tools: a private place for temporary files and helper
+    /// scripts, outside the workspace. Created before the session's first
+    /// turn, so it may not exist yet. Absent when the daemon offers no
+    /// scratch directories or predates them.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub scratch_dir: Option<String>,
 }
 
 /// Lightweight session reference for trees and lists of related sessions.

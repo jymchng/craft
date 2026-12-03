@@ -39,6 +39,7 @@ mod page;
 mod recovery;
 mod replay;
 mod runtime;
+mod scratch;
 mod session;
 mod skills;
 mod telemetry;
@@ -96,6 +97,7 @@ pub use replay::{
     ReplayRecords, ReplayRuntime, is_sensitive_key,
 };
 pub use runtime::{LeaseRepo, RuntimeRepo, WorkerRepo};
+pub use scratch::{NoScratchSpace, ScratchSpace};
 pub use session::{
     ArchivedFilter, ParentFilter, SessionFilter, SessionQuery, SessionRepo, SessionSortKey,
 };

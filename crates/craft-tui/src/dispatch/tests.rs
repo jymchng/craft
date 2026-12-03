@@ -2541,3 +2541,23 @@ fn rewind_conflicts_ask_before_forcing_and_a_draft_blocks_esc_esc() {
             .all(|(_, r)| !matches!(r, ClientRequest::ListCheckpoints { .. }))
     );
 }
+
+#[test]
+fn status_shows_the_session_scratch_directory_when_the_server_reports_one() {
+    // A server without scratch directories: no line.
+    let mut h = Harness::new();
+    h.open_default();
+    h.command("/status");
+    assert!(!h.screen(100, 40).contains("scratch"));
+
+    let mut h = Harness::new();
+    let mut with_scratch = session(SES, "Fix login", "idle");
+    with_scratch.scratch_dir = Some("/state/craft/scratch/ses_1".to_owned());
+    h.open(snapshot(with_scratch, 0));
+    h.command("/status");
+    let screen = h.screen(100, 40);
+    assert!(
+        screen.contains("scratch          /state/craft/scratch/ses_1"),
+        "{screen}"
+    );
+}

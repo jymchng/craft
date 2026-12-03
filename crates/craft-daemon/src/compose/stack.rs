@@ -23,10 +23,13 @@ use craft_domain::clock::Clock;
 use craft_domain::ids::ExecutorId;
 use craft_execution::{ExecutorRegistry, ProcessManager};
 use craft_observability::{MetricsRegistry, Redactor, RetryPolicy};
-use craft_permissions::{ApprovalSink, BrokerConfig, GrantLimits, PermissionBroker, PolicyStore};
+use craft_permissions::{
+    ApprovalSink, BrokerConfig, GrantLimits, PermissionBroker, PolicyStore, ScratchPolicy,
+};
 use craft_runtime::agent::{AgentProfile, AgentRegistry, AgentRunner, RunnerConfig};
 use craft_runtime::context::{
-    ContextConfig, ContextEngine, ConversationSource, ProjectInstructions, SkillProvider,
+    ContextConfig, ContextEngine, ConversationSource, ProjectInstructions, ScratchWorkspace,
+    SkillProvider,
 };
 use craft_runtime::seam::TurnRunner;
 use craft_runtime::spans::SpanRecordingToolHost;
@@ -39,7 +42,8 @@ use craft_tools::{
 use super::RunnerDecorator;
 use super::providers::ProviderStack;
 use crate::adapters::{
-    AdmittingRunner, LogAuditSink, WorkspaceAdmission, WorkspaceExecutor, default_effect,
+    AdmittingRunner, LogAuditSink, ScratchStore, WorkspaceAdmission, WorkspaceExecutor,
+    default_effect,
 };
 use crate::agent_definitions::FsAgentCatalog;
 use crate::error::DaemonError;
@@ -96,6 +100,9 @@ pub struct StackExecution {
     /// Managed background processes (`None`: not offered, e.g. in a worker
     /// process, whose processes the daemon could not control).
     pub process_manager: Option<Arc<ProcessManager>>,
+    /// Session scratch directories on this host (`None`: disabled, ADR
+    /// 0030).
+    pub scratch: Option<ScratchStore>,
 }
 
 impl std::fmt::Debug for StackExecution {
@@ -144,6 +151,19 @@ pub struct StackTools {
 #[must_use]
 pub fn grant_limits() -> GrantLimits {
     GrantLimits::default()
+}
+
+/// What a scratch scope pre-approves: `[scratch] auto_approve`, and nothing
+/// when this stack has no scratch directories.
+#[must_use]
+pub fn scratch_policy(config: &CraftConfig, available: bool) -> ScratchPolicy {
+    use craft_config::ScratchAutoApprove as Mode;
+    match config.scratch.auto_approve {
+        _ if !available || !config.scratch.enabled => ScratchPolicy::Off,
+        Mode::FilesAndShell => ScratchPolicy::FilesAndShell,
+        Mode::Files => ScratchPolicy::Files,
+        Mode::Off => ScratchPolicy::Off,
+    }
 }
 
 /// The context engine's tunables. One function so that the engine and the
@@ -203,6 +223,7 @@ pub fn tools(
             default_policy: default_effect(&config.permissions),
             grant_limits: grant_limits(),
             allow_bypass_mode: config.permissions.allow_bypass_mode,
+            scratch: scratch_policy(config, execution.scratch.is_some()),
             ..BrokerConfig::default()
         },
     ));
@@ -229,6 +250,9 @@ pub fn tools(
     }
     if let Some(hook) = &ports.file_hook {
         builder = builder.file_mutation_hook(Arc::clone(hook));
+    }
+    if let Some(scratch) = &execution.scratch {
+        builder = builder.scratch(scratch.dirs().clone());
     }
     let runtime = builder
         .build()
@@ -301,12 +325,20 @@ pub fn runner(
     skills: Arc<dyn SkillProvider>,
     decorator: Option<&RunnerDecorator>,
 ) -> Result<Arc<dyn TurnRunner>, DaemonError> {
-    let context = ContextEngine::default()
+    let mut context = ContextEngine::default()
         .with_config(context_config())
         .with_contributor(Arc::new(ProjectInstructions::new(Arc::clone(
             &ports.conversation,
         ))))
         .with_skill_provider(skills);
+    if let Some(scratch) = &execution.scratch {
+        // Tells the model where its scratch directory is (ADR 0030).
+        context = context.with_contributor(Arc::new(ScratchWorkspace::new(
+            scratch.dirs().clone(),
+            execution.executor_id,
+            scratch_policy(config, true),
+        )));
+    }
 
     let mut runner_config = RunnerConfig::new(providers.default_model.clone());
     // The loop owns retries (durable attempt records); the router does not
@@ -357,8 +389,11 @@ pub fn runner(
         Arc::clone(&ports.workspaces),
         Arc::clone(&execution.executor),
     );
-    let mut runner: Arc<dyn TurnRunner> =
-        Arc::new(AdmittingRunner::new(Arc::new(replaying), admission));
+    let mut admitting = AdmittingRunner::new(Arc::new(replaying), admission);
+    if let Some(scratch) = &execution.scratch {
+        admitting = admitting.with_scratch(scratch.clone());
+    }
+    let mut runner: Arc<dyn TurnRunner> = Arc::new(admitting);
     if let Some(decorate) = decorator {
         runner = decorate(runner);
     }

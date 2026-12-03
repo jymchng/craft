@@ -13,7 +13,9 @@ use craft_application::ports::{
     FileMutation, PortError, ToolCallRequest, ToolDisposition, ToolHostError,
     ToolInvocationContext, ToolOutcome, ToolOutcomeStatus, ToolScope,
 };
-use craft_domain::entities::{PermissionDecisionRecord, PolicyEffect, ToolExecution};
+use craft_domain::entities::{
+    PermissionCategory, PermissionDecisionRecord, PolicyEffect, ToolExecution,
+};
 use craft_domain::events::EventPayload;
 use craft_domain::events::payloads::PermissionEvaluatedPayload;
 use craft_domain::ids::ToolExecutionId;
@@ -21,7 +23,7 @@ use craft_domain::state::ToolExecutionStatus;
 use craft_execution::{Executor, OutputChunk, ProcessManager};
 use craft_permissions::{
     AuthContext, Authorization, DenialCause, ExecutionPermit, PermissionError, PermissionRequest,
-    RequestScope,
+    RequestScope, ScratchScope, Target,
 };
 use futures::FutureExt;
 use serde_json::Value;
@@ -248,7 +250,36 @@ impl ToolRuntime {
         if let Some(d) = perm.description {
             req = req.with_description(d);
         }
+        if let Some(scope) = self.scratch_scope(ctx, &req, perm.cwd.as_deref()) {
+            req = req.with_scratch(scope);
+        }
         Ok(req)
+    }
+
+    /// Whether the call stays inside the calling session's own scratch
+    /// directory (ADR 0030): a file tool whose path, or a command whose
+    /// working directory, resolves canonically to a place inside it. The
+    /// check runs again on every (re-)authorization, so a directory that was
+    /// swapped for a symlink in the meantime loses the scope.
+    fn scratch_scope(
+        &self,
+        ctx: &ToolInvocationContext,
+        req: &PermissionRequest,
+        cwd: Option<&std::path::Path>,
+    ) -> Option<ScratchScope> {
+        let dirs = self.scratch.as_ref()?;
+        match (&req.target, req.category) {
+            (Target::Path(p), PermissionCategory::FilesystemRead) => {
+                dirs.path_scope(ctx.session_id, std::path::Path::new(p), false)
+            }
+            (Target::Path(p), PermissionCategory::FilesystemWrite) => {
+                dirs.path_scope(ctx.session_id, std::path::Path::new(p), true)
+            }
+            (Target::Command(_), PermissionCategory::ShellExecution) => {
+                dirs.command_scope(ctx.session_id, cwd?)
+            }
+            _ => None,
+        }
     }
 
     /// Persist a call that was rejected before it could run (invalid

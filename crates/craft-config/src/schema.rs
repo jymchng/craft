@@ -232,6 +232,13 @@ const CHECKPOINTS: &[(&str, Node)] = &[
     ("skip_binary", Node::Leaf),
     ("ignored_dirs", Node::Leaf),
 ];
+const SCRATCH: &[(&str, Node)] = &[
+    ("enabled", Node::Leaf),
+    ("auto_approve", Node::Leaf),
+    ("orphan_retention_hours", Node::Leaf),
+    ("sweep_interval_seconds", Node::Leaf),
+    ("warn_bytes", Node::Leaf),
+];
 
 pub(crate) const ROOT: &[(&str, Node)] = &[
     ("config_version", Node::Leaf),
@@ -250,6 +257,7 @@ pub(crate) const ROOT: &[(&str, Node)] = &[
     ("shutdown", Node::Table(SHUTDOWN)),
     ("tui", Node::Table(TUI)),
     ("checkpoints", Node::Table(CHECKPOINTS)),
+    ("scratch", Node::Table(SCRATCH)),
 ];
 
 /// A deprecated configuration key.

@@ -19,6 +19,7 @@
 //! | [`ManagedProcessControl`] | `craft_server::ProcessControl` | `craft_execution::ProcessManager` |
 //! | [`ProcessEventRecorder`] | (owned task) | `ProcessRepo`, `EventStore` |
 //! | [`RegistryModelCatalog`] | `craft_application::services::ModelCatalog` | `craft_provider::ProviderRegistry` |
+//! | [`ScratchStore`] | `craft_application::ports::ScratchSpace` | the scratch root + [`WorkspaceExecutor`] |
 //! | [`SkillsAdapter`] | `craft_runtime::context::SkillProvider`, `craft_application::ports::SkillCatalog` | `craft_skills::SkillRegistry` |
 
 mod admission;
@@ -30,6 +31,7 @@ mod delegation;
 mod executors;
 mod process;
 mod publisher;
+mod scratch;
 mod skills;
 mod snapshot_files;
 mod usage;
@@ -48,6 +50,7 @@ pub use delegation::OrchestrationBackend;
 pub use executors::WorkspaceExecutor;
 pub use process::{ManagedProcessControl, ProcessEventRecorder};
 pub use publisher::StoreEventPublisher;
+pub use scratch::{ScratchStore, ScratchSweeperHandle, SweepConfig, SweepReport};
 pub use skills::SkillsAdapter;
 pub use snapshot_files::{FsSnapshotBlobs, LocalWorkspaceFiles};
 pub use usage::{StoreUsageSink, UsageAccountingGateway};

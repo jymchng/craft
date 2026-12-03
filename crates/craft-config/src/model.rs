@@ -51,6 +51,8 @@ pub struct CraftConfig {
     pub tui: TuiSettings,
     /// File snapshots for checkpoints and rewind (`[checkpoints]`, ADR 0021).
     pub checkpoints: CheckpointsConfig,
+    /// Per-session scratch workspaces (`[scratch]`, ADR 0030).
+    pub scratch: ScratchConfig,
 }
 
 impl Default for CraftConfig {
@@ -72,6 +74,7 @@ impl Default for CraftConfig {
             shutdown: ShutdownConfig::default(),
             tui: TuiSettings::default(),
             checkpoints: CheckpointsConfig::default(),
+            scratch: ScratchConfig::default(),
         }
     }
 }
@@ -1020,6 +1023,51 @@ impl Default for CheckpointsConfig {
             max_session_bytes: 256 * 1024 * 1024,
             skip_binary: false,
             ignored_dirs: vec![".git".to_owned()],
+        }
+    }
+}
+
+/// What the session scratch directory pre-approves (`[scratch] auto_approve`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ScratchAutoApprove {
+    /// File reads and writes inside the directory, and shell commands that
+    /// run in it and name no path outside it.
+    #[default]
+    FilesAndShell,
+    /// File reads and writes only; every shell command follows the ordinary
+    /// rules.
+    Files,
+    /// Nothing: the directory exists but every access follows the ordinary
+    /// rules.
+    Off,
+}
+
+/// Per-session scratch workspaces (`[scratch]`, ADR 0030).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ScratchConfig {
+    /// Give every session a scratch directory under `<state_dir>/scratch`.
+    pub enabled: bool,
+    /// What is allowed inside it without an approval prompt.
+    pub auto_approve: ScratchAutoApprove,
+    /// The sweep removes the directory of a missing or archived session once
+    /// nothing in it was modified for this long.
+    pub orphan_retention_hours: u32,
+    /// How often the sweep runs.
+    pub sweep_interval_seconds: u64,
+    /// The sweep logs a warning for a directory larger than this (0: never).
+    pub warn_bytes: u64,
+}
+
+impl Default for ScratchConfig {
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            auto_approve: ScratchAutoApprove::default(),
+            orphan_retention_hours: 168,
+            sweep_interval_seconds: 3600,
+            warn_bytes: 1024 * 1024 * 1024,
         }
     }
 }

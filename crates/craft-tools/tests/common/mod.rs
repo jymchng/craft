@@ -102,6 +102,8 @@ pub struct Harness {
     pub executors: Arc<ExecutorRegistry>,
     pub runtime: Arc<ToolRuntime>,
     pub dir: tempfile::TempDir,
+    /// The scratch root, when the harness was built with one.
+    pub scratch: Option<tempfile::TempDir>,
     pub session_id: SessionId,
     pub project_id: ProjectId,
     pub workspace_id: WorkspaceId,
@@ -115,6 +117,8 @@ pub struct HarnessOptions {
     pub publisher: bool,
     pub register_executor: bool,
     pub metrics: Option<Arc<craft_observability::MetricsRegistry>>,
+    /// Give sessions a scratch root (ADR 0030) with this pre-approval.
+    pub scratch: Option<craft_permissions::ScratchPolicy>,
 }
 
 impl Default for HarnessOptions {
@@ -125,6 +129,7 @@ impl Default for HarnessOptions {
             publisher: false,
             register_executor: true,
             metrics: None,
+            scratch: None,
         }
     }
 }
@@ -156,14 +161,22 @@ impl Harness {
             Arc::new(InMemoryAuditSink::new()),
             clock.clone(),
             redactor.clone(),
-            BrokerConfig::default(),
+            BrokerConfig {
+                scratch: opts.scratch.unwrap_or_default(),
+                ..BrokerConfig::default()
+            },
         ));
+        let scratch = opts.scratch.map(|_| tempfile::tempdir().unwrap());
         let registry = Arc::new(ToolRegistry::new());
         let executors = Arc::new(ExecutorRegistry::new());
         let dir = tempfile::tempdir().unwrap();
         let root = dir.path().canonicalize().unwrap();
         if opts.register_executor {
-            let policy = Arc::new(ExecutionPolicy::builder([root]).build().unwrap());
+            let mut roots = vec![root];
+            if let Some(s) = &scratch {
+                roots.push(s.path().canonicalize().unwrap());
+            }
+            let policy = Arc::new(ExecutionPolicy::builder(roots).build().unwrap());
             executors
                 .register_default(Arc::new(LocalExecutor::new(policy)))
                 .unwrap();
@@ -180,6 +193,11 @@ impl Harness {
             .clock(clock.clone())
             .redactor(redactor)
             .config(opts.config);
+        if let Some(s) = &scratch {
+            builder = builder.scratch(craft_tools::ScratchDirs::new(
+                s.path().canonicalize().unwrap(),
+            ));
+        }
         if let Some(m) = opts.metrics {
             builder = builder.metrics(m);
         }
@@ -202,6 +220,7 @@ impl Harness {
             executors,
             runtime,
             dir,
+            scratch,
             session_id: SessionId::new(),
             project_id: ProjectId::new(),
             workspace_id: WorkspaceId::new(),

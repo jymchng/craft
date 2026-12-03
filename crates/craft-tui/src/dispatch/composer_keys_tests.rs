@@ -989,18 +989,24 @@ fn a_queued_input_keeps_its_collapsed_paste() {
 #[test]
 fn send_now_keeps_the_collapsed_paste_of_the_draft() {
     let pasted = big_paste();
+    let placeholder = "[Pasted text #1 +12 lines]";
     let mut h = open();
-    h.emit(
-        "turn.started",
-        json!({"turn": turn(SES, "trn_1", 1, "queued")}),
-    );
+    running(&mut h);
     queue(&mut h, &["first"]);
     h.event(TuiEvent::Input(InputEvent::Paste(pasted.clone())));
     h.event(ctrl_enter());
+    assert_eq!(steered(&h), ["first"]);
     let queue = &h.state.ui.conversation.queue;
-    assert_eq!(queue.len(), 2);
-    assert_eq!(queue[1].text, pasted);
-    assert_eq!(queue[1].shown(), "[Pasted text #1 +12 lines]");
+    assert_eq!(queue.len(), 1);
+    assert_eq!(queue[0].text, pasted, "sent in full");
+    assert_eq!(queue[0].shown(), placeholder, "listed collapsed");
+    assert!(h.state.ui.conversation.pastes.is_empty());
+    let screen = h.screen(80, 24);
+    assert!(screen.contains(placeholder), "{screen}");
+    // Taken back, the placeholder and its content return together.
+    h.event(key(KeyCode::Up));
+    assert_eq!(h.composer(), placeholder);
+    assert_eq!(h.state.ui.conversation.expand_pastes(&h.composer()), pasted);
 }
 
 // Δ20, cell K6 (Documented): `/` in vim NORMAL mode opens the history

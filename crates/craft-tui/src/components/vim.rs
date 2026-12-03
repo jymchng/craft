@@ -743,8 +743,14 @@ mod tests {
     #[test]
     fn unknown_keys_are_swallowed_and_pending_operators_cancel() {
         let (mut editor, mut vim) = setup("abc", 0, 0);
-        keys(&mut vim, &mut editor, "q/");
+        keys(&mut vim, &mut editor, "qz");
         assert_eq!(editor.text(), "abc", "nothing is typed in normal mode");
+        // `/` is not unknown: it is the composer's history search (Δ20).
+        assert_eq!(
+            vim.handle_key(&mut editor, KeyChord::plain(KeyCode::Char('/'))),
+            VimOutcome::Search
+        );
+        assert_eq!(editor.text(), "abc");
         keys(&mut vim, &mut editor, "d");
         assert!(vim.escape(&mut editor), "Esc drops the pending `d`");
         keys(&mut vim, &mut editor, "l");

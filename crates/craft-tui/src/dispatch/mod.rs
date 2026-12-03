@@ -1511,16 +1511,16 @@ impl<'a> Cx<'a> {
         let Some(view) = self.state.view() else {
             return false;
         };
-        let newest = view.turns.last().filter(|turn| turn.id == interrupted);
-        if newest.is_some_and(|turn| !turn.status.is_terminal()) {
+        let status = view
+            .turns
+            .last()
+            .filter(|turn| turn.id == interrupted)
+            .map(|turn| turn.status);
+        if status.is_some_and(|status| !status.is_terminal()) {
             // The interrupt has not landed yet: ask again on the next Up.
             return false;
         }
-        self.state.ui.conversation.interrupted = None;
-        if newest.is_none_or(|turn| turn.status != craft_protocol::dto::TurnStatus::Interrupted) {
-            return false;
-        }
-        let Some(prompt) = view
+        let prompt = view
             .items
             .iter()
             .find(|item| {
@@ -1529,8 +1529,12 @@ impl<'a> Cx<'a> {
             })
             .and_then(|item| item.text())
             .filter(|text| !text.trim().is_empty())
-            .map(str::to_owned)
-        else {
+            .map(str::to_owned);
+        self.state.ui.conversation.interrupted = None;
+        if status != Some(craft_protocol::dto::TurnStatus::Interrupted) {
+            return false;
+        }
+        let Some(prompt) = prompt else {
             return false;
         };
         let composer = &mut self.state.ui.conversation.composer;

@@ -94,10 +94,14 @@ Delete this file before `main` is fast-forwarded to the final head.
 - `docs/api/events.md`: 104 event types (85 did not conform, 19 did).
 - `Cargo.lock` is deliberately not in the merge commits; it is committed once as `build: refresh Cargo.lock after integration wave 2`.
 
+### State after merge 9 (2026-12-03)
+- Done and pushed: merges 5 to 9, `style(provider)` clippy fix in `crates/craft-provider/src/sse.rs` (match guard, no `#[allow]`), the parity §4.1 recount (310 rows: has 126, partial 72, missing 91, n.a. 21), `Cargo.lock`.
+- Running: the full gate, started by `/tmp/iw2b/gate.sh` (logs `/tmp/iw2b/g_fmt.log`, `g_clippy.log`, `g_docs.log`, `g_test.log`, each ends with an `EXIT <code>` line). Order: `cargo fmt --all --check`, clippy with `-D warnings`, `UPDATE_DOCS=1 cargo test -p craft-tui --test docs`, `cargo test --workspace --all-features --no-fail-fast`. No result yet.
+
 ### Remaining (in order)
-1. `UPDATE_DOCS=1 cargo test -p craft-tui --test docs`; recount `docs/tui/claude-code-parity.md` §4.1 from §2.1 to §2.11 (rows by the first word of "Craft today" and the `P0..P3` of the last cell; §2.12 is excluded, as the status line says).
-2. Full gate: `cargo fmt --all --check`, `cargo clippy --workspace --all-targets --all-features -- -D warnings`, `CARGO_INCREMENTAL=0 cargo test --workspace --all-features`. Not yet run on the merged tree: the tests of `craft-protocol`, `craft-domain`, `craft-application`, `craft-storage`, `craft-daemon` for merges 6 to 9 (only `cargo check`, the two blessed server tests and `craft-tui` after merge 5 were run).
-3. Commit `Cargo.lock`, secret scan against `integration-wave-1`, delete this file.
+1. Read the gate logs; fix real failures as `fix(integration): …`; rerun timing-sensitive failures alone (never weaken them). Not yet run on the merged tree: the tests of `craft-protocol`, `craft-domain`, `craft-application`, `craft-storage`, `craft-daemon` for merges 6 to 9 (only `cargo check`, the two blessed server tests and `craft-tui` after merge 5 were run).
+2. Commit anything `UPDATE_DOCS=1` or insta changed (expected diffs only).
+3. Secret scan against `integration-wave-1` (the only hits so far are detector regexes in `craft-memory` and a `concat!` fixture), delete this file, push.
 - Load on the machine is 60 to 80 on 8 cores: a workspace check takes 15 to 22 minutes, a test build longer. Run long commands with `nohup` and a log file.
 
 ## Coherence decisions (merges 1 to 3, applied)

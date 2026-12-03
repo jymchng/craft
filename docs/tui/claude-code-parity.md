@@ -456,17 +456,17 @@ These come from the trials and should not be copied.
 
 ### 4.1 Counts
 
-Rows in §2 (a row may stand for several commands or keys; the bundled-skill and account-command rows stand for about 80 commands): the 278 rows of the 2026-12-01 study plus the 27 messaging rows `MSG-01`…`MSG-27` added on 2026-12-02.
+Rows in §2.1 to §2.11 (a row may stand for several commands or keys; the bundled-skill and account-command rows stand for about 80 commands): the 283 rows of the 2026-12-01 study as extended by the work packages since, plus the 27 messaging rows `MSG-01`…`MSG-27` added on 2026-12-02. The memory and instruction rows of §2.12 are not counted here; the three instruction and memory rows of §2.9 are.
 
 | Craft today | Rows | of which P0 | P1 | P2 | P3 |
 |---|---|---|---|---|---|
-| has | 93 | 43 | 40 | 8 | 2 |
-| partial | 71 | 7 | 38 | 19 | 7 |
-| missing | 96 | 0 | 25 | 39 | 32 |
-| n.a. | 18 | 0 | 0 | 0 | 18 |
-| **Total** | **278** | **50** | **103** | **66** | **59** |
+| has | 126 | 43 | 63 | 17 | 3 |
+| partial | 72 | 7 | 39 | 19 | 7 |
+| missing | 91 | 0 | 18 | 37 | 36 |
+| n.a. | 21 | 0 | 0 | 0 | 21 |
+| **Total** | **310** | **50** | **120** | **73** | **67** |
 
-The counts are recomputed from §2 after WP8 (`craft -p` and the launch flags), WP4 (the rewind rows of ADR 0021) the WP2/WP3 TUI wiring (2026-12-02), which flipped `@`, `/model`, `/compact`, `/diff`, busy-time commands and the compaction rows to `has` and several others to `partial`, and the WP1/WP10 TUI wiring (2026-12-02: mode cycle and indicator, `/plan`, grant scopes and feedback, `/permissions`, `/skills`, `/<skill-name>`); the one P2–P3 row is counted under P2. Reading: of 50 P0 rows Craft has 43, and 7 are open (all partial). Of 103 P1 rows Craft has 40 and 63 are open. The strongest areas are transcript rendering, approval prompt, queue and steer, palette, themes, animation and durable detach and reattach. The weakest are approval modes and plan mode, context and model control, Monitor-style triggers, customisation (nothing reaches the TUI from a config file) and the whole extension family.
+The counts are recomputed from §2 after integration wave 2 (2026-12-03), which brought together WP8 (`craft -p` and the launch flags), WP4 (the rewind rows of ADR 0021), the WP2/WP3 TUI wiring (`@`, `/model`, `/compact`, `/diff`, busy-time commands, compaction rows), the WP1/WP10 TUI wiring (mode cycle and indicator, `/plan`, grant scopes and feedback, `/permissions`, `/skills`, `/<skill-name>`), the agent hub (ADR 0022), subagent definitions and their TUI display, background work and Monitor in the daemon (ADR 0024), the daemon side of WP11 (agent and session messaging, ADR 0023), the context protocol additions and the instruction files of WP12 T2. A row whose "Craft today" cell starts with `has`, `done` or `daemon done` counts as `has`; the one P2–P3 row is counted under P2. Reading: of 50 P0 rows Craft has 43, and 7 are open (all partial). Of 120 P1 rows Craft has 63 and 57 are open (39 partial, 18 missing). The strongest areas are transcript rendering, the approval prompt and modes, queue and steer, palette, themes, animation, durable detach and reattach, and the daemon side of background work, messaging and instruction files. The weakest are the TUI surfaces for that daemon work (background tasks, messaging, memory), customisation from configuration files, and the whole extension family.
 
 ### 4.2 The 7 open P0 rows
 

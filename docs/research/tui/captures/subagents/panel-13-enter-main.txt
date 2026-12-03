@@ -1,0 +1,40 @@
+
+  ⎿  Backgrounded agent (↓ to manage · ctrl+o to expand)
+
+● All three background agents are launched.
+
+✻ Cogitated for 37s · done 6:29 AM
+
+● Agent "Sleep then reply DONE" is waiting on its own background work · 34s
+
+  Thought for 9s
+
+● One agent has reported DONE; the remaining two are still running.
+
+✻ Worked for 11s · done 6:29 AM
+
+● Agent "Sleep then reply DONE" is waiting on its own background work · 46s
+
+  Thought for 6s
+
+● A second agent is still waiting on its sleep command; one agent remains outstanding as well.
+
+✻ Worked for 7s · done 6:29 AM
+
+● Agent "Sleep then reply DONE" is waiting on its own background work · 1m 36s
+
+  Thought for 3s
+
+● A second agent has reported DONE; the third is still waiting on its sleep command.
+
+✻ Baked for 1m 51s · done 6:30 AM · 3 shells, 1 monitor still running
+
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+❯ 
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  ↑/↓ to select
+
+❯ ● main
+  ◯ general-purpose  waiting on 1 shell, 1 monitor · Sleep then reply DONE · since 6:29 AM
+  ◯ general-purpose  waiting on 1 shell · Sleep then reply DONE · since 6:29 AM
+  ◯ general-purpose  waiting on 1 shell · Sleep then reply DONE · since 6:29 AM

@@ -1,0 +1,40 @@
+
+ ▐▛███▛█   Claude Code v2.1.335
+▝▜██████▀  Sonnet 5 · API Usage Billing
+ ▝▝   ▝▝   ~/.cache/craft-ux-panel/sandbox
+
+▎ Auto mode is now Claude Code's default permission mode.
+▎ Auto mode lets Claude handle permission prompts automatically. Claude checks each tool call for risky actions and
+▎ prompt injection before executing, runs the ones it assesses as lower-risk, and blocks the rest.
+▎ https://code.claude.com/docs/en/permission-modes
+
+❯ craft-ux-probe: spawn 3 general-purpose agents in the background, in parallel. Each one must run the Bash command
+  "sleep 240" and then reply DONE. Do not wait for them; tell me when they are launched.
+
+  Thought for 7s
+
+● Launching three background agents now; each will sleep for four minutes and then report DONE.
+
+● Agent(Sleep then reply DONE)
+  ⎿  Backgrounded agent (↓ to manage · ctrl+o to expand)
+
+
+
+
+
+
+
+
+
+
+
+
+* Channeling… (15s · ↓ 144 tokens)
+
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+❯ 
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  ⏸ manual mode on · esc to interrupt · ↓ to manage
+
+  ● main
+  ◯ general-purpose  Sleep then reply DONE                                                                          5s

@@ -1,0 +1,40 @@
+
+[38;5;174m ▐[48;5;16m▛███▛█[39m[49m   [1mClaude Code[0m [38;5;246mv2.1.335[39m
+[38;5;174m▝▜[48;5;16m█████[49m█▀[39m  [38;5;246mSonnet 5 · API Usage Billing[39m
+[38;5;174m ▝▝   ▝▝ [39m  [38;5;246m~/.cache/craft-ux-panel/sandbox[39m
+
+[38;5;174m▎[39m [1mAuto mode is now Claude Code's default permission mode.[0m
+[38;5;174m▎[39m [38;5;246mAuto mode lets Claude handle permission prompts automatically. Claude checks each tool call for risky actions and [39m
+[38;5;174m▎[39m [38;5;246mprompt injection before executing, runs the ones it assesses as lower-risk, and blocks the rest.[39m
+[38;5;174m▎[39m [38;5;246m]8;id=awvmy8;https://code.claude.com/docs/en/permission-modes\https://code.claude.com/docs/en/permission-modes[39m]8;;\
+
+[38;5;246m[48;5;237m❯ [38;5;231mcraft-ux-probe: spawn 3 general-purpose agents in the background, in parallel. Each one must run the Bash command [39m
+  [38;5;231m"sleep 240" and then reply DONE. Do not wait for them; tell me when they are launched.[39m
+
+[49m  [38;5;246mThought for [1m7s[0m[38;5;246m [39m
+
+[38;5;231m●[39m Launching three background agents now; each will sleep for four minutes and then report [38;5;153mDONE[39m.
+
+[38;5;114m●[39m [1mAgent[0m(Sleep then reply DONE)
+[38;5;246m  ⎿  [39mBackgrounded agent[38;5;246m (↓ to manage · ctrl+o to expand)[39m
+
+
+
+
+
+
+
+
+
+
+
+
+[38;5;174m✽[39m [38;5;180mChanneling…[38;5;174m [38;5;246m(14s · ↓[39m [38;5;246m144 tokens)[39m
+
+[38;5;244m────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+[38;5;246m❯ [7m[39m [0m
+[38;5;244m────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+[39m  [38;5;246m⏸ manual mode on · esc to interrupt · ↓ to manage[39m
+
+  [1m● main[0m
+  [38;5;246m◯ general-purpose[39m  [38;5;246mSleep then reply DONE[39m                                                                          [38;5;246m4s[39m

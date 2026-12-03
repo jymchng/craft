@@ -1,0 +1,40 @@
+
+[38;5;246m  ⎿  [39mBackgrounded agent[38;5;246m (↓ to manage · ctrl+o to expand)[39m
+
+[38;5;231m●[39m All three background agents are launched.
+
+[38;5;246m✻[39m [38;5;246mCogitated for 37s · done 6:29 AM[39m
+
+[38;5;114m●[39m Agent "Sleep then reply DONE" is waiting on its own background work[38;5;246m · 34s[39m
+
+  [38;5;246mThought for [1m9s[0m[38;5;246m [39m
+
+[38;5;231m●[39m One agent has reported [38;5;153mDONE[39m; the remaining two are still running.
+
+[38;5;246m✻[39m [38;5;246mWorked for 11s · done 6:29 AM[39m
+
+[38;5;114m●[39m Agent "Sleep then reply DONE" is waiting on its own background work[38;5;246m · 46s[39m
+
+  [38;5;246mThought for [1m6s[0m[38;5;246m [39m
+
+[38;5;231m●[39m A second agent is still waiting on its sleep command; one agent remains outstanding as well.
+
+[38;5;246m✻[39m [38;5;246mWorked for 7s · done 6:29 AM
+
+[38;5;114m●[39m Agent "Sleep then reply DONE" is waiting on its own background work[38;5;246m · 1m 36s[39m
+
+  [38;5;246mThought for [1m3s[0m[38;5;246m [39m
+
+[38;5;231m●[39m A second agent has reported [38;5;153mDONE[39m; the third is still waiting on its sleep command.
+
+[38;5;246m✻[39m [38;5;246mBaked for 1m 51s · done 6:30 AM · 3 shells, 1 monitor still running[39m
+
+[38;5;244m────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+[39m❯ 
+[38;5;244m────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+[39m  [38;5;246m↑/↓ to select[39m
+
+[38;5;153m❯[39m [1m[38;5;153m● main[0m
+  [38;5;246m◯ general-purpose[39m  [38;5;246mwaiting on 1 shell, 1 monitor · Sleep then reply DONE · since 6:29 AM[39m
+  [38;5;246m◯ general-purpose[39m  [38;5;246mwaiting on 1 shell · Sleep then reply DONE · since 6:29 AM[39m
+  [38;5;246m◯ general-purpose[39m  [38;5;246mwaiting on 1 shell · Sleep then reply DONE · since 6:29 AM[39m

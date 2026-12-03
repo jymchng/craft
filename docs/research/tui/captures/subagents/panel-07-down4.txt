@@ -1,0 +1,40 @@
+
+
+● Agent(Sleep then reply DONE)
+  ⎿  Backgrounded agent (↓ to manage · ctrl+o to expand)
+
+● Agent(Sleep then reply DONE)
+  ⎿  Backgrounded agent (↓ to manage · ctrl+o to expand)
+
+● Agent(Sleep then reply DONE)
+  ⎿  Backgrounded agent (↓ to manage · ctrl+o to expand)
+
+● All three background agents are launched.
+
+✻ Waiting for 3 background agents to finish
+
+● Agent "Sleep then reply DONE" is waiting on its own background work · 34s
+
+  Thought for 9s
+
+● One agent has reported DONE; the remaining two are still running.
+
+✻ Waiting for 2 background agents to finish
+
+● Agent "Sleep then reply DONE" is waiting on its own background work · 46s
+
+  Thought for 6s
+
+● A second agent is still waiting on its sleep command; one agent remains outstanding as well.
+
+✻ Waiting for 1 background agent to finish
+
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+❯ 
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  enter to view · x to stop · ctrl+x ctrl+k to stop all agents
+
+  ● main
+  ◯ general-purpose  Waiting for sleep command                                                 1m 13s · ↓ 16.9k tokens
+❯ ◯ general-purpose  waiting on 1 shell · Sleep then reply DONE · since 6:29 AM
+  ◯ general-purpose  waiting on 1 shell · Sleep then reply DONE · since 6:29 AM

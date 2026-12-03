@@ -74,6 +74,7 @@ const DEFINITIONS: &[(&str, Node)] = &[
 const AGENT: &[(&str, Node)] = &[
     ("default_provider", Node::Leaf),
     ("default_model", Node::Leaf),
+    ("default_reasoning_effort", Node::Leaf),
     ("delegation", Node::Table(DELEGATION)),
     ("definitions", Node::Table(DEFINITIONS)),
 ];
@@ -119,6 +120,7 @@ const PERMISSIONS: &[(&str, Node)] = &[
     ("default_policy", Node::Leaf),
     ("rules", Node::TableArray(PERMISSION_RULE)),
     ("allow_bypass_mode", Node::Leaf),
+    ("default_mode", Node::Leaf),
 ];
 const REDACTION: &[(&str, Node)] = &[("enabled", Node::Leaf), ("extra_patterns", Node::Leaf)];
 const OBSERVABILITY: &[(&str, Node)] = &[
@@ -256,6 +258,7 @@ const INSTRUCTIONS: &[(&str, Node)] = &[
 
 pub(crate) const ROOT: &[(&str, Node)] = &[
     ("config_version", Node::Leaf),
+    ("default_profile", Node::Leaf),
     ("server", Node::Table(SERVER)),
     ("database", Node::Table(DATABASE)),
     ("session", Node::Table(SESSION)),
@@ -675,6 +678,9 @@ mod tests {
         cfg.database.password = Some(CredentialRef::Env("P".into()));
         cfg.agent.default_provider = Some("p".into());
         cfg.agent.default_model = Some("m".into());
+        cfg.agent.default_reasoning_effort = Some(ReasoningEffortSetting::Low);
+        cfg.permissions.default_mode = Some(PermissionModeSetting::Plan);
+        cfg.default_profile = Some("work".into());
         cfg.observability.log_dir = Some("/l".into());
         cfg.execution.workers.binary = Some("/w".into());
         cfg.providers.push(ProviderConfig {

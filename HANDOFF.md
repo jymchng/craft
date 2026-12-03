@@ -1,20 +1,18 @@
-# Configuration profiles: handoff
+# Handoff: configuration profiles (ADR 0031)
 
-Branch `worktree-agent-af21a48f7f3fd7761`, based on `origin/worktree-agent-aaa3567c50192b347` (`030dd62`).
-Task: implement named configuration profiles (owner request). Design: `docs/adr/0031-configuration-profiles.md`.
+- Branch: `worktree-agent-af21a48f7f3fd7761`, based on integration wave 2 at `030dd62`.
+- The agent stopped on an API error (2026-12-03). The coordinator committed its uncommitted work as a WIP commit, unreviewed by tests.
 
-## State
+## Done
+- `a59da31`: ADR `docs/adr/0031-configuration-profiles.md`.
+- WIP (`craft-config` only; not compiled or tested):
+  - `CraftConfig.default_profile`;
+  - `agent.default_reasoning_effort` (`ReasoningEffortSetting`);
+  - `permissions.default_mode` (`PermissionModeSetting`): session defaults a profile can set;
+  - schema entries and a validation start.
 
-- [x] ADR 0031 written and committed.
-- [ ] `craft-config`: `[profiles.<name>]`, `default_profile`, `profiles/<name>.toml`, `LayerKind::Profile`, selection, trust filter, validation, `ConfigProfiles`.
-- [ ] New keys `agent.default_reasoning_effort`, `permissions.default_mode`.
-- [ ] Domain `SessionConfig.config_profile`; application `ConfigProfileCatalog` port; `CreateSession` profile handling; `set_profile`.
-- [ ] Protocol `profile.list`, `session.create.profile`, `configuration.profile`, `session.set_profile`; client `Method::ALL`; server handlers and status table; blessed docs.
-- [ ] Daemon adapter and `--profile`; e2e test.
-- [ ] CLI `--profile`, `craft config profiles`; TUI `/status`.
-- [ ] Docs: configuration guide, docs/api, README, CHANGELOG, parity row.
-
-## Rules
-
-Commit and push after each step. Never commit `Cargo.lock`. Merge the latest
-`origin/worktree-agent-aaa3567c50192b347` before the final gates.
+## Next
+1. `cargo check -p craft-config --all-targets`, then finish validation.
+2. Implement `[profiles.<name>]` parsing, merging across layers, selection precedence (session > `--profile` > `CRAFT_PROFILE` > `default_profile`) and trust rules, per the ADR.
+3. Protocol `profile.list`, `session.create.profile`, active profile in session info; bless the generated docs.
+4. CLI `--profile`; TUI `/status`; tests and docs per the original brief (see `PROGRESS.md` on `main`).

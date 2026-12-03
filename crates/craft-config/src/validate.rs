@@ -504,6 +504,17 @@ impl CraftConfig {
                 .with_hint("enable server.background or use \"foreground\""),
             );
         }
+        if self.permissions.default_mode == Some(PermissionModeSetting::Bypass)
+            && !self.permissions.allow_bypass_mode
+        {
+            out.push(
+                Diagnostic::error(
+                    "permissions.default_mode",
+                    "default mode is \"bypass\" but permissions.allow_bypass_mode is false",
+                )
+                .with_hint("set permissions.allow_bypass_mode = true, or choose another mode"),
+            );
+        }
         if self.agent.default_model.is_some() && self.agent.default_provider.is_none() {
             out.push(Diagnostic::warning(
                 "agent.default_model",

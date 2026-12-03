@@ -20,6 +20,10 @@ pub const CURRENT_CONFIG_VERSION: u32 = 1;
 pub struct CraftConfig {
     /// Schema version of the configuration (see [`crate::migrate`]).
     pub config_version: u32,
+    /// Name of the configuration profile (`[profiles.<name>]`) used when
+    /// neither `--profile` nor `CRAFT_PROFILE` selects one (ADR 0031).
+    /// Ignored in project and workspace files.
+    pub default_profile: Option<String>,
     /// Daemon / server settings.
     pub server: ServerConfig,
     /// Persistence settings.
@@ -63,6 +67,7 @@ impl Default for CraftConfig {
     fn default() -> Self {
         Self {
             config_version: CURRENT_CONFIG_VERSION,
+            default_profile: None,
             server: ServerConfig::default(),
             database: DatabaseConfig::default(),
             session: SessionConfig::default(),
@@ -259,10 +264,40 @@ pub struct AgentConfig {
     pub default_provider: Option<String>,
     /// Model identifier understood by the default provider.
     pub default_model: Option<String>,
+    /// Reasoning effort of new sessions that do not set one. Unset leaves
+    /// the choice to the agent profile and the provider.
+    pub default_reasoning_effort: Option<ReasoningEffortSetting>,
     /// Child-agent limits (`[agent.delegation]`).
     pub delegation: DelegationConfig,
     /// Custom agent definitions (`[agent.definitions]`).
     pub definitions: AgentDefinitionsConfig,
+}
+
+/// Reasoning effort names accepted by `agent.default_reasoning_effort`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ReasoningEffortSetting {
+    /// Minimal reasoning.
+    Minimal,
+    /// Low effort.
+    Low,
+    /// Medium effort.
+    Medium,
+    /// High effort.
+    High,
+}
+
+impl ReasoningEffortSetting {
+    /// Stable `snake_case` name (the protocol's spelling).
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Minimal => "minimal",
+            Self::Low => "low",
+            Self::Medium => "medium",
+            Self::High => "high",
+        }
+    }
 }
 
 /// Limits of delegation to child agents (`[agent.delegation]`). The
@@ -520,6 +555,38 @@ pub struct PermissionsConfig {
     /// every action policy would ask about (policy `deny` still wins). Off by
     /// default: only the daemon owner can enable it, never a client.
     pub allow_bypass_mode: bool,
+    /// Permission mode of new sessions. Unset means `default`. `bypass`
+    /// needs `allow_bypass_mode`. Not settable from project or workspace
+    /// files (the whole section is not).
+    pub default_mode: Option<PermissionModeSetting>,
+}
+
+/// Permission mode names accepted by `permissions.default_mode`: the
+/// session permission modes of the domain model.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PermissionModeSetting {
+    /// Policy alone decides.
+    Default,
+    /// File writes inside the workspace are approved automatically.
+    AcceptEdits,
+    /// Read-only planning.
+    Plan,
+    /// Everything policy would ask about is approved automatically.
+    Bypass,
+}
+
+impl PermissionModeSetting {
+    /// Stable `snake_case` name (the protocol's spelling).
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Default => "default",
+            Self::AcceptEdits => "accept_edits",
+            Self::Plan => "plan",
+            Self::Bypass => "bypass",
+        }
+    }
 }
 
 /// Names accepted by [`PermissionRuleConfig::category`]: the permission

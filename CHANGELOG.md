@@ -19,7 +19,7 @@ All notable changes to this project are documented here, following
   owned by the daemon and created before the session's first turn. The model is told the absolute
   path and how to use it (`ScratchWorkspace` context contributor). File reads and writes there,
   and commands confined to it, are approved without a prompt by a new, auditable policy source
-  (`ReasonKind::Scratch`, reason `... (policy source: scratch)`); `deny` rules, explicit `ask`
+  (`ReasonKind::Scratch`; `permission.evaluated` carries `decision.reason: "Scratch"`); `deny` rules, explicit `ask`
   rules, command hazards and plan mode still win, and another session's directory is not
   covered. The directory survives daemon restarts, is removed by `session.delete`, and a
   retention sweep removes directories of missing or archived sessions. New `[scratch]`

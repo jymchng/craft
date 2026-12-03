@@ -154,19 +154,20 @@ async fn scratch_is_usable_without_prompts_and_the_project_still_asks() {
     );
     // The three scratch decisions are recorded with their policy source.
     let evaluated = payloads(&events, "permission.evaluated");
-    assert_eq!(evaluated.len(), 4, "{evaluated:?}");
-    for decision in &evaluated[..3] {
-        assert_eq!(decision["decision"], "allow", "{decision}");
-        assert_eq!(decision["requires_approval"], false, "{decision}");
-        assert!(
-            decision["reason"]
-                .as_str()
-                .is_some_and(|r| r.contains("policy source: scratch")),
-            "{decision}"
-        );
+    let by_scratch: Vec<_> = evaluated
+        .iter()
+        .filter(|p| p["decision"]["reason"] == "Scratch")
+        .collect();
+    assert_eq!(by_scratch.len(), 3, "{evaluated:?}");
+    for p in by_scratch {
+        assert_eq!(p["decision"]["outcome"], "allowed", "{p}");
+        assert_eq!(p["requires_approval"], false, "{p}");
     }
-    assert_eq!(evaluated[3]["decision"], "ask", "{}", evaluated[3]);
-    assert_eq!(evaluated[3]["requires_approval"], true);
+    // The project write was evaluated like any other: it asks.
+    let last = evaluated.last().unwrap();
+    assert_eq!(last["decision"]["outcome"], "approval_required", "{last}");
+    assert_ne!(last["decision"]["reason"], "Scratch", "{last}");
+    assert_eq!(last["requires_approval"], true, "{last}");
 
     // The script was written and really ran, in the scratch directory.
     assert_eq!(std::fs::read_to_string(&script_path).unwrap(), SCRIPT);
@@ -213,14 +214,8 @@ async fn scratch_is_usable_without_prompts_and_the_project_still_asks() {
     );
     let evaluated = payloads(&events, "permission.evaluated");
     let last = evaluated.last().expect("the foreign write was evaluated");
-    assert_eq!(last["decision"], "ask", "{last}");
-    assert!(
-        !last["reason"]
-            .as_str()
-            .unwrap_or_default()
-            .contains("scratch"),
-        "{last}"
-    );
+    assert_eq!(last["decision"]["outcome"], "approval_required", "{last}");
+    assert_ne!(last["decision"]["reason"], "Scratch", "{last}");
     wait_for_status(&client, &s.session_id, "waiting_for_approval").await;
     let waiting = pending(&client, &s.session_id).await;
     assert_eq!(waiting.len(), 1, "{waiting:?}");

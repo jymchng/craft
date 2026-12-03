@@ -92,8 +92,8 @@ untrusted context.
 ### 4. Permissions: policy source `scratch`
 
 The pre-approval is decided by the **policy engine**, not by a tool, so it is
-explained and audited like every other decision (`ReasonKind::Scratch`, wire
-`reason_kind: "scratch"`).
+explained and audited like every other decision (`ReasonKind::Scratch`; the
+durable `permission.evaluated` event records the reason kind, `Scratch`).
 
 The tool layer supplies facts, the engine decides:
 

@@ -611,7 +611,7 @@ embedded resources). Payload schemas are versioned per event type through
 | `permission.approved` | `PermissionEventPayload` | Approved. |
 | `permission.rejected` | `PermissionEventPayload` | Rejected. |
 | `permission.expired` | `PermissionEventPayload` | Expired; never implies approval. The waiting tool call resumes with a model-visible denial. |
-| `permission.evaluated` | `PermissionEvaluatedPayload` | A policy was evaluated for a tool invocation: outcome, applicable policy, reason (needs `debug.inspect`); an action pre-approved because it stays inside the session's scratch directory says `policy source: scratch` in `reason`. `tool_invocation_id` and `tool_name` are optional (absent when no tool execution is recorded). Never contains credentials. |
+| `permission.evaluated` | `PermissionEvaluatedPayload` | A policy was evaluated for a tool invocation: outcome, applicable policy, reason (needs `debug.inspect`); an action pre-approved because it stays inside the session's scratch directory has `decision.outcome: "allowed"` and `decision.reason: "Scratch"` (ADR 0030). `tool_invocation_id` and `tool_name` are optional (absent when no tool execution is recorded). Never contains credentials. |
 
 `permission.*` payloads carry `approval` only: the stored domain payload's
 flat fields (`approval_id`, `action_description`, ...) are not on the wire.

@@ -382,9 +382,12 @@ What counts as "inside" (`[scratch] auto_approve`):
 The scope is part of the request fingerprint, so an approval or permit issued
 for a scratch request cannot be replayed for a different directory.
 
-The audit trail is the ordinary one: `permission.evaluated` carries
-`decision: allow`, `requires_approval: false` and the reason
-`inside the session's scratch directory: approved automatically (policy source: scratch)`.
+The audit trail is the ordinary one. The durable `permission.evaluated` event
+records the decision `Allow`, `requires_approval: false` and the reason kind
+`Scratch` (the event never carries free text, which could contain the
+target); the broker's audit record and `Evaluation::explain()` carry the
+sentence `inside the session's scratch directory: approved automatically
+(policy source: scratch)`.
 
 **This is a convenience boundary, not a sandbox.** A script the agent writes
 to its scratch directory and runs from there executes with the daemon user's

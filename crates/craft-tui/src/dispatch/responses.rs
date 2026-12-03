@@ -76,6 +76,7 @@ fn on_stream(cx: &mut Cx<'_>, session_id: &SessionId, event: StreamEvent) {
             }
             super::controls::after_event(cx, &envelope.event_type, live);
             super::permissions::after_event(cx, &envelope.event_type, live);
+            super::subagents::after_event(cx, &envelope.event_type, live);
         }
         StreamEvent::Delta(delta) => {
             view.apply_live_delta(&delta.item_id, &delta.field, delta.offset, &delta.delta);
@@ -376,6 +377,9 @@ fn on_failure(cx: &mut Cx<'_>, request: ClientRequest, failure: TuiFailure) {
         request if super::permissions::is_permission(request) => {
             retryable = super::permissions::on_failure(cx, request, &failure, level, message);
         }
+        ClientRequest::Subagent(inner) => {
+            retryable = super::subagents::on_failure(cx, inner, &failure, level, message);
+        }
         ClientRequest::CreateSession(_) => {
             // The first message typed into the form is not lost.
             let conversation = &mut cx.state.ui.conversation;
@@ -474,6 +478,7 @@ fn opened(cx: &mut Cx<'_>, session_id: &SessionId, opened: Opened) {
         cx.state.app.tree = None;
         super::controls::session_changed(cx, Some(session_id.clone()));
         super::permissions::session_changed(cx, Some(session_id.clone()));
+        super::subagents::session_changed(cx, session_id);
         cx.state.ui.conversation.unpark(session_id);
         if let Some(text) = cx.state.ui.conversation.pending_initial.take() {
             cx.push(AppCommand::SendMessage(text));
@@ -520,6 +525,9 @@ fn on_success(cx: &mut Cx<'_>, request: ClientRequest, data: ResponseData) {
         return;
     };
     let Some((request, data)) = super::permissions::on_success(cx, request, data) else {
+        return;
+    };
+    let Some((request, data)) = super::subagents::on_success(cx, request, data) else {
         return;
     };
     if matches!(

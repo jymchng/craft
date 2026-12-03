@@ -26,6 +26,8 @@ use crate::state::controls::CompactionMarker;
 use crate::state::{ActivityState, ItemView, LogKey, SessionView, TextPhase};
 use crate::themes::{Glyphs, Theme};
 
+pub mod agents;
+
 /// Source lines of output read for an expanded item.
 pub const MAX_EXPANDED_LINES: usize = 400;
 /// Bytes of output looked at per item, whatever its size.
@@ -494,6 +496,11 @@ impl BlockContext<'_> {
         let Ok(ItemPayload::ToolCall(payload)) = call.item.typed_payload() else {
             return self.other(call);
         };
+        match payload.tool_name.as_str() {
+            agents::DELEGATE_TOOL => return self.spawn(call, &payload, result, expanded),
+            agents::MESSAGE_TOOL => return self.agent_message(call, &payload, result, expanded),
+            _ => {}
+        }
         let mut state = self.view.activity(call).state;
         let outcome = result.and_then(|r| match r.item.typed_payload() {
             Ok(ItemPayload::ToolResult(p)) => Some(p),
@@ -923,34 +930,10 @@ impl BlockContext<'_> {
         }
     }
 
-    /// The answer of a child agent whose delegation is not loaded.
+    /// The answer of a child agent whose delegation item is not loaded:
+    /// the completion notice (see [`agents`]).
     pub fn orphan_agent_result(&self, item: &ItemView, expanded: bool) -> Rendered {
-        let theme = self.theme;
-        let Ok(ItemPayload::AgentResult(payload)) = item.item.typed_payload() else {
-            return self.other(item);
-        };
-        let state = if payload.success {
-            ActivityState::Completed
-        } else {
-            ActivityState::Failed
-        };
-        let style = if payload.success {
-            theme.base
-        } else {
-            theme.error
-        };
-        let mut lines = vec![self.header(state, "agent result", "", Vec::new())];
-        lines.extend(self.result(self.output(&payload.summary, style, expanded, false)));
-        Rendered {
-            lines,
-            meta: BlockMeta {
-                expandable: true,
-                expanded,
-                target: payload.child_session_id.map(|id| id.to_string()),
-                pulse: Some(Pulse::Settled),
-                ..BlockMeta::default()
-            },
-        }
+        self.agent_report(item, expanded)
     }
 
     /// An approval request: prominent while it is pending, hidden afterwards

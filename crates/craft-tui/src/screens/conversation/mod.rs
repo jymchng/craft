@@ -379,10 +379,24 @@ struct Viewport {
     items: u64,
 }
 
+/// Rows the agent footer (pill and panel) takes under the composer in a
+/// conversation area of `height` rows.
+fn footer_height(ui: &UiState, ctx: &UpdateContext<'_>, height: u16) -> u16 {
+    let prompting = matches!(
+        &ui.overlays.dialog,
+        Some(Dialog::Approval(id)) if ctx.app.pending_approvals().iter().any(|a| &a.id == id)
+    );
+    let (pill, panel) =
+        crate::screens::subagents::footer_rows(ctx.app, ui, ctx.now, height, prompting);
+    (pill + panel).min(height.saturating_sub(3))
+}
+
 impl ConversationScreen {
     fn viewport(ui: &UiState, ctx: &UpdateContext<'_>) -> Viewport {
         let (width, _) = ui.terminal.size;
-        let area = Rect::new(0, 0, width, u16::try_from(ctx.page).unwrap_or(u16::MAX));
+        let page = u16::try_from(ctx.page).unwrap_or(u16::MAX);
+        let footer = footer_height(ui, ctx, page);
+        let area = Rect::new(0, 0, width, page - footer);
         let bottom = composer::wanted_rows(ui, width).min(area.height.saturating_sub(1).max(2));
         let height = usize::from(
             regions(area, bottom, ui.conversation.queue.len())
@@ -730,6 +744,11 @@ impl Screen for ConversationScreen {
         if conversation.focus.is_some() {
             scopes.push(KeyScope::component("transcript"));
         }
+        // The agent footer (pill or panel row) has the focus: its keys
+        // come first, and nothing it binds reaches the composer.
+        if !approval && state.ui.subagents.focus != crate::state::subagents::PanelFocus::None {
+            scopes.insert(0, KeyScope::component("agent-panel"));
+        }
         scopes.push(KeyScope::component("composer"));
         scopes.push(KeyScope::screen(routes::CONVERSATION));
         scopes
@@ -744,6 +763,9 @@ impl Screen for ConversationScreen {
     ) -> Vec<TuiAction> {
         match action {
             UiAction::Input(chord) => {
+                // Typing while the agent footer has the focus returns the
+                // focus to the composer and types there.
+                ui.subagents.focus = crate::state::subagents::PanelFocus::None;
                 let conversation = &mut ui.conversation;
                 conversation.shortcuts = false;
                 if conversation.transcript_search.is_some() {
@@ -836,6 +858,9 @@ impl Screen for ConversationScreen {
             UiAction::Last => {
                 let view = Self::viewport(ui, ctx);
                 Self::set_scroll(&mut ui.conversation, &view, 0);
+            }
+            UiAction::Screen(name) if name.starts_with("subagents:") => {
+                return crate::screens::subagents::update(ui, ctx, name);
             }
             UiAction::Screen(name) => match name.as_str() {
                 "focus_prev" => Self::move_focus(ui, ctx, -1),
@@ -945,6 +970,25 @@ impl Screen for ConversationScreen {
         }
         let ui = &ctx.state.ui;
         let prompting = prompt::current(ctx.state).is_some();
+        // The agent footer (pill, then the panel) sits under the composer.
+        let (pill, panel) = crate::screens::subagents::footer_rows(
+            &ctx.state.app,
+            ui,
+            ctx.state.now,
+            area.height,
+            prompting,
+        );
+        let footer = (pill + panel).min(area.height.saturating_sub(3));
+        let footer_area = Rect {
+            y: area.y + area.height - footer,
+            height: footer,
+            ..area
+        };
+        let area = Rect {
+            height: area.height - footer,
+            ..area
+        };
+        crate::screens::subagents::render_footer(ctx, frame, footer_area, pill.min(footer));
         let queued = if prompting {
             0
         } else {

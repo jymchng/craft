@@ -15,6 +15,8 @@ pub(crate) mod fixtures;
 mod permissions_snapshots;
 #[cfg(test)]
 mod snapshot_tests;
+#[cfg(test)]
+pub(crate) mod subagent_snapshots;
 
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use ratatui::Terminal;

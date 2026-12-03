@@ -10,8 +10,8 @@
 use craft_client::{Client, ClientError};
 use craft_protocol::ids::IdempotencyKey;
 use craft_protocol::methods::{
-    ModelListParams, SessionCompactParams, SessionIdParams, SessionSetModelParams, SessionUsageParams,
-    WorkspaceDiffParams, WorkspaceListFilesParams, WorkspaceStatusParams,
+    ModelListParams, SessionCompactParams, SessionIdParams, SessionSetModelParams,
+    SessionUsageParams, WorkspaceDiffParams, WorkspaceListFilesParams, WorkspaceStatusParams,
 };
 use craft_protocol::pagination::PageRequest;
 

@@ -1,0 +1,28 @@
+---
+source: crates/craft-tui/src/testing/subagent_snapshots.rs
+expression: "h.screen(width, height)"
+---
+craft · Fix the flaky login test
+
+
+
+
+
+
+
+                      No messages yet. Type below to start.
+
+
+
+
+
+
+
+────────────────────────────────────────────────────────────────────────────────
+❯ Message craft, / for commands, @ for paths
+  3 background tasks · ↓ to manage
+  ● main
+  ◯ general-purpose Research the parser               1h 0m 0s · ↓ 496.6k tokens
+  ◯ explore         Find flaky login tests              55m 0s · ↓ 248.3k tokens
+  ▲ plan            needs input · Plan the session API
+running · craft-large · viewing (not attached) · connected       ? for shortcuts

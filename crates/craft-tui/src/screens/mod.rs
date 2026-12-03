@@ -35,6 +35,7 @@ pub mod permissions;
 pub mod rewind;
 pub mod sessions;
 pub mod skills;
+pub mod subagents;
 pub mod tasks;
 pub mod usage;
 
@@ -197,6 +198,8 @@ pub fn builtin() -> Vec<Arc<dyn Screen>> {
         Arc::new(usage::UsageScreen),
         Arc::new(permissions::PermissionsScreen),
         Arc::new(skills::SkillsScreen),
+        Arc::new(subagents::detail::AgentDetailScreen),
+        Arc::new(subagents::types::AgentTypesScreen),
     ]
 }
 

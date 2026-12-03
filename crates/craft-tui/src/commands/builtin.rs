@@ -155,19 +155,8 @@ fn definitions() -> Vec<CommandDefinition> {
             ],
         )
         .slash("tasks")
-        .describe("processes of this session and its child agents")
-        .available(need_session),
-        CommandDefinition::simple(
-            "nav.agents",
-            "Child agents",
-            Cat::Navigation,
-            vec![
-                TuiAction::navigate(routes::EXECUTIONS),
-                TuiAction::screen("agents"),
-            ],
-        )
-        .slash("agents")
-        .describe("child agents of this session; Enter opens one")
+        .alias("bashes")
+        .describe("shells and child agents of this session: view, stop, foreground")
         .available(need_session),
         CommandDefinition::simple(
             "agents.show",
@@ -748,6 +737,7 @@ fn definitions() -> Vec<CommandDefinition> {
     ];
     commands.extend(super::controls::definitions());
     commands.extend(super::permissions::definitions());
+    commands.extend(super::subagents::definitions());
     for number in 1..=PROMPT_DIGITS {
         commands.push(ui(
             &format!("prompt.pick{number}"),
@@ -934,6 +924,7 @@ pub fn register_keybindings(keys: &mut KeybindingRegistry) {
     }
     super::controls::register_keybindings(keys);
     super::permissions::register_keybindings(keys);
+    super::subagents::register_keybindings(keys);
     for number in 1..=PROMPT_DIGITS {
         let digit = char::from_digit(u32::try_from(number).unwrap_or(0), 10).unwrap_or('0');
         keys.bind_default(

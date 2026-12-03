@@ -722,6 +722,8 @@ pub struct UiState {
     pub controls: super::controls::ControlsUi,
     /// Permission mode changes, `/permissions` and `/skills`.
     pub permissions: super::permissions::PermissionsUi,
+    /// Agent panel focus, tasks dialog, agent detail, the viewed child.
+    pub subagents: super::subagents::SubagentsUi,
     /// Dialogs.
     pub overlays: OverlayState,
     /// Toasts and the notification log.
@@ -786,6 +788,7 @@ impl UiState {
             hub: HubUi::default(),
             controls: super::controls::ControlsUi::default(),
             permissions: super::permissions::PermissionsUi::default(),
+            subagents: super::subagents::SubagentsUi::default(),
             status_segments: Vec::new(),
             recent_commands: Vec::new(),
             config_view: Vec::new(),

@@ -32,6 +32,7 @@ mod hub_feed;
 mod hub_feed_tests;
 mod permissions;
 mod responses;
+mod subagents;
 
 pub use hub::{LEFT_HINT, dispatch_title};
 
@@ -507,7 +508,9 @@ impl<'a> Cx<'a> {
         }
         // The hub's age column: one redraw when a visible label changes.
         let ages = self.hub_ages_changed(before, now);
-        if expired || disarmed || stop_expired || ages || (second_changed && timed) {
+        // The agent panel's elapsed digits and the detail view.
+        let agents = self.subagents_tick(before, now);
+        if expired || disarmed || stop_expired || ages || agents || (second_changed && timed) {
             self.state.ui.redraw = true;
         }
         self.hub_tick(now);
@@ -1204,6 +1207,10 @@ impl<'a> Cx<'a> {
             self.push(UiAction::Composer(ComposerAction::EditQueued));
             return;
         }
+        // Down on an empty composer: the footer pill (Claude Code B9).
+        if !up && self.focus_footer() {
+            return;
+        }
         let code = if up { KeyCode::Up } else { KeyCode::Down };
         self.push(UiAction::Input(KeyChord::plain(code)));
     }
@@ -1469,6 +1476,7 @@ impl<'a> Cx<'a> {
             action @ (ClientAction::LoadPolicies | ClientAction::LoadSkills) => {
                 self.permission_read(&action);
             }
+            ClientAction::Subagents(read) => self.subagent_read(read),
             ClientAction::RetryLast => match self.state.client.last_failure.take() {
                 Some(failed) => {
                     let label = failed.request.label();
@@ -1586,6 +1594,16 @@ impl<'a> Cx<'a> {
             self.decide(&command);
             return;
         }
+        if let AppCommand::Subagent(command) = command {
+            return self.subagent_command(command);
+        }
+        // While a child opened from the agent panel is shown, the composer
+        // messages that child (queued or resumed, never a plain turn).
+        if let AppCommand::SendMessage(text) = &command
+            && self.viewing_child()
+        {
+            return self.subagent_command(crate::actions::SubagentCommand::Message(text.clone()));
+        }
         match command {
             AppCommand::Dispatch(text) => return self.hub_dispatch(text),
             AppCommand::RenameSession { session_id, title } => {
@@ -1660,7 +1678,8 @@ impl<'a> Cx<'a> {
             | AppCommand::Reject { .. }
             | AppCommand::Dispatch(_)
             | AppCommand::RenameSession { .. }
-            | AppCommand::Stop(_) => return,
+            | AppCommand::Stop(_)
+            | AppCommand::Subagent(_) => return,
         };
         self.request(ClientRequest::SessionOp { session_id, op });
     }
@@ -1936,6 +1955,7 @@ impl<'a> Cx<'a> {
         self.flush_queue();
         self.sync_history();
         self.settle_listing();
+        self.settle_subagents();
     }
 
     /// Tags the composer history with the open session and its workspace,

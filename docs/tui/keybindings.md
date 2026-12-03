@@ -77,6 +77,12 @@ A key that no binding claims is text for the focused input.
 | global | Ctrl+g | `nav.palette` | Command palette |
 | global | F2 | `nav.palette` | Command palette |
 | global | Ctrl+s | `nav.sessions` | Browse sessions |
+| component:agent-panel | Down | `subagents.down` | Agent footer: next row |
+| component:agent-panel | Esc | `subagents.escape` | Return the focus to the composer |
+| component:agent-panel | f | `subagents.foreground` | Move the selected agent to the foreground |
+| component:agent-panel | Enter | `subagents.open` | View the selected agent (on the pill: the tasks) |
+| component:agent-panel | x | `subagents.stop` | Stop the selected agent |
+| component:agent-panel | Up | `subagents.up` | Agent footer: previous row |
 | component:approval | a | `dialog.approve` | Approve once |
 | component:approval | s | `dialog.approve_session` | Approve for the session |
 | component:approval | r | `dialog.reject` | Reject |
@@ -166,6 +172,10 @@ A key that no binding claims is text for the focused input.
 | component:transcript | Enter | `transcript.toggle` | Expand / collapse the focused item |
 | component:transcript-search | Ctrl+f | `transcript.search_next` | Next (older) match |
 | component:transcript-search | Enter | `transcript.search_next` | Next (older) match |
+| screen:agent-detail | Left | `subagents.back` | Back to the tasks |
+| screen:agent-detail | f | `subagents.foreground` | Move the selected agent to the foreground |
+| screen:agent-detail | x | `subagents.stop` | Stop the selected agent |
+| screen:agent-detail | Space | `ui.activate` | Activate |
 | screen:agents | Tab | `agents.children` | List the child sessions under the row |
 | screen:agents | Enter | `agents.enter` | Open the row, fold the group, or start the typed task |
 | screen:agents | Ctrl+f | `agents.find` | Filter the sessions |
@@ -188,6 +198,8 @@ A key that no binding claims is text for the focused input.
 | screen:agents | Up | `ui.up` | Up |
 | screen:diff | Right | `ui.next_tab` | Next tab or choice |
 | screen:diff | Left | `ui.prev_tab` | Previous tab or choice |
+| screen:executions | f | `subagents.foreground` | Move the selected agent to the foreground |
+| screen:executions | x | `subagents.stop` | Stop the selected agent |
 | screen:model | Right | `ui.next_tab` | Next tab or choice |
 | screen:model | Left | `ui.prev_tab` | Previous tab or choice |
 | screen:permissions | Delete | `permissions.revoke` | Revoke the selected grant |

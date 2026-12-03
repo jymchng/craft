@@ -229,6 +229,9 @@ struct State {
     denied_modes: Vec<String>,
     /// Refuse every grant with this reason (the approval still goes through).
     refuse_grants: Option<String>,
+    /// `agent.definitions.list`; `None`: the method is unknown (an older
+    /// server).
+    agent_definitions: Option<Value>,
     /// `skill.list` (an empty catalog by default).
     skills: Option<Value>,
 }
@@ -891,6 +894,12 @@ impl FakeServer {
         self.state().denied_modes.push(mode.to_owned());
     }
 
+    /// Answer `agent.definitions.list` with `result` (by default the method
+    /// is unknown, like an older server).
+    pub fn set_agent_definitions(&self, result: Value) {
+        self.state().agent_definitions = Some(result);
+    }
+
     /// Refuses every grant with `reason`.
     pub fn refuse_grants(&self, reason: &str) {
         self.state().refuse_grants = Some(reason.to_owned());
@@ -982,6 +991,23 @@ impl FakeServer {
             .children
             .push((child.clone(), delegation));
         child
+    }
+
+    /// Sets members of the delegation of `child` (status, activity, ...).
+    pub fn set_delegation(&self, child: &str, patch: Value) {
+        let mut state = self.state();
+        for model in state.sessions.values_mut() {
+            for (id, delegation) in &mut model.children {
+                if id == child
+                    && let (Some(target), Some(patch)) =
+                        (delegation.as_object_mut(), patch.as_object())
+                {
+                    for (key, value) in patch {
+                        target.insert(key.clone(), value.clone());
+                    }
+                }
+            }
+        }
     }
 
     /// Makes the server attribute the next approval decision to `who`.
@@ -1797,6 +1823,115 @@ fn respond(
             }
             controls(state, method, &session, params, message)
         }
+        "agent.definitions.list" => match state.agent_definitions.clone() {
+            Some(result) => Ok(result),
+            None => Err(RpcError::method_not_found(method)),
+        },
+        "agent.list" => {
+            // Recursive: the delegations of the session and of its
+            // descendants, each with its child session summary.
+            let mut items = Vec::new();
+            let mut frontier = vec![session.clone()];
+            while let Some(parent) = frontier.pop() {
+                let Some(model) = state.sessions.get(&parent) else {
+                    continue;
+                };
+                for (child, delegation) in &model.children {
+                    items.push(agent_node(state, child, delegation));
+                    if params["recursive"].as_bool().unwrap_or(false) {
+                        frontier.push(child.clone());
+                    }
+                }
+            }
+            Ok(json!({"items": items, "page": {}}))
+        }
+        "agent.inspect" | "agent.cancel" => {
+            let wanted = params["delegation_id"].clone();
+            let found = state.sessions.iter().find_map(|(_, m)| {
+                m.children
+                    .iter()
+                    .find(|(_, d)| d["id"] == wanted)
+                    .map(|(child, _)| child.clone())
+            });
+            let Some(child) = found else {
+                return Some(Err(not_found("delegation")));
+            };
+            if method == "agent.cancel" {
+                for model in state.sessions.values_mut() {
+                    for (id, delegation) in &mut model.children {
+                        if *id == child {
+                            if delegation["status"] == "completed"
+                                || delegation["status"] == "cancelled"
+                            {
+                                return Some(Err(RpcError::from_kind(
+                                    ErrorKind::SessionConflict,
+                                    "delegation already finished",
+                                )));
+                            }
+                            delegation["status"] = json!("cancelled");
+                            delegation["completed_at"] = json!(TS);
+                        }
+                    }
+                }
+            }
+            let delegation = state
+                .sessions
+                .values()
+                .flat_map(|m| m.children.iter())
+                .find(|(id, _)| *id == child)
+                .map(|(_, d)| d.clone())
+                .unwrap();
+            let node = agent_node(state, &child, &delegation);
+            if method == "agent.cancel" {
+                Ok(json!({"agent": node}))
+            } else {
+                let items: Vec<Value> = state.sessions[&child]
+                    .items
+                    .iter()
+                    .rev()
+                    .take(20)
+                    .rev()
+                    .cloned()
+                    .collect();
+                Ok(
+                    json!({"agent": node, "recent_items": items, "recent_events": [], "pending_approvals": []}),
+                )
+            }
+        }
+        "agent.delegate" => {
+            let parent = params["parent_session_id"]
+                .as_str()
+                .unwrap_or_default()
+                .to_owned();
+            let Some(child) = params["child_session_id"].as_str().map(str::to_owned) else {
+                return Some(Err(RpcError::from_kind(
+                    ErrorKind::Validation,
+                    "fake: child required",
+                )));
+            };
+            let n = state.next();
+            let Some(model) = state.sessions.get_mut(&parent) else {
+                return Some(Err(not_found("session")));
+            };
+            if model
+                .children
+                .iter()
+                .any(|(c, d)| *c == child && (d["status"] == "running" || d["status"] == "pending"))
+            {
+                return Some(Err(RpcError::from_kind(
+                    ErrorKind::SessionConflict,
+                    "child busy",
+                )));
+            }
+            let delegation = json!({
+                "id": format!("dlg_{n}"), "parent_session_id": parent, "child_session_id": child,
+                "task_description": params["task_description"], "status": "running",
+                "created_at": TS, "delivery": "wake_parent",
+            });
+            model.children.retain(|(c, _)| *c != child);
+            model.children.push((child.clone(), delegation.clone()));
+            Ok(json!({"agent": agent_node(state, &child, &delegation)}))
+        }
         "transcript.get" => Ok(json!({
             "entries": [], "head_event_sequence": state.head(&session),
             "has_more_before": false, "has_more_after": false, "page": {}
@@ -1897,6 +2032,27 @@ fn permissions(
         "skill.list" => Ok(state.skills.clone().unwrap_or_else(|| json!({"items": []}))),
         other => Err(RpcError::method_not_found(other)),
     }
+}
+
+/// An `AgentNode` of the fake: the delegation, the child's summary and
+/// the delegation's `activity` member (moved out of the delegation).
+fn agent_node(state: &State, child: &str, delegation: &Value) -> Value {
+    let s = &state.sessions[child].session;
+    let mut delegation = delegation.clone();
+    let activity = delegation
+        .as_object_mut()
+        .and_then(|d| d.remove("activity"))
+        .unwrap_or_else(|| json!({}));
+    json!({
+        "delegation": delegation,
+        "session": {
+            "id": s["id"], "title": s["title"], "status": s["status"],
+            "execution_mode": s["execution_mode"], "updated_at": s["updated_at"],
+            "parent_session_id": s["parent_session_id"],
+            "current_turn_id": s["current_turn_id"],
+        },
+        "activity": activity,
+    })
 }
 
 /// The session-control methods of the fake.

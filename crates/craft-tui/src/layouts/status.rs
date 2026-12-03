@@ -461,10 +461,11 @@ fn help_hint(ctx: &RenderContext<'_>) -> String {
     };
     // Other sessions waiting on the user (per-principal attention, kept
     // current by the session list): `← 2 agents` leads, as in Claude Code.
+    // While the agent pill is shown under the composer it carries the hint.
     let on_conversation =
         state.ui.navigation.current().as_str() == crate::navigation::routes::CONVERSATION;
-    let waiting = if on_conversation && state.ui.prefs.left_opens_hub {
-        crate::state::hub::attention_count(&state.app, &state.ui.hub, state.session_id())
+    let waiting = if on_conversation && !crate::screens::subagents::pill_shown(state) {
+        crate::screens::subagents::needing_attention(state)
     } else {
         0
     };

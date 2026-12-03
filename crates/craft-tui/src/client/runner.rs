@@ -407,6 +407,9 @@ async fn perform(client: &Client, request: ClientRequest) -> Result<ResponseData
         | ClientRequest::ListPolicies { .. }
         | ClientRequest::RevokePolicy { .. }
         | ClientRequest::ListSkills { .. }) => return permissions::perform(client, request).await,
+        ClientRequest::Subagent(request) => {
+            return super::subagents::perform(client, request).await;
+        }
         ClientRequest::LoadHistory {
             session_id,
             cursor,

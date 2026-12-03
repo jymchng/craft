@@ -22,7 +22,7 @@ craft · api-server · Fix the flaky login test › Commands
 │  Show status                                                                 │
 │  Start over                                                                  │
 │  Change execution mode                                                       │
-│  Child agents                                                                │
+│  Background tasks                                                            │
 ╰──────────────────────────────────────────────────────────────────────────────╯
 ❯ Message craft, / for commands, @ for paths
 completed · craft-large · src/api-server (fix/login)                     F1 help

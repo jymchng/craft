@@ -15,6 +15,10 @@ use craft_protocol::dto::{ApprovalScope, ExecutionMode, PermissionMode};
 use craft_protocol::ids::{ApprovalId, PolicyId, SessionId};
 use craft_protocol::methods::SessionCreateParams;
 
+pub mod subagents;
+
+pub use subagents::{SubagentCommand, SubagentRead};
+
 use crate::client::{ClientRequest, RequestId};
 use crate::commands::CommandId;
 use crate::commands::keybindings::KeyChord;
@@ -256,6 +260,8 @@ pub enum ClientAction {
     LoadPolicies,
     /// Load the skill catalog with the open session's workspace.
     LoadSkills,
+    /// Reads of the child-agent surfaces.
+    Subagents(SubagentRead),
 }
 
 /// A model change for `session.set_model`. Patch semantics: `None` leaves
@@ -374,6 +380,8 @@ pub enum AppCommand {
         /// The line as typed (the turn's text).
         line: String,
     },
+    /// Commands on child agents (stop, view, foreground, message).
+    Subagent(SubagentCommand),
 }
 
 /// An action addressed to an extension's own handler.

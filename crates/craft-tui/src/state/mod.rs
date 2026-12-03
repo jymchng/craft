@@ -19,6 +19,7 @@ pub mod hub;
 pub mod permissions;
 pub mod ring;
 pub mod session;
+pub mod subagents;
 pub mod ui;
 
 use chrono::{DateTime, Utc};
@@ -91,6 +92,8 @@ pub struct ApplicationCache {
     pub controls: controls::ControlsCache,
     /// Rules in effect and the skill catalog of the open session.
     pub permissions: permissions::PermissionsCache,
+    /// The child agents of the panel session (`agent.list`, `agent.inspect`).
+    pub subagents: subagents::SubagentsCache,
 }
 
 impl ApplicationCache {

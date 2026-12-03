@@ -14,11 +14,11 @@ use craft_protocol::dto::{
 };
 use craft_protocol::ids::{ApprovalId, PolicyId, SessionId, SubscriptionId, TurnId, WorkspaceId};
 use craft_protocol::methods::{
-    FeedReplayResult, HubPreferencesResult, PermissionDecisionResult,
-    PermissionListPoliciesResult, RewindMode, SessionCompactResult, SessionContextResult,
-    SessionCreateParams, SessionMarkSeenResult, SessionRewindResult, SessionSetModelResult,
-    SessionUsageResult, SkillListResult, TurnCheckpoint, WorkspaceDiffResult,
-    WorkspaceListFilesResult, WorkspaceStatusResult,
+    FeedReplayResult, HubPreferencesResult, PermissionDecisionResult, PermissionListPoliciesResult,
+    RewindMode, SessionCompactResult, SessionContextResult, SessionCreateParams,
+    SessionMarkSeenResult, SessionRewindResult, SessionSetModelResult, SessionUsageResult,
+    SkillListResult, TurnCheckpoint, WorkspaceDiffResult, WorkspaceListFilesResult,
+    WorkspaceStatusResult,
 };
 
 use crate::events::TuiFailure;
@@ -336,6 +336,8 @@ pub enum ClientRequest {
         /// The session (`None`: user-level and built-in skills only).
         session_id: Option<SessionId>,
     },
+    /// A request of the child-agent surfaces (`agent.*`, messaging a child).
+    Subagent(super::subagents::SubagentRequest),
 }
 
 impl ClientRequest {
@@ -379,6 +381,7 @@ impl ClientRequest {
             Self::ListPolicies { .. } => "permission rules",
             Self::RevokePolicy { .. } => "revoke",
             Self::ListSkills { .. } => "skills",
+            Self::Subagent(request) => request.label(),
         }
     }
 
@@ -410,7 +413,7 @@ impl ClientRequest {
                 | Self::GetHubPreferences
                 | Self::ListPolicies { .. }
                 | Self::ListSkills { .. }
-        )
+        ) || matches!(self, Self::Subagent(request) if request.is_read())
     }
 
     /// True for periodic background refreshes, which are not shown as
@@ -438,7 +441,7 @@ impl ClientRequest {
                 | Self::SetHubPreferences { .. }
                 | Self::ListPolicies { .. }
                 | Self::ListSkills { .. }
-        )
+        ) || matches!(self, Self::Subagent(request) if request.is_read())
     }
 }
 
@@ -551,6 +554,8 @@ pub enum ResponseData {
     Revoked,
     /// `ListSkills`.
     Skills(Box<SkillListResult>),
+    /// `Subagent`.
+    Subagent(super::subagents::SubagentResponse),
 }
 
 /// The answer to a [`ClientRequest`].

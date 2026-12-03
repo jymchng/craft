@@ -138,6 +138,11 @@ ordinary commands (`rm`, `cp`, `cat`) from naming outside paths unprompted.
 `"off"` removes the pre-approval entirely. Hosts that need isolation use the
 container executor.
 
+**Decided (owner, 2026-12-03):** the default stays
+`auto_approve = "files_and_shell"`. Commands run from the scratch directory
+are pre-approved and run with the daemon user's full rights; this is an
+accepted trade-off, not an open question.
+
 ### 5. Session equivalence
 
 Every session gets the same treatment. A child session (subagent) has **its

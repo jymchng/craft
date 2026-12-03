@@ -398,6 +398,10 @@ the prompt. Operators who want a prompt for every command set
 `auto_approve = "files"`; `"off"` removes the source entirely. Isolation
 proper is the execution backend's job (containers, remote workers).
 
+The default `files_and_shell` is a recorded owner decision (2026-12-03, ADR
+0030): pre-approved commands in the scratch directory run with the daemon
+user's full rights.
+
 ## Who sees `permission.requested`
 
 `permission.*` events are durable session history. The subscription hub

@@ -107,8 +107,9 @@ So the merged tree compiles, tests included; no test has been executed on it.
 * The tool layer proves containment canonically and attaches a `ScratchScope`; the engine
   decides (`apply_scratch`, before the permission mode). Only an `Ask` from the default policy
   or from the outside-workspace rule becomes `Allow`.
-* Open owner question: shell pre-approval is on by default (`auto_approve = "files_and_shell"`).
-  It is not a sandbox. `"files"` keeps a prompt for every command.
+* Decided by the owner (2026-12-03): shell pre-approval stays on by default
+  (`auto_approve = "files_and_shell"`). It is not a sandbox; `"files"` keeps a prompt for every
+  command.
 
 ## Rules
 

@@ -21,6 +21,7 @@ Every worktree is under `.claude/worktrees/agent-<id>/` on branch `worktree-agen
 | `research-monitor-study` | Sonnet | Study Claude Code's Monitor; update parity §2.8; write a gap list | **Finished** (`083e44b`, pushed; docs only). §2.8 now has 38 Monitor/background rows; totals recomputed to 306 rows. Waiting for wave 3. |
 | Fable worktree (scratch workspace) | Fable | Per-session scratch workspace: ADR, permissions source `scratch`, context, lifecycle, protocol | Launched 2026-12-03, based on wave 2 `14ec5d2`. |
 | Sonnet worktree (effort study) | Sonnet | Study Claude Code's `/effort` (levels, per-model support, API mapping, settings and flags, UI); expand the effort rows of the parity matrix; write a gap list | Launched 2026-12-03, based on wave 2 `14ec5d2`. |
+| Sonnet worktree (usage study) | Sonnet | Study Claude Code's `/usage` family (`/cost`, `/stats`, `/context`, plan limits, rate-limit notices, status line and headless usage fields); expand the usage rows of the parity matrix; write a gap list | Launched 2026-12-03, based on wave 2 `14ec5d2`. |
 | `a3b0f239e013dd182` | none | WP12 T6: `/memory`, `/remember`, `craft memory` | Finished (`3b48953`). Waiting for wave 3. Before merging, re-bless the generated docs and check the protocol method count. |
 
 ## Next

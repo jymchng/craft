@@ -637,7 +637,7 @@ async fn set_profile_checks_names_revisions_and_unknown_profiles() {
         .set_profile(&k.h.owner, &s.id, set("fast", Some(stale)))
         .await
         .unwrap_err();
-    assert_eq!(e.kind(), ErrorKind::Conflict);
+    assert_eq!(e.kind(), ErrorKind::SessionConflict);
 }
 
 // ---- profile.list --------------------------------------------------------------

@@ -18,6 +18,8 @@ use serde_json::json;
 
 /// Generous: the machine running the suite may be loaded.
 const WAIT: Duration = Duration::from_secs(60);
+/// The first option of the approval prompt (approve once), as it is drawn.
+const APPROVE_OPTION: &str = "1. Yes";
 /// `Alt+p` as a terminal sends it.
 const ALT_P: &str = "\x1bp";
 
@@ -86,16 +88,16 @@ fn two_hubs_share_pins_and_an_approval_in_one_clears_the_others_attention() {
     // and Space again opens it with the prompt.
     alice.send(" ");
     alice.wait_for("the request in the peek", WAIT, |s| {
-        s.contains("Approve once") || s.contains("Space again shows the approval prompt")
+        s.contains(APPROVE_OPTION) || s.contains("Space again shows the approval prompt")
     });
-    if !alice.screen().contains("Approve once") {
+    if !alice.screen().contains(APPROVE_OPTION) {
         alice.send(" ");
         alice.send(" ");
     }
-    alice.wait_for("the approval prompt", WAIT, |s| s.contains("Approve once"));
+    alice.wait_for("the approval prompt", WAIT, |s| s.contains(APPROVE_OPTION));
     alice.send("1");
     alice.send(keys::ENTER);
-    alice.wait_for("the prompt to close", WAIT, |s| !s.contains("Approve once"));
+    alice.wait_for("the prompt to close", WAIT, |s| !s.contains(APPROVE_OPTION));
     // Bob's hub follows without any action of his.
     bob.wait_for("the other hub to clear the attention", WAIT, |s| {
         !s.contains("need you")

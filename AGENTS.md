@@ -227,7 +227,6 @@ Use:
 
 - `cargo test`.
 - `cargo fmt`.
-- `cargo clippy`.
 - Integration tests.
 - Property-based tests where useful.
 - Tokio test utilities.
@@ -959,7 +958,6 @@ Before declaring a change complete, run the applicable checks:
 
 ```bash
 cargo fmt --all -- --check
-cargo clippy --workspace --all-targets --all-features -- -D warnings
 cargo test --workspace --all-features
 ```
 

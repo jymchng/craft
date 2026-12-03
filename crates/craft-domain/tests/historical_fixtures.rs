@@ -55,8 +55,9 @@ fn every_event_type_has_a_v1_fixture() {
     assert_eq!(have, want, "fixture set must match the catalog exactly");
     assert_eq!(load(&dir("historical")).len(), 50);
     // The 35 PRD 04 types plus the craft additions kept with them
-    // (`session.permission_mode.changed` and the 3 rewind types).
-    assert_eq!(load(&dir("v1_prd04")).len(), 35 + 4);
+    // (`session.permission_mode.changed`, the 3 rewind types, the 4
+    // messaging types of WP11 and the 7 memory types of WP12).
+    assert_eq!(load(&dir("v1_prd04")).len(), 35 + 4 + 4 + 7);
     assert_eq!(load(&dir("v1_background")).len(), 4);
 }
 

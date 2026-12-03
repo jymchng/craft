@@ -518,11 +518,7 @@ impl<'a> Renderer<'a> {
 
     fn end(&mut self, tag: TagEnd, last: bool) {
         match tag {
-            TagEnd::Paragraph => {
-                if self.table.is_none() {
-                    self.flush_inline();
-                }
-            }
+            TagEnd::Paragraph if self.table.is_none() => self.flush_inline(),
             TagEnd::Heading(_) => {
                 self.flush_inline();
                 self.pop_style();

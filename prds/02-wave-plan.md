@@ -359,3 +359,88 @@ The TUI work for `/model`, `/compact`, `/context`, `/usage`, `@` and `/diff` is 
 7. A durable `status_update` with `phase: "compaction_skipped"`; `context.compaction_skipped` carries its `item_id`.
 
 Still open on the TUI side: show the `/context` breakdown and "left until auto-compact", read `priced`, and use `case_insensitive` (docs/tui/design.md §14).
+
+### 2026-12-02: CHECKPOINT (account switch). Resume from here.
+
+`main` is at `8398e6a` and tagged `integration-wave-1` (local tag). It contains wave 1 and a committed `Cargo.lock`. The full gate passed: 3547 tests, 0 failed.
+
+**In flight.** Each agent writes `HANDOFF.md` at its worktree root under `.claude/worktrees/agent-<id>/`. Resume an agent by reading its handoff and continuing on the same branch.
+
+| Branch `worktree-agent-…` | Work |
+|---|---|
+| `aaa3567c50192b347` | **Integration wave 2.** It merges, in order: `a6c9e95dcc73d0ed5` (hub on feed, plus hub daemon), `a4ae803442a63daf5` (subagent parity: clamps removed, definitions loader), `a62f1b68cbf105ac5` (WP5 background work; renumber its ADR 0022 → next free), `afafe87a3db89a090` (TUI approvals, modes, `/skills`), `ad70099d953a1d28c` (TUI subagent panel), `aab5cb2ba76455337` (WP11 messaging, ADR 0023), `a035078f2e1b1ed6b` (context protocol gaps), `a51dc2f790dd5b579` (WP12 T2 instructions), `a0cd8a7569671ccc3` (WP12 T3 memory service, includes T1). Then the full gate. Then fast-forward `main` and tag `integration-wave-2`. |
+| `a802bc8e44792d276` | WP12 T4: memory tool, index, recall, FTS `0021`. Remote-worker memory variants are owed. |
+| `a3b0f239e013dd182` | WP12 T6: `/memory`, `/remember`, transcript lines, CLI `craft memory`. |
+| `a0fdbcacbddc610af` | Docs: narrowing removed. Skills `allowed-tools` becomes pre-approval (phase 2). |
+
+**Next:**
+1. WP12 T5: compaction, agents, replay. Starts after T4.
+2. TUI follow-ups:
+   - the `/tasks` dialog shell rows and Ctrl+B (WP5);
+   - messaging UI: message lines, `/peers`, hub reply rules;
+   - the `/context` breakdown and priced cost;
+   - `/agents` from `agent.definitions.list`.
+3. `permission.update_policy` on the daemon.
+4. Deterministic timing tests, and the SQLite writer starvation finding: see `docs/architecture/background-work.md` "Known limitations".
+5. Fix the rustdoc broken links (49).
+6. The visual tmux parity gate (`docs/tui/parity-verification.md`).
+
+**Open owner question:** should the reject option say "craft" or Claude Code's "Claude"?
+
+**Owner rules:** see `docs/development/lessons-learned.md` §1, and the memory files.
+
+### 2026-12-02: progress save
+
+**`main`:** `1308716` plus this note. It contains integration wave 1. The local tag `integration-wave-1` is at `8398e6a`.
+
+**Backups:** every unmerged agent branch is pushed to `origin` under its `worktree-agent-<id>` name. The one exception is `ae7041c72f38af251`, the pre-rewrite branch with token-shaped fixtures, which is never pushed. Each in-flight worktree has a committed `HANDOFF.md`.
+
+**State of each branch:**
+
+| Branch | State |
+|---|---|
+| `aaa3567c50192b347` | Integration wave 2 at `f7328c3`. Merges 1–3 are done: hub on feed, subagent parity, WP5 background. Merges 4–9 remain, then the full gate. |
+| `a802bc8e44792d276` | WP12 T4 (memory tool, index, recall) at `ccfa39e`. In progress. |
+| `a3b0f239e013dd182` | WP12 T6 (`/memory`, `/remember`, CLI) at `3b48953`. Finished. Before merging, re-bless the generated docs and verify the protocol method count. |
+| `a0fdbcacbddc610af` | Docs narrowing sweep plus skills `allowed-tools` pre-approval at `0161fe2`. WIP: implemented, final gates pending. |
+
+**Queued for wave 3:** T4, T6, skills pre-approval. After T4, WP12 T5. Then the TUI follow-ups from the checkpoint above.
+
+**Repo note:** every file in the working trees was chmod'ed from 644 to 755; the content is unchanged. `core.fileMode=false` is set in the repo config, so git ignores the change. Do not commit mode changes.
+
+### 2026-12-03: resumed after the account switch
+
+**Model rule changed:** implementation agents run on Fable, with Opus as the fallback when Fable is rate limited; research, study and testing agents run on Sonnet. See `CLAUDE.md` §5.3.
+
+**Actual state found:** integration wave 2 had merges 1–4 committed (`79bd690`) and merge 5 (TUI subagent display) in progress with 17 conflicts in `craft-tui` and the TUI docs. The branch `HANDOFF.md` still described merge 2.
+
+**Relaunched (Fable), each in its existing worktree:**
+- `aaa3567c50192b347`: finish merges 5–9, regenerate generated files, full gate, `Cargo.lock`, secret scan.
+- `a802bc8e44792d276`: WP12 T4: re-run stale tests, first run of `e2e_worker_memory`, merge `integration-wave-1`, gates.
+- `a0fdbcacbddc610af`: skills pre-approval: tests for the pre-approval rules, gates, final docs re-grep.
+
+`a3b0f239e013dd182` (WP12 T6) is finished and waits for wave 3.
+
+### 2026-12-03: end-user install, Monitor study, scratch workspace
+
+**Owner direction:** `craft` is the entry point end users run. The install and release path must work for them.
+
+**Queued: end-user install and release (WP-REL).** What exists: `packaging/install.sh` (target from `uname`, checksum-verified download into `~/.local/bin`) and `.github/workflows/release.yml` (tag `v*` publishes; `workflow_dispatch` is a dry run), per ADR 0020. No release has been published. What remains:
+1. A top-level `install.sh` (or a stable URL that serves the release asset), documented in the README as the one-line install: `curl -fsSL <url>/install.sh | sh`. It installs `craft` and `craft-daemon`, verifies checksums, warns when the install directory is not on `PATH`, and supports `--version`, `--dir` and uninstall.
+2. Release workflow: run a `workflow_dispatch` dry run end to end, fix what fails, then cut the first tag (`v0.1.0`, or a pre-release). Add a smoke job that runs `install.sh` against the just-published release on Linux and macOS.
+3. Bare `craft` (the TUI) must start the local daemon itself, as `craft -p` already does (`commands/daemon.rs::autostart`), so an end user never has to run `craft daemon start` first.
+4. `craft update` / an update notice is a follow-up.
+
+**Monitor study:** a Sonnet research agent is studying Claude Code's Monitor (tool schema, docs, changelog, existing captures) and re-assessing parity §2.8 against the WP5 implementation (ADR 0024). Output: `docs/research/tui/claude-code-monitor.md`, plus updated §2.8 rows and a gap list.
+
+**Scratch workspace:** craft has no workspace of its own for the agent's scripts and temporary files. A Fable agent is implementing a per-session scratch directory owned by the control plane. It covers the path in the model context, a `scratch` pre-approval policy source, lifecycle and retention, worker placement, protocol exposure, and sessions started outside a project. It is based on wave 2 at `14ec5d2` and writes a new ADR.
+
+### 2026-12-03: recording Claude Code findings
+
+Owner reminder: record every finding about Claude Code in the repository.
+- **User-message band:** the unknowns and craft's current behaviour are recorded in `docs/tui/ux-research.md` §8.1.1. A new parity row in §2.5 is P1, partial. The capture is pending the owner-run script.
+- **Monitor study:** recorded and pushed on `research-monitor-study` (`083e44b`). It merges in wave 3.
+- **`/effort` study:** the changelog extract is pushed on `worktree-agent-aae1539cf5fdcb08f` (`086acd1`). The study itself is in progress.
+- **`/usage` study:** in progress on its worktree branch.
+
+The parity totals (§4.1) are recomputed once, at the wave 3 merge, over all of these rows.

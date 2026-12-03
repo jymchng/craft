@@ -77,12 +77,13 @@ impl Cx<'_> {
         }
         let feed = &self.state.ui.hub.feed;
         match (wanted, feed.subscribed()) {
-            (true, false) if matches!(feed.mode, FeedMode::Unknown | FeedMode::Push) => {
-                // A failed subscribe is retried by `hub_tick` on the poll
-                // cadence (with back-off), not on every event.
-                if self.state.ui.hub.poll_failures == 0 {
-                    self.hub_subscribe();
-                }
+            // A failed subscribe is retried by `hub_tick` on the poll cadence
+            // (with back-off), not on every event.
+            (true, false)
+                if matches!(feed.mode, FeedMode::Unknown | FeedMode::Push)
+                    && self.state.ui.hub.poll_failures == 0 =>
+            {
+                self.hub_subscribe();
             }
             (false, true) => self.hub_feed_stop(),
             _ => {}

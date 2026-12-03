@@ -72,10 +72,12 @@ Everything below needs the daemon or the protocol; none of it is TUI-only.
   a plain Esc or Up must not trigger; an in-place conversation rewind is a daemon change.
 - Δ19 leftovers: image chips (image input does not exist), and placeholders in recalled
   history entries (the history stores the text as sent).
-- Δ25: what Left does with a queue waits for the hub to define backgrounding with a queue.
 - Send now does not move running shell commands or subagents to the background (daemon, `MSG-27`).
 - A daemon-owned queue (visible to other clients, exact tool-round delivery) needs a protocol
   addition; nothing was changed in the daemon.
+- Δ25 proper: backgrounding a session together with its queue needs a daemon-owned queue.
+- Δ24: opening another session drops the open session's TUI-local queue (with a notice); a
+  daemon-owned queue would keep it.
 - Run `scripts/research/probe-composer-keys.sh` (owner) and adjust the cells marked unverified
   in the tests: Q2 (cursor after take-back), H1/H2 (`History n/m`), H4, M3, E1, E3, E4, S1, V2.
 
@@ -90,38 +92,25 @@ UPDATE_DOCS=1 cargo test -p craft-tui --test docs   # only to regenerate the key
 
 ## Progress
 
-Exact state at the last push:
+Taken over by Claude Opus 5.5 after the Fable rate limit (coordinator WIP commit `a72d044`).
 
-**Done and verified**
+**Done in this round**
 
-- Code for Δ1–Δ12, Δ14, Δ15, Δ17, Δ18; in part Δ13 (recall edge: Up enters at the end, Down at
-  the start), Δ20 (vim `k`/`j` only) and Δ23 (prompt back on an interrupt before any output).
-- `cargo test -p craft-tui --lib`: **442 passed, 0 failed** (this includes every new test in
-  `dispatch/composer_keys_tests.rs` and `components/editor.rs`, and the timing-sensitive
-  `animation_frames_stay_within_the_budget`, which failed once under load at 29 s for 300
-  frames and passed on the rerun; it was not changed).
-- Insta snapshots accepted after reading every diff. Changed: the busy rule
-  (`ctrl+enter sends now` became `ctrl+x ctrl+s sends now`) in `animation_reduced`,
-  `agent_result_expanded`, `finished_notice`, `spawn_block`; the queued rows and the placeholder
-  in `queued_80x24`, `queued_120x40`; the send-now row in `shortcuts_*`. New: `queued_60x20`,
-  `history_rule_80x24`, `history_rule_60x20`.
-- `cargo fmt --all` applied.
-- Prose docs: `docs/tui/keybindings.md`, `docs/tui/design.md` §2 and §4, the §2.2 rows of
-  `docs/tui/claude-code-parity.md`, `CHANGELOG.md`.
+- WIP reviewed. Only compile error: a test used `crate::effects::Effect` (now `crate::actions::Effect`).
+- Δ16: cleared drafts beyond the newest ten are also hidden from the Ctrl+R search
+  (`Editor::expired`, `history_entries`).
+- Δ19: an input that cannot be queued (full queue) or sent (too many requests) comes back as
+  typed, placeholders included (`ConversationUi::give_back`); `submitted` and the new
+  `interrupted` are reset by `park`.
+- Δ23 (TUI half): `ConversationUi::interrupted` is set by the Esc that interrupts;
+  `Cx::recall_interrupted_prompt` gives that turn's prompt back on the first Up of an empty
+  composer once the turn ended `interrupted` (falls through to the history walk when the newest
+  entry is that prompt). No rewind: craft's conversation rewind is a fork.
+- Δ25: Left on an empty composer with a queue stays put with a notice (`hub.rs` `leave_left`,
+  `queue_exit_hint`).
+- Δ22: test pins that `!` is an ordinary message until shell mode exists.
+- Δ24: test also checks the discard notice.
+- Docs: parity §2.2 rows, keybindings.md, design.md (§2, hub Left table), CHANGELOG.
 
-**Not done yet (do these next, in order)**
-
-1. (Done.) `UPDATE_DOCS=1 cargo test -p craft-tui --test docs` regenerated the key and command
-   tables in `docs/tui/keybindings.md` and `docs/tui/design.md`; the test passed (1 passed).
-2. (Done.) `cargo test -p craft-tui --test interactive --test flows`: 8 passed and 9 passed,
-   0 failed (this includes the rewritten `queued_input_steering_and_interrupting`). The other
-   files in `tests/` (architecture, controls, fake_hub_smoke, hub, hub_feed, permissions,
-   subagents) were **not run** on this branch.
-3. `cargo fmt --all --check` passes. Clippy: skipped by owner decision; it was never run on
-   this branch.
-4. Merge `origin/worktree-agent-aaa3567c50192b347` (at `d602019` when last fetched; there was no
-   `integration-wave-2` tag). **Not done.** Expected conflicts: `docs/tui/claude-code-parity.md`
-   (other rows only), `CHANGELOG.md`. Then rerun fmt and the targeted tests.
-5. Δ12 was not demonstrated failing before its fix; the test exists and passes.
-
-**Left, not started**: Δ16, Δ19, Δ20 `/`, Δ21, Δ22, Δ23 rewind half, Δ24, Δ25.
+**Gate status**: see the last commit message; rerun per "How to verify" (clippy is not part of
+the workflow; ignore the clippy line above).

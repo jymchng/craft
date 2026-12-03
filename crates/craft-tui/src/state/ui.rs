@@ -10,7 +10,7 @@ use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
 use chrono::{DateTime, Duration, Utc};
 use craft_protocol::dto::ExecutionMode;
-use craft_protocol::ids::{ApprovalId, SessionId};
+use craft_protocol::ids::{ApprovalId, SessionId, TurnId};
 
 use super::ring::RingBuffer;
 use crate::actions::TuiAction;
@@ -366,6 +366,11 @@ pub struct ConversationUi {
     pub rewind_armed: Option<DateTime<Utc>>,
     /// Until when a second Esc clears the draft.
     pub clear_armed: Option<DateTime<Utc>>,
+    /// The turn this client interrupted last: the next Up on an empty
+    /// composer gives its prompt back (Claude Code's Up after an
+    /// interrupt; spec cell E4). Only valid while it is the session's
+    /// newest turn.
+    pub interrupted: Option<TurnId>,
     /// The prefix key of a two-key binding was pressed: the next key is
     /// looked up in the `composer-prefix` scope.
     pub key_prefix: bool,
@@ -428,6 +433,8 @@ impl ConversationUi {
         self.composer.clear();
         self.queue.clear();
         self.sending = None;
+        self.submitted = None;
+        self.interrupted = None;
         self.queue_paused = false;
         self.scroll = 0;
         self.scroll_total = 0;
@@ -477,6 +484,19 @@ impl ConversationUi {
             self.expanded.insert(id.to_owned());
         }
         self.view_revision = self.view_revision.wrapping_add(1);
+    }
+
+    /// Puts an input that could not be sent back into the composer: as it
+    /// was typed, collapsed pastes included, when that form is known and
+    /// its pastes fit; otherwise as plain text. Nothing typed is lost.
+    pub fn give_back(&mut self, text: &str, typed: Option<TypedDraft>) {
+        match typed {
+            Some(typed) if self.pastes.len() + typed.pastes.len() <= MAX_PASTES => {
+                self.pastes.extend(typed.pastes);
+                self.composer.set_text(&typed.text);
+            }
+            _ => self.composer.set_text(text),
+        }
     }
 
     /// Replaces the placeholders of collapsed pastes in `text` by their

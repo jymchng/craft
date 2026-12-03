@@ -909,7 +909,7 @@ fn stored(h: &Harness) -> Vec<String> {
     h.effects
         .iter()
         .filter_map(|effect| match effect {
-            crate::effects::Effect::RememberPrompt(entry) => Some(entry.text.clone()),
+            crate::actions::Effect::RememberPrompt(entry) => Some(entry.text.clone()),
             _ => None,
         })
         .collect()
@@ -1088,7 +1088,7 @@ fn up_after_an_interrupt_recalls_the_prompt_and_does_not_rewind() {
 
 // Δ24, cell U17 (Documented, changelog 2.1.172): in a child's view Up never
 // moves the parent's queued inputs into the child's composer. The queue is
-// local to the open session and is dropped when another one is opened.
+// local to the open session: opening another one drops it, and says so.
 #[test]
 fn a_childs_view_never_takes_back_the_parents_queue() {
     let mut h = open();
@@ -1097,6 +1097,13 @@ fn a_childs_view_never_takes_back_the_parents_queue() {
     h.action(crate::actions::ClientAction::OpenChild(
         "ses_child".parse().unwrap(),
     ));
+    assert!(
+        h.notices()
+            .iter()
+            .any(|n| n.contains("1 queued input(s) of the previous session were discarded")),
+        "{:?}",
+        h.notices()
+    );
     h.event(key(KeyCode::Up));
     assert!(
         !h.composer().contains("for the parent"),
@@ -1106,15 +1113,154 @@ fn a_childs_view_never_takes_back_the_parents_queue() {
     assert!(queued(&h).is_empty());
 }
 
-// Δ25, cell K8: Left with queued inputs is not defined for craft yet (the
-// hub decides what backgrounding a session with a queue means). Until then
-// Left neither moves nor drops the queue.
+// Δ25, cell K8 (Documented, "Background a session with messages queued"):
+// Claude Code backgrounds the session with its queue when the queue can
+// move, and otherwise stays put with a notice. craft's queue lives in this
+// client and cannot move with the session, so Left on an empty composer
+// stays put, keeps the queue and says how to empty it; with nothing queued
+// Left Left leaves to the hub as before.
 #[test]
-fn left_leaves_the_queue_alone() {
+fn left_with_a_queue_stays_put_and_says_how_to_empty_it() {
     let mut h = open();
     running(&mut h);
     queue(&mut h, &["a", "b"]);
-    h.event(key(KeyCode::Left));
+    let route = h.route().to_owned();
+    h.event(key(KeyCode::Left)).event(key(KeyCode::Left));
+    assert_eq!(h.route(), route, "still in the conversation");
     assert_eq!(queued(&h), ["a", "b"]);
     assert!(h.composer().is_empty());
+    let notice = h
+        .notices()
+        .into_iter()
+        .find(|n| n.contains("2 queued input(s) would be dropped on leaving"))
+        .expect("a notice");
+    assert!(notice.contains("ctrl+x ctrl+s sends them now"), "{notice}");
+    assert!(notice.contains("takes them back"), "{notice}");
+    assert!(notice.contains("/unqueue"), "{notice}");
+
+    // Once the queue is empty, Left Left leaves.
+    h.events(typed("/unqueue")).event(key(KeyCode::Enter));
+    assert!(queued(&h).is_empty());
+    h.event(key(KeyCode::Left)).event(key(KeyCode::Left));
+    assert_eq!(h.route(), crate::navigation::routes::AGENTS);
+}
+
+// Δ23, cell E4 (Documented, changelog 2.1.73): Up after an interrupt gives
+// the interrupted prompt back in one step, also when it is not the newest
+// history entry (here it was sent by another client). It does it once: the
+// next Up walks the history. No rewind is requested (see above).
+#[test]
+fn up_after_an_interrupt_gives_back_a_prompt_sent_elsewhere() {
+    let mut h = open();
+    remember(&mut h, &["older input"]);
+    running(&mut h);
+    turn_item(
+        &mut h,
+        1,
+        "user_message",
+        "completed",
+        json!({"text": "from the web client"}),
+    );
+    turn_item(
+        &mut h,
+        2,
+        "assistant_message",
+        "completed",
+        json!({"text": "Working"}),
+    );
+    h.event(key(KeyCode::Esc));
+    assert!(interrupted(&h));
+    // The interrupt has not landed: Up is the ordinary Up.
+    h.event(key(KeyCode::Up));
+    assert_eq!(h.composer(), "older input");
+    h.event(key(KeyCode::Down));
+    assert!(h.composer().is_empty());
+    end_turn(&mut h, "interrupted");
+    h.event(key(KeyCode::Up));
+    assert_eq!(h.composer(), "from the web client");
+    assert!(!browsing(&h), "the prompt is a draft, not a history entry");
+    h.event(key(KeyCode::Up));
+    assert_eq!(h.composer(), "older input");
+    assert!(
+        !h.requests()
+            .iter()
+            .any(|(_, r)| matches!(r, ClientRequest::Rewind { .. }))
+    );
+}
+
+// Δ23: a turn that ended on its own is not "after an interrupt", and a new
+// input ends that moment too.
+#[test]
+fn up_gives_back_only_the_prompt_of_a_turn_that_was_interrupted() {
+    let mut h = open();
+    remember(&mut h, &["older input"]);
+    running(&mut h);
+    turn_item(
+        &mut h,
+        1,
+        "user_message",
+        "completed",
+        json!({"text": "elsewhere"}),
+    );
+    turn_item(
+        &mut h,
+        2,
+        "assistant_message",
+        "completed",
+        json!({"text": "Done"}),
+    );
+    h.event(key(KeyCode::Esc));
+    // The turn completed before the interrupt landed.
+    end_turn(&mut h, "completed");
+    h.event(key(KeyCode::Up));
+    assert_eq!(h.composer(), "older input");
+    assert!(h.state.ui.conversation.interrupted.is_none());
+}
+
+// Δ19: an input that cannot be queued (the queue is full) comes back into
+// the composer as typed, its collapsed paste included.
+#[test]
+fn an_input_that_cannot_be_queued_comes_back_with_its_paste_collapsed() {
+    let pasted = big_paste();
+    let mut h = open();
+    running(&mut h);
+    for n in 0..crate::state::ui::MAX_QUEUED_INPUTS {
+        h.state
+            .ui
+            .conversation
+            .queue
+            .push_back(crate::state::QueuedInput {
+                key: format!("k{n}").into(),
+                text: format!("q{n}"),
+                skills: Vec::new(),
+                mark: 0,
+                typed: None,
+            });
+    }
+    h.events(typed("see "));
+    h.event(TuiEvent::Input(InputEvent::Paste(pasted.clone())));
+    h.event(key(KeyCode::Enter));
+    assert_eq!(h.composer(), "see [Pasted text #1 +12 lines]");
+    assert_eq!(h.state.ui.conversation.pastes.len(), 1);
+    assert_eq!(
+        h.state.ui.conversation.expand_pastes(&h.composer()),
+        format!("see {pasted}")
+    );
+}
+
+// Δ22, cells U8 and U19: craft has no `!` shell mode (it needs the daemon to
+// run a user command into the context, parity row `T-BANG-01`). Until it
+// exists a `!` line is an ordinary message: queued, taken back and sent like
+// any other, with no shell history of its own.
+#[test]
+fn a_bang_line_is_an_ordinary_message_until_shell_mode_exists() {
+    let mut h = open();
+    running(&mut h);
+    queue(&mut h, &["!ls"]);
+    assert_eq!(queued(&h), ["!ls"]);
+    h.event(key(KeyCode::Up));
+    assert_eq!(h.composer(), "!ls");
+    h.event(key(KeyCode::Enter));
+    end_turn(&mut h, "completed");
+    assert_eq!(started(&h), ["!ls"]);
 }

@@ -280,7 +280,8 @@ scroll.
     Enter queues the result again as one input; `/unqueue` drops the queue.
     A queued input keeps its collapsed pastes: the list and a take back
     show the `[Pasted text #N +L lines]` placeholder, and the full text is
-    what is sent.
+    what is sent. An input that cannot be queued (the queue is full) or
+    sent comes back into the composer as typed, placeholders included.
   * *Delivery inside the turn*: when a tool result arrives after an input
     was queued, and no tool call of the turn is still open, the inputs
     queued before it are sent into the running turn as **one** `turn.steer`
@@ -300,7 +301,13 @@ scroll.
   running turn. Interrupting keeps the queue and the draft (Claude Code
   2.1.333): the queued inputs are sent as the next message once the turn has
   stopped. Interrupting a turn that has produced nothing yet puts its prompt
-  back into an empty composer. While a turn runs the rule says
+  back into an empty composer. After this client interrupted a turn, the
+  first Up on an empty composer gives that turn's prompt back, also when it
+  was sent by another client or as merged queued inputs; the next Up walks
+  the history. Claude Code also rewinds the conversation in that step;
+  craft's conversation rewind is a fork (ADR 0021), which an arrow key must
+  not start, so the interrupted turn stays (an in-place rewind is daemon
+  work). While a turn runs the rule says
   `esc to interrupt · enter queues · ctrl+x ctrl+s sends now`. With a draft
   and no running turn, the first **Esc** shows `esc again to clear` and a
   second one within 800 ms clears the draft, which is kept for Up (a cleared
@@ -770,6 +777,7 @@ directory is that path or below it (component-wise; the feed's
 | Conversation, empty composer (no popup, search or transcript focus) | `Left` | hint `Press ← again for the agent list` for 3 s; any other key cancels it |
 | Conversation, within the 3 s | `Left` | `session.detach` (if attached), the subscription closes with its final `event.ack`, the draft, cursor, scroll and expansions are parked, the hub shows with the row selected and a banner `left "<title>" — still running` |
 | Conversation, text in the composer | `Left` | cursor movement only |
+| Conversation, empty composer, inputs queued | `Left` | stays: a notice says the queue would be dropped and how to empty it (send now, Up, `/unqueue`); the queue lives in this client and cannot move with the session (Claude Code backgrounds a session with its queue) |
 | Anywhere | `/hub`, palette "Agent hub" | the same as the double `Left` (works with a draft in place) |
 | Hub | `Enter` / `Right` on a row | the ordinary open path: `session.attach`, `event.snapshot`, `session.subscribe(after_sequence)`; the parked state of that session comes back when this TUI process parked it |
 | Hub reached from a conversation | `Esc` (nothing else to close) | back to that conversation (attached again) |

@@ -363,12 +363,18 @@ impl Editor {
 
     /// Remembered inputs, oldest first.
     pub fn history(&self) -> impl DoubleEndedIterator<Item = &String> {
-        self.history.iter().map(|entry| &entry.text)
+        self.history_entries().map(|entry| &entry.text)
     }
 
-    /// Remembered inputs with their tags, oldest first.
+    /// Remembered inputs with their tags, oldest first. Cleared drafts
+    /// older than the newest [`CLEARED_DRAFTS`] are out of reach, for the
+    /// search as for Up and Down.
     pub fn history_entries(&self) -> impl DoubleEndedIterator<Item = &HistoryEntry> {
-        self.history.iter()
+        self.history
+            .iter()
+            .enumerate()
+            .filter(|(pos, _)| !self.expired(*pos))
+            .map(|(_, entry)| entry)
     }
 
     /// Where the composer is (tags for new entries, reference for scopes).
@@ -1111,15 +1117,26 @@ impl Editor {
         self.history_pos.is_some()
     }
 
-    fn in_scope(&self, pos: usize) -> bool {
-        let expired = self.cleared.contains(&pos)
+    /// The entry the next Up from the draft would show, if any.
+    #[must_use]
+    pub fn newest_recall(&self) -> Option<&str> {
+        let pos = *self.walk().last()?;
+        self.history.get(pos).map(|entry| entry.text.as_str())
+    }
+
+    /// A cleared draft that newer cleared drafts pushed out of reach.
+    fn expired(&self, pos: usize) -> bool {
+        self.cleared.contains(&pos)
             && !self
                 .cleared
                 .iter()
                 .rev()
                 .take(CLEARED_DRAFTS)
-                .any(|kept| *kept == pos);
-        !expired
+                .any(|kept| *kept == pos)
+    }
+
+    fn in_scope(&self, pos: usize) -> bool {
+        !self.expired(pos)
             && self
                 .history
                 .get(pos)
@@ -1352,6 +1369,14 @@ mod tests {
         assert_eq!(seen.first().map(String::as_str), Some("draft 11"));
         assert_eq!(seen[CLEARED_DRAFTS - 1], "draft 2");
         assert_eq!(seen.last().map(String::as_str), Some("sent"));
+        // The search does not find the drafts that are out of reach either.
+        let listed: Vec<&String> = editor.history().collect();
+        assert_eq!(listed.len(), CLEARED_DRAFTS + 1);
+        assert!(
+            !listed
+                .iter()
+                .any(|text| *text == "draft 0" || *text == "draft 1")
+        );
     }
 
     #[test]

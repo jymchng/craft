@@ -234,9 +234,11 @@ Notes:
   the next message once the turn has stopped. A single Esc never discards
   the draft. With a draft and no running turn, the first Esc shows `esc
   again to clear` and a second one within 800 ms clears the draft and keeps
-  it in the history (Up brings it back). On an empty composer Esc twice
-  opens the rewind picker. Interrupting a turn that has produced nothing
-  yet puts its prompt back into an empty composer.
+  it for Up (see Ctrl+C). On an empty composer Esc twice opens the rewind
+  picker. Interrupting a turn that has produced nothing yet puts its prompt
+  back into an empty composer, and the first Up on an empty composer after
+  an interrupt gives the interrupted prompt back (the turn stays in the
+  conversation: craft's rewind forks the session, so Up does not rewind).
 * **Two-key bindings.** `composer.prefix` (Ctrl+X) makes the next key
   resolve in the `component:composer-prefix` scope; a key that is not bound
   there is handled as usual. Ctrl+X Ctrl+S is "send now" on every terminal.
@@ -251,13 +253,14 @@ Notes:
   an empty composer and nothing stashed, Ctrl+S still opens the sessions.
 * **Vim mode** (`editor_mode = "vim"`) adds normal and visual modes to the
   composer: `h l j k w b e 0 ^ $ gg G`, counts, `d c y` with motions and
-  doubled, `x X D C s S r p P u`, `i a I A o O`, `v`; `/` in normal mode opens
-  the history search, and `k` / `j` at the first / last line are Up / Down. These keys are the vim
-  model's own, like the editing keys below.
+  doubled, `x X D C s S r p P u`, `i a I A o O`, `v`; `/` in normal mode
+  opens the history search, and `k` / `j` at the first / last line are Up /
+  Down. These keys are the vim model's own, like the editing keys below.
 * **Ctrl+C** clears the draft and keeps it for Up, like Esc twice. The
-  newest ten cleared drafts stay reachable while craft runs, also after an
-  input was sent; they are not written to the prompt history store. In the history search it cancels the search and restores the input
-  as it was. With an empty draft the first press asks, and a second press
+  newest ten cleared drafts stay reachable while craft runs (Up, Down and
+  the history search), also after an input was sent; they are not written
+  to the prompt history store. In the history search it cancels the search
+  and restores the input as it was. With an empty draft the first press asks, and a second press
   within 800 ms leaves. Leaving only detaches this client.
 * **History search** (Ctrl+R): typing narrows, Ctrl+R again goes to an older
   match, Ctrl+S changes the scope. Enter accepts the match and sends it; Tab
@@ -276,7 +279,9 @@ Notes:
   first press shows `Press ← again for the agent list` for 3 s and a second
   press within that window detaches from the session (it keeps running) and
   shows the agent hub; any other key cancels the hint
-  (`left_opens_hub = false` turns this off). In the hub, `Space`, `Right`,
+  (`left_opens_hub = false` turns this off). While inputs are queued Left
+  stays put and says how to empty the queue (send now, Up, `/unqueue`): the
+  queue lives in this client and would be dropped on leaving. In the hub, `Space`, `Right`,
   `Home`, `End` and `?` act on the list only while the input is empty;
   otherwise they edit the input. See [`design.md`](design.md) §15.
 * **Up and Down** in the composer (Ctrl+P and Ctrl+N are the same

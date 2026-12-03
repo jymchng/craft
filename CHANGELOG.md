@@ -39,6 +39,13 @@ All notable changes to this project are documented here, following
   - A queued input keeps its collapsed pastes: the queue and a take back show the
     `[Pasted text #N +L lines]` placeholder; the full text is sent.
   - Vim mode: `/` in NORMAL mode opens the history search.
+  - **Up after an interrupt**: the first Up on an empty composer after craft interrupted a
+    turn gives that turn's prompt back, also when it was not the newest history entry. The
+    turn stays in the conversation (Claude Code also rewinds; craft's rewind is a fork).
+  - **Left with a queue** stays in the conversation with a notice instead of leaving to the hub,
+    which used to drop the queued inputs.
+  - An input that cannot be queued (full queue) or sent comes back into the composer as typed,
+    collapsed pastes included.
   - Queued inputs are listed dimmed at the end of the conversation with
     `⎿  Queued · ctrl+x ctrl+s to send now`; the placeholder becomes
     `Press up to edit queued messages`.

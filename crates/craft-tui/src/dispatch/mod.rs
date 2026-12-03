@@ -1341,6 +1341,9 @@ impl<'a> Cx<'a> {
             self.take_back_queue();
             return;
         }
+        if up && self.recall_interrupted_prompt() {
+            return;
+        }
         // Down on an empty composer: the footer pill (Claude Code B9).
         if !up && self.focus_footer() {
             return;
@@ -1387,6 +1390,11 @@ impl<'a> Cx<'a> {
             // It never arms the rewind picker or the draft clearing.
             self.state.ui.conversation.rewind_armed = None;
             self.state.ui.conversation.clear_armed = None;
+            self.state.ui.conversation.interrupted = self
+                .state
+                .view()
+                .and_then(|view| view.active_turn())
+                .map(|turn| turn.id.clone());
             self.restore_unanswered_prompt();
             self.push(AppCommand::Interrupt);
             return;
@@ -1479,6 +1487,60 @@ impl<'a> Cx<'a> {
         if let Some(text) = prompt.filter(|text| !text.trim().is_empty()) {
             self.state.ui.conversation.composer.set_text(&text);
         }
+    }
+
+    /// Up on an empty composer right after this client interrupted a turn
+    /// gives that turn's prompt back, in one step, even when the prompt is
+    /// not the newest history entry (it was sent by another client, or as
+    /// several queued inputs merged into one message). When the newest
+    /// entry is that prompt, Up simply recalls it, `History n/m` included.
+    ///
+    /// Claude Code also rewinds the conversation in the same step (spec
+    /// cell E4, changelog 2.1.73). craft's conversation rewind forks the
+    /// session (`session.rewind`, ADR 0021), which an arrow key must not
+    /// do; the interrupted turn stays, and removing it in place is daemon
+    /// work. Returns whether the prompt was given back.
+    fn recall_interrupted_prompt(&mut self) -> bool {
+        let conversation = &self.state.ui.conversation;
+        let Some(interrupted) = conversation.interrupted.clone() else {
+            return false;
+        };
+        if !conversation.composer.is_empty() || conversation.composer.browsing_history() {
+            return false;
+        }
+        let Some(view) = self.state.view() else {
+            return false;
+        };
+        let newest = view.turns.last().filter(|turn| turn.id == interrupted);
+        if newest.is_some_and(|turn| !turn.status.is_terminal()) {
+            // The interrupt has not landed yet: ask again on the next Up.
+            return false;
+        }
+        self.state.ui.conversation.interrupted = None;
+        if newest.is_none_or(|turn| turn.status != craft_protocol::dto::TurnStatus::Interrupted) {
+            return false;
+        }
+        let Some(prompt) = view
+            .items
+            .iter()
+            .find(|item| {
+                item.item.turn_id.as_ref() == Some(&interrupted)
+                    && item.item.kind == craft_protocol::dto::ItemKind::UserMessage
+            })
+            .and_then(|item| item.text())
+            .filter(|text| !text.trim().is_empty())
+            .map(str::to_owned)
+        else {
+            return false;
+        };
+        let composer = &mut self.state.ui.conversation.composer;
+        if composer.newest_recall() == Some(prompt.as_str()) {
+            // The history walk shows the same text and labels it.
+            return false;
+        }
+        composer.begin_change();
+        composer.set_text(&prompt);
+        true
     }
 
     /// Esc Esc on an empty composer with no active turn opens the rewind
@@ -2030,6 +2092,7 @@ impl<'a> Cx<'a> {
             .submitted
             .take()
             .filter(|typed| typed.expanded() == text);
+        conversation.interrupted = None;
         conversation.queue_paused = false;
         conversation.scroll = 0;
         if !busy && conversation.sending.is_none() && conversation.queue.is_empty() {
@@ -2050,7 +2113,7 @@ impl<'a> Cx<'a> {
             });
             if sent.is_none() {
                 self.state.ui.conversation.sending = None;
-                self.state.ui.conversation.composer.set_text(&text);
+                self.state.ui.conversation.give_back(&text, typed);
                 self.notify(
                     NoticeLevel::Error,
                     "Too many requests are pending; try again",
@@ -2059,7 +2122,7 @@ impl<'a> Cx<'a> {
             return sent.is_some();
         }
         if conversation.queue.len() >= MAX_QUEUED_INPUTS {
-            conversation.composer.set_text(&text);
+            conversation.give_back(&text, typed);
             self.notify(
                 NoticeLevel::Error,
                 format!("The queue is full ({MAX_QUEUED_INPUTS}); wait for the active turn"),

@@ -29,11 +29,13 @@ use ratatui::layout::Rect;
 use super::Cx;
 use crate::actions::{ClientAction, UiAction};
 use crate::client::{ClientRequest, HistoryPage, SessionOp};
+use crate::commands::CommandId;
 use crate::commands::is_command_line;
-use crate::commands::keybindings::KeyChord;
+use crate::commands::keybindings::{KeyChord, KeyScope};
 use crate::layouts;
 use crate::navigation::routes;
 use crate::screens::agents::layout as hub_layout;
+use crate::screens::conversation::composer::PREFIX_SCOPE;
 use crate::screens::{Presentation, RenderContext};
 use crate::state::hub::{
     self, FeedMode, HubKey, HubOrigin, LEFT_WINDOW_MS, MAX_APPROVAL_LISTS, MAX_PEEK_ENTRIES,
@@ -100,6 +102,20 @@ impl Cx<'_> {
             self.push(UiAction::Input(KeyChord::plain(KeyCode::Left)));
             return;
         }
+        let queued = conversation.queue.len();
+        if queued > 0 {
+            // Claude Code backgrounds the session with its queue when the
+            // queue can move, and otherwise stays put with a notice (spec
+            // cell K8). craft's queue lives in this client and would be
+            // dropped on leaving, so Left stays put and says what to do.
+            self.disarm_left();
+            let hint = self.queue_exit_hint();
+            self.notify(
+                NoticeLevel::Info,
+                format!("{queued} queued input(s) would be dropped on leaving: {hint}"),
+            );
+            return;
+        }
         if self
             .state
             .ui
@@ -117,6 +133,34 @@ impl Cx<'_> {
             .ui
             .notifications
             .push_hint(LEFT_HINT, now, window);
+    }
+
+    /// How to empty the queue before leaving, with the keys in effect.
+    fn queue_exit_hint(&self) -> String {
+        let keys = &self.reg.keys;
+        let composer = [KeyScope::component("composer")];
+        let send_now = keys
+            .chord_for(&CommandId::from("composer.prefix"), &composer)
+            .zip(keys.chord_for(
+                &CommandId::from("composer.steer"),
+                &[KeyScope::component(PREFIX_SCOPE)],
+            ))
+            .map(|(prefix, second)| format!("{} {}", prefix.hint(), second.hint()))
+            .or_else(|| {
+                keys.chord_for(&CommandId::from("composer.steer"), &composer)
+                    .map(|chord| chord.hint())
+            });
+        let take_back = keys
+            .chord_for(&CommandId::from("composer.up"), &composer)
+            .map_or_else(|| "up".to_owned(), |chord| chord.hint());
+        match send_now {
+            Some(send_now) => {
+                format!(
+                    "{send_now} sends them now, {take_back} takes them back, /unqueue drops them"
+                )
+            }
+            None => format!("{take_back} takes them back, /unqueue drops them"),
+        }
     }
 
     /// Forgets a first `Left` press and its hint (any other key cancels it).

@@ -29,13 +29,13 @@ Every worktree is under `.claude/worktrees/agent-<id>/` on branch `worktree-agen
 | `a802bc8e44792d276` | Fable | WP12 T4: memory tool, FTS index `0021`, recall, verifier, worker memory | **Finished** (`ccfba1a`, pushed). Merged `integration-wave-1`; targeted tests, clippy on 11 crates and fmt are green; 136 methods and 96 event types regenerated. Reverted 1470 accidental mode flips (`e35204d`; verified none remain). At wave 3: keep wave 2's `craft-provider/src/sse.rs` clippy fix (`b80324a`) over this branch's `0cb30e5`, and re-bless the generated docs. |
 | `a0fdbcacbddc610af` | Fable | Skills `allowed-tools` as pre-approval, plus the narrowing-removal docs sweep | **Finished** (`2927e4e`, pushed). Test matrix complete; fmt, clippy (`--no-deps`) and targeted tests green. At the wave 3 merge, take wave 2's version of `session.rs`, `overlay_on`, `new_child` and `adapters/delegation.rs` (this branch still has the old parent clamps and the `budgets_clamp_to_the_remainder` test, which wave 2 removed). Delete its `HANDOFF.md` at merge. |
 | `research-monitor-study` | Sonnet | Study Claude Code's Monitor; update parity §2.8; write a gap list | **Finished** (`083e44b`, pushed; docs only). §2.8 now has 38 Monitor/background rows; totals recomputed to 306 rows. Waiting for wave 3. |
-| `a78ae0a155fc4dc20` | Fable | Per-session scratch workspace (ADR 0030): permissions source `scratch`, context, lifecycle, protocol | Implemented, tests and docs committed; pushed at `ef80023`. Daemon e2e, TUI tests, bless, fmt and clippy still to run, then merge wave 2. |
+| `a78ae0a155fc4dc20` | Fable | Per-session scratch workspace (ADR 0030) | **Stopping (wind-down)**: wave 2 (`030dd62`) merged in at `63a07ed`, pushed. Not yet run: `e2e_scratch`, the daemon scratch and sweep tests, the TUI `/status` test, bless and fmt. |
 | `aae1539cf5fdcb08f` | Sonnet | Study Claude Code's `/effort`; expand the effort rows of the parity matrix; write a gap list | **Finished** (`5425b7e`, pushed; docs only). Replaced 3 rows with 27 (net +24); study §9 has gaps G1–G18. Waiting for wave 3. |
 | `a22bc0fe633ff00d3` | Sonnet | Study Claude Code's `/usage` family; expand the usage rows of the parity matrix; gap list | **Finished** (`34751e1`, pushed; docs only). 11 rows expanded to 39, plus 1 new (net +29); backlog in study §7. Based on `14ec5d2`: merge 7 later added priced/unpriced fields to `session.usage`, but there is still no price table or cost estimator, so its main finding stands. Waiting for wave 3. |
 | `a855fdbf02ff61297` | Sonnet | Composer Up/Down and queue spec | **Finished** (`738d9a4`, pushed; docs only). 47 spec cells, 25 differences; 6 rows has→partial, 2 new missing rows (no §4.1 recount). Probe `scripts/research/probe-composer-keys.sh` is owner-run, not yet run. |
-| `aabdec75e8df7b805` | Fable | Composer key parity from the composer-keys spec | Code for Δ1–12, 14, 15, 17, 18 (plus parts of 13, 20, 23) written; `cargo check` passes; pushed at `ea857eb`. Tests, snapshots, `UPDATE_DOCS`, fmt and clippy, and the wave 2 merge remain. |
+| `aabdec75e8df7b805` | Fable | Composer key parity | **Stopped (wind-down)** at `f899023`, pushed. Δ1–12, 14, 15, 17, 18 done (parts of 13, 20, 23); `craft-tui --lib` 442 passed; snapshots and `UPDATE_DOCS` regenerated. Not run: `crates/craft-tui/tests/` (including the rewritten `queued_input_steering_and_interrupting`). The wave 2 merge is not done. |
 | `a2b199d970fa53762` | Sonnet | Hands-on subagent panel study (isolated Claude Code 2.1.335) | **Finished** (`9939bf0`, pushed; docs and 44 captures). New study `claude-code-subagent-panel.md`; parity rows PNL-01–08 added, one row changed from has to partial (no §4.1 recount). Waiting for wave 3. |
-| `af21a48f7f3fd7761` | Fable | Configuration profiles (ADR 0031) | **Stopped** on an API error. ADR `a59da31`, plus WIP `craft-config` model keys committed by the coordinator (`4082a83`, pushed; not compiled). `HANDOFF.md` lists the next steps. Not relaunched (wind-down). |
+| `af21a48f7f3fd7761` | Fable | Configuration profiles (ADR 0031) | **Stopped (wind-down)** at `4b2ac68`, pushed. ADR complete; `craft-config` keys `default_profile`, `agent.default_reasoning_effort` and `permissions.default_mode` compile (`cargo check -p craft-config`). The loader, protocol, daemon, CLI, TUI, docs and tests are not started; `HANDOFF.md` lists the steps. Not yet merged with the latest wave 2. |
 | `a3b0f239e013dd182` | none | WP12 T6: `/memory`, `/remember`, `craft memory` | Finished (`3b48953`). Waiting for wave 3. Before merging, re-bless the generated docs and check the protocol method count. |
 
 ## Next
@@ -75,6 +75,10 @@ Every worktree is under `.claude/worktrees/agent-<id>/` on branch `worktree-agen
 - Run the owner-only probes when convenient: `scripts/research/capture-user-message.sh` (user-message band) and `scripts/research/probe-composer-keys.sh` (composer cells marked Inferred or Unknown).
 
 - Should the reject option in the approval prompt say "craft" or, as Claude Code does, "Claude"?
+
+## Owner decisions this session
+
+- 2026-12-03: **no clippy checks.** Clippy was removed from the gates in `CLAUDE.md` and `AGENTS.md`. CI (`.github/workflows/ci.yml`, a `clippy` job) and `make clippy` still have it, pending the owner's confirmation.
 
 ## Backups
 

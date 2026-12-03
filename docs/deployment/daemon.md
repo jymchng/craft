@@ -24,7 +24,7 @@ see [Platform limits](#platform-limits).
 | `craft daemon start --foreground` | Runs the daemon as a child, streams its output, and stops it on Ctrl-C / SIGTERM. |
 | `craft daemon stop [--force]` | Stops it: graceful request, then SIGTERM, then (only with `--force`) SIGKILL. |
 | `craft daemon restart` | `stop`, then `start`. |
-| `craft daemon status` | State, pid, uptime, version, socket and active sessions. Exit 3 when not running. |
+| `craft daemon status` | State, pid, uptime, version, runtime directory (and its source), socket and active sessions; refused runtime-directory candidates as notes. Exit 3 when not running. |
 | `craft daemon logs [-n N] [-f]` | Prints (and follows) the background log file. |
 | `craft daemon install [--dry-run]` | Writes a per-user service definition. Never enables or starts it. |
 | `craft daemon uninstall` | Removes the definition. Never stops a daemon. |
@@ -77,9 +77,15 @@ craft-daemon --socket <path> [--config <file>] [arguments after --]
 
 ## Files
 
-All in the runtime directory (`CRAFT_RUNTIME_DIR`, else
-`$XDG_RUNTIME_DIR/craft`, else `<state dir>/run`), which must be a real
-directory owned by you with mode `0700`:
+All in the runtime directory, which must be a real directory owned by you
+with mode `0700`. It is `CRAFT_RUNTIME_DIR` when set (an unusable one is an
+error, never replaced), else the first acceptable of `$XDG_RUNTIME_DIR/craft`,
+`$TMPDIR/craft-<uid>` (default `/tmp`) and `<state dir>/run`; each refused
+candidate is printed as a warning with the reason and the fix. `craft daemon
+start` chooses and creates it (`0700`, whatever the umask) and passes it to
+the daemon as `CRAFT_RUNTIME_DIR`; every other command only looks it up, and
+prefers a candidate in which a daemon is running. Every file below is `0600`
+whatever the umask. See `docs/research/tui/claude-code-daemon-directories.md`.
 
 | File | Written by | Purpose |
 |---|---|---|
@@ -176,7 +182,8 @@ nothing is removed.
 
 ## Start
 
-1. Create and validate the runtime directory; create the log directory.
+1. Choose, create and vet the runtime directory (warnings for refused
+   candidates); create the log directory.
 2. Take the control lock.
 3. Inspect. `running` or `starting`: refuse (exit 6). `stale`: clean, with
    reasons.
@@ -286,6 +293,9 @@ No service definition is generated; `install` exits 7 with instructions.
 | `the daemon exited during startup` | The error quotes the log; `craft daemon logs`. A second daemon exits this way because the first holds the daemon lock. |
 | `the daemon did not answer system.health` (exit 8) | Raise `--wait-timeout`; check `craft daemon logs`. |
 | `refusing to use the runtime directory` | `chmod 700 <dir>`, and make sure you own it. |
+| `warning: runtime directory … refused: … is owned by another user` | craft fell back to the next candidate and says which; nothing is broken. Usually `XDG_RUNTIME_DIR` was inherited through `su`/`sudo`: unset it, or set `CRAFT_RUNTIME_DIR` to a `0700` directory of yours. |
+| `the runtime directory given by CRAFT_RUNTIME_DIR cannot be used` | The directory you named is refused (reason in the message: owner, mode, symlink, length); fix it (`mkdir -m 700 <dir>` / `chmod 700 <dir>`) or unset the variable. No other location is tried for an explicit one. |
+| `no usable runtime directory` | Every candidate was refused; the message lists each. Set `CRAFT_RUNTIME_DIR` to a private directory you own. |
 | `refusing to connect to an untrusted socket` (exit 4) | The socket is owned by another user or reachable by others; `craft doctor`. |
 | `state: stale` | A daemon died; `craft daemon start` cleans up and starts a new one. |
 | `state: starting` for a long time | A process holds the daemon lock but does not serve; `craft daemon logs`, then `craft daemon stop --force`. |

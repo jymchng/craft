@@ -62,22 +62,35 @@ pub struct PidFile {
 }
 
 impl PidFile {
-    /// Write `info` atomically (temporary file in the same directory, mode
-    /// `0600`, then rename).
+    /// Write `info` atomically: a new temporary file in the same directory,
+    /// mode `0600` whatever the umask, then a rename over the old file (a
+    /// leftover of a crashed daemon is replaced, never written through).
     pub fn write(path: &Path, info: &PidInfo) -> Result<Self, LifecycleError> {
         let body = serde_json::to_vec(info).map_err(|e| LifecycleError::Other {
             message: format!("cannot encode the pid file: {e}"),
         })?;
         let tmp = path.with_extension(format!("pid.tmp.{}", std::process::id()));
         let write = || -> std::io::Result<()> {
+            // A temporary file left by a crashed process with the same pid:
+            // unlinking never follows a symlink.
+            match std::fs::remove_file(&tmp) {
+                Ok(()) => {}
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+                Err(e) => return Err(e),
+            }
             let mut options = std::fs::OpenOptions::new();
-            options.write(true).create(true).truncate(true);
+            options.write(true).create_new(true);
             #[cfg(unix)]
             {
                 use std::os::unix::fs::OpenOptionsExt;
                 options.mode(0o600);
             }
             let mut file = options.open(&tmp)?;
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::PermissionsExt;
+                file.set_permissions(std::fs::Permissions::from_mode(0o600))?;
+            }
             file.write_all(&body)?;
             file.write_all(b"\n")?;
             file.sync_all()?;
@@ -187,6 +200,30 @@ mod tests {
         let _file =
             PidFile::write(&path, &PidInfo::current(Utc::now(), Path::new("/tmp/s"))).unwrap();
         let mode = std::fs::metadata(&path).unwrap().permissions().mode();
-        assert_eq!(mode & 0o077, 0);
+        assert_eq!(mode & 0o7777, 0o600);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_stale_pid_file_is_replaced_never_written_through() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("craftd.pid");
+        // A leftover temporary file that is a symlink to something else.
+        let victim = dir.path().join("victim");
+        std::fs::write(&victim, b"keep").unwrap();
+        let tmp = path.with_extension(format!("pid.tmp.{}", std::process::id()));
+        std::os::unix::fs::symlink(&victim, &tmp).unwrap();
+        // A stale pid file with a loose mode.
+        std::fs::write(&path, b"{}").unwrap();
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o664)).unwrap();
+
+        let info = PidInfo::current(Utc::now(), Path::new("/tmp/s"));
+        let _file = PidFile::write(&path, &info).unwrap();
+        assert_eq!(PidFile::read(&path).unwrap(), Some(info));
+        let mode = std::fs::metadata(&path).unwrap().permissions().mode();
+        assert_eq!(mode & 0o7777, 0o600);
+        assert_eq!(std::fs::read(&victim).unwrap(), b"keep");
+        assert!(!tmp.exists());
     }
 }

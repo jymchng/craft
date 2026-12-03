@@ -222,7 +222,9 @@ daemon's `diagnostics.run`.
 | `active_sessions` | integer or null | Sessions that are queued, running, waiting or recovering. |
 | `active_sessions_truncated` | boolean | The count is a lower bound. |
 | `socket`, `pid_file`, `log_file` | string | |
-| `notes[]` | string | Stale files and other explanations. |
+| `runtime_dir` | string | The runtime directory clients resolved (added in wave 2.5; empty from older CLIs). |
+| `runtime_dir_source` | string | `CRAFT_RUNTIME_DIR`, `XDG_RUNTIME_DIR`, `temp-dir`, `state-dir`, `platform` or `override`. |
+| `notes[]` | string | Refused runtime-directory candidates (each with the reason and the fix), stale files and other explanations. |
 
 ### DaemonActionOutput
 

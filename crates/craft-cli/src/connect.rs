@@ -351,11 +351,20 @@ pub async fn connect_with(
     };
     let options = base_options(endpoint, ctx.request_timeout(), kind, profile).with_auth(auth);
     tracing::debug!(endpoint = %resolved.describe(), "connecting to the daemon");
+    let runtime_dir_problem = match ctx.paths.runtime_dir_outcome() {
+        Some(Err(error)) if matches!(resolved.target, Target::Unix(_)) => Some(error.to_string()),
+        _ => None,
+    };
     let client = Client::connect(options).await.map_err(|e| {
         let mut error = CliError::from(e);
         if error.code == ExitCode::Connection {
             error.message = format!("{} ({})", error.message, resolved.describe());
-            error.hint = Some(DAEMON_START_HINT.to_owned());
+            // No usable runtime directory: no daemon can be started either
+            // until it is fixed, so that is the advice.
+            error.hint = Some(runtime_dir_problem.map_or_else(
+                || DAEMON_START_HINT.to_owned(),
+                |problem| format!("{problem}; then {DAEMON_START_HINT}"),
+            ));
         }
         error
     })?;

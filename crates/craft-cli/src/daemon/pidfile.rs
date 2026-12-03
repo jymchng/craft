@@ -157,7 +157,18 @@ pub(crate) mod testing {
     /// Writes a pid file the way the daemon does. Tests only: the CLI itself
     /// never writes one.
     pub(crate) fn write(path: &Path, record: &PidRecord) {
-        std::fs::write(path, serde_json::to_string(record).unwrap()).unwrap();
+        write_text(path, &serde_json::to_string(record).unwrap());
+    }
+
+    /// Writes `text` with the daemon's pid-file mode, `0600`, whatever the
+    /// umask of the test process.
+    pub(crate) fn write_text(path: &Path, text: &str) {
+        std::fs::write(path, text).unwrap();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600)).unwrap();
+        }
     }
 }
 
@@ -165,7 +176,7 @@ pub(crate) mod testing {
 mod tests {
     use chrono::TimeZone;
 
-    use super::testing::{FakeProcesses, write};
+    use super::testing::{FakeProcesses, write, write_text};
     use super::*;
 
     fn at(secs: i64) -> DateTime<Utc> {
@@ -207,12 +218,11 @@ mod tests {
         let tmp = tempfile::tempdir().unwrap();
         let path = tmp.path().join("craftd.pid");
         assert_eq!(read(&path), PidFile::Absent);
-        std::fs::write(
+        write_text(
             &path,
             r#"{"pid": 48213, "started_at": "2026-12-01T10:00:00Z", "exe": "/bin/craft-daemon",
                 "socket": "/run/craft.sock", "version": "0.1.0", "added_later": true}"#,
-        )
-        .unwrap();
+        );
         let PidFile::Present(found) = read(&path) else {
             panic!("the contract format must parse");
         };
@@ -221,7 +231,7 @@ mod tests {
         assert_eq!(found.started_at.to_rfc3339(), "2026-12-01T10:00:00+00:00");
 
         // Only pid and started_at are required.
-        std::fs::write(&path, r#"{"pid": 7, "started_at": "2026-12-01T10:00:00Z"}"#).unwrap();
+        write_text(&path, r#"{"pid": 7, "started_at": "2026-12-01T10:00:00Z"}"#);
         assert!(matches!(read(&path), PidFile::Present(_)));
         write(&path, &record(9, at(0)));
         assert_eq!(read(&path), PidFile::Present(record(9, at(0))));
@@ -231,7 +241,7 @@ mod tests {
     fn garbage_is_corrupt_and_writable_by_others_is_untrusted() {
         let tmp = tempfile::tempdir().unwrap();
         let path = tmp.path().join("craftd.pid");
-        std::fs::write(&path, "12345\n").unwrap();
+        write_text(&path, "12345\n");
         assert!(matches!(read(&path), PidFile::Corrupt(_)));
         #[cfg(unix)]
         {

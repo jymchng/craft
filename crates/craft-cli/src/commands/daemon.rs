@@ -43,6 +43,9 @@ pub async fn run(ctx: &mut Ctx, command: DaemonCommand) -> Result<(), CliError> 
         )
         .with_hint("run the daemon executable directly and connect with --url"));
     }
+    if matches!(command, DaemonCommand::Start(_)) {
+        establish_runtime_dir(ctx)?;
+    }
     let manager = manager(ctx)?;
     match command {
         DaemonCommand::Start(args) => start(ctx, &manager, &args.launch, args.foreground).await,
@@ -58,11 +61,46 @@ pub async fn run(ctx: &mut Ctx, command: DaemonCommand) -> Result<(), CliError> 
             if stopped.result == "stopped" {
                 ctx.out.note("daemon stopped; starting it again");
             }
+            // The stopped daemon may have run in a lower-priority directory
+            // that is no longer preferred: choose again before starting.
+            establish_runtime_dir(ctx)?;
+            let manager = self::manager(ctx)?;
             start(ctx, &manager, &args.launch, false).await
         }
         DaemonCommand::Status => status(ctx, &manager).await,
         DaemonCommand::Logs(args) => daemon_logs(ctx, &manager, &args).await,
         DaemonCommand::Install(_) | DaemonCommand::Uninstall(_) => Ok(()),
+    }
+}
+
+/// Chooses and creates the runtime directory before a daemon is started
+/// (`docs/research/tui/claude-code-daemon-directories.md`): each refused
+/// candidate is printed as a warning naming the remedy, and the daemon is
+/// then started with `CRAFT_RUNTIME_DIR` set to the directory chosen here.
+///
+/// # Errors
+/// When the explicit `CRAFT_RUNTIME_DIR` is refused or no candidate is
+/// usable: a daemon needs a private socket directory, so this never degrades.
+pub(crate) fn establish_runtime_dir(ctx: &mut Ctx) -> Result<(), CliError> {
+    match ctx.paths.establish_runtime_dir() {
+        Ok(selection) => {
+            for line in selection.warnings() {
+                ctx.out.note(&format!("warning: {line}"));
+            }
+            Ok(())
+        }
+        Err(error) => Err(CliError::generic(error.to_string())
+            .with_hint(craft_config::runtime_dir::general_advice())),
+    }
+}
+
+/// The runtime directory as clients see it, for `craft daemon status`:
+/// what was refused on the way to it, or why none is usable.
+fn runtime_dir_notes(ctx: &Ctx) -> Vec<String> {
+    match ctx.paths.runtime_dir_outcome() {
+        Some(Ok(selection)) => selection.warnings(),
+        Some(Err(error)) => vec![error.to_string()],
+        None => Vec::new(),
     }
 }
 
@@ -220,6 +258,7 @@ pub(crate) async fn autostart(ctx: &mut Ctx) -> Result<(), CliError> {
             "starting the daemon automatically is only implemented on unix platforms",
         ));
     }
+    establish_runtime_dir(ctx)?;
     let manager = manager(ctx)?;
     let args = DaemonLaunchArgs {
         wait_timeout: 30,
@@ -310,8 +349,11 @@ async fn status(ctx: &mut Ctx, manager: &Manager) -> Result<(), CliError> {
         socket: files.socket.display().to_string(),
         pid_file: files.pid_file.display().to_string(),
         log_file: files.log_file.display().to_string(),
-        notes: inspection.notes.clone(),
+        runtime_dir: files.runtime_dir.display().to_string(),
+        runtime_dir_source: ctx.paths.runtime_dir_source().name().to_owned(),
+        notes: runtime_dir_notes(ctx),
     };
+    output.notes.extend(inspection.notes.iter().cloned());
     for stale in &inspection.stale {
         output.notes.push(format!(
             "stale {}: {} (removed by the next `craft daemon start` or `stop`)",
@@ -366,6 +408,10 @@ async fn status(ctx: &mut Ctx, manager: &Manager) -> Result<(), CliError> {
                     .unwrap_or_default(),
             ),
             ("active sessions".to_owned(), sessions),
+            (
+                "runtime dir".to_owned(),
+                format!("{} ({})", output.runtime_dir, output.runtime_dir_source),
+            ),
             ("socket".to_owned(), output.socket.clone()),
             ("pid file".to_owned(), output.pid_file.clone()),
             ("log".to_owned(), output.log_file.clone()),

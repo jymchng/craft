@@ -84,16 +84,35 @@ secrets.
 | Config | `$XDG_CONFIG_HOME/craft` or `~/.config/craft` | `~/Library/Preferences/craft` | `%APPDATA%\craft` |
 | Data (database, artifacts) | `$XDG_DATA_HOME/craft` or `~/.local/share/craft` | `~/Library/Application Support/craft` | `%LOCALAPPDATA%\craft\data` |
 | State and logs | `$XDG_STATE_HOME/craft` or `~/.local/state/craft` (logs in `logs/`) | `~/Library/Logs/craft` | `%LOCALAPPDATA%\craft\state` |
-| Runtime (socket, pid, lock) | `$XDG_RUNTIME_DIR/craft`, else `<state>/run` | `$TMPDIR/craft`, else `<state>/run` | `%LOCALAPPDATA%\craft\run` |
+| Runtime (socket, pid, lock) | `$XDG_RUNTIME_DIR/craft`, else `$TMPDIR/craft-<uid>` (or `/tmp/craft-<uid>`), else `<state>/run` | `$XDG_RUNTIME_DIR/craft`, else `$TMPDIR/craft`, else `<state>/run` | `%LOCALAPPDATA%\craft\run` |
 
 On macOS an explicitly set `XDG_*` variable wins over the Library default.
 Relative `XDG_*` values are ignored, as the XDG specification requires.
 
 Derived files: `craft.db` (data dir), `craft.sock`, `craftd.pid`, `craftd.lock`
-(runtime dir). The runtime directory is created owner-only (`0700` on unix);
-`CraftPaths::ensure_runtime_dir` rejects symlinks and directories that are
-accessible to group or others. Verifying that the directory is owned by the
-current user is the responsibility of the daemon, which holds the lock file.
+(runtime dir).
+
+### Runtime directory
+
+The runtime directory is the one path that is vetted before it is used
+(design: `docs/research/tui/claude-code-daemon-directories.md`). The daemon
+creates it; every client resolves the same path the same way.
+
+| Setting | Effect |
+|---|---|
+| `CRAFT_RUNTIME_DIR=<dir>` | Use exactly this directory. It must be absolute, a real directory (not a symlink) that you own with mode `0700`, or not exist yet under a parent you can write. **When it is unusable, craft stops with the reason; nothing else is tried.** |
+| `XDG_RUNTIME_DIR=<dir>` | `<dir>/craft` is tried first among the automatic candidates; `<dir>` itself must be yours. |
+| `TMPDIR=<dir>` | Where the per-user fallback `craft-<uid>` is created (default `/tmp`). |
+
+Without `CRAFT_RUNTIME_DIR`, the candidates are tried in the order of the
+table above. A candidate is refused, with a warning that names the directory,
+its owner and mode and the fix, when it belongs to another user, is a
+symlink, is not a directory, sits under a directory others can write (unless
+sticky), or cannot be created; craft then tries the next one. Directories
+craft creates are `0700` and its runtime files `0600`, whatever your umask;
+an automatic candidate you own with a wider mode is tightened to `0700`. There
+is no `--runtime-dir` flag: set `CRAFT_RUNTIME_DIR` (the socket alone can be
+moved with `--socket`, `CRAFT_SOCKET` or `[server] unix_socket`).
 
 ## Credential references
 

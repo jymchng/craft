@@ -5,6 +5,20 @@ All notable changes to this project are documented here, following
 
 ## [Unreleased]
 
+### Fixed
+- The runtime directory (socket, pid file, locks) is vetted before use, after Claude Code
+  (`docs/research/tui/claude-code-daemon-directories.md`). `CRAFT_RUNTIME_DIR` is explicit and
+  an unusable one is an error without fallback; otherwise `$XDG_RUNTIME_DIR/craft`,
+  `$TMPDIR/craft-<uid>` (new) and `<state>/run` are tried in turn. A directory owned by another
+  user, a symlink, or one under a directory others can write is refused with a warning naming
+  its owner, mode and the remedy, and is never chmod-ed or chown-ed. An `XDG_RUNTIME_DIR`
+  inherited from another user (for example root's `/run/user/0`) no longer stops the daemon.
+- Runtime files no longer depend on the umask: directories craft creates are `0700`; the daemon
+  lock, pid file, sockets and the CLI's control lock are `0600`, also when an older run left them
+  wider. Under umask `0002` the CLI no longer refuses the daemon's own pid file.
+- The pid file is written through a new exclusive temporary file (a leftover one is unlinked, a
+  symlink is never written through); the control lock is opened without following symlinks.
+
 ### Changed
 - Child sessions are **equivalent sessions** (owner decision): a child inherits the settings it
   does not set (model, provider, tool lists, budgets, ...) and is never narrowed against its
@@ -14,6 +28,8 @@ All notable changes to this project are documented here, following
   live-descendant limits still apply.
 
 ### Added
+- `craft daemon status` reports `runtime_dir`, `runtime_dir_source` and refused runtime-directory
+  candidates; `craft doctor` warns about refused candidates and fails when none is usable.
 - Custom agent definitions (`docs/extensions/agents.md`): `.claude/agents/*.md` and
   `.agents/agents/*.md` (project), `~/.claude/agents` and `~/.agents/agents` (user), parsed
   with budgeted `serde-saphyr` YAML; Claude Code tool names mapped to Craft tools; project over

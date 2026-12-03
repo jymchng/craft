@@ -196,14 +196,15 @@ impl DaemonBuilder {
             return Err(DaemonError::Config(errors.join("; ")));
         }
 
-        let runtime = self.paths.runtime_dir().to_path_buf();
-        runtime_dir::prepare(&runtime)?;
-        let lock = DaemonLock::acquire(&self.paths.lock_file())?;
+        let mut paths = self.paths;
+        let runtime = runtime_dir::establish(&mut paths)?.dir;
+        let lock = DaemonLock::acquire(&paths.lock_file())?;
         #[cfg(unix)]
         runtime_dir::verify_owner(&runtime, lock.owner_uid()?)?;
+        #[cfg(not(unix))]
+        let _ = runtime;
 
-        let socket_path =
-            compose::server::socket_path(&self.config, &self.paths, self.socket.as_ref());
+        let socket_path = compose::server::socket_path(&self.config, &paths, self.socket.as_ref());
         // Validate the listeners before anything durable is opened.
         let server_config =
             compose::server::config(&self.config, socket_path.clone(), self.listen)?;
@@ -215,12 +216,12 @@ impl DaemonBuilder {
             );
         }
 
-        let composition = compose::build(&self.config, &self.paths, self.compose).await?;
+        let composition = compose::build(&self.config, &paths, self.compose).await?;
         let config_tokens =
             compose::server::config_tokens(&self.config, &composition.redactor).await?;
         Ok(Daemon {
             config: self.config,
-            paths: self.paths,
+            paths,
             socket_path,
             server_config,
             handle_signals: self.handle_signals,

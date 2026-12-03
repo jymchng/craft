@@ -183,7 +183,8 @@ belong to the `craft` CLI, which starts this binary.
 | `--trust-project-skills` | Trust the Agent Skills of every workspace (`.agents/skills/`): they enter the model's skill catalog and agent profiles may use them. Without it, project skills are used only when the user activates one for a turn. User skills (`$XDG_CONFIG_HOME/agents/skills`, `~/.agents/skills`) are always trusted. See `docs/extensions/skills.md` |
 
 Directories come from `CraftPaths` (`CRAFT_CONFIG_DIR`, `CRAFT_DATA_DIR`, `CRAFT_STATE_DIR`,
-`CRAFT_RUNTIME_DIR`, then the XDG variables, then the home directory).
+then the XDG variables, then the home directory). The runtime directory is chosen and vetted, see
+[Runtime directory](#runtime-directory).
 
 ### Exit codes
 
@@ -196,32 +197,60 @@ Directories come from `CraftPaths` (`CRAFT_CONFIG_DIR`, `CRAFT_DATA_DIR`, `CRAFT
 | 4 | Startup failed (runtime directory, socket, storage, server, composition) |
 | 5 | Shutdown was forced by a second signal or exceeded its deadline. Durable state is consistent; the next start recovers |
 
+### Runtime directory
+
+The daemon **owns** its runtime directory; clients only resolve the same path to connect. Design,
+acceptance criteria and security review: `docs/research/tui/claude-code-daemon-directories.md`
+(Claude Code parity, after the sxh study `runtime-dirs.md`).
+
+`DaemonBuilder::build` calls `lifecycle::runtime_dir::establish`, which tries the candidates in
+order and uses the first acceptable one:
+
+| # | Candidate | When refused |
+|---|---|---|
+| 1 | `PathOverrides::runtime_dir` (embedders; `CraftPaths::rooted`) | start fails (exit 4) |
+| 2 | `CRAFT_RUNTIME_DIR` (the CLI always sets it for the daemon it starts) | start fails (exit 4) |
+| 3 | `$XDG_RUNTIME_DIR/craft` | `WARN` logged, next |
+| 4 | `$TMPDIR/craft-<uid>`, else `/tmp/craft-<uid>` (macOS `$TMPDIR/craft`) | `WARN` logged, next |
+| 5 | `<state>/run` | start fails (exit 4) listing every refusal |
+
+A directory is used only when it is a real directory (never a symlink) owned by the daemon's
+user, under ancestors owned by the user or root that others cannot write unless sticky, and, for
+`$XDG_RUNTIME_DIR/craft`, when `$XDG_RUNTIME_DIR` itself is the user's. Missing levels are created
+`0700` whatever the umask; an automatic candidate the user owns with a wider mode is tightened
+to `0700`; an explicit one is refused instead. Nothing another user owns is ever used, chmod-ed
+or chown-ed. When a later candidate holds a running daemon's lock, it is used instead of an
+earlier empty one, so clients and a second daemon find the daemon that runs. Each refusal is one
+log line naming the component, its owner and mode and the remedy (`CRAFT_RUNTIME_DIR` /
+`XDG_RUNTIME_DIR`). The daemon cannot serve without a private socket directory, so it never
+degrades: no usable directory is a startup failure.
+
 ### Lifecycle files
 
-All three live in the runtime directory, which must be a real directory (not a symlink) with
-mode `0700`, owned by the user the daemon runs as. Ownership is checked against the owner of a
-file the daemon itself just created (the lock file), not against `$HOME` or an environment
-variable.
+All three live in the runtime directory. After the lock is taken, ownership is checked again
+against the owner of a file the daemon itself just created (the lock file), not against `$HOME`
+or an environment variable. Every mode below is set explicitly and does not depend on the umask.
 
 | File | Written | Removed | Meaning |
 |---|---|---|---|
-| `craftd.lock` | at start, mode `0600` | never (the *lock* is released, the file stays) | Exclusive advisory lock (`File::try_lock`) held for the process lifetime. The kernel releases it when the process dies, however it dies. This is the only proof that a daemon is alive |
+| `craftd.lock` | at start, `O_NOFOLLOW`, regular file, mode `0600` (a leftover with a wider mode is restricted) | never (the *lock* is released, the file stays) | Exclusive advisory lock (`File::try_lock`) held for the process lifetime. The kernel releases it when the process dies, however it dies. This is the only proof that a daemon is alive |
 | `craft.sock` | when the server binds, mode `0600` | at shutdown | The client endpoint |
-| `craftd.pid` | **after** the server is listening, atomically, mode `0600` | at shutdown | Informational: `{"pid", "started_at" (RFC 3339), "exe", "socket", "version"}`. Its presence means "serving on `socket`" |
+| `craftd.pid` | **after** the server is listening: a new temporary file (`O_EXCL`), `fchmod 0600`, `rename` | at shutdown | Informational: `{"pid", "started_at" (RFC 3339), "exe", "socket", "version"}`. Its presence means "serving on `socket`" |
 
 Stale files after a crash:
 
 * the lock is free, so the next daemon takes it;
 * a socket nobody listens on is removed (the new daemon holds the lock, so no other craft daemon
-  can be using it); a socket something answers on, or a non-socket file at that path, makes the
-  start fail instead of being deleted;
-* the pid file is overwritten.
+  can be using it); a socket something answers on, or a non-socket file or symlink at that path,
+  makes the start fail instead of being deleted or followed;
+* the pid file is replaced by a rename (a leftover temporary file is unlinked first, never
+  written through).
 
 ### Startup order
 
 ```mermaid
 flowchart TD
-    A["runtime directory: create 0700 / validate"] --> B["instance lock (exclusive)"]
+    A["runtime directory: candidates, vet, create 0700<br/>(refusals logged; none usable: exit 4)"] --> B["instance lock (exclusive)"]
     B -->|held by another daemon| X["exit 3"]
     B --> C["runtime directory owned by this user?"]
     C --> D["listeners valid? stale socket removed"]

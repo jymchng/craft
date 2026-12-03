@@ -1,36 +1,61 @@
-//! Runtime-directory validation (PRD 01 §7.7: "validate ownership and
-//! permissions explicitly").
+//! Runtime-directory establishment (PRD 01 §7.7: "validate ownership and
+//! permissions explicitly"; `docs/research/tui/claude-code-daemon-directories.md`).
 //!
-//! The runtime directory holds the socket, the pid file and the lock file. It
-//! must be a real directory (not a symlink), private to its owner (`0700`),
-//! and owned by the user the daemon runs as. Nothing here trusts `$HOME` or a
-//! uid taken from the environment: the daemon's own uid is read from a file it
-//! just created (the lock file), and compared with the directory's owner.
+//! The runtime directory holds the socket, the pid file and the lock file.
+//! The daemon owns it: it chooses it with
+//! [`CraftPaths::establish_runtime_dir`], which walks the candidates
+//! (`CRAFT_RUNTIME_DIR`, `$XDG_RUNTIME_DIR/craft`, `<tmp>/craft-<uid>`,
+//! `<state>/run`), creates the directory `0700` whatever the umask, tightens
+//! one the user owns, and never uses or changes one another user owns or one
+//! reached through a symlink. Clients resolve the same directory without
+//! changing anything ([`CraftPaths::probe_runtime_dir`]).
+//!
+//! A refused automatic candidate is a warning and the next one is tried; an
+//! explicit `CRAFT_RUNTIME_DIR` that is refused, or no usable candidate at
+//! all, stops the start: the daemon cannot serve without a private socket
+//! directory, so it never degrades silently.
+//!
+//! After the lock is taken, [`verify_owner`] checks the directory against the
+//! owner of the lock file the daemon just created, independently of the uid
+//! the resolver used.
 
 use std::path::Path;
 
-use craft_config::PathsError;
-use craft_config::paths::ensure_private_dir;
+use craft_config::CraftPaths;
+use craft_config::runtime_dir::RuntimeDirSelection;
 
 use super::LifecycleError;
 
-/// Create `dir` with mode `0700` when missing, then verify type and
-/// permissions. Ownership is checked by [`verify_owner`] once the lock file
-/// exists.
-pub fn prepare(dir: &Path) -> Result<(), LifecycleError> {
-    ensure_private_dir(dir).map_err(|e| match e {
-        PathsError::InsecurePermissions { path, mode } => LifecycleError::InsecureRuntimeDir {
-            path,
-            reason: format!("mode {mode:03o} lets group or others in; run `chmod 700` on it"),
-        },
-        PathsError::NotADirectory { path } => LifecycleError::InsecureRuntimeDir {
-            path,
-            reason: "it is not a directory (a symlink is not accepted)".to_owned(),
-        },
-        other => LifecycleError::Other {
-            message: format!("cannot prepare the runtime directory: {other}"),
-        },
-    })
+/// Choose and create the runtime directory, log each refused candidate as a
+/// warning, and point `paths` at the directory in use.
+///
+/// # Errors
+///
+/// [`LifecycleError::RuntimeDir`] when the explicit directory is refused or
+/// no candidate is usable; its message lists every refusal and the remedy.
+pub fn establish(paths: &mut CraftPaths) -> Result<RuntimeDirSelection, LifecycleError> {
+    let selection = paths
+        .establish_runtime_dir()
+        .map_err(LifecycleError::RuntimeDir)?;
+    for refusal in &selection.refused {
+        tracing::warn!(
+            component = "daemon",
+            source = refusal.source.name(),
+            kind = refusal.kind.name(),
+            "{}",
+            refusal.log_line()
+        );
+    }
+    for line in selection.warnings() {
+        tracing::warn!(component = "daemon", "{line}");
+    }
+    tracing::info!(
+        component = "daemon",
+        runtime_dir = %selection.dir.display(),
+        source = selection.source.name(),
+        "runtime directory in use"
+    );
+    Ok(selection)
 }
 
 /// Refuse a runtime directory owned by another user. `own_uid` is the owner
@@ -41,6 +66,12 @@ pub fn verify_owner(dir: &Path, own_uid: u32) -> Result<(), LifecycleError> {
     use std::os::unix::fs::MetadataExt;
     let meta = std::fs::symlink_metadata(dir)
         .map_err(|e| LifecycleError::io("stat the runtime directory", dir, &e))?;
+    if meta.file_type().is_symlink() || !meta.is_dir() {
+        return Err(LifecycleError::InsecureRuntimeDir {
+            path: dir.to_path_buf(),
+            reason: "it is not a real directory".to_owned(),
+        });
+    }
     if meta.uid() != own_uid {
         return Err(LifecycleError::InsecureRuntimeDir {
             path: dir.to_path_buf(),
@@ -63,52 +94,68 @@ pub fn verify_owner(_dir: &Path, _own_uid: u32) -> Result<(), LifecycleError> {
 mod tests {
     use std::os::unix::fs::{MetadataExt, PermissionsExt};
 
+    use craft_config::RuntimeDirSource;
+
     use super::*;
+
+    fn rooted() -> (tempfile::TempDir, CraftPaths) {
+        let root = tempfile::tempdir().unwrap();
+        std::fs::set_permissions(root.path(), std::fs::Permissions::from_mode(0o700)).unwrap();
+        let paths = CraftPaths::rooted(root.path());
+        (root, paths)
+    }
 
     #[test]
     fn creates_a_private_directory() {
-        let root = tempfile::tempdir().unwrap();
+        let (root, mut paths) = rooted();
+        let selection = establish(&mut paths).unwrap();
         let dir = root.path().join("run");
-        prepare(&dir).unwrap();
+        assert_eq!(selection.dir, dir);
+        assert_eq!(selection.source, RuntimeDirSource::Override);
         let meta = std::fs::metadata(&dir).unwrap();
         assert_eq!(meta.permissions().mode() & 0o777, 0o700);
         verify_owner(&dir, meta.uid()).unwrap();
     }
 
     #[test]
-    fn group_or_world_access_is_refused() {
-        let root = tempfile::tempdir().unwrap();
+    fn an_explicit_directory_open_to_others_is_refused_and_left_alone() {
+        let (root, mut paths) = rooted();
         let dir = root.path().join("run");
         std::fs::create_dir(&dir).unwrap();
         std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o755)).unwrap();
-        assert!(matches!(
-            prepare(&dir),
-            Err(LifecycleError::InsecureRuntimeDir { .. })
-        ));
+        let error = establish(&mut paths).unwrap_err();
+        assert!(matches!(error, LifecycleError::RuntimeDir(_)));
+        let text = error.to_string();
+        assert!(text.contains("mode 0755"), "{text}");
+        assert!(text.contains("chmod 700"), "{text}");
+        assert_eq!(
+            std::fs::metadata(&dir).unwrap().permissions().mode() & 0o777,
+            0o755
+        );
     }
 
     #[test]
     fn a_symlink_is_refused() {
-        let root = tempfile::tempdir().unwrap();
+        let (root, mut paths) = rooted();
         let real = root.path().join("real");
         std::fs::create_dir(&real).unwrap();
         std::fs::set_permissions(&real, std::fs::Permissions::from_mode(0o700)).unwrap();
-        let link = root.path().join("run");
-        std::os::unix::fs::symlink(&real, &link).unwrap();
+        std::os::unix::fs::symlink(&real, root.path().join("run")).unwrap();
+        let error = establish(&mut paths).unwrap_err();
+        assert!(error.to_string().contains("symlink"), "{error}");
         assert!(matches!(
-            prepare(&link),
+            verify_owner(&root.path().join("run"), 0),
             Err(LifecycleError::InsecureRuntimeDir { .. })
         ));
     }
 
     #[test]
     fn a_foreign_owner_is_refused() {
-        let root = tempfile::tempdir().unwrap();
-        let dir = root.path().join("run");
-        prepare(&dir).unwrap();
-        let uid = std::fs::metadata(&dir).unwrap().uid();
+        let (_root, mut paths) = rooted();
+        let selection = establish(&mut paths).unwrap();
+        let uid = std::fs::metadata(&selection.dir).unwrap().uid();
         assert!(matches!(
-            verify_owner(&dir, uid.wrapping_add(1)),
+            verify_owner(&selection.dir, uid.wrapping_add(1)),
             Err(LifecycleError::InsecureRuntimeDir { .. })
         ));
     }

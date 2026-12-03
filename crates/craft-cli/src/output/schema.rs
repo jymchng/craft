@@ -293,7 +293,15 @@ pub struct DaemonStatusOutput {
     pub pid_file: String,
     /// The log file written in background mode.
     pub log_file: String,
-    /// Explanations (stale files, unmanaged daemon, ...).
+    /// The runtime directory (socket, pid file, locks) clients resolved.
+    #[serde(default)]
+    pub runtime_dir: String,
+    /// Where it comes from: `CRAFT_RUNTIME_DIR`, `XDG_RUNTIME_DIR`,
+    /// `temp-dir`, `state-dir`, `platform` or `override`.
+    #[serde(default)]
+    pub runtime_dir_source: String,
+    /// Explanations (refused runtime directories, stale files, unmanaged
+    /// daemon, ...).
     pub notes: Vec<String>,
 }
 

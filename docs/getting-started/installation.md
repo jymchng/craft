@@ -65,12 +65,37 @@ creates, without ever overwriting anything that exists:
 | configuration directory and `config.toml` | `~/.config/craft/` | `0700`, file `0600` |
 | data directory (database, artifacts) | `~/.local/share/craft/` | `0700` |
 | state directory and `logs/` | `~/.local/state/craft/` | `0700` |
-| runtime directory (socket, pid file) | `$XDG_RUNTIME_DIR/craft/` | `0700` |
+| runtime directory (socket, pid file) | `$XDG_RUNTIME_DIR/craft/`, else `/tmp/craft-<uid>/`, else `~/.local/state/craft/run/` | `0700` |
 
 `CRAFT_CONFIG_DIR`, `CRAFT_DATA_DIR`, `CRAFT_STATE_DIR` and
 `CRAFT_RUNTIME_DIR` override the locations; macOS and Windows defaults are
 listed in [configuration.md](configuration.md#directories). `craft init
 --dry-run` shows what would be created.
+
+### If craft warns about the runtime directory
+
+```
+warning: runtime directory '/run/user/0/craft' (from XDG_RUNTIME_DIR) refused:
+'/run/user/0' is owned by another user (owner 0:0, mode 0700) — unset
+XDG_RUNTIME_DIR if it was inherited from another user (su, sudo), or use a
+private directory you own (CRAFT_RUNTIME_DIR / XDG_RUNTIME_DIR); using
+'/tmp/craft-1000' (the per-user temporary directory) instead
+```
+
+craft still works: it uses the next candidate and says which. To silence the
+warning, fix the cause it names, typically an `XDG_RUNTIME_DIR` inherited
+through `su` (log in as the user instead, or `unset XDG_RUNTIME_DIR`), or
+point craft at a directory of your own:
+
+```bash
+mkdir -m 700 ~/.craft-run
+export CRAFT_RUNTIME_DIR=~/.craft-run
+```
+
+craft never uses, chmods or chowns a directory another user owns. If someone
+else created `/tmp/craft-<uid>` before you, craft refuses it and falls back to
+`~/.local/state/craft/run`. `craft daemon status` and `craft doctor` show the
+directory in use and every refusal.
 
 The generated `config.toml` is valid as written and contains commented
 examples. Secrets never go into it: credentials are references to an

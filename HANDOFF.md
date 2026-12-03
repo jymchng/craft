@@ -27,10 +27,15 @@ study (read only): `/root/golang_projects/sxh/docs/cc-parity/research/runtime-di
 
 ## State
 
-- [x] `44ca573` WIP from Fable (craft-config `runtime_dir.rs`, `paths.rs`).
-- [ ] Review and test WIP in craft-config.
-- [ ] Daemon: establish runtime dir in `Daemon::build`, log refusals.
-- [ ] CLI: establish before start/autostart, warnings, status rows.
-- [ ] Private modes for lock / pid / socket regardless of umask.
-- [ ] Tests (unit, umask 0002/022, e2e fallback).
-- [ ] Spec + docs + CHANGELOG + parity rows + research index.
+- [x] `44ca573` WIP from Fable (craft-config `runtime_dir.rs`, `paths.rs`); reviewed, fixed,
+      tested (`97a1cf2`).
+- [x] Daemon: `lifecycle::runtime_dir::establish` in `DaemonBuilder::build`; lock/pid `0600`
+      explicitly; new `tests/e2e_runtime_dir.rs` (not yet run).
+- [x] CLI: establish before start/restart/autostart with `warning:` lines; status fields
+      `runtime_dir`, `runtime_dir_source`; doctor; connect hint; control lock `O_NOFOLLOW`+0600;
+      test fake daemon and pid fixtures write `0600`; new e2e test in `tests/daemon.rs`.
+- [x] Spec `docs/research/tui/claude-code-daemon-directories.md`, daemon.md, configuration,
+      installation, deployment/daemon troubleshooting, cli-output, CHANGELOG, parity rows,
+      research index.
+- [ ] Gate: fmt, check workspace, tests craft-config (done), craft-daemon, craft-cli under
+      umask 0002 and 022.

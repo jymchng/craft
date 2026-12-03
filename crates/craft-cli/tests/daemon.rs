@@ -18,7 +18,7 @@
 
 mod support;
 
-use std::os::unix::fs::PermissionsExt;
+use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::atomic::Ordering;
@@ -55,11 +55,13 @@ fn fake_daemon_entry() {
         .expect("the CLI passes --socket");
     let paths = CraftPaths::detect().unwrap();
 
-    // Single instance: the lock is held until the process ends.
+    // Single instance: the lock is held until the process ends. Like the
+    // real daemon, its files are private whatever the umask.
     let lock = std::fs::OpenOptions::new()
         .create(true)
         .truncate(false)
         .write(true)
+        .mode(0o600)
         .open(paths.lock_file())
         .unwrap();
     if lock.try_lock().is_err() {
@@ -85,10 +87,11 @@ fn fake_daemon_entry() {
         let ignore = mode == "ignore_shutdown" || mode == "ignore_all";
         state.ignore_shutdown.store(ignore, Ordering::SeqCst);
         tokio::spawn(support::serve(listener, std::sync::Arc::clone(&state)));
+        std::fs::set_permissions(&socket, std::fs::Permissions::from_mode(0o600)).unwrap();
         let pid_file = paths.pid_file();
-        std::fs::write(
+        write_private(
             &pid_file,
-            json!({
+            &json!({
                 "pid": std::process::id(),
                 "started_at": chrono::Utc::now().to_rfc3339(),
                 "exe": std::env::current_exe().unwrap(),
@@ -96,8 +99,7 @@ fn fake_daemon_entry() {
                 "version": "9.9.9-fake",
             })
             .to_string(),
-        )
-        .unwrap();
+        );
         println!("fake daemon ready");
         let graceful_exit = |why: &str| -> ! {
             println!("fake daemon: {why}");
@@ -122,6 +124,13 @@ fn fake_daemon_entry() {
             }
         }
     });
+}
+
+/// Writes a file the way the daemon writes its pid file: mode `0600`,
+/// whatever the umask of the test process.
+fn write_private(path: &Path, text: &str) {
+    std::fs::write(path, text).unwrap();
+    std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600)).unwrap();
 }
 
 struct Run {
@@ -531,15 +540,14 @@ fn a_recycled_pid_is_never_mistaken_for_the_daemon() {
     // A pid file written long ago that names a live process (this test):
     // the process started after the record, so the pid was reused.
     let me = std::process::id();
-    std::fs::write(
-        run_dir.join("craftd.pid"),
-        json!({
+    write_private(
+        &run_dir.join("craftd.pid"),
+        &json!({
             "pid": me, "started_at": "2001-01-01T00:00:00Z",
             "exe": "/usr/bin/craft-daemon", "socket": install.socket(), "version": "0.0.1"
         })
         .to_string(),
-    )
-    .unwrap();
+    );
 
     let status = install.craft(&["daemon", "status", "--json"]);
     let status: DaemonStatusOutput = status.data();
@@ -567,11 +575,10 @@ fn a_held_daemon_lock_protects_the_files_from_cleanup() {
     let run_dir = support::private_dir(install.root(), "run");
     // Everything looks dead (stale pid file, dead socket), but a daemon
     // process holds the lock: it may be starting or shutting down.
-    std::fs::write(
-        run_dir.join("craftd.pid"),
-        json!({"pid": 4_000_000, "started_at": "2001-01-01T00:00:00Z"}).to_string(),
-    )
-    .unwrap();
+    write_private(
+        &run_dir.join("craftd.pid"),
+        &json!({"pid": 4_000_000, "started_at": "2001-01-01T00:00:00Z"}).to_string(),
+    );
     drop(std::os::unix::net::UnixListener::bind(install.socket()).unwrap());
     let daemon = std::fs::File::create(install.paths().lock_file()).unwrap();
     daemon.lock().unwrap();
@@ -663,6 +670,85 @@ fn missing_daemon_executable_and_unsafe_runtime_dir_are_explained() {
     );
     assert!(refused.stderr.contains("chmod 700"), "{}", refused.stderr);
     assert!(!install.pid_file().exists(), "nothing was started");
+}
+
+/// The reported failure: `XDG_RUNTIME_DIR` belongs to another user (here the
+/// system temporary directory, which root owns; it is only looked at). The
+/// CLI warns with the remedy, starts the daemon in `<TMPDIR>/craft-<uid>`,
+/// and every later command finds it there.
+#[test]
+fn a_foreign_xdg_runtime_dir_falls_back_with_a_warning_and_clients_agree() {
+    use std::os::unix::fs::MetadataExt;
+    let foreign = std::env::temp_dir();
+    let install = Install::new("ok");
+    let probe = install.root().join("uid-probe");
+    std::fs::write(&probe, "").unwrap();
+    let uid = std::fs::metadata(&probe).unwrap().uid();
+    let foreign_uid = std::fs::metadata(&foreign).unwrap().uid();
+    if foreign_uid == uid {
+        eprintln!("skipped: running as the owner of {}", foreign.display());
+        return;
+    }
+    let tmp = install.root().join("tmp");
+    std::fs::create_dir(&tmp).unwrap();
+    std::fs::set_permissions(&tmp, std::fs::Permissions::from_mode(0o1777)).unwrap();
+    let run = tmp.join(format!("craft-{uid}"));
+    let craft = |args: &[&str]| {
+        let mut command = install.command(args);
+        command
+            .env_remove("CRAFT_RUNTIME_DIR")
+            .env("XDG_RUNTIME_DIR", &foreign)
+            .env("TMPDIR", &tmp);
+        let output = command.output().unwrap();
+        Run {
+            code: output.status.code().unwrap_or(-1),
+            stdout: String::from_utf8_lossy(&output.stdout).into_owned(),
+            stderr: String::from_utf8_lossy(&output.stderr).into_owned(),
+        }
+    };
+
+    let started = craft(&["daemon", "start", "--json"]);
+    assert_eq!(started.code, 0, "{}", started.stderr);
+    let warning = started
+        .stderr
+        .lines()
+        .find(|l| l.starts_with("warning: runtime directory"))
+        .unwrap_or_else(|| panic!("no warning: {}", started.stderr));
+    for part in [
+        "(from XDG_RUNTIME_DIR) refused:",
+        &format!("is owned by another user (owner {foreign_uid}:"),
+        "CRAFT_RUNTIME_DIR",
+        &format!("using '{}'", run.display()),
+    ] {
+        assert!(warning.contains(part), "missing {part:?} in {warning}");
+    }
+    let action: DaemonActionOutput = started.data();
+    assert_eq!(action.socket, run.join("craft.sock").display().to_string());
+    let mode = std::fs::metadata(&run).unwrap().permissions().mode() & 0o7777;
+    assert_eq!(mode, 0o700);
+    let record = match pidfile::read(&run.join("craftd.pid")) {
+        PidFile::Present(record) => record,
+        other => panic!("the daemon did not write its pid file there: {other:?}"),
+    };
+
+    // A client resolves the same directory without being told.
+    let status = craft(&["daemon", "status", "--json"]);
+    assert_eq!(status.code, 0, "{}", status.stderr);
+    let status: DaemonStatusOutput = status.data();
+    assert_eq!(status.state, "running");
+    assert_eq!(status.pid, Some(record.pid));
+    assert_eq!(status.runtime_dir, run.display().to_string());
+    assert_eq!(status.runtime_dir_source, "temp-dir");
+    assert!(
+        status.notes.iter().any(|n| n.contains("refused")),
+        "{:?}",
+        status.notes
+    );
+
+    let stopped = craft(&["daemon", "stop", "--json"]);
+    assert_eq!(stopped.code, 0, "{}", stopped.stderr);
+    wait_until("the daemon to exit", || !alive(record.pid));
+    assert!(!run.join("craftd.pid").exists() && !run.join("craft.sock").exists());
 }
 
 #[test]

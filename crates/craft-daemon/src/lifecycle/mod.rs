@@ -4,7 +4,9 @@
 //!
 //! Order at start (see [`crate::daemon`]):
 //!
-//! 1. [`runtime_dir::prepare`]: create / validate the runtime directory (`0700`).
+//! 1. [`runtime_dir::establish`]: choose, create and vet the runtime
+//!    directory (`0700`, owned by the user, no symlink), logging each refused
+//!    candidate.
 //! 2. [`DaemonLock::acquire`]: exclusive lock, held for the process lifetime.
 //! 3. [`runtime_dir::verify_owner`]: the directory belongs to the daemon's user.
 //! 4. [`socket::clear_stale_socket`]: remove a dead socket, refuse a live one.
@@ -41,6 +43,11 @@ pub enum LifecycleError {
         /// The contended lock file.
         lock_file: PathBuf,
     },
+    /// No runtime directory could be established: the explicit
+    /// `CRAFT_RUNTIME_DIR` was refused, or every candidate was. The message
+    /// names each refusal and the remedy.
+    #[error("{0}")]
+    RuntimeDir(craft_config::RuntimeDirError),
     /// The runtime directory is not a private directory owned by this user.
     #[error("runtime directory `{}` is not acceptable: {reason}", path.display())]
     InsecureRuntimeDir {

@@ -86,7 +86,30 @@ fn directory_checks(ctx: &Ctx, checks: &mut Vec<DoctorCheck>) {
         ("paths.state_dir", ctx.paths.state_dir()),
         ("paths.runtime_dir", ctx.paths.runtime_dir()),
     ];
+    // The runtime directory is chosen among candidates: say what was
+    // refused on the way, and fail when none is usable.
+    let runtime_dir_problem = match ctx.paths.runtime_dir_outcome() {
+        Some(Err(error)) => Some(hinted(
+            "paths.runtime_dir",
+            FAIL,
+            error.to_string(),
+            craft_config::runtime_dir::general_advice(),
+        )),
+        Some(Ok(selection)) if !selection.warnings().is_empty() => Some(hinted(
+            "paths.runtime_dir",
+            WARN,
+            selection.warnings().join("; "),
+            craft_config::runtime_dir::general_advice(),
+        )),
+        _ => None,
+    };
     for (id, path) in private {
+        if id == "paths.runtime_dir"
+            && let Some(problem) = runtime_dir_problem.clone()
+        {
+            checks.push(problem);
+            continue;
+        }
         checks.push(if std::fs::symlink_metadata(path).is_err() {
             hinted(
                 id,

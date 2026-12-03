@@ -40,7 +40,8 @@ pub struct ControlLock {
 }
 
 impl ControlLock {
-    /// Takes the lock without waiting.
+    /// Takes the lock without waiting. The file is created, or restricted,
+    /// to mode `0600` whatever the umask; a symlink at `path` is refused.
     pub fn acquire(path: &Path) -> Result<Self, LockError> {
         let io = |e: std::io::Error| LockError::Io {
             path: path.to_path_buf(),
@@ -51,14 +52,31 @@ impl ControlLock {
         #[cfg(unix)]
         {
             use std::os::unix::fs::OpenOptionsExt;
-            options.mode(0o600);
+            options.mode(0o600).custom_flags(nix::libc::O_NOFOLLOW);
         }
         let file = options.open(path).map_err(io)?;
         match file.try_lock() {
-            Ok(()) => Ok(Self {
-                file,
-                path: path.to_path_buf(),
-            }),
+            Ok(()) => {
+                #[cfg(unix)]
+                {
+                    use std::os::unix::fs::PermissionsExt;
+                    let meta = file.metadata().map_err(io)?;
+                    if !meta.is_file() {
+                        return Err(LockError::Io {
+                            path: path.to_path_buf(),
+                            message: "not a regular file".to_owned(),
+                        });
+                    }
+                    if meta.permissions().mode() & 0o7777 != 0o600 {
+                        file.set_permissions(std::fs::Permissions::from_mode(0o600))
+                            .map_err(io)?;
+                    }
+                }
+                Ok(Self {
+                    file,
+                    path: path.to_path_buf(),
+                })
+            }
             Err(TryLockError::WouldBlock) => Err(LockError::Busy(path.to_path_buf())),
             Err(TryLockError::Error(error)) => Err(io(error)),
         }
@@ -144,6 +162,29 @@ mod tests {
         drop(first);
         assert!(ControlLock::acquire(&path).is_ok());
         assert!(path.exists(), "the lock file itself stays");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn control_lock_is_private_whatever_the_umask_and_never_a_symlink() {
+        use std::os::unix::fs::PermissionsExt;
+        let tmp = tempfile::tempdir().unwrap();
+        let path = tmp.path().join("craftd.ctl.lock");
+        std::fs::write(&path, "").unwrap();
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o664)).unwrap();
+        drop(ControlLock::acquire(&path).unwrap());
+        let mode = std::fs::metadata(&path).unwrap().permissions().mode() & 0o7777;
+        assert_eq!(mode, 0o600);
+
+        let target = tmp.path().join("target");
+        std::fs::write(&target, "keep").unwrap();
+        let link = tmp.path().join("linked.lock");
+        std::os::unix::fs::symlink(&target, &link).unwrap();
+        assert!(matches!(
+            ControlLock::acquire(&link),
+            Err(LockError::Io { .. })
+        ));
+        assert_eq!(std::fs::read_to_string(&target).unwrap(), "keep");
     }
 
     #[test]

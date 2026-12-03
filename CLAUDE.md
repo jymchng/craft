@@ -542,7 +542,6 @@ Typical workflow:
 cargo fmt --all
 cargo check --workspace --all-targets --all-features
 cargo test --workspace --all-features
-cargo clippy --workspace --all-targets --all-features -- -D warnings
 ```
 
 For a large repository, do not repeatedly run the entire workspace test suite after every minor edit.
@@ -556,6 +555,8 @@ For runtime-related changes, include lifecycle and cancellation tests.
 For persistence-related changes, include migration and restart tests.
 
 For protocol-related changes, include serialization and compatibility tests.
+
+Clippy is not part of the workflow (owner decision, 2026-12-03): do not run `cargo clippy` as a gate, and do not ask subagents to run it.
 
 ### 13.1 Never hide failures
 
@@ -642,7 +643,6 @@ Before reporting completion, verify:
 - Tests have been added.
 - Relevant tests pass.
 - Formatting passes.
-- Clippy passes.
 - Documentation is updated.
 - No unrelated user changes were overwritten.
 

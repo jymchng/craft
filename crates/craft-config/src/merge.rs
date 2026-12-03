@@ -23,6 +23,8 @@ pub enum LayerKind {
     Project,
     /// Workspace file (`<workspace>/.craft/workspace.toml`).
     Workspace,
+    /// The selected configuration profile (`[profiles.<name>]`, ADR 0031).
+    Profile,
     /// Session-level overrides.
     Session,
     /// `CRAFT_*` environment variables.
@@ -40,6 +42,7 @@ impl LayerKind {
             LayerKind::User => "user",
             LayerKind::Project => "project",
             LayerKind::Workspace => "workspace",
+            LayerKind::Profile => "profile",
             LayerKind::Session => "session",
             LayerKind::Env => "env",
             LayerKind::Cli => "cli",

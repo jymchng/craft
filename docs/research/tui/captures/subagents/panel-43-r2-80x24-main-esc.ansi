@@ -1,0 +1,24 @@
+
+[38;5;231m●[39m The other two agents have also reported [38;5;153mDONE[39m; their background sleep processes
+  are still being tracked.
+
+[38;5;246m✻[39m [38;5;246mWorked for 1m 2s · done 6:39 AM[39m
+
+[38;5;211m●[39m [38;5;246mBackground agents stopped[39m
+
+[38;5;246m[48;5;237m❯ [38;5;231m2 background agents were stopped by the user: "Sleep then reply DONE", "Sleep[39m
+  [38;5;231mthen reply DONE".[39m
+
+[49m  [38;5;246mThought for [1m5s[0m[38;5;246m [39m
+
+[38;5;231m●[39m Two background agents were stopped.
+
+[38;5;246m✻[39m [38;5;246mBrewed for 6s · done 6:41 AM[39m
+
+[38;5;244m────────────────────────────────────────────────────────────────────────────────
+[39m❯ [7m [0m
+[38;5;244m────────────────────────────────────────────────────────────────────────────────
+[39m  [38;5;246m⏸ manual mode on · ? for shortcuts · ↓ to resume subagent[39m
+
+  [1m● main[0m
+  [38;5;211m◯ [38;5;246mgeneral-purpose[39m  [38;5;246mRunning sleep command[39m   [38;5;246mstopped · 2m 37s · ↓ 15.6k tokens[39m

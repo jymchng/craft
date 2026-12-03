@@ -1,0 +1,24 @@
+
+  [38;5;246mThought for [1m5s[0m[38;5;246m [39m
+
+[38;5;231m●[39m All three background agents are launched.
+
+[38;5;246m✻[39m [38;5;246mWaiting for [1m3[0m[38;5;246m background agents to finish[39m
+
+[38;5;114m●[39m Agent "Sleep then reply DONE" is waiting on its own background work[38;5;246m · 21s[39m
+
+  [38;5;246mThought for [1m5s[0m[38;5;246m [39m
+
+[38;5;231m●[39m One agent has reported [38;5;153mDONE[39m; the other two remain in the background.
+
+[38;5;246m✻[39m [38;5;246mWaiting for [1m2[0m[38;5;246m background agents to finish[39m
+
+[38;5;244m────────────────────────────────────────────────────────────────────────────────
+[39m❯ [7m [0m
+[38;5;244m────────────────────────────────────────────────────────────────────────────────
+[39m  [38;5;246m⏸ manual mode on · [38;5;44m5 background tasks[38;5;246m · ↓ to manage[39m
+
+  [1m● main[0m
+  [38;5;246m◯ general-purpose[39m  [38;5;246mSleep then reply DONE[39m                [38;5;246m38s · ↓ 15.2k tokens[39m
+  [38;5;246m◯ general-purpose[39m  [38;5;246mwaiting on 1 shell · Sleep then reply DONE · since 6:39…[39m
+  [38;5;246m◯ general-purpose[39m  [38;5;246mSleep then reply DONE[39m                [38;5;246m27s · ↓ 11.8k tokens[39m

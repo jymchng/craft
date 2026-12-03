@@ -1,0 +1,24 @@
+
+  Thought for 5s
+
+● All three background agents are launched.
+
+✻ Waiting for 3 background agents to finish
+
+● Agent "Sleep then reply DONE" is waiting on its own background work · 21s
+
+  Thought for 5s
+
+● One agent has reported DONE; the other two remain in the background.
+
+✻ Waiting for 2 background agents to finish
+
+────────────────────────────────────────────────────────────────────────────────
+❯ 
+────────────────────────────────────────────────────────────────────────────────
+  ⏸ manual mode on · 5 background tasks · ↓ to manage
+
+  ● main
+  ◯ general-purpose  Sleep then reply DONE                38s · ↓ 15.2k tokens
+  ◯ general-purpose  waiting on 1 shell · Sleep then reply DONE · since 6:39…
+  ◯ general-purpose  Sleep then reply DONE                27s · ↓ 11.8k tokens

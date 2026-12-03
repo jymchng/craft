@@ -1,0 +1,24 @@
+
+● The other two agents have also reported DONE; their background sleep processes
+  are still being tracked.
+
+✻ Worked for 1m 2s · done 6:39 AM
+
+● Background agents stopped
+
+❯ 2 background agents were stopped by the user: "Sleep then reply DONE", "Sleep
+  then reply DONE".
+
+  Thought for 5s
+
+● Two background agents were stopped.
+
+✻ Brewed for 6s · done 6:41 AM
+
+────────────────────────────────────────────────────────────────────────────────
+❯ 
+────────────────────────────────────────────────────────────────────────────────
+  ⏸ manual mode on · ? for shortcuts · ↓ to resume subagent
+
+  ● main
+  ◯ general-purpose  Running sleep command   stopped · 2m 37s · ↓ 15.6k tokens

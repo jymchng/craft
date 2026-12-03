@@ -1,0 +1,24 @@
+
+▎ Auto mode is now Claude Code's default permission mode.
+▎ Auto mode lets Claude handle permission prompts automatically. Claude checks
+▎ each tool call for risky actions and prompt injection before executing, runs
+▎ the ones it assesses as lower-risk, and blocks the rest.
+▎ https://code.claude.com/docs/en/permission-modes
+
+› From main
+❯ Run the Bash command sleep 240, then reply exactly DONE. Do not perform any
+  other work.
+
+  Thought for 40s, ran 2 shell commands · 1 failed
+
+● DONE
+
+──────────────────────────────────────────────────────── Sleep then reply DONE ─
+❯ Message @general-purpose…
+────────────────────────────────────────────────────────────────────────────────
+  enter to view · x to clear
+
+  ◯ main
+  ● general-purpose  waiting on 1 shell · Sleep then reply DONE · since 6:39…
+❯ ◯ general-purpose  Sleep then reply DONE   stopped · 1m 57s · ↓ 11.8k tokens
+  ◯ general-purpose  waiting on 1 shell · Sleep then reply DONE · since 6:39…

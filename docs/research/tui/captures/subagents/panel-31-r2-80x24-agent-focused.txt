@@ -1,0 +1,24 @@
+
+
+✻ Waiting for 2 background agents to finish
+
+● Agent "Sleep then reply DONE" is waiting on its own background work · 31s
+
+● Agent "Sleep then reply DONE" is waiting on its own background work · 43s
+
+  Thought for 8s
+
+● The other two agents have also reported DONE; their background sleep processes
+  are still being tracked.
+
+✻ Worked for 1m 2s · done 6:39 AM · 3 shells still running
+
+────────────────────────────────────────────────────────────────────────────────
+❯ 
+────────────────────────────────────────────────────────────────────────────────
+  enter to view · x to stop
+
+  ● main
+❯ ◯ general-purpose  waiting on 1 shell · Sleep then reply DONE · since 6:39…
+  ◯ general-purpose  waiting on 1 shell · Sleep then reply DONE · since 6:39…
+  ◯ general-purpose  waiting on 1 shell · Sleep then reply DONE · since 6:39…

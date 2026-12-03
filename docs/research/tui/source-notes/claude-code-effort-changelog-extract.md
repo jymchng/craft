@@ -1,0 +1,354 @@
+# Claude Code changelog extract: effort, thinking, ultrathink, fast mode
+
+Source: <https://raw.githubusercontent.com/anthropics/claude-code/main/CHANGELOG.md>, fetched 2026-12-03 (head of the file at fetch time: version 2.1.335). Status: Documented (first-party changelog).
+
+Method: every top-level bullet of the changelog whose text matches `effort`, `ultrathink`, `ultracode`, `think hard`, `thinking`, `fast mode`, `/fast`, `reasoning`, `Alt+T`/`Option+T` or `Tab to toggle` was extracted by a script, verbatim, with the version heading it sits under. Entries are grouped by the first matching category (A, then B, C, D) and keep the changelog order (newest first). The `[VSCode]`, `[Claude Tag]` and similar prefixes are part of the original text. Some entries match only because they mention "thinking" in passing (for example spinner or gateway fixes); they are kept so the extract is complete rather than curated. The summary timeline in the study (`docs/research/tui/claude-code-effort.md` section 8) is derived from these lines.
+
+Counts: 335 entries total.
+
+## A. `/effort`, effort levels, defaults, picker, per-model, caps, frontmatter, status surfaces (149)
+
+- **2.1.335**: Added Tab completion for `/model`, `/effort`, `/mcp`, `/advisor`, `/tui` and `/color` arguments; in these and the `/plugin` and `/config` menus, Enter runs what you typed unless you arrow to a row
+- **2.1.335**: [VSCode] Fixed the Effort label breaking inside words in a narrow panel in the new look
+- **2.1.335**: [VSCode] Changed the mode menu: "Edit automatically" is now "Accept edits", as in Desktop and the terminal; the new look lists only modes, with Effort and Ultracode in the model and `/` menus
+- **2.1.334**: Fixed `/model` not naming the effort level in screen reader mode
+- **2.1.333**: Fixed subagents reporting the main conversation's effort level to hooks and shell commands after a model fallback
+- **2.1.332**: Fixed `--effort` being ignored when starting an interactive session with `--environment` while `CLAUDE_CODE_EFFORT_LEVEL` is set to the same level
+- **2.1.332**: Changed model switches from the Claude mobile app or claude.ai to keep the effort level you saved for the previous model when none is saved for the new one
+- **2.1.330**: Fixed WebFetch page summaries ignoring the `/effort` level when a gateway refuses the small fast model
+- **2.1.330**: Improved `/config` search: most settings whose name starts with what you type come first, "effort" finds Model, and "dark" or "light" finds Theme
+- **2.1.329**: Remote Control: Fixed sessions going back to their first effort level after a restart while the app still showed the level you picked (not yet for sessions that start in Ultracode)
+- **2.1.329**: Fixed the Agent tool's `effort` parameter being ignored for named teammates in agent teams
+- **2.1.328**: Added a startup warning to the Claude apps gateway when a policy's `maxEffortLevel` is not a valid effort level
+- **2.1.328**: Fixed effort being turned off for a subagent's model for the session if Bedrock, Google Cloud's Agent Platform or Foundry refused its progress summary's effort setting (regression in 2.1.327)
+- **2.1.327**: Fixed a finished subagent resuming on the model and effort of a sibling subagent that messaged it
+- **2.1.327**: Improved narrow terminals: `/status`, forms and detail screens lay out better, `/model` and `/effort` fit at about 40 columns, and key hints such as `←/→ to adjust` stay
+- **2.1.326**: Fixed the screen going blank and dropping keys after picking a model in `/model`, and `/model <alias>` and `/effort <level>` briefly hiding the prompt and dropping letters typed right after
+- **2.1.326**: Fixed the effort level notice reappearing after every permission prompt or dialog, and the usage limit warning and other notices not appearing while the context warning showed
+- **2.1.326**: Fixed the `/effort` slider ignoring mouse clicks in fullscreen mode
+- **2.1.326**: Fixed the "Switch model?" and "Change effort level?" questions showing no key hints
+- **2.1.325**: [VSCode] Fixed the effort selector offering levels above the effort cap set by your organization or the `maxEffortLevel` setting
+- **2.1.323**: Fixed the fullscreen header naming the session's effort level for a viewed subagent on a different model, which that subagent doesn't use
+- **2.1.323**: Fixed the model picker and `/model` showing a picked effort level that `CLAUDE_CODE_EFFORT_LEVEL` overrides
+- **2.1.321**: Fixed `claude agents` ignoring `--permission-mode`, `--dangerously-skip-permissions`, `--model`, `--effort` or `--agent` typed before `agents` when a flag such as `--verbose` was also on the line
+- **2.1.318**: Added an `effort` option to a mod's `$.model.fork`, so a quick side job can run at `low` whatever effort the session uses; the result reports the effort sent
+- **2.1.317**: Fixed a project's `effortLevel` setting being ignored by sessions that an app starts ahead of time and then opens in the project, such as new sessions in the desktop app's Code tab
+- **2.1.317**: Changed subagents and teammates on a different model from the main conversation to use that model's saved effort level or its default, instead of the session's effort level
+- **2.1.317**: [VSCode] Fixed `ultrathink` not raising effort for its turn or showing its rainbow when telemetry is off
+- **2.1.316**: Added `CLAUDE_CODE_SUBAGENT_EFFORT` to set the effort level subagents run at when nothing else names one, instead of inheriting the session's
+- **2.1.316**: [VSCode] Changed `ultrathink` to run its turn at `xhigh` effort and show in a rainbow in the chat box, as in the terminal
+- **2.1.316**: [VSCode] Fixed the missing Effort slider, Ultracode switch and model name when the model setting has the `[1m]` tag, such as `opus[1m]`
+- **2.1.314**: Fixed sessions failing turn after turn with "Invalid effort level" when an organization's admin caps a model's effort: Claude Code now lowers the effort, retries, and says which level it uses
+- **2.1.314**: Fixed model IDs spelled with a dot behind an LLM gateway, such as `claude-opus-4.8`, being treated as an older model with the wrong context window, output limit, effort, thinking mode and cost
+- **2.1.312**: Fixed the spinner, OpenTelemetry `effort` values and transcripts naming a newly picked effort level during a task before the model applied it; they now show the level in force
+- **2.1.312**: Fixed the `/model` and `/effort` cache warning saying the re-read waits for your next message; a change made while Claude is working can trigger it sooner
+- **2.1.312**: Improved the prompt's effort indicator: a change made mid-task now says it may wait for your next message, and the note clears when it no longer applies
+- **2.1.312**: [Cloud sessions] Added an effort level to the model picker when you create or edit a routine that runs in the cloud
+- **2.1.311**: Fixed `/effort` not warning about a prompt cache miss in plan mode when the plan model differs from the session model
+- **2.1.311**: Changed `ultrathink` in the interactive terminal to run its turn at xhigh effort on Opus 5.5, Sonnet 5.5, Haiku 5.5 and Fable 5.1 through Anthropic's API; typed while Claude is working, it raises the rest of that turn
+- **2.1.311**: Changed the `ultrathink` rainbow to appear only where the keyword can raise effort, and not when the word is quoted or part of a file path
+- **2.1.311**: Changed `/code-review` to tell Claude to put the effort level first and use max only when asked
+- **2.1.310**: Fixed requests failing behind some gateways and compatible servers that reject the `effort-2025-11-24` beta value or mid-conversation system messages; Claude Code now retries without them
+- **2.1.305**: Fixed `/effort` and `/autocompact` settings not applying when the model name differed from a `modelOverrides` value by letter case or a `[1m]` tag
+- **2.1.304**: Fixed `/effort status`, `/effort ultracode` and the prompt's effort indicator showing a guessed effort level when `CLAUDE_CODE_EFFORT_LEVEL` is `auto` or `unset` and no level is sent
+- **2.1.302**: Fixed `/autocompact` and `/effort` saving to the wrong model when a gateway names Opus 4 or 4.1 with a prefix, such as `anthropic/claude-opus-4-1`
+- **2.1.299**: Added `/effort` and `/fast` in agent view to set what new sessions start with; a bare `/model`, `/effort` or `/fast` there now opens a picker
+- **2.1.299**: Added `/usage` warnings for max effort, workflows, always-on context and large tool results
+- **2.1.299**: Changed WebFetch page reads to pick their effort as web searches do: the caller's level on the caller's own model, otherwise the level settings give the small model
+- **2.1.295**: Fixed a skill's `allowed-tools` and `effort` being dropped when the Skill tool finished before the response stream ended, which denied the skill's Bash commands in `-p` runs
+- **2.1.295**: Fixed `/model` saying a Max effort pick was saved as your default for new sessions; Max applies to the current session only
+- **2.1.295**: Fixed web searches and `agent` hook evaluations taking much longer at `xhigh` and `max` effort
+- **2.1.293**: Fixed `/model` effort ←/→ wrapping past the highest or lowest level, which could accidentally save Low as a model's default effort
+- **2.1.292**: Added an `effort` parameter to the Agent tool, so Claude runs a sub-agent at the effort level you ask for
+- **2.1.290**: Fixed the effort level changing when a flagged message is retried on a fallback model that has a different level saved in settings
+- **2.1.290**: Changed `/code-review` at medium effort to also report cleanup and CLAUDE.md conventions findings on models without tuned review settings, including Opus 5.5 and Sonnet 5.5
+- **2.1.290**: Changed `/model`, `/effort` and `/rename` sent from `claude agents` to a busy background session to apply right away, without a confirmation, instead of when the turn ends
+- **2.1.288**: Fixed agent teams: a plugin-defined agent spawned by name now runs with its own prompt, tools, disallowedTools and effort instead of the defaults
+- **2.1.288**: Fixed the InstructionsLoaded hook omitting agent_id and agent_type when a subagent's file access loads a rule or nested CLAUDE.md; rules and nested CLAUDE.md files loaded on file access now also report effort
+- **2.1.287**: Changed automatic model switches after a flagged message to keep your current effort level instead of the new model's default
+- **2.1.284**: Added `effortSlider:decreaseEffort`, `increaseEffort` and `toggleUltracode` keybinding actions, so the `/effort` slider's arrow and Tab keys can be rebound in `keybindings.json`
+- **2.1.284**: Changed Ultracode into its own toggle in `/effort` (Tab, or `/effort ultracode [on|off]`): it no longer forces xhigh effort and stays on at any effort level
+- **2.1.284**: [VSCode] Added an Ultracode on/off switch under the Effort slider, replacing the slider's Ultracode stop; the model pill shows "· Ultracode" at any effort level
+- **2.1.282**: Fixed a failed turn ("Effort 'xhigh' isn't available with thinking turned off") after a safety-related model switch in sessions with thinking off and effort above high
+- **2.1.282**: Changed the `ultracode` visuals in `/effort` and the prompt input to plain styling (no ripple, border flourish or keyword glimmer) and removed the dynamic-workflows spinner tip
+- **2.1.281**: Fixed keys that arrive in one burst of input (e.g. over Remote Control), such as an arrow key followed by Enter, `x` or `s`, acting on the previous selection: a stale effort level in `/effort` and the model picker, and the previously highlighted row in `/skills`, the background task rows under the prompt, MCP server prompts and `/install-github-app`
+- **2.1.280**: Fixed Ctrl+C or Ctrl+D pressed twice in most dialogs (`/model`, `/effort`, `/config`, `/status`, `/usage`, `/plugin`, `/sandbox`, `/permissions`, `/artifacts`, `/mobile`, `/login`, `/upgrade`, `/usage-credits`, `/install-github-app`, `/setup-bedrock`, `/setup-vertex`) quitting Claude Code instead of closing the dialog
+- **2.1.280**: Changed an effort level saved before `/effort` became per-model to no longer apply to newly released models such as Opus 5.5; they start at their default until you pick a level
+- **2.1.280**: Changed Opus 4.7, Opus 4.8 and Fable 5 to stop holding their launch-default effort over `/effort` in `-p` or the Agent SDK, a project, managed or `--settings` `effortLevel`, or a per-model level
+- **2.1.280**: [VSCode] Fixed the effort chip showing a stale saved effort level instead of the level the session runs at
+- **2.1.277**: [VSCode] Fixed the effort slider's level not persisting into later sessions on a model that already had a level saved with `/effort`
+- **2.1.274**: Added `effort` attribute to the `claude_code.llm_request` OpenTelemetry trace span, matching the `api_request` event
+- **2.1.274**: Fixed `claude agents` losing `--model`, `--effort`, `--permission-mode`, `--allow-dangerously-skip-permissions` and `--agent` after an auto-update relaunch
+- **2.1.268**: [Claude Code on the web] Fixed "Invalid effort level" errors when a routine resumes a session, or a session starts with no set effort, in orgs where an admin caps a model's effort
+- **2.1.267**: Added `maxEffortLevel` setting (top-level or per model under `modelSettings`): caps the effort level on every provider, including Bedrock, Vertex and Foundry; users can still pick a lower level
+- **2.1.267**: Fixed `effort:` frontmatter on custom commands, skills, and subagents being ignored on models whose default effort is still pinned (Opus 4.7, Opus 4.8, Fable 5)
+- **2.1.261**: Fixed Remote Control sessions showing the default effort level on claude.ai when the effort comes from settings
+- **2.1.260**: Improved `/effort` on Claude Fable 5.1 so changing effort mid-session no longer invalidates the prompt cache
+- **2.1.260**: [VSCode] Added the selected effort level to the footer model pill, fixed a stale effort level after switching models, and returned the footer pills to their earlier compact size
+- **2.1.257**: Added `s` in `/effort` to change effort for the current session only, matching `/model`
+- **2.1.257**: Fixed `/model` and `/effort` showing a prompt-cache warning after rewinding a conversation back to empty
+- **2.1.257**: Changed `--effort` to lift a new model's default-effort hold for that session only rather than permanently; an effort picked on claude.ai for a Remote Control session now applies during the hold
+- **2.1.257**: [VSCode] Added a model pill to the input footer that shows the current model and opens the model picker, with an Effort row and a "More models" page
+- **2.1.251**: Fixed Opus 5 requests failing with "effort … is not supported when thinking is disabled" when effort was xhigh/max and thinking was turned off; effort is now sent as `high` in that case
+- **2.1.251**: Changed `/effort` to save your default effort level per model, so each model keeps its own setting when you switch
+- **2.1.247**: Added `/claude-api cost-optimize` to profile an existing project's Claude API spend and work through cost levers (caching, token hygiene, batch, effort, model choice) one measured change at a time
+- **2.1.243**: Added the model (and effort level) each subagent ran on to `/tasks` and the agent detail dialogs
+- **2.1.243**: Improved the error when effort `xhigh`/`max` is used with thinking turned off: it now names the level, the setting that disabled thinking, and `/effort high` as the fix
+- **2.1.243**: Changed `/model`, `/fast`, and `/effort` to also run immediately instead of queueing until the turn ends on Bedrock, Vertex, and Foundry and when telemetry is disabled
+- **2.1.239**: Fixed custom theme overrides for the effort/ultracode status badge colors being ignored
+- **2.1.238**: Fixed the `/model` and `/effort` cache-miss warning appearing when the prompt cache had already expired
+- **2.1.234**: Fixed accepting the "Try the new fullscreen renderer?" prompt restarting the session without its permission mode (e.g. `--dangerously-skip-permissions`), tool allow/deny rules, model or effort flags
+- **2.1.234**: Remote Control: effort picks made on a phone or on claude.ai/code now apply to terminal- and Desktop/VS Code-hosted sessions, and the session publishes its effort level to connected clients
+- **2.1.233**: Improved screen reader mode: the `/effort` selector renders as a numbered list with a typed-number prompt, and hint and dialog text is no longer clipped
+- **2.1.232**: `/code-review` at high, xhigh, and max effort now runs in a background agent like the other levels
+- **2.1.223**: Changed `/code-review` with no effort level to reuse the level you typed last; type a level like `/code-review high` to change it
+- **2.1.222**: Fixed the spinner's effort label in a subagent's transcript view showing the session's effort level instead of the subagent's own `effort:` setting
+- **2.1.221**: Fixed WebSearch failing with a 400 error at effort `xhigh`/`max` when thinking is disabled
+- **2.1.214**: Added reasoning effort to the `subagentStatusLine` payload, so custom agent rows can render model and effort
+- **2.1.212**: Changed session transcripts to record the reasoning effort level on each assistant message
+- **2.1.210**: Fixed `claude agents --effort ultracode` not reaching dispatched sessions; the value was silently dropped
+- **2.1.206**: Improved `/code-review` findings quality on claude-opus-4-8 across all effort levels
+- **2.1.203**: Fixed background sessions ignoring `effortLevel` changes in settings.json when forked through the daemon
+- **2.1.202**: Changed `/review <pr>` back to a fast single-pass review; use `/code-review <level> <pr#>` for the multi-agent review at a chosen effort level
+- **2.1.186**: Fixed agent teams: teammates spawned via tmux/pane backends now inherit the leader's `--effort` level
+- **2.1.181**: Fixed settings changes (such as `/effort` or `/model`) failing with ENOENT when `~/.claude/settings.json` is a relative symlink under a symlinked `~/.claude`
+- **2.1.162**: `/effort` now confirms when your chosen level will persist as the default for new sessions
+- **2.1.161**: Fixed the `/effort` dialog, workflow animations, and prompt keyword shimmer not honoring the "Reduce motion" setting
+- **2.1.160**: Fixed `/effort ultracode` incorrectly blaming the dynamic workflows setting when the model cannot run xhigh; ultracode is no longer offered on models that do not support it
+- **2.1.154**: Opus 4.8 is here! Now defaults to high effort · /effort xhigh for your hardest tasks
+- **2.1.154**: Renamed the `/effort` slider labels from "Speed"/"Intelligence" to "Faster"/"Smarter" for clarity
+- **2.1.154**: Fixed API 400 errors on models that don't support the effort parameter when `CLAUDE_CODE_ALWAYS_ENABLE_EFFORT` is set
+- **2.1.152**: Fixed the effort-change confirmation dialog appearing when the conversation has no messages or when switching between effort levels that resolve to the same underlying value
+- **2.1.149**: Fixed the status bar showing the user's baseline `/effort` setting instead of the effort level applied by skill/agent `effort:` frontmatter
+- **2.1.147**: Renamed `/simplify` to `/code-review`. It now reports correctness bugs at a chosen effort level (e.g., `/code-review high`); pass `--comment` to post findings as inline GitHub PR comments. The old cleanup-and-fix behavior has been removed
+- **2.1.147**: Fixed `/effort` opening with the slider on the wrong level — it now starts at your current effort
+- **2.1.143**: Background sessions now preserve the model and effort level you set after waking from idle
+- **2.1.143**: `claude agents` accepts `--permission-mode`, `--model`, `--effort`, and `--dangerously-skip-permissions` to set defaults for sessions dispatched from the view
+- **2.1.142**: Added new `claude agents` flags: `--add-dir`, `--settings`, `--mcp-config`, `--plugin-dir`, `--permission-mode`, `--model`, `--effort`, and `--dangerously-skip-permissions` to configure dispatched background sessions
+- **2.1.133**: Hooks now receive the active effort level via the `effort.level` JSON input field and the `$CLAUDE_EFFORT` environment variable, and Bash tool commands can read `$CLAUDE_EFFORT`
+- **2.1.133**: Fixed `/effort` in one session unexpectedly changing the effort level of other concurrent sessions, and a related issue where an IDE effort change could be silently dropped
+- **2.1.132**: Fixed `/effort` picker not reflecting the `CLAUDE_CODE_EFFORT_LEVEL` env var override
+- **2.1.129**: Fixed cache-miss warning appearing spuriously after `/clear` or compaction when changing `/effort` or `/model`
+- **2.1.128**: Fixed banner showing "with X effort" on models that don't support effort
+- **2.1.122**: Fixed `/model` not showing the Effort option for Bedrock application inference profile ARNs, and those ARNs not receiving `output_config.effort`
+- **2.1.120**: Skills can now reference the current effort level with `${CLAUDE_EFFORT}` in their content
+- **2.1.119**: Status line: stdin JSON now includes `effort.level` and `thinking.enabled`
+- **2.1.117**: OpenTelemetry: `user_prompt` events now include `command_name` and `command_source` for slash commands; `cost.usage`, `token.usage`, `api_request`, and `api_error` now include an `effort` attribute when the model supports effort levels. Custom/MCP command names are redacted unless `OTEL_LOG_TOOL_DETAILS=1` is set
+- **2.1.117**: Default effort for Pro/Max subscribers on Opus 4.6 and Sonnet 4.6 is now `high` (was `medium`)
+- **2.1.113**: Fixed `/effort auto` confirmation — now says "Effort level set to max" to match the status bar label
+- **2.1.113**: Fixed `CLAUDE_CODE_EXTRA_BODY` `output_config.effort` causing 400 errors on subagent calls to models that don't support effort and on Vertex AI
+- **2.1.111**: Claude Opus 4.7 xhigh is now available! Use /effort to tune speed vs. intelligence
+- **2.1.111**: Added `xhigh` effort level for Opus 4.7, sitting between `high` and `max`. Available via `/effort`, `--effort`, and the model picker; other models fall back to `high`
+- **2.1.111**: `/effort` now opens an interactive slider when called without arguments, with arrow-key navigation between levels and Enter to confirm
+- **2.1.98**: Fixed `/effort max` being denied for unknown or future model IDs
+- **2.1.94**: Changed default effort level from medium to high for API-key, Bedrock/Vertex/Foundry, Team, and Enterprise users (control this with `/effort`)
+- **2.1.84**: Added `ANTHROPIC_DEFAULT_{OPUS,SONNET,HAIKU}_MODEL_SUPPORTS` env vars to override effort/thinking capability detection for pinned default models for 3p (Bedrock, Vertex, Foundry), and `_MODEL_NAME`/`_DESCRIPTION` to customize the `/model` picker label
+- **2.1.80**: Added `effort` frontmatter support for skills and slash commands to override the model effort level when invoked
+- **2.1.80**: Improved `/effort` to show what auto currently resolves to, matching the status bar indicator
+- **2.1.78**: Added `effort`, `maxTurns`, and `disallowedTools` frontmatter support for plugin-shipped agents
+- **2.1.76**: Added `/effort` slash command to set model effort level
+- **2.1.73**: Improved `/effort` to work while Claude is responding, matching `/model` behavior
+- **2.1.72**: Simplified effort levels to low/medium/high (removed max) with new symbols (○ ◐ ●) and a brief notification instead of a persistent icon. Use `/effort auto` to reset to default
+- **2.1.72**: Fixed `--effort` CLI flag being reset by unrelated settings writes on startup
+- **2.1.72**: VSCode: Added effort level indicator on the input border
+- **2.1.70**: Fixed `API Error: 400 This model does not support the effort parameter` when using custom Bedrock inference profiles or other model identifiers not matching standard Claude naming patterns
+- **2.1.69**: Added effort level display (e.g., "with low effort") to the logo and spinner, making it easier to see which effort setting is active
+- **2.1.68**: Opus 4.6 now defaults to medium effort for Max and Team subscribers. Medium effort works well for most tasks — it's the sweet spot between speed and thoroughness. You can change this anytime with `/model`
+- **2.1.68**: Re-introduced the "ultrathink" keyword to enable high effort for the next turn
+- **2.1.49**: SDK model info now includes `supportsEffort`, `supportedEffortLevels`, and `supportsAdaptiveThinking` fields so consumers can discover model capabilities.
+- **2.1.42**: Added one-time Opus 4.6 effort callout for eligible users
+
+## B. `ultrathink`, `ultracode` and thinking keywords (24)
+
+- **2.1.329**: Fixed auto-scroll, the PR status badge, the auto-compact warning and the ultracode tag not following the `/config` switches that control them in a running session
+- **2.1.316**: Added `CLAUDE_CODE_DISABLE_ULTRATHINK`, which turns the `ultrathink` keyword off
+- **2.1.314**: Fixed background and cloud sessions started with Ultracode turning it back on at their next start after it had been switched off
+- **2.1.305**: Fixed screen reader mode: search boxes now say "Search:" instead of a symbol VoiceOver read as "telephone recorder", and highlighted prompt text, such as Ctrl+R search matches and "ultrathink", no longer has spaces inside words
+- **2.1.299**: Fixed Ultracode not being announced to scheduled tasks and other delivered headless turns when `ultracode` is on in settings
+- **2.1.283**: Improved `prompt-audit` on Claude Code configuration: stale paths, stale commands and contradicting instruction files now lead the report, and thinking keywords that Claude Code documents are kept
+- **2.1.280**: Improved `/cost` cache-miss causes to name thinking mode and thinking display changes
+- **2.1.243**: Fixed the `/model` picker silently ignoring an Ultracode selection; picking Ultracode now applies it to the current session
+- **2.1.210**: Fixed the `ultracode` keyword opt-in firing on non-human-originated input such as webhook payloads and relayed PR comments
+- **2.1.160**: Renamed the dynamic-workflow trigger keyword from `workflow` to `ultracode`. The word "workflow" no longer triggers a run; asking for one in your own words still works. The trigger keyword is highlighted in violet in the prompt input
+- **2.1.86**: Fixed `ultrathink` hint lingering after deleting the keyword
+- **2.1.47**: Fixed `alwaysThinkingEnabled: true` in settings.json not enabling thinking mode on Bedrock and Vertex providers (anthropics/claude-code#26074)
+- **2.1.0**: Fixed ultrathink keyword highlighting being applied to wrong characters when user prompt text wraps to multiple lines
+- **2.0.70**: Fix thinking mode toggle in /config not persisting correctly
+- **2.0.67**: Thinking mode is now enabled by default for Opus 4.5
+- **2.0.67**: Thinking mode configuration has moved to /config
+- **2.0.50**: Improved ultrathink text display
+- **2.0.14**: Fix ultrathink + thinking toggle
+- **1.0.123**: Fixed thinking mode triggering on negation phrases like "don't think"
+- **1.0.119**: Fix thinking mode not working in headless sessions
+- **1.0.115**: Improve thinking mode display with enhanced visual effects
+- **1.0.115**: Type /t to temporarily disable thinking mode in your prompt
+- **1.0.30**: Custom slash commands: Run bash output, @-mention files, enable thinking with thinking keywords
+- **0.2.44**: Ask Claude to make a plan with thinking mode: just say 'think' or 'think harder' or even 'ultrathink'
+
+## C. Fast mode (42)
+
+- **2.1.335**: Changed Bedrock and Mantle requests for a main model that is the small fast model under another spelling to use your main AWS region, not `ANTHROPIC_SMALL_FAST_MODEL_AWS_REGION`
+- **2.1.330**: Fixed `claude -p` on Google Cloud's Agent Platform ignoring `--settings '{"fastMode":true}'` when the model comes from `ANTHROPIC_MODEL` or a settings file; such runs now bill at the fast mode price
+- **2.1.328**: Changed subagent progress summaries in terminal sessions on the Anthropic API to be written by the default small fast model from short notes, also with telemetry off, using far fewer tokens
+- **2.1.325**: Fixed `/fast` saying "Fast mode has been disabled by your organization" under the keyless Console sign-in, where Claude Code had not asked the server
+- **2.1.323**: Fixed `/fast on` and `/fast off` on Vertex not asking a plugin's `config.set` hook, as the `/fast` menu does
+- **2.1.322**: Added fast mode on Vertex in the global, us and eu regions, falling back to standard speed if Vertex refuses it
+- **2.1.321**: Fixed fast mode losing replies, switching models or retrying for minutes when fast serving is rate-limited, overloaded or failing; it now tries standard speed on the same model first
+- **2.1.321**: Changed the fast mode labels in `/fast`, `/config` and `/model` to name your current model when it supports fast mode, and removed "(Opus only)" from the VS Code row
+- **2.1.316**: Deprecated fast mode for Opus 4.8 as of October 30, 2026; it will be removed on November 30, 2026. After removal, fast mode requests on Opus 4.8 return an error and do not fall back to standard Opus 4.8. Migrate to Opus 5.5 to keep the speedup
+- **2.1.304**: Removed the "(research preview)" label from the `/fast` dialog title on Opus 5.5
+- **2.1.300**: [VSCode] Fixed fast mode staying on after usage credits ran out, which made each request be refused and re-sent; it now turns off until you turn it back on, with an error notice
+- **2.1.299**: Fixed feature flag, startup, fast mode, profile and feedback requests to Anthropic carrying the API key configured for a third-party gateway (`ANTHROPIC_BASE_URL`); Anthropic API keys are still sent
+- **2.1.295**: Fixed `/model`, `/fast` and `/output-style` saving their setting without asking a plugin's `config.set` hook
+- **2.1.290**: [Claude Tag] Added fast mode in Slack: mention Claude with `!fast` to switch a thread to fast mode, moving it to Opus if needed, and `!fast off` to switch back; replies show (fast) while it's on
+- **2.1.287**: Fixed fast mode staying off in remote sessions owned by an agent with no user account, even when the organization allows it
+- **2.1.281**: Fixed fast mode retrying rate-limited requests back to back when the server sent `Retry-After: 0`
+- **2.1.281**: [Claude Code on the web] Added a Fast mode switch to the composer's model menu in cloud sessions, shown when your plan includes fast mode and the selected model supports it
+- **2.1.280**: Changed `/fast`'s footer to name Space as the toggle key
+- **2.1.277**: [VSCode] Fixed `/fast` not saving fast mode as the default, so it was lost when the extension relaunched Claude Code
+- **2.1.274**: Fixed `/fast on` in non-interactive sessions reporting on and then turning off under an organization's managed fast mode policy; it now says the organization has disabled it
+- **2.1.271**: Added fast mode in Claude Code Remote sessions (cloud and self-hosted runners): the host's fast-mode setting or `/fast` typed in the session applies where your organization allows it
+- **2.1.271**: Fixed `/fast off` answering "Fast mode unavailable" instead of turning fast mode off when the organization has fast mode disabled
+- **2.1.271**: Fixed sessions started with `CLAUDE_CODE_SKIP_FAST_MODE_ORG_CHECK` re-sending fast requests every turn after the API rejected fast mode; the rejection now stands and its reason is shown
+- **2.1.271**: Fixed fast mode under `CLAUDE_CODE_RETRY_WATCHDOG` failing the turn on a usage-credits limit, or retrying an overload at fast speed, instead of falling back to standard speed
+- **2.1.221**: Changed fast mode to report on the stream when usage credits run out mid-session, instead of failing silently
+- **2.1.219**: Added Claude Opus 5 (`claude-opus-5`), now the default Opus model — 1M context, fast mode at $10/$50 per Mtok
+- **2.1.219**: Removed Opus 4.7 from fast mode; `/fast` now applies to Opus 5 and Opus 4.8
+- **2.1.218**: Added an announcement when fast mode changes as a result of switching models via `/config model=<x>` or Remote Control
+- **2.1.208**: Fixed fast mode staying off after switching back to a model that supports it — it now restores automatically when enabled in settings
+- **2.1.199**: Fixed typing `/model` or `/fast` while viewing a subagent silently opening the lead's model picker — a notice now explains the command applies to the lead
+- **2.1.176**: Fixed `availableModels` enforcement: alias model picks can no longer be redirected to a blocked model via `ANTHROPIC_DEFAULT_*_MODEL` environment variables, and `/fast` now refuses to toggle when it would switch to a model outside the allowlist
+- **2.1.157**: [VSCode] Fixed the fast mode indicator not appearing on Opus 4.8
+- **2.1.154**: Fast mode on Opus 4.8 is now available at a fraction of its previous cost: 2x the standard rate for 2.5x the speed
+- **2.1.154**: Deprecated `CLAUDE_CODE_OPUS_4_6_FAST_MODE_OVERRIDE` (will be removed on 06/01). To use fast mode on Opus 4.6, switch with `/model claude-opus-4-6[1m]` and then `/fast on`
+- **2.1.154**: Fixed the /model picker not showing fast mode pricing on the Default option for API (pay-as-you-go) users when fast mode is on
+- **2.1.142**: Fast mode now uses Opus 4.7 by default (previously Opus 4.6). Set `CLAUDE_CODE_OPUS_4_6_FAST_MODE_OVERRIDE=1` to pin fast mode to Opus 4.6
+- **2.1.128**: Fixed `/fast` on 3P providers fuzzy-matching to an unrelated skill instead of showing "not available"
+- **2.1.92**: Fixed prompt-type Stop hooks incorrectly failing when the small fast model returns `ok:false`, and restored `preventContinuation:true` semantics for non-Stop prompt-type hooks
+- **2.1.50**: Opus 4.6 (fast mode) now includes the full 1M context window
+- **2.1.41**: Added `speed` attribute to OTel events and trace spans for fast mode visibility
+- **2.1.37**: Fixed an issue where /fast was not immediately available after enabling /extra-usage
+- **2.1.36**: Fast mode is now available for Opus 4.6. Learn more at https://code.claude.com/docs/en/fast-mode
+
+## D. Extended thinking, Alt+T toggle, thinking display, spinner, thinking blocks and cache (120)
+
+- **2.1.334**: Fixed requests failing with thinking turned off on models that don't accept turning it off: Claude Code now resends without that setting, so the model may think on those requests
+- **2.1.334**: Fixed sessions stuck behind a gateway that rewrites API errors: an unknown 400 or 422 is silently resent, then without earlier thinking; `CLAUDE_CODE_DISABLE_REPLAYED_THINKING_PROBE=1` turns it off
+- **2.1.334**: [VSCode] Improved the working line in the new look: it shows the elapsed time and says when Claude is thinking, Claude Code is starting, a slow Stop hook runs or the server is overloaded or silent
+- **2.1.333**: Added `schema` and `thinking` to a mod's `$.model.complete` call, for JSON replies and extended thinking; results now name the model that answered
+- **2.1.333**: [VSCode] Fixed chat rows showing wrong words: Grep and Glob counts, "Thinking..." after a stop, "No response requested." on reopening, whole paths on Windows, and color codes in slash command output
+- **2.1.332**: [VSCode] Fixed the blocked microphone's tooltip being cut off, long addresses running out of Web Fetch rows, usage bars looking full in High Contrast, and a Thinking row jumping away when clicked
+- **2.1.332**: [VSCode] Fixed redacted thinking showing as "Unsupported content type"
+- **2.1.331**: Fixed turns and subagents failing in cloud sessions, or timing out on long replies elsewhere, when a reply went silent while Claude was still thinking; Claude Code now tries the request once more
+- **2.1.331**: Fixed Code Mode sessions resumed with `--resume` or `--continue` in another permission mode losing thinking and the prompt cache; one begun in a mode that asks keeps that mode's limits on scripts
+- **2.1.330**: Fixed Code Mode in auto mode dropping earlier thinking and rewriting the prompt cache when a mod added a note after a script loaded a skill
+- **2.1.330**: Fixed self-hosted sessions losing the prompt cache and earlier thinking when the list of repositories a restart couldn't prepare changed
+- **2.1.327**: Changed fullscreen text selection to leave out the glyph of system, thinking and inbound message lines
+- **2.1.326**: Fixed Option+T typing † instead of toggling thinking over SSH from iTerm2 when Option isn't set as Meta
+- **2.1.326**: Fixed code keywords, added diff lines, the slow-reply spinner and "thinking" being hard to read in some themes and terminals
+- **2.1.323**: Fixed requests sent without streaming failing on errors that streamed requests recover from, such as a rejected image, thinking block or beta header
+- **2.1.318**: Removed the 2.1.288 fix that kept the model's earlier thinking when resuming a conversation started on 2.1.286 or earlier; that thinking can now be dropped
+- **2.1.311**: Fixed long hidden thinking being cut off as idle on Google Vertex AI, Microsoft Foundry and Claude Platform on AWS, where the endpoint sends thinking progress updates
+- **2.1.302**: [Claude Tag] Fixed "is thinking…" staying up under a mention in a Slack channel or DM after Claude answered it by editing one of its earlier messages
+- **2.1.301**: [VSCode] Fixed the chat panel slowing down during long thinking: it no longer re-parses the whole thinking text on every update
+- **2.1.300**: [VSCode] Fixed the Thinking toggle switching to Off on models that always think; the toggle is no longer shown for those models
+- **2.1.296**: Fixed token counts for Haiku 5.5 and other models that take only adaptive thinking, which failed behind some gateways and were counted with budget thinking elsewhere
+- **2.1.295**: Fixed `claude plugin test` passing a `session.append` hook that removes tool call, tool result or thinking blocks that a real session keeps
+- **2.1.292**: Fixed cloud sessions forgetting the thinking setting chosen in the client when the session's container restarted
+- **2.1.290**: Fixed a turn ending at once when the API's output content filter stopped a reply while Claude was still thinking; the request is now retried once before the error is shown
+- **2.1.290**: Fixed resumed subagents and teammates losing their earlier thinking and prompt cache after receiving a message mid-run
+- **2.1.288**: Fixed mid-response API timeouts failing the turn: non-interactive sessions and subagents now continue from the partial response, and thinking-only responses are retried
+- **2.1.288**: Fixed resuming a conversation started on 2.1.286 or earlier dropping the model's earlier thinking
+- **2.1.287**: Fixed switching between Opus 5.5 and Sonnet 5.5 (`/model`, `opusplan`) rewriting earlier MCP tool announcements, which could drop earlier extended thinking
+- **2.1.287**: Fixed Amazon Bedrock Guardrails blocks that arrive mid-response ending the turn with an API error instead of the guardrail's message when the reply began with thinking
+- **2.1.284**: Fixed an overloaded or server error arriving right after a thinking block ending the turn with an error instead of being retried
+- **2.1.284**: Fixed `/loop` status updates in self-paced mode often not being shown because Claude wrote them only in its reasoning; Claude now writes each update, and the outcome when the loop stops, as visible text
+- **2.1.282**: Fixed more cases of continued or resumed sessions (`--continue`, `--resume`) re-sending earlier messages in a changed form, which could make the API drop Claude's earlier reasoning
+- **2.1.282**: Fixed earlier extended thinking being dropped when `/model`, `/rename`, `/artifacts` or another immediate slash command was used while Claude was working
+- **2.1.282**: Fixed continued or resumed conversations losing earlier extended thinking when relaunched with a `--tools` list that leaves out a built-in tool offered earlier in the conversation
+- **2.1.282**: Fixed sessions failing on every turn with an "Invalid `data` in `redacted_thinking` block" API error; Claude Code now drops the conversation's thinking blocks and retries once
+- **2.1.281**: Fixed resumed sessions re-sending earlier turns in a changed form (a parallel tool-call turn, an MCP tool call's input or a tool-search result while its server was still reconnecting, or a tool-search result whose loading turn was interrupted), which could make the API drop the conversation's prior reasoning
+- **2.1.281**: Fixed sessions with an earlier advisor result the API could no longer read failing one request every turn and repeatedly losing earlier reasoning; the history is now repaired once
+- **2.1.281**: Fixed Alt+T and `/config` offering to turn thinking off on models that can't; thinking now stays on there, with a one-line reason in place of the switch
+- **2.1.277**: Fixed attachments recorded earlier in a conversation being re-rendered after a resume or relaunch, which dropped extended thinking and missed the prompt cache
+- **2.1.275**: Fixed `--resume` and `--continue` dropping a conversation's earlier thinking when a built-in tool it started with has since been switched off by a server-side flag
+- **2.1.273**: Fixed `/login`, `/upgrade`, and `/extra-usage` discarding earlier thinking from the conversation, which forced a full prompt-cache rewrite on the next request
+- **2.1.271**: Improved the spinner status during long thinking: it now reads "deep in thought" after 45s, and shows "picking the thought back up" while recovering from the output-token limit
+- **2.1.268**: Fixed prompt caching and extended thinking breaking mid-session for SDK sessions using `excludeDynamicSections`: the first message is no longer re-rendered each request
+- **2.1.267**: Fixed earlier reasoning being dropped when an MCP server re-sends, or a built-in tool re-renders, a tool the model already loaded
+- **2.1.267**: Fixed a tool that disappears mid-conversation, from a disconnected MCP server or an upgrade, rewriting the tool list and discarding earlier thinking
+- **2.1.267**: Fixed prompt-cache misses and dropped extended thinking when a claude.ai connector's tools change between a session and its resume
+- **2.1.267**: Fixed resumed sessions rewriting earlier MCP tool announcements (and dropping extended thinking) before their connectors reconnect
+- **2.1.259**: Fixed a conversation whose thinking was rejected once being rejected again on every later turn
+- **2.1.259**: Fixed blocking Stop hooks causing the turn after a block to lose the model's reasoning from that turn and, on some models, miss the prompt cache
+- **2.1.257**: Fixed Bedrock and Bedrock Mantle requests going silent during long hidden-thinking phases on Opus 4.7 and later, which let idle timeouts cut the connection; the stream now carries progress events
+- **2.1.251**: Fixed conversations getting stuck on "text content blocks must be non-empty" errors after a turn where the model produced only thinking
+- **2.1.248**: Fixed a prompt-cache miss (and lost extended-thinking context) roughly once an hour in long sessions, caused by tool definitions being re-rendered after an OAuth token refresh
+- **2.1.234**: Fixed a crash when an API response on the non-streaming fallback path (typically via third-party gateways) contained a thinking block missing its thinking field or a text block missing its text field
+- **2.1.234**: Fixed Claude Desktop inter-session messages being silently dropped by the recipient session when cross-session messaging read as disabled, which left the sender's query "thinking" for many minutes
+- **2.1.229**: Added SSE keepalive pings to gateway streaming responses during long thinking pauses, preventing idle-timeout disconnects on Vertex and Bedrock upstreams
+- **2.1.225**: [VSCode] Fixed Focus view folding away the latest to-do list, a pending question's context, and settled answers; thinking-only folds show "Thought for Ns" and re-collapse when their turn completes
+- **2.1.221**: Fixed the thinking toggle having no effect for the rest of a session that started with thinking off; disabling an MCP server mid-connect no longer silently reverts
+- **2.1.218**: Fixed a retry loop that re-sent identical doomed requests after a context-overflow error with a large thinking budget; `Ctrl+B` backgrounding now applies the same background-shell caps as other paths
+- **2.1.217**: Fixed screen reader mode's startup announcement being cut off by the first prompt render, and the thinking status row re-rendering every few seconds to update elapsed time and token counts
+- **2.1.214**: Fixed a spurious "check your network" warning that appeared while the advisor was thinking
+- **2.1.211**: Added `--forward-subagent-text` flag and `CLAUDE_CODE_FORWARD_SUBAGENT_TEXT` environment variable to include subagent text and thinking in stream-json output
+- **2.1.198**: Subagents and context compaction now inherit the session's extended thinking configuration, improving output quality on delegated tasks
+- **2.1.183**: Fixed `thinking.disabled.display: Extra inputs are not permitted` 400 errors on subagent spawns and session-title generation for affected configurations
+- **2.1.183**: Fixed turns silently completing with no visible output when the model returned only a thinking block; Claude now re-prompts once
+- **2.1.181**: Added `/config key=value` syntax to set any setting from the prompt (e.g. `/config thinking=false`) — works in interactive, `-p`, and Remote Control
+- **2.1.181**: Improved auto-retry: API connection drops mid-thinking now automatically retry instead of showing "Connection closed while thinking"
+- **2.1.181**: Fixed subagent "Thinking" duration showing the parent agent's elapsed time instead of the subagent's own
+- **2.1.166**: `MAX_THINKING_TOKENS=0`, `--thinking disabled`, and the per-model thinking toggle now disable thinking on models that think by default via the Claude API (3P providers unchanged)
+- **2.1.166**: Fixed duplicated thinking text in the Ctrl+O transcript view while streaming
+- **2.1.160**: Improved auto mode classifier latency by reducing reasoning on routine actions, lowering the chance of "could not evaluate this action" blocks
+- **2.1.156**: Fixed an issue when using Opus 4.8 where thinking blocks were modified, leading to API errors.
+- **2.1.154**: Fixed intermittent terminal rendering corruption in VS Code by capping the number of distinct colors the thinking spinner produces
+- **2.1.154**: Fixed auto mode incorrectly blocking actions with "could not evaluate this action" when the safety classifier ran out of output tokens while reasoning
+- **2.1.152**: Thinking summaries in the collapsed group now stay readable for at least 3 seconds, render as markdown, and cap at 10 lines (`Ctrl+O` shows the full thinking)
+- **2.1.152**: In fullscreen mode, the "Thinking for Ns" indicator now counts up live while the model is thinking, and keeps its value if you interrupt mid-thought
+- **2.1.152**: Fixed the loading spinner showing "still thinking"/"almost done thinking" while a tool is running, and reset the thinking status to "thinking" after each tool
+- **2.1.152**: Fixed sessions getting stuck after a model or login switch left stale thinking-block signatures in history; now stripped proactively with a retry safety-net
+- **2.1.149**: Fixed the thinking spinner staying amber across tool calls and onto fresh thinking bursts
+- **2.1.141**: Improved spinner feedback during long thinking periods — the spinner now warms to amber after 10 seconds to signal Claude is still working
+- **2.1.136**: Fixed an API error (400) when extended thinking emitted a redacted thinking block after a tool call
+- **2.1.132**: Fixed Alt+T (thinking toggle) not working on macOS terminals without "Option as Meta" enabled (iTerm2, Terminal.app defaults)
+- **2.1.126**: Fixed background and remote sessions falsely aborting with "Stream idle timeout" during long model thinking pauses
+- **2.1.126**: Fixed a hang where the assistant could finish thinking but show no output after a run of empty turns
+- **2.1.121**: Fixed `thinking.type.enabled is not supported` error when using Bedrock application inference profile ARNs
+- **2.1.117**: Fixed Bedrock application-inference-profile requests failing with 400 when backed by Opus 4.7 with thinking disabled
+- **2.1.116**: Thinking spinner now shows progress inline ("still thinking", "thinking more", "almost done thinking"), replacing the separate hint row
+- **2.1.113**: Fixed `thinking.type.enabled is not supported` 400 error when using Opus 4.7 via a Bedrock Application Inference Profile ARN
+- **2.1.109**: Improved the extended-thinking indicator with a rotating progress hint
+- **2.1.107**: Show thinking hints sooner during long operations
+- **2.1.101**: Fixed a hardcoded 5-minute request timeout that aborted slow backends (local LLMs, extended thinking, slow gateways) regardless of `API_TIMEOUT_MS`
+- **2.1.92**: Fixed an API 400 error that could occur when extended thinking produced a whitespace-only text block alongside real content
+- **2.1.89**: Changed thinking summaries to no longer be generated by default in interactive sessions — set `showThinkingSummaries: true` in settings.json to restore
+- **2.1.83**: Fixed scrollback jumping to top when the model starts or stops thinking
+- **2.1.79**: [VSCode] Fixed the thinking pill showing "Thinking" instead of "Thought for Ns" after a response completes
+- **2.1.76**: Fixed "adaptive thinking is not supported on this model" error when using non-standard model strings
+- **2.1.75**: Fixed token estimation over-counting for thinking and `tool_use` blocks, preventing premature context compaction
+- **2.1.49**: Fixed verbose mode not updating thinking block display when toggled via `/config` — memo comparators now correctly detect verbose changes
+- **2.1.47**: Fixed API 400 errors ("thinking blocks cannot be modified") that occurred in sessions with concurrent agents, caused by interleaved streaming content blocks preventing proper message merging.
+- **2.1.33**: Fixed an issue where submitting a new message while the model was in extended thinking would interrupt the thinking phase
+- **2.1.33**: Fixed an API error that could occur when aborting mid-stream, where whitespace text combined with a thinking block would bypass normalization and produce an invalid request
+- **2.1.30**: Fixed 400 errors that could occur after running `/login` when the conversation contained thinking blocks
+- **2.1.20**: Improved thinking status text with a subtle shimmer animation
+- **2.1.0**: Added real-time thinking block display in Ctrl+O transcript mode
+- **2.1.0**: Fixed collapsed "Reading X files…" indicator incorrectly switching to past tense when thinking blocks appear mid-stream
+- **2.0.74**: Fixed Opus 4.5 tip incorrectly showing when user was already using Opus
+- **2.0.72**: Changed thinking toggle from Tab to Alt+T to avoid accidental triggers
+- **2.0.58**: Pro users now have access to Opus 4.5 as part of their subscription!
+- **2.0.51**: To give you room to try out our new model, we've updated usage limits for Claude Code users. See the Claude Opus 4.5 blog for full details
+- **2.0.51**: Pro users can now purchase extra usage for access to Opus 4.5 in Claude Code
+- **2.0.51**: Fixed handling of thinking errors
+- **2.0.30**: Fixed a bug where `/context` would sometimes fail with "max_tokens must be greater than thinking.budget_tokens" error message
+- **2.0.22**: IDE: Add toggle to enable/disable thinking.
+- **2.0.8**: /context: Fix counting for thinking blocks
+- **2.0.0**: Tab to toggle thinking (sticky across sessions)
+- **1.0.123**: Fixed a bug where resuming a conversation in headless mode would sometimes enable thinking unnecessarily
+- **1.0.8**: Added support for triggering thinking non-English languages
+- **1.0.1**: Added `DISABLE_INTERLEAVED_THINKING` to give users the option to opt out of interleaved thinking.
+- **0.2.108**: Fixed a bug where thinking was not working in -p mode
+- **0.2.102**: Improved thinking triggering reliability
+- **0.2.47**: Press Shift + Tab to toggle auto-accept for file edits

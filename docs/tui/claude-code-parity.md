@@ -190,6 +190,7 @@ Craft's commands on `main` (design §7): `/help /sessions /resume /approvals /ta
 
 | Feature | Evidence | Craft today | What Craft needs | Pri · reason |
 |---|---|---|---|---|
+| User message highlight: `❯ ` mark, text on a grey band (256-colour 237), bright text, two-column continuation indent | UX §8.1 | partial — `blocks.rs::user` draws `❯` and a band (`user_band`, dark theme `#2a2d36`, as wide as the widest line); the band is darker than Claude Code's, and it is dropped on terminals detected as 16-colour (`themes/mod.rs::downgrade`, detection in `terminal/mod.rs::detect` needs `COLORTERM` or `256color` in `TERM`), leaving bold text only | TUI: match the band colour and extent from capture `97-user-message-band` (pending, owner-run script); keep a visible highlight at 16 colours | P1 · owner request 2026-12-03 |
 | Markdown: headings, lists, tables, quotes, links, code | UX §8.2 | has — `pulldown-cmark`, tables with narrow fallback | — | P0 |
 | Syntax highlighting in code and diffs | UX §8.2 | has — `syntect` off the render path | toggle (Ctrl+T in `/theme`) | P1 |
 | Streaming text with caret | Anim §4.6 | has — `stream.notify` deltas through `client/intake.rs` | — | P0 |

@@ -423,3 +423,13 @@ The TUI work for `/model`, `/compact`, `/context`, `/usage`, `@` and `/diff` is 
 **Monitor study:** a Sonnet research agent is studying Claude Code's Monitor (tool schema, docs, changelog, existing captures) and re-assessing parity §2.8 against the WP5 implementation (ADR 0024). Output: `docs/research/tui/claude-code-monitor.md`, plus updated §2.8 rows and a gap list.
 
 **Scratch workspace:** craft has no workspace of its own for the agent's scripts and temporary files. A Fable agent is implementing a per-session scratch directory owned by the control plane. It covers the path in the model context, a `scratch` pre-approval policy source, lifecycle and retention, worker placement, protocol exposure, and sessions started outside a project. It is based on wave 2 at `14ec5d2` and writes a new ADR.
+
+### 2026-12-03: recording Claude Code findings
+
+Owner reminder: record every finding about Claude Code in the repository.
+- **User-message band:** the unknowns and craft's current behaviour are recorded in `docs/tui/ux-research.md` §8.1.1. A new parity row in §2.5 is P1, partial. The capture is pending the owner-run script.
+- **Monitor study:** recorded and pushed on `research-monitor-study` (`083e44b`). It merges in wave 3.
+- **`/effort` study:** the changelog extract is pushed on `worktree-agent-aae1539cf5fdcb08f` (`086acd1`). The study itself is in progress.
+- **`/usage` study:** in progress on its worktree branch.
+
+The parity totals (§4.1) are recomputed once, at the wave 3 merge, over all of these rows.

@@ -190,8 +190,11 @@ pub struct RecallContributor {
     config: RecallConfig,
     /// Snippets of the current turn per session (a turn builds its context
     /// once per model round trip; the claim walk runs once).
-    cache: Mutex<HashMap<SessionId, (TurnId, u64, Vec<ContextSnippet>)>>,
+    cache: Mutex<HashMap<SessionId, CachedRecall>>,
 }
+
+/// Turn, hash of the user message, and the snippets recalled for them.
+type CachedRecall = (TurnId, u64, Vec<ContextSnippet>);
 
 impl fmt::Debug for RecallContributor {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {

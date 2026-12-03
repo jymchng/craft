@@ -753,6 +753,7 @@ dependencies = [
  "craft-application",
  "craft-domain",
  "craft-instructions",
+ "craft-memory",
  "craft-observability",
  "craft-protocol",
  "futures",
@@ -856,6 +857,7 @@ dependencies = [
  "craft-git",
  "craft-instructions",
  "craft-mcp",
+ "craft-memory",
  "craft-observability",
  "craft-permissions",
  "craft-protocol",
@@ -988,6 +990,17 @@ dependencies = [
  "tokio-util",
  "tracing",
  "url",
+]
+
+[[package]]
+name = "craft-memory"
+version = "0.1.0"
+dependencies = [
+ "chrono",
+ "craft-domain",
+ "proptest",
+ "regex",
+ "thiserror 2.0.21",
 ]
 
 [[package]]

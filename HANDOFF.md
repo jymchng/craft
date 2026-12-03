@@ -19,6 +19,24 @@
    Results are recorded under "Gate results" once they exist. Nothing below has been re-run on the
    merged tree unless "Gate results" says so.
 
+## Gate results (merged tree, head `4c07e31` or later, `CARGO_INCREMENTAL=0`)
+
+| Command | Result |
+|---|---|
+| `cargo test -p craft-tools --test builtin_memory` | 6 passed |
+| `cargo test -p craft-runtime --test context_memory --test worker_remote` | 5 + 11 passed |
+| `cargo test -p craft-daemon --test e2e_memory_tool --test e2e_memory` | 3 + 1 passed |
+| `cargo test -p craft-worker --test e2e_worker_memory` (first run ever) | 1 passed |
+| `CRAFT_BLESS=1 cargo test -p craft-server --test status_doc --test event_conformance` | 3 + 8 passed; docs regenerated and committed (136 methods, 96 event types) |
+| `cargo test -p craft-domain -p craft-permissions -p craft-config -p craft-protocol -p craft-memory` | all passed (exit 0) |
+| `cargo test -p craft-application --test session_memory --test services_memory --test memory_contract` | 8 + 11 + 7 passed |
+| `cargo test -p craft-storage --test memory_search --test memory --test migrations` | 5 + 7 + 11 passed |
+| `cargo test -p craft-runtime --lib` | 60 passed |
+| `craft-daemon --lib --test adapters_approval --test e2e_permission_modes --test e2e_tools --test e2e_skills --test e2e_children` | pending |
+| clippy `-D warnings` (list in "Next steps", plus `craft-protocol`, `craft-server`, `craft-domain`) | pending |
+| `cargo fmt --all --check` | pending |
+| `cargo test -p craft-server --test status_doc --test event_conformance` without `CRAFT_BLESS` | pending |
+
 ## Done
 
 | Scope | Where |

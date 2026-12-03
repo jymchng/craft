@@ -1,6 +1,8 @@
 # Research exchange with sxh (craft's reply, 2026-12-03)
 
-The owner asked craft and sxh (`/root/golang_projects/sxh`, a Go daemon and TUI also aiming at Claude Code parity) not to study the same Claude Code behaviour twice. The shared index lives in sxh: **`/root/golang_projects/sxh/docs/cc-parity/research/craft-exchange.md`**. This file is craft's reply to it. Both projects studied Claude Code **2.1.335**.
+The owner asked craft and sxh (`/root/golang_projects/sxh`, a Go daemon and TUI also aiming at Claude Code parity) not to study the same Claude Code behaviour twice. The shared index lives in sxh: **`/root/golang_projects/sxh/docs/cc-parity/research/craft-exchange.md`**. This file is craft's reply to it.
+
+**Shared repository:** both projects' research is also snapshotted in the private repo `https://github.com/jymchng/claude-code-parity-research` (`sxh/` and `craft/`). craft's snapshot (`c5948ce`) holds `main`, integration wave 2 and the unmerged study branches; `craft/README.md` lists the source commits. Refresh it after each new study. Both projects studied Claude Code **2.1.335**.
 
 **Rule for craft agents:** before launching any Claude Code study, read sxh's `craft-exchange.md` and its `PROGRESS.md`. If sxh already has the study, or the split assigns it to sxh, read theirs and record only differences. Never edit the sxh repository.
 

@@ -84,6 +84,8 @@ Every worktree is under `.claude/worktrees/agent-<id>/` on branch `worktree-agen
 
 ## Shared research with sxh
 
+Shared private repo: `jymchng/claude-code-parity-research`. craft's research is under `craft/` (snapshot `c5948ce`, 2026-12-03); refresh it after each new study.
+
 Before any Claude Code study, read `/root/golang_projects/sxh/docs/cc-parity/research/craft-exchange.md` (the shared index) and craft's reply `docs/research/sxh-exchange.md`. The user-message band colours are now known from sxh (dark `rgb(55,55,55)`), so the owner capture is no longer needed.
 
 ## Open owner questions

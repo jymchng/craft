@@ -107,13 +107,15 @@ Exact state at the last push:
 
 1. (Done.) `UPDATE_DOCS=1 cargo test -p craft-tui --test docs` regenerated the key and command
    tables in `docs/tui/keybindings.md` and `docs/tui/design.md`; the test passed (1 passed).
-2. `cargo test -p craft-tui` for the integration tests in `tests/`. `tests/interactive.rs`
-   (`queued_input_steering_and_interrupting`) was rewritten for send now and Esc and has **not
-   been run**; `tests/flows.rs` should pass unchanged (its queued input is delivered at turn end
-   because the fake server sends no `tool_result` item).
-3. `cargo clippy -p craft-tui --all-targets --all-features -- -D warnings` (**not run**).
-4. Merge `origin/worktree-agent-aaa3567c50192b347` (at `d602019` when last fetched; merge 9 was
-   still pending there and there was no `integration-wave-2` tag). Expected conflicts:
-   `docs/tui/claude-code-parity.md` (other rows only), `CHANGELOG.md`. Then rerun the gates.
+2. (Done.) `cargo test -p craft-tui --test interactive --test flows`: 8 passed and 9 passed,
+   0 failed (this includes the rewritten `queued_input_steering_and_interrupting`). The other
+   files in `tests/` (architecture, controls, fake_hub_smoke, hub, hub_feed, permissions,
+   subagents) were **not run** on this branch.
+3. `cargo fmt --all --check` passes. Clippy: skipped by owner decision; it was never run on
+   this branch.
+4. Merge `origin/worktree-agent-aaa3567c50192b347` (at `d602019` when last fetched; there was no
+   `integration-wave-2` tag). **Not done.** Expected conflicts: `docs/tui/claude-code-parity.md`
+   (other rows only), `CHANGELOG.md`. Then rerun fmt and the targeted tests.
+5. Δ12 was not demonstrated failing before its fix; the test exists and passes.
 
 **Left, not started**: Δ16, Δ19, Δ20 `/`, Δ21, Δ22, Δ23 rewind half, Δ24, Δ25.

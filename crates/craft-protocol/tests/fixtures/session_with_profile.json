@@ -5,7 +5,7 @@
   "workspace_id": "wks_01JWORKSPACE",
   "owner_id": "usr_local",
   "title": "Plan the migration",
-  "status": "idle",
+  "status": "created",
   "execution_mode": "foreground",
   "configuration": {
     "provider": "anthropic",

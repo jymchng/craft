@@ -72,6 +72,16 @@ No generated file conflicted. **Nothing has been run on the merged tree except w
 
 So the merged tree compiles, tests included; no test has been executed on it.
 
+### Wave 2.5 gate run (Opus, taking over)
+
+`origin/main` `a95b7b1` is already merged (`319cd24`); `origin/main` is now at `fdc66df`
+(PROGRESS.md only). Results on the merged tree:
+
+| Command | Result |
+|---|---|
+| `cargo test -p craft-daemon --test e2e_scratch` | first run: 1 failed at line 168 (test bug: `permission.evaluated` of a parked call is committed **after** `permission.requested`, so the window ended too early); fixed in `330e0ee` (window extended to the parked call's evaluation, assertions unchanged); re-run: 2 passed |
+| `cargo test -p craft-daemon --lib adapters` | 50 passed (all `scratch::tests` and `scratch::sweep_tests`) |
+
 ### Still to run or do (in this order)
 
 1. (done) The merged workspace type-checks.

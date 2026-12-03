@@ -81,6 +81,12 @@ So the merged tree compiles, tests included; no test has been executed on it.
 |---|---|
 | `cargo test -p craft-daemon --test e2e_scratch` | first run: 1 failed at line 168 (test bug: `permission.evaluated` of a parked call is committed **after** `permission.requested`, so the window ended too early); fixed in `330e0ee` (window extended to the parked call's evaluation, assertions unchanged); re-run: 2 passed |
 | `cargo test -p craft-daemon --lib adapters` | 50 passed (all `scratch::tests` and `scratch::sweep_tests`) |
+| `cargo test -p craft-tui --lib dispatch::tests` | 65 passed (incl. `status_shows_the_session_scratch_directory_when_the_server_reports_one`) |
+| `cargo test -p craft-config` | 57 + 21 passed |
+| `cargo test -p craft-permissions` | all targets pass (40, 38, 24, 12, 11, 20 scratch, 2, 1) |
+| `cargo test -p craft-tools --lib scratch` | 8 passed |
+| `cargo test -p craft-tools --test scratch --test builtin_shell --test builtin_fs` | 13 + 13 + 6 passed |
+| runtime, application, protocol, server, bless | died on a full disk (not a test failure); being re-run |
 
 ### Still to run or do (in this order)
 

@@ -259,8 +259,30 @@ before it could be selected), failed or stopped agent rows and their 30-second r
 `/tasks to see subagents` footer hint after a success, `f to foreground`, `x` to stop,
 `ctrl+x ctrl+k`, typing into an agent transcript, the agent colour tint, a per-agent permission
 prompt, team/teammate rows, the hub notification when an agent finishes, `isolation: "worktree"` on
-the call, and token or cost totals per agent beyond the `↓ N.Nk tokens` counter. A separate
-researcher is verifying these in an isolated hub with a model behind it.
+the call, and token or cost totals per agent beyond the `↓ N.Nk tokens` counter. Section 2.5
+records the items since settled in an isolated session with a model behind it.
+
+### 2.5 Items settled by the isolated hands-on run (Claude Code 2.1.335, 2026-12-03)
+
+Full detail, ASCII reproductions and colours: `claude-code-subagent-panel.md`; captures
+`captures/subagents/panel-NN-*` (cited as `panel/NN`). All **Observed** on three background
+general-purpose agents in a private sandbox (120x40, and 80x24 for the stop cases).
+
+| # | Open item | Observed | Capture |
+|---|---|---|---|
+| C1 | `/tasks to see subagents` after a success | Shown in the footer line after the task count (`manual mode on · 1 monitor · /tasks to see subagents · ↓ to manage`) for about 30 s per finish; replaced by `? for shortcuts` when nothing runs. The finished row leaves the panel within seconds with no `done` word, except the viewed agent, whose row stays with frozen counters | panel/19, 20-1 to 20-6, 21 |
+| C2 | `x` to stop | On a running agent row it stops at once, with no confirmation; the row stays as `<description>   stopped · <elapsed> · <tokens>` (glyph colour 211) with hint `enter to view · x to clear`; a second `x` clears it. On `main` or the viewed row `x` types the letter into the composer (A24 confirmed) | panel/24, 33 to 36 |
+| C3 | `ctrl+x ctrl+k` | First press shows `Press ctrl+x ctrl+k again to stop background agents` above the composer rule; the second press stops every agent (`stopped` rows; main says `Two background agents were stopped.`) | panel/37, 38, 42 |
+| C4 | Failed or stopped retention (30 s) | A non-viewed stopped row was gone 20 s later; the viewed one stayed while viewed. The exact 30 s is not confirmed; failed rows still not seen | panel/39 to 41 |
+| C5 | Typing into an agent transcript | Goes to that agent as a normal turn: `❯ <text>`, the agent answers, its row switches to counters, the main transcript is unchanged | panel/17 to 19 |
+| C6 | Panel stays while attached; way back to `main` | The panel stays at the bottom with `main` as a grey `◯` row; the viewed row is `●` bold; Enter leaves the focus on the panel, so Up then Enter on `main` returns, and Down then Enter moves to another agent. `Esc` returns focus to the composer without changing the view; `Left` on an empty composer does nothing in an agent view | panel/11 to 16, 25, 43 |
+| C7 | Agent view header | The two composer rules turn teal (`38;5;37`); the upper one carries a right-aligned chip, black on teal, with the description; composer placeholder `Message @general-purpose…`; transcript begins `› From main` | panel/11 |
+| C8 | Row text while an agent owns shells | `waiting on 1 shell[, 1 monitor] · <description> · since <time>`, no counters (B7 confirmed, plus monitors) | panel/04, 11 |
+| C9 | Down order and wrap | Pill, `main`, agent rows in spawn order, no wrap at the last row; with no running task the pill is absent and the first Down selects `main` | panel/04 to 09, 22, 23 |
+| C10 | Stopped agent footer hint | `? for shortcuts · ↓ to resume subagent` while a stopped agent row remains and `main` is viewed | panel/43 |
+| C11 | Viewed marker colour | Bold default foreground, not the green of B8; selection `❯` and selected row text are 153 | panel/05, 06, 11, 16 |
+
+Still not observed: the `(+N)` tree view, a failed row, `f`, the agent colour tint, teammate rows.
 
 ---
 

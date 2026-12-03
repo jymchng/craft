@@ -79,11 +79,13 @@ A key that no binding claims is text for the focused input.
 | global | Ctrl+g | `nav.palette` | Command palette |
 | global | F2 | `nav.palette` | Command palette |
 | global | Ctrl+s | `nav.sessions` | Browse sessions |
+| component:agent-panel | Ctrl+n | `subagents.down` | Agent footer: next row |
 | component:agent-panel | Down | `subagents.down` | Agent footer: next row |
 | component:agent-panel | Esc | `subagents.escape` | Return the focus to the composer |
 | component:agent-panel | f | `subagents.foreground` | Move the selected agent to the foreground |
 | component:agent-panel | Enter | `subagents.open` | View the selected agent (on the pill: the tasks) |
 | component:agent-panel | x | `subagents.stop` | Stop the selected agent |
+| component:agent-panel | Ctrl+p | `subagents.up` | Agent footer: previous row |
 | component:agent-panel | Up | `subagents.up` | Agent footer: previous row |
 | component:approval | a | `dialog.approve` | Approve once |
 | component:approval | s | `dialog.approve_session` | Approve for the session |
@@ -103,22 +105,23 @@ A key that no binding claims is text for the focused input.
 | component:approval-comment | Esc | `prompt.comment_cancel` | Discard the comment |
 | component:approval-comment | Enter | `prompt.comment_done` | Keep the comment |
 | component:composer | Tab | `composer.complete` | Complete command or path |
-| component:composer | Down | `composer.down` | Down (popup, focus, text) |
-| component:composer | Alt+Up | `composer.edit_queued` | Edit the newest queued input |
-| component:composer | Esc | `composer.escape` | Close popup / interrupt the turn |
+| component:composer | Ctrl+n | `composer.down` | Down (popup, focus, text, history) |
+| component:composer | Down | `composer.down` | Down (popup, focus, text, history) |
+| component:composer | Alt+Up | `composer.edit_queued` | Take back the queued inputs |
+| component:composer | Esc | `composer.escape` | Close popup / interrupt the turn / twice: clear the draft |
 | component:composer | Alt+v | `composer.expand_pastes` | Show collapsed pastes |
 | component:composer | Ctrl+g | `composer.external_editor` | Edit in $EDITOR |
-| component:composer | Ctrl+n | `composer.history_next` | Next input |
-| component:composer | Ctrl+p | `composer.history_prev` | Previous input |
 | component:composer | Ctrl+r | `composer.history_search` | Search the input history |
 | component:composer | Alt+Enter | `composer.newline` | New line |
 | component:composer | Ctrl+j | `composer.newline` | New line |
 | component:composer | Shift+Enter | `composer.newline` | New line |
+| component:composer | Ctrl+x | `composer.prefix` | Key prefix (then Ctrl+S: send now) |
 | component:composer | Ctrl+s | `composer.stash` | Stash or restore the draft |
-| component:composer | Alt+s | `composer.steer` | Send to the running turn now |
-| component:composer | Ctrl+Enter | `composer.steer` | Send to the running turn now |
+| component:composer | Alt+s | `composer.steer` | Send queued input now |
+| component:composer | Ctrl+Enter | `composer.steer` | Send queued input now |
 | component:composer | Enter | `composer.submit` | Send / run |
-| component:composer | Up | `composer.up` | Up (popup, focus, text) |
+| component:composer | Ctrl+p | `composer.up` | Up (popup, focus, queued inputs, text, history) |
+| component:composer | Up | `composer.up` | Up (popup, focus, queued inputs, text, history) |
 | component:composer | Left | `conversation.leave_to_hub` | Cursor left; twice on an empty composer: the agent hub |
 | component:composer | Shift+Tab | `session.cycle_permission_mode` | Cycle the permission mode |
 | component:composer | Alt+p | `session.model` | Select the model |
@@ -135,6 +138,7 @@ A key that no binding claims is text for the focused input.
 | component:composer | PageDown | `ui.page_down` | Page down |
 | component:composer | PageUp | `ui.page_up` | Page up |
 | component:composer-empty | ? | `composer.shortcuts` | Show shortcuts |
+| component:composer-prefix | Ctrl+s | `composer.steer` | Send queued input now |
 | component:dialog | y | `dialog.yes` | Confirm |
 | component:dialog | Esc | `ui.cancel` | Cancel / close |
 | component:dialog | n | `ui.cancel` | Cancel / close |
@@ -303,7 +307,7 @@ commands and cannot be rebound.
 | Left / Right, Ctrl+B / Ctrl+F | move by character |
 | Ctrl+Left / Ctrl+Right, Alt+B / Alt+F | move by word |
 | Home / End, Ctrl+A / Ctrl+E | start / end of the line |
-| Up / Down | move by line; history at the first / last line |
+| Up / Down | move by displayed row, keeping the column; history at the first / last row |
 | Backspace, Ctrl+H / Delete, Ctrl+D | delete backward / forward |
 | Ctrl+W, Alt+Backspace / Alt+D | delete the word before / after the cursor |
 | Ctrl+K / Ctrl+U | delete to the end / start of the line |

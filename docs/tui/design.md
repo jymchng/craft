@@ -461,7 +461,7 @@ synopsis, completer, availability condition and handler.
 | `/back` | return from a child session to the session it was opened from | available |
 | `/interrupt` | stop the turn that is running | available |
 | `/cancel` | cancel the running turn and the turns queued on the server | available |
-| `/steer [text]` | send guidance to the running turn now (no text: the oldest queued input) | available |
+| `/steer [text]` | send guidance to the running turn now (no text: every queued input) | available |
 | `/archive` | remove this session from the active listings (asks first) | available |
 | `/rename <name>` | give this session a new title (all clients see it) | available |
 | `/fork [title]` | continue in a copy of this session | available |

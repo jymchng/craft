@@ -105,12 +105,8 @@ Exact state at the last push:
 
 **Not done yet (do these next, in order)**
 
-1. `UPDATE_DOCS=1 cargo test -p craft-tui --test docs`: the generated key and command tables in
-   `docs/tui/keybindings.md` and `docs/tui/design.md` are **stale** until this runs (new scope
-   `component:composer-prefix`, command `composer.prefix`, Ctrl+P/Ctrl+N on `composer.up` /
-   `composer.down`, changed command titles, the `Up / Down` editing-keys row, `/steer`'s
-   description). The plain `--test docs` run fails until then. A run was started and may not
-   have finished; check `git status` for changes to those two files.
+1. (Done.) `UPDATE_DOCS=1 cargo test -p craft-tui --test docs` regenerated the key and command
+   tables in `docs/tui/keybindings.md` and `docs/tui/design.md`; the test passed (1 passed).
 2. `cargo test -p craft-tui` for the integration tests in `tests/`. `tests/interactive.rs`
    (`queued_input_steering_and_interrupting`) was rewritten for send now and Esc and has **not
    been run**; `tests/flows.rs` should pass unchanged (its queued input is delivered at turn end

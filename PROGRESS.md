@@ -15,9 +15,9 @@ Every worktree is under `.claude/worktrees/agent-<id>/` on branch `worktree-agen
 
 | Branch `worktree-agent-…` | Model | Task | State |
 |---|---|---|---|
-| `aaa3567c50192b347` | Fable | Integration wave 2: 9 merges, regenerated files, full gate, `Cargo.lock`, secret scan | Merges 1–7 done (merge 7 = context protocol gaps, `3de57f0`, backed up to origin by the coordinator). Merges 8–9 remain. |
+| `aaa3567c50192b347` | Fable | Integration wave 2: 9 merges, regenerated files, full gate, `Cargo.lock`, secret scan | Merges 1–8 done (merge 8 = WP12 T2 instructions, `d602019`, pushed). Merge 9 (T3 memory service) and the gate remain. Known gate issue: clippy `collapsible_match` in `craft-provider/src/sse.rs:170` on clippy 0.1.95. |
 | `a802bc8e44792d276` | Fable | WP12 T4: memory tool, FTS index `0021`, recall, verifier, worker memory | Implemented (`ccfa39e`). Relaunched 2026-12-03 to re-run stale tests, merge `integration-wave-1`, and run the gates. |
-| `a0fdbcacbddc610af` | Fable | Skills `allowed-tools` as pre-approval, plus the narrowing-removal docs sweep | Implemented (`0161fe2`). Relaunched 2026-12-03 for tests, gates and the final docs re-grep. |
+| `a0fdbcacbddc610af` | Fable | Skills `allowed-tools` as pre-approval, plus the narrowing-removal docs sweep | **Finished** (`2927e4e`, pushed). Test matrix complete; fmt, clippy (`--no-deps`) and targeted tests green. At the wave 3 merge, take wave 2's version of `session.rs`, `overlay_on`, `new_child` and `adapters/delegation.rs` (this branch still has the old parent clamps and the `budgets_clamp_to_the_remainder` test, which wave 2 removed). Delete its `HANDOFF.md` at merge. |
 | `research-monitor-study` | Sonnet | Study Claude Code's Monitor; update parity §2.8; write a gap list | **Finished** (`083e44b`, pushed; docs only). §2.8 now has 38 Monitor/background rows; totals recomputed to 306 rows. Waiting for wave 3. |
 | Fable worktree (scratch workspace) | Fable | Per-session scratch workspace: ADR, permissions source `scratch`, context, lifecycle, protocol | Launched 2026-12-03, based on wave 2 `14ec5d2`. |
 | `aae1539cf5fdcb08f` | Sonnet | Study Claude Code's `/effort`; expand the effort rows of the parity matrix; write a gap list | **Finished** (`5425b7e`, pushed; docs only). Replaced 3 rows with 27 (net +24); study §9 has gaps G1–G18. Waiting for wave 3. |

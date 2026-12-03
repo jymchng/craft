@@ -1,7 +1,10 @@
 //! Compaction turns (`session.compact`): the worker recognises the request
 //! item, summarizes regardless of the threshold, appends a NEW summary item
 //! and a `context.compacted` event (trigger `manual`, tokens before / after),
-//! never touches history, and is idempotent on resume.
+//! never touches history, and is idempotent on resume. Request and summary
+//! are typed items; the legacy `status_update` markers of older sessions are
+//! still understood. A compaction with nothing to summarize leaves a durable
+//! `compaction_skipped` record.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 mod support_agent;
@@ -9,7 +12,9 @@ mod support_agent;
 use craft_application::ports::ItemRepo;
 use craft_application::services::CompactionRequest;
 use craft_domain::clock::Clock;
-use craft_domain::entities::{Item, ItemPayload, StatusUpdatePayload};
+use craft_domain::entities::{
+    Item, ItemKind, ItemPayload, STATUS_PHASE_COMPACTION_SKIPPED, StatusUpdatePayload,
+};
 use craft_domain::events::{EventKind, EventPayload};
 use craft_domain::ids::TurnId;
 use craft_domain::state::ItemStatus;
@@ -49,6 +54,24 @@ async fn seed_history(w: &World) {
 }
 
 async fn request_compaction(w: &World, turn: TurnId, instructions: Option<&str>) {
+    let request = CompactionRequest {
+        instructions: instructions.map(str::to_owned),
+    };
+    append_request(w, turn, request.to_payload()).await;
+}
+
+/// The request as an older daemon wrote it: a marked `status_update`.
+async fn request_legacy_compaction(w: &World, turn: TurnId) {
+    let message = CompactionRequest::default().to_legacy_message();
+    append_request(
+        w,
+        turn,
+        ItemPayload::StatusUpdate(StatusUpdatePayload::message(message)),
+    )
+    .await;
+}
+
+async fn append_request(w: &World, turn: TurnId, payload: ItemPayload) {
     let ordinal = ItemRepo::next_ordinal(&w.store, &w.session.id)
         .await
         .unwrap();
@@ -56,12 +79,7 @@ async fn request_compaction(w: &World, turn: TurnId, instructions: Option<&str>)
         w.session.id,
         turn,
         ordinal,
-        ItemPayload::StatusUpdate(StatusUpdatePayload {
-            message: CompactionRequest {
-                instructions: instructions.map(str::to_owned),
-            }
-            .to_message(),
-        }),
+        payload,
         Clock::now(w.clock.as_ref()),
     );
     item.status = ItemStatus::Completed;
@@ -109,6 +127,7 @@ async fn a_compaction_turn_summarizes_without_calling_the_agent() {
     assert_eq!(records.len(), 1);
     let (item, rec) = &records[0];
     assert_eq!(item.turn_id, turn);
+    assert_eq!(item.kind(), ItemKind::CompactionSummary, "a typed item");
     assert_eq!(rec.trigger.as_deref(), Some(TRIGGER_MANUAL));
     assert!(rec.covers_from.get() >= 2, "the first user message is kept");
     let (before_t, after_t) = (rec.tokens_before.unwrap(), rec.tokens_after.unwrap());
@@ -167,7 +186,7 @@ async fn the_next_turn_uses_the_manual_summary() {
 }
 
 #[tokio::test]
-async fn nothing_to_compact_completes_with_a_skipped_event() {
+async fn nothing_to_compact_completes_with_a_durable_skip_record() {
     let w = World::new(provider(), ScriptedToolHost::new()).await;
     w.user_says("hi").await;
     let turn = TurnId::new();
@@ -176,10 +195,60 @@ async fn nothing_to_compact_completes_with_a_skipped_event() {
     assert!(w.provider.invocations().is_empty());
     let body = event_body(&w, "context.compaction_skipped").expect("skipped event");
     assert_eq!(body["reason"], "nothing_to_compact");
+    let items = w.items().await;
     assert!(
-        w.items()
-            .await
+        items
             .iter()
             .all(|i| CompactionRecord::from_item(i).is_none())
     );
+
+    // The skip is a durable item of the compaction turn (read back from the
+    // store, as a reopened session sees it), and the event names it.
+    let skips: Vec<&Item> = items
+        .iter()
+        .filter(|i| {
+            matches!(&i.payload, ItemPayload::StatusUpdate(s)
+                if s.phase.as_deref() == Some(STATUS_PHASE_COMPACTION_SKIPPED))
+        })
+        .collect();
+    assert_eq!(skips.len(), 1);
+    assert_eq!(skips[0].turn_id, turn);
+    assert_eq!(skips[0].status, ItemStatus::Completed);
+    assert_eq!(body["item_id"], serde_json::to_value(skips[0].id).unwrap());
+    let ItemPayload::StatusUpdate(s) = &skips[0].payload else {
+        unreachable!()
+    };
+    assert!(s.message.contains("too short to compact"), "{}", s.message);
+
+    // Resuming the finished turn records nothing twice.
+    let mut a = w.assignment(true);
+    a.turn_id = turn;
+    assert_eq!(
+        w.run_with(a, tokio_util::sync::CancellationToken::new())
+            .await,
+        TurnEnd::Completed
+    );
+    assert_eq!(w.items().await.len(), items.len());
+}
+
+#[tokio::test]
+async fn a_legacy_marker_request_still_compacts() {
+    let w = World::new(provider(), ScriptedToolHost::new()).await;
+    seed_history(&w).await;
+    let turn = TurnId::new();
+    request_legacy_compaction(&w, turn).await;
+    assert_eq!(w.run_turn(turn).await, TurnEnd::Completed);
+    assert_eq!(
+        w.provider.invocations().len(),
+        1,
+        "only the summarizer runs"
+    );
+    let summaries: Vec<Item> = w
+        .items()
+        .await
+        .into_iter()
+        .filter(|i| CompactionRecord::from_item(i).is_some())
+        .collect();
+    assert_eq!(summaries.len(), 1);
+    assert_eq!(summaries[0].kind(), ItemKind::CompactionSummary);
 }

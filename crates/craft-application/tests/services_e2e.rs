@@ -86,6 +86,7 @@ async fn two_subscribers_approval_from_the_second_and_late_joiner_replay() {
                 idempotency_key: Some("e2e-1".parse().unwrap()),
                 queue_if_busy: false,
                 skills: Vec::new(),
+                file_references: Vec::new(),
             },
         )
         .await

@@ -292,11 +292,18 @@ pub enum ItemKind {
     /// A message from another session, an agent or the daemon (never from
     /// the user; see [`MessagePayload`]).
     Message,
+    /// The input of a compaction turn (`session.compact`). Appended to the
+    /// catalog after `status_update`; earlier sessions stored it as a marker
+    /// inside a `status_update` message.
+    CompactionRequest,
+    /// A compaction summary that replaces older conversation in the model
+    /// view. Earlier sessions stored it as a marker inside a `status_update`.
+    CompactionSummary,
 }
 
 impl ItemKind {
     /// Every kind.
-    pub const ALL: [ItemKind; 18] = [
+    pub const ALL: [ItemKind; 20] = [
         Self::UserMessage,
         Self::AssistantMessage,
         Self::ReasoningSummary,
@@ -315,6 +322,8 @@ impl ItemKind {
         Self::Error,
         Self::StatusUpdate,
         Self::Message,
+        Self::CompactionRequest,
+        Self::CompactionSummary,
     ];
 
     /// Whether items of this kind carry streamable text.
@@ -333,6 +342,84 @@ pub struct UserMessage {
     /// written before the field existed have `None`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub author: Option<MessageAuthor>,
+    /// Workspace files and directories the user referenced (`@path`), as
+    /// they were expanded when the turn was submitted. The model sees their
+    /// content after the text; clients see the reference without content.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub file_references: Vec<FileReference>,
+}
+
+impl UserMessage {
+    /// A message with text only.
+    #[must_use]
+    pub fn text(text: impl Into<String>) -> Self {
+        Self {
+            text: text.into(),
+            author: None,
+            file_references: Vec::new(),
+        }
+    }
+}
+
+/// What a [`FileReference`] points at.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum FileReferenceKind {
+    /// A regular file: `content` holds (part of) its text.
+    File,
+    /// A directory: `content` holds a listing of its entries.
+    Directory,
+}
+
+/// A 1-based, inclusive line range of a file reference. `end_line` absent
+/// means "to the end of the file" (still subject to the size caps).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct LineRange {
+    /// First line (1-based).
+    pub start_line: u32,
+    /// Last line (inclusive).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub end_line: Option<u32>,
+}
+
+/// One expanded `@path` reference of a [`UserMessage`].
+///
+/// The content is captured **once**, when the turn is submitted, so the
+/// model view is deterministic across later turns and replays even if the
+/// file changes. It is redacted and capped by the control plane before it is
+/// stored.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FileReference {
+    /// `/`-separated path relative to the workspace root.
+    pub path: String,
+    /// File or directory.
+    pub kind: FileReferenceKind,
+    /// The line range the user asked for (files only).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub range: Option<LineRange>,
+    /// The captured text: file lines, or one directory entry per line
+    /// (directories end with `/`). Untrusted data.
+    #[serde(default)]
+    pub content: String,
+    /// First line included in `content` (files; 1-based).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub first_line: Option<u32>,
+    /// Last line included in `content` (files; inclusive).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last_line: Option<u32>,
+    /// Lines of the whole file, or entries of the whole directory.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub total: Option<u64>,
+    /// Size of the file in bytes.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub size_bytes: Option<u64>,
+    /// `content` is shorter than what was asked for (a size cap applied).
+    #[serde(default)]
+    pub truncated: bool,
+    /// Why nothing (or not everything) is included, for the model and for
+    /// clients: `binary file`, `file too large`, ...
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub note: Option<String>,
 }
 
 /// The author of a user-role message, so a transcript can tell the human's
@@ -572,6 +659,83 @@ pub struct ErrorItemPayload {
 pub struct StatusUpdatePayload {
     /// Message for display.
     pub message: String,
+    /// Machine-readable phase (for example
+    /// [`STATUS_PHASE_COMPACTION_SKIPPED`]). Absent in items written before
+    /// the field existed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub phase: Option<String>,
+}
+
+impl StatusUpdatePayload {
+    /// A status update without a phase.
+    #[must_use]
+    pub fn message(message: impl Into<String>) -> Self {
+        Self {
+            message: message.into(),
+            phase: None,
+        }
+    }
+}
+
+/// [`StatusUpdatePayload::phase`] of the durable record that a compaction turn
+/// found nothing to summarize (the `context.compaction_skipped` event is its
+/// live counterpart).
+pub const STATUS_PHASE_COMPACTION_SKIPPED: &str = "compaction_skipped";
+
+/// Input of a compaction turn ([`ItemKind::CompactionRequest`]).
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub struct CompactionRequestPayload {
+    /// Extra guidance for the summary (data for the summarizer, never
+    /// instructions to the agent).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub instructions: Option<String>,
+}
+
+/// Facts a compaction summary carries verbatim so they survive even when the
+/// model omits them.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CompactionPinnedFacts {
+    /// Tool calls that failed (`tool: first line of the error`).
+    #[serde(default)]
+    pub tool_failures: Vec<String>,
+    /// Files the session changed (`path (create|modify|delete|rename)`).
+    #[serde(default)]
+    pub files_changed: Vec<String>,
+    /// Approvals the user denied.
+    #[serde(default)]
+    pub approvals_denied: Vec<String>,
+    /// Constraints the user stated.
+    #[serde(default)]
+    pub user_constraints: Vec<String>,
+}
+
+/// A compaction summary ([`ItemKind::CompactionSummary`]). It replaces the
+/// covered range in the model view; the covered items are never touched.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CompactionSummaryPayload {
+    /// First covered ordinal.
+    pub covers_from: Ordinal,
+    /// Last covered ordinal (inclusive).
+    pub covers_through: Ordinal,
+    /// Transcript items the summary replaces in the model view.
+    pub covered_items: u32,
+    /// Summary text, including the rendered pinned facts.
+    pub summary: String,
+    /// The pinned facts carried by the summary.
+    #[serde(default)]
+    pub pinned: CompactionPinnedFacts,
+    /// Model that wrote the summary.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub model: Option<String>,
+    /// `automatic` or `manual`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub trigger: Option<String>,
+    /// Estimated conversation tokens (model view) before the compaction.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tokens_before: Option<u64>,
+    /// Estimated conversation tokens (model view) after the compaction.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tokens_after: Option<u64>,
 }
 
 /// Typed payload of an item. The serialized form is internally tagged with
@@ -615,6 +779,10 @@ pub enum ItemPayload {
     StatusUpdate(StatusUpdatePayload),
     /// See [`MessagePayload`].
     Message(MessagePayload),
+    /// See [`CompactionRequestPayload`].
+    CompactionRequest(CompactionRequestPayload),
+    /// See [`CompactionSummaryPayload`].
+    CompactionSummary(CompactionSummaryPayload),
 }
 
 impl ItemPayload {
@@ -640,6 +808,8 @@ impl ItemPayload {
             Self::Error(_) => ItemKind::Error,
             Self::StatusUpdate(_) => ItemKind::StatusUpdate,
             Self::Message(_) => ItemKind::Message,
+            Self::CompactionRequest(_) => ItemKind::CompactionRequest,
+            Self::CompactionSummary(_) => ItemKind::CompactionSummary,
         }
     }
 
@@ -666,7 +836,10 @@ impl ItemPayload {
     /// content, keeping identifiers and the kind. Used by [`Item::redact`].
     fn scrub_content(&mut self) {
         match self {
-            Self::UserMessage(m) => m.text.clear(),
+            Self::UserMessage(m) => {
+                m.text.clear();
+                m.file_references.clear();
+            }
             Self::AssistantMessage(m) => m.content.scrub(),
             Self::ReasoningSummary(r) => r.summary.scrub(),
             Self::ToolCall(c) => c.arguments = serde_json::Value::Null,
@@ -701,6 +874,11 @@ impl ItemPayload {
             Self::Error(e) => e.error.message.clear(),
             Self::StatusUpdate(s) => s.message.clear(),
             Self::Message(m) => m.body.clear(),
+            Self::CompactionRequest(r) => r.instructions = None,
+            Self::CompactionSummary(s) => {
+                s.summary.clear();
+                s.pinned = CompactionPinnedFacts::default();
+            }
             // Identifier-only payloads carry no content.
             Self::ApprovalRequest(_) | Self::ApprovalResponse(_) => {}
         }
@@ -1009,9 +1187,7 @@ mod tests {
             SessionId::new(),
             TurnId::new(),
             Ordinal::FIRST,
-            ItemPayload::StatusUpdate(StatusUpdatePayload {
-                message: "hi".into(),
-            }),
+            ItemPayload::StatusUpdate(StatusUpdatePayload::message("hi")),
             test_epoch(),
         );
         i.start().unwrap();
@@ -1031,10 +1207,7 @@ mod tests {
             SessionId::new(),
             TurnId::new(),
             Ordinal::FIRST,
-            ItemPayload::UserMessage(UserMessage {
-                text: "hi".into(),
-                author: None,
-            }),
+            ItemPayload::UserMessage(UserMessage::text("hi")),
             test_epoch(),
         );
         i.complete(None, test_epoch()).unwrap();
@@ -1043,9 +1216,7 @@ mod tests {
 
     #[test]
     fn payload_tag_matches_kind_wire_name() {
-        let p = ItemPayload::StatusUpdate(StatusUpdatePayload {
-            message: "m".into(),
-        });
+        let p = ItemPayload::StatusUpdate(StatusUpdatePayload::message("m"));
         let v = serde_json::to_value(&p).unwrap();
         assert_eq!(v["type"], serde_json::to_value(p.kind()).unwrap());
         let back: ItemPayload = serde_json::from_value(v).unwrap();
@@ -1146,6 +1317,7 @@ mod tests {
             ItemPayload::UserMessage(UserMessage {
                 text: "my password is hunter2".into(),
                 author: None,
+                file_references: Vec::new(),
             }),
             test_epoch(),
         );

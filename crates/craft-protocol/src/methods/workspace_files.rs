@@ -25,6 +25,10 @@ pub struct WorkspaceListFilesParams {
     /// segment, `**` spans segments (`src/**/*.rs`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub glob: Option<String>,
+    /// Match `glob` ignoring ASCII and Unicode case (`*readme*` finds
+    /// `README.md`). Default `false`; `prefix` stays case-sensitive.
+    #[serde(default, skip_serializing_if = "crate::methods::is_false")]
+    pub case_insensitive: bool,
     /// Also list directories (derived from the listed files). Default: files
     /// only.
     #[serde(default, skip_serializing_if = "crate::methods::is_false")]

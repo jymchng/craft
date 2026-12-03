@@ -14,11 +14,11 @@ use craft_protocol::dto::{
 };
 use craft_protocol::ids::{ApprovalId, PolicyId, SessionId, SubscriptionId, TurnId, WorkspaceId};
 use craft_protocol::methods::{
-    FeedReplayResult, HubPreferencesResult, PermissionDecisionResult, PermissionListPoliciesResult,
-    RewindMode, SessionCompactResult, SessionContextResult, SessionCreateParams,
-    SessionMarkSeenResult, SessionRewindResult, SessionSetModelResult, SessionUsageResult,
-    SkillListResult, TurnCheckpoint, WorkspaceDiffResult, WorkspaceListFilesResult,
-    WorkspaceStatusResult,
+    FeedReplayResult, HubPreferencesResult, InputReference, PermissionDecisionResult,
+    PermissionListPoliciesResult, RewindMode, SessionCompactResult, SessionContextResult,
+    SessionCreateParams, SessionMarkSeenResult, SessionRewindResult, SessionSetModelResult,
+    SessionUsageResult, SkillListResult, TurnCheckpoint, WorkspaceDiffResult,
+    WorkspaceListFilesResult, WorkspaceStatusResult,
 };
 
 use crate::events::TuiFailure;
@@ -110,6 +110,8 @@ pub enum ClientRequest {
         text: String,
         /// Skills the user activated for this turn (`/<skill-name>`).
         skills: Vec<SkillActivation>,
+        /// The `@path` mentions the daemon expands into the model context.
+        references: Vec<InputReference>,
     },
     /// `turn.steer`.
     Steer {

@@ -664,7 +664,11 @@ impl ReplayService {
             sid,
             turn.id,
             item_ordinal,
-            ItemPayload::UserMessage(UserMessage { text, author: None }),
+            ItemPayload::UserMessage(UserMessage {
+                text,
+                author: None,
+                file_references: Vec::new(),
+            }),
             now,
         );
         item.complete(None, now)?;

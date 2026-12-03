@@ -19,7 +19,7 @@ use std::sync::Arc;
 
 use chrono::{DateTime, Utc};
 use craft_application::ports::ToolSpec;
-use craft_domain::entities::{CompactionStrategy, Item};
+use craft_domain::entities::{CompactionStrategy, ContextAccounting, Item};
 use craft_domain::ids::ItemId;
 use craft_domain::names::SkillId;
 use craft_provider::{Message, ToolDefinition};
@@ -32,7 +32,7 @@ use super::compaction::{
 };
 use super::contributors::{
     ContextContributor, ContextSnippet, ContributionContext, DEFAULT_CONTRIBUTION_MAX_BYTES,
-    DEFAULT_PROJECT_FILE_MAX_BYTES, SkillProvider, render_snippets,
+    DEFAULT_PROJECT_FILE_MAX_BYTES, SkillProvider, SnippetKind, render_snippets,
 };
 use super::groups::{
     Group, GroupKind, ToolDirectory, build_groups, groups_to_messages, render_group_for_summary,
@@ -156,6 +156,10 @@ pub struct BuiltContext {
     /// Compactions created by this build. The caller **must persist** them
     /// (as new items plus a `context.compacted` event) before relying on them.
     pub new_compactions: Vec<CompactionRecord>,
+    /// Per-category estimate of how the request fills the window, and the
+    /// automatic compaction threshold it was held to (recorded on the
+    /// provider invocation for `session.context`).
+    pub accounting: ContextAccounting,
 }
 
 /// Outcome of [`ContextEngine::compact_now`].
@@ -382,6 +386,7 @@ impl ContextEngine {
         }
 
         let messages = groups_to_messages(&groups);
+        let accounting = self.accounting(input, &system, &tools, &groups, overhead, soft);
         Ok(BuiltContext {
             system,
             messages,
@@ -390,13 +395,76 @@ impl ContextEngine {
             budget_tokens: budget,
             applied,
             new_compactions,
+            accounting,
         })
     }
 
-    /// Input budget in tokens: window minus output reservation, safety margin
-    /// and the fixed overhead (system prompt + tool definitions).
+    /// Per-category estimate of a built request. The system prompt is split
+    /// into skills, project instructions (memory) and the rest; the
+    /// conversation into summaries and messages. `soft` is the conversation
+    /// threshold of automatic compaction.
+    fn accounting(
+        &self,
+        input: &ContextInput<'_>,
+        system: &str,
+        tools: &[ToolDefinition],
+        groups: &[Group],
+        overhead: u64,
+        soft: u64,
+    ) -> ContextAccounting {
+        let counter = self.counter.as_ref();
+        let system_total = counter.count_text(system);
+        let kind_tokens = |kind: SnippetKind| {
+            input
+                .snippets
+                .iter()
+                .filter(|s| s.kind == kind)
+                .fold(0u64, |acc, s| {
+                    acc.saturating_add(counter.count_text(&s.content))
+                })
+        };
+        // Snippet contents may have been cut by the byte caps: never claim
+        // more than the system prompt holds.
+        let memory = kind_tokens(SnippetKind::ProjectInstructions).min(system_total);
+        let skills = kind_tokens(SnippetKind::Skill).min(system_total - memory);
+        let (mut messages, mut summary) = (0u64, 0u64);
+        for g in groups {
+            let t = group_tokens(counter, g);
+            if g.is_summary() {
+                summary = summary.saturating_add(t);
+            } else {
+                messages = messages.saturating_add(t);
+            }
+        }
+        let (w, reserve, margin) = self.window_parts(input.window);
+        ContextAccounting {
+            context_window: w,
+            system_tokens: system_total - memory - skills,
+            tools_tokens: counter.count_tools(tools),
+            skills_tokens: skills,
+            memory_tokens: memory,
+            messages_tokens: messages,
+            summary_tokens: summary,
+            reserved_tokens: reserve.saturating_add(margin),
+            auto_compact_at_tokens: (input.strategy == CompactionStrategy::Summarize)
+                .then(|| overhead.saturating_add(soft)),
+        }
+    }
+
+    /// Input tokens (system prompt, tools and conversation) above which a
+    /// request with this `window` and fixed `overhead` starts automatic
+    /// compaction: the overhead plus `compaction_threshold` of the
+    /// conversation budget.
     #[must_use]
-    pub fn budget(&self, window: WindowLimits, overhead: u64) -> u64 {
+    pub fn auto_compact_at(&self, window: WindowLimits, overhead: u64) -> u64 {
+        overhead.saturating_add(fraction(
+            self.budget(window, overhead),
+            self.config.compaction_threshold,
+        ))
+    }
+
+    /// Effective window, output reservation and safety margin.
+    fn window_parts(&self, window: WindowLimits) -> (u64, u64, u64) {
         let w = u64::from(
             window
                 .session_cap
@@ -409,6 +477,14 @@ impl ContextEngine {
         )
         .min(w / 4);
         let margin = fraction(w, self.config.safety_margin);
+        (w, reserve, margin)
+    }
+
+    /// Input budget in tokens: window minus output reservation, safety margin
+    /// and the fixed overhead (system prompt + tool definitions).
+    #[must_use]
+    pub fn budget(&self, window: WindowLimits, overhead: u64) -> u64 {
+        let (w, reserve, margin) = self.window_parts(window);
         w.saturating_sub(reserve)
             .saturating_sub(margin)
             .saturating_sub(overhead)
@@ -726,6 +802,119 @@ mod tests {
             window: w,
             strategy,
         }
+    }
+
+    fn snippet(kind: SnippetKind, content: &str) -> ContextSnippet {
+        ContextSnippet {
+            kind,
+            source: format!("{kind:?}"),
+            title: "t".into(),
+            content: content.into(),
+            priority: 0,
+        }
+    }
+
+    #[tokio::test]
+    async fn accounting_splits_the_prompt_and_sums_to_the_window() {
+        let items = long_items(3, 200);
+        let snippets = [
+            snippet(SnippetKind::ProjectInstructions, &"memory ".repeat(200)),
+            snippet(SnippetKind::Skill, &"skill ".repeat(100)),
+        ];
+        let eng = ContextEngine::default();
+        let w = window(100_000);
+        let built = eng
+            .build(
+                &ContextInput {
+                    snippets: &snippets,
+                    ..input(&items, w, CompactionStrategy::Summarize)
+                },
+                None,
+                test_epoch(),
+                &CancellationToken::new(),
+            )
+            .await
+            .unwrap();
+        let a = built.accounting;
+        assert_eq!(a.context_window, 100_000);
+        assert!(
+            a.memory_tokens > a.skills_tokens && a.skills_tokens > 0,
+            "{a:?}"
+        );
+        assert!(a.system_tokens > 0, "agent instructions and headers");
+        assert_eq!(
+            a.system_tokens + a.skills_tokens + a.memory_tokens,
+            eng.counter().count_text(&built.system),
+            "the system prompt is split, not double counted"
+        );
+        assert_eq!(a.input_tokens(), built.input_tokens);
+        assert_eq!(a.summary_tokens, 0);
+        assert_eq!(
+            a.input_tokens() + a.reserved_tokens + a.free_tokens(),
+            a.context_window
+        );
+        // `none` never compacts automatically: no threshold.
+        let none = eng
+            .build(
+                &input(&items, w, CompactionStrategy::None),
+                None,
+                test_epoch(),
+                &CancellationToken::new(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(none.accounting.auto_compact_at_tokens, None);
+    }
+
+    #[tokio::test]
+    async fn auto_compact_at_is_the_engines_own_threshold() {
+        let items = long_items(12, 2_000);
+        let eng = no_prune_engine();
+        let cancel = CancellationToken::new();
+        let untouched = eng
+            .build(
+                &input(&items, window(1_000_000), CompactionStrategy::Summarize),
+                None,
+                test_epoch(),
+                &cancel,
+            )
+            .await
+            .unwrap();
+        let a = untouched.accounting;
+        let overhead = a.system_tokens + a.skills_tokens + a.memory_tokens + a.tools_tokens;
+        let full = untouched.input_tokens;
+        let mut compacted = 0;
+        let mut kept = 0;
+        for w in (6_000..40_000).step_by(1_000) {
+            let limits = window(w);
+            let threshold = eng.auto_compact_at(limits, overhead);
+            let summarizer = FakeSummarizer::default();
+            let built = eng
+                .build(
+                    &input(&items, limits, CompactionStrategy::Summarize),
+                    Some(&summarizer),
+                    test_epoch(),
+                    &cancel,
+                )
+                .await
+                .unwrap();
+            assert_eq!(built.accounting.auto_compact_at_tokens, Some(threshold));
+            let did = built
+                .applied
+                .iter()
+                .any(|x| matches!(x, Applied::Compacted { .. }));
+            assert_eq!(
+                did,
+                full > threshold,
+                "window {w}: input {full}, threshold {threshold}"
+            );
+            if did {
+                compacted += 1;
+            } else {
+                kept += 1;
+            }
+        }
+        assert!(compacted > 0 && kept > 0, "both sides of the threshold");
     }
 
     #[tokio::test]

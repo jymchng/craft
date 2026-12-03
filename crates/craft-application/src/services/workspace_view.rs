@@ -210,6 +210,62 @@ pub trait WorkspaceInspector: Send + Sync {
 
     /// Working tree (staged + unstaged, optionally untracked) against `HEAD`.
     async fn diff(&self, workspace: &Workspace, query: &DiffQuery) -> PortResult<DiffView>;
+
+    /// Read one workspace path for a `turn.start` file reference: a file's
+    /// text (redacted) or a directory's entries, through the same path policy
+    /// as the listings (root confinement, symlink checks, sensitive paths).
+    ///
+    /// Errors: [`PortError::NotFound`] when the path does not exist,
+    /// [`PortError::Constraint`] when the policy refuses it (sensitive,
+    /// outside the root, not a regular file or directory). The default
+    /// implementation answers [`PortError::Unsupported`].
+    async fn read_reference(
+        &self,
+        workspace: &Workspace,
+        query: &ReferenceQuery,
+    ) -> PortResult<ReferenceRead> {
+        let _ = (workspace, query);
+        Err(not_wired())
+    }
+}
+
+/// Inputs of [`WorkspaceInspector::read_reference`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ReferenceQuery {
+    /// Validated, `/`-separated path relative to the workspace root.
+    pub path: String,
+    /// Largest file read; a bigger file is reported as
+    /// [`ReferenceRead::TooLarge`].
+    pub max_file_bytes: u64,
+    /// Most directory entries returned.
+    pub max_entries: usize,
+}
+
+/// What [`WorkspaceInspector::read_reference`] found.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ReferenceRead {
+    /// A regular file.
+    File {
+        /// Its text (lossy UTF-8, secrets redacted); empty when `binary`.
+        text: String,
+        /// Size in bytes.
+        size: u64,
+        /// The file holds NUL bytes: no text.
+        binary: bool,
+    },
+    /// A regular file above `max_file_bytes` (not read).
+    TooLarge {
+        /// Size in bytes.
+        size: u64,
+    },
+    /// A directory.
+    Directory {
+        /// Direct entries (names relative to the directory, sorted),
+        /// sensitive ones removed.
+        entries: Vec<FileEntry>,
+        /// More entries exist than `max_entries`.
+        truncated: bool,
+    },
 }
 
 /// The inspector when nothing is wired: every call is `unsupported`.
@@ -240,6 +296,8 @@ pub struct FileQuery {
     pub prefix: Option<String>,
     /// Glob (`*`, `?`, `**`).
     pub glob: Option<String>,
+    /// Match the glob ignoring case.
+    pub case_insensitive: bool,
     /// Also return directories derived from the files.
     pub include_directories: bool,
     /// Opaque cursor from a previous page.
@@ -317,18 +375,21 @@ impl WorkspaceViewService {
                             "must be at most 512 bytes without NUL",
                         ));
                     }
-                    Some(g) if !g.is_empty() => Some(Glob::new(g)),
+                    Some(g) if !g.is_empty() => Some(Glob::new(g, query.case_insensitive)),
                     _ => None,
                 };
                 let limit = query
                     .limit
                     .unwrap_or(DEFAULT_LIST_LIMIT)
                     .clamp(1, MAX_LIST_LIMIT);
+                // Case-sensitive filters keep their earlier key, so cursors
+                // issued before the option existed stay valid.
                 let filter_key = format!(
-                    "{}\u{0}{}\u{0}{}",
+                    "{}\u{0}{}\u{0}{}{}",
                     prefix.as_deref().unwrap_or(""),
                     query.glob.as_deref().unwrap_or(""),
-                    query.include_directories
+                    query.include_directories,
+                    if query.case_insensitive { "\u{0}i" } else { "" }
                 );
                 let after = query
                     .cursor
@@ -452,7 +513,11 @@ fn port_error(e: PortError) -> ServiceError {
 /// absolute, no NUL / control characters, no leading `-`. Returns it without
 /// a leading `./`. With `allow_partial` a trailing partial segment is fine (a
 /// prefix like `src/ma`).
-fn normalize_relative(raw: &str, field: &str, allow_partial: bool) -> ServiceResult<String> {
+pub(crate) fn normalize_relative(
+    raw: &str,
+    field: &str,
+    allow_partial: bool,
+) -> ServiceResult<String> {
     let invalid = |why: &str| ServiceError::validation(field, why.to_owned());
     if raw.len() > 4096 {
         return Err(invalid("path too long"));
@@ -554,27 +619,42 @@ fn decode_cursor(cursor: &str, filter_key: &str) -> ServiceResult<String> {
 
 /// A small glob matcher over `/`-separated paths: `*` and `?` never cross a
 /// `/`, `**` matches any number of whole segments (including none), every
-/// other character matches itself.
+/// other character matches itself (ignoring case when asked: both sides are
+/// lower-cased with Unicode rules).
 #[derive(Debug, Clone)]
 struct Glob {
     segments: Vec<String>,
+    case_insensitive: bool,
 }
 
 impl Glob {
-    fn new(pattern: &str) -> Self {
+    fn new(pattern: &str, case_insensitive: bool) -> Self {
         let pattern = pattern.strip_prefix("./").unwrap_or(pattern);
         Self {
             segments: pattern
                 .split('/')
                 .filter(|s| !s.is_empty())
-                .map(str::to_owned)
+                .map(|s| {
+                    if case_insensitive {
+                        s.to_lowercase()
+                    } else {
+                        s.to_owned()
+                    }
+                })
                 .collect(),
+            case_insensitive,
         }
     }
 
     fn matches(&self, path: &str) -> bool {
-        let parts: Vec<&str> = path.split('/').collect();
-        match_segments(&self.segments, &parts)
+        if self.case_insensitive {
+            let lower = path.to_lowercase();
+            let parts: Vec<&str> = lower.split('/').collect();
+            match_segments(&self.segments, &parts)
+        } else {
+            let parts: Vec<&str> = path.split('/').collect();
+            match_segments(&self.segments, &parts)
+        }
     }
 }
 
@@ -623,20 +703,32 @@ mod tests {
     use super::*;
 
     #[test]
+    fn case_insensitive_glob_matching() {
+        let g = Glob::new("**/*readme*", true);
+        assert!(g.matches("README.md"));
+        assert!(g.matches("docs/ReadMe.txt"));
+        assert!(!Glob::new("**/*readme*", false).matches("README.md"));
+        assert!(Glob::new("SRC/*.RS", true).matches("src/main.rs"));
+        assert!(Glob::new("Ä?", true).matches("äb"));
+        // `?` still never crosses a segment.
+        assert!(!Glob::new("A?C", true).matches("a/c"));
+    }
+
+    #[test]
     fn glob_matching() {
-        let g = Glob::new("src/**/*.rs");
+        let g = Glob::new("src/**/*.rs", false);
         assert!(g.matches("src/main.rs"));
         assert!(g.matches("src/a/b/c.rs"));
         assert!(!g.matches("src/a/b/c.rst"));
         assert!(!g.matches("tests/main.rs"));
-        assert!(Glob::new("*.md").matches("README.md"));
-        assert!(!Glob::new("*.md").matches("docs/README.md"));
-        assert!(Glob::new("**/*.md").matches("docs/README.md"));
-        assert!(Glob::new("**").matches("a/b/c"));
-        assert!(Glob::new("a?c").matches("abc"));
-        assert!(!Glob::new("a?c").matches("a/c"));
-        assert!(Glob::new("*a*b*").matches("xxaxxbxx"));
-        assert!(!Glob::new("*a*b").matches("xxaxxbxx"));
+        assert!(Glob::new("*.md", false).matches("README.md"));
+        assert!(!Glob::new("*.md", false).matches("docs/README.md"));
+        assert!(Glob::new("**/*.md", false).matches("docs/README.md"));
+        assert!(Glob::new("**", false).matches("a/b/c"));
+        assert!(Glob::new("a?c", false).matches("abc"));
+        assert!(!Glob::new("a?c", false).matches("a/c"));
+        assert!(Glob::new("*a*b*", false).matches("xxaxxbxx"));
+        assert!(!Glob::new("*a*b", false).matches("xxaxxbxx"));
     }
 
     #[test]

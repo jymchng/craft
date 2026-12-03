@@ -42,6 +42,7 @@
 //!             idempotency_key: None,
 //!             queue_if_busy: false,
 //!             skills: Vec::new(),
+//!             file_references: Vec::new(),
 //!         },
 //!     )
 //!     .await
@@ -138,7 +139,8 @@ pub struct ServiceExtensions {
     pub catalog: Arc<dyn ModelCatalog>,
     /// Durable usage records.
     pub usage: Option<Arc<dyn UsageRepo>>,
-    /// Read-only workspace inspection.
+    /// Read-only workspace inspection (also reads `turn.start` file
+    /// references).
     pub inspector: Arc<dyn WorkspaceInspector>,
     /// Static facts for reports.
     pub controls: ControlsConfig,
@@ -224,6 +226,7 @@ impl Services {
             ext.usage,
             ext.controls,
         );
+        self.turns = self.turns.with_inspector(Arc::clone(&ext.inspector));
         self.workspace_view = WorkspaceViewService::new(Arc::clone(&self.ctx), ext.inspector);
         self
     }

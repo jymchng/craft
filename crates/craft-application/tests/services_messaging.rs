@@ -689,6 +689,7 @@ async fn the_loop_guard_stops_long_agent_only_exchanges() {
         ItemPayload::UserMessage(UserMessage {
             text: "go".into(),
             author: None,
+            file_references: Vec::new(),
         }),
         t,
     );

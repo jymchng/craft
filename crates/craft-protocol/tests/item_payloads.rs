@@ -16,7 +16,25 @@ fn samples() -> Vec<(ItemKind, Value)> {
     vec![
         (
             ItemKind::UserMessage,
-            json!({ "text": "hi", "artifact_ids": ["art_1"], "author_id": "usr_1" }),
+            json!({
+                "text": "hi @src/lib.rs",
+                "artifact_ids": ["art_1"],
+                "author_id": "usr_1",
+                "file_references": [
+                    {
+                        "path": "src/lib.rs",
+                        "kind": "file",
+                        "range": { "start_line": 1, "end_line": 40 },
+                        "first_line": 1,
+                        "last_line": 40,
+                        "total": 300,
+                        "size_bytes": 9000,
+                        "truncated": true,
+                        "note": "showing lines 1-40 of 300"
+                    },
+                    { "path": "src", "kind": "directory", "total": 2 }
+                ]
+            }),
         ),
         (
             ItemKind::AssistantMessage,
@@ -131,6 +149,23 @@ fn samples() -> Vec<(ItemKind, Value)> {
                 "delivered_at": "2026-12-02T07:48:00Z",
                 "relation": "peer",
                 "hops": 1
+            }),
+        ),
+        (
+            ItemKind::CompactionRequest,
+            json!({ "instructions": "keep the API decisions" }),
+        ),
+        (
+            ItemKind::CompactionSummary,
+            json!({
+                "summary": "the user builds a parser",
+                "covers_from": 2,
+                "covers_through": 9,
+                "covered_items": 7,
+                "trigger": "manual",
+                "tokens_before": 900,
+                "tokens_after": 120,
+                "model": "m"
             }),
         ),
     ]

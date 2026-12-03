@@ -39,7 +39,7 @@ pub use engine::{
 };
 pub use groups::{
     Group, GroupKind, ToolDirectory, build_groups, call_id_for, groups_to_messages,
-    sanitize_tool_name,
+    render_file_reference, sanitize_tool_name, user_message_text,
 };
 pub use source::{ConversationSource, InMemoryConversationSource, SessionInfo};
 pub use tokens::{CalibratedCounter, EstimatingCounter, TokenCounter};

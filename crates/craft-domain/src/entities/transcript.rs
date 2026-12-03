@@ -90,8 +90,10 @@ impl ItemKind {
             Self::AgentDelegation => TranscriptEntryKind::AgentHandoff,
             Self::AgentResult => TranscriptEntryKind::SubagentActivity,
             Self::Error => TranscriptEntryKind::Error,
-            Self::StatusUpdate => TranscriptEntryKind::ExecutionStatus,
             Self::Message => TranscriptEntryKind::SessionMessage,
+            Self::StatusUpdate | Self::CompactionRequest | Self::CompactionSummary => {
+                TranscriptEntryKind::ExecutionStatus
+            }
         }
     }
 }

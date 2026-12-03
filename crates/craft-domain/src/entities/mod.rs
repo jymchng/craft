@@ -74,11 +74,13 @@ pub use common::{ErrorInfo, Metadata, ResourceUsage, TokenUsage};
 pub use execution::{Execution, ExecutionKind};
 pub use item::{
     AgentDelegationPayload, AgentResultPayload, ApprovalRequestPayload, ApprovalResponsePayload,
-    AssistantMessage, AttachmentPayload, CommandExecutionPayload, ContentState, DeltaOutcome,
-    ErrorItemPayload, FileChangeKind, FileChangePayload, FileReadPayload, ImageInputPayload, Item,
-    ItemKind, ItemPayload, MAX_ITEM_TEXT_BYTES, MessageAuthor, ReasoningSummary, SearchHit,
-    SearchResultPayload, StatusUpdatePayload, StreamingText, TextSnapshot, ToolCallPayload,
-    ToolResultPayload, UserMessage,
+    AssistantMessage, AttachmentPayload, CommandExecutionPayload, CompactionPinnedFacts,
+    CompactionRequestPayload, CompactionSummaryPayload, ContentState, DeltaOutcome,
+    ErrorItemPayload, FileChangeKind, FileChangePayload, FileReadPayload, FileReference,
+    FileReferenceKind, ImageInputPayload, Item, ItemKind, ItemPayload, LineRange,
+    MAX_ITEM_TEXT_BYTES, MessageAuthor, ReasoningSummary, STATUS_PHASE_COMPACTION_SKIPPED,
+    SearchHit, SearchResultPayload, StatusUpdatePayload, StreamingText, TextSnapshot,
+    ToolCallPayload, ToolResultPayload, UserMessage,
 };
 pub use lease::{ExecutionLease, FencingToken};
 pub use message::{
@@ -97,7 +99,7 @@ pub use provider::{
     ProviderKind, ReasoningEffort,
 };
 pub use provider_invocation::{
-    FinishReason, ProviderInvocation, ProviderUsage, RetryInfo, RetryReason,
+    ContextAccounting, FinishReason, ProviderInvocation, ProviderUsage, RetryInfo, RetryReason,
 };
 pub use recovery::{
     IncompleteOperation, OperationKind, OperationRef, RecoveryClass, classify_incomplete,
@@ -127,5 +129,5 @@ pub use tool::{
 };
 pub use transcript::{MessageLifecycle, TranscriptEntryKind};
 pub use turn::{MAX_ACTIVATED_SKILLS, MAX_SKILL_ARGUMENTS_BYTES, SkillActivation, Turn};
-pub use usage::{UsageRecord, UsageTotals};
+pub use usage::{PRICE_SOURCE_COST_ESTIMATOR, PRICE_SOURCE_LEGACY, UsageRecord, UsageTotals};
 pub use worker::{HeartbeatThresholds, Worker, WorkerCapacity, WorkerHealth};

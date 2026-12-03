@@ -191,6 +191,7 @@ async fn a_busy_session_waits_and_gets_one_turn_for_everything_that_arrived() {
                 idempotency_key: None,
                 queue_if_busy: false,
                 skills: Vec::new(),
+                file_references: Vec::new(),
             },
         )
         .await

@@ -126,6 +126,7 @@ pub(crate) async fn handle(call: &Call<'_>, request: Request) -> HandlerResult<R
                     FileQuery {
                         prefix: p.prefix,
                         glob: p.glob,
+                        case_insensitive: p.case_insensitive,
                         include_directories: p.include_directories,
                         cursor: p.page.cursor,
                         limit: p

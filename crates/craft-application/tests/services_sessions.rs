@@ -361,6 +361,7 @@ async fn active_sessions_cannot_be_archived_or_deleted() {
                 idempotency_key: None,
                 queue_if_busy: false,
                 skills: Vec::new(),
+                file_references: Vec::new(),
             },
         )
         .await
@@ -470,6 +471,7 @@ async fn fork_points_are_validated_against_the_source() {
                 idempotency_key: None,
                 queue_if_busy: false,
                 skills: Vec::new(),
+                file_references: Vec::new(),
             },
         )
         .await
@@ -616,6 +618,7 @@ async fn running_session(k: &Kit) -> (craft_domain::entities::Session, craft_dom
                 idempotency_key: None,
                 queue_if_busy: false,
                 skills: Vec::new(),
+                file_references: Vec::new(),
             },
         )
         .await
@@ -754,6 +757,7 @@ async fn cancel_cancels_queued_and_active_work_and_is_idempotent() {
                 idempotency_key: None,
                 queue_if_busy: true,
                 skills: Vec::new(),
+                file_references: Vec::new(),
             },
         )
         .await
@@ -798,6 +802,7 @@ async fn cancel_cancels_queued_and_active_work_and_is_idempotent() {
                     idempotency_key: None,
                     queue_if_busy: false,
                     skills: Vec::new(),
+                    file_references: Vec::new(),
                 }
             )
             .await
@@ -960,6 +965,7 @@ async fn authorization_matrix_follows_the_domain_access_table() {
                             idempotency_key: None,
                             queue_if_busy: false,
                             skills: Vec::new(),
+                            file_references: Vec::new(),
                         },
                     )
                     .await
@@ -1008,6 +1014,7 @@ async fn authorization_matrix_follows_the_domain_access_table() {
                     idempotency_key: None,
                     queue_if_busy: false,
                     skills: Vec::new(),
+                    file_references: Vec::new(),
                 }
             )
             .await

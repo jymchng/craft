@@ -1248,7 +1248,11 @@ fn child_config(
 }
 
 fn user_input(text: String) -> ItemPayload {
-    ItemPayload::UserMessage(UserMessage { text, author: None })
+    ItemPayload::UserMessage(UserMessage {
+        text,
+        author: None,
+        file_references: Vec::new(),
+    })
 }
 
 fn summarize(task: &str) -> String {

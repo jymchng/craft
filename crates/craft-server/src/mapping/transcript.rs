@@ -221,6 +221,22 @@ fn shape(p: &ItemPayload) -> HandlerResult<Shape> {
         // Never the user role: another session, an agent or the daemon wrote
         // it (WP11).
         ItemPayload::Message(m) => s(K::SessionMessage, None, vec![text_part(&m.body)]),
+        ItemPayload::CompactionRequest(r) => s(
+            K::ExecutionStatus,
+            Some(R::System),
+            vec![text_part(&match &r.instructions {
+                Some(focus) => format!("Compaction requested: {focus}"),
+                None => "Compaction requested.".to_owned(),
+            })],
+        ),
+        ItemPayload::CompactionSummary(c) => s(
+            K::ExecutionStatus,
+            Some(R::System),
+            vec![text_part(&format!(
+                "Earlier conversation compacted (items {}-{}).",
+                c.covers_from, c.covers_through
+            ))],
+        ),
     })
 }
 

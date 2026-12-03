@@ -25,7 +25,7 @@ use ratatui::text::Line;
 
 use super::blocks::{BlockContext, Rendered};
 use crate::components::transcript::{Block, Pulse, RenderCache, Transcript};
-use crate::state::controls::{compaction_marker, strip_markers};
+use crate::state::controls::{compaction_of, strip_markers};
 use crate::state::{ConversationUi, ItemView, LogKey, SessionView, UiPrefs};
 use crate::themes::{Glyphs, Theme};
 
@@ -214,9 +214,14 @@ fn signature(view: &SessionView, entry: &Entry<'_>, expanded: bool, extra: u64) 
         Entry::Item(view_item) => {
             2u8.hash(&mut h);
             item(&mut h, view_item);
-            // Compaction lines change with the compaction events.
-            if view_item.item.kind == ItemKind::StatusUpdate {
+            // Compaction lines change with the compaction events and with
+            // a later durable "skipped" record of the same turn.
+            if matches!(
+                view_item.item.kind,
+                ItemKind::StatusUpdate | ItemKind::CompactionRequest | ItemKind::CompactionSummary
+            ) {
                 view.compactions.len().hash(&mut h);
+                view.items.len().hash(&mut h);
             }
             // A completion notice reads the delegation (elapsed time).
             if view_item.item.kind == ItemKind::AgentResult
@@ -352,8 +357,14 @@ fn render_entry(
                 }
                 _ => context.other(item),
             },
+            ItemKind::CompactionRequest | ItemKind::CompactionSummary => {
+                match compaction_of(&item.item) {
+                    Some(marker) => context.compaction(item, &marker),
+                    None => context.other(item),
+                }
+            }
             ItemKind::StatusUpdate => match item.item.typed_payload() {
-                Ok(ItemPayload::StatusUpdate(p)) => match compaction_marker(&p.message) {
+                Ok(ItemPayload::StatusUpdate(p)) => match compaction_of(&item.item) {
                     Some(marker) => context.compaction(item, &marker),
                     None => context.system(
                         p.phase.as_deref().unwrap_or_default(),

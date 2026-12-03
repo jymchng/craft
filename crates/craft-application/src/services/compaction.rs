@@ -20,11 +20,17 @@
 //! * history is never deleted: covered items stay in the transcript, the
 //!   summary only replaces them in the model view.
 //!
-//! The transcript markers live here (the single source of truth); the runtime
-//! re-exports [`COMPACTION_SUMMARY_MARKER`].
+//! # Item kinds
+//!
+//! The request is a typed `compaction_request` item and the summary a typed
+//! `compaction_summary` item. Sessions written before those kinds existed
+//! stored both as `status_update` items whose message ends with a
+//! machine-readable marker; the markers live here (the single source of
+//! truth, the runtime re-exports [`COMPACTION_SUMMARY_MARKER`]) and are still
+//! **read**, never written.
 
 use chrono::{DateTime, Utc};
-use craft_domain::entities::{Item, ItemPayload, StatusUpdatePayload, Turn};
+use craft_domain::entities::{CompactionRequestPayload, Item, ItemPayload, Turn};
 use craft_domain::events::EventPayload;
 use craft_domain::events::payloads::{ItemCreatedPayload, TurnCreatedPayload};
 use craft_domain::ids::{ItemId, SessionId};
@@ -38,10 +44,12 @@ use super::error::{ServiceError, ServiceResult};
 use super::transitions::move_session;
 use crate::ports::{AppendOptions, Precondition, Versioned, WriteBatch};
 
-/// Marker of a compaction **summary** item (see `craft_runtime::context`).
+/// Legacy marker of a compaction **summary** `status_update` item (read for
+/// sessions written before the typed `compaction_summary` kind).
 pub const COMPACTION_SUMMARY_MARKER: &str = "craft.context.summary/v1";
 
-/// Marker of a manual compaction **request** item.
+/// Legacy marker of a manual compaction **request** `status_update` item
+/// (read for sessions written before the typed `compaction_request` kind).
 pub const COMPACTION_REQUEST_MARKER: &str = "craft.context.compact_request/v1";
 
 /// Longest accepted `instructions` of a compaction request.
@@ -68,9 +76,10 @@ fn parse_marked<T: for<'de> Deserialize<'de>>(message: &str, marker: &str) -> Op
 }
 
 impl CompactionRequest {
-    /// The status message of the request item.
+    /// The legacy marked status message of a request item. Only tests and
+    /// compatibility fixtures write it; new requests are typed items.
     #[must_use]
-    pub fn to_message(&self) -> String {
+    pub fn to_legacy_message(&self) -> String {
         let json = serde_json::to_string(self).unwrap_or_else(|_| "{}".to_owned());
         let prefix = if self.instructions.is_some() {
             "Compaction requested (with instructions)."
@@ -80,10 +89,22 @@ impl CompactionRequest {
         marked_message(prefix, COMPACTION_REQUEST_MARKER, &json)
     }
 
-    /// Parse the request out of a transcript item, if it is one.
+    /// The payload of the typed request item.
+    #[must_use]
+    pub fn to_payload(&self) -> ItemPayload {
+        ItemPayload::CompactionRequest(CompactionRequestPayload {
+            instructions: self.instructions.clone(),
+        })
+    }
+
+    /// Parse the request out of a transcript item, if it is one: a typed
+    /// `compaction_request` item, or a legacy marked `status_update`.
     #[must_use]
     pub fn from_item(item: &Item) -> Option<Self> {
         match &item.payload {
+            ItemPayload::CompactionRequest(r) => Some(Self {
+                instructions: r.instructions.clone(),
+            }),
             ItemPayload::StatusUpdate(s) => parse_marked(&s.message, COMPACTION_REQUEST_MARKER),
             _ => None,
         }
@@ -116,13 +137,23 @@ pub struct SummaryFacts {
 }
 
 impl SummaryFacts {
-    /// Parse a completed summary item.
+    /// Parse a completed summary item: a typed `compaction_summary`, or a
+    /// legacy marked `status_update`.
     #[must_use]
     pub fn from_item(item: &Item) -> Option<Self> {
         if item.status != ItemStatus::Completed {
             return None;
         }
         match &item.payload {
+            ItemPayload::CompactionSummary(s) => Some(Self {
+                covers_from: s.covers_from.get(),
+                covers_through: s.covers_through.get(),
+                covered_items: s.covered_items,
+                created_at: item.completed_at.unwrap_or(item.created_at),
+                trigger: s.trigger.clone(),
+                tokens_before: s.tokens_before,
+                tokens_after: s.tokens_after,
+            }),
             ItemPayload::StatusUpdate(s) => parse_marked(&s.message, COMPACTION_SUMMARY_MARKER),
             _ => None,
         }
@@ -188,9 +219,7 @@ pub(crate) async fn create_compaction_turn(
         *session_id,
         turn.id,
         item_ordinal,
-        ItemPayload::StatusUpdate(StatusUpdatePayload {
-            message: request.to_message(),
-        }),
+        request.to_payload(),
         now,
     );
     item.complete(None, now)?;
@@ -240,15 +269,23 @@ pub(crate) async fn create_compaction_turn(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use craft_domain::entities::{CompactionSummaryPayload, StatusUpdatePayload};
     use craft_domain::ids::TurnId;
 
     fn status_item(message: String, completed: bool) -> Item {
+        typed_item(
+            ItemPayload::StatusUpdate(StatusUpdatePayload::message(message)),
+            completed,
+        )
+    }
+
+    fn typed_item(payload: ItemPayload, completed: bool) -> Item {
         let now = Utc::now();
         let mut item = Item::new(
             SessionId::new(),
             TurnId::new(),
             Ordinal::FIRST,
-            ItemPayload::StatusUpdate(StatusUpdatePayload { message }),
+            payload,
             now,
         );
         if completed {
@@ -258,14 +295,44 @@ mod tests {
     }
 
     #[test]
-    fn requests_roundtrip_through_the_item_text() {
+    fn requests_roundtrip_through_typed_and_legacy_items() {
         let req = CompactionRequest {
             instructions: Some("keep the API decisions --> really".into()),
         };
-        let item = status_item(req.to_message(), true);
-        assert_eq!(CompactionRequest::from_item(&item), Some(req));
+        let typed = typed_item(req.to_payload(), true);
+        assert_eq!(
+            typed.kind(),
+            craft_domain::entities::ItemKind::CompactionRequest
+        );
+        assert_eq!(CompactionRequest::from_item(&typed), Some(req.clone()));
+        let legacy = status_item(req.to_legacy_message(), true);
+        assert_eq!(CompactionRequest::from_item(&legacy), Some(req));
         let plain = status_item("just a status".into(), true);
         assert_eq!(CompactionRequest::from_item(&plain), None);
+    }
+
+    #[test]
+    fn summary_facts_parse_typed_items() {
+        let payload = CompactionSummaryPayload {
+            covers_from: Ordinal::new(2).unwrap(),
+            covers_through: Ordinal::new(9).unwrap(),
+            covered_items: 7,
+            summary: "s".into(),
+            pinned: Default::default(),
+            model: Some("m".into()),
+            trigger: Some("automatic".into()),
+            tokens_before: Some(900),
+            tokens_after: Some(100),
+        };
+        let item = typed_item(ItemPayload::CompactionSummary(payload.clone()), true);
+        let facts = SummaryFacts::from_item(&item).unwrap();
+        assert_eq!((facts.covers_from, facts.covers_through), (2, 9));
+        assert_eq!(facts.trigger.as_deref(), Some("automatic"));
+        assert_eq!(facts.tokens_before, Some(900));
+        assert!(
+            SummaryFacts::from_item(&typed_item(ItemPayload::CompactionSummary(payload), false))
+                .is_none()
+        );
     }
 
     #[test]

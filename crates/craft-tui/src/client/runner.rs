@@ -315,10 +315,7 @@ async fn perform(client: &Client, request: ClientRequest) -> Result<ResponseData
         } => {
             let params = TurnStartParams {
                 session_id,
-                input: TurnInput {
-                    text,
-                    artifact_ids: Vec::new(),
-                },
+                input: TurnInput::text(text),
                 configuration: None,
                 queue_if_busy: true,
                 skills: Vec::new(),
@@ -433,12 +430,13 @@ async fn perform(client: &Client, request: ClientRequest) -> Result<ResponseData
             key: idempotency,
             text,
             skills,
+            references,
         } => {
             let params = TurnStartParams {
                 session_id,
                 input: TurnInput {
-                    text,
-                    artifact_ids: Vec::new(),
+                    references,
+                    ..TurnInput::text(text)
                 },
                 configuration: None,
                 queue_if_busy: true,

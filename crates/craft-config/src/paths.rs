@@ -1,19 +1,31 @@
 //! Platform directories for craft (PRD 7.7, 26.4).
 //!
-//! Resolution is a pure function of the platform, an environment lookup and
-//! explicit overrides, so tests never touch the real home directory. No uid
-//! lookups are performed: the runtime directory never embeds a numeric uid.
+//! Resolution is a pure function of the platform, an environment lookup,
+//! explicit overrides and (for the per-user temporary runtime directory) a uid
+//! the caller passes in, so tests never touch the real home directory.
+//!
+//! The runtime directory is the one path that is not taken on faith: `resolve`
+//! only lists its **candidates**, and [`CraftPaths::detect`] then vets them on
+//! the file system (see [`crate::runtime_dir`]) and uses the first acceptable
+//! one. The table shows the candidates in order.
 //!
 //! | Platform | config | data | state / logs | runtime |
 //! |---|---|---|---|---|
-//! | Linux/Unix | `$XDG_CONFIG_HOME/craft` or `~/.config/craft` | `$XDG_DATA_HOME/craft` or `~/.local/share/craft` | `$XDG_STATE_HOME/craft` or `~/.local/state/craft` | `$XDG_RUNTIME_DIR/craft` or `<state>/run` |
-//! | macOS | `~/Library/Preferences/craft` | `~/Library/Application Support/craft` | `~/Library/Logs/craft` | `$TMPDIR/craft` or `<data>/run` |
+//! | Linux/Unix | `$XDG_CONFIG_HOME/craft` or `~/.config/craft` | `$XDG_DATA_HOME/craft` or `~/.local/share/craft` | `$XDG_STATE_HOME/craft` or `~/.local/state/craft` | `$XDG_RUNTIME_DIR/craft`, `<tmp>/craft-<uid>`, `<state>/run` |
+//! | macOS | `~/Library/Preferences/craft` | `~/Library/Application Support/craft` | `~/Library/Logs/craft` | `$XDG_RUNTIME_DIR/craft`, `$TMPDIR/craft`, `<state>/run` |
 //! | Windows | `%APPDATA%\craft` | `%LOCALAPPDATA%\craft\data` | `%LOCALAPPDATA%\craft\state` | `%LOCALAPPDATA%\craft\run` |
 //!
 //! On macOS an explicitly set `XDG_*` variable wins over the Library defaults.
+//! `--runtime-dir` and `CRAFT_RUNTIME_DIR` come first on every platform and
+//! are explicit: when they name an unusable directory nothing else is tried.
 
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
+
+use crate::runtime_dir::{
+    self, Identity, RuntimeDirCandidate, RuntimeDirError, RuntimeDirSelection, RuntimeDirSource,
+    VetMode,
+};
 
 /// Application directory name.
 const APP: &str = "craft";
@@ -84,7 +96,8 @@ pub struct PathOverrides {
     pub data_dir: Option<PathBuf>,
     /// State / log directory.
     pub state_dir: Option<PathBuf>,
-    /// Runtime directory (socket, pid and lock files).
+    /// Runtime directory (socket, pid and lock files): `--runtime-dir`.
+    /// Explicit, like `CRAFT_RUNTIME_DIR`: never replaced by a fallback.
     pub runtime_dir: Option<PathBuf>,
 }
 
@@ -95,6 +108,9 @@ pub struct CraftPaths {
     data_dir: PathBuf,
     state_dir: PathBuf,
     runtime_dir: PathBuf,
+    runtime_source: RuntimeDirSource,
+    runtime_candidates: Vec<RuntimeDirCandidate>,
+    runtime_outcome: Option<Result<RuntimeDirSelection, RuntimeDirError>>,
     system_config_file: PathBuf,
 }
 
@@ -112,16 +128,26 @@ fn absolute(v: Option<OsString>) -> Option<PathBuf> {
 impl CraftPaths {
     /// Resolves paths for the running platform using the process environment
     /// (`CRAFT_CONFIG_DIR`, `CRAFT_DATA_DIR`, `CRAFT_STATE_DIR`,
-    /// `CRAFT_RUNTIME_DIR` act as overrides).
+    /// `CRAFT_RUNTIME_DIR` act as overrides), then probes the runtime
+    /// directory candidates without changing the file system (see
+    /// [`probe_runtime_dir`](Self::probe_runtime_dir)).
+    ///
+    /// An unusable runtime directory is not an error here: commands that
+    /// never touch the daemon still work, and
+    /// [`runtime_dir_outcome`](Self::runtime_dir_outcome) says what is wrong.
     pub fn detect() -> Result<Self, PathsError> {
-        let lookup = |k: &str| std::env::var_os(k);
-        Self::resolve(Platform::current(), &lookup, &PathOverrides::default())
+        Self::detect_with(&PathOverrides::default())
     }
 
-    /// Resolves paths with explicit overrides (which beat `CRAFT_*_DIR`).
+    /// Resolves paths with explicit overrides (which beat `CRAFT_*_DIR`), then
+    /// probes the runtime directory like [`detect`](Self::detect).
     pub fn detect_with(overrides: &PathOverrides) -> Result<Self, PathsError> {
         let lookup = |k: &str| std::env::var_os(k);
-        Self::resolve(Platform::current(), &lookup, overrides)
+        let identity = Identity::current();
+        let mut paths =
+            Self::resolve_for(Platform::current(), &lookup, overrides, Some(identity.uid))?;
+        paths.select_runtime_dir(identity, VetMode::Probe);
+        Ok(paths)
     }
 
     /// Places every directory under `root`. Intended for tests and portable installs.
@@ -132,15 +158,40 @@ impl CraftPaths {
             data_dir: root.join("data"),
             state_dir: root.join("state"),
             runtime_dir: root.join("run"),
+            runtime_source: RuntimeDirSource::Flag,
+            runtime_candidates: vec![RuntimeDirCandidate::new(
+                RuntimeDirSource::Flag,
+                root.join("run"),
+            )],
+            runtime_outcome: None,
             system_config_file: root.join("system").join("config.toml"),
         }
     }
 
-    /// Pure resolution for any platform.
+    /// Pure resolution for any platform, without a per-user temporary
+    /// runtime-directory candidate (no uid is known). See
+    /// [`resolve_for`](Self::resolve_for).
     pub fn resolve(
         platform: Platform,
         env: EnvLookup<'_>,
         overrides: &PathOverrides,
+    ) -> Result<Self, PathsError> {
+        Self::resolve_for(platform, env, overrides, None)
+    }
+
+    /// Pure resolution for any platform. `uid` adds the per-user temporary
+    /// candidate `<tmp>/craft-<uid>` on unix.
+    ///
+    /// The runtime directory of the result is the **first candidate**; nothing
+    /// was checked on the file system. Use
+    /// [`probe_runtime_dir`](Self::probe_runtime_dir) or
+    /// [`establish_runtime_dir`](Self::establish_runtime_dir) to choose among
+    /// [`runtime_candidates`](Self::runtime_candidates).
+    pub fn resolve_for(
+        platform: Platform,
+        env: EnvLookup<'_>,
+        overrides: &PathOverrides,
+        uid: Option<u32>,
     ) -> Result<Self, PathsError> {
         let pick = |explicit: &Option<PathBuf>, var: &str| -> Option<PathBuf> {
             explicit.clone().or_else(|| non_empty(env(var)))
@@ -150,7 +201,7 @@ impl CraftPaths {
         };
         let xdg = |var: &str| absolute(env(var));
 
-        let (config, data, state, runtime_base, system) = match platform {
+        let (config, data, state, automatic, system) = match platform {
             Platform::Unix => {
                 let lazy_home = || home("HOME");
                 let config = match (
@@ -177,7 +228,20 @@ impl CraftPaths {
                     (None, Some(x)) => x.join(APP),
                     (None, None) => lazy_home()?.join(".local").join("state").join(APP),
                 };
-                let runtime = xdg("XDG_RUNTIME_DIR").map(|x| x.join(APP));
+                let mut runtime = Vec::new();
+                if let Some(x) = xdg("XDG_RUNTIME_DIR") {
+                    runtime.push(RuntimeDirCandidate::new(
+                        RuntimeDirSource::XdgRuntimeDir,
+                        x.join(APP),
+                    ));
+                }
+                if let Some(uid) = uid {
+                    let tmp = absolute(env("TMPDIR")).unwrap_or_else(|| PathBuf::from("/tmp"));
+                    runtime.push(RuntimeDirCandidate::new(
+                        RuntimeDirSource::TempDir,
+                        tmp.join(format!("{APP}-{uid}")),
+                    ));
+                }
                 (
                     config,
                     data,
@@ -212,7 +276,20 @@ impl CraftPaths {
                     (None, Some(x)) => x.join(APP),
                     (None, None) => lib()?.join("Logs").join(APP),
                 };
-                let runtime = absolute(env("TMPDIR")).map(|t| t.join(APP));
+                let mut runtime = Vec::new();
+                if let Some(x) = xdg("XDG_RUNTIME_DIR") {
+                    runtime.push(RuntimeDirCandidate::new(
+                        RuntimeDirSource::XdgRuntimeDir,
+                        x.join(APP),
+                    ));
+                }
+                // macOS gives every user a private TMPDIR.
+                if let Some(t) = absolute(env("TMPDIR")) {
+                    runtime.push(RuntimeDirCandidate::new(
+                        RuntimeDirSource::TempDir,
+                        t.join(APP),
+                    ));
+                }
                 (
                     config,
                     data,
@@ -239,7 +316,15 @@ impl CraftPaths {
                     Some(p) => p,
                     None => local()?.join(APP).join("state"),
                 };
-                let runtime = non_empty(env("LOCALAPPDATA")).map(|l| l.join(APP).join("run"));
+                let runtime: Vec<RuntimeDirCandidate> = non_empty(env("LOCALAPPDATA"))
+                    .map(|l| {
+                        RuntimeDirCandidate::new(
+                            RuntimeDirSource::Platform,
+                            l.join(APP).join("run"),
+                        )
+                    })
+                    .into_iter()
+                    .collect();
                 let system = non_empty(env("PROGRAMDATA"))
                     .unwrap_or_else(|| PathBuf::from("C:\\ProgramData"))
                     .join(APP)
@@ -248,22 +333,127 @@ impl CraftPaths {
             }
         };
 
-        let runtime_dir = pick(&overrides.runtime_dir, "CRAFT_RUNTIME_DIR")
-            .or(runtime_base)
-            .unwrap_or_else(|| {
-                // No per-user runtime directory is available: fall back to a
-                // subdirectory of the state directory rather than guessing a
-                // shared location such as /tmp keyed by uid.
-                state.join("run")
+        // Explicit directories come first and stand alone: when one is
+        // refused nothing else is tried, so the automatic candidates are not
+        // even listed behind it.
+        let explicit = overrides
+            .runtime_dir
+            .clone()
+            .map(|p| RuntimeDirCandidate::new(RuntimeDirSource::Flag, p))
+            .or_else(|| {
+                non_empty(env(runtime_dir::RUNTIME_DIR_ENV))
+                    .map(|p| RuntimeDirCandidate::new(RuntimeDirSource::Env, p))
             });
+        let runtime_candidates = match explicit {
+            Some(candidate) => vec![candidate],
+            None => {
+                let mut all = automatic;
+                // Last resort: inside the state directory, which is the
+                // user's own.
+                all.push(RuntimeDirCandidate::new(
+                    RuntimeDirSource::StateDir,
+                    state.join("run"),
+                ));
+                all
+            }
+        };
+        let (runtime_dir, runtime_source) = {
+            let first = &runtime_candidates[0];
+            (first.path.clone(), first.source)
+        };
 
         Ok(Self {
             config_dir: config,
             data_dir: data,
             state_dir: state,
             runtime_dir,
+            runtime_source,
+            runtime_candidates,
+            runtime_outcome: None,
             system_config_file: system,
         })
+    }
+
+    /// The runtime-directory candidates, in the order they are tried.
+    pub fn runtime_candidates(&self) -> &[RuntimeDirCandidate] {
+        &self.runtime_candidates
+    }
+
+    /// Where the runtime directory in use comes from.
+    pub fn runtime_dir_source(&self) -> RuntimeDirSource {
+        self.runtime_source
+    }
+
+    /// The result of the last probe or establishment: the selection with the
+    /// candidates refused before it, or why no directory is usable. `None`
+    /// when the candidates were never vetted (pure resolution, `rooted`).
+    pub fn runtime_dir_outcome(&self) -> Option<&Result<RuntimeDirSelection, RuntimeDirError>> {
+        self.runtime_outcome.as_ref()
+    }
+
+    fn select_runtime_dir(
+        &mut self,
+        identity: Identity,
+        mode: VetMode,
+    ) -> &Result<RuntimeDirSelection, RuntimeDirError> {
+        let outcome = runtime_dir::select(&self.runtime_candidates, identity, mode);
+        match &outcome {
+            Ok(selection) => {
+                self.runtime_dir.clone_from(&selection.dir);
+                self.runtime_source = selection.source;
+            }
+            Err(error) => {
+                // Keep pointing at the directory the user would have to fix:
+                // the refused explicit one, else the last resort.
+                if let Some(last) = error
+                    .refused
+                    .last()
+                    .filter(|r| !r.dir.as_os_str().is_empty())
+                {
+                    self.runtime_dir.clone_from(&last.dir);
+                    self.runtime_source = last.source;
+                }
+            }
+        }
+        self.runtime_outcome.insert(outcome)
+    }
+
+    /// Chooses the runtime directory **without changing the file system**: the
+    /// first candidate that [`establish_runtime_dir`](Self::establish_runtime_dir)
+    /// would accept, or the one in which a daemon is running. This is what
+    /// clients use, so they look where the daemon listens.
+    ///
+    /// On failure the runtime directory keeps naming the refused directory, so
+    /// messages point at what has to be fixed.
+    pub fn probe_runtime_dir(
+        &mut self,
+        identity: Identity,
+    ) -> &Result<RuntimeDirSelection, RuntimeDirError> {
+        self.select_runtime_dir(identity, VetMode::Probe)
+    }
+
+    /// Chooses **and creates** the runtime directory as the current user:
+    /// missing levels are made with mode `0700`, a directory the user owns is
+    /// tightened to `0700`, and nothing another user owns is ever used or
+    /// changed. The daemon calls this before taking its lock; the CLI calls it
+    /// before starting a daemon.
+    ///
+    /// # Errors
+    ///
+    /// [`RuntimeDirError`] when the explicit directory is refused or no
+    /// candidate is usable. Its message names each refusal and the remedy.
+    pub fn establish_runtime_dir(&mut self) -> Result<RuntimeDirSelection, RuntimeDirError> {
+        self.establish_runtime_dir_as(Identity::current())
+    }
+
+    /// [`establish_runtime_dir`](Self::establish_runtime_dir) for a given
+    /// identity (tests).
+    pub fn establish_runtime_dir_as(
+        &mut self,
+        identity: Identity,
+    ) -> Result<RuntimeDirSelection, RuntimeDirError> {
+        self.select_runtime_dir(identity, VetMode::Establish)
+            .clone()
     }
 
     /// Directory holding the user configuration file.
@@ -310,17 +500,13 @@ impl CraftPaths {
     pub fn lock_file(&self) -> PathBuf {
         self.runtime_dir.join("craftd.lock")
     }
-
-    /// Creates the runtime directory (owner-only on unix) and verifies it is a
-    /// real, private directory. Ownership against the current user is left to the
-    /// daemon, which holds the lock file.
-    pub fn ensure_runtime_dir(&self) -> Result<(), PathsError> {
-        ensure_private_dir(&self.runtime_dir)
-    }
 }
 
 /// Creates `path` (and parents) if needed and verifies that it is a plain
 /// directory, not a symlink, and (on unix) not accessible to group or others.
+///
+/// This does not check who owns the directory. The runtime directory goes
+/// through [`CraftPaths::establish_runtime_dir`], which does.
 pub fn ensure_private_dir(path: &Path) -> Result<(), PathsError> {
     let io_err = |e: std::io::Error| PathsError::Io {
         path: path.to_path_buf(),
@@ -431,6 +617,242 @@ mod tests {
         assert_eq!(p.lock_file(), Path::new("/run/user/1000/craft/craftd.lock"));
     }
 
+    fn candidates(p: &CraftPaths) -> Vec<(RuntimeDirSource, &Path)> {
+        p.runtime_candidates()
+            .iter()
+            .map(|c| (c.source, c.path.as_path()))
+            .collect()
+    }
+
+    #[test]
+    fn linux_runtime_candidates_in_order() {
+        let env = env_of(&[
+            ("HOME", "/home/u"),
+            ("XDG_RUNTIME_DIR", "/run/user/1000"),
+            ("TMPDIR", "/var/tmp"),
+        ]);
+        let none = PathOverrides::default();
+        let p = CraftPaths::resolve_for(Platform::Unix, &env, &none, Some(1000)).unwrap();
+        assert_eq!(
+            candidates(&p),
+            [
+                (
+                    RuntimeDirSource::XdgRuntimeDir,
+                    Path::new("/run/user/1000/craft")
+                ),
+                (RuntimeDirSource::TempDir, Path::new("/var/tmp/craft-1000")),
+                (
+                    RuntimeDirSource::StateDir,
+                    Path::new("/home/u/.local/state/craft/run")
+                ),
+            ]
+        );
+        assert_eq!(p.runtime_dir(), Path::new("/run/user/1000/craft"));
+        assert_eq!(p.runtime_dir_source(), RuntimeDirSource::XdgRuntimeDir);
+        assert!(p.runtime_dir_outcome().is_none(), "nothing was vetted");
+
+        // No XDG_RUNTIME_DIR, no TMPDIR: /tmp/craft-<uid>, then the state dir.
+        let env = env_of(&[("HOME", "/home/u"), ("TMPDIR", "relative")]);
+        let p = CraftPaths::resolve_for(Platform::Unix, &env, &none, Some(7)).unwrap();
+        assert_eq!(
+            candidates(&p),
+            [
+                (RuntimeDirSource::TempDir, Path::new("/tmp/craft-7")),
+                (
+                    RuntimeDirSource::StateDir,
+                    Path::new("/home/u/.local/state/craft/run")
+                ),
+            ]
+        );
+    }
+
+    #[test]
+    fn an_explicit_runtime_dir_stands_alone() {
+        let env = env_of(&[
+            ("HOME", "/home/u"),
+            ("XDG_RUNTIME_DIR", "/run/user/1000"),
+            ("CRAFT_RUNTIME_DIR", "/env/run"),
+        ]);
+        let p = CraftPaths::resolve_for(
+            Platform::Unix,
+            &env,
+            &PathOverrides::default(),
+            Some(1000),
+        )
+        .unwrap();
+        assert_eq!(
+            candidates(&p),
+            [(RuntimeDirSource::Env, Path::new("/env/run"))]
+        );
+        assert!(p.runtime_dir_source().is_explicit());
+
+        // The flag beats the variable.
+        let ov = PathOverrides {
+            runtime_dir: Some("/flag/run".into()),
+            ..Default::default()
+        };
+        let p = CraftPaths::resolve_for(Platform::Unix, &env, &ov, Some(1000)).unwrap();
+        assert_eq!(
+            candidates(&p),
+            [(RuntimeDirSource::Flag, Path::new("/flag/run"))]
+        );
+    }
+
+    #[cfg(unix)]
+    mod selection {
+        use std::os::unix::fs::PermissionsExt;
+
+        use super::*;
+        use crate::runtime_dir::RefusalKind;
+
+        fn private_root() -> tempfile::TempDir {
+            let tmp = tempfile::tempdir().unwrap();
+            std::fs::set_permissions(tmp.path(), std::fs::Permissions::from_mode(0o700)).unwrap();
+            tmp
+        }
+
+        fn mode_of(path: &Path) -> u32 {
+            std::fs::metadata(path).unwrap().permissions().mode() & 0o7777
+        }
+
+        /// The environment of the reported failure: `XDG_RUNTIME_DIR` is
+        /// somebody else's (here: a regular file, which no user can use).
+        fn env_with_bad_xdg(root: &Path) -> impl Fn(&str) -> Option<OsString> + use<> {
+            let xdg = root.join("xdg");
+            std::fs::write(&xdg, b"").unwrap();
+            let tmp = root.join("tmp");
+            std::fs::create_dir(&tmp).unwrap();
+            std::fs::set_permissions(&tmp, std::fs::Permissions::from_mode(0o1777)).unwrap();
+            let pairs = [
+                ("HOME".to_owned(), root.join("home").into_os_string()),
+                ("XDG_RUNTIME_DIR".to_owned(), xdg.into_os_string()),
+                ("TMPDIR".to_owned(), tmp.into_os_string()),
+            ];
+            move |k| pairs.iter().find(|(n, _)| n == k).map(|(_, v)| v.clone())
+        }
+
+        #[test]
+        fn daemon_and_client_resolve_the_same_directory() {
+            let root = private_root();
+            let env = env_with_bad_xdg(root.path());
+            let me = Identity::current();
+            let none = PathOverrides::default();
+            let resolve =
+                || CraftPaths::resolve_for(Platform::Unix, &env, &none, Some(me.uid)).unwrap();
+            let fallback = root.path().join("tmp").join(format!("craft-{}", me.uid));
+
+            // A client that runs before any daemon: nothing is created.
+            let mut early_client = resolve();
+            let probed = early_client.probe_runtime_dir(me).clone().unwrap();
+            assert_eq!(probed.dir, fallback);
+            assert!(!fallback.exists());
+
+            // The daemon.
+            let mut daemon = resolve();
+            let chosen = daemon.establish_runtime_dir_as(me).unwrap();
+            assert_eq!(chosen.dir, fallback);
+            assert_eq!(chosen.source, RuntimeDirSource::TempDir);
+            assert_eq!(chosen.refused.len(), 1);
+            assert_eq!(chosen.refused[0].source, RuntimeDirSource::XdgRuntimeDir);
+            assert_eq!(chosen.refused[0].kind, RefusalKind::NotDirectory);
+            assert_eq!(mode_of(&fallback), 0o700);
+
+            // A client that runs afterwards.
+            let mut client = resolve();
+            client.probe_runtime_dir(me);
+            for paths in [&early_client, &daemon, &client] {
+                assert_eq!(paths.runtime_dir(), fallback);
+                assert_eq!(paths.socket_path(), fallback.join("craft.sock"));
+                assert_eq!(paths.pid_file(), fallback.join("craftd.pid"));
+                assert_eq!(paths.lock_file(), fallback.join("craftd.lock"));
+                assert_eq!(paths.runtime_dir_source(), RuntimeDirSource::TempDir);
+            }
+            assert!(
+                !root.path().join("home").exists(),
+                "the last resort was never created"
+            );
+        }
+
+        #[test]
+        fn clients_follow_a_daemon_that_runs_in_a_lower_priority_directory() {
+            let root = private_root();
+            let me = Identity::current();
+            let none = PathOverrides::default();
+            let tmp = root.path().join("tmp");
+            std::fs::create_dir(&tmp).unwrap();
+            let home = root.path().join("home");
+            let pairs = [
+                ("HOME".to_owned(), home.clone().into_os_string()),
+                ("TMPDIR".to_owned(), tmp.clone().into_os_string()),
+            ];
+            let env = move |k: &str| pairs.iter().find(|(n, _)| n == k).map(|(_, v)| v.clone());
+            let state_run = home.join(".local").join("state").join("craft").join("run");
+
+            // A daemon of an earlier craft version runs in <state>/run.
+            std::fs::create_dir_all(&state_run).unwrap();
+            for dir in state_run.ancestors().take_while(|d| *d != root.path()) {
+                std::fs::set_permissions(dir, std::fs::Permissions::from_mode(0o700)).unwrap();
+            }
+            let lock = std::fs::File::create(state_run.join("craftd.lock")).unwrap();
+            lock.lock().unwrap();
+
+            let mut client =
+                CraftPaths::resolve_for(Platform::Unix, &env, &none, Some(me.uid)).unwrap();
+            let selection = client.probe_runtime_dir(me).clone().unwrap();
+            assert!(selection.live_daemon);
+            assert_eq!(client.runtime_dir(), state_run);
+            assert_eq!(client.runtime_dir_source(), RuntimeDirSource::StateDir);
+
+            // A second daemon lands on the same lock instead of a new directory.
+            let mut second =
+                CraftPaths::resolve_for(Platform::Unix, &env, &none, Some(me.uid)).unwrap();
+            second.establish_runtime_dir_as(me).unwrap();
+            assert_eq!(second.lock_file(), state_run.join("craftd.lock"));
+
+            drop(lock);
+            client.probe_runtime_dir(me);
+            assert_eq!(
+                client.runtime_dir(),
+                tmp.join(format!("craft-{}", me.uid)),
+                "with no daemon running the first usable candidate wins"
+            );
+        }
+
+        #[test]
+        fn an_invalid_explicit_directory_is_an_error_without_fallback() {
+            let root = private_root();
+            let explicit = root.path().join("explicit");
+            std::fs::create_dir(&explicit).unwrap();
+            std::fs::set_permissions(&explicit, std::fs::Permissions::from_mode(0o755)).unwrap();
+            let pairs = [
+                ("HOME".to_owned(), root.path().join("home").into_os_string()),
+                ("CRAFT_RUNTIME_DIR".to_owned(), explicit.clone().into_os_string()),
+            ];
+            let env = move |k: &str| pairs.iter().find(|(n, _)| n == k).map(|(_, v)| v.clone());
+            let me = Identity::current();
+            let mut paths = CraftPaths::resolve_for(
+                Platform::Unix,
+                &env,
+                &PathOverrides::default(),
+                Some(me.uid),
+            )
+            .unwrap();
+            for establish in [false, true] {
+                let error = if establish {
+                    paths.establish_runtime_dir_as(me).unwrap_err()
+                } else {
+                    paths.probe_runtime_dir(me).clone().unwrap_err()
+                };
+                assert!(error.explicit());
+                assert_eq!(error.refused[0].kind, RefusalKind::InsecureMode);
+                // Still names the directory to fix, and it was not touched.
+                assert_eq!(paths.runtime_dir(), explicit);
+                assert_eq!(mode_of(&explicit), 0o755);
+            }
+            assert!(!root.path().join("home").exists());
+        }
+    }
+
     #[test]
     fn relative_xdg_values_are_ignored_per_spec() {
         let env = env_of(&[("HOME", "/home/u"), ("XDG_CONFIG_HOME", "relative/dir")]);
@@ -486,6 +908,16 @@ mod tests {
         );
         assert_eq!(p.log_dir(), Path::new("/Users/u/Library/Logs/craft/logs"));
         assert_eq!(p.runtime_dir(), Path::new("/var/folders/ab/T/craft"));
+        assert_eq!(
+            candidates(&p),
+            [
+                (RuntimeDirSource::TempDir, Path::new("/var/folders/ab/T/craft")),
+                (
+                    RuntimeDirSource::StateDir,
+                    Path::new("/Users/u/Library/Logs/craft/run")
+                ),
+            ]
+        );
     }
 
     #[test]

@@ -22,7 +22,7 @@ Related records:
 | **Modified skills warn, not block.** The default `IntegrityPolicy` is `Warn`. | A skill whose files no longer match `skills-lock.json` shows `modified` and stays usable. |
 | **No agenthicc recommendation is adopted.** The agenthicc study was deleted. | Do not cite agenthicc or reintroduce "lessons from agenthicc". |
 | **tmux integration was removed from the product.** | tmux is used only as a research and verification harness. |
-| **Research and study agents use Sonnet; implementation agents use Opus.** | Set this per agent. When the model changes mid-run, agents first write a handoff summary. |
+| **Implementation agents use Fable (Opus when Fable is rate limited); research, study and testing agents use Sonnet.** | Set this per agent; see `CLAUDE.md` §5.3. When the model changes mid-run, agents first write a handoff summary. |
 | **Record every research finding in the repository and push after every commit.** | Scratch directories under `/root/.cache` are not authoritative. Source notes, captures and evidence are committed. |
 
 ## 2. Parallel development and integration

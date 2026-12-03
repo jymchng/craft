@@ -52,6 +52,8 @@ pub enum EventCategory {
     Files,
     /// `snapshot.*`: file snapshot retention (ADR 0021).
     Snapshot,
+    /// `memory.*`: agentic memory writes and recalls (WP12).
+    Memory,
 }
 
 /// How an event type is persisted and delivered (PRD 04 §4.3).
@@ -390,6 +392,14 @@ define_events! {
         "message.idle_watch.subscribed", IdleWatchSubscribedPayload, Message
     ),
     MessageIdleWatchFired => ("message.idle_watch.fired", IdleWatchFiredPayload, Message),
+    // Agentic memory (WP12, docs/architecture/memory.md)
+    MemorySaved => ("memory.saved", MemoryChangedPayload, Memory),
+    MemoryUpdated => ("memory.updated", MemoryChangedPayload, Memory),
+    MemoryDeleted => ("memory.deleted", MemoryChangedPayload, Memory),
+    MemoryRestored => ("memory.restored", MemoryChangedPayload, Memory),
+    MemoryLinked => ("memory.linked", MemoryLinkedPayload, Memory),
+    MemoryRecalled => ("memory.recalled", MemoryRecalledPayload, Memory),
+    MemoryClaimFailed => ("memory.claim_failed", MemoryClaimFailedPayload, Memory),
 }
 
 impl EventType {
@@ -542,6 +552,17 @@ mod tests {
         "message.idle_watch.fired",
     ];
 
+    /// The agentic-memory additions (WP12), after the rewind set.
+    const MEMORY_EVENT_NAMES: &[&str] = &[
+        "memory.saved",
+        "memory.updated",
+        "memory.deleted",
+        "memory.restored",
+        "memory.linked",
+        "memory.recalled",
+        "memory.claim_failed",
+    ];
+
     #[test]
     fn catalog_matches_prd_exactly() {
         let catalog: Vec<&str> = EventType::ALL.iter().map(|t| t.as_str()).collect();
@@ -552,6 +573,7 @@ mod tests {
             .chain(REWIND_EVENT_NAMES)
             .chain(BACKGROUND_EVENT_NAMES)
             .chain(MESSAGING_EVENT_NAMES)
+            .chain(MEMORY_EVENT_NAMES)
             .copied()
             .collect();
         assert_eq!(catalog, expected);
@@ -563,6 +585,7 @@ mod tests {
                 + REWIND_EVENT_NAMES.len()
                 + BACKGROUND_EVENT_NAMES.len()
                 + MESSAGING_EVENT_NAMES.len()
+                + MEMORY_EVENT_NAMES.len()
         );
     }
 
@@ -644,6 +667,7 @@ mod tests {
                 EventCategory::Replay => "replay.",
                 EventCategory::Files => "files.",
                 EventCategory::Snapshot => "snapshot.",
+                EventCategory::Memory => "memory.",
             }));
         }
     }

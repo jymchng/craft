@@ -25,6 +25,8 @@ pub mod external;
 pub mod facade;
 pub mod file_references;
 pub mod hub;
+pub mod instructions;
+pub mod memory;
 pub mod messaging;
 pub mod orchestration;
 pub mod overview;
@@ -84,6 +86,12 @@ pub use file_references::FileReferenceRequest;
 pub use hub::{
     CloseReason, EphemeralEvent, EphemeralStats, ResyncReason, SubscribeRequest, Subscription,
     SubscriptionFilter, SubscriptionFrame, SubscriptionHub,
+};
+pub use instructions::{InstructionService, InstructionsView, session_activations};
+pub use memory::{
+    AgenticMemoryService, ExportedFile, ImportConflict, ImportFile, ImportOutcome, ImportRequest,
+    ImportResult, MemoryAccess, MemoryContext, MemoryListFilter, MemoryServiceConfig,
+    TransferLimits,
 };
 pub use messaging::{
     IdleWatchView, MessageOrigin, MessagingLimits, MessagingService, PeerDirectory, PeerEntry,

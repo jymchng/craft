@@ -91,6 +91,7 @@ pub struct ServerBuilder {
     skills: Option<Arc<dyn SkillCatalog>>,
     rewind: Option<Arc<craft_application::services::RewindService>>,
     background: Option<Arc<dyn BackgroundControl>>,
+    memory: Option<Arc<craft_application::services::AgenticMemoryService>>,
     metrics: Option<MetricsRegistry>,
     relay: Option<RelayHandle>,
     sweeper: Option<SweeperHandle>,
@@ -158,6 +159,17 @@ impl ServerBuilder {
     #[must_use]
     pub fn background_control(mut self, background: Arc<dyn BackgroundControl>) -> Self {
         self.background = Some(background);
+        self
+    }
+
+    /// The agentic memory service behind `memory.*` (WP12). Without it those
+    /// methods answer `unsupported_capability`.
+    #[must_use]
+    pub fn memory_service(
+        mut self,
+        memory: Arc<craft_application::services::AgenticMemoryService>,
+    ) -> Self {
+        self.memory = Some(memory);
         self
     }
 
@@ -243,6 +255,7 @@ impl ServerBuilder {
             background: self
                 .background
                 .unwrap_or_else(|| Arc::new(UnavailableBackgroundControl)),
+            memory: self.memory,
             lifecycle: Arc::new(Lifecycle::new()),
             owner: tokio::sync::OnceCell::new(),
         });

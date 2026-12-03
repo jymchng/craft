@@ -16,7 +16,8 @@ Application            craft-application  (services + ports)         <- control 
 Domain                 craft-domain   \
                            ^           \
 Infrastructure         craft-storage, craft-provider, craft-execution, craft-git,
-adapters               craft-permissions, craft-tools, craft-skills, craft-workflows, craft-mcp
+adapters               craft-permissions, craft-tools, craft-skills, craft-workflows, craft-mcp,
+                       craft-memory (pure memory core)
                                                   ^
 Runtime                craft-runtime  (supervisor/scheduler/orchestrator + worker host)
 ```
@@ -59,6 +60,7 @@ the owning crate. All entries are **planned**.
 | Workflow engine | execution | `craft-workflows` (planned, wave 6) | Persistable workflow definitions and stepping | workflow runs (via gateway) |
 | Agent and session messaging | control (delivery, guards, idle watches) + execution (merge at the tool round, delivery mark, envelope) | `craft-application::services::messaging`, `craft-runtime` (`agent/steer.rs`, `context/envelope.rs`, gateway `put_item` delivery rule), `craft-tools::messaging`, `craft-daemon::adapters::messaging`; ADR 0023, `messaging.md` | `send_message` / `list_agents`, `session.peers` / `session.message.send` / `session.notify_when_idle` | `message` items; `Session::idle_watches` (session document) |
 | Checkpoints and rewind | control | `craft-application::services::rewind` (service, ports), `craft-storage` (migration 0004), `craft-daemon` (local file and blob adapters); ADR 0021, `checkpoints-and-rewind.md` | pre-image snapshots of file tools, retention, `session.rewind` / `session.checkpoints.list` / `files.changed` | `file_snapshots`, `file_snapshot_caveats`, `file_rewinds`; blobs under `<data>/snapshots/blobs` |
+| Agentic memory | control | `craft-domain::entities::memory` (aggregate), `craft-memory` (pure core: codec, sanitiser, links, claims, index renderer), `craft-application::ports::memory` (`MemoryRepository`, `MemoryService`), `craft-application::services::memory` (`AgenticMemoryService`: scope authorization, limits, provenance, `memory.*` events, export/import), `craft-storage` (migration 0020), `craft-server` (`memory.*` handlers); WP12, `memory.md` | durable, revisioned, scoped notes written by the model or the user; global change feed with cursors | `memory_entries`, `memory_revisions`, `memory_links`, `memory_claims`, `memory_changes`, `memory_feed` |
 | MCP client | execution | `craft-mcp` (implemented; see `docs/extensions/mcp.md`, ADR 0017) | MCP protocol client (stdio, Streamable HTTP), supervised server connections, MCP tools through the `Tool` trait | none (tool calls persist through `ToolRuntime`) |
 | Session DB, event store, checkpoint store | persistence | `craft-storage` | SQLx implementations of application ports | all relational data |
 | Artifact store | persistence | `craft-storage` initially | Blobs and large outputs by reference | `artifacts` |
@@ -96,6 +98,7 @@ flowchart BT
     permissions["craft-permissions"]
     tools["craft-tools"]
     skills["craft-skills"]
+    memory["craft-memory"]
     workflows["craft-workflows (wave 6)"]
     mcp["craft-mcp"]
     runtime["craft-runtime"]
@@ -106,6 +109,7 @@ flowchart BT
     cli["craft-cli (bin craft)"]
 
     application --> domain
+    application --> memory
     storage --> application
     provider --> domain
     execution --> domain
@@ -115,6 +119,7 @@ flowchart BT
     tools --> git
     tools --> permissions
     skills --> domain
+    memory --> domain
     workflows --> domain
     mcp --> tools
     mcp --> permissions

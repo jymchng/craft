@@ -1,0 +1,32 @@
+{
+  "causation_id": "cau_01a236f7-57ff-71c9-8529-794a84ca2385",
+  "correlation_id": "cor_01a236f7-57ff-71c9-8529-794926b30e11",
+  "event_id": "evt_01a236f7-57ff-71c9-8529-794b4779a0a4",
+  "event_type": "memory.restored",
+  "occurred_at": "2026-12-01T10:00:00Z",
+  "payload": {
+    "actor": "model",
+    "change_seq": 11,
+    "from_revision": 1,
+    "memory_id": "mem_01a236f7-57ff-71c9-8529-7946484751e8",
+    "name": "build-command",
+    "revision": 2,
+    "scope": {
+      "id": "prj_01a236f7-57ff-71c9-8529-7947ee2b0425",
+      "kind": "project"
+    },
+    "tainted_by": [
+      "http.fetch"
+    ],
+    "tool_execution_id": "tex_01a236f7-57ff-71c9-8529-79489fddcdd0",
+    "type": "project"
+  },
+  "recorded_at": "2026-12-01T10:00:00Z",
+  "runtime_generation": 2,
+  "runtime_id": "rtm_01a236f7-57ff-71c9-8529-794d452af2a6",
+  "schema_version": 1,
+  "sequence": 5,
+  "session_id": "ses_01926f1c-3b7a-7d2e-8c11-5a4b9e0f7d7d",
+  "timestamp": "2026-12-01T10:00:00Z",
+  "turn_id": "trn_01a236f7-57ff-71c9-8529-794ccf95eedb"
+}

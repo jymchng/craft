@@ -293,11 +293,14 @@ async fn serve(cli: &Cli, config: CraftConfig, paths: CraftPaths) -> Result<Exit
         .with_user_roots(craft_skills::user_roots_from_process_env())
         .with_user_lock(craft_skills::user_lock_from_process_env())
         .with_trust(trust);
+    let instruction_sources =
+        crate::adapters::operator_sources_from_process_env(&config.instructions);
     let mut builder = Daemon::builder(config, paths)
         .listen(cli.listen())
         .handle_signals(true)
         .redactor(redactor)
-        .skills(skills);
+        .skills(skills)
+        .instruction_sources(instruction_sources);
     if let Some(socket) = &cli.socket {
         builder = builder.socket(socket.clone());
     }

@@ -182,6 +182,27 @@ pub trait WorkerGateway: Send + Sync {
 
     /// Hand the lease back (graceful shutdown / drain).
     async fn release(&self, token: &FencingToken) -> PortResult<()>;
+
+    /// Record on-demand instruction activations of the token's session
+    /// (fenced, idempotent per session and path) and then append `events`
+    /// (the `instructions.loaded` notifications). Returns the appended
+    /// events. The activation rows are the authority; the events tell
+    /// clients (`Loaded docs/CLAUDE.md`).
+    ///
+    /// The default answers [`PortError::Unsupported`](super::PortError::Unsupported):
+    /// a gateway without an activation store keeps activations for the
+    /// current turn only.
+    async fn record_instruction_activations(
+        &self,
+        token: &FencingToken,
+        activations: Vec<super::InstructionActivation>,
+        events: Vec<NewEvent>,
+    ) -> PortResult<Vec<Event>> {
+        let _ = (token, activations, events);
+        Err(super::PortError::Unsupported(
+            "this gateway does not record instruction activations".to_owned(),
+        ))
+    }
 }
 
 /// Durable publication plus best-effort live fan-out.

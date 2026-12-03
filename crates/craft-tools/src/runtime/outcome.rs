@@ -142,6 +142,7 @@ impl OutcomeBuilder<'_> {
             error_code: code,
             truncated,
             duration_ms,
+            touched_paths: Vec::new(),
         }
     }
 
@@ -164,6 +165,7 @@ impl OutcomeBuilder<'_> {
             error_code: Some(code.to_owned()),
             truncated: false,
             duration_ms,
+            touched_paths: Vec::new(),
         }
     }
 }

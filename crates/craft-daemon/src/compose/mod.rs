@@ -33,10 +33,12 @@ pub mod workers;
 
 use std::sync::Arc;
 
-use craft_application::ports::{IdGenerator, RandomIdGenerator, UsageRepo};
+use craft_application::ports::{
+    IdGenerator, InstructionActivationRepo, RandomIdGenerator, UsageRepo,
+};
 use craft_application::services::{
-    Collaborators, ControlsConfig, MessagingLimits, ServiceContext, ServiceExtensions,
-    ServiceLimits, Services,
+    AgenticMemoryService, Collaborators, ControlsConfig, MessagingLimits, ServiceContext,
+    ServiceExtensions, ServiceLimits, Services,
 };
 use craft_config::{CraftConfig, CraftPaths, WorkerMode};
 use craft_domain::clock::{Clock, SystemClock};
@@ -49,10 +51,12 @@ use craft_server::ProcessControl;
 use craft_storage::SqliteStore;
 
 use crate::adapters::{
-    ExecutorWorkspaceInspector, ManagedProcessControl, ProcessEventRecorder, RegistryModelCatalog,
+    ExecutorInstructionFiles, ExecutorWorkspaceInspector, InstructionSettings,
+    ManagedProcessControl, ProcessEventRecorder, RedactorSecretDetector, RegistryModelCatalog,
     SkillsAdapter,
 };
 use crate::error::DaemonError;
+use craft_runtime::context::InstructionFiles;
 
 /// Wraps the turn runner the worker host drives. An embedding hook (tracing,
 /// fault injection in tests); the daemon binary never sets one.
@@ -71,8 +75,14 @@ pub struct ComposeOptions {
     /// See [`RunnerDecorator`].
     pub runner_decorator: Option<RunnerDecorator>,
     /// Agent Skills locations, trust and limits. The default has no user
-    /// locations and trusts no workspace (see [`skills`]).
+    /// locations and trusts no workspace (see [`skills`]). The workspace
+    /// trust decision is also the trust label of instruction files.
     pub skills: craft_skills::SkillsConfig,
+    /// Operator-owned instruction locations (managed and user `CLAUDE.md`,
+    /// user rules). The default has none, so embedders and tests never read
+    /// the real home directory; the daemon binary fills them from the
+    /// environment ([`crate::adapters::operator_sources_from_process_env`]).
+    pub instruction_sources: craft_instructions::OperatorSources,
 }
 
 impl Default for ComposeOptions {
@@ -83,6 +93,7 @@ impl Default for ComposeOptions {
             metrics: None,
             runner_decorator: None,
             skills: craft_skills::SkillsConfig::default(),
+            instruction_sources: craft_instructions::OperatorSources::default(),
         }
     }
 }
@@ -131,6 +142,9 @@ pub struct Composition {
     pub skills: SkillsAdapter,
     /// Checkpoints and rewind (ADR 0021).
     pub rewind: Arc<craft_application::services::RewindService>,
+    /// Agentic memory (WP12): the service behind `memory.*`, over the SQLite
+    /// store, refusing secrets with the shared redactor.
+    pub memory: Arc<AgenticMemoryService>,
 }
 
 impl std::fmt::Debug for Composition {
@@ -209,6 +223,18 @@ pub async fn build(
     let providers = providers::build(config, &redactor, Some(&metrics)).await?;
 
     let skills = skills::build(&options.skills);
+    // Instruction memory (WP12 T2): one adapter over the executors serves the
+    // runner's contributor and `instructions.resolve`.
+    let instruction_settings =
+        InstructionSettings::from_config(&config.instructions, options.instruction_sources.clone());
+    let instruction_files = Arc::new(ExecutorInstructionFiles::new(
+        Arc::clone(&execution.executors),
+        &config.execution,
+        &redactor,
+        instruction_settings.clone(),
+        options.skills.trust.clone(),
+    ));
+    let activations: Arc<dyn InstructionActivationRepo> = Arc::new(storage.store.clone());
     let usage: Arc<dyn UsageRepo> = Arc::new(storage.store.clone());
     // Session controls: model catalog, usage records and workspace views.
     let services = Services::new(Arc::clone(&ctx))
@@ -226,6 +252,11 @@ pub async fn build(
         // Replay and debugging: the replay-aware runner is installed by
         // `runtime::worker`, so executing replay modes are enabled here; export
         // bundles are sanitized with the shared redactor and stored as artifacts.
+        .with_instructions(
+            Arc::clone(&instruction_files) as _,
+            Some(Arc::clone(&activations)),
+            instruction_settings.enabled,
+        )
         .with_debugging(
             Some(Arc::new(craft_replay::ReplayCapability)),
             Some(Arc::new(craft_replay::RedactingSanitizer::new(Arc::clone(
@@ -236,6 +267,13 @@ pub async fn build(
         // Agent hub: feed, attention, preferences, activity and usage (ADR 0022).
         .with_hub_state(Arc::new(storage.store.clone()));
 
+    // Agentic memory: entries in the daemon database; secrets refused with the
+    // same redactor the logs use (it knows runtime-registered secrets).
+    let memory = Arc::new(
+        AgenticMemoryService::new(Arc::clone(&ctx), Arc::new(storage.store.clone()))
+            .with_detector(Arc::new(RedactorSecretDetector::new(Arc::clone(&redactor)))),
+    );
+
     // One fenced gateway for the worker(s) and the tools' live output.
     let gateway = runtime::store_gateway(
         &storage.ports,
@@ -243,6 +281,7 @@ pub async fn build(
         &clock,
         &ids,
         supervisor_config.lease_ttl,
+        activations,
     );
     // Background work (WP5): one hook, see `crate::background::compose`.
     let background = crate::background::compose(config, &ctx, &storage, &execution, &redactor);
@@ -257,6 +296,9 @@ pub async fn build(
         Arc::new(services.replay.clone()),
         Arc::new(gateway.clone()),
         checkpoints.hook.clone(),
+        instruction_settings
+            .enabled
+            .then(|| Arc::clone(&instruction_files) as Arc<dyn InstructionFiles>),
     )?;
     // Background tools (`run_in_background`, promotion, monitors) are
     // registered on the daemon's in-process tool runtime only: a
@@ -305,6 +347,7 @@ pub async fn build(
                 supervisor: &supervisor,
                 supervisor_config: &supervisor_config,
                 skills: &options.skills,
+                instructions: &instruction_settings,
             })?;
             (None, Some(pool))
         }
@@ -341,6 +384,7 @@ pub async fn build(
         mcp,
         skills,
         rewind: checkpoints.service,
+        memory,
     })
 }
 

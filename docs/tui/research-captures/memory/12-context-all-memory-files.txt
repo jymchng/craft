@@ -1,0 +1,42 @@
+# Observed (isolated hub, attached background session, 120 columns). Scrubbed.
+
+
+     Auto-compact window:  1m tokens
+
+     Custom agents · .claude/agents/
+
+     Project
+     └ memprobe-agent: 34 tokens
+
+     Memory files · /memory
+     ├ CLAUDE.md: 69 tokens
+     ├ docs/memprobe-style.md: 44 tokens
+     ├ docs/memprobe-depth2.md: 30 tokens
+     ├ docs/memprobe-depth3.md: 30 tokens
+     ├ docs/memprobe-depth4.md: 30 tokens
+     ├ .claude/rules/always-memprobe.md: 34 tokens
+     ├ CLAUDE.local.md: 27 tokens
+     └ ~/.cache/craft-ux-research/claude-config/projects/-root--cache-craft-ux-research-sandbox/memory/MEMORY.md: 36
+       tokens
+
+     Skills · /skills
+
+     Built-in
+     ├ dataviz: ~480 tokens
+     ├ claude-api: ~390 tokens
+     ├ code-review: ~280 tokens
+     ├ update-config: ~240 tokens
+     ├ run: ~120 tokens
+     ├ loop: ~120 tokens
+     ├ plugin-authoring: ~90 tokens
+     ├ workflow-authoring: ~80 tokens
+     ├ keybindings-help: ~80 tokens
+     ├ fewer-permission-prompts: ~60 tokens
+     ├ simplify: ~60 tokens
+     ├ security-review: ~30 tokens
+     └ init: ~20 tokens
+
+──────────────────────────────────────────────────────────────────────────────────────────────── memory-5 canary probe ─
+❯ 
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  ⏵⏵ accept edits on (shift+tab to cycle)

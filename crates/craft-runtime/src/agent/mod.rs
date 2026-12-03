@@ -16,6 +16,7 @@ mod checkpoint;
 mod compact;
 mod config;
 mod hooks;
+mod instructions;
 mod io;
 mod model;
 mod profile;

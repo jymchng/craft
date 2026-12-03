@@ -99,10 +99,8 @@ impl Cx<'_> {
                 let next = next_mode(self.shown_mode(), bypass);
                 self.ask_mode(session_id, next);
             }
-            AppCommand::SetPermissionMode(mode) => {
-                if self.modes_listed() {
-                    self.ask_mode(session_id, mode);
-                }
+            AppCommand::SetPermissionMode(mode) if self.modes_listed() => {
+                self.ask_mode(session_id, mode);
             }
             AppCommand::Plan(text) => {
                 if !self.modes_listed() {

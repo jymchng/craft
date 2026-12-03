@@ -17,6 +17,7 @@ use craft_config::CraftConfig;
 use craft_domain::ids::UserId;
 use craft_observability::{MetricsRegistry, Redactor};
 use craft_permissions::{ApprovalSink, PermissionBroker};
+use craft_runtime::context::InstructionFiles;
 use craft_tools::{ToolRegistry, ToolRuntime};
 
 use super::execution::Execution;
@@ -97,6 +98,7 @@ pub fn build(
     replay: Arc<dyn ReplayRecords>,
     live: Arc<dyn WorkerGateway>,
     file_hook: Option<Arc<dyn FileMutationHook>>,
+    instructions: Option<Arc<dyn InstructionFiles>>,
 ) -> Result<Tools, DaemonError> {
     let documents: Arc<dyn ConfigStore> = Arc::new(storage.store.clone());
     let approvals: Arc<dyn ApprovalSink> = Arc::new(DurableApprovalSink::new(
@@ -108,10 +110,10 @@ pub fn build(
     // per-sender guard windows.
     let messaging = MessagingService::new(Arc::clone(ctx));
     let ports = StackPorts {
-        conversation: Arc::new(RepoConversationSource::new(
-            ctx.ports.clone(),
-            Arc::clone(&execution.executors),
-        )),
+        conversation: Arc::new(
+            RepoConversationSource::new(ctx.ports.clone(), Arc::clone(&execution.executors))
+                .with_instruction_activations(Arc::new(storage.store.clone())),
+        ),
         tool_executions: Arc::clone(&ctx.ports.tool_executions),
         uow: Arc::clone(&ctx.ports.uow),
         artifacts: Arc::clone(&storage.artifacts) as _,
@@ -134,6 +136,7 @@ pub fn build(
         ),
         messaging: Arc::new(MessagingAdapter::with_service(messaging)),
         file_hook,
+        instructions,
     };
     let built = stack::tools(
         config,

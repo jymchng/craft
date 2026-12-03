@@ -158,6 +158,15 @@ impl DaemonBuilder {
         self
     }
 
+    /// Operator-owned instruction locations (managed and user `CLAUDE.md`,
+    /// user rules; default: none, see
+    /// [`ComposeOptions::instruction_sources`](crate::compose::ComposeOptions)).
+    #[must_use]
+    pub fn instruction_sources(mut self, sources: craft_instructions::OperatorSources) -> Self {
+        self.compose.instruction_sources = sources;
+        self
+    }
+
     /// Wrap the turn runner (embedding hook; see [`RunnerDecorator`]).
     #[must_use]
     pub fn runner_decorator(mut self, decorator: RunnerDecorator) -> Self {
@@ -458,6 +467,7 @@ impl Daemon {
             .skill_catalog(Arc::new(composition.skills.clone()))
             .rewind_service(Arc::clone(&composition.rewind))
             .background_control(composition.background.control())
+            .memory_service(Arc::clone(&composition.memory))
             .metrics_registry(composition.metrics.clone())
             .build()
             .map_err(|e| DaemonError::Server(e.to_string()))?

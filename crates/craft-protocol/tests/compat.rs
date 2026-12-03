@@ -194,7 +194,8 @@ fn event_catalog_matches_prd_section_8_3() {
     ];
     // craft additions after the PRD catalogs (see docs/api/compatibility.md):
     // permission modes, then checkpoints and rewind (ADR 0021), then
-    // background work (WP5, shared with craft-domain).
+    // background work (WP5, shared with craft-domain), messaging (WP11) and
+    // agentic memory (WP12).
     let craft = [
         "session.permission_mode.changed",
         "session.rewound",
@@ -209,6 +210,14 @@ fn event_catalog_matches_prd_section_8_3() {
         "message.delivered",
         "message.idle_watch.subscribed",
         "message.idle_watch.fired",
+        // agentic memory (WP12)
+        "memory.saved",
+        "memory.updated",
+        "memory.deleted",
+        "memory.restored",
+        "memory.linked",
+        "memory.recalled",
+        "memory.claim_failed",
     ];
     assert_eq!(
         event_types::ALL.len(),

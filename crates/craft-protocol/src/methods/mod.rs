@@ -51,8 +51,10 @@ mod event;
 mod execution;
 mod governance;
 mod hub;
+mod instructions;
 mod invocation;
 mod item;
+mod memory;
 mod messaging;
 mod permission;
 mod process;
@@ -79,8 +81,10 @@ pub use event::*;
 pub use execution::*;
 pub use governance::*;
 pub use hub::*;
+pub use instructions::*;
 pub use invocation::*;
 pub use item::*;
+pub use memory::*;
 pub use messaging::*;
 pub use permission::*;
 pub use process::*;
@@ -580,6 +584,8 @@ define_methods! {
     ToolList => "tool.list", ToolListParams, ToolListResult, A::Authenticated, I::ReadOnly;
     /// `skill.list`
     SkillList => "skill.list", CatalogScopeParams, SkillListResult, A::Authenticated, I::ReadOnly;
+    /// `instructions.resolve`: the instruction files (`CLAUDE.md` family) a session's requests carry.
+    InstructionsResolve => "instructions.resolve", InstructionsResolveParams, InstructionsResolveResult, A::Observer, I::ReadOnly;
     /// `workflow.list`
     WorkflowList => "workflow.list", CatalogScopeParams, WorkflowListResult, A::Authenticated, I::ReadOnly;
     /// `artifact.get`
@@ -669,6 +675,29 @@ define_methods! {
     RetentionSet => "retention.set", RetentionSetParams, RetentionResult, A::Owner, I::Natural;
     /// `redaction.request`: explicit, audited redaction or deletion.
     RedactionRequest => "redaction.request", RedactionRequestParams, RedactionRequestResult, A::Owner, I::Natural;
+    // ---- memory (WP12): agentic memory entries, history and change feed ----
+    /// `memory.list`: entries of the context's scopes (no bodies).
+    MemoryList => "memory.list", MemoryListParams, MemoryListResult, A::Observer, I::ReadOnly;
+    /// `memory.get`: one entry with its body and claim checks, optionally at a past revision.
+    MemoryGet => "memory.get", MemoryGetParams, MemoryResult, A::Observer, I::ReadOnly;
+    /// `memory.save`: create an entry (actor `user`); `already_exists` with near-duplicates.
+    MemorySave => "memory.save", MemorySaveParams, MemorySaveResult, A::Editor, I::Keyed;
+    /// `memory.update`: patch an entry (`expected_revision` precondition).
+    MemoryUpdate => "memory.update", MemoryUpdateParams, MemoryResult, A::Editor, I::Natural;
+    /// `memory.delete`: tombstone an entry (reversible).
+    MemoryDelete => "memory.delete", MemoryDeleteParams, MemoryResult, A::Editor, I::Natural;
+    /// `memory.restore`: a new revision copying an older one (also un-deletes).
+    MemoryRestore => "memory.restore", MemoryRestoreParams, MemoryResult, A::Editor, I::Natural;
+    /// `memory.revisions`: history of an entry with provenance.
+    MemoryRevisions => "memory.revisions", MemoryRevisionsParams, MemoryRevisionsResult, A::Observer, I::ReadOnly;
+    /// `memory.link`: add or remove an explicit edge.
+    MemoryLink => "memory.link", MemoryLinkParams, MemoryResult, A::Editor, I::Natural;
+    /// `memory.changes`: the durable change feed after a cursor (`cursor_expired` / `cursor_invalid` carry `resync_from`).
+    MemoryChanges => "memory.changes", MemoryChangesParams, MemoryChangesResult, A::Observer, I::ReadOnly;
+    /// `memory.export`: one scope in the Claude Code file layout.
+    MemoryExport => "memory.export", MemoryExportParams, MemoryExportResult, A::Observer, I::ReadOnly;
+    /// `memory.import`: files of the Claude Code layout into the context's scopes.
+    MemoryImport => "memory.import", MemoryImportParams, MemoryImportResult, A::Editor, I::Keyed;
 }
 
 /// The capability (and equally named principal grant) a method needs beyond its

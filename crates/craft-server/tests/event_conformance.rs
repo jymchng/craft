@@ -209,6 +209,12 @@ fn documented(t: EventType) -> Documented {
         T::MessageDelivered => doc!(we::MessageDeliveredPayload, Event),
         T::MessageIdleWatchSubscribed => doc!(we::IdleWatchSubscribedPayload, Event),
         T::MessageIdleWatchFired => doc!(we::IdleWatchFiredPayload, Event),
+        T::MemorySaved | T::MemoryUpdated | T::MemoryDeleted | T::MemoryRestored => {
+            doc!(we::MemoryChangedPayload, Event)
+        }
+        T::MemoryLinked => doc!(we::MemoryLinkedPayload, Event),
+        T::MemoryRecalled => doc!(we::MemoryRecalledPayload, Event),
+        T::MemoryClaimFailed => doc!(we::MemoryClaimFailedPayload, Event),
     }
 }
 

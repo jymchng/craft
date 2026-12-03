@@ -233,6 +233,17 @@ const CHECKPOINTS: &[(&str, Node)] = &[
     ("ignored_dirs", Node::Leaf),
 ];
 
+const MESSAGING: &[(&str, Node)] = &[
+    ("max_body_bytes", Node::Leaf),
+    ("rate_limit", Node::Leaf),
+    ("rate_window_secs", Node::Leaf),
+    ("duplicate_window_secs", Node::Leaf),
+    ("max_hops", Node::Leaf),
+    ("queue_cap", Node::Leaf),
+    ("idle_watch_ttl_secs", Node::Leaf),
+    ("max_idle_watches", Node::Leaf),
+];
+
 pub(crate) const ROOT: &[(&str, Node)] = &[
     ("config_version", Node::Leaf),
     ("server", Node::Table(SERVER)),
@@ -250,6 +261,7 @@ pub(crate) const ROOT: &[(&str, Node)] = &[
     ("shutdown", Node::Table(SHUTDOWN)),
     ("tui", Node::Table(TUI)),
     ("checkpoints", Node::Table(CHECKPOINTS)),
+    ("messaging", Node::Table(MESSAGING)),
 ];
 
 /// A deprecated configuration key.

@@ -1,0 +1,34 @@
+✻ Waiting for 1 background agent to finish
+
+❯ probe-peek-reply-1: when you report, also include the word kiwi.
+
+  Thought for 8s
+
+● Noted—I’ll include kiwi in the report after the completion notification.
+
+✻ Waiting for 1 background agent to finish
+
+› Message from @general-purpose (ctrl+o to expand)
+
+  Thought for 22s
+
+● I received probe-hubtest-from-child as an agent-message; I’m still waiting for the completion notification. I’ll
+  include kiwi in the final report.
+
+● Agent "Read long file and message parent" finished · 53s
+
+● I received these messages, in order:
+  1. probe-hubtest-from-child — delivered as an agent-message.
+  2. long-done2 — delivered in the task completion notification.
+
+  kiwi
+
+✻ Crunched for 1m 40s · done 6:07 AM
+
+※ recap: The goal is to test background-agent messaging and notifications; the latest agent completed and reported
+  probe-hubtest-from-child and long-done2. Next, wait for your next instruction. (turn off recaps in /config)
+
+───────────────────────────────────────────────────────────────────────────────────────────────── craft-ux-probe-alpha ─
+❯ 
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  ⏸ manual mode on · ? for shortcuts

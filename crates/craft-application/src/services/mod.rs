@@ -24,6 +24,7 @@ pub mod event;
 pub mod external;
 pub mod facade;
 pub mod hub;
+pub mod messaging;
 pub mod orchestration;
 pub mod overview;
 pub mod permission;
@@ -81,6 +82,10 @@ pub use facade::{ServiceExtensions, Services};
 pub use hub::{
     CloseReason, EphemeralEvent, EphemeralStats, ResyncReason, SubscribeRequest, Subscription,
     SubscriptionFilter, SubscriptionFrame, SubscriptionHub,
+};
+pub use messaging::{
+    IdleWatchView, MessageOrigin, MessagingLimits, MessagingService, PeerDirectory, PeerEntry,
+    SendMessage, SentMessage,
 };
 pub use orchestration::{
     ChildActivity, ChildInspection, ChildOutcome, ChildStop, ChildView, ChildWorktree,

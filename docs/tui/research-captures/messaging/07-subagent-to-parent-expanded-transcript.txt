@@ -1,0 +1,40 @@
+
+
+∴ Waiting for input
+
+∴ Waiting.
+
+∴ Waiting for notification
+
+∴ Waiting.
+
+∴ Waiting for completion
+
+∴ Awaiting completion notification
+
+  Awaiting completion notification
+
+                                                                                                    06:01 AM gpt-6-luna
+● The subagent is still running; I’ll report its messages once its completion notification arrives.
+
+✻ Cooked for 1m 19s · done 6:01 AM
+
+› Message from general-purpose
+  probe-sub2parent-1 halfway there
+
+› Message from general-purpose
+  probe-sub2parent-2 done reading
+
+∴ Awaiting completion notification
+
+∴ Waiting for next event
+
+∴ Waiting for completion notice
+
+  Awaiting completion notice
+
+                                                                                                    06:01 AM gpt-6-luna
+● So far, in order, I received:
+
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  Showing detailed transcript · ctrl+o to toggle · ↑/↓ to scroll · v to open in vi · ? for shortcuts            verbose

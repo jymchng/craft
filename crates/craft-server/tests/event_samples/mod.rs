@@ -489,6 +489,38 @@ pub fn sample_prd04(t: EventType) -> EventPayload {
             forced_conflicts: 0,
             shell_caveat: true,
         }),
+        T::MessageSent => P::MessageSent(MessageSentPayload {
+            message_id: ItemId::new(),
+            from: craft_domain::entities::MessageSender {
+                kind: craft_domain::entities::SenderKind::Agent,
+                session_id: Some(SessionId::new()),
+                name: "alpha".into(),
+            },
+            to_session_id: SessionId::new(),
+            turn_id: TurnId::new(),
+            outcome: craft_domain::entities::DeliveryOutcome::Queued,
+            reply_to: None,
+        }),
+        T::MessageDelivered => P::MessageDelivered(MessageDeliveredPayload {
+            message_id: ItemId::new(),
+            from_session_id: Some(SessionId::new()),
+            delivered_at: Utc.with_ymd_and_hms(2026, 12, 2, 7, 48, 0).unwrap(),
+        }),
+        T::MessageIdleWatchSubscribed => {
+            P::MessageIdleWatchSubscribed(IdleWatchSubscribedPayload {
+                watch_id: "w1".into(),
+                subscriber_session_id: SessionId::new(),
+                target_session_id: SessionId::new(),
+                expires_at: Utc.with_ymd_and_hms(2026, 12, 2, 19, 48, 0).unwrap(),
+            })
+        }
+        T::MessageIdleWatchFired => P::MessageIdleWatchFired(IdleWatchFiredPayload {
+            watch_id: "w1".into(),
+            subscriber_session_id: SessionId::new(),
+            target_session_id: SessionId::new(),
+            reason: IdleWatchEnd::Idle,
+            notice_message_id: Some(ItemId::new()),
+        }),
         T::SnapshotPruned => P::SnapshotPruned(SnapshotPrunedPayload {
             turn_ids: vec![TurnId::new()],
             snapshots: 3,

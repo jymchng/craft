@@ -53,6 +53,13 @@ and `file_rewinds` for checkpoints and rewind. It is purely additive and indepen
 2 and 3; SQLx applies every missing version in order. Pre-image bytes are not stored in SQLite but as content-addressed
 blobs under `<data>/snapshots/blobs` (see `docs/architecture/checkpoints-and-rewind.md`).
 
+Agent and session messaging (ADR 0023) needs **no schema change**: a message is an `items` row
+of kind `message` (the `kind` column has no check constraint and the payload lives in `doc`),
+and pending `notify_when_idle` subscriptions are the `idle_watches` field of the session
+document (`sessions.doc`, serde-defaulted, omitted when empty). Rows written before the field
+existed read as "no watches"; an older binary rewriting a session drops pending watches (they
+are one-shot notices, not user data).
+
 ```mermaid
 erDiagram
     projects ||--o{ workspaces : "FK"

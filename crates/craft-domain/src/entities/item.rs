@@ -35,6 +35,7 @@ use serde::{Deserialize, Serialize};
 
 use super::approval::DecisionKind;
 use super::common::ErrorInfo;
+use super::message::MessagePayload;
 use super::redaction::RedactionRecord;
 use crate::errors::{ConflictError, DomainResult, ValidationError};
 use crate::ids::{
@@ -288,11 +289,14 @@ pub enum ItemKind {
     Error,
     /// A status update.
     StatusUpdate,
+    /// A message from another session, an agent or the daemon (never from
+    /// the user; see [`MessagePayload`]).
+    Message,
 }
 
 impl ItemKind {
     /// Every kind.
-    pub const ALL: [ItemKind; 17] = [
+    pub const ALL: [ItemKind; 18] = [
         Self::UserMessage,
         Self::AssistantMessage,
         Self::ReasoningSummary,
@@ -310,6 +314,7 @@ impl ItemKind {
         Self::Attachment,
         Self::Error,
         Self::StatusUpdate,
+        Self::Message,
     ];
 
     /// Whether items of this kind carry streamable text.
@@ -608,6 +613,8 @@ pub enum ItemPayload {
     Error(ErrorItemPayload),
     /// See [`StatusUpdatePayload`].
     StatusUpdate(StatusUpdatePayload),
+    /// See [`MessagePayload`].
+    Message(MessagePayload),
 }
 
 impl ItemPayload {
@@ -632,6 +639,7 @@ impl ItemPayload {
             Self::Attachment(_) => ItemKind::Attachment,
             Self::Error(_) => ItemKind::Error,
             Self::StatusUpdate(_) => ItemKind::StatusUpdate,
+            Self::Message(_) => ItemKind::Message,
         }
     }
 
@@ -692,6 +700,7 @@ impl ItemPayload {
             Self::Attachment(a) => a.name.clear(),
             Self::Error(e) => e.error.message.clear(),
             Self::StatusUpdate(s) => s.message.clear(),
+            Self::Message(m) => m.body.clear(),
             // Identifier-only payloads carry no content.
             Self::ApprovalRequest(_) | Self::ApprovalResponse(_) => {}
         }

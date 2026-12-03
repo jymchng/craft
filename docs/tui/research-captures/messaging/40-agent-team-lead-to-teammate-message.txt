@@ -1,0 +1,24 @@
+# Agent teams: lead messages an idle teammate. The teammate row reappears in the panel and runs; the reply is a collapsed 'Message from @<teammate>' line plus 'Teammate @tm-critic finished'. Observed. Ids omitted.
+
+  {"success":true,"message":"Message sent to tm-critic's inbox. If tm-critic is busy, it will not see this message until
+  its current turn ends.","msg_id":"<id>","routing":{"sender":"team-lead","target":"@tm
+  -critic","targetColor":"green","summary":"Send ping to critic","content":"team-msg-3 from lead: reply with the word
+  pong3 t…"}}
+› Message from @tm-critic (ctrl+o to expand)
+● Teammate @tm-critic finished
+  pong3
+● tm-critic replied:
+  <teammate-message teammate_id="tm-critic" color="green" summary="pong3">
+  pong3
+  </teammate-message>
+  <teammate-message teammate_id="tm-critic" color="green">
+  {"type":"idle_notification","from":"tm-critic","timestamp":"2026-12-02T07:01:10.191Z","idleReason":"available","result
+  ":"pong3"}
+  </teammate-message>
+  0/2 tasks done
+  ◻ Read README and message critic
+  ◻ Wait for researcher and reply
+────────────────────────────────────────────────────────────────────────────────────────────── teamlead ready response ─
+❯ 
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  ⏸ manual mode on · ← 1 agent · ctrl+t to hide tasks

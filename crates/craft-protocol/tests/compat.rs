@@ -204,6 +204,11 @@ fn event_catalog_matches_prd_section_8_3() {
         "monitor.started",
         "monitor.output",
         "monitor.ended",
+        // agent and session messaging (WP11, ADR 0023)
+        "message.sent",
+        "message.delivered",
+        "message.idle_watch.subscribed",
+        "message.idle_watch.fired",
     ];
     assert_eq!(
         event_types::ALL.len(),

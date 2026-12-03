@@ -35,6 +35,7 @@ mod execution;
 mod hub;
 mod invocation;
 mod item;
+mod messaging;
 mod permission;
 mod process;
 mod project;
@@ -89,6 +90,9 @@ pub(crate) async fn route(call: &Call<'_>, request: Request) -> HandlerResult<Re
         Request::MonitorList(_) | Request::MonitorStop(_) | Request::ToolBackground(_)
     ) {
         return background::handle(call, request).await;
+    }
+    if messaging::handles(&request) {
+        return messaging::handle(call, request).await;
     }
     match request.method().namespace() {
         "system" => system::handle(call, request).await,

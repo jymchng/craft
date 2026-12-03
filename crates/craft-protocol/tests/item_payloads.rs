@@ -117,6 +117,22 @@ fn samples() -> Vec<(ItemKind, Value)> {
             ItemKind::StatusUpdate,
             json!({ "message": "compacting", "phase": "context" }),
         ),
+        (
+            ItemKind::Message,
+            json!({
+                "from": {
+                    "kind": "agent",
+                    "session_id": "ses_01926f1c-3b7a-7d2e-8c11-5a4b9e0f7d21",
+                    "name": "alpha"
+                },
+                "to": "ses_01926f1c-3b7a-7d2e-8c11-5a4b9e0f7d22",
+                "body": "ping",
+                "reply_to": "itm_01926f1c-3b7a-7d2e-8c11-5a4b9e0f7d23",
+                "delivered_at": "2026-12-02T07:48:00Z",
+                "relation": "peer",
+                "hops": 1
+            }),
+        ),
     ]
 }
 

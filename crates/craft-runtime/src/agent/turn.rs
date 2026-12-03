@@ -303,6 +303,7 @@ impl<'a> TurnRun<'a> {
             );
 
             let (built, specs) = self.build_context().await?;
+            self.acknowledge_messages().await?;
             let output = self
                 .call_model(&built, &specs)
                 .instrument(span.clone())

@@ -1,0 +1,12 @@
+  Thought for 6s
+  ⎿  Not sent — no agent named 'nonexistent-probe-agent' is reachable.
+
+● {"success":false,"message":"No agent named 'nonexistent-probe-agent' is reachable.\nUse ListAgents to see everyone you
+  can message."}
+
+✻ Cooked for 18s · done 6:05 AM
+
+───────────────────────────────────────────────────────────────────────────────────────────────── craft-ux-probe-alpha ─
+❯ 
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  ⏸ manual mode on · ? for shortcuts

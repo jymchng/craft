@@ -51,6 +51,8 @@ pub struct CraftConfig {
     pub tui: TuiSettings,
     /// File snapshots for checkpoints and rewind (`[checkpoints]`, ADR 0021).
     pub checkpoints: CheckpointsConfig,
+    /// Agent and session messaging guards (`[messaging]`, WP11).
+    pub messaging: MessagingConfig,
 }
 
 impl Default for CraftConfig {
@@ -72,6 +74,7 @@ impl Default for CraftConfig {
             shutdown: ShutdownConfig::default(),
             tui: TuiSettings::default(),
             checkpoints: CheckpointsConfig::default(),
+            messaging: MessagingConfig::default(),
         }
     }
 }
@@ -1020,6 +1023,46 @@ impl Default for CheckpointsConfig {
             max_session_bytes: 256 * 1024 * 1024,
             skip_binary: false,
             ignored_dirs: vec![".git".to_owned()],
+        }
+    }
+}
+
+/// Agent and session messaging guards (`[messaging]`, WP11). Resource
+/// guards only: they apply equally to every session and never narrow what a
+/// session may do.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct MessagingConfig {
+    /// Largest message body in bytes (at most 262144).
+    pub max_body_bytes: u64,
+    /// Messages one sender may send per `rate_window_secs` (0 = no limit).
+    pub rate_limit: u32,
+    /// Window of the rate limit, in seconds.
+    pub rate_window_secs: u64,
+    /// The same body from one sender to one recipient within this many
+    /// seconds is refused as a duplicate (0 = off).
+    pub duplicate_window_secs: u64,
+    /// Longest agent-to-agent chain without user input.
+    pub max_hops: u32,
+    /// Most unread messages one recipient holds.
+    pub queue_cap: u32,
+    /// Lifetime of a `notify_when_idle` subscription, in seconds.
+    pub idle_watch_ttl_secs: u64,
+    /// Most pending idle subscriptions on one watched session.
+    pub max_idle_watches: u32,
+}
+
+impl Default for MessagingConfig {
+    fn default() -> Self {
+        Self {
+            max_body_bytes: 64 * 1024,
+            rate_limit: 30,
+            rate_window_secs: 60,
+            duplicate_window_secs: 10,
+            max_hops: 20,
+            queue_cap: 50,
+            idle_watch_ttl_secs: 12 * 60 * 60,
+            max_idle_watches: 32,
         }
     }
 }

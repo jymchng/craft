@@ -230,6 +230,19 @@ See `background-work.md` for when these are emitted.
 | `files.restored` | `FilesRestoredPayload` |
 | `snapshot.pruned` | `SnapshotPrunedPayload` |
 
+### Messaging events (WP11, ADR 0023)
+
+| Wire name | Payload |
+|---|---|
+| `message.sent` | `MessageSentPayload` |
+| `message.delivered` | `MessageDeliveredPayload` |
+| `message.idle_watch.subscribed` | `IdleWatchSubscribedPayload` |
+| `message.idle_watch.fired` | `IdleWatchFiredPayload` |
+
+These share the `message.*` category with the transcript-projection events
+(`message.created` …) but are a separate family: they describe messages **between
+sessions**, are durable, and need no capability.
+
 ### Replay events (PRD 04)
 
 | Event type | Payload struct |

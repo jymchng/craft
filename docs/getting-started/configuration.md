@@ -356,6 +356,23 @@ File snapshots for `session.rewind` (`docs/architecture/checkpoints-and-rewind.m
 | `skip_binary` | boolean | `false` | Record binary files as not restorable instead of storing them. |
 | `ignored_dirs` | list of strings | `[".git"]` | Paths below a directory with one of these names are never snapshotted. |
 
+### `[messaging]`
+
+Guards of agent and session messaging (`docs/architecture/messaging.md`, ADR 0023).
+Resource guards only: they apply equally to every session and never narrow what a
+session may do.
+
+| Key | Type | Default | Description |
+|-----|------|---------|-------------|
+| `max_body_bytes` | integer | `65536` | Largest message body (1 to 262144). Larger sends are refused with `too_large`. |
+| `rate_limit` | integer | `30` | Messages one sender may send per `rate_window_secs` (`0`: no limit). |
+| `rate_window_secs` | integer | `60` | Window of the rate limit (>= 1). |
+| `duplicate_window_secs` | integer | `10` | The same body from one sender to one recipient within this window is refused as `duplicate` (`0`: off). |
+| `max_hops` | integer | `20` | Longest agent-to-agent chain without user input; further sends are refused with `loop_detected` (>= 1). |
+| `queue_cap` | integer | `50` | Most unread messages one recipient holds; further sends are refused with `queue_full` (>= 1). |
+| `idle_watch_ttl_secs` | integer | `43200` | Lifetime of a `notify_when_idle` subscription (>= 1). |
+| `max_idle_watches` | integer | `32` | Most pending idle subscriptions on one watched session (>= 1). |
+
 ## Example
 
 ```toml

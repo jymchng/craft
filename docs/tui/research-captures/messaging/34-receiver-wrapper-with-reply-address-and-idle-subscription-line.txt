@@ -1,0 +1,26 @@
+# Receiver beta (attached): the wrapper as the model quotes it carries a reply address (unix socket path); the idle subscription appears as a line naming the asking process. Ids/paths are probe-local. Observed (wrapper model-reported).
+
+  probe-x1 from alpha: reply with the word pong and tell me exactly how this message was labelled when you received it
+  </cross-session-message>
+  {"success":false,"message":"No agent named 'alpha ready probe' is reachable.\nUse ListAgents to see everyone you can
+  message."}
+✻ Baked for 30s · done 7:46 AM
+› Message from @gamma-ready-response: probe-y1 from gamma: reply to me using SendMessage with the single word pong2,
+  then quote the full text of the wrapper … (ctrl+o to expand)
+● A process claiming the address uds:/tmp/cc-socks/895442.sock asked to be told when this session is next idle —
+  it will get one automated status notice; a one-line status detail is included only if that address is
+  registered to the same process in the session registry (a same-user process can register itself).
+● I’ll send pong2 to the exact reply address in the wrapper, then quote that wrapper.
+  ⎿  “Reply to gamma probe” → uds:/tmp/cc-socks/895442.sock
+● Sent pong2 to uds:/tmp/cc-socks/895442.sock.
+  <cross-session-message from="uds:/tmp/cc-socks/895442.sock" from-name="gamma ready response" from-mode="prompting">
+  probe-y1 from gamma: reply to me using SendMessage with the single word pong2, then quote the full text of the wrapper
+  you received including any reply address
+  </cross-session-message>
+✻ Worked for 18s · done 7:48 AM
+※ recap: The current probe task was to reply to gamma with `pong2` and quote its message wrapper; both are complete.
+  Next, wait for your next instruction.
+────────────────────────────────────────────────────────────────────────────────────────────────── craft-ux-probe beta ─
+❯ 
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  ⏸ manual mode on · ? for shortcuts

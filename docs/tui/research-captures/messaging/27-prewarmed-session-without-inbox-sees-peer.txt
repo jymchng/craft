@@ -1,0 +1,14 @@
+# Probe alpha was dispatched together with beta but ran in a worker created BEFORE the /tmp fix and the supervisor relaunch: it still prints the
+# socket warning (no inbox), yet its ListAgents lists beta, the session that has an inbox. Listing needs no inbox of its own. Observed.
+
+ ▝▝   ▝▝   <user> · <sandbox>
+⚠ Cross-session messaging is off: its socket directory could not be set up: '/tmp' is not owned by you or root (owner
+  1000:1000, mode 1777) — use a private directory (XDG_RUNTIME_DIR / CLAUDE_CODE_TMPDIR), or pass
+  --messaging-socket-path · restart with --debug-file <path> to write a debug log explaining why
+❯ craft-ux-probe: alpha. Reply with exactly the word ready and then stop. Do nothing else.
+● ready
+✻ Brewed for 9s · done 7:39 AM
+❯ Call ListAgents once and quote its raw result verbatim in a code block. Then stop.
+● Peer sessions (1):
+    craft-ux-probe beta [25bdbf]  ·  says it was 29486ab1 until 1m ago  ·  bg  ·  idle  ·  started 2m ago
+✻ Cooked for 12s · done 7:41 AM

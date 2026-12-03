@@ -41,6 +41,7 @@ use craft_domain::state::{ProcessStatus, ProviderInvocationStatus, ToolExecution
 use craft_permissions::{ApprovalRecord, PolicyRule, RequestScope};
 use craft_tools::ToolError;
 use craft_tools::delegation::{DelegationCaller, DelegationRequest};
+use craft_tools::messaging::OutgoingMessage;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
@@ -535,6 +536,19 @@ pub enum WorkerRequest {
         /// Message.
         message: String,
     },
+    // -- messaging tools (WP11) --
+    /// `MessagingBackend::send`. Answered with a [`WireToolResult`].
+    MessageSend {
+        /// The calling tool invocation (of an assigned session).
+        caller: DelegationCaller,
+        /// The message.
+        message: OutgoingMessage,
+    },
+    /// `MessagingBackend::list`. Answered with a [`WireToolResult`].
+    MessageListAgents {
+        /// The calling tool invocation.
+        caller: DelegationCaller,
+    },
     // -- usage --
     /// `ProviderUsageSink::record_usage`.
     UsageRecord {
@@ -601,6 +615,8 @@ impl WorkerRequest {
             Self::DelegationTakeResult { .. } => "delegation_take_result",
             Self::DelegationStatus { .. } => "delegation_status",
             Self::DelegationMessage { .. } => "delegation_message",
+            Self::MessageSend { .. } => "message_send",
+            Self::MessageListAgents { .. } => "message_list_agents",
             Self::UsageRecord { .. } => "usage_record",
             Self::UsageSessionTotals { .. } => "usage_session_totals",
             Self::WorkspaceGet { .. } => "workspace_get",

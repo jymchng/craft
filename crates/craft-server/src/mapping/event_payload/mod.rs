@@ -321,6 +321,10 @@ impl Needs {
             | P::MonitorStarted(_)
             | P::MonitorOutput(_)
             | P::MonitorEnded(_)
+            | P::MessageSent(_)
+            | P::MessageDelivered(_)
+            | P::MessageIdleWatchSubscribed(_)
+            | P::MessageIdleWatchFired(_)
             | P::Unknown(_) => {}
             P::ReplayCreated(p) => {
                 self.replays.insert(p.replay_id);

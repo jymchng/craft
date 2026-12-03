@@ -268,6 +268,9 @@ api_namespaces! {
         rewind => "session.rewind", SessionRewind(m::SessionRewindParams) -> m::SessionRewindResult;
         checkpoints_list => "session.checkpoints.list", SessionCheckpointsList(m::SessionCheckpointsListParams) -> m::SessionCheckpointsListResult;
         mark_seen => "session.mark_seen", SessionMarkSeen(m::SessionMarkSeenParams) -> m::SessionMarkSeenResult;
+        peers => "session.peers", SessionPeers(m::SessionPeersParams) -> m::SessionPeersResult;
+        send_message => "session.message.send", SessionMessageSend(m::SessionMessageSendParams) -> m::SessionMessageSendResult;
+        notify_when_idle => "session.notify_when_idle", SessionNotifyWhenIdle(m::SessionNotifyWhenIdleParams) -> m::SessionNotifyWhenIdleResult;
     }
     files => FilesApi, "files" {
         changed => "files.changed", FilesChanged(m::FilesChangedParams) -> m::FilesChangedResult;

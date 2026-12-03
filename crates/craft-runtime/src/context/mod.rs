@@ -19,6 +19,7 @@ use thiserror::Error;
 pub mod compaction;
 pub mod contributors;
 pub mod engine;
+pub mod envelope;
 pub mod groups;
 pub mod source;
 pub mod strategies;

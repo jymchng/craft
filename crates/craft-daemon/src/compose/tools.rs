@@ -12,7 +12,7 @@ use chrono::{DateTime, Utc};
 use craft_application::ports::{
     ConfigStore, FileMutationHook, ReplayRecords, ToolHost, UsageRepo, WorkerGateway,
 };
-use craft_application::services::ServiceContext;
+use craft_application::services::{MessagingService, ServiceContext};
 use craft_config::CraftConfig;
 use craft_domain::ids::UserId;
 use craft_observability::{MetricsRegistry, Redactor};
@@ -23,8 +23,9 @@ use super::execution::Execution;
 use super::stack::{self, StackExecution, StackPorts, StackShared, grant_limits};
 use super::storage::Storage;
 use crate::adapters::{
-    DurableApprovalSink, OrchestrationBackend, PolicyAdmin, RepoConversationSource,
-    StoreEventPublisher, StoreUsageSink, StoredPolicyStore, configured_rules,
+    DurableApprovalSink, MessagingAdapter, OrchestrationBackend, PolicyAdmin,
+    RepoConversationSource, StoreEventPublisher, StoreUsageSink, StoredPolicyStore,
+    configured_rules,
 };
 use crate::error::DaemonError;
 
@@ -103,6 +104,9 @@ pub fn build(
         Arc::clone(&documents),
     ));
     let usage: Arc<dyn UsageRepo> = Arc::new(storage.store.clone());
+    // One messaging service for both tool families, so they share the
+    // per-sender guard windows.
+    let messaging = MessagingService::new(Arc::clone(ctx));
     let ports = StackPorts {
         conversation: Arc::new(RepoConversationSource::new(
             ctx.ports.clone(),
@@ -120,11 +124,15 @@ pub fn build(
         )),
         spans: Arc::clone(&ctx.ports.spans),
         replay,
-        delegation: Arc::new(OrchestrationBackend::new(
-            Arc::clone(ctx),
-            usage,
-            stack::delegation_agent_types(config)?,
-        )),
+        delegation: Arc::new(
+            OrchestrationBackend::new(
+                Arc::clone(ctx),
+                usage,
+                stack::delegation_agent_types(config)?,
+            )
+            .with_messaging(messaging.clone()),
+        ),
+        messaging: Arc::new(MessagingAdapter::with_service(messaging)),
         file_hook,
     };
     let built = stack::tools(

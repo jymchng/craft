@@ -383,6 +383,13 @@ define_events! {
     MonitorStarted => ("monitor.started", MonitorStartedPayload, Process),
     MonitorOutput => ("monitor.output", MonitorOutputPayload, Process),
     MonitorEnded => ("monitor.ended", MonitorEndedPayload, Process),
+    // Agent and session messaging (WP11, docs/architecture/messaging.md)
+    MessageSent => ("message.sent", MessageSentPayload, Message),
+    MessageDelivered => ("message.delivered", MessageDeliveredPayload, Message),
+    MessageIdleWatchSubscribed => (
+        "message.idle_watch.subscribed", IdleWatchSubscribedPayload, Message
+    ),
+    MessageIdleWatchFired => ("message.idle_watch.fired", IdleWatchFiredPayload, Message),
 }
 
 impl EventType {
@@ -527,6 +534,14 @@ mod tests {
         "monitor.ended",
     ];
 
+    /// The messaging additions (WP11), after the rewind set.
+    const MESSAGING_EVENT_NAMES: &[&str] = &[
+        "message.sent",
+        "message.delivered",
+        "message.idle_watch.subscribed",
+        "message.idle_watch.fired",
+    ];
+
     #[test]
     fn catalog_matches_prd_exactly() {
         let catalog: Vec<&str> = EventType::ALL.iter().map(|t| t.as_str()).collect();
@@ -536,6 +551,7 @@ mod tests {
             .chain(CRAFT_EVENT_NAMES)
             .chain(REWIND_EVENT_NAMES)
             .chain(BACKGROUND_EVENT_NAMES)
+            .chain(MESSAGING_EVENT_NAMES)
             .copied()
             .collect();
         assert_eq!(catalog, expected);
@@ -543,7 +559,10 @@ mod tests {
         assert_eq!(PRD04_EVENT_NAMES.len(), 35);
         assert_eq!(
             EventType::ALL.len(),
-            85 + CRAFT_EVENT_NAMES.len() + REWIND_EVENT_NAMES.len() + BACKGROUND_EVENT_NAMES.len()
+            85 + CRAFT_EVENT_NAMES.len()
+                + REWIND_EVENT_NAMES.len()
+                + BACKGROUND_EVENT_NAMES.len()
+                + MESSAGING_EVENT_NAMES.len()
         );
     }
 

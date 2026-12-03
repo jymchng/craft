@@ -81,14 +81,20 @@ fn registry_counts_and_dispatch_for_the_new_methods() {
     // additions (`session.set_permission_mode`, `permission.list_policies`),
     // the 3 checkpoint-and-rewind methods (ADR 0021), `auth.token.list`, the
     // 6 agent-hub methods (see golden_hub.rs, ADR 0022),
-    // `agent.definitions.list` and the 3 background-work methods.
+    // `agent.definitions.list`, the 3 background-work methods and the 3
+    // messaging methods (WP11, ADR 0023).
     let background = ["monitor.list", "monitor.stop", "tool.background"];
-    for name in background {
+    let messaging = [
+        "session.peers",
+        "session.message.send",
+        "session.notify_when_idle",
+    ];
+    for name in background.iter().chain(&messaging) {
         assert!(name.parse::<Method>().is_ok(), "{name}");
     }
     assert_eq!(
         Method::ALL.len(),
-        87 + NEW_METHODS.len() + 7 + 2 + 3 + 1 + 6 + 1 + background.len()
+        87 + NEW_METHODS.len() + 7 + 2 + 3 + 1 + 6 + 1 + background.len() + messaging.len()
     );
     for name in NEW_METHODS {
         let method: Method = name.parse().unwrap();
@@ -335,8 +341,8 @@ fn event_catalog_is_unique_well_formed_and_categorized() {
     assert_eq!(unique.len(), event_types::ALL.len());
     // PRD 01, PRD 04, then craft additions (`session.permission_mode.changed`,
     // then `session.rewound`, `files.restored`, `snapshot.pruned`, then the 4
-    // background-work types).
-    assert_eq!(event_types::ALL.len(), 50 + 35 + 1 + 3 + 4);
+    // background-work types, then the 4 messaging events of WP11).
+    assert_eq!(event_types::ALL.len(), 50 + 35 + 1 + 3 + 4 + 4);
     for ty in event_types::ALL {
         assert!(event_types::category(ty).is_some(), "{ty}");
         assert_eq!(*ty, ty.to_ascii_lowercase());
@@ -535,7 +541,12 @@ fn display_text_never_fails_for_any_modality() {
 
 #[test]
 fn message_lifecycle_states_and_entry_kinds_are_complete() {
-    assert_eq!(TranscriptEntryKind::KNOWN.len(), 15, "PRD 04 section 5.2");
+    // 15 from PRD 04 section 5.2, plus `session_message` (WP11).
+    assert_eq!(
+        TranscriptEntryKind::KNOWN.len(),
+        16,
+        "PRD 04 section 5.2 + WP11"
+    );
     for k in [
         "user_message",
         "assistant_message",

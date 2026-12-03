@@ -123,6 +123,20 @@ fn every_payload() -> Vec<ItemPayload> {
         ItemPayload::StatusUpdate(StatusUpdatePayload {
             message: secret.into(),
         }),
+        ItemPayload::Message(craft_domain::entities::MessagePayload {
+            from: craft_domain::entities::MessageSender {
+                kind: craft_domain::entities::SenderKind::Agent,
+                session_id: Some(SessionId::new()),
+                name: "beta".into(),
+            },
+            to: SessionId::new(),
+            body: secret.into(),
+            reply_to: None,
+            delivered_at: None,
+            relation: None,
+            hops: 1,
+            message_type: craft_domain::entities::MessageType::Message,
+        }),
     ]
 }
 

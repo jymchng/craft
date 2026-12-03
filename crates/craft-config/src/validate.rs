@@ -896,6 +896,27 @@ impl CraftConfig {
                 ));
             }
         }
+        let m = &self.messaging;
+        if m.max_body_bytes == 0 || m.max_body_bytes > 256 * 1024 {
+            out.push(Diagnostic::error(
+                "messaging.max_body_bytes",
+                "must be between 1 and 262144",
+            ));
+        }
+        for (name, v) in [
+            ("rate_window_secs", m.rate_window_secs),
+            ("max_hops", u64::from(m.max_hops)),
+            ("queue_cap", u64::from(m.queue_cap)),
+            ("idle_watch_ttl_secs", m.idle_watch_ttl_secs),
+            ("max_idle_watches", u64::from(m.max_idle_watches)),
+        ] {
+            if v == 0 {
+                out.push(Diagnostic::error(
+                    format!("messaging.{name}"),
+                    "must be at least 1",
+                ));
+            }
+        }
     }
 }
 

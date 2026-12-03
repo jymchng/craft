@@ -536,6 +536,38 @@ fn sample_prd04(t: EventType) -> EventPayload {
             events_delivered: 2,
             message: "Monitor \"ticker\" script failed (exit 3)".into(),
         }),
+        T::MessageSent => P::MessageSent(MessageSentPayload {
+            message_id: ItemId::new(),
+            from: craft_domain::entities::MessageSender {
+                kind: craft_domain::entities::SenderKind::Agent,
+                session_id: Some(SessionId::new()),
+                name: "alpha".into(),
+            },
+            to_session_id: SessionId::new(),
+            turn_id: TurnId::new(),
+            outcome: craft_domain::entities::DeliveryOutcome::Resumed,
+            reply_to: Some(ItemId::new()),
+        }),
+        T::MessageDelivered => P::MessageDelivered(MessageDeliveredPayload {
+            message_id: ItemId::new(),
+            from_session_id: Some(SessionId::new()),
+            delivered_at: ts(),
+        }),
+        T::MessageIdleWatchSubscribed => {
+            P::MessageIdleWatchSubscribed(IdleWatchSubscribedPayload {
+                watch_id: "w1".into(),
+                subscriber_session_id: SessionId::new(),
+                target_session_id: SessionId::new(),
+                expires_at: ts(),
+            })
+        }
+        T::MessageIdleWatchFired => P::MessageIdleWatchFired(IdleWatchFiredPayload {
+            watch_id: "w1".into(),
+            subscriber_session_id: SessionId::new(),
+            target_session_id: SessionId::new(),
+            reason: IdleWatchEnd::Idle,
+            notice_message_id: Some(ItemId::new()),
+        }),
         // The original 50 types are handled by `sample`.
         T::SessionCreated
         | T::SessionUpdated

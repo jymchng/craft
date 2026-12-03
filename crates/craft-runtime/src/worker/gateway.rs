@@ -56,8 +56,9 @@ use craft_application::ports::{
 };
 use craft_application::services::Ports;
 use craft_domain::entities::{
-    ApprovalRequest, Checkpoint, ErrorInfo, ExecutionLease, FencingToken, Item, NewApprovalRequest,
-    ProcessRecord, ProviderInvocation, ResourceUsage, Runtime, Session, ToolExecution, Turn,
+    ApprovalRequest, Checkpoint, ErrorInfo, ExecutionLease, FencingToken, Item, ItemPayload,
+    NewApprovalRequest, ProcessRecord, ProviderInvocation, ResourceUsage, Runtime, Session,
+    ToolExecution, Turn,
 };
 use craft_domain::events::payloads::{
     CheckpointCreatedPayload, ErrorPayload, ExecutionFailedPayload, ExecutionInterruptedPayload,
@@ -577,6 +578,24 @@ impl GatewayCore {
     }
 }
 
+/// The stored `message` item with `delivered_at` taken from `incoming`, when
+/// `incoming` marks a still-pending message delivered; `None` otherwise.
+fn message_delivery(stored: &Item, incoming: &Item) -> Option<Item> {
+    let (ItemPayload::Message(old), ItemPayload::Message(new)) =
+        (&stored.payload, &incoming.payload)
+    else {
+        return None;
+    };
+    if old.delivered_at.is_some() || new.delivered_at.is_none() {
+        return None;
+    }
+    let mut out = stored.clone();
+    if let ItemPayload::Message(m) = &mut out.payload {
+        m.delivered_at = new.delivered_at;
+    }
+    Some(out)
+}
+
 #[async_trait]
 impl WorkerGateway for GatewayCore {
     async fn heartbeat(
@@ -751,7 +770,16 @@ impl WorkerGateway for GatewayCore {
             None => self.ports.items.append(item).await.map(|_| ()),
             Some(stored) => {
                 Self::same_session(token, &stored.value.session_id, "stored item")?;
-                if stored.value.status.is_settled()
+                if let Some(delivered) = message_delivery(&stored.value, &item) {
+                    // The one change a settled item accepts: a `message`
+                    // item is marked delivered (WP11). Only `delivered_at`
+                    // is taken from the runtime's copy.
+                    self.ports
+                        .items
+                        .update(delivered, stored.revision)
+                        .await
+                        .map(|_| ())
+                } else if stored.value.status.is_settled()
                     || status_rank(item.status) < status_rank(stored.value.status)
                 {
                     // Settled items are final and an older state never

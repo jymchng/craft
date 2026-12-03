@@ -37,5 +37,7 @@ study (read only): `/root/golang_projects/sxh/docs/cc-parity/research/runtime-di
 - [x] Spec `docs/research/tui/claude-code-daemon-directories.md`, daemon.md, configuration,
       installation, deployment/daemon troubleshooting, cli-output, CHANGELOG, parity rows,
       research index.
-- [ ] Gate: fmt, check workspace, tests craft-config (done), craft-daemon, craft-cli under
-      umask 0002 and 022.
+- [x] fmt check; `cargo check -p craft-daemon -p craft-cli -p craft-config --all-targets` clean.
+- [x] craft-config tests (78 lib + 21 + 1 umask); craft-daemon `--lib` (93), `e2e_runtime_dir`
+      (3), `e2e_crash` (3), `e2e_restart` (2) green (after the disk-full rerun).
+- [ ] craft-cli under umask 0002 and 022; full craft-daemon tests; workspace check.

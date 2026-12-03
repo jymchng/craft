@@ -54,7 +54,9 @@ fn every_event_type_has_a_v1_fixture() {
         .collect();
     assert_eq!(have, want, "fixture set must match the catalog exactly");
     assert_eq!(load(&dir("historical")).len(), 50);
-    assert_eq!(load(&dir("v1_prd04")).len(), 35);
+    // The 35 PRD 04 types plus the craft additions kept with them
+    // (`session.permission_mode.changed` and the 3 rewind types).
+    assert_eq!(load(&dir("v1_prd04")).len(), 35 + 4);
     assert_eq!(load(&dir("v1_background")).len(), 4);
 }
 

@@ -21,7 +21,7 @@ Every worktree is under `.claude/worktrees/agent-<id>/` on branch `worktree-agen
 | `research-monitor-study` | Sonnet | Study Claude Code's Monitor; update parity §2.8; write a gap list | **Finished** (`083e44b`, pushed; docs only). §2.8 now has 38 Monitor/background rows; totals recomputed to 306 rows. Waiting for wave 3. |
 | Fable worktree (scratch workspace) | Fable | Per-session scratch workspace: ADR, permissions source `scratch`, context, lifecycle, protocol | Launched 2026-12-03, based on wave 2 `14ec5d2`. |
 | `aae1539cf5fdcb08f` | Sonnet | Study Claude Code's `/effort`; expand the effort rows of the parity matrix; write a gap list | **Finished** (`5425b7e`, pushed; docs only). Replaced 3 rows with 27 (net +24); study §9 has gaps G1–G18. Waiting for wave 3. |
-| Sonnet worktree (usage study) | Sonnet | Study Claude Code's `/usage` family (`/cost`, `/stats`, `/context`, plan limits, rate-limit notices, status line and headless usage fields); expand the usage rows of the parity matrix; write a gap list | Launched 2026-12-03, based on wave 2 `14ec5d2`. |
+| `a22bc0fe633ff00d3` | Sonnet | Study Claude Code's `/usage` family; expand the usage rows of the parity matrix; gap list | **Finished** (`34751e1`, pushed; docs only). 11 rows expanded to 39, plus 1 new (net +29); backlog in study §7. Based on `14ec5d2`: merge 7 later added priced/unpriced fields to `session.usage`, but there is still no price table or cost estimator, so its main finding stands. Waiting for wave 3. |
 | Sonnet worktree (composer keys study) | Sonnet | Exact spec of Claude Code's composer Up/Down with and without queued messages; compare with craft; probe scripts for unresolved cells | Launched 2026-12-03, based on wave 2 `3de57f0`. Known gap: Claude Code's Up takes back **all** queued messages as one draft; craft takes back only the newest. |
 | `a3b0f239e013dd182` | none | WP12 T6: `/memory`, `/remember`, `craft memory` | Finished (`3b48953`). Waiting for wave 3. Before merging, re-bless the generated docs and check the protocol method count. |
 
@@ -40,16 +40,19 @@ Every worktree is under `.claude/worktrees/agent-<id>/` on branch `worktree-agen
    - P1: the Anthropic adapter sends `output_config.effort` and adaptive thinking instead of a fixed `thinking.budget_tokens` (confirmed in `anthropic/wire.rs:263`); levels `low`–`max` with per-model support, defaults and fallback; a `/effort` command and slider; display the level; a saved per-model default with `max` session-only; `--effort` and an env var; subagent effort without collapsing `xhigh`/`max`;
    - P2: `ultrathink` per-turn override, skill `effort:` frontmatter, effort in hooks and status JSON, a thinking toggle;
    - fix `docs/tui/ux-research.md` §7 (the effort level is shown in the header and spinner).
-8. WP12 T5: compaction, agents and replay for memory. It starts after T4.
-9. TUI follow-ups:
+8. Usage parity gaps (usage study §7), after wave 3:
+   - P1: a price table and a `CostEstimator` wired in the daemon, with `[pricing]` overrides; until then nothing shows `$0.0000` (the turn summary and the status segment hide cost when unpriced); session-lifetime cost with the child roll-up (`include_children: true`); per-category context reported by the runtime for a `/context` grid; API and wall duration in `session.usage` (`UsageRecord.duration_ms` exists); cache-write tokens kept (dropped in `runtime/agent/model.rs` `to_tokens`);
+   - P2: headless `modelUsage` and `duration_api_ms`; `--max-budget-usd` (today `max_cost_micro_usd` is never enforced because cost is 0); provider rate-limit headers and retry state in the TUI; `/stats`; a live token counter; OTel counters (check the suspected `craft_provider_tokens_total` double count).
+9. WP12 T5: compaction, agents and replay for memory. It starts after T4.
+10. TUI follow-ups:
    - the `/tasks` shell rows and Ctrl+B;
    - the messaging UI (`/peers`, message lines);
    - the `/context` breakdown and priced cost;
    - `/agents` from `agent.definitions.list`.
-10. `permission.update_policy` on the daemon.
-11. Deterministic timing tests, and the SQLite writer starvation finding.
-12. The 49 broken rustdoc links.
-13. The visual tmux parity gate (`docs/tui/parity-verification.md`).
+11. `permission.update_policy` on the daemon.
+12. Deterministic timing tests, and the SQLite writer starvation finding.
+13. The 49 broken rustdoc links.
+14. The visual tmux parity gate (`docs/tui/parity-verification.md`).
 
 ## Open owner questions
 

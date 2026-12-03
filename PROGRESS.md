@@ -15,25 +15,29 @@ Every worktree is under `.claude/worktrees/agent-<id>/` on branch `worktree-agen
 
 | Branch `worktree-agent-…` | Model | Task | State |
 |---|---|---|---|
-| `aaa3567c50192b347` | Fable | Integration wave 2: 9 merges, regenerated files, full gate, `Cargo.lock`, secret scan | Merges 1–4 done (`79bd690`). Merge 5 (TUI subagent display) was in conflict when the agent was relaunched on 2026-12-03; merges 6–9 remain. |
+| `aaa3567c50192b347` | Fable | Integration wave 2: 9 merges, regenerated files, full gate, `Cargo.lock`, secret scan | Merges 1–5 done (`68ff94a`, fix-up `03c1d49`, handoff `14ec5d2`). Merges 6–9 remain. |
 | `a802bc8e44792d276` | Fable | WP12 T4: memory tool, FTS index `0021`, recall, verifier, worker memory | Implemented (`ccfa39e`). Relaunched 2026-12-03 to re-run stale tests, merge `integration-wave-1`, and run the gates. |
 | `a0fdbcacbddc610af` | Fable | Skills `allowed-tools` as pre-approval, plus the narrowing-removal docs sweep | Implemented (`0161fe2`). Relaunched 2026-12-03 for tests, gates and the final docs re-grep. |
+| Sonnet worktree (`research-monitor-study`) | Sonnet | Study Claude Code's Monitor; update parity §2.8; write a gap list | Launched 2026-12-03, based on wave 2 `14ec5d2`. |
+| Fable worktree (scratch workspace) | Fable | Per-session scratch workspace: ADR, permissions source `scratch`, context, lifecycle, protocol | Launched 2026-12-03, based on wave 2 `14ec5d2`. |
 | `a3b0f239e013dd182` | none | WP12 T6: `/memory`, `/remember`, `craft memory` | Finished (`3b48953`). Waiting for wave 3. Before merging, re-bless the generated docs and check the protocol method count. |
 
 ## Next
 
 1. When wave 2 is green: review it, fast-forward `main`, tag `integration-wave-2`, push.
-2. Integration wave 3: T4, T6 and skills pre-approval.
-3. WP12 T5: compaction, agents and replay for memory. It starts after T4.
-4. TUI follow-ups:
+2. Integration wave 3: T4, T6, skills pre-approval, the Monitor study and the scratch workspace.
+3. End-user install and release (WP-REL, see the plan's 2026-12-03 entry): top-level `install.sh`, a release dry run, then the first tag, an install smoke job, and bare `craft` autostarting the daemon.
+4. Match Claude Code's user-message band. This waits for the owner to run `scripts/research/capture-user-message.sh`.
+5. WP12 T5: compaction, agents and replay for memory. It starts after T4.
+6. TUI follow-ups:
    - the `/tasks` shell rows and Ctrl+B;
    - the messaging UI (`/peers`, message lines);
    - the `/context` breakdown and priced cost;
    - `/agents` from `agent.definitions.list`.
-5. `permission.update_policy` on the daemon.
-6. Deterministic timing tests, and the SQLite writer starvation finding.
-7. The 49 broken rustdoc links.
-8. The visual tmux parity gate (`docs/tui/parity-verification.md`).
+7. `permission.update_policy` on the daemon.
+8. Deterministic timing tests, and the SQLite writer starvation finding.
+9. The 49 broken rustdoc links.
+10. The visual tmux parity gate (`docs/tui/parity-verification.md`).
 
 ## Open owner questions
 

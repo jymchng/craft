@@ -409,3 +409,17 @@ The TUI work for `/model`, `/compact`, `/context`, `/usage`, `@` and `/diff` is 
 - `a0fdbcacbddc610af`: skills pre-approval: tests for the pre-approval rules, gates, final docs re-grep.
 
 `a3b0f239e013dd182` (WP12 T6) is finished and waits for wave 3.
+
+### 2026-12-03: end-user install, Monitor study, scratch workspace
+
+**Owner direction:** `craft` is the entry point end users run. The install and release path must work for them.
+
+**Queued: end-user install and release (WP-REL).** What exists: `packaging/install.sh` (target from `uname`, checksum-verified download into `~/.local/bin`) and `.github/workflows/release.yml` (tag `v*` publishes; `workflow_dispatch` is a dry run), per ADR 0020. No release has been published. What remains:
+1. A top-level `install.sh` (or a stable URL that serves the release asset), documented in the README as the one-line install: `curl -fsSL <url>/install.sh | sh`. It installs `craft` and `craft-daemon`, verifies checksums, warns when the install directory is not on `PATH`, and supports `--version`, `--dir` and uninstall.
+2. Release workflow: run a `workflow_dispatch` dry run end to end, fix what fails, then cut the first tag (`v0.1.0`, or a pre-release). Add a smoke job that runs `install.sh` against the just-published release on Linux and macOS.
+3. Bare `craft` (the TUI) must start the local daemon itself, as `craft -p` already does (`commands/daemon.rs::autostart`), so an end user never has to run `craft daemon start` first.
+4. `craft update` / an update notice is a follow-up.
+
+**Monitor study:** a Sonnet research agent is studying Claude Code's Monitor (tool schema, docs, changelog, existing captures) and re-assessing parity §2.8 against the WP5 implementation (ADR 0024). Output: `docs/research/tui/claude-code-monitor.md`, plus updated §2.8 rows and a gap list.
+
+**Scratch workspace:** craft has no workspace of its own for the agent's scripts and temporary files. A Fable agent is implementing a per-session scratch directory owned by the control plane. It covers the path in the model context, a `scratch` pre-approval policy source, lifecycle and retention, worker placement, protocol exposure, and sessions started outside a project. It is based on wave 2 at `14ec5d2` and writes a new ADR.

@@ -14,14 +14,14 @@ conflict here is expected: keep this file on this branch.
 | 1 | ADR 0030 | done |
 | 2 | `craft-config`: `CraftPaths::scratch_root()`, `[scratch]` section, schema, validation | done, tests pass |
 | 3 | `craft-permissions`: `ScratchScope`, `ReasonKind::Scratch`, engine + fingerprint + `tests/scratch.rs` | done, tests pass |
-| 4 | `craft-tools`: `ScratchDirs` (`src/scratch.rs`), scope built in `runtime/flow.rs::scratch_scope`, `tests/scratch.rs` | written; unit tests pass, see "State" |
-| 5 | `craft-runtime`: `ScratchWorkspace` contributor (`context/scratch.rs`), `SnippetKind::Environment`, `WorkerSettings.scratch_root` | written, see "State" |
-| 6 | `craft-application`: `ScratchSpace` port, `session.delete` hook, tests in `tests/services_sessions.rs` | written, see "State" |
-| 7 | `craft-daemon`: `adapters/scratch.rs` (`ScratchStore`, sweep), `AdmittingRunner::with_scratch`, composition, sweeper task | written, see "State" |
-| 8 | `craft-protocol` / `craft-server`: `Session.scratch_dir`, `mapping::session::apply_scratch`; TUI `/status` line | written, see "State" |
-| 9 | daemon e2e test `crates/craft-daemon/tests/e2e_scratch.rs` | written, see "State" |
+| 4 | `craft-tools`: `ScratchDirs` (`src/scratch.rs`), scope built in `runtime/flow.rs::scratch_scope`, `tests/scratch.rs` | done, tests pass (before the merge) |
+| 5 | `craft-runtime`: `ScratchWorkspace` contributor (`context/scratch.rs`), `SnippetKind::Environment`, `WorkerSettings.scratch_root` | done, tests pass (before the merge) |
+| 6 | `craft-application`: `ScratchSpace` port, `session.delete` hook, tests in `tests/services_sessions.rs` | done, tests pass (before the merge) |
+| 7 | `craft-daemon`: `adapters/scratch.rs` (`ScratchStore`, sweep), `AdmittingRunner::with_scratch`, composition, sweeper task | written and type-checked; unit tests never run |
+| 8 | `craft-protocol` / `craft-server`: `Session.scratch_dir`, `mapping::session::apply_scratch`; TUI `/status` line | done, tests pass before the merge (TUI test not run) |
+| 9 | daemon e2e test `crates/craft-daemon/tests/e2e_scratch.rs` | written and type-checked; never run |
 | 10 | docs, CHANGELOG, parity row | done |
-| 11 | merge latest integration branch, final gates (fmt, clippy on touched crates, targeted tests) | todo |
+| 11 | merge latest integration branch, final gates (fmt, clippy on touched crates, targeted tests) | merge done (`030dd62`); gates not run |
 
 ## State
 
@@ -42,29 +42,58 @@ not listed there has only been written, not executed.
 | `cargo test -p craft-protocol --test golden_hub` | 5 passed (`scratch_dir_is_optional_and_round_trips`) |
 | `cargo test -p craft-server --lib mapping` | 17 passed (1 scratch) |
 
-The integration branch `origin/worktree-agent-aaa3567c50192b347` was still at `14ec5d2` (this
-branch's base) when last fetched and no `integration-wave-2` tag existed, so there was nothing
-to merge. Fetch again before the final gates.
+All results above were obtained **before** the merge described next.
 
-The remaining commands of "Still to run" item 2 are driven by
-`/tmp/craft-scratch-work/run_tests.sh` (log `/tmp/craft-scratch-tests.log`); that script is not
-in the repository, the list below is what it runs.
+### Merge of integration wave 2
 
-### Still to run or do
+`origin/worktree-agent-aaa3567c50192b347` at `030dd62` (merges 1 to 9) is merged into this
+branch. Conflicts and how they were resolved (all were "both sides added something at the same
+place"; both additions are kept):
 
-1. `cargo check` over the touched crates with `--all-targets`, fix what does not compile.
-2. Targeted tests (always `CARGO_INCREMENTAL=0`; the machine is loaded, run them one crate at a
-   time and write the output to `/tmp/craft-scratch-*.log`):
-   `craft-tools --test scratch`, `craft-runtime --lib context`, `craft-application --test
-   services_sessions`, `craft-protocol --test golden_hub`, `craft-server --lib mapping`,
-   `craft-daemon --lib adapters::scratch`, `craft-daemon --test e2e_scratch`,
-   `craft-tui --lib dispatch::tests::status`.
-3. `CRAFT_BLESS=1 cargo test -p craft-server --test status_doc --test event_conformance` (never
-   edit the generated tables by hand).
-4. Merge `origin/worktree-agent-aaa3567c50192b347` (or the tag `integration-wave-2`); keep this
-   `HANDOFF.md`; regenerate generated files instead of resolving them by hand.
-5. `cargo fmt --all --check`; clippy on the touched crates with
-   `--all-targets --all-features -- -D warnings`.
+| File | Resolution |
+|---|---|
+| `HANDOFF.md` | this branch's file kept |
+| `crates/craft-config/src/{model,schema,validate}.rs` | `[scratch]` next to `[messaging]` and `[instructions]` |
+| `crates/craft-daemon/src/adapters/mod.rs`, `compose/mod.rs` | `ScratchStore` / `Composition.scratch` next to the memory service |
+| `crates/craft-daemon/src/compose/stack.rs` | `ScratchWorkspace` contributor first, then the `InstructionContributor` |
+| `crates/craft-runtime/src/context/{mod,contributors}.rs` | `SnippetKind::Environment` ahead of `SnippetKind::Instructions`; `render_snippets` auto-merged (environment sections first, then the untrusted block with the instruction bundle) |
+| `docs/getting-started/configuration.md` | `[scratch]` section before `[messaging]` |
+| `docs/tui/claude-code-parity.md` | the integration branch's counts, plus one for the scratchpad row (has 127, P1 64, total 311, P1 total 121) |
+
+No generated file conflicted. **Nothing has been run on the merged tree except what the
+"After the merge" table lists.**
+
+### After the merge
+
+| Command | Result |
+|---|---|
+| `cargo check --workspace --all-targets` | see the newest commit message / the line below |
+
+MERGED-CHECK-RESULT: not finished when this was written (no error up to `craft-cli`;
+`craft-runtime`, `craft-daemon`, `craft-mcp`, `craft-replay` not reached yet).
+
+### Still to run or do (in this order)
+
+1. If the merged check did not finish: `CARGO_INCREMENTAL=0 cargo check --workspace
+   --all-targets`, fix what the merge broke (likely candidates: struct literals of
+   `StackExecution`, `WorkerSettings`, `BrokerConfig`, `Session` DTOs in code that arrived with
+   the merge).
+2. Tests never run so far, on any tree: `cargo test -p craft-tui --lib dispatch::tests`
+   (`status_shows_the_session_scratch_directory_when_the_server_reports_one`),
+   `cargo test -p craft-daemon --lib adapters` (the `scratch` unit tests and `sweep_tests`),
+   `cargo test -p craft-daemon --test e2e_scratch` (two tests; the main acceptance test).
+   `e2e_scratch` asserts the wire shape `decision.outcome` / `decision.reason == "Scratch"` of
+   `permission.evaluated`; if it fails there, read the payload it prints before changing code.
+3. Re-run on the merged tree the tests of the first table (one crate at a time,
+   `CARGO_INCREMENTAL=0`).
+4. `CRAFT_BLESS=1 cargo test -p craft-server --test status_doc --test event_conformance` (never
+   edit the generated tables by hand). No method or event was added, so no change is expected.
+5. `cargo fmt --all --check` (not run yet; `compose/mod.rs` was re-indented by hand and probably
+   needs `cargo fmt --all`), then clippy on the touched crates with
+   `--all-targets --all-features -- -D warnings` (not run yet).
+6. Not done, listed as remaining work: the TUI does not register the current directory as a
+   workspace by itself; a worker on another host would need to report its own scratch root for
+   `Session.scratch_dir`; there is no hard size quota.
 
 ## Decisions worth knowing before changing anything
 

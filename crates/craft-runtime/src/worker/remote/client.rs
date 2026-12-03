@@ -19,6 +19,7 @@
 //! | `ReplayRecords` | [`RemoteReplayRecords`] | plans and records of assigned sessions |
 //! | `FileMutationHook` (checkpoints) | [`RemoteFileMutationHook`] | pre/post-images recorded by the control plane |
 //! | `DelegationBackend` (tools) | [`RemoteDelegationBackend`] | the delegation tools' control-plane side |
+//! | `MessagingBackend` (tools) | [`RemoteMessagingBackend`] | the messaging tools' control-plane side |
 //! | `ProviderUsageSink` | [`RemoteUsageSink`] | |
 //! | `WorkspaceRepo` | [`RemoteWorkspaces`] | `get` only |
 
@@ -74,6 +75,7 @@ use craft_tools::delegation::{
     AgentType, DelegationBackend, DelegationCaller, DelegationPoll, DelegationReport,
     DelegationRequest, DelegationTicket, MessageOutcome,
 };
+use craft_tools::messaging::{AgentListing, MessageReceipt, MessagingBackend, OutgoingMessage};
 
 /// Largest artifact moved over the channel in one call (the frame limit is
 /// larger; base64 grows the payload by a third).
@@ -315,6 +317,23 @@ impl WorkerGateway for RemoteGateway {
     async fn release(&self, token: &FencingToken) -> PortResult<()> {
         call_unit(self.link.as_ref(), WorkerRequest::Release { token: *token }).await
     }
+
+    async fn record_instruction_activations(
+        &self,
+        token: &FencingToken,
+        activations: Vec<craft_application::ports::InstructionActivation>,
+        events: Vec<NewEvent>,
+    ) -> PortResult<Vec<Event>> {
+        call(
+            self.link.as_ref(),
+            WorkerRequest::RecordInstructionActivations {
+                token: *token,
+                activations,
+                events,
+            },
+        )
+        .await
+    }
 }
 
 // ---- directory -----------------------------------------------------------------
@@ -440,6 +459,19 @@ impl ConversationSource for RemoteConversationSource {
         call(
             self.link.as_ref(),
             WorkerRequest::HeadSequence {
+                session_id: *session,
+            },
+        )
+        .await
+    }
+
+    async fn instruction_activations(
+        &self,
+        session: &SessionId,
+    ) -> PortResult<Vec<craft_application::ports::InstructionActivation>> {
+        call(
+            self.link.as_ref(),
+            WorkerRequest::InstructionActivations {
                 session_id: *session,
             },
         )
@@ -1182,6 +1214,60 @@ impl DelegationBackend for RemoteDelegationBackend {
             message,
         })
         .await
+    }
+}
+
+/// [`MessagingBackend`] over the channel: the messaging tools run in the
+/// worker, message delivery in the daemon (WP11).
+#[derive(Clone)]
+pub struct RemoteMessagingBackend {
+    link: Arc<dyn ControlLink>,
+}
+
+impl fmt::Debug for RemoteMessagingBackend {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("RemoteMessagingBackend")
+            .finish_non_exhaustive()
+    }
+}
+
+impl RemoteMessagingBackend {
+    /// Forward through `link`.
+    #[must_use]
+    pub fn new(link: Arc<dyn ControlLink>) -> Self {
+        Self { link }
+    }
+
+    async fn tool_call<T: DeserializeOwned>(&self, request: WorkerRequest) -> Result<T, ToolError> {
+        let channel = |e: WireError| {
+            ToolError::failed(
+                "worker_channel",
+                format!("the control plane could not be reached: {e}"),
+            )
+        };
+        let value = self.link.call(request).await.map_err(channel)?;
+        let answer: WireToolResult<T> = from_value(value).map_err(channel)?;
+        answer.map_err(ToolError::from)
+    }
+}
+
+#[async_trait]
+impl MessagingBackend for RemoteMessagingBackend {
+    async fn send(
+        &self,
+        caller: &DelegationCaller,
+        message: OutgoingMessage,
+    ) -> Result<MessageReceipt, ToolError> {
+        self.tool_call(WorkerRequest::MessageSend {
+            caller: *caller,
+            message,
+        })
+        .await
+    }
+
+    async fn list(&self, caller: &DelegationCaller) -> Result<AgentListing, ToolError> {
+        self.tool_call(WorkerRequest::MessageListAgents { caller: *caller })
+            .await
     }
 }
 

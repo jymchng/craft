@@ -49,13 +49,20 @@ pub enum ItemKind {
     Error,
     /// A status update.
     StatusUpdate,
+    /// A message from another session, an agent or the daemon (WP11);
+    /// never the user speaking.
+    Message,
+    /// The input of a compaction turn (`session.compact`).
+    CompactionRequest,
+    /// A compaction summary replacing older conversation in the model view.
+    CompactionSummary,
     /// A kind this client version does not know. Holds the wire string.
     Other(String),
 }
 
 impl ItemKind {
     /// All kinds defined by this protocol revision.
-    pub const KNOWN: [Self; 17] = [
+    pub const KNOWN: [Self; 20] = [
         Self::UserMessage,
         Self::AssistantMessage,
         Self::ReasoningSummary,
@@ -73,6 +80,9 @@ impl ItemKind {
         Self::Attachment,
         Self::Error,
         Self::StatusUpdate,
+        Self::Message,
+        Self::CompactionRequest,
+        Self::CompactionSummary,
     ];
 
     /// The wire string (`snake_case`).
@@ -96,6 +106,9 @@ impl ItemKind {
             Self::Attachment => "attachment",
             Self::Error => "error",
             Self::StatusUpdate => "status_update",
+            Self::Message => "message",
+            Self::CompactionRequest => "compaction_request",
+            Self::CompactionSummary => "compaction_summary",
             Self::Other(s) => s,
         }
     }
@@ -250,6 +263,61 @@ pub struct UserMessagePayload {
     /// session steering this child, or the system.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub author: Option<MessageAuthor>,
+    /// Workspace files and directories the message referenced
+    /// (`turn.start` `input.references`), as the daemon expanded them into
+    /// the model context. The content itself is not on the wire.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub file_references: Vec<FileReferenceInfo>,
+}
+
+wire_enum!(
+    /// What a file reference points at.
+    FileReferenceKind {
+        /// A regular file.
+        File => "file",
+        /// A directory (the model saw a listing).
+        Directory => "directory",
+    }
+);
+
+/// A 1-based, inclusive line range.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LineRange {
+    /// First line (1-based).
+    pub start_line: u32,
+    /// Last line (inclusive); absent means "to the end of the file".
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub end_line: Option<u32>,
+}
+
+/// One expanded file reference of a user message.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FileReferenceInfo {
+    /// `/`-separated path relative to the workspace root.
+    pub path: String,
+    /// File or directory.
+    pub kind: FileReferenceKind,
+    /// The range the user asked for.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub range: Option<LineRange>,
+    /// First line the model saw (files).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub first_line: Option<u32>,
+    /// Last line the model saw (files).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last_line: Option<u32>,
+    /// Lines of the whole file, or entries of the whole directory.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub total: Option<u64>,
+    /// File size in bytes.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub size_bytes: Option<u64>,
+    /// The model saw less than was asked for (a size cap applied).
+    #[serde(default, skip_serializing_if = "crate::methods::is_false")]
+    pub truncated: bool,
+    /// Why content is missing or partial (`binary file`, `file too large`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub note: Option<String>,
 }
 
 /// The author of a user-role message.
@@ -517,6 +585,121 @@ pub struct StatusUpdatePayload {
     pub phase: Option<String>,
 }
 
+wire_enum!(
+    /// Who wrote a [`MessagePayload`].
+    MessageSenderKind {
+        /// A person through a client, not acting for a session.
+        User => "user",
+        /// A client acting for a session.
+        Session => "session",
+        /// A session's model (the `send_message` tool).
+        Agent => "agent",
+        /// The daemon (idle notices).
+        System => "system",
+    }
+);
+
+wire_enum!(
+    /// What a [`MessagePayload`] carries.
+    MessageType {
+        /// Text a session or agent wrote.
+        Message => "message",
+        /// A one-shot notice that a watched session went idle.
+        IdleNotice => "idle_notice",
+    }
+);
+
+fn default_message_type() -> MessageType {
+    MessageType::Message
+}
+
+fn is_plain_message(t: &MessageType) -> bool {
+    *t == MessageType::Message
+}
+
+/// Sender of a [`MessagePayload`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MessageSender {
+    /// What kind of sender.
+    pub kind: MessageSenderKind,
+    /// The sending session (replies go here); absent for `user` senders.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub session_id: Option<SessionId>,
+    /// Display name at send time (untrusted text).
+    pub name: String,
+}
+
+/// Payload of [`ItemKind::Message`]: a message in the recipient's
+/// transcript. The item id is the message id.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MessagePayload {
+    /// Who wrote it.
+    pub from: MessageSender,
+    /// Recipient session.
+    pub to: SessionId,
+    /// Plain text (untrusted).
+    pub body: String,
+    /// The message (item id in the sender's transcript) this one answers.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reply_to: Option<ItemId>,
+    /// When the recipient's model first had it in context; absent while it
+    /// waits to be delivered.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub delivered_at: Option<DateTime<Utc>>,
+    /// Sender relation to the recipient (`parent`, `child`, `sibling`,
+    /// `peer`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub relation: Option<String>,
+    /// Agent-to-agent chain depth since the last user input.
+    #[serde(default)]
+    pub hops: u32,
+    /// `message` (default) or `idle_notice`.
+    #[serde(
+        default = "default_message_type",
+        skip_serializing_if = "is_plain_message"
+    )]
+    pub message_type: MessageType,
+}
+
+/// Payload of [`ItemKind::CompactionRequest`]: the input of a compaction
+/// turn.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub struct CompactionRequestPayload {
+    /// Guidance for the summary, as given to `session.compact`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub instructions: Option<String>,
+}
+
+/// Payload of [`ItemKind::CompactionSummary`]. The covered items stay in the
+/// transcript; the summary only replaces them in the model view.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CompactionSummaryPayload {
+    /// Summary text (model-written, plus the pinned facts).
+    pub summary: String,
+    /// First covered item `sequence`.
+    pub covers_from: u64,
+    /// Last covered item `sequence` (inclusive).
+    pub covers_through: u64,
+    /// Items the summary replaces in the model view.
+    pub covered_items: u32,
+    /// `manual` (`session.compact`) or `automatic`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub trigger: Option<String>,
+    /// Estimated conversation tokens before the compaction.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tokens_before: Option<u64>,
+    /// Estimated conversation tokens after the compaction.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tokens_after: Option<u64>,
+    /// Model that wrote the summary.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub model: Option<String>,
+}
+
+/// [`StatusUpdatePayload::phase`] of the durable record that a compaction
+/// turn found nothing to summarize (`message` says why).
+pub const STATUS_PHASE_COMPACTION_SKIPPED: &str = "compaction_skipped";
+
 /// Typed view of an item payload, one variant per [`ItemKind`].
 #[derive(Debug, Clone, PartialEq)]
 #[non_exhaustive]
@@ -555,6 +738,12 @@ pub enum ItemPayload {
     Error(ErrorItemPayload),
     /// See [`StatusUpdatePayload`].
     StatusUpdate(StatusUpdatePayload),
+    /// See [`MessagePayload`].
+    Message(MessagePayload),
+    /// See [`CompactionRequestPayload`].
+    CompactionRequest(CompactionRequestPayload),
+    /// See [`CompactionSummaryPayload`].
+    CompactionSummary(CompactionSummaryPayload),
     /// Payload of a kind this version does not know: the raw JSON.
     Other(Value),
 }
@@ -585,6 +774,9 @@ impl ItemPayload {
             ItemKind::Attachment => Self::Attachment(serde_json::from_value(v)?),
             ItemKind::Error => Self::Error(serde_json::from_value(v)?),
             ItemKind::StatusUpdate => Self::StatusUpdate(serde_json::from_value(v)?),
+            ItemKind::Message => Self::Message(serde_json::from_value(v)?),
+            ItemKind::CompactionRequest => Self::CompactionRequest(serde_json::from_value(v)?),
+            ItemKind::CompactionSummary => Self::CompactionSummary(serde_json::from_value(v)?),
             ItemKind::Other(_) => Self::Other(v),
         })
     }
@@ -610,6 +802,9 @@ impl ItemPayload {
             Self::Attachment(_) => ItemKind::Attachment,
             Self::Error(_) => ItemKind::Error,
             Self::StatusUpdate(_) => ItemKind::StatusUpdate,
+            Self::Message(_) => ItemKind::Message,
+            Self::CompactionRequest(_) => ItemKind::CompactionRequest,
+            Self::CompactionSummary(_) => ItemKind::CompactionSummary,
             Self::Other(_) => return None,
         })
     }
@@ -638,6 +833,9 @@ impl ItemPayload {
             Self::Attachment(p) => serde_json::to_value(p),
             Self::Error(p) => serde_json::to_value(p),
             Self::StatusUpdate(p) => serde_json::to_value(p),
+            Self::Message(p) => serde_json::to_value(p),
+            Self::CompactionRequest(p) => serde_json::to_value(p),
+            Self::CompactionSummary(p) => serde_json::to_value(p),
             Self::Other(v) => Ok(v.clone()),
         }
     }

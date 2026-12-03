@@ -43,6 +43,7 @@ impl Steerer {
             ItemPayload::UserMessage(UserMessage {
                 text: text.into(),
                 author: None,
+                file_references: Vec::new(),
             }),
             Clock::now(self.clock.as_ref()),
         );

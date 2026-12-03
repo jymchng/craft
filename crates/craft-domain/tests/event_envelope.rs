@@ -5,10 +5,11 @@
 use chrono::{DateTime, TimeZone, Utc};
 use craft_domain::authz::AccessLevel;
 use craft_domain::entities::{
-    ApprovalDecision, ApprovalRule, ArtifactRef, DecisionKind, DivergenceKind, ErrorInfo,
-    ExecutionKind, ExecutionMode, FinishReason, ItemKind, ItemPayload, PermissionCategory,
-    PermissionMode, PolicyEffect, ProviderUsage, ReplayMode, ResourceUsage, RetryReason, RiskLevel,
-    StatusUpdatePayload, TokenUsage, TranscriptEntryKind,
+    ApprovalDecision, ApprovalRule, ArtifactRef, ClaimCheckResult, ClaimKind, DecisionKind,
+    DivergenceKind, ErrorInfo, ExecutionKind, ExecutionMode, FinishReason, ItemKind, ItemPayload,
+    LinkRelation, MemoryActor, MemoryClaim, MemoryName, MemoryScope, MemoryType,
+    PermissionCategory, PermissionMode, PolicyEffect, ProviderUsage, ReplayMode, ResourceUsage,
+    RetryReason, RiskLevel, StatusUpdatePayload, TokenUsage, TranscriptEntryKind,
 };
 use craft_domain::events::payloads::*;
 use craft_domain::events::{
@@ -29,6 +30,7 @@ fn ts() -> DateTime<Utc> {
 fn status_update() -> ItemPayload {
     ItemPayload::StatusUpdate(StatusUpdatePayload {
         message: "working".into(),
+        phase: None,
     })
 }
 
@@ -285,6 +287,27 @@ fn lease() -> WorkerLeasePayload {
 /// Samples for the PRD 04 additions. The exhaustive match (no wildcard) makes
 /// adding an `EventType` without a sample a compile error; the original 50
 /// types are routed to `sample` above.
+fn memory_scope() -> MemoryScopeRef {
+    MemoryScopeRef::from(&MemoryScope::Project {
+        project_id: ProjectId::new(),
+    })
+}
+
+fn memory_changed() -> MemoryChangedPayload {
+    MemoryChangedPayload {
+        memory_id: MemoryId::new(),
+        revision: 2,
+        scope: memory_scope(),
+        name: MemoryName::new("build-command").unwrap(),
+        memory_type: MemoryType::Project,
+        change_seq: 11,
+        actor: MemoryActor::Model,
+        tool_execution_id: Some(ToolExecutionId::new()),
+        tainted_by: vec![ToolId::new("http.fetch").unwrap()],
+        from_revision: None,
+    }
+}
+
 fn sample_prd04(t: EventType) -> EventPayload {
     use EventPayload as P;
     use EventType as T;
@@ -535,6 +558,74 @@ fn sample_prd04(t: EventType) -> EventPayload {
             exit_code: Some(3),
             events_delivered: 2,
             message: "Monitor \"ticker\" script failed (exit 3)".into(),
+        }),
+        T::MessageSent => P::MessageSent(MessageSentPayload {
+            message_id: ItemId::new(),
+            from: craft_domain::entities::MessageSender {
+                kind: craft_domain::entities::SenderKind::Agent,
+                session_id: Some(SessionId::new()),
+                name: "alpha".into(),
+            },
+            to_session_id: SessionId::new(),
+            turn_id: TurnId::new(),
+            outcome: craft_domain::entities::DeliveryOutcome::Resumed,
+            reply_to: Some(ItemId::new()),
+        }),
+        T::MessageDelivered => P::MessageDelivered(MessageDeliveredPayload {
+            message_id: ItemId::new(),
+            from_session_id: Some(SessionId::new()),
+            delivered_at: ts(),
+        }),
+        T::MessageIdleWatchSubscribed => {
+            P::MessageIdleWatchSubscribed(IdleWatchSubscribedPayload {
+                watch_id: "w1".into(),
+                subscriber_session_id: SessionId::new(),
+                target_session_id: SessionId::new(),
+                expires_at: ts(),
+            })
+        }
+        T::MessageIdleWatchFired => P::MessageIdleWatchFired(IdleWatchFiredPayload {
+            watch_id: "w1".into(),
+            subscriber_session_id: SessionId::new(),
+            target_session_id: SessionId::new(),
+            reason: IdleWatchEnd::Idle,
+            notice_message_id: Some(ItemId::new()),
+        }),
+        T::MemorySaved | T::MemoryUpdated | T::MemoryDeleted | T::MemoryRestored => {
+            let p = memory_changed();
+            match t {
+                T::MemorySaved => P::MemorySaved(p),
+                T::MemoryUpdated => P::MemoryUpdated(p),
+                T::MemoryDeleted => P::MemoryDeleted(p),
+                _ => P::MemoryRestored(p.restored_from(1)),
+            }
+        }
+        T::MemoryLinked => P::MemoryLinked(MemoryLinkedPayload {
+            memory_id: MemoryId::new(),
+            revision: 3,
+            scope: memory_scope(),
+            name: MemoryName::new("build-command").unwrap(),
+            to: MemoryName::new("deploy").unwrap(),
+            relation: LinkRelation::Supersedes,
+            added: true,
+            change_seq: 12,
+            actor: MemoryActor::Model,
+        }),
+        T::MemoryRecalled => P::MemoryRecalled(MemoryRecalledPayload {
+            trigger: MemoryRecallTrigger::Auto,
+            hits: vec![MemoryRecallHit {
+                memory_id: MemoryId::new(),
+                revision: 2,
+                score: 1.5,
+            }],
+            memory_watermark: 40,
+        }),
+        T::MemoryClaimFailed => P::MemoryClaimFailed(MemoryClaimFailedPayload {
+            memory_id: MemoryId::new(),
+            revision: 2,
+            name: MemoryName::new("build-command").unwrap(),
+            claim: MemoryClaim::new(ClaimKind::Path, "scripts/build.sh").unwrap(),
+            result: ClaimCheckResult::Missing,
         }),
         // The original 50 types are handled by `sample`.
         T::SessionCreated

@@ -174,6 +174,7 @@ impl World {
             ItemPayload::UserMessage(UserMessage {
                 text: text.into(),
                 author: None,
+                file_references: Vec::new(),
             }),
             Clock::now(self.clock.as_ref()),
         );
@@ -412,6 +413,7 @@ impl World {
             ItemPayload::UserMessage(UserMessage {
                 text: format!("hello from {title}"),
                 author: None,
+                file_references: Vec::new(),
             }),
             now,
         );

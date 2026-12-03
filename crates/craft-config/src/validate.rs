@@ -909,6 +909,48 @@ impl CraftConfig {
                 "must be between 60 and 86400",
             ));
         }
+        let m = &self.messaging;
+        if m.max_body_bytes == 0 || m.max_body_bytes > 256 * 1024 {
+            out.push(Diagnostic::error(
+                "messaging.max_body_bytes",
+                "must be between 1 and 262144",
+            ));
+        }
+        for (name, v) in [
+            ("rate_window_secs", m.rate_window_secs),
+            ("max_hops", u64::from(m.max_hops)),
+            ("queue_cap", u64::from(m.queue_cap)),
+            ("idle_watch_ttl_secs", m.idle_watch_ttl_secs),
+            ("max_idle_watches", u64::from(m.max_idle_watches)),
+        ] {
+            if v == 0 {
+                out.push(Diagnostic::error(
+                    format!("messaging.{name}"),
+                    "must be at least 1",
+                ));
+            }
+        }
+        let ins = &self.instructions;
+        for (name, v) in [
+            ("max_file_bytes", ins.max_file_bytes),
+            ("on_demand_max_chars", ins.on_demand_max_chars),
+            ("max_total_bytes", ins.max_total_bytes),
+        ] {
+            if v == 0 {
+                out.push(Diagnostic::error(
+                    format!("instructions.{name}"),
+                    "must be at least 1",
+                ));
+            }
+        }
+        for (i, f) in ins.managed_files.iter().enumerate() {
+            if !f.starts_with('/') {
+                out.push(Diagnostic::error(
+                    format!("instructions.managed_files[{i}]"),
+                    "must be an absolute path",
+                ));
+            }
+        }
     }
 }
 

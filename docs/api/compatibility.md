@@ -97,7 +97,8 @@ change is additive.
 | `provider.list`, `model.list` implemented | Registered since the first revision (answered `-32009` with `not_implemented`); the result types are unchanged. |
 | `session.update` validates a changed model selection | A configuration whose `provider` / `model` / `reasoning_effort` differs from the stored one is checked against the provider registry like `session.set_model` (`-32003`, `details.code`). Unchanged selections, and every other field, behave as before. A server without a provider registry refuses explicit model selections. |
 | Extension events `context.compacted` (new payload fields `trigger`, `tokens_before`, `tokens_after`) and `context.compaction_skipped` | Outside the typed catalog; receivers skip unknown event types (see [events.md](events.md#extension-events-outside-the-catalog)). |
-| Compaction turns | A turn whose input item is a `status_update` (not a `user_message`). `Turn.input_message_id` still names the input item. Clients that render a turn's input must not assume it is a user message. |
+| Agent and session messaging (WP11): methods `session.peers`, `session.message.send`, `session.notify_when_idle`; item kind `message`; transcript entry kind `session_message`; events `message.sent`, `message.delivered`, `message.idle_watch.subscribed`, `message.idle_watch.fired` | Additive. Older servers answer `-32601 method_not_found`. Older clients decode the item kind as `ItemKind::Other` (render `item.raw`), the entry kind as `unknown`, and skip the unknown event types. A turn's input item may now be a `message` (an idle session woken by a message): clients that render a turn's input must not assume it is a user message. `delegation_message` follow-ups to a child are `message` items in the child, no longer `user_message` items. |
+| Compaction turns | A turn whose input item is a `status_update` (not a `user_message`); a `compaction_request` item since the [session-controls follow-up](#additive-revision-file-references-context-accounting-pricing-and-typed-compaction-items). `Turn.input_message_id` still names the input item. Clients that render a turn's input must not assume it is a user message. |
 | Enums `ModelSource`, `WorkspaceEntryKind`, `FileListingSource`, `WorkspaceChangeKind` | Forward-compatible (`unknown` catch-all). |
 
 ## Additive revision: ephemeral stream delivery (`stream.notify`)
@@ -162,6 +163,19 @@ working unchanged.
 | Enums `Attention`, `ActivityKind`, `TitleSource`, `FeedEntryKind`, `HubGroupMode` | Forward-compatible (`unknown` catch-all). |
 | SDK `Client::feed_notifications`, `Client::connection_states` | New SDK surface (feed batches; awaitable connection-state changes). `ServerNotification` gains the `Feed` variant: exhaustive matches in Rust consumers need an arm. |
 | Storage migration `0011_hub` | Additive tables and one index; existing rows untouched. See `docs/architecture/persistence.md`. |
+
+
+## Additive revision: agentic memory (WP12)
+
+Added **within protocol version 1**: `PROTOCOL_VERSION` is unchanged.
+
+| Addition | Compatibility notes |
+|---|---|
+| Methods `memory.list`, `memory.get`, `memory.save`, `memory.update`, `memory.delete`, `memory.restore`, `memory.revisions`, `memory.link`, `memory.changes`, `memory.export`, `memory.import` (new namespace `memory`) | New methods; older servers answer `method_not_found`, and a server without a memory store answers `unsupported_capability`. Clients check `system.capabilities.methods`. |
+| Events `memory.saved`, `memory.updated`, `memory.deleted`, `memory.restored`, `memory.linked`, `memory.recalled`, `memory.claim_failed` | New durable event types, metadata only; receivers skip types they do not know. |
+| Id prefix `mem_` | New resource kind only. |
+| Wire enums `MemoryType`, `MemoryScopeKind`, `MemoryStatus`, `MemoryLinkRelation`, `MemoryLinkSource`, `MemoryActor`, `MemoryChangeKind`, `MemoryClaimKind`, `MemoryClaimResult`, `MemoryStatusFilter`, `MemoryImportConflict`, `MemoryImportOutcome`, `MemoryRecallTrigger` | Each has an `unknown` catch-all, so values added later decode. |
+| Errors | No new codes: memory cases use existing kinds with `details.reason` (`already_exists`, `revision_conflict`, `limit_exceeded`, `invalid`, `scope_not_accessible`); `memory.changes` cursor errors carry `details.feed = "memory"` and `resync_from` instead of the session-event cursor details. |
 
 ## Server conformance fix: durable event payloads
 
@@ -246,6 +260,31 @@ All additions are optional members; nothing was removed or renamed.
 | `AgentSpawnParams.timeout_secs`, `AgentDelegateParams.timeout_secs` | never send them | ignore them (no limit) |
 | `AgentProgressStreamPayload` gains `tool_call_count`, `last_tool`; `stream_seq` equals the tool-call count | ignore them | never send them |
 | `UserMessagePayload.author {kind, user_id?, session_id?, delegation_id?}` (steering items) | ignore it | never send it |
+
+## Additive revision: file references, context accounting, pricing and typed compaction items
+
+Added **within protocol version 1**: `PROTOCOL_VERSION` is unchanged. No event
+type, storage migration or worker message was added.
+
+| Change | Old clients | Old servers |
+|---|---|---|
+| `TurnInput.references` (`[{kind: "file_reference", path, range?}]`, at most 16) on `turn.start` | never send it; text-only requests serialize exactly as before | ignore the unknown member (servers ignore unknown request parameters), so the model gets only the text. A client can tell: the returned `input_item` has no `file_references` |
+| `UserMessagePayload.file_references` (`FileReferenceInfo`: path, kind, range, first and last line, total, size, truncated, note; no content) | ignore the member | never send it |
+| An unknown `references[].kind` is refused with `-32602 invalid_params` | n.a. | n.a.: the field is new, so no previously valid input is refused |
+| `SessionContextResult.auto_compact_at_tokens` and `breakdown` (`ContextBreakdown`, `ContextCategory`, `ContextCategoryKind`) | ignore them | never send them: read as unknown. `ContextCategoryKind` has an `unknown` catch-all, so categories added later decode |
+| `SessionUsageResult` and `ModelUsage`: `priced`, `price_source`, `unpriced_requests` | ignore them; a zero `cost_micros` stays ambiguous for them | never send them. `priced` defaults to `false` (unknown, never "free"); absent `unpriced_requests` reads `0`, which a client must not trust while `priced` is absent |
+| `WorkspaceListFilesParams.case_insensitive` (default `false`) | never send it | ignore it and match case-sensitively. Cursors of case-sensitive listings keep their earlier filter key, so cursors issued before the option existed stay valid |
+| Item kinds `compaction_request` and `compaction_summary` (`ItemKind::KNOWN` now has 19 kinds) | see an unknown kind (`ItemKind::Other`) and render `item.raw`: "Compaction requested." and "Earlier conversation compacted (items a-b)." | write `status_update` items with the legacy `<!--craft.context.compact_request/v1 …-->` and `<!--craft.context.summary/v1 …-->` markers. New servers and the TUI still read those markers but never write them |
+| `StatusUpdatePayload.phase` (already on the wire) now carries the stored phase (servers sent `null` before), with the value `compaction_skipped` for the durable skip record | show the record as an ordinary status line ("Compaction skipped: …") | never write the record; the skip is known only from `context.compaction_skipped` |
+| Extension event `context.compaction_skipped` gains `item_id` | ignore it | never send it |
+
+Rust notes: `TurnInput`, `UserMessagePayload`, `SessionContextResult`,
+`SessionUsageResult`, `ModelUsage` and `WorkspaceListFilesParams` gained
+public fields, so struct literals must name them
+(`TurnInput::text` builds a text-only input). `ItemKind` and `ItemPayload` gained
+variants, so an exhaustive `match` needs new arms. Forward-compatibility tests:
+`crates/craft-protocol/tests/compat.rs` (`turn_input_references_are_additive`,
+`context_and_usage_results_of_older_servers_still_decode`).
 
 ## Obligations on receivers (what makes additions safe)
 

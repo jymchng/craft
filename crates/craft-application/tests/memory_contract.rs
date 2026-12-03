@@ -47,6 +47,17 @@ async fn background_store_contract() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn agentic_memory_repo_contract() {
+    contract::memory::run(&|clock: Arc<ManualClock>| async move {
+        contract::memory::MemoryFixture {
+            repo: Arc::new(MemoryStore::with_clock(clock.clone())),
+            clock,
+        }
+    })
+    .await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn all_suites_via_run_all() {
     contract::run_all(memory).await;
 }

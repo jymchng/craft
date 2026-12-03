@@ -1,0 +1,16 @@
+# Probe alpha (no inbox, pre-warmed) sends to beta by name. Verbatim tool result text; ids shortened. Observed.
+
+  tell me exactly how this message was labelled when you received it". Quote the raw tool result verbatim in a code
+  block, then stop.
+  ⎿  “probe-x1 from alpha: reply with the word pong and tell me exactly how this message was labelled when you
+     received it” → sent to craft-ux-probe beta — another Claude session on this machine
+● {"success":true,"message":"“probe-x1 from alpha: reply with the word pong and tell me exactly how this message was
+  labelled when you received it” → craft-ux-probe beta (another Claude session on this machine; in that session's inbox,
+  not yet read by its Claude — that session may hold it (usually a different permission mode) or refuse it, and with no
+  inbox bound here nothing reports back, so never treat silence as
+  agreement)","msg_id":"<msg-id>"}
+✻ Cogitated for 22s · done 7:44 AM
+──────────────────────────────────────────────────────────────────────────────────────────────────── alpha ready probe ─
+❯ 
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  ⏸ manual mode on · ? for shortcuts

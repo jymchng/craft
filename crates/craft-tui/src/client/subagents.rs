@@ -212,6 +212,7 @@ pub(super) async fn perform(
                         input: TurnInput {
                             text,
                             artifact_ids: Vec::new(),
+                            references: Vec::new(),
                         },
                         configuration: None,
                         queue_if_busy: true,

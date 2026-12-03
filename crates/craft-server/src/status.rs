@@ -88,6 +88,7 @@ pub const fn method_status(method: Method) -> Status {
         | SessionContext
         | SessionUsage
         | SessionSetPermissionMode => Implemented,
+        SessionPeers | SessionMessageSend | SessionNotifyWhenIdle => Implemented,
         SessionRewind | SessionCheckpointsList | FilesChanged => {
             Partial("needs a file snapshot store attached (the daemon attaches one)")
         }
@@ -131,6 +132,9 @@ pub const fn method_status(method: Method) -> Status {
         SkillList => Partial(
             "needs a SkillCatalog (the daemon attaches one); reads skills from the daemon host's file system",
         ),
+        InstructionsResolve => Partial(
+            "needs an InstructionResolver (the daemon attaches one); reads through the workspace's executor",
+        ),
         // artifacts
         ArtifactGet | ArtifactList | ArtifactRead => {
             NotYet("no artifact service in the application layer yet")
@@ -172,6 +176,10 @@ pub const fn method_status(method: Method) -> Status {
         ReplayStart => Partial(
             "executing modes need the replay-aware runtime (the daemon installs it); inspection and comparative always work",
         ),
+        MemoryList | MemoryGet | MemorySave | MemoryUpdate | MemoryDelete | MemoryRestore
+        | MemoryRevisions | MemoryLink | MemoryChanges | MemoryExport | MemoryImport => {
+            Partial("needs a memory store attached (the daemon attaches one)")
+        }
         RetentionGet | RetentionSet | RedactionRequest => {
             NotYet("no retention/redaction service yet")
         }

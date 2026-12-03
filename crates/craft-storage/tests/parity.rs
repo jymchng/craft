@@ -1097,6 +1097,7 @@ fn item_for(
         ItemPayload::UserMessage(UserMessage {
             text: format!("question {ordinal}"),
             author: None,
+            file_references: Vec::new(),
         })
     } else {
         ItemPayload::AssistantMessage(AssistantMessage {
@@ -1364,6 +1365,7 @@ async fn usage_and_config(b: &Backend, f: &Fx) -> Vec<String> {
         cost_micro_usd: tokens,
         duration_ms: 10,
         recorded_at: now,
+        price_source: None,
     };
     t.push(n(
         "usage record",

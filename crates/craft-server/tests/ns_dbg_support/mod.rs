@@ -288,6 +288,7 @@ impl Fx {
             ItemPayload::UserMessage(UserMessage {
                 text: text.to_owned(),
                 author: None,
+                file_references: Vec::new(),
             }),
             self.now(),
         );

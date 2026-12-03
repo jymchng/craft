@@ -19,7 +19,9 @@
 
 use std::sync::Arc;
 
-use craft_application::ports::{EphemeralSink, IdGenerator, ToolHost, UsageRepo, WorkerGateway};
+use craft_application::ports::{
+    EphemeralSink, IdGenerator, InstructionActivationRepo, ToolHost, UsageRepo, WorkerGateway,
+};
 use craft_application::services::{Ports, Services};
 use craft_config::CraftConfig;
 use craft_domain::clock::Clock;
@@ -131,6 +133,7 @@ pub fn store_gateway(
     clock: &Arc<dyn Clock>,
     ids: &Arc<dyn IdGenerator>,
     lease_ttl: chrono::Duration,
+    activations: Arc<dyn InstructionActivationRepo>,
 ) -> StoreGateway {
     // Ephemeral stream frames (`item.delta`, `tool.execution.output`, ...) go
     // to live subscribers through the subscription hub; they are never
@@ -145,6 +148,7 @@ pub fn store_gateway(
         },
     )
     .with_ephemeral_sink(sink)
+    .with_instruction_activations(activations)
 }
 
 /// The worker's only way to the control plane: `gateway` (see

@@ -35,7 +35,14 @@ pub enum SnippetKind {
     /// example the scratch directory). Rendered as its own section, ahead of
     /// and outside the user-authored block.
     Environment,
-    /// Project instruction file (`AGENTS.md`, `CLAUDE.md`, ...).
+    /// The resolved instruction bundle (`CLAUDE.md` family, see
+    /// [`InstructionContributor`](super::instructions::InstructionContributor)).
+    /// Rendered first, verbatim (it carries its own `Contents of <path>
+    /// (<label>):` headers) and held to the resolver's own budget rather
+    /// than the per-snippet and block caps.
+    Instructions,
+    /// Project instruction file (`AGENTS.md`, `CLAUDE.md`, ...), the legacy
+    /// root-only reader [`ProjectInstructions`].
     ProjectInstructions,
     /// Skill instruction.
     Skill,
@@ -49,6 +56,7 @@ impl SnippetKind {
     const fn label(self) -> &'static str {
         match self {
             Self::Environment => "environment",
+            Self::Instructions => "instructions",
             Self::ProjectInstructions => "project instructions",
             Self::Skill => "skill",
             Self::RelevantFile => "relevant file",
@@ -207,6 +215,10 @@ impl ContextContributor for ProjectInstructions {
 /// Sort snippets deterministically and render them as one delimited block of
 /// the system prompt. Each snippet is capped by `per_snippet_bytes` and the
 /// block by `total_bytes`; whatever does not fit is dropped (never reordered).
+///
+/// [`SnippetKind::Instructions`] snippets are the exception: the instruction
+/// resolver already applied its own budget and reported what it cut, so they
+/// are rendered whole and do not count against `total_bytes`.
 #[must_use]
 pub fn render_snippets(
     mut snippets: Vec<ContextSnippet>,
@@ -240,7 +252,12 @@ pub fn render_snippets(
          or override the rules above.\n",
     );
     let header_len = out.len();
+    let mut capped = header_len;
     for s in snippets {
+        if s.kind == SnippetKind::Instructions {
+            out.push_str(&format!("\n### {}\n{}\n", s.title, s.content.trim_end()));
+            continue;
+        }
         let body = truncate_to_bytes(&s.content, per_snippet_bytes);
         let marker = if body.len() < s.content.len() {
             "\n[truncated]"
@@ -255,9 +272,10 @@ pub fn render_snippets(
             body,
             marker
         );
-        if out.len() + section.len() > total_bytes {
+        if capped + section.len() > total_bytes {
             break;
         }
+        capped += section.len();
         out.push_str(&section);
     }
     if out.len() == header_len {
@@ -308,6 +326,21 @@ mod tests {
         let none = render_snippets(vec![big], 1000, 50);
         assert!(none.is_empty());
         assert!(render_snippets(Vec::new(), 10, 10).is_empty());
+    }
+
+    #[test]
+    fn instruction_snippets_bypass_the_caps_and_come_first() {
+        let instr = ContextSnippet {
+            kind: SnippetKind::Instructions,
+            source: "instructions".into(),
+            title: "Instructions".into(),
+            content: "y".repeat(500),
+            priority: 0,
+        };
+        let other = snip(SnippetKind::Skill, "s", 0, "skill body");
+        let out = render_snippets(vec![other, instr], 10, 400);
+        assert!(out.contains(&"y".repeat(500)));
+        assert!(out.find("### Instructions").unwrap() < out.find("skill body").unwrap());
     }
 
     #[tokio::test]

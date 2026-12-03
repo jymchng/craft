@@ -510,7 +510,10 @@ and `excluded_event_types` implement the rules:
 Items whose kind needs a missing capability are still delivered, but the client
 renders `item.raw` (a serialized fallback every item carries): `file_change`
 needs `rich_diff`, `image_input` needs `images`, `command_execution` needs
-`terminal`; unknown kinds always fall back to `raw`. Because withheld events
+`terminal`; unknown kinds always fall back to `raw`. A client that predates
+`compaction_request` and `compaction_summary` shows their `raw` text
+("Compaction requested." or "Compaction requested: <instructions>", and
+"Earlier conversation compacted (items a-b)."). Because withheld events
 leave sequence holes, filtered subscriptions rely on **coverage** (above), not
 on seeing every sequence.
 
@@ -790,6 +793,43 @@ Self-contained payloads (the domain payload as stored); none needs a capability.
 | `files.restored` | `FilesRestoredPayload` | On the source session after a code rewind: restored paths with their action (`rewritten`, `deleted`, `recreated`; at most 200 listed, `omitted` counts the rest), `not_restorable`, `forced_conflicts`, `shell_caveat`. |
 | `snapshot.pruned` | `SnapshotPrunedPayload` | Retention dropped the file snapshots of the oldest turns (`turn_ids`, `snapshots`, `bytes`, `reason`: `turn_limit` or `byte_limit`); those turns are no longer restorable. |
 
+### Agent and session messaging (WP11)
+
+Self-contained payloads; none needs a capability. Message bodies are not repeated in
+events: the body is on the `message` item (`item.created` in the recipient's log).
+See `docs/architecture/messaging.md`.
+
+| Event type | Payload type | Meaning |
+|---|---|---|
+| `message.sent` | `MessageSentPayload` | A message was committed to the recipient's transcript (`message_id`, `from` {`kind`, `session_id`, `name`}, `to_session_id`, `turn_id`, `outcome`: `queued` or `resumed`, `reply_to`). Appended to the recipient's log after its `item.created`, and to the sending session's log. |
+| `message.delivered` | `MessageDeliveredPayload` | The recipient's model had the message in its context for the first time (`message_id`, `from_session_id`, `delivered_at`). Appended by the recipient's runtime; at most once per message; the item's `delivered_at` is set too. |
+| `message.idle_watch.subscribed` | `IdleWatchSubscribedPayload` | A session asked for one notice when another is next idle (`watch_id`, `subscriber_session_id`, `target_session_id`, `expires_at`). In the watched session's log and the subscriber's. |
+| `message.idle_watch.fired` | `IdleWatchFiredPayload` | An idle watch ended (`reason`: `idle`, `exited`, `expired`, `subscriber_gone`; `notice_message_id` when a notice was sent). In the watched session's log. |
+
+
+### `memory.*` (agentic memory, WP12)
+
+Self-contained, **metadata-only** payloads (the domain payload as stored): ids, revisions, the scope
+(`{kind, id}`), the slug `name`, the `type` and change-feed sequences, **never a description or a body**.
+Fetch content with `memory.get` (`memory_id`, `revision`). They are appended to the session whose
+model or client made the change (a client write with a `session_id` context, or the model's `memory`
+tool); writes without a session are visible through `memory.changes` only. None needs a capability.
+
+Replay: the entry at `(memory_id, revision)` is immutable, and `change_seq` / `memory_watermark` are
+positions in the global memory change feed. The memory index a turn saw is the latest revision of every
+entry with `change_seq <= watermark` (`MemoryRepository::list_as_of`), so a replay rebuilds the prompt
+exactly.
+
+| Event type | Payload type | Meaning |
+|---|---|---|
+| `memory.saved` | `MemoryChangedPayload` | The session created a memory (`memory_id`, `revision` 1, `scope`, `name`, `type`, `change_seq`, `actor`, `tool_execution_id?`, `tainted_by`: untrusted-output tools the writing turn had used). |
+| `memory.updated` | `MemoryChangedPayload` | The session wrote a new content revision. |
+| `memory.deleted` | `MemoryChangedPayload` | The session tombstoned a memory (restorable). |
+| `memory.restored` | `MemoryChangedPayload` | The session restored an older revision (`from_revision`), possibly undeleting it. |
+| `memory.linked` | `MemoryLinkedPayload` | The session added (`added: true`) or removed an explicit edge `to` a name with a `relation`; also a new revision (`revision`, `change_seq`). |
+| `memory.recalled` | `MemoryRecalledPayload` | Memory bodies were placed into the session's model request (`trigger`: `tool` or `auto`; `hits`: `memory_id`, `revision`, `score`; `memory_watermark`: the feed head the recall read at). |
+| `memory.claim_failed` | `MemoryClaimFailedPayload` | A path or symbol a recalled or verified memory asserts was not found (`memory_id`, `revision`, `name`, `claim {kind, value}`, `result`: `missing` or `outside_workspace`). The entry is not changed. |
+
 ### `replay.*`
 
 All need `debug.inspect`. A replay never rewrites the original history; its events
@@ -834,7 +874,7 @@ conformance tests decode every row's payload from a real server.
 
 <!-- BEGIN EVENT PAYLOAD INVENTORY (generated by craft-server tests/event_conformance.rs) -->
 
-**93 event types: 85 did not conform before the fix, 8 did; all conform now.**
+**104 event types: 85 did not conform before the fix, 19 did; all conform now.**
 
 | Event type | Wire payload | Built from | Before the fix | Now |
 |---|---|---|---|---|
@@ -931,6 +971,17 @@ conformance tests decode every row's payload from a real server.
 | `monitor.started` | `MonitorEventPayload` | the event | **did not conform** (stored payload sent verbatim) | conforms |
 | `monitor.output` | `MonitorOutputPayload` | the event | conformed | conforms |
 | `monitor.ended` | `MonitorEventPayload` | the event | **did not conform** (stored payload sent verbatim) | conforms |
+| `message.sent` | `MessageSentPayload` | the event | conformed | conforms |
+| `message.delivered` | `MessageDeliveredPayload` | the event | conformed | conforms |
+| `message.idle_watch.subscribed` | `IdleWatchSubscribedPayload` | the event | conformed | conforms |
+| `message.idle_watch.fired` | `IdleWatchFiredPayload` | the event | conformed | conforms |
+| `memory.saved` | `MemoryChangedPayload` | the event | conformed | conforms |
+| `memory.updated` | `MemoryChangedPayload` | the event | conformed | conforms |
+| `memory.deleted` | `MemoryChangedPayload` | the event | conformed | conforms |
+| `memory.restored` | `MemoryChangedPayload` | the event | conformed | conforms |
+| `memory.linked` | `MemoryLinkedPayload` | the event | conformed | conforms |
+| `memory.recalled` | `MemoryRecalledPayload` | the event | conformed | conforms |
+| `memory.claim_failed` | `MemoryClaimFailedPayload` | the event | conformed | conforms |
 
 <!-- END EVENT PAYLOAD INVENTORY -->
 
@@ -944,12 +995,14 @@ gain fields.
 
 | Event type | Payload (JSON object) | Meaning |
 |---|---|---|
-| `context.compacted` | `item_id`, `covers_from`, `covers_through`, `covered_items`, `model`, `trigger` (`automatic` or `manual`), `tokens_before`, `tokens_after` | Older conversation was summarized into the new item `item_id` (a completed `status_update`). The covered items stay in the transcript; only the model view uses the summary. Token counts are the runtime's estimates of the conversation part of the request (model view), before and after. `trigger: "manual"` comes from `session.compact`; records written before the field existed have no `trigger` / token fields. |
-| `context.compaction_skipped` | `trigger` (`manual`), `reason` (`nothing_to_compact`), `message`, `tokens` | A `session.compact` turn found nothing to summarize (the conversation is shorter than what is always kept verbatim). The turn still completes. |
+| `context.compacted` | `item_id`, `covers_from`, `covers_through`, `covered_items`, `model`, `trigger` (`automatic` or `manual`), `tokens_before`, `tokens_after` | Older conversation was summarized into the new item `item_id` (a completed `compaction_summary` item; a `status_update` with a marker in sessions written before that kind existed). The covered items stay in the transcript; only the model view uses the summary. Token counts are the runtime's estimates of the conversation part of the request (model view), before and after. `trigger: "manual"` comes from `session.compact`; records written before the field existed have no `trigger` / token fields. |
+| `context.compaction_skipped` | `trigger` (`manual`), `reason` (`nothing_to_compact`), `message`, `tokens`, `item_id` | A `session.compact` turn found nothing to summarize (the conversation is shorter than what is always kept verbatim). The turn still completes. `item_id` names the durable record: a completed `status_update` item with `phase: "compaction_skipped"` in the same turn. Events written before the record existed have no `item_id`, and their skip is known only from the event. |
+| `instructions.loaded` | `path`, `kind` (`nested` or `rule`), `trigger`, `tool_name`, `sha256`, `activated_at_item` | A nested instruction file (`docs/CLAUDE.md`) or a path-scoped rule became part of the session's instructions because a tool call touched `trigger` (`docs/architecture/memory.md`). Recorded together with the durable activation (migration 0022); every later request of the session carries the file, also after compaction and restart. Clients show it as `Loaded <path>`. Never carries file content. |
 
 A compaction requested with `session.compact` runs as a **compaction turn**: the
 usual `turn.created` / `turn.queued` / `turn.started` / `turn.completed` (or
 `turn.failed` with code `compaction_failed`, `turn.interrupted`) events frame
-it, and its input item is a completed `status_update` whose message starts with
-"Compaction requested" (it carries a machine-readable marker and is never shown
-to the model).
+it, and its input item is a completed `compaction_request` item (never shown to
+the model). In sessions written before that kind existed, the input item is a
+`status_update` whose message starts with "Compaction requested" and carries a
+machine-readable marker. See [requests.md](requests.md#compaction-items).

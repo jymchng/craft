@@ -357,3 +357,222 @@ async fn workspace_views_respect_gitignore_policy_and_show_changes() {
     );
     stop(&daemon).await;
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn compaction_items_are_typed_and_a_skip_survives_a_snapshot_reopen() {
+    let provider = mock().stream_text("hi there").build().await.unwrap();
+    let root = tempfile::tempdir().unwrap();
+    let repo = git_repo(&[("README.md", "# demo\n")]);
+    let daemon = start(
+        root.path(),
+        support::config(root.path(), &provider.openai_base_url(), vec![]),
+    )
+    .await;
+    let client = connect(daemon.socket_path()).await;
+    let s = scenario(&client, repo.path(), "skip").await;
+    let sid = s.session_id.clone();
+    let mut sub = subscribe(&client, &sid, 0).await;
+    start_turn(&client, &sid, "hello").await;
+    events_until(&mut sub, "turn.completed").await;
+    wait_for_status(&client, &sid, "completed").await;
+
+    // Too short to compact: the turn completes with a durable skip record.
+    call(
+        &client,
+        Request::SessionCompact(params(json!({"session_id": sid, "instructions": "x"}))),
+    )
+    .await;
+    let events = events_until(&mut sub, "turn.completed").await;
+    assert!(
+        has_type(&events, "context.compaction_skipped"),
+        "{events:?}"
+    );
+    wait_for_status(&client, &sid, "completed").await;
+    drop(sub);
+
+    // A fresh client opening the session sees both records as typed items.
+    let other = connect(daemon.socket_path()).await;
+    let snapshot = call(
+        &other,
+        Request::EventSnapshot(params(json!({"session_id": sid}))),
+    )
+    .await;
+    let items = snapshot["snapshot"]["items"].as_array().unwrap();
+    let request = items
+        .iter()
+        .find(|i| i["kind"] == "compaction_request")
+        .unwrap_or_else(|| panic!("no compaction_request in {items:#?}"));
+    assert_eq!(request["payload"]["instructions"], "x");
+    let skip = items
+        .iter()
+        .find(|i| i["kind"] == "status_update" && i["payload"]["phase"] == "compaction_skipped")
+        .unwrap_or_else(|| panic!("no durable skip record in {items:#?}"));
+    assert_eq!(skip["turn_id"], request["turn_id"]);
+    assert!(
+        skip["payload"]["message"]
+            .as_str()
+            .unwrap()
+            .contains("too short"),
+        "{skip:#}"
+    );
+    // No marker text is written any more.
+    assert!(
+        !snapshot.to_string().contains("craft.context."),
+        "{snapshot:#}"
+    );
+    stop(&daemon).await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn file_references_reach_the_model_and_context_accounting_is_reported() {
+    let provider = mock()
+        .stream_text("I read the files.")
+        .build()
+        .await
+        .unwrap();
+    let root = tempfile::tempdir().unwrap();
+    let lines: String = (1..=30)
+        .map(|n| format!("line {n} of the lexer\n"))
+        .collect();
+    let repo = git_repo(&[
+        ("README.md", "# demo\n"),
+        ("src/lexer.rs", &lines),
+        ("src/parser.rs", "fn parse() {}\n"),
+        (".env", "TOKEN=not-a-real-value\n"),
+    ]);
+    let daemon = start(
+        root.path(),
+        support::config(root.path(), &provider.openai_base_url(), vec![]),
+    )
+    .await;
+    let client = connect(daemon.socket_path()).await;
+    let s = scenario(&client, repo.path(), "refs").await;
+    let sid = s.session_id.clone();
+
+    // Refused before anything is written: sensitive, traversal, missing.
+    for (path, reason) in [
+        (".env", "refused"),
+        ("../outside.txt", ""),
+        ("src/missing.rs", "not_found"),
+    ] {
+        let err = call_err(
+            &client,
+            Request::TurnStart(params(json!({
+                "session_id": sid,
+                "input": {
+                    "text": format!("look at @{path}"),
+                    "references": [{"kind": "file_reference", "path": path}],
+                },
+            }))),
+        )
+        .await;
+        assert_eq!(err.code.as_i64(), -32003, "{path}: {err:?}");
+        if !reason.is_empty() {
+            assert_eq!(details(&err)["reason"], reason, "{path}: {err:?}");
+        }
+        assert!(
+            !format!("{err:?}").contains("not-a-real-value"),
+            "sensitive content leaked"
+        );
+    }
+
+    let started = call(
+        &client,
+        Request::TurnStart(params(json!({
+            "session_id": sid,
+            "input": {
+                "text": "Explain @src/lexer.rs#L2-3 and @src",
+                "references": [
+                    {"kind": "file_reference", "path": "src/lexer.rs",
+                     "range": {"start_line": 2, "end_line": 3}},
+                    {"kind": "file_reference", "path": "src"},
+                ],
+            },
+        }))),
+    )
+    .await;
+    // The user item records the references (without their content).
+    let refs = &started["input_item"]["payload"]["file_references"];
+    assert_eq!(refs[0]["path"], "src/lexer.rs", "{started:#}");
+    assert_eq!(refs[0]["kind"], "file");
+    assert_eq!(refs[0]["first_line"], 2);
+    assert_eq!(refs[0]["last_line"], 3);
+    assert_eq!(refs[0]["total"], 30);
+    assert_eq!(refs[1]["kind"], "directory");
+    assert!(
+        !started.to_string().contains("line 2 of the lexer"),
+        "content is not on the wire"
+    );
+    wait_for_status(&client, &sid, "completed").await;
+
+    // The model request carries the file content and the listing.
+    let chats = support::chat_requests(&provider);
+    assert_eq!(chats.len(), 1);
+    let body = serde_json::to_string(&chats[0]).unwrap();
+    assert!(body.contains("line 2 of the lexer"), "{body}");
+    assert!(body.contains("line 3 of the lexer"), "{body}");
+    assert!(
+        !body.contains("line 4 of the lexer"),
+        "range honoured: {body}"
+    );
+    assert!(body.contains("lines 2-3 of 30"), "{body}");
+    assert!(body.contains("parser.rs"), "directory listing: {body}");
+    assert!(!body.contains("not-a-real-value"));
+
+    // `session.context`: the threshold in tokens and a breakdown that sums
+    // to the window, every number labelled as an estimate.
+    let ctx = call(
+        &client,
+        Request::SessionContext(params(json!({"session_id": sid}))),
+    )
+    .await;
+    let threshold = ctx["auto_compact_at_tokens"].as_u64().expect("threshold");
+    let window = ctx["breakdown"]["context_window"].as_u64().unwrap();
+    assert!(threshold > 0 && threshold < window, "{ctx:#}");
+    assert_eq!(ctx["breakdown"]["estimated"], true);
+    let categories = ctx["breakdown"]["categories"].as_array().unwrap();
+    let names: Vec<&str> = categories
+        .iter()
+        .map(|c| c["category"].as_str().unwrap())
+        .collect();
+    assert_eq!(
+        names,
+        [
+            "system", "tools", "skills", "memory", "messages", "summary", "reserved", "free"
+        ]
+    );
+    let sum: u64 = categories
+        .iter()
+        .map(|c| c["tokens"].as_u64().unwrap())
+        .sum();
+    assert_eq!(sum, window, "{ctx:#}");
+    assert!(categories[4]["tokens"].as_u64().unwrap() > 0, "messages");
+
+    // No price table is configured: the cost is unknown, not zero.
+    let usage = call(
+        &client,
+        Request::SessionUsage(params(json!({"session_id": sid}))),
+    )
+    .await;
+    assert_eq!(usage["priced"], false, "{usage:#}");
+    assert_eq!(usage["unpriced_requests"], 1, "{usage:#}");
+    assert!(usage.get("price_source").is_none(), "{usage:#}");
+    assert_eq!(usage["by_model"][0]["priced"], false);
+
+    // A case-insensitive glob finds `README.md` from `readme`.
+    let found = call(
+        &client,
+        Request::WorkspaceListFiles(params(
+            json!({"session_id": sid, "glob": "*readme*", "case_insensitive": true}),
+        )),
+    )
+    .await;
+    assert_eq!(found["items"][0]["path"], "README.md", "{found:#}");
+    let strict = call(
+        &client,
+        Request::WorkspaceListFiles(params(json!({"session_id": sid, "glob": "*readme*"}))),
+    )
+    .await;
+    assert!(strict["items"].as_array().unwrap().is_empty(), "{strict:#}");
+    stop(&daemon).await;
+}

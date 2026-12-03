@@ -1,6 +1,7 @@
 //! Follow-up turns for steering input a completed turn never consumed.
 //!
-//! Steering input is a durable `UserMessage` item of the active turn. The agent
+//! Steering input is a durable `UserMessage` item of the active turn (or a
+//! `message` item from another session or agent, WP11). The agent
 //! loop merges it at a safe boundary; the model has *seen* it once a completed
 //! assistant message or tool call of the same turn has a higher ordinal. Input
 //! recorded after the last of those (for example while the final answer was
@@ -63,8 +64,10 @@ impl TurnService {
         let Some(input) = items
             .iter()
             .filter(|i| {
-                matches!(i.payload, ItemPayload::UserMessage(_))
-                    && Some(i.id) != turn.input_item_id
+                matches!(
+                    i.payload,
+                    ItemPayload::UserMessage(_) | ItemPayload::Message(_)
+                ) && Some(i.id) != turn.input_item_id
                     && seen_through.is_none_or(|s| i.ordinal > s)
             })
             .max_by_key(|i| i.ordinal)

@@ -50,7 +50,8 @@ Versioning: each side states the range it speaks; the daemon picks the highest c
 or refuses with `version_mismatch`. Version 2 (the integration of approvals, skills,
 orchestration, replay, server hardening and rewind) added the permission-mode read, span
 records, replay reads, the delegation calls, the file-mutation announcements and the skills
-configuration in the handshake settings; version 1 is refused
+configuration in the handshake settings (the messaging tools later added `message_send` and
+`message_list_agents` within version 2: same-build peers only, see below); version 1 is refused
 because such a worker would evaluate permissions without the session's permission mode. This protocol is internal: a daemon only talks to workers it
 spawned from the same build, so there is no compatibility promise beyond "a mismatch fails at
 the handshake".

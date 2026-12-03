@@ -72,6 +72,9 @@ pub(crate) struct TurnRun<'a> {
     /// Tools declared by the turn's activated skills (`allowed-tools`). Only
     /// ever narrows [`Self::tool_specs`]; fixed for the whole turn.
     pub(crate) skill_tool_limit: Option<BTreeSet<ToolId>>,
+    /// Files the last tool batch touched, waiting for on-demand instruction
+    /// activation (see `instructions.rs`).
+    pub(crate) touched: Vec<super::instructions::Touched>,
 }
 
 pub(crate) async fn run_turn(
@@ -251,6 +254,7 @@ impl<'a> TurnRun<'a> {
             batch_streak: 0,
             interrupted_attempt: None,
             skill_tool_limit,
+            touched: Vec::new(),
         })
     }
 
@@ -303,6 +307,7 @@ impl<'a> TurnRun<'a> {
             );
 
             let (built, specs) = self.build_context().await?;
+            self.acknowledge_messages().await?;
             let output = self
                 .call_model(&built, &specs)
                 .instrument(span.clone())
@@ -332,6 +337,7 @@ impl<'a> TurnRun<'a> {
             self.run_tool_batch(pending, &specs)
                 .instrument(span)
                 .await?;
+            self.activate_instructions().await?;
         }
     }
 
@@ -412,6 +418,17 @@ impl<'a> TurnRun<'a> {
         specs
     }
 
+    /// What contributors and the instruction activator see for this turn.
+    pub(crate) fn contribution_context(&self) -> ContributionContext {
+        ContributionContext {
+            session_id: self.io.session_id,
+            workspace: self.assignment.workspace.clone(),
+            agent_id: self.profile.id.clone(),
+            latest_user_text: self.latest_user_text(),
+            requested_skills: self.assignment.activated_skills.clone(),
+        }
+    }
+
     fn latest_user_text(&self) -> String {
         self.items
             .iter()
@@ -429,16 +446,7 @@ impl<'a> TurnRun<'a> {
         let snippets = self
             .r
             .context
-            .gather_snippets(
-                &ContributionContext {
-                    session_id: self.io.session_id,
-                    workspace: self.assignment.workspace.clone(),
-                    agent_id: self.profile.id.clone(),
-                    latest_user_text: self.latest_user_text(),
-                    requested_skills: self.assignment.activated_skills.clone(),
-                },
-                &self.profile.skills,
-            )
+            .gather_snippets(&self.contribution_context(), &self.profile.skills)
             .await;
         let strategy = self.session.config.context.compaction;
         let summarizer = ProviderSummarizer::new(

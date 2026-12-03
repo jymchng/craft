@@ -290,6 +290,7 @@ impl NoticeDispatcher {
                     ItemPayload::UserMessage(UserMessage {
                         text: text.to_owned(),
                         author: Some(MessageAuthor::System),
+                        file_references: Vec::new(),
                     }),
                     now,
                 );

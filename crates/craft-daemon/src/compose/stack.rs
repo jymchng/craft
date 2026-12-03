@@ -1,7 +1,7 @@
 //! The execution stack, shared by the daemon's in-process worker and the
 //! `craft-worker` process: permission broker, tool registry and runtime
 //! (built-in and delegation tools), and the agent runner (provider router,
-//! context engine with project instructions and Agent Skills, the agent
+//! context engine with instruction files and Agent Skills, the agent
 //! registry with the delegation agent types, span recording, the
 //! replay-aware runner, workspace admission).
 //!
@@ -28,12 +28,14 @@ use craft_permissions::{
 };
 use craft_runtime::agent::{AgentProfile, AgentRegistry, AgentRunner, RunnerConfig};
 use craft_runtime::context::{
-    ContextConfig, ContextEngine, ConversationSource, ProjectInstructions, ScratchWorkspace,
+    ContextConfig, ContextEngine, ConversationSource, InstructionContributor, InstructionFiles,
+    ScratchWorkspace,
     SkillProvider,
 };
 use craft_runtime::seam::TurnRunner;
 use craft_runtime::spans::SpanRecordingToolHost;
 use craft_tools::delegation::{AgentType, DelegationBackend};
+use craft_tools::messaging::{MessagingBackend, register_messaging_tools};
 use craft_tools::{
     BuiltinConfig, ToolRegistry, ToolRuntime, ToolRuntimeDeps, register_builtins,
     register_delegation_tools,
@@ -77,9 +79,14 @@ pub struct StackPorts {
     pub replay: Arc<dyn ReplayRecords>,
     /// The control-plane operations behind the delegation tools.
     pub delegation: Arc<dyn DelegationBackend>,
+    /// The control-plane operations behind the messaging tools (WP11).
+    pub messaging: Arc<dyn MessagingBackend>,
     /// Checkpoints: pre-images recorded around file-mutating tool calls
     /// (`None`: `[checkpoints] enabled = false`).
     pub file_hook: Option<Arc<dyn FileMutationHook>>,
+    /// Instruction files (`CLAUDE.md` family) read through executors
+    /// (`None`: `[instructions] enabled = false`).
+    pub instructions: Option<Arc<dyn InstructionFiles>>,
 }
 
 impl std::fmt::Debug for StackPorts {
@@ -233,6 +240,8 @@ pub fn tools(
         .map_err(|e| DaemonError::compose("the built-in tools", e))?;
     register_delegation_tools(&registry, Arc::clone(&ports.delegation))
         .map_err(|e| DaemonError::compose("the delegation tools", e))?;
+    register_messaging_tools(&registry, Arc::clone(&ports.messaging))
+        .map_err(|e| DaemonError::compose("the messaging tools", e))?;
 
     let mut builder = ToolRuntime::builder(ToolRuntimeDeps {
         registry: Arc::clone(&registry),
@@ -327,9 +336,6 @@ pub fn runner(
 ) -> Result<Arc<dyn TurnRunner>, DaemonError> {
     let mut context = ContextEngine::default()
         .with_config(context_config())
-        .with_contributor(Arc::new(ProjectInstructions::new(Arc::clone(
-            &ports.conversation,
-        ))))
         .with_skill_provider(skills);
     if let Some(scratch) = &execution.scratch {
         // Tells the model where its scratch directory is (ADR 0030).
@@ -338,6 +344,17 @@ pub fn runner(
             execution.executor_id,
             scratch_policy(config, true),
         )));
+    }
+    // Instruction memory (WP12 T2): the resolved bundle on every request and
+    // on-demand activation of nested files and path rules.
+    if let Some(files) = &ports.instructions {
+        let instructions = Arc::new(InstructionContributor::new(
+            Arc::clone(files),
+            Arc::clone(&ports.conversation),
+        ));
+        context = context
+            .with_contributor(Arc::clone(&instructions) as _)
+            .with_instruction_activator(instructions);
     }
 
     let mut runner_config = RunnerConfig::new(providers.default_model.clone());

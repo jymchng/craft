@@ -420,6 +420,7 @@ mod tests {
                     key: format!("k{n}"),
                     text: "x".into(),
                     skills: Vec::new(),
+                    references: Vec::new(),
                 },
                 now(),
             );

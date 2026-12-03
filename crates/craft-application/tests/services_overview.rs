@@ -713,6 +713,7 @@ async fn untitled_with_turn(fx: &Fx, title: Option<&str>, text: &str) -> (Sessio
                 idempotency_key: None,
                 queue_if_busy: false,
                 skills: Vec::new(),
+                file_references: Vec::new(),
             },
         )
         .await

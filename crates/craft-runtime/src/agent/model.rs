@@ -159,6 +159,7 @@ impl TurnRun<'_> {
             self.check_cancelled()?;
             tries += 1;
             let mut inv = self.new_attempt(chain.take(), &request)?;
+            inv.context = Some(built.accounting);
             self.attempt_started(&mut inv, &request).await?;
             let span = tracing::info_span!(
                 "provider.call",
@@ -653,9 +654,12 @@ impl TurnRun<'_> {
             .await?;
 
         self.usage = self.usage.saturating_add(tokens);
-        let cost = self.r.cost.as_ref().map_or(0, |c| {
-            c.cost_micro_usd(&self.provider_id, &self.model, &tokens)
-        });
+        let price = self
+            .r
+            .cost
+            .as_ref()
+            .and_then(|c| c.price(&self.provider_id, &self.model, &tokens));
+        let cost = price.as_ref().map_or(0, |p| p.cost_micro_usd);
         self.cost_micro_usd = self.cost_micro_usd.saturating_add(cost);
         let labels_in = [self.provider_id.as_str(), self.model.as_str(), "input"];
         let labels_out = [self.provider_id.as_str(), self.model.as_str(), "output"];
@@ -680,6 +684,7 @@ impl TurnRun<'_> {
                 cost_micro_usd: cost,
                 duration_ms: inv.latency_ms.unwrap_or(0),
                 recorded_at: now,
+                price_source: price.map(|p| p.source),
             };
             if let Err(e) = sink.record_usage(record, Some(inv.id)).await {
                 // Usage reporting is accounting, not correctness.

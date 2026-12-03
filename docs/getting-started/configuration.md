@@ -374,6 +374,40 @@ repository or workspace layer cannot set this section.
 | `sweep_interval_seconds` | integer | `3600` | How often the daemon looks for such directories (60 to 86400). It also looks once at start. |
 | `warn_bytes` | integer | `1073741824` | The sweep logs a warning for a directory larger than this. `0` disables the warning. There is no hard quota. |
 
+### `[messaging]`
+
+Guards of agent and session messaging (`docs/architecture/messaging.md`, ADR 0023).
+Resource guards only: they apply equally to every session and never narrow what a
+session may do.
+
+| Key | Type | Default | Description |
+|-----|------|---------|-------------|
+| `max_body_bytes` | integer | `65536` | Largest message body (1 to 262144). Larger sends are refused with `too_large`. |
+| `rate_limit` | integer | `30` | Messages one sender may send per `rate_window_secs` (`0`: no limit). |
+| `rate_window_secs` | integer | `60` | Window of the rate limit (>= 1). |
+| `duplicate_window_secs` | integer | `10` | The same body from one sender to one recipient within this window is refused as `duplicate` (`0`: off). |
+| `max_hops` | integer | `20` | Longest agent-to-agent chain without user input; further sends are refused with `loop_detected` (>= 1). |
+| `queue_cap` | integer | `50` | Most unread messages one recipient holds; further sends are refused with `queue_full` (>= 1). |
+| `idle_watch_ttl_secs` | integer | `43200` | Lifetime of a `notify_when_idle` subscription (>= 1). |
+| `max_idle_watches` | integer | `32` | Most pending idle subscriptions on one watched session (>= 1). |
+
+### `[instructions]`
+
+Instruction files (`CLAUDE.md`, `AGENTS.md`, rules; `docs/architecture/memory.md`). Operator
+settings only: project and workspace configuration layers cannot set this section. The daemon
+binary also reads the user's `~/.claude/CLAUDE.md`, `$XDG_CONFIG_HOME/craft/instructions.md` and
+their `rules/` directories (directories must exist when the daemon starts).
+
+| Key | Type | Default | Description |
+|-----|------|---------|-------------|
+| `enabled` | boolean | `true` | Load instruction files into every model request. |
+| `sources` | string | `"all"` | Project file names: `all` (`AGENTS.md`, `CLAUDE.md`, `.claude/CLAUDE.md`, `.craft/instructions.md`), `claude_md_or_agents_md` (Claude Code's default: `AGENTS.md` only without any `CLAUDE.md`), `claude_md`, `managed_only`. |
+| `exclude` | list of strings | `[]` | Globs over absolute paths of files never to load (managed files cannot be excluded). |
+| `max_file_bytes` | integer | `4194304` | A larger file is skipped (`too_large`) (>= 1). |
+| `on_demand_max_chars` | integer | `40000` | Nested instruction files and path rules are cut to this many characters (>= 1). |
+| `max_total_bytes` | integer | `196608` | Budget of all instruction text of one request; what does not fit is cut, then skipped (>= 1). |
+| `managed_files` | list of strings | `[]` | Absolute paths of administrator files. Empty: `/etc/craft/instructions.md` and `/etc/claude-code/CLAUDE.md` (macOS: `/Library/Application Support/ClaudeCode/CLAUDE.md`). |
+
 ## Example
 
 ```toml

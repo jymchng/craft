@@ -1,0 +1,11 @@
+# Observed (memory-3): the prompt '# always end answers with the word DONE-PROBE'.
+# The transcript and the request carry the raw text including '# '. The TUI renders it as a markdown heading (the '#' is not shown). There is no memory-add shortcut.
+# The user-role message sent to the model (it also carries the preceding /memory local command record):
+
+<command-name>/memory</command-name>
+            <command-message>memory</command-message>
+            <command-args></command-args>
+
+<local-command-stdout>Closed memory</local-command-stdout>
+
+# always end answers with the word DONE-PROBE

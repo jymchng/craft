@@ -48,6 +48,7 @@ fn item(world: &World, session: SessionId, turn: TurnId, ordinal: u64) -> Item {
         ItemPayload::UserMessage(UserMessage {
             text: "x".into(),
             author: None,
+            file_references: Vec::new(),
         }),
         world.clock.now(),
     )

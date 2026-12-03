@@ -1,4 +1,6 @@
-//! Live steering: user input that arrives while a turn executes.
+//! Live steering: user input that arrives while a turn executes, and
+//! messages from other sessions or agents (WP11, `message` items) that join
+//! the executing turn. Both are delivered at the same boundaries.
 //!
 //! `turn.steer` records the input as a durable `UserMessage` item of the
 //! active turn **before** anything is delivered; the [`SteerInbox`] message is
@@ -26,7 +28,10 @@
 use super::stop::Flow;
 use super::turn::TurnRun;
 use craft_domain::entities::ItemPayload;
+use craft_domain::events::EventPayload;
+use craft_domain::events::payloads::MessageDeliveredPayload;
 use craft_domain::sequence::Ordinal;
+use craft_domain::state::ItemStatus;
 
 use crate::seam::SteerMessage;
 
@@ -74,7 +79,10 @@ impl TurnRun<'_> {
             .into_iter()
             .filter(|i| {
                 i.turn_id == turn
-                    && matches!(i.payload, ItemPayload::UserMessage(_))
+                    && matches!(
+                        i.payload,
+                        ItemPayload::UserMessage(_) | ItemPayload::Message(_)
+                    )
                     && !self.items.iter().any(|m| m.id == i.id)
             })
             .collect();
@@ -96,5 +104,42 @@ impl TurnRun<'_> {
         self.items.extend(fresh);
         tracing::info!(merged = n, "steering input merged into the turn");
         Ok(n)
+    }
+    /// Mark every `message` item in the context as delivered, once: called
+    /// after the request input was built and before the model sees it. The
+    /// item gets `delivered_at` (the one change a settled item accepts) and
+    /// a `message.delivered` event is published per message. A message read
+    /// again after a restart is already marked and is not announced twice.
+    pub(crate) async fn acknowledge_messages(&mut self) -> Flow<usize> {
+        let now = self.io.now();
+        let mut acked = Vec::new();
+        for item in &mut self.items {
+            if item.status == ItemStatus::Redacted {
+                continue;
+            }
+            if let ItemPayload::Message(m) = &mut item.payload
+                && m.delivered_at.is_none()
+            {
+                m.delivered_at = Some(now);
+                acked.push(item.clone());
+            }
+        }
+        if acked.is_empty() {
+            return Ok(0);
+        }
+        let mut events = Vec::with_capacity(acked.len());
+        for item in &acked {
+            self.io.update_item(item).await?;
+            if let ItemPayload::Message(m) = &item.payload {
+                events.push(EventPayload::MessageDelivered(MessageDeliveredPayload {
+                    message_id: item.id,
+                    from_session_id: m.from.session_id,
+                    delivered_at: now,
+                }));
+            }
+        }
+        self.io.publish(events).await?;
+        tracing::info!(delivered = acked.len(), "messages delivered to the model");
+        Ok(acked.len())
     }
 }

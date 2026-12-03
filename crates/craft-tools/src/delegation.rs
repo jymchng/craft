@@ -19,7 +19,7 @@
 //! |---|---|---|---|
 //! | `delegate` | `AgentDelegation` | `SideEffecting` (creates a child session) | with approval |
 //! | `delegation_status` | `AgentDelegation` | `PureReadOnly` | re-executed |
-//! | `delegation_message` | `AgentDelegation` | `SideEffecting` (steers or restarts a child) | with approval |
+//! | `delegation_message` | `AgentDelegation` | `SideEffecting` (messages or restarts a child) | with approval |
 //!
 //! `delegate` is idempotent per tool call: the backend keys the child by the
 //! call's `tool_execution_id`, so a re-executed call returns the existing

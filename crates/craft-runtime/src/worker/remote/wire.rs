@@ -19,7 +19,8 @@ use std::time::Duration;
 
 use chrono::{DateTime, Utc};
 use craft_application::ports::{
-    AppendOptions, BlobInfo, ExpectedSequence, FileMutation, PutOutcome, ResumeContext, TurnOutcome,
+    AppendOptions, BlobInfo, ExpectedSequence, FileMutation, InstructionActivation, PutOutcome,
+    ResumeContext, TurnOutcome,
 };
 use craft_domain::entities::SpanRecord;
 use craft_domain::entities::{
@@ -41,6 +42,7 @@ use craft_domain::state::{ProcessStatus, ProviderInvocationStatus, ToolExecution
 use craft_permissions::{ApprovalRecord, PolicyRule, RequestScope};
 use craft_tools::ToolError;
 use craft_tools::delegation::{DelegationCaller, DelegationRequest};
+use craft_tools::messaging::OutgoingMessage;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
@@ -225,6 +227,12 @@ pub struct WorkerSettings {
     /// trusted workspace).
     #[serde(default)]
     pub skills: Value,
+    /// The daemon's instruction settings (operator locations, resolver
+    /// limits, `enabled`), as JSON. The worker resolves instruction files
+    /// through its own executors with the same settings. `null`: the library
+    /// default (no operator files).
+    #[serde(default)]
+    pub instructions: Value,
 }
 
 impl WorkerSettings {
@@ -377,6 +385,15 @@ pub enum WorkerRequest {
         /// Token.
         token: FencingToken,
     },
+    /// `WorkerGateway::record_instruction_activations`.
+    RecordInstructionActivations {
+        /// Token.
+        token: FencingToken,
+        /// Activations of the token's session.
+        activations: Vec<InstructionActivation>,
+        /// The `instructions.loaded` events.
+        events: Vec<NewEvent>,
+    },
     // -- host reports --
     /// A turn ended on the worker (`HostEvent::TurnEnded`).
     TurnEnded {
@@ -396,6 +413,11 @@ pub enum WorkerRequest {
     },
     /// `ConversationSource::head_sequence`.
     HeadSequence {
+        /// Session.
+        session_id: SessionId,
+    },
+    /// `ConversationSource::instruction_activations`.
+    InstructionActivations {
         /// Session.
         session_id: SessionId,
     },
@@ -539,6 +561,19 @@ pub enum WorkerRequest {
         /// Message.
         message: String,
     },
+    // -- messaging tools (WP11) --
+    /// `MessagingBackend::send`. Answered with a [`WireToolResult`].
+    MessageSend {
+        /// The calling tool invocation (of an assigned session).
+        caller: DelegationCaller,
+        /// The message.
+        message: OutgoingMessage,
+    },
+    /// `MessagingBackend::list`. Answered with a [`WireToolResult`].
+    MessageListAgents {
+        /// The calling tool invocation.
+        caller: DelegationCaller,
+    },
     // -- usage --
     /// `ProviderUsageSink::record_usage`.
     UsageRecord {
@@ -580,10 +615,12 @@ impl WorkerRequest {
             Self::GetApproval { .. } => "get_approval",
             Self::FinishTurn { .. } => "finish_turn",
             Self::Release { .. } => "release",
+            Self::RecordInstructionActivations { .. } => "record_instruction_activations",
             Self::TurnEnded { .. } => "turn_ended",
             Self::SessionInfo { .. } => "session_info",
             Self::Items { .. } => "items",
             Self::HeadSequence { .. } => "head_sequence",
+            Self::InstructionActivations { .. } => "instruction_activations",
             Self::ProviderInvocations { .. } => "provider_invocations",
             Self::ToolExecutionGet { .. } => "tool_execution_get",
             Self::ToolCommit { .. } => "tool_commit",
@@ -605,6 +642,8 @@ impl WorkerRequest {
             Self::DelegationTakeResult { .. } => "delegation_take_result",
             Self::DelegationStatus { .. } => "delegation_status",
             Self::DelegationMessage { .. } => "delegation_message",
+            Self::MessageSend { .. } => "message_send",
+            Self::MessageListAgents { .. } => "message_list_agents",
             Self::UsageRecord { .. } => "usage_record",
             Self::UsageSessionTotals { .. } => "usage_session_totals",
             Self::WorkspaceGet { .. } => "workspace_get",

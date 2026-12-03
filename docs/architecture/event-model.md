@@ -230,6 +230,35 @@ See `background-work.md` for when these are emitted.
 | `files.restored` | `FilesRestoredPayload` |
 | `snapshot.pruned` | `SnapshotPrunedPayload` |
 
+### Messaging events (WP11, ADR 0023)
+
+| Wire name | Payload |
+|---|---|
+| `message.sent` | `MessageSentPayload` |
+| `message.delivered` | `MessageDeliveredPayload` |
+| `message.idle_watch.subscribed` | `IdleWatchSubscribedPayload` |
+| `message.idle_watch.fired` | `IdleWatchFiredPayload` |
+
+These share the `message.*` category with the transcript-projection events
+(`message.created` …) but are a separate family: they describe messages **between
+sessions**, are durable, and need no capability.
+
+
+### Agentic memory events (WP12)
+
+Metadata only (ids, revisions, scope, slug name, change-feed sequences); never a description or a body.
+See `docs/architecture/memory.md` §11.
+
+| Wire name | Payload |
+|---|---|
+| `memory.saved` | `MemoryChangedPayload` |
+| `memory.updated` | `MemoryChangedPayload` |
+| `memory.deleted` | `MemoryChangedPayload` |
+| `memory.restored` | `MemoryChangedPayload` |
+| `memory.linked` | `MemoryLinkedPayload` |
+| `memory.recalled` | `MemoryRecalledPayload` |
+| `memory.claim_failed` | `MemoryClaimFailedPayload` |
+
 ### Replay events (PRD 04)
 
 | Event type | Payload struct |

@@ -42,6 +42,7 @@
 //!             idempotency_key: None,
 //!             queue_if_busy: false,
 //!             skills: Vec::new(),
+//!             file_references: Vec::new(),
 //!         },
 //!     )
 //!     .await
@@ -67,6 +68,8 @@ use super::debug::{DebugService, ReplayService};
 use super::diagnostics::DiagnosticsService;
 use super::event::EventService;
 use super::hub::SubscriptionHub;
+use super::instructions::InstructionService;
+use super::messaging::MessagingService;
 use super::orchestration::OrchestrationService;
 use super::overview::{FanoutSink, OverviewService};
 use super::permission::PermissionService;
@@ -105,6 +108,8 @@ pub struct Services {
     pub permissions: PermissionService,
     /// Parent / child sessions.
     pub orchestration: OrchestrationService,
+    /// Messages between sessions and agents, discovery and idle notices.
+    pub messaging: MessagingService,
     /// Startup recovery.
     pub recovery: RecoveryService,
     /// Health checks and inspection.
@@ -115,6 +120,8 @@ pub struct Services {
     pub controls: SessionControlService,
     /// Workspace files, git status and diff.
     pub workspace_view: WorkspaceViewService,
+    /// The instruction bundle of a session (`instructions.resolve`).
+    pub instructions: InstructionService,
     /// Replay manifests, execution and comparison (PRD 04 §11).
     pub replay: ReplayService,
     /// Timelines, traces, explicit checkpoints and diagnostic export.
@@ -135,7 +142,8 @@ pub struct ServiceExtensions {
     pub catalog: Arc<dyn ModelCatalog>,
     /// Durable usage records.
     pub usage: Option<Arc<dyn UsageRepo>>,
-    /// Read-only workspace inspection.
+    /// Read-only workspace inspection (also reads `turn.start` file
+    /// references).
     pub inspector: Arc<dyn WorkspaceInspector>,
     /// Static facts for reports.
     pub controls: ControlsConfig,
@@ -182,6 +190,7 @@ impl Services {
                 ext.controls,
             ),
             workspace_view: WorkspaceViewService::new(Arc::clone(&ctx), Arc::clone(&ext.inspector)),
+            instructions: InstructionService::unconfigured(Arc::clone(&ctx)),
             projects: ProjectService::new(Arc::clone(&ctx)),
             workspaces: WorkspaceService::new(Arc::clone(&ctx)),
             sessions: SessionService::new(Arc::clone(&ctx)),
@@ -191,6 +200,7 @@ impl Services {
             approvals: ApprovalService::new(Arc::clone(&ctx)),
             permissions: PermissionService::new(Arc::clone(&ctx)),
             orchestration: OrchestrationService::new(Arc::clone(&ctx)),
+            messaging: MessagingService::new(Arc::clone(&ctx)),
             recovery: RecoveryService::new(Arc::clone(&ctx)),
             diagnostics: DiagnosticsService::new(Arc::clone(&ctx)),
             replay: ReplayService::new(Arc::clone(&ctx)),
@@ -220,7 +230,22 @@ impl Services {
             ext.usage,
             ext.controls,
         );
+        self.turns = self.turns.with_inspector(Arc::clone(&ext.inspector));
         self.workspace_view = WorkspaceViewService::new(Arc::clone(&self.ctx), ext.inspector);
+        self
+    }
+
+    /// Attach instruction resolution (`instructions.resolve`): the
+    /// composition root's resolver and the durable activation store.
+    #[must_use]
+    pub fn with_instructions(
+        mut self,
+        resolver: Arc<dyn crate::ports::InstructionResolver>,
+        activations: Option<Arc<dyn crate::ports::InstructionActivationRepo>>,
+        enabled: bool,
+    ) -> Self {
+        self.instructions =
+            InstructionService::new(Arc::clone(&self.ctx), resolver, activations, enabled);
         self
     }
 
@@ -244,6 +269,7 @@ impl Services {
     #[must_use]
     pub fn settlement_reactor(&self) -> SettlementReactor {
         SettlementReactor::new(self.orchestration.clone(), self.turns.clone())
+            .with_messaging(self.messaging.clone())
     }
 
     /// The sink [`start_relay`](Self::start_relay) delivers into (also for

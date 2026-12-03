@@ -38,6 +38,18 @@ fn every_payload() -> Vec<ItemPayload> {
         ItemPayload::UserMessage(UserMessage {
             text: secret.into(),
             author: None,
+            file_references: vec![craft_domain::entities::FileReference {
+                path: "src/lib.rs".into(),
+                kind: craft_domain::entities::FileReferenceKind::File,
+                range: None,
+                content: secret.into(),
+                first_line: Some(1),
+                last_line: Some(1),
+                total: Some(1),
+                size_bytes: Some(6),
+                truncated: false,
+                note: None,
+            }],
         }),
         ItemPayload::AssistantMessage(AssistantMessage {
             content: StreamingText::finalized(secret).unwrap(),
@@ -122,6 +134,38 @@ fn every_payload() -> Vec<ItemPayload> {
         }),
         ItemPayload::StatusUpdate(StatusUpdatePayload {
             message: secret.into(),
+            phase: None,
+        }),
+        ItemPayload::CompactionRequest(craft_domain::entities::CompactionRequestPayload {
+            instructions: Some(secret.into()),
+        }),
+        ItemPayload::CompactionSummary(craft_domain::entities::CompactionSummaryPayload {
+            covers_from: Ordinal::FIRST,
+            covers_through: Ordinal::FIRST,
+            covered_items: 1,
+            summary: secret.into(),
+            pinned: craft_domain::entities::CompactionPinnedFacts {
+                user_constraints: vec![secret.into()],
+                ..Default::default()
+            },
+            model: None,
+            trigger: Some("manual".into()),
+            tokens_before: Some(10),
+            tokens_after: Some(2),
+        }),
+        ItemPayload::Message(craft_domain::entities::MessagePayload {
+            from: craft_domain::entities::MessageSender {
+                kind: craft_domain::entities::SenderKind::Agent,
+                session_id: Some(SessionId::new()),
+                name: "beta".into(),
+            },
+            to: SessionId::new(),
+            body: secret.into(),
+            reply_to: None,
+            delivered_at: None,
+            relation: None,
+            hops: 1,
+            message_type: craft_domain::entities::MessageType::Message,
         }),
     ]
 }

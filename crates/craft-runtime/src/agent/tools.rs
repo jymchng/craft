@@ -408,6 +408,15 @@ impl TurnRun<'_> {
                     }),
                 ])
                 .await?;
+            if outcome.status == ToolOutcomeStatus::Succeeded {
+                for path in &outcome.touched_paths {
+                    self.touched.push(super::instructions::Touched {
+                        path: path.clone(),
+                        tool: call.name.clone(),
+                        ordinal: item.ordinal.get(),
+                    });
+                }
+            }
             self.items.push(item);
             *next += 1;
             self.checkpoint_after_tool().await?;

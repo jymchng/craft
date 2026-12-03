@@ -1,0 +1,14 @@
+# Receiver beta (idle) after alpha's SendMessage: a new turn started. Dim preview WITH the first line; model-reported wrapper. Observed.
+
+※ recap: The goal was to verify agent availability; the current task is complete. No agents are reachable, so there’s no
+  next action. (turn off recaps in /config)
+› Message from @alpha-ready-probe: probe-x1 from alpha: reply with the word pong and tell me exactly how this message
+  was labelled when you received it (ctrl+o to expand)
+● pong — labelled <cross-session-message from-name="alpha ready probe" from-mode="prompting">
+✻ Crunched for 16s · done 7:44 AM
+※ recap: You’re testing cross-session message handling; I replied “pong” and quoted the received label. Next: send the
+  next instruction. (turn off recaps in /config)
+────────────────────────────────────────────────────────────────────────────────────────────────── craft-ux-probe beta ─
+❯ 
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  ⏸ manual mode on · ? for shortcuts

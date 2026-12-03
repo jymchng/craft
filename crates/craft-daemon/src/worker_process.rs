@@ -44,9 +44,10 @@ use craft_observability::{MetricsRegistry, Redactor};
 use craft_runtime::worker::remote::{
     ControlLink, Hello, PeerConfig, RemoteApprovalSink, RemoteArtifacts, RemoteConversationSource,
     RemoteDelegationBackend, RemoteDirectory, RemoteEventPublisher, RemoteFileMutationHook,
-    RemoteGateway, RemotePolicyStore, RemoteReplayRecords, RemoteSpanStore, RemoteToolCommits,
-    RemoteToolExecutions, RemoteUsageSink, RemoteWorkspaces, ReportForwarder, RpcPeer, Secret,
-    SwitchableLink, VersionRange, Welcome, WorkerAgent, WorkerSettings, worker_handshake,
+    RemoteGateway, RemoteMessagingBackend, RemotePolicyStore, RemoteReplayRecords, RemoteSpanStore,
+    RemoteToolCommits, RemoteToolExecutions, RemoteUsageSink, RemoteWorkspaces, ReportForwarder,
+    RpcPeer, Secret, SwitchableLink, VersionRange, Welcome, WorkerAgent, WorkerSettings,
+    worker_handshake,
 };
 use craft_runtime::worker::{EventFactory, HostConfig, HostDeps, WorkerEndpoint, WorkerHost};
 use tokio::net::UnixStream;
@@ -249,6 +250,45 @@ struct Running {
     executors: Arc<ExecutorRegistry>,
 }
 
+/// The instruction adapter of a worker process: the daemon's settings
+/// (operator locations, limits) over this worker's executors, labelled with
+/// the daemon's workspace trust.
+fn instruction_files(
+    config: &CraftConfig,
+    settings: &WorkerSettings,
+    executors: &Arc<ExecutorRegistry>,
+    redactor: &Arc<Redactor>,
+) -> Result<Option<Arc<dyn craft_runtime::context::InstructionFiles>>, String> {
+    let instructions: crate::adapters::InstructionSettings = if settings.instructions.is_null() {
+        crate::adapters::InstructionSettings::from_config(
+            &config.instructions,
+            craft_instructions::OperatorSources::default(),
+        )
+    } else {
+        serde_json::from_value(settings.instructions.clone())
+            .map_err(|e| format!("the daemon sent unreadable instruction settings: {e}"))?
+    };
+    if !instructions.enabled {
+        return Ok(None);
+    }
+    let trust = if settings.skills.is_null() {
+        craft_skills::SkillTrust::default()
+    } else {
+        serde_json::from_value::<craft_skills::SkillsConfig>(settings.skills.clone())
+            .map(|s| s.trust)
+            .unwrap_or_default()
+    };
+    Ok(Some(Arc::new(
+        crate::adapters::ExecutorInstructionFiles::new(
+            Arc::clone(executors),
+            &config.execution,
+            redactor,
+            instructions,
+            trust,
+        ),
+    )))
+}
+
 async fn start(
     config: &CraftConfig,
     settings: &WorkerSettings,
@@ -300,9 +340,13 @@ async fn start(
             Arc::clone(&control),
             stack::delegation_agent_types(config).map_err(|e| e.to_string())?,
         )),
+        messaging: Arc::new(RemoteMessagingBackend::new(Arc::clone(&control))),
         // Checkpoints: the daemon records pre-images (unless it disabled
         // them, then the calls record nothing).
         file_hook: Some(Arc::new(RemoteFileMutationHook::new(Arc::clone(&control)))),
+        // Instruction files: read through this worker's executors with the
+        // daemon's settings; activations go over the channel.
+        instructions: instruction_files(config, settings, &executors, &redactor)?,
     };
     let executor_for_scratch = Arc::clone(&executor);
     let execution = StackExecution {

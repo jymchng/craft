@@ -17,7 +17,7 @@ use std::fmt::Debug;
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use async_trait::async_trait;
-use craft_application::ports::{PortError, PortResult};
+use craft_application::ports::{InstructionActivation, PortError, PortResult};
 use craft_domain::entities::{
     ApprovalRule, CapturePolicy, Item, PartialStreamPolicy, ProviderInvocation, SessionConfig,
 };
@@ -101,6 +101,17 @@ pub trait ConversationSource: Send + Sync + Debug {
         relative: &str,
         max_bytes: usize,
     ) -> PortResult<Option<String>>;
+
+    /// The session's durable on-demand instruction activations (nested
+    /// instruction files and path-scoped rules), in activation order. The
+    /// default has none (a source without an activation store).
+    async fn instruction_activations(
+        &self,
+        session: &SessionId,
+    ) -> PortResult<Vec<InstructionActivation>> {
+        let _ = session;
+        Ok(Vec::new())
+    }
 }
 
 #[derive(Debug, Default)]
@@ -110,6 +121,7 @@ struct MemoryState {
     head: BTreeMap<SessionId, Sequence>,
     invocations: BTreeMap<SessionId, Vec<ProviderInvocation>>,
     files: BTreeMap<String, String>,
+    activations: BTreeMap<SessionId, Vec<InstructionActivation>>,
 }
 
 /// A simple in-memory [`ConversationSource`] for tests and examples. It is a
@@ -163,6 +175,15 @@ impl InMemoryConversationSource {
     pub fn set_file(&self, relative: impl Into<String>, content: impl Into<String>) {
         self.lock().files.insert(relative.into(), content.into());
     }
+
+    /// Record a durable instruction activation (unique per session and path).
+    pub fn push_activation(&self, activation: InstructionActivation) {
+        let mut st = self.lock();
+        let list = st.activations.entry(activation.session_id).or_default();
+        if !list.iter().any(|a| a.path == activation.path) {
+            list.push(activation);
+        }
+    }
 }
 
 #[async_trait]
@@ -214,6 +235,18 @@ impl ConversationSource for InMemoryConversationSource {
             .files
             .get(relative)
             .map(|c| truncate_to_bytes(c, max_bytes)))
+    }
+
+    async fn instruction_activations(
+        &self,
+        session: &SessionId,
+    ) -> PortResult<Vec<InstructionActivation>> {
+        Ok(self
+            .lock()
+            .activations
+            .get(session)
+            .cloned()
+            .unwrap_or_default())
     }
 }
 

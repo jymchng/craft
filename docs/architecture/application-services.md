@@ -35,7 +35,7 @@ flowchart LR
 |---|---|---|
 | `ProjectService`, `WorkspaceService` | `project.rs` | project / workspace records; workspace directory via `WorkspaceOps` |
 | `SessionService` | `session.rs`, `control.rs` | create / get / list / update / archive / delete / fork / clone / execution mode / tree queries; interrupt, cancel, terminate, resume |
-| `TurnService` | `turn.rs`, `control.rs` | idempotent `start`, queueing, `steer`, turn interrupt / cancel, runtime-facing `begin_execution` / `finish` |
+| `TurnService` | `turn.rs`, `control.rs`, `file_references.rs` | idempotent `start` (with file references expanded at submit time), queueing, `steer`, turn interrupt / cancel, runtime-facing `begin_execution` / `finish` |
 | `AttachmentService` | `attachment.rs` | client registry, capability negotiation, attach / detach / ack, presence |
 | `EventService`, `SubscriptionHub`, `OutboxRelay`, snapshot builder | `event.rs`, `hub.rs`, `relay.rs`, `snapshot.rs` | history reads, snapshots, replay-to-live subscriptions, durable fan-out ([section 8](#8-event-delivery)) |
 | `ApprovalService`, `ApprovalSweeper` | `approval.rs` | approve / reject, expiry ([section 9](#9-approvals-orchestration-recovery-diagnostics)) |
@@ -199,19 +199,37 @@ and model selections are refused.
   `session.update` with a configuration whose model selection changed runs the same validation
   (`check_config_change`).
 * **Manual compaction** (`compact`): a *compaction turn*. One `UnitOfWork::commit` writes the turn,
-  its input item (a completed `status_update` carrying a `CompactionRequest` marker, never model
-  visible), `turn.created` / `item.created` / `turn.queued` and the session's move to `queued`; the
+  its input item (a completed, typed `compaction_request` item, never model visible),
+  `turn.created` / `item.created` / `turn.queued` and the session's move to `queued`; the
   turn is then handed to the scheduler. It is refused (`session_conflict`, `active_turn_id`) while any
   turn is executing or queued, so it never races the agent loop. The worker runs the context
-  engine's summarization instead of the loop (see `agent-runtime.md`). Markers are defined once in
-  `compaction.rs` (`COMPACTION_SUMMARY_MARKER`, `COMPACTION_REQUEST_MARKER`).
+  engine's summarization instead of the loop (see `agent-runtime.md`). Sessions written before the
+  typed `compaction_request` / `compaction_summary` kinds hold `status_update` items with markers;
+  the markers are defined once in `compaction.rs` (`COMPACTION_SUMMARY_MARKER`,
+  `COMPACTION_REQUEST_MARKER`) and are read (`CompactionRequest::from_item`,
+  `SummaryFacts::from_item`), never written.
 * **Context report** (`context`): model from the session configuration, else the most recent
   provider request (current turn, then up to 20 earlier turns), else the catalog default; window
   facts from `ModelCatalog::lookup`; last request's input tokens from the provider invocation's
-  reported (else estimated) usage; the newest summary item (transcript pages of `status_update`
-  items, newest first, bounded) for `last_compaction`. Unknown values stay `None`.
+  reported (else estimated) usage; the newest summary item (transcript pages of
+  `compaction_summary` and legacy `status_update` items, newest first, bounded) for
+  `last_compaction`. The most recent request's `ProviderInvocation.context` (the runtime's
+  `ContextAccounting`) gives the `breakdown`, and its `auto_compact_at_tokens` only when that
+  request used the model the report names (the threshold depends on the window). Unknown values
+  stay `None`.
 * **Usage** (`usage`): pages the session's `UsageRecord`s and sums them overall and per provider /
-  model (`UsageTotals`).
+  model (`UsageTotals`, which counts `priced_requests`). A record is priced when it has a
+  `price_source`, or, for records written before the field, a non-zero cost (`legacy`). The
+  report's `price_source` is `mixed` when priced records name different sources.
+* **File references** (`file_references.rs`, used by `TurnService::start`): validates
+  `turn.start` references without I/O, then reads each through `WorkspaceInspector::read_reference`
+  (attached with `TurnService::with_inspector`; without one, and through the port's default
+  method, references are refused as `unsupported`; the daemon's `ExecutorWorkspaceInspector`
+  reads through the executor's file system with root confinement, symlink checks, the
+  sensitive-path denylist, `.git` refused and secret redaction). The captured content is stored on
+  `UserMessage::file_references` in the same commit as the turn. A refused reference fails the
+  whole request before anything is written. Caps: 16 references, 2000 lines and 64 KiB per file,
+  256 KiB per message, 500 directory entries, no content above 4 MiB or for binary files.
 
 ## 6b. Agent hub (overview service)
 

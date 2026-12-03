@@ -1,0 +1,29 @@
+{
+  "causation_id": "cau_01a236f7-57ff-71c9-8529-7951e7e4e71f",
+  "correlation_id": "cor_01a236f7-57ff-71c9-8529-795009b7d9a3",
+  "event_id": "evt_01a236f7-57ff-71c9-8529-79527f7eaf90",
+  "event_type": "memory.linked",
+  "occurred_at": "2026-12-01T10:00:00Z",
+  "payload": {
+    "actor": "model",
+    "added": true,
+    "change_seq": 12,
+    "memory_id": "mem_01a236f7-57ff-71c9-8529-794e9bb0d5b8",
+    "name": "build-command",
+    "relation": "supersedes",
+    "revision": 3,
+    "scope": {
+      "id": "prj_01a236f7-57ff-71c9-8529-794f1def53d9",
+      "kind": "project"
+    },
+    "to": "deploy"
+  },
+  "recorded_at": "2026-12-01T10:00:00Z",
+  "runtime_generation": 2,
+  "runtime_id": "rtm_01a236f7-57ff-71c9-8529-7954bad04853",
+  "schema_version": 1,
+  "sequence": 5,
+  "session_id": "ses_01926f1c-3b7a-7d2e-8c11-5a4b9e0f7d7e",
+  "timestamp": "2026-12-01T10:00:00Z",
+  "turn_id": "trn_01a236f7-57ff-71c9-8529-79534e7bf730"
+}

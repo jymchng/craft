@@ -642,6 +642,21 @@ pub trait Tool: Send + Sync + fmt::Debug {
         let _ = (args, workspace_root);
         None
     }
+
+    /// Workspace files this call reads or changes (absolute, resolved against
+    /// the workspace root), reported on a successful outcome so that the
+    /// runtime can activate nested instruction files and path-scoped rules
+    /// (docs/architecture/memory.md). Called with **validated** arguments.
+    ///
+    /// The default is the paths of [`file_effect`](Self::file_effect); a tool
+    /// that only reads a named file (such as `fs_read`) overrides it. Shell
+    /// commands report nothing: what they touch is not known.
+    fn touched_paths(&self, args: &Value, workspace_root: &Path) -> Vec<std::path::PathBuf> {
+        match self.file_effect(args, workspace_root) {
+            Some(FileEffect::Paths(paths)) => paths,
+            Some(FileEffect::Unrestorable { .. }) | None => Vec::new(),
+        }
+    }
 }
 
 /// The [`FileEffect`] of a tool that changes exactly the file named by `raw`.

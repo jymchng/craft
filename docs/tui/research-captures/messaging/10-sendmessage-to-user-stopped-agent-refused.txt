@@ -1,0 +1,14 @@
+  ⎿  Agent "ab45c2859814ca9bf" was stopped and was not resumed. Treat its work as cancelled; only start a new agent
+     for it if the user explicitly asks.
+
+● Raw SendMessage result:
+  {"success":false,"message":"Agent \"ab45c2859814ca9bf\" was stopped and was not resumed. Treat its work as cancelled;
+  only start a new agent for it if the user explicitly asks."}
+  This means the agent is cancelled and cannot receive the message unless you explicitly ask to start a new agent.
+
+✻ Cogitated for 9s · done 6:04 AM
+
+───────────────────────────────────────────────────────────────────────────────────────────────── craft-ux-probe-alpha ─
+❯ 
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  ⏸ manual mode on · ? for shortcuts

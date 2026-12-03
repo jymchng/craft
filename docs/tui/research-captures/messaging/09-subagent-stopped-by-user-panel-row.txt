@@ -1,0 +1,14 @@
+
+  Thought for 6s
+
+● The subagent was stopped before completing; it did not return long-done.
+
+✶ Fluttering… (8s · ↓ 70 tokens)
+
+───────────────────────────────────────────────────────────────────────────────────────────────── craft-ux-probe-alpha ─
+❯ 
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  enter to view · x to clear
+
+  ● main
+❯ ◯ general-purpose  Reading long.txt repeatedly                                        stopped · 36s · ↓ 39.6k tokens

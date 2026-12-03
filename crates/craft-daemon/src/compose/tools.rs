@@ -12,19 +12,21 @@ use chrono::{DateTime, Utc};
 use craft_application::ports::{
     ConfigStore, FileMutationHook, ReplayRecords, ToolHost, UsageRepo, WorkerGateway,
 };
-use craft_application::services::ServiceContext;
+use craft_application::services::{MessagingService, ServiceContext};
 use craft_config::CraftConfig;
 use craft_domain::ids::UserId;
 use craft_observability::{MetricsRegistry, Redactor};
 use craft_permissions::{ApprovalSink, PermissionBroker};
+use craft_runtime::context::InstructionFiles;
 use craft_tools::{ToolRegistry, ToolRuntime};
 
 use super::execution::Execution;
 use super::stack::{self, StackExecution, StackPorts, StackShared, grant_limits};
 use super::storage::Storage;
 use crate::adapters::{
-    DurableApprovalSink, OrchestrationBackend, PolicyAdmin, RepoConversationSource,
-    StoreEventPublisher, StoreUsageSink, StoredPolicyStore, configured_rules,
+    DurableApprovalSink, MessagingAdapter, OrchestrationBackend, PolicyAdmin,
+    RepoConversationSource, StoreEventPublisher, StoreUsageSink, StoredPolicyStore,
+    configured_rules,
 };
 use crate::error::DaemonError;
 
@@ -96,6 +98,7 @@ pub fn build(
     replay: Arc<dyn ReplayRecords>,
     live: Arc<dyn WorkerGateway>,
     file_hook: Option<Arc<dyn FileMutationHook>>,
+    instructions: Option<Arc<dyn InstructionFiles>>,
 ) -> Result<Tools, DaemonError> {
     let documents: Arc<dyn ConfigStore> = Arc::new(storage.store.clone());
     let approvals: Arc<dyn ApprovalSink> = Arc::new(DurableApprovalSink::new(
@@ -103,11 +106,14 @@ pub fn build(
         Arc::clone(&documents),
     ));
     let usage: Arc<dyn UsageRepo> = Arc::new(storage.store.clone());
+    // One messaging service for both tool families, so they share the
+    // per-sender guard windows.
+    let messaging = MessagingService::new(Arc::clone(ctx));
     let ports = StackPorts {
-        conversation: Arc::new(RepoConversationSource::new(
-            ctx.ports.clone(),
-            Arc::clone(&execution.executors),
-        )),
+        conversation: Arc::new(
+            RepoConversationSource::new(ctx.ports.clone(), Arc::clone(&execution.executors))
+                .with_instruction_activations(Arc::new(storage.store.clone())),
+        ),
         tool_executions: Arc::clone(&ctx.ports.tool_executions),
         uow: Arc::clone(&ctx.ports.uow),
         artifacts: Arc::clone(&storage.artifacts) as _,
@@ -120,12 +126,17 @@ pub fn build(
         )),
         spans: Arc::clone(&ctx.ports.spans),
         replay,
-        delegation: Arc::new(OrchestrationBackend::new(
-            Arc::clone(ctx),
-            usage,
-            stack::delegation_agent_types(config)?,
-        )),
+        delegation: Arc::new(
+            OrchestrationBackend::new(
+                Arc::clone(ctx),
+                usage,
+                stack::delegation_agent_types(config)?,
+            )
+            .with_messaging(messaging.clone()),
+        ),
+        messaging: Arc::new(MessagingAdapter::with_service(messaging)),
         file_hook,
+        instructions,
     };
     let built = stack::tools(
         config,

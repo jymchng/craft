@@ -268,6 +268,9 @@ api_namespaces! {
         rewind => "session.rewind", SessionRewind(m::SessionRewindParams) -> m::SessionRewindResult;
         checkpoints_list => "session.checkpoints.list", SessionCheckpointsList(m::SessionCheckpointsListParams) -> m::SessionCheckpointsListResult;
         mark_seen => "session.mark_seen", SessionMarkSeen(m::SessionMarkSeenParams) -> m::SessionMarkSeenResult;
+        peers => "session.peers", SessionPeers(m::SessionPeersParams) -> m::SessionPeersResult;
+        send_message => "session.message.send", SessionMessageSend(m::SessionMessageSendParams) -> m::SessionMessageSendResult;
+        notify_when_idle => "session.notify_when_idle", SessionNotifyWhenIdle(m::SessionNotifyWhenIdleParams) -> m::SessionNotifyWhenIdleResult;
     }
     files => FilesApi, "files" {
         changed => "files.changed", FilesChanged(m::FilesChangedParams) -> m::FilesChangedResult;
@@ -333,6 +336,9 @@ api_namespaces! {
     }
     skills => SkillsApi, "skill" {
         list => "skill.list", SkillList(m::CatalogScopeParams) -> m::SkillListResult;
+    }
+    instructions => InstructionsApi, "instructions" {
+        resolve => "instructions.resolve", InstructionsResolve(m::InstructionsResolveParams) -> m::InstructionsResolveResult;
     }
     workflows => WorkflowsApi, "workflow" {
         list => "workflow.list", WorkflowList(m::CatalogScopeParams) -> m::WorkflowListResult;
@@ -404,5 +410,18 @@ api_namespaces! {
     }
     redaction => RedactionApi, "redaction" {
         request => "redaction.request", RedactionRequest(m::RedactionRequestParams) -> m::RedactionRequestResult;
+    }
+    memory => MemoryApi, "memory" {
+        list => "memory.list", MemoryList(m::MemoryListParams) -> m::MemoryListResult;
+        get => "memory.get", MemoryGet(m::MemoryGetParams) -> m::MemoryResult;
+        save => "memory.save", MemorySave(m::MemorySaveParams) -> m::MemorySaveResult;
+        update => "memory.update", MemoryUpdate(m::MemoryUpdateParams) -> m::MemoryResult;
+        delete => "memory.delete", MemoryDelete(m::MemoryDeleteParams) -> m::MemoryResult;
+        restore => "memory.restore", MemoryRestore(m::MemoryRestoreParams) -> m::MemoryResult;
+        revisions => "memory.revisions", MemoryRevisions(m::MemoryRevisionsParams) -> m::MemoryRevisionsResult;
+        link => "memory.link", MemoryLink(m::MemoryLinkParams) -> m::MemoryResult;
+        changes => "memory.changes", MemoryChanges(m::MemoryChangesParams) -> m::MemoryChangesResult;
+        export => "memory.export", MemoryExport(m::MemoryExportParams) -> m::MemoryExportResult;
+        import => "memory.import", MemoryImport(m::MemoryImportParams) -> m::MemoryImportResult;
     }
 }

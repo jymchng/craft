@@ -28,6 +28,7 @@ harness = false
 # crate (`craft-client`, `craft-tui`) outside `[dev-dependencies]`.
 [dependencies]
 craft-domain = { workspace = true }
+craft-memory = { workspace = true }
 craft-protocol = { workspace = true }
 craft-application = { workspace = true }
 craft-storage = { workspace = true }
@@ -35,6 +36,7 @@ craft-config = { workspace = true }
 craft-observability = { workspace = true }
 craft-provider = { workspace = true }
 craft-execution = { workspace = true }
+craft-instructions = { workspace = true }
 craft-git = { workspace = true }
 craft-permissions = { workspace = true }
 craft-artifacts = { workspace = true }

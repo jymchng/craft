@@ -52,6 +52,7 @@ pub mod background;
 pub mod event_store;
 pub mod hub_state;
 pub mod idempotency;
+pub mod memory;
 pub mod session;
 pub mod turn;
 

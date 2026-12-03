@@ -89,6 +89,7 @@ pub mod background;
 pub mod builtin;
 pub mod delegation;
 pub mod error;
+pub mod messaging;
 pub mod registry;
 pub mod runtime;
 pub mod schema;
@@ -102,6 +103,7 @@ pub use background::{
 pub use builtin::{BuiltinConfig, builtin_tools, register_builtins};
 pub use delegation::{DelegationBackend, register_delegation_tools};
 pub use error::{RegistryError, ToolError};
+pub use messaging::{MessagingBackend, register_messaging_tools};
 pub use registry::{RegisteredTool, ToolRegistry};
 pub use runtime::{
     ArgumentRecording, ToolRuntime, ToolRuntimeBuilder, ToolRuntimeConfig, ToolRuntimeDeps,

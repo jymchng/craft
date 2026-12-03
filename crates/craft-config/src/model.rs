@@ -53,6 +53,12 @@ pub struct CraftConfig {
     pub checkpoints: CheckpointsConfig,
     /// Per-session scratch workspaces (`[scratch]`, ADR 0030).
     pub scratch: ScratchConfig,
+    /// Agent and session messaging guards (`[messaging]`, WP11).
+    pub messaging: MessagingConfig,
+    /// Instruction memory: `CLAUDE.md` / `AGENTS.md` loading
+    /// (`[instructions]`, docs/architecture/memory.md). Not settable from
+    /// project or workspace layers.
+    pub instructions: InstructionsConfig,
 }
 
 impl Default for CraftConfig {
@@ -75,6 +81,8 @@ impl Default for CraftConfig {
             tui: TuiSettings::default(),
             checkpoints: CheckpointsConfig::default(),
             scratch: ScratchConfig::default(),
+            messaging: MessagingConfig::default(),
+            instructions: InstructionsConfig::default(),
         }
     }
 }
@@ -1068,6 +1076,105 @@ impl Default for ScratchConfig {
             orphan_retention_hours: 168,
             sweep_interval_seconds: 3600,
             warn_bytes: 1024 * 1024 * 1024,
+        }
+    }
+}
+
+/// Agent and session messaging guards (`[messaging]`, WP11). Resource
+/// guards only: they apply equally to every session and never narrow what a
+/// session may do.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct MessagingConfig {
+    /// Largest message body in bytes (at most 262144).
+    pub max_body_bytes: u64,
+    /// Messages one sender may send per `rate_window_secs` (0 = no limit).
+    pub rate_limit: u32,
+    /// Window of the rate limit, in seconds.
+    pub rate_window_secs: u64,
+    /// The same body from one sender to one recipient within this many
+    /// seconds is refused as a duplicate (0 = off).
+    pub duplicate_window_secs: u64,
+    /// Longest agent-to-agent chain without user input.
+    pub max_hops: u32,
+    /// Most unread messages one recipient holds.
+    pub queue_cap: u32,
+    /// Lifetime of a `notify_when_idle` subscription, in seconds.
+    pub idle_watch_ttl_secs: u64,
+    /// Most pending idle subscriptions on one watched session.
+    pub max_idle_watches: u32,
+}
+
+impl Default for MessagingConfig {
+    fn default() -> Self {
+        Self {
+            max_body_bytes: 64 * 1024,
+            rate_limit: 30,
+            rate_window_secs: 60,
+            duplicate_window_secs: 10,
+            max_hops: 20,
+            queue_cap: 50,
+            idle_watch_ttl_secs: 12 * 60 * 60,
+            max_idle_watches: 32,
+        }
+    }
+}
+
+/// Which project instruction file names are read (`instructions.sources`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum InstructionSources {
+    /// `AGENTS.md`, `CLAUDE.md`, `.claude/CLAUDE.md` and
+    /// `.craft/instructions.md`, every one that exists. Default.
+    #[default]
+    All,
+    /// Claude Code's default: `AGENTS.md` only when no `CLAUDE.md`,
+    /// `.claude/CLAUDE.md` or `CLAUDE.local.md` exists.
+    ClaudeMdOrAgentsMd,
+    /// Never `AGENTS.md`.
+    ClaudeMd,
+    /// Managed files only.
+    ManagedOnly,
+}
+
+/// Instruction memory (`[instructions]`, docs/architecture/memory.md).
+///
+/// Operator settings only: the loader refuses this section in project and
+/// workspace layers, so a repository cannot widen what is loaded.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct InstructionsConfig {
+    /// Load instruction files into the model context at all.
+    pub enabled: bool,
+    /// Which project file names are read.
+    pub sources: InstructionSources,
+    /// Glob patterns over absolute paths of files never to load (managed
+    /// files cannot be excluded).
+    pub exclude: Vec<String>,
+    /// A file above this size is skipped (`too_large`).
+    pub max_file_bytes: u64,
+    /// On-demand files (nested instruction files, path rules) are cut to
+    /// this many characters.
+    pub on_demand_max_chars: u64,
+    /// Byte budget of all instruction text of one request.
+    pub max_total_bytes: u64,
+    /// Managed (administrator) instruction files, absolute. Empty: the
+    /// platform defaults (`/etc/craft/instructions.md`,
+    /// `/etc/claude-code/CLAUDE.md`; on macOS
+    /// `/Library/Application Support/ClaudeCode/CLAUDE.md`).
+    pub managed_files: Vec<String>,
+}
+
+impl Default for InstructionsConfig {
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            sources: InstructionSources::All,
+            exclude: Vec::new(),
+            max_file_bytes: 4 * 1024 * 1024,
+            on_demand_max_chars: 40_000,
+            max_total_bytes: 192 * 1024,
+            managed_files: Vec::new(),
         }
     }
 }

@@ -913,6 +913,7 @@ async fn redaction_scrubs_content_and_keeps_an_append_only_record() {
         ItemPayload::UserMessage(UserMessage {
             text: "my password is hunter2".to_owned(),
             author: None,
+            file_references: Vec::new(),
         }),
         clock.now(),
     );
@@ -1163,6 +1164,7 @@ async fn errors_never_contain_sql_or_stored_content() {
         ItemPayload::UserMessage(UserMessage {
             text: format!("{secret}{}", "x".repeat(10_000)),
             author: None,
+            file_references: Vec::new(),
         }),
         clock.now(),
     );
@@ -1348,6 +1350,7 @@ async fn deleting_a_session_removes_the_aggregate_and_keeps_the_log() {
         ItemPayload::UserMessage(UserMessage {
             text: "hi".into(),
             author: None,
+            file_references: Vec::new(),
         }),
         now,
     );

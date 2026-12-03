@@ -246,7 +246,12 @@ impl OrchestrationService {
                         && let Some(input) = req.start_turn_input
                     {
                         return self
-                            .start_delegation_inner(&cmd, parent_id, &existing.id, Some(input))
+                            .start_delegation_inner(
+                                &cmd,
+                                parent_id,
+                                &existing.id,
+                                Some(user_input(input)),
+                            )
                             .await;
                     }
                     return self.view(existing).await;
@@ -282,7 +287,12 @@ impl OrchestrationService {
                 };
                 if let Some(input) = req.start_turn_input {
                     return self
-                        .start_delegation_inner(&cmd, parent_id, &view.delegation.id, Some(input))
+                        .start_delegation_inner(
+                            &cmd,
+                            parent_id,
+                            &view.delegation.id,
+                            Some(user_input(input)),
+                        )
                         .await;
                 }
                 Ok(view)
@@ -464,7 +474,7 @@ impl OrchestrationService {
                 self.ctx
                     .authorize_session(principal, parent, Operation::SubmitInput)
                     .await?;
-                self.start_delegation_inner(&cmd, parent, delegation, input)
+                self.start_delegation_inner(&cmd, parent, delegation, input.map(user_input))
                     .await
             })
             .await
@@ -475,7 +485,7 @@ impl OrchestrationService {
         cmd: &CommandCtx,
         parent: &SessionId,
         delegation_id: &DelegationId,
-        input: Option<String>,
+        input: Option<ItemPayload>,
     ) -> ServiceResult<ChildView> {
         let mut d = self.load_delegation(parent, delegation_id).await?;
         match d.status {
@@ -487,9 +497,9 @@ impl OrchestrationService {
                 return Err(ServiceError::conflict(format!("delegation is {other}")));
             }
         }
-        let text = input.unwrap_or_else(|| d.task_description.clone());
+        let input = input.unwrap_or_else(|| user_input(d.task_description.clone()));
         let turn = self
-            .queue_turn(cmd, &d.child_session_id, &d.id, &text, d.attempt)
+            .queue_turn(cmd, &d.child_session_id, &d.id, input, d.attempt)
             .await?;
         d.transition(DelegationStatus::Running, self.ctx.now())?;
         self.ctx
@@ -515,21 +525,24 @@ impl OrchestrationService {
         self.view(d).await
     }
 
-    /// Create the child's turn + user item + events and queue the session in
+    /// Create the child's turn + input item + events and queue the session in
     /// one batch. Re-entrant: if this attempt already has a turn (crash
-    /// before the delegation update) it is reused.
+    /// before the delegation update) it is reused. The input is a user
+    /// message (a task) or a `message` item (a follow-up message from the
+    /// parent, WP11).
     async fn queue_turn(
         &self,
         cmd: &CommandCtx,
         child: &SessionId,
         delegation: &DelegationId,
-        text: &str,
+        input: ItemPayload,
         attempt: u32,
     ) -> ServiceResult<Turn> {
         let ctx = &self.ctx;
         let key = IdempotencyKey::new(report::delegation_turn_key(delegation, attempt))?;
         ctx.retry_races(|| {
             let key = key.clone();
+            let input = input.clone();
             async move {
                 if let Some(existing) = ctx.ports.turns.find_by_idempotency_key(child, &key).await?
                 {
@@ -540,16 +553,7 @@ impl OrchestrationService {
                 let item_ordinal = ctx.ports.items.next_ordinal(child).await?;
                 let now = ctx.now();
                 let mut turn = Turn::new(*child, ordinal, None, Some(key), now);
-                let mut item = Item::new(
-                    *child,
-                    turn.id,
-                    item_ordinal,
-                    ItemPayload::UserMessage(UserMessage {
-                        text: text.to_owned(),
-                        author: None,
-                    }),
-                    now,
-                );
+                let mut item = Item::new(*child, turn.id, item_ordinal, input, now);
                 item.complete(None, now)?;
                 turn.input_item_id = Some(item.id);
                 turn.queue(now)?;
@@ -948,7 +952,7 @@ impl OrchestrationService {
                     .delegations
                     .update(d.clone(), expected)
                     .await?;
-                self.start_delegation_inner(&cmd, parent, delegation, input)
+                self.start_delegation_inner(&cmd, parent, delegation, input.map(user_input))
                     .await
             })
             .await
@@ -1090,6 +1094,21 @@ impl OrchestrationService {
         child: &SessionId,
         task: DelegateTask,
     ) -> ServiceResult<ChildView> {
+        self.delegate_existing_with_input(principal, parent, child, task, None)
+            .await
+    }
+
+    /// [`delegate_existing`](Self::delegate_existing) whose child turn starts
+    /// with `input` instead of a user message carrying the task text (a
+    /// parent's follow-up `message` item, WP11).
+    pub async fn delegate_existing_with_input(
+        &self,
+        principal: &Principal,
+        parent: &SessionId,
+        child: &SessionId,
+        task: DelegateTask,
+        input: Option<ItemPayload>,
+    ) -> ServiceResult<ChildView> {
         let cmd = self
             .ctx
             .command(principal, "orchestration.delegate_existing");
@@ -1156,7 +1175,8 @@ impl OrchestrationService {
                     .events
                     .append(parent, vec![delegated], AppendOptions::default())
                     .await?;
-                self.start_delegation_inner(&cmd, parent, &d.id, None).await
+                self.start_delegation_inner(&cmd, parent, &d.id, input)
+                    .await
             })
             .await
     }
@@ -1225,6 +1245,14 @@ fn child_config(
     config.agent_profile = Some(req.agent_id.clone());
     config.agent_definition = definition.cloned().map(Box::new);
     config
+}
+
+fn user_input(text: String) -> ItemPayload {
+    ItemPayload::UserMessage(UserMessage {
+        text,
+        author: None,
+        file_references: Vec::new(),
+    })
 }
 
 fn summarize(task: &str) -> String {

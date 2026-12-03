@@ -26,9 +26,10 @@ use craft_client::protocol::ids::SessionId;
 use craft_config::CraftPaths;
 use craft_provider_testing::server::emulation::ToolCall;
 use serde_json::{Value, json};
+use craft_client::SessionSubscription;
 use support::{
-    chat_requests, connect, events_until, mock, params, scenario, start, start_turn, stop,
-    subscribe, types, wait_for_status,
+    chat_requests, connect, events_until, events_until_matching, mock, params, scenario, start,
+    start_turn, stop, subscribe, types, wait_for_status,
 };
 
 const SCRIPT: &str = "#!/bin/sh\necho scratch-ran > result.txt\n";
@@ -62,6 +63,22 @@ fn payloads<'a>(events: &'a [EventEnvelope], event_type: &str) -> Vec<&'a Value>
         .filter(|e| e.event_type == event_type)
         .map(|e| &e.payload)
         .collect()
+}
+
+/// Events up to the next parked tool call: through `permission.requested`
+/// and on to the call's own `permission.evaluated`. The approval broker
+/// commits `permission.requested` (with the approval row) before the tool
+/// flow commits the `permission.evaluated` of a call that waits for approval
+/// (`requires_approval: true`), so that event comes **after** the request.
+async fn events_until_parked(sub: &mut SessionSubscription) -> Vec<EventEnvelope> {
+    let mut events = events_until(sub, "permission.requested").await;
+    events.extend(
+        events_until_matching(sub, "the parked call's permission.evaluated", |e| {
+            e.event_type == "permission.evaluated" && e.payload["requires_approval"] == true
+        })
+        .await,
+    );
+    events
 }
 
 #[cfg(unix)]
@@ -138,7 +155,7 @@ async fn scratch_is_usable_without_prompts_and_the_project_still_asks() {
     start_turn(&client, &s.session_id, "Write and run a helper script.").await;
 
     // Everything up to the project write happens without a prompt.
-    let events = events_until(&mut sub, "permission.requested").await;
+    let events = events_until_parked(&mut sub).await;
     let seen = types(&events);
     assert_eq!(
         seen.iter().filter(|t| **t == "permission.requested").count(),
@@ -206,7 +223,7 @@ async fn scratch_is_usable_without_prompts_and_the_project_still_asks() {
         .expect("permission.approve");
 
     // ---- 4. another session's scratch directory is not pre-approved ---------
-    let events = events_until(&mut sub, "permission.requested").await;
+    let events = events_until_parked(&mut sub).await;
     assert!(types(&events).contains(&"permission.approved"));
     assert_eq!(
         std::fs::read_to_string(plain.path().join("project.txt")).unwrap(),

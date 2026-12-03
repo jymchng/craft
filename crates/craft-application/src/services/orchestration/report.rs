@@ -92,6 +92,8 @@ pub const INVALID_OUTPUT_CODE: &str = "delegation.invalid_output";
 pub const CANCELLED_CODE: &str = "delegation.cancelled";
 /// Error code of a failed delegation.
 pub const FAILED_CODE: &str = "delegation.failed";
+/// Error code of a delegation that ran past its wall-clock limit.
+pub const TIMED_OUT_CODE: &str = "delegation.timed_out";
 
 /// The final outcome of a delegation attempt, derived from durable state.
 #[derive(Debug, Clone, PartialEq)]
@@ -102,6 +104,8 @@ pub enum ChildOutcome {
     Failed(ErrorInfo),
     /// The child's work was cancelled.
     Cancelled(ErrorInfo),
+    /// The attempt ran past its deadline; the child was cancelled.
+    TimedOut(ErrorInfo),
 }
 
 impl ChildOutcome {
@@ -112,6 +116,16 @@ impl ChildOutcome {
             Self::Completed(_) => DelegationStatus::Completed,
             Self::Failed(_) => DelegationStatus::Failed,
             Self::Cancelled(_) => DelegationStatus::Cancelled,
+            Self::TimedOut(_) => DelegationStatus::TimedOut,
+        }
+    }
+
+    /// The error of a failed, cancelled or timed-out outcome.
+    #[must_use]
+    pub fn error(&self) -> Option<&ErrorInfo> {
+        match self {
+            Self::Completed(_) => None,
+            Self::Failed(e) | Self::Cancelled(e) | Self::TimedOut(e) => Some(e),
         }
     }
 
@@ -120,10 +134,10 @@ impl ChildOutcome {
     pub fn from_delegation(d: &AgentDelegation) -> Option<Self> {
         let error = || {
             d.result_error.clone().unwrap_or_else(|| {
-                let (code, default) = if d.status == DelegationStatus::Cancelled {
-                    (CANCELLED_CODE, "delegation was cancelled")
-                } else {
-                    (FAILED_CODE, "delegated work failed")
+                let (code, default) = match d.status {
+                    DelegationStatus::Cancelled => (CANCELLED_CODE, "delegation was cancelled"),
+                    DelegationStatus::TimedOut => (TIMED_OUT_CODE, "delegation timed out"),
+                    _ => (FAILED_CODE, "delegated work failed"),
                 };
                 ErrorInfo::new(code, d.result_summary.as_deref().unwrap_or(default))
             })
@@ -136,6 +150,7 @@ impl ChildOutcome {
             })),
             DelegationStatus::Failed => Some(Self::Failed(error())),
             DelegationStatus::Cancelled => Some(Self::Cancelled(error())),
+            DelegationStatus::TimedOut => Some(Self::TimedOut(error())),
             DelegationStatus::Pending | DelegationStatus::Running => None,
         }
     }
@@ -148,7 +163,7 @@ impl ChildOutcome {
                 r.artifact_ids.clone(),
                 None,
             ),
-            Self::Failed(e) | Self::Cancelled(e) => {
+            Self::Failed(e) | Self::Cancelled(e) | Self::TimedOut(e) => {
                 (e.message.clone(), None, Vec::new(), Some(e.clone()))
             }
         };
@@ -370,7 +385,11 @@ impl OrchestrationService {
 
     // ---- settling ---------------------------------------------------------
 
-    async fn settle_if_final(&self, cmd: &CommandCtx, d: AgentDelegation) -> ServiceResult<bool> {
+    pub(super) async fn settle_if_final(
+        &self,
+        cmd: &CommandCtx,
+        d: AgentDelegation,
+    ) -> ServiceResult<bool> {
         let Some(outcome) = self.derive_outcome(&d).await? else {
             return Ok(false);
         };
@@ -407,7 +426,7 @@ impl OrchestrationService {
                 next.result_structured = r.structured.clone();
                 next.result_artifact_ids = r.artifact_ids.clone();
             }
-            ChildOutcome::Failed(e) | ChildOutcome::Cancelled(e) => {
+            ChildOutcome::Failed(e) | ChildOutcome::Cancelled(e) | ChildOutcome::TimedOut(e) => {
                 next.transition(outcome.status(), now)?;
                 next.result_summary = Some(e.message.clone());
                 next.result_error = Some(e.clone());
@@ -503,7 +522,7 @@ impl OrchestrationService {
                 child_session_id: d.child_session_id,
                 summary: truncate(&r.summary, EVENT_SUMMARY_CHARS),
             }),
-            ChildOutcome::Failed(e) | ChildOutcome::Cancelled(e) => {
+            ChildOutcome::Failed(e) | ChildOutcome::Cancelled(e) | ChildOutcome::TimedOut(e) => {
                 EventPayload::AgentFailed(AgentFailedPayload {
                     delegation_id: d.id,
                     child_session_id: d.child_session_id,
@@ -712,18 +731,24 @@ impl OrchestrationService {
             Err(e) => return Err(e.into()),
         };
         let cancelled_session = child.status == SessionStatus::Cancelled;
+        // A child cancelled once its attempt was overdue was stopped by the
+        // timeout (the sweeper cancels first, then settles; a crash in
+        // between is settled the same way by the next trigger).
+        let now = self.ctx.now();
+        let cancelled = |reason: &'static str| {
+            if d.is_overdue(now) {
+                ChildOutcome::TimedOut(timeout_error(d))
+            } else {
+                ChildOutcome::Cancelled(ErrorInfo::new(CANCELLED_CODE, reason))
+            }
+        };
         let turn = if d.status == DelegationStatus::Running {
             self.delegated_turn(d).await?.map(|t| t.value)
         } else {
             None
         };
         let Some(turn) = turn else {
-            return Ok(cancelled_session.then(|| {
-                ChildOutcome::Cancelled(ErrorInfo::new(
-                    CANCELLED_CODE,
-                    "the child session was cancelled",
-                ))
-            }));
+            return Ok(cancelled_session.then(|| cancelled("the child session was cancelled")));
         };
         Ok(match turn.status {
             TurnStatus::Completed => Some(self.completed_outcome(d, &turn).await?),
@@ -732,14 +757,8 @@ impl OrchestrationService {
                     || ErrorInfo::new(FAILED_CODE, "the child's turn failed"),
                 )))
             }
-            TurnStatus::Cancelled => Some(ChildOutcome::Cancelled(ErrorInfo::new(
-                CANCELLED_CODE,
-                "the child's turn was cancelled",
-            ))),
-            _ if cancelled_session => Some(ChildOutcome::Cancelled(ErrorInfo::new(
-                CANCELLED_CODE,
-                "the child session was cancelled",
-            ))),
+            TurnStatus::Cancelled => Some(cancelled("the child's turn was cancelled")),
+            _ if cancelled_session => Some(cancelled("the child session was cancelled")),
             // Interrupted (resumable), queued or executing: not final.
             _ => None,
         })
@@ -800,7 +819,7 @@ impl OrchestrationService {
 }
 
 /// Idempotency key of a delegation attempt's child turn.
-pub(super) fn delegation_turn_key(d: &DelegationId, attempt: u32) -> String {
+pub(crate) fn delegation_turn_key(d: &DelegationId, attempt: u32) -> String {
     format!("delegation-turn:{d}:{attempt}")
 }
 
@@ -892,6 +911,20 @@ fn extract_json(text: &str) -> Option<serde_json::Value> {
     }
     let (start, end) = (text.find('{')?, text.rfind('}')?);
     (start < end).then(|| parse(&text[start..=end])).flatten()
+}
+
+/// The error of a delegation stopped by its timeout.
+pub(super) fn timeout_error(d: &AgentDelegation) -> ErrorInfo {
+    let limit = d
+        .timeout_secs
+        .map_or_else(|| "its".to_owned(), |s| format!("its {s} s"));
+    ErrorInfo::new(
+        TIMED_OUT_CODE,
+        format!(
+            "the delegated agent did not finish within {limit} time limit and was stopped; \
+             its partial work stays in the child session"
+        ),
+    )
 }
 
 #[cfg(test)]

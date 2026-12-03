@@ -1,0 +1,44 @@
+---
+source: crates/craft-tui/src/testing/subagent_snapshots.rs
+expression: "h.screen(width, height)"
+---
+craft · Fix the flaky login test › Background tasks › Agent
+
+            ╭ Agent ───────────────────────────────────────────────────────────────────────────────────────╮
+            │Research the parser                                                                           │
+            │general-purpose · 1h 0m 0s · 128.3k tokens · 6 tools · sonnet-5.5                             │
+            │                                                                                              │
+            │Progress                                                                                      │
+            │  Grep(drop_token)                                                                            │
+            │  Bash(cargo test -p parser)                                                                  │
+            │  Read(src/lexer.rs)                                                                          │
+            │  Edit(src/parser.rs)                                                                         │
+            │› Bash(cargo test -p parser -- tokens)                                                        │
+            │Prompt                                                                                        │
+            │  Research the parser: read the code and report what you find, with file names and line       │
+            │  numbers.                                                                                    │
+            │                                                                                              │
+            │                                                                                              │
+            │                                                                                              │
+            │                                                                                              │
+            │                                                                                              │
+            │                                                                                              │
+            │                                                                                              │
+            │                                                                                              │
+            │                                                                                              │
+            │                                                                                              │
+            │                                                                                              │
+            │                                                                                              │
+            │                                                                                              │
+            │                                                                                              │
+            │                                                                                              │
+            │                                                                                              │
+            │                                                                                              │
+────────────│                                                                                              │────────────
+❯ Message cr│                                                                                              │
+  3 backgrou│                                                                                              │
+  ● main    │                                                                                              │
+  ◯ general-│← to go back · Enter to view · x to stop · f to foreground · Esc to close                     │28.3k tokens
+  ◯ explore ╰──────────────────────────────────────────────────────────────────────────────────────────────╯48.3k tokens
+  ▲ plan            needs input · Plan the session API
+running · craft-large · viewing (not attached) · connected                                                       F1 help

@@ -11,7 +11,7 @@ use craft_client::{Client, ClientError};
 use craft_protocol::ids::IdempotencyKey;
 use craft_protocol::methods::{
     ModelListParams, SessionCompactParams, SessionIdParams, SessionSetModelParams,
-    WorkspaceDiffParams, WorkspaceListFilesParams, WorkspaceStatusParams,
+    SessionUsageParams, WorkspaceDiffParams, WorkspaceListFilesParams, WorkspaceStatusParams,
 };
 use craft_protocol::pagination::PageRequest;
 
@@ -58,7 +58,10 @@ pub(super) async fn perform(
             .map(|result| ResponseData::Context(Box::new(result))),
         ClientRequest::SessionUsage { session_id } => client
             .sessions()
-            .usage(SessionIdParams { session_id })
+            .usage(SessionUsageParams {
+                session_id,
+                include_children: false,
+            })
             .await
             .map(|result| ResponseData::Usage(Box::new(result))),
         ClientRequest::ListFiles {
@@ -71,6 +74,7 @@ pub(super) async fn perform(
                 session_id,
                 prefix: (!prefix.is_empty()).then_some(prefix),
                 glob: None,
+                case_insensitive: false,
                 include_directories: true,
                 page: PageRequest {
                     cursor,

@@ -57,9 +57,25 @@ const SESSION: &[(&str, Node)] = &[
     ("allow_multiple_attachments", Node::Leaf),
     ("max_concurrent_turns_per_session", Node::Leaf),
 ];
+const DELEGATION: &[(&str, Node)] = &[
+    ("max_depth", Node::Leaf),
+    ("max_children", Node::Leaf),
+    ("max_live_descendants", Node::Leaf),
+    ("default_timeout_seconds", Node::Leaf),
+    ("max_timeout_seconds", Node::Leaf),
+    ("sweep_interval_seconds", Node::Leaf),
+];
+const DEFINITIONS: &[(&str, Node)] = &[
+    ("enabled", Node::Leaf),
+    ("user_dirs", Node::Leaf),
+    ("trust_projects", Node::Leaf),
+    ("trusted_workspaces", Node::Leaf),
+];
 const AGENT: &[(&str, Node)] = &[
     ("default_provider", Node::Leaf),
     ("default_model", Node::Leaf),
+    ("delegation", Node::Table(DELEGATION)),
+    ("definitions", Node::Table(DEFINITIONS)),
 ];
 const WORKERS: &[(&str, Node)] = &[
     ("mode", Node::Leaf),
@@ -69,11 +85,26 @@ const WORKERS: &[(&str, Node)] = &[
     ("reconnect_window_seconds", Node::Leaf),
     ("binary", Node::Leaf),
 ];
+const EXECUTION_BACKGROUND: &[(&str, Node)] = &[
+    ("max_tasks_per_session", Node::Leaf),
+    ("max_tasks_global", Node::Leaf),
+    ("max_log_bytes", Node::Leaf),
+    ("log_retention_hours", Node::Leaf),
+    ("max_notices_per_minute", Node::Leaf),
+    ("max_wakes_per_minute", Node::Leaf),
+    ("notice_tail_lines", Node::Leaf),
+    ("monitor_max_lines_per_event", Node::Leaf),
+    ("monitor_batch_window_ms", Node::Leaf),
+    ("monitor_default_timeout_ms", Node::Leaf),
+    ("monitor_max_timeout_ms", Node::Leaf),
+    ("wake_on_exit", Node::Leaf),
+];
 const EXECUTION: &[(&str, Node)] = &[
     ("default_executor", Node::Leaf),
     ("command_timeout_seconds", Node::Leaf),
     ("env_passthrough", Node::Leaf),
     ("workers", Node::Table(WORKERS)),
+    ("background", Node::Table(EXECUTION_BACKGROUND)),
 ];
 const EVENTS: &[(&str, Node)] = &[
     ("retention_days", Node::Leaf),
@@ -202,6 +233,27 @@ const CHECKPOINTS: &[(&str, Node)] = &[
     ("ignored_dirs", Node::Leaf),
 ];
 
+const MESSAGING: &[(&str, Node)] = &[
+    ("max_body_bytes", Node::Leaf),
+    ("rate_limit", Node::Leaf),
+    ("rate_window_secs", Node::Leaf),
+    ("duplicate_window_secs", Node::Leaf),
+    ("max_hops", Node::Leaf),
+    ("queue_cap", Node::Leaf),
+    ("idle_watch_ttl_secs", Node::Leaf),
+    ("max_idle_watches", Node::Leaf),
+];
+
+const INSTRUCTIONS: &[(&str, Node)] = &[
+    ("enabled", Node::Leaf),
+    ("sources", Node::Leaf),
+    ("exclude", Node::Leaf),
+    ("max_file_bytes", Node::Leaf),
+    ("on_demand_max_chars", Node::Leaf),
+    ("max_total_bytes", Node::Leaf),
+    ("managed_files", Node::Leaf),
+];
+
 pub(crate) const ROOT: &[(&str, Node)] = &[
     ("config_version", Node::Leaf),
     ("server", Node::Table(SERVER)),
@@ -219,6 +271,8 @@ pub(crate) const ROOT: &[(&str, Node)] = &[
     ("shutdown", Node::Table(SHUTDOWN)),
     ("tui", Node::Table(TUI)),
     ("checkpoints", Node::Table(CHECKPOINTS)),
+    ("messaging", Node::Table(MESSAGING)),
+    ("instructions", Node::Table(INSTRUCTIONS)),
 ];
 
 /// A deprecated configuration key.

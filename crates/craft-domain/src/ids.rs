@@ -290,6 +290,12 @@ define_id!(
     RedactionId,
     "rdc"
 );
+define_id!(
+    /// Identifies a [`MemoryEntry`](crate::entities::MemoryEntry): one durable,
+    /// revisioned agentic-memory note (WP12, `docs/architecture/memory.md`).
+    MemoryId,
+    "mem"
+);
 
 /// PRD 04 calls a transcript entry a *message*. In this domain a message **is**
 /// an [`Item`](crate::entities::Item); there is one concept and one identifier.

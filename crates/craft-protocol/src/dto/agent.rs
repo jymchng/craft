@@ -21,7 +21,8 @@ wire_enum!(
         /// Running, but the child waits for an approval or for input
         /// (reported by servers that know it; older clients read `unknown`).
         NeedsInput => "needs_input",
-        /// Stopped by its wall-clock budget (reserved: not produced yet).
+        /// Stopped by its wall-clock limit (`timeout_secs`); the child was
+        /// cancelled and the parent received a `delegation.timed_out` error.
         TimedOut => "timed_out",
     }
 );
@@ -64,6 +65,109 @@ pub struct AgentActivity {
     /// Non-terminal delegations of the child (its own children).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub active_children: Option<u32>,
+    /// Tool calls the child has started so far (all its turns).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tool_call_count: Option<u64>,
+    /// Name of the child's most recent tool call.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last_tool: Option<String>,
+    /// First line of the child's most recent assistant message (untrusted
+    /// text, control characters removed, at most 160 characters).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last_activity_text: Option<String>,
+    /// Tokens of the child **and all its descendants** (roll-up).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tree_total_tokens: Option<u64>,
+    /// Cost of the child and all its descendants, in micro-USD.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tree_cost_micro_usd: Option<u64>,
+    /// Number of the child's descendants (children, grandchildren, ...).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub descendants: Option<u32>,
+    /// Of those, the ones still working.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub active_descendants: Option<u32>,
+    /// Display colour of the agent definition (`color` front matter).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub color: Option<String>,
+    /// When the delegation times out, if it has a wall-clock limit.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub deadline: Option<DateTime<Utc>>,
+}
+
+/// Where an agent definition was loaded from.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum AgentDefinitionSource {
+    /// Compiled into craft (`general-purpose`, `explore`, `plan`).
+    Builtin,
+    /// The user's directories (`~/.agents/agents`, `~/.claude/agents`).
+    User,
+    /// The workspace (`.agents/agents`, `.claude/agents`).
+    Project,
+    /// A source this client does not know.
+    #[serde(other)]
+    Unknown,
+}
+
+/// An agent definition as listed by `agent.definitions.list` (the `/agents`
+/// view and the hub's Tab popup). The system prompt itself is not sent.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AgentDefinitionInfo {
+    /// Name (the `subagent_type` / `agent_id` to use).
+    pub name: String,
+    /// When to use it.
+    pub description: String,
+    /// Where it was loaded from.
+    pub source: AgentDefinitionSource,
+    /// File, for user and project definitions.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub path: Option<String>,
+    /// `false` for a project definition of an untrusted workspace (it then
+    /// cannot shadow other agents and keeps only read-only tools).
+    pub trusted: bool,
+    /// Craft tool ids the agent is restricted to; absent = every tool the
+    /// session allows; empty = no tools.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tools: Option<Vec<String>>,
+    /// Tools the agent may never use.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub disallowed_tools: Vec<String>,
+    /// Model id or alias; absent = inherit.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub model: Option<String>,
+    /// Display colour.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub color: Option<String>,
+    /// Most model calls per turn.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max_turns: Option<u32>,
+    /// `permissionMode` as written (recorded, not applied).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub permission_mode: Option<String>,
+    /// The agent works in its own Git worktree by default.
+    #[serde(default)]
+    pub worktree_isolation: bool,
+    /// Skills loaded for the agent.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub skills: Vec<String>,
+    /// Size of the system prompt in bytes.
+    #[serde(default)]
+    pub prompt_bytes: u64,
+}
+
+/// A problem found while loading agent definitions.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AgentDefinitionDiagnostic {
+    /// `error`, `warning` or `note`.
+    pub severity: String,
+    /// Stable code (`invalid_yaml`, `unknown_tool`, `shadow_refused`, ...).
+    pub code: String,
+    /// File.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub path: Option<String>,
+    /// Message.
+    pub message: String,
 }
 
 /// A child's Git worktree.

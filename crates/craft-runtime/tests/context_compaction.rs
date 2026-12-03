@@ -6,7 +6,7 @@ mod support_agent;
 
 use std::time::Duration;
 
-use craft_domain::entities::{ItemKind, ItemPayload, SideEffectClass, StatusUpdatePayload};
+use craft_domain::entities::{ItemKind, ItemPayload, SideEffectClass};
 use craft_domain::events::{EventKind, EventPayload};
 use craft_domain::ids::TurnId;
 use craft_domain::state::ItemStatus;
@@ -171,12 +171,13 @@ async fn compaction_adds_a_summary_record_and_never_touches_history() {
     assert!(first_text.contains("Summary of earlier conversation"));
     assert!(first_text.contains("never modify anything under vendor/"));
     assert_eq!(msgs.last().unwrap().text(), "Now continue.");
-    // The summary item is a status update; it is not shown to the model as a
-    // message of its own.
-    assert!(new_items.iter().any(|i| matches!(
-        &i.payload,
-        ItemPayload::StatusUpdate(StatusUpdatePayload { .. })
-    )));
+    // The summary item is a typed `compaction_summary` item; it is not shown
+    // to the model as a message of its own.
+    assert!(
+        new_items
+            .iter()
+            .any(|i| matches!(&i.payload, ItemPayload::CompactionSummary(_)))
+    );
     assert!(
         !msgs
             .iter()

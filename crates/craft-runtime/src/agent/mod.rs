@@ -16,6 +16,7 @@ mod checkpoint;
 mod compact;
 mod config;
 mod hooks;
+mod instructions;
 mod io;
 mod model;
 mod profile;
@@ -27,6 +28,6 @@ mod tools;
 mod turn;
 
 pub use config::{CheckpointPolicy, FlushPolicy, RunnerConfig};
-pub use hooks::{CaptureKind, CostEstimator, PayloadCapture};
-pub use profile::{AgentProfile, AgentRegistry};
+pub use hooks::{CaptureKind, CostEstimator, PayloadCapture, Price};
+pub use profile::{AgentProfile, AgentRegistry, READ_ONLY_TOOLS};
 pub use runner::{AgentRunner, AgentRunnerBuilder, BuildError};

@@ -2,23 +2,30 @@
 //! (`docs/tui/agent-hub-research.md` §10).
 //!
 //! The hub is a board of every session this principal can see. Nothing here
-//! is authoritative: groups are *derived* from three independent facts that
-//! the server reports ([`rows`]):
+//! is authoritative: groups are *derived* from facts that the server reports
+//! ([`rows`]):
 //!
 //! * the execution state (`Session::status`),
-//! * the pending decisions (pending approvals listed per session),
+//! * the principal's attention (`Session::attention`: `needs_input`,
+//!   `needs_approval`, `failed`, `completed_unseen`; computed by the daemon,
+//!   identical in every client of the principal),
+//! * the pending decisions (pending approvals, `permission.list` across
+//!   sessions),
 //! * attachments (`Session::attached_clients`, shown as a badge, never a
 //!   state),
 //!
-//! plus two pieces of client-local state that phase 0 of the design keeps in
-//! this process only: pins and "seen" markers (`HubUi::pins`,
-//! `HubUi::seen`). The daemon has no per-principal preference or attention
-//! store yet (§10.12 items 3 and 4), so these do not follow the user to
-//! another client.
+//! plus the principal's hub preferences (pins, manual order, folded groups;
+//! `hub.preferences.*`, see [`feed`]). Against a server without the hub
+//! store the hub falls back to client-local "seen" markers
+//! (`HubUi::seen`) and preferences that last for this process only.
 //!
-//! Owner: the hub screen (selection, input, peek, filter, rename) and the
-//! dispatcher's hub handlers (polling, pins, seen markers, the `←` flow).
+//! Owner: the hub screen (selection, input, peek, filter, rename, local
+//! preference edits) and the dispatcher's hub handlers (feed, preferences,
+//! seen markers, the `←` flow).
 
+pub mod feed;
+#[cfg(test)]
+mod feed_tests;
 mod rows;
 #[cfg(test)]
 mod tests;
@@ -29,21 +36,23 @@ use chrono::{DateTime, Utc};
 use craft_protocol::dto::{SessionTreeNode, TranscriptEntry};
 use craft_protocol::ids::{ProjectId, SessionId, WorkspaceId};
 
+pub use feed::{FeedMode, HubFeed, HubPrefs, PrefEdit};
 pub use rows::{
-    AgeLabel, HubCounts, HubLine, HubRow, MAX_ANIMATED_ROWS, age_label, animated_rows, counts,
-    format_age, group_of, is_fresh, plan, rows, rows_of, selected_line, visible_window,
+    AgeLabel, HubCounts, HubLine, HubRow, MAX_ANIMATED_ROWS, age_label, animated_rows,
+    attention_count, counts, format_age, group_of, is_fresh, plan, rows, rows_of, selected_line,
+    under_path, visible_window,
 };
 
 use crate::components::editor::Editor;
 
 /// Sessions whose peek data is kept.
 pub const MAX_PEEK_ENTRIES: usize = 8;
-/// Pinned sessions remembered.
-pub const MAX_PINS: usize = 64;
+/// Pinned sessions remembered (the daemon's bound).
+pub const MAX_PINS: usize = feed::MAX_PINNED;
 /// Sessions with a "seen" marker remembered.
 pub const MAX_SEEN: usize = 2_000;
-/// Waiting sessions whose approvals are listed per poll (`permission.list`
-/// needs a session id today, so this bounds the per-row calls).
+/// Waiting sessions whose approvals are listed per poll against a server
+/// without the cross-session `permission.list` (legacy polling only).
 pub const MAX_APPROVAL_LISTS: usize = 32;
 /// Shortest dispatch text accepted (shorter input is kept with a hint).
 pub const MIN_DISPATCH_CHARS: usize = 3;
@@ -101,6 +110,19 @@ impl HubGroup {
         match self {
             Self::Pinned => "pinned",
             Self::NeedsYou => "need you",
+            Self::Running => "running",
+            Self::Failed => "failed",
+            Self::Idle => "idle",
+        }
+    }
+
+    /// Stable key of the group in the principal's preferences
+    /// (`collapsed_groups`).
+    #[must_use]
+    pub const fn key(self) -> &'static str {
+        match self {
+            Self::Pinned => "pinned",
+            Self::NeedsYou => "needs_you",
             Self::Running => "running",
             Self::Failed => "failed",
             Self::Idle => "idle",
@@ -165,16 +187,22 @@ pub struct HubUi {
     pub input: Editor,
     /// Selected line, by identity.
     pub selected: Option<HubKey>,
-    /// Folded groups.
-    pub collapsed: BTreeSet<HubGroup>,
     /// Filter text (client-side over the loaded rows).
     pub filter: String,
     /// The filter field has the focus.
     pub filtering: bool,
     /// The peek panel is open.
     pub peek: bool,
-    /// Pinned sessions, in pin order (client-local, phase 0).
-    pub pins: Vec<SessionId>,
+    /// The principal's preferences: pins, manual order, folded groups.
+    pub prefs: HubPrefs,
+    /// The daemon-wide feed: mode and cursor.
+    pub feed: HubFeed,
+    /// Only sessions whose workspace directory is this path or below it
+    /// (`craft agents --workspace`; the feed's `workspace_path_prefix`).
+    pub workspace_prefix: Option<String>,
+    /// The hub was shown at least once (the terminal title follows it from
+    /// then on).
+    pub shown: bool,
     /// The session the user left with `←` (marked `came from`).
     pub came_from: Option<SessionId>,
     /// How the hub was reached.
@@ -191,7 +219,8 @@ pub struct HubUi {
     pub last_poll: Option<DateTime<Utc>>,
     /// Consecutive failed polls (back-off).
     pub poll_failures: u32,
-    /// Last event sequence this client has seen, per session (client-local).
+    /// Last event sequence this client has seen, per session (client-local;
+    /// only used when the server reports no attention).
     pub seen: BTreeMap<SessionId, u64>,
     /// The first session list was used as the "seen" baseline.
     pub baseline: bool,
@@ -210,11 +239,13 @@ impl Default for HubUi {
         Self {
             input: Editor::default(),
             selected: None,
-            collapsed: BTreeSet::new(),
             filter: String::new(),
             filtering: false,
             peek: false,
-            pins: Vec::new(),
+            prefs: HubPrefs::default(),
+            feed: HubFeed::default(),
+            workspace_prefix: None,
+            shown: false,
             came_from: None,
             origin: HubOrigin::Direct,
             stop_armed: None,
@@ -246,20 +277,34 @@ impl HubUi {
     /// Whether `session` is pinned.
     #[must_use]
     pub fn is_pinned(&self, session: &SessionId) -> bool {
-        self.pins.contains(session)
+        self.prefs.is_pinned(session)
     }
 
-    /// Pins or unpins `session`. Returns whether it is pinned afterwards.
+    /// The pinned sessions, in pin order.
+    #[must_use]
+    pub fn pins(&self) -> &[SessionId] {
+        &self.prefs.current.pinned
+    }
+
+    /// Pins or unpins `session` (a preference edit the dispatcher saves).
+    /// Returns whether it is pinned afterwards.
     pub fn toggle_pin(&mut self, session: &SessionId) -> bool {
-        if let Some(index) = self.pins.iter().position(|p| p == session) {
-            self.pins.remove(index);
-            return false;
-        }
-        if self.pins.len() >= MAX_PINS {
-            self.pins.remove(0);
-        }
-        self.pins.push(session.clone());
-        true
+        let pinned = !self.is_pinned(session);
+        self.prefs.edit(PrefEdit::Pin(session.clone(), pinned));
+        pinned
+    }
+
+    /// Whether `group` is folded.
+    #[must_use]
+    pub fn is_collapsed(&self, group: HubGroup) -> bool {
+        self.prefs.is_collapsed(group)
+    }
+
+    /// Folds or unfolds `group` (a preference edit the dispatcher saves).
+    pub fn toggle_collapsed(&mut self, group: HubGroup) {
+        let collapsed = !self.is_collapsed(group);
+        self.prefs
+            .edit(PrefEdit::Collapse(group.key().to_owned(), collapsed));
     }
 
     /// Records that this client has seen `session` up to `sequence`.

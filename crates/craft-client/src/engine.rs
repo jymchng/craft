@@ -124,6 +124,7 @@ pub(crate) struct Core {
     identity: Mutex<Identity>,
     info: RwLock<Option<Arc<ServerInfo>>>,
     presence: broadcast::Sender<PresenceNotifyParams>,
+    feed: broadcast::Sender<crate::client::FeedStreamItem>,
     pub(crate) tasks: TaskCounter,
     pub(crate) closing: AtomicBool,
 }
@@ -164,6 +165,7 @@ impl Core {
             cause: "connecting".to_owned(),
         });
         let (presence, _) = broadcast::channel(64);
+        let (feed, _) = broadcast::channel(FEED_CHANNEL);
         Ok(Arc::new(Self {
             cfg: Config {
                 client_info: options.client_info,
@@ -192,6 +194,7 @@ impl Core {
             identity: Mutex::new(Identity::default()),
             info: RwLock::new(None),
             presence,
+            feed,
             tasks: TaskCounter::default(),
             closing: AtomicBool::new(false),
         }))
@@ -230,6 +233,10 @@ impl Core {
 
     pub(crate) fn presence_receiver(&self) -> broadcast::Receiver<PresenceNotifyParams> {
         self.presence.subscribe()
+    }
+
+    pub(crate) fn feed_receiver(&self) -> broadcast::Receiver<crate::client::FeedStreamItem> {
+        self.feed.subscribe()
     }
 
     pub(crate) fn current_link_now(&self) -> Option<Arc<Link>> {
@@ -612,6 +619,11 @@ impl Core {
         link: &Arc<Link>,
         notification: jsonrpc::Notification,
     ) {
+        // `system.notice` is not a typed notification; the feed's
+        // `resync_required` notice is read from a copy of its params.
+        let params_copy = (notification.method == SYSTEM_NOTICE)
+            .then(|| notification.params.clone())
+            .flatten();
         match ServerNotification::parse(&notification.method, notification.params) {
             Ok(Some(ServerNotification::Event(batch))) => self.routes.dispatch(batch).await,
             // Live-only updates never wait: a subscription that cannot take
@@ -621,8 +633,18 @@ impl Core {
                 // Presence is informational; with no listener it is dropped.
                 let _ = self.presence.send(presence);
             }
+            Ok(Some(ServerNotification::Feed(batch))) => {
+                // Durable on the server: a listener that lags resumes with
+                // `feed.replay` / `feed.subscribe` from its cursor.
+                let _ = self.feed.send(crate::client::FeedStreamItem::Batch(batch));
+            }
             Ok(Some(ServerNotification::CancelRequest(cancel))) => {
                 link.cancel_server_call(&cancel.id);
+            }
+            Ok(None) if notification.method == SYSTEM_NOTICE => {
+                if let Some(item) = feed_resync(params_copy.as_ref()) {
+                    let _ = self.feed.send(item);
+                }
             }
             Ok(None) => {
                 tracing::debug!(method = %notification.method, "ignoring unknown notification");
@@ -716,6 +738,33 @@ impl Core {
 /// How long a cancelled handler may keep running to clean up before it is dropped.
 const HANDLER_CANCEL_GRACE: Duration = Duration::from_millis(200);
 
+/// `feed.notify` batches buffered per listener before it lags.
+const FEED_CHANNEL: usize = 1024;
+
+/// The server's informational notification (`kind`-tagged).
+const SYSTEM_NOTICE: &str = "system.notice";
+
+/// A feed `resync_required` notice (`system.notice` with `feed = true`), as
+/// sent when the server ended a feed subscription that fell behind.
+fn feed_resync(params: Option<&Value>) -> Option<crate::client::FeedStreamItem> {
+    let params = params?;
+    if params.get("kind").and_then(Value::as_str) != Some("resync_required")
+        || params.get("feed").and_then(Value::as_bool) != Some(true)
+    {
+        return None;
+    }
+    Some(crate::client::FeedStreamItem::ResyncRequired {
+        subscription_id: params
+            .get("subscription_id")
+            .and_then(Value::as_str)
+            .and_then(|id| craft_protocol::ids::SubscriptionId::new(id).ok()),
+        after_feed_sequence: params
+            .get("after_feed_sequence")
+            .and_then(Value::as_u64)
+            .unwrap_or(0),
+    })
+}
+
 fn to_value<T: serde::Serialize>(value: &T) -> Result<Value, RpcError> {
     serde_json::to_value(value).map_err(|e| RpcError::internal(e.to_string()))
 }
@@ -752,5 +801,37 @@ pub(crate) async fn teardown(link: &Arc<Link>, tasks: &mut JoinSet<()>) {
     let aborted = join_with_deadline(tasks, Duration::from_secs(2)).await;
     if aborted > 0 {
         tracing::warn!(aborted, "link tasks did not stop in time and were aborted");
+    }
+}
+
+#[cfg(test)]
+mod feed_notice_tests {
+    use serde_json::json;
+
+    use super::feed_resync;
+    use crate::client::FeedStreamItem;
+
+    #[test]
+    fn only_the_feeds_resync_notice_becomes_a_stream_item() {
+        let notice = json!({
+            "kind": "resync_required", "subscription_id": "sub_1", "feed": true,
+            "after_feed_sequence": 42, "reason": "slow consumer",
+        });
+        match feed_resync(Some(&notice)) {
+            Some(FeedStreamItem::ResyncRequired {
+                subscription_id,
+                after_feed_sequence,
+            }) => {
+                assert_eq!(subscription_id.unwrap().as_str(), "sub_1");
+                assert_eq!(after_feed_sequence, 42);
+            }
+            other => panic!("{other:?}"),
+        }
+        // A session subscription's notice, or another kind, is not the feed's.
+        let session = json!({"kind": "resync_required", "subscription_id": "sub_2"});
+        assert_eq!(feed_resync(Some(&session)), None);
+        let other = json!({"kind": "maintenance", "feed": true});
+        assert_eq!(feed_resync(Some(&other)), None);
+        assert_eq!(feed_resync(None), None);
     }
 }

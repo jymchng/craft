@@ -12,11 +12,16 @@ use serde::{Deserialize, Serialize};
 use crate::errors::{ConflictError, DomainResult, ValidationError};
 use crate::ids::SessionId;
 
-/// Default maximum depth of the session tree (root session has depth 0).
-pub const MAX_DELEGATION_DEPTH: u8 = 4;
+/// Default maximum depth of the session tree (root session has depth 0):
+/// three layers of children below the root, as in Claude Code.
+pub const MAX_DELEGATION_DEPTH: u8 = 3;
 
 /// Default maximum number of live children a single session may have.
-pub const MAX_CHILDREN_PER_SESSION: u32 = 16;
+pub const MAX_CHILDREN_PER_SESSION: u32 = 20;
+
+/// Default maximum number of live (non-terminal) descendants of one root
+/// session: Claude Code's 20 concurrently running subagents.
+pub const MAX_LIVE_DESCENDANTS: u32 = 20;
 
 /// Depth of a session in the delegation tree. The root session has depth 0.
 #[derive(
@@ -49,6 +54,13 @@ pub struct DelegationLimits {
     pub max_depth: u8,
     /// Maximum number of non-terminal children per parent.
     pub max_children: u32,
+    /// Maximum number of non-terminal descendants of one root session.
+    #[serde(default = "default_live_descendants")]
+    pub max_live_descendants: u32,
+}
+
+const fn default_live_descendants() -> u32 {
+    MAX_LIVE_DESCENDANTS
 }
 
 impl Default for DelegationLimits {
@@ -56,6 +68,7 @@ impl Default for DelegationLimits {
         Self {
             max_depth: MAX_DELEGATION_DEPTH,
             max_children: MAX_CHILDREN_PER_SESSION,
+            max_live_descendants: MAX_LIVE_DESCENDANTS,
         }
     }
 }
@@ -89,9 +102,10 @@ impl DelegationLimits {
         if parent_depth.get() >= self.max_depth || child_depth.get() > self.max_depth {
             return Err(ConflictError::DelegationLimit {
                 message: format!(
-                    "maximum delegation depth {} reached (parent depth {})",
+                    "Delegation depth limit reached: a child at depth {} would exceed the \
+                     maximum depth {} below the root. Do not retry; do the work yourself.",
+                    child_depth.get(),
                     self.max_depth,
-                    parent_depth.get()
                 ),
             }
             .into());
@@ -99,13 +113,46 @@ impl DelegationLimits {
         if active_children >= self.max_children {
             return Err(ConflictError::DelegationLimit {
                 message: format!(
-                    "parent already has {active_children} active children (max {})",
+                    "Child limit reached: this session already has {active_children} active \
+                     children (max {}). Do not retry now; wait for a child to finish.",
                     self.max_children
                 ),
             }
             .into());
         }
         Ok(child_depth)
+    }
+
+    /// Validate the live descendants of the root session before a spawn
+    /// anywhere in its tree (Claude Code: `Concurrent subagent limit
+    /// reached`).
+    pub fn validate_live_descendants(&self, live_descendants: u32) -> DomainResult<()> {
+        if live_descendants >= self.max_live_descendants {
+            return Err(ConflictError::DelegationLimit {
+                message: format!(
+                    "Concurrent subagent limit reached: {live_descendants} delegated agents are \
+                     running in this session tree (max {}). Do not retry now; wait for one to \
+                     finish.",
+                    self.max_live_descendants
+                ),
+            }
+            .into());
+        }
+        Ok(())
+    }
+
+    /// Check the values (each limit at least 1; depth at most 16).
+    pub fn validate(&self) -> DomainResult<()> {
+        if self.max_depth == 0 || self.max_depth > 16 {
+            return Err(ValidationError::new("max_depth", "must be within 1..=16").into());
+        }
+        if self.max_children == 0 {
+            return Err(ValidationError::new("max_children", "must be at least 1").into());
+        }
+        if self.max_live_descendants == 0 {
+            return Err(ValidationError::new("max_live_descendants", "must be at least 1").into());
+        }
+        Ok(())
     }
 }
 
@@ -119,6 +166,7 @@ mod tests {
         let limits = DelegationLimits {
             max_depth: 2,
             max_children: 3,
+            max_live_descendants: 20,
         };
         let parent = SessionId::new();
         let ok = limits
@@ -143,6 +191,7 @@ mod tests {
         let limits = DelegationLimits {
             max_depth: 4,
             max_children: 2,
+            max_live_descendants: 20,
         };
         let parent = SessionId::new();
         assert!(
@@ -170,6 +219,35 @@ mod tests {
             .validate_spawn(parent, SessionDepth(1), 0, &[grandparent], parent)
             .unwrap_err();
         assert!(matches!(e, DomainError::Validation(_)));
+    }
+
+    #[test]
+    fn defaults_follow_claude_code_depth_three_and_twenty_concurrent() {
+        let limits = DelegationLimits::default();
+        let parent = SessionId::new();
+        assert_eq!(
+            limits
+                .validate_spawn(parent, SessionDepth(2), 0, &[], SessionId::new())
+                .unwrap()
+                .get(),
+            3
+        );
+        let e = limits
+            .validate_spawn(parent, SessionDepth(3), 0, &[], SessionId::new())
+            .unwrap_err();
+        assert!(e.to_string().contains("Do not retry"), "{e}");
+        assert!(limits.validate_live_descendants(19).is_ok());
+        let e = limits.validate_live_descendants(20).unwrap_err();
+        assert!(e.to_string().contains("Concurrent subagent limit reached"));
+        assert!(limits.validate().is_ok());
+        assert!(
+            DelegationLimits {
+                max_depth: 0,
+                ..limits
+            }
+            .validate()
+            .is_err()
+        );
     }
 
     #[test]

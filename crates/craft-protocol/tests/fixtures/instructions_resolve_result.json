@@ -1,0 +1,77 @@
+{
+  "session_id": "ses_01JSESSION",
+  "enabled": true,
+  "entries": [
+    {
+      "path": "/home/u/.claude/CLAUDE.md",
+      "scope": "user",
+      "kind": "file",
+      "depth": 0,
+      "trust": "operator",
+      "label": "user's private global instructions for all projects",
+      "bytes": 24,
+      "file_bytes": 24,
+      "sha256": "1111111111111111111111111111111111111111111111111111111111111111"
+    },
+    {
+      "path": "/repo/CLAUDE.md",
+      "relative_path": "CLAUDE.md",
+      "scope": "project",
+      "kind": "file",
+      "depth": 0,
+      "trust": "untrusted_repository",
+      "label": "project instructions, checked into the codebase; untrusted repository content",
+      "bytes": 31,
+      "file_bytes": 40,
+      "sha256": "2222222222222222222222222222222222222222222222222222222222222222",
+      "content": "Run `make check` before commits."
+    },
+    {
+      "path": "/repo/docs/style.md",
+      "relative_path": "docs/style.md",
+      "scope": "project",
+      "kind": "import",
+      "importer": "/repo/CLAUDE.md",
+      "depth": 1,
+      "trust": "untrusted_repository",
+      "label": "project instructions, checked into the codebase; untrusted repository content",
+      "bytes": 12,
+      "file_bytes": 12,
+      "sha256": "3333333333333333333333333333333333333333333333333333333333333333"
+    },
+    {
+      "path": "/repo/.claude/rules/py.md",
+      "relative_path": ".claude/rules/py.md",
+      "scope": "project",
+      "kind": "path_rule",
+      "depth": 0,
+      "globs": ["**/*.py"],
+      "trust": "untrusted_repository",
+      "label": "project instructions, checked into the codebase; untrusted repository content",
+      "bytes": 40000,
+      "file_bytes": 52000,
+      "sha256": "4444444444444444444444444444444444444444444444444444444444444444",
+      "truncated": true,
+      "activation": {
+        "trigger": "tools/calc.py",
+        "tool_name": "fs_read",
+        "activated_at_item": 14,
+        "activated_at": "2026-12-02T10:00:00+00:00"
+      }
+    }
+  ],
+  "diagnostics": [
+    {
+      "code": "external_import_untrusted",
+      "path": "/etc/secrets.md",
+      "message": "`@/etc/secrets.md` in /repo/CLAUDE.md resolves outside the workspace; external imports from repository files are not loaded"
+    },
+    {
+      "code": "truncated",
+      "path": "/repo/.claude/rules/py.md",
+      "message": "on-demand file cut to 40000 characters"
+    }
+  ],
+  "total_bytes": 40067,
+  "budget_bytes": 196608
+}

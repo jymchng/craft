@@ -1,0 +1,40 @@
+
+
+● I’ll spawn A first, pass its returned ID into B’s prompt, then wait for both completion notifications.
+
+● Agent(Read long file ten times)
+  ⎿  Backgrounded agent (↓ to manage · ctrl+o to expand)
+
+● Agent(Message sibling agent)
+  ⎿  Backgrounded agent (↓ to manage · ctrl+o to expand)
+
+  Thought for 5s
+
+● Both agents are running; I’ll report B’s result after both completion notifications arrive.
+
+✻ Waiting for 2 background agents to finish
+
+● Agent "Message sibling agent" finished · 17s
+
+  Thought for 11s
+
+● B completed and reported a queued-message result; I’m still waiting for A’s completion notification before quoting it.
+
+✻ Waiting for 1 background agent to finish
+
+● Agent "Read long file ten times" finished · 43s
+
+  Thought for 12s
+
+● Both agents completed; A returned a-done. B reported:
+  {"success":true,"message":"Message queued for delivery to aaacac24d9c0b56f5 at its next tool round. Sending this moved
+  nothing it is running to the background just now, so the message waits for that round unless something moves sooner.
+  If it finishes first, it is resumed with the message and notifies again, so wait for that notification before
+  resending.","pin":{"id":"aaacac24d9c0b56f5","name":"aaacac24d9c0b56f5","ref":"3a9806"}}
+
+✻ Churned for 1m 11s · done 6:13 AM
+
+───────────────────────────────────────────────────────────────────────────────────────────────── craft-ux-probe-alpha ─
+❯ 
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  ⏸ manual mode on · /tasks to see subagents

@@ -91,15 +91,25 @@ pub(crate) async fn handle(call: &Call<'_>, request: Request) -> HandlerResult<R
         Request::SessionGet(p) => {
             let id: SessionId = dom(p.session_id.as_str(), "session_id")?;
             let s = sessions.get(principal, &id).await?;
-            Response::SessionGet(SessionResult {
-                session: dto_of(call, &s).await?,
-            })
+            let mut session = dto_of(call, &s).await?;
+            let overview = call
+                .svc
+                .overview
+                .annotate(principal, std::slice::from_ref(&s.value))
+                .await?;
+            map::apply_overview(&mut session, overview.get(&id))?;
+            Response::SessionGet(SessionResult { session })
         }
         Request::SessionList(p) => {
             let page = sessions.list(principal, map::query(&p)?).await?;
+            let values: Vec<Session> = page.items.iter().map(|v| v.value.clone()).collect();
+            // One batched read for attention, activity and usage of the page.
+            let overview = call.svc.overview.annotate(principal, &values).await?;
             let mut items = Vec::with_capacity(page.items.len());
             for v in &page.items {
-                items.push(dto_of(call, v).await?);
+                let mut dto = dto_of(call, v).await?;
+                map::apply_overview(&mut dto, overview.get(&v.value.id))?;
+                items.push(dto);
             }
             Response::SessionList(SessionListResult {
                 items,
@@ -409,7 +419,21 @@ async fn build_tree(
             })
             .transpose()?
             .unwrap_or_default();
-        let summary: SessionSummary = map::summary(s)?;
+        let mut summary: SessionSummary = map::summary(s)?;
+        if let Some(c) = children.get(&s.id) {
+            summary.child_count = u32::try_from(c.len()).ok();
+            summary.active_children = u32::try_from(
+                c.iter()
+                    .filter(|c| {
+                        craft_application::services::orchestration::activity::is_live(c.status)
+                    })
+                    .count(),
+            )
+            .ok();
+        } else {
+            summary.child_count = Some(0);
+            summary.active_children = Some(0);
+        }
         Ok(SessionTreeNode {
             session: summary,
             delegation: delegations

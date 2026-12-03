@@ -1,7 +1,7 @@
 //! The execution stack, shared by the daemon's in-process worker and the
 //! `craft-worker` process: permission broker, tool registry and runtime
 //! (built-in and delegation tools), and the agent runner (provider router,
-//! context engine with project instructions and Agent Skills, the agent
+//! context engine with instruction files and Agent Skills, the agent
 //! registry with the delegation agent types, span recording, the
 //! replay-aware runner, workspace admission).
 //!
@@ -26,11 +26,13 @@ use craft_observability::{MetricsRegistry, Redactor, RetryPolicy};
 use craft_permissions::{ApprovalSink, BrokerConfig, GrantLimits, PermissionBroker, PolicyStore};
 use craft_runtime::agent::{AgentProfile, AgentRegistry, AgentRunner, RunnerConfig};
 use craft_runtime::context::{
-    ContextConfig, ContextEngine, ConversationSource, ProjectInstructions, SkillProvider,
+    ContextConfig, ContextEngine, ConversationSource, InstructionContributor, InstructionFiles,
+    SkillProvider,
 };
 use craft_runtime::seam::TurnRunner;
 use craft_runtime::spans::SpanRecordingToolHost;
 use craft_tools::delegation::{AgentType, DelegationBackend};
+use craft_tools::messaging::{MessagingBackend, register_messaging_tools};
 use craft_tools::{
     BuiltinConfig, ToolRegistry, ToolRuntime, ToolRuntimeDeps, register_builtins,
     register_delegation_tools,
@@ -41,6 +43,7 @@ use super::providers::ProviderStack;
 use crate::adapters::{
     AdmittingRunner, LogAuditSink, WorkspaceAdmission, WorkspaceExecutor, default_effect,
 };
+use crate::agent_definitions::FsAgentCatalog;
 use crate::error::DaemonError;
 
 /// The ports the execution stack writes and reads through.
@@ -72,9 +75,14 @@ pub struct StackPorts {
     pub replay: Arc<dyn ReplayRecords>,
     /// The control-plane operations behind the delegation tools.
     pub delegation: Arc<dyn DelegationBackend>,
+    /// The control-plane operations behind the messaging tools (WP11).
+    pub messaging: Arc<dyn MessagingBackend>,
     /// Checkpoints: pre-images recorded around file-mutating tool calls
     /// (`None`: `[checkpoints] enabled = false`).
     pub file_hook: Option<Arc<dyn FileMutationHook>>,
+    /// Instruction files (`CLAUDE.md` family) read through executors
+    /// (`None`: `[instructions] enabled = false`).
+    pub instructions: Option<Arc<dyn InstructionFiles>>,
 }
 
 impl std::fmt::Debug for StackPorts {
@@ -129,6 +137,9 @@ impl std::fmt::Debug for StackShared {
 pub struct StackTools {
     /// What the agent loop calls.
     pub host: Arc<dyn ToolHost>,
+    /// The same runtime, for late registrations (background work, which
+    /// only the daemon's in-process stack offers).
+    pub runtime: Arc<ToolRuntime>,
     /// The registry (extensions register more tools here).
     pub registry: Arc<ToolRegistry>,
     /// The permission broker.
@@ -149,25 +160,32 @@ pub fn context_config() -> ContextConfig {
     ContextConfig::default()
 }
 
-/// The agent types the `delegate` tool offers: the default agent and the
-/// built-in types of the runner's registry (custom `.claude/agents` /
-/// `.agents` definitions are not loaded yet).
+/// The agent types the `delegate` tool's description lists: the default
+/// agent, the built-in types and the user's definitions as found at startup.
+/// The backend validates `subagent_type` against the catalog of the calling
+/// session's workspace at call time, so project definitions
+/// (`.claude/agents`) and later edits are accepted too.
 ///
 /// # Errors
 ///
 /// When the built-in agent types cannot be loaded.
-pub fn delegation_agent_types() -> Result<Vec<AgentType>, DaemonError> {
-    let builtin = AgentRegistry::builtin_agent_types()
-        .map_err(|e| DaemonError::compose("the built-in agent types", e))?;
+pub fn delegation_agent_types(config: &CraftConfig) -> Result<Vec<AgentType>, DaemonError> {
+    let catalog = FsAgentCatalog::new(super::agents::catalog_config(config)?);
     let mut types = vec![AgentType {
         name: "default".to_owned(),
         description: "The session's own agent configuration (all tools the session allows)."
             .to_owned(),
     }];
-    types.extend(builtin.into_iter().map(|p| AgentType {
-        name: p.id.to_string(),
-        description: p.description,
-    }));
+    types.extend(
+        catalog
+            .list_blocking(None)
+            .agents
+            .into_iter()
+            .map(|a| AgentType {
+                name: a.definition.id.to_string(),
+                description: a.definition.description,
+            }),
+    );
     Ok(types)
 }
 
@@ -201,6 +219,8 @@ pub fn tools(
         .map_err(|e| DaemonError::compose("the built-in tools", e))?;
     register_delegation_tools(&registry, Arc::clone(&ports.delegation))
         .map_err(|e| DaemonError::compose("the delegation tools", e))?;
+    register_messaging_tools(&registry, Arc::clone(&ports.messaging))
+        .map_err(|e| DaemonError::compose("the messaging tools", e))?;
 
     let mut builder = ToolRuntime::builder(ToolRuntimeDeps {
         registry: Arc::clone(&registry),
@@ -226,8 +246,10 @@ pub fn tools(
         runtime.register_process_manager(execution.executor_id, Arc::clone(pm));
     }
 
+    let runtime = Arc::new(runtime);
     Ok(StackTools {
-        host: Arc::new(runtime),
+        host: Arc::clone(&runtime) as Arc<dyn ToolHost>,
+        runtime,
         registry,
         broker,
     })
@@ -288,12 +310,20 @@ pub fn runner(
     skills: Arc<dyn SkillProvider>,
     decorator: Option<&RunnerDecorator>,
 ) -> Result<Arc<dyn TurnRunner>, DaemonError> {
-    let context = ContextEngine::default()
+    let mut context = ContextEngine::default()
         .with_config(context_config())
-        .with_contributor(Arc::new(ProjectInstructions::new(Arc::clone(
-            &ports.conversation,
-        ))))
         .with_skill_provider(skills);
+    // Instruction memory (WP12 T2): the resolved bundle on every request and
+    // on-demand activation of nested files and path rules.
+    if let Some(files) = &ports.instructions {
+        let instructions = Arc::new(InstructionContributor::new(
+            Arc::clone(files),
+            Arc::clone(&ports.conversation),
+        ));
+        context = context
+            .with_contributor(Arc::clone(&instructions) as _)
+            .with_instruction_activator(instructions);
+    }
 
     let mut runner_config = RunnerConfig::new(providers.default_model.clone());
     // The loop owns retries (durable attempt records); the router does not

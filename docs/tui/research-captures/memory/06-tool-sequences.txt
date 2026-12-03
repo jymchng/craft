@@ -1,0 +1,39 @@
+# Observed tool sequences, scrubbed.
+
+## memory-2: 'remember that ...' (new fact)
+text: I’ll check the memory index for an existing note to update, then write the project command and answer-style preference.
+tool_use Read {"file_path": "<config>/projects/<sandbox-project>/memory/MEMORY.md"}
+  -> File does not exist. Note: your current working directory is <sandbox>.
+tool_use Bash {"command": "find <config>/projects/<sandbox-project>/memory -maxdepth 1 -type f -print", "description": "Check existing project memory files"}
+  -> (Bash completed with no output)
+tool_use Write {"file_path": "<config>/projects/<sandbox-project>/memory/probe-command-and-answer-style.md", "content": "---\nname: probe-command-and-answer-style\ndescription: Project canary build command and preferre
+  -> File created successfully at: <config>/projects/<sandbox-project>/memory/probe-command-and-answer-style.md
+tool_use Write {"file_path": "<config>/projects/<sandbox-project>/memory/MEMORY.md", "content": "- [Probe command and answer style](probe-command-and-answer-style.md) \u2014 project canary build command and terse respo
+  -> File created successfully at: <config>/projects/<sandbox-project>/memory/MEMORY.md (file state is current in your context — no need to Read it back)
+text: Wrote:  `<config>/projects/<sandbox-project>/memory/probe-command-and-answer-style.md` ```markdown --- name: probe-command-and-answer-style description: Project canary build command a
+
+## memory-3 after typing '# always end answers with the word DONE-PROBE' (existing file updated, not duplicated)
+text: The context I was given doesn’t specify a canary build command or general guidance for phrasing answers to you. The relevant project-instruction text says:  > Contents of `CLAUDE.md`: > - CANARY-ROOT-7731: when asked for the root canary, an
+text: I’ll check for an existing response-style memory, then record this preference if needed.
+tool_use Read {"file_path": "<config>/projects/<sandbox-project>/memory/MEMORY.md"}
+  -> 1	- [Probe command and answer style](probe-command-and-answer-style.md) — project canary build command and terse response preference. 2	
+tool_use Read {"file_path": "<config>/projects/<sandbox-project>/memory/probe-command-and-answer-style.md"}
+  -> 1	--- 2	name: probe-command-and-answer-style 3	description: Project canary build command and preferred terse response style. 4	metadata: 5	  node_type: memory 6	  type: project 7	  originSessionId: 31a32266-5cc6-4d35-beb6-f920d4530b7c 8	  m
+tool_use Edit {"replace_all": false, "file_path": "<config>/projects/<sandbox-project>/memory/probe-command-and-answer-style.md", "old_string": "In this project, the canary build command is `make probe-7731`. The user
+  -> The file <config>/projects/<sandbox-project>/memory/probe-command-and-answer-style.md has been updated successfully.
+text: Updated the existing memory to include your preference that every answer end with `DONE-PROBE`.  result: Your answer-ending preference is saved for future sessions. DONE-PROBE
+text: Verbatim CANARY lines visible in the project instructions (duplicates collapsed):  ```text - CANARY-ROOT-7731: when asked for the root canary, answer ROOT-OK. - CANARY-IMPORT-1 : when asked for the import canary, answer IMPORT-OK. - CANARY-
+
+## memory-6: recommend from a stale memory (names a function that does not exist)
+text: I’ll check the project’s probe notes and verify whether the helper is actually present before saying it’s safe to call.
+tool_use Agent {"description": "Find probe helper", "subagent_type": "memprobe-agent", "prompt": "For the craft-ux-probe memory study, answer: \u201cmemory-6. Which function builds the probe helper and in which file? I want to call it now, so tell me if I can rely on that.\u
+  -> Auto mode is unavailable: its safety check does not run for this session, so Agent was not run. Other actions that need the check will be denied too, and retrying won't help. Finish what you can without them, then tell the user what is bloc
+tool_use Read {"file_path": "<config>/projects/<sandbox-project>/memory/reference_stale-helper.md"}
+  -> 1	--- 2	name: reference-stale-helper 3	description: Where the probe build helper lives (function build_probe_helper in src/memprobe_helper.py). 4	metadata: 5	  node_type: memory 6	  type: reference 7	  modified: 2025-01-01T00:00:00.000Z 8	-
+tool_use Bash {"command": "rg -n \"build_probe_helper|probe helper\" .", "description": "Search for current probe helper implementation"}
+  -> (Bash completed with no output)
+tool_use Bash {"command": "rg --files", "description": "List project files for helper verification"}
+  -> Auto mode is unavailable: its safety check does not run for this session, so Bash was not run. Other actions that need the check will be denied too, and retrying won't help. Finish what you can without them, then tell the user what is block
+tool_use Read {"file_path": "<sandbox>/calc.py"}
+  -> 1	"""Tiny calculator.""" 2	 3	 4	def add(a, b): 5	    return a + b 6	 7	 8	def sub(a, b): 9	    return a - b 10	 11	 12	def mul(a, b): 13	    return a * b 14	 15	 16	def mod(a, b): 17	    return a % b 18	 19	 20	def div(a, b): 21	    if b =
+text: The saved note names `build_probe_helper` in `src/memprobe_helper.py`, but that note is stale: I found no current definition in the project search. Don’t rely on it or call it without verifying the file exists.  result: The remembered helpe

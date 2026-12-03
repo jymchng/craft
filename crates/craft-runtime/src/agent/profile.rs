@@ -25,6 +25,11 @@ pub struct AgentProfile {
     /// Tools the agent may call. `None` means every tool the host offers (the
     /// session's allow/deny lists still apply).
     pub tool_allow_list: Option<BTreeSet<ToolId>>,
+    /// Tools the agent may never call (wins over the allow-list).
+    pub tool_deny_list: BTreeSet<ToolId>,
+    /// Most model calls per turn for this agent (`None` = the runner's
+    /// configured maximum; the smaller of the two applies).
+    pub max_iterations: Option<u32>,
     /// Model preference (a session override wins).
     pub model: Option<ModelId>,
     /// Provider preference (a session override wins).
@@ -49,6 +54,8 @@ impl AgentProfile {
             description: String::new(),
             instructions: instructions.into(),
             tool_allow_list: None,
+            tool_deny_list: BTreeSet::new(),
+            max_iterations: None,
             model: None,
             provider: None,
             reasoning_effort: None,
@@ -108,14 +115,14 @@ impl From<&AgentDefinition> for AgentProfile {
             name: d.display_name.clone(),
             description: d.description.clone(),
             instructions: d.instructions.clone(),
-            tool_allow_list: if d.allowed_tools.is_empty() {
-                None
-            } else {
-                Some(d.allowed_tools.iter().cloned().collect())
-            },
+            tool_allow_list: d
+                .tool_allow_list()
+                .map(|tools| tools.iter().cloned().collect()),
+            tool_deny_list: d.disallowed_tools.iter().cloned().collect(),
+            max_iterations: d.max_turns,
             model: d.default_model.clone(),
             provider: d.default_provider.clone(),
-            reasoning_effort: None,
+            reasoning_effort: d.reasoning_effort,
             budgets: Budgets::default(),
             max_delegation_depth: u32::from(d.can_delegate),
             skills: d.skills.clone(),
@@ -311,5 +318,20 @@ mod tests {
         let p = AgentProfile::from(&d);
         assert_eq!(p.tool_allow_list.unwrap().len(), 1);
         assert_eq!(p.max_delegation_depth, 1);
+    }
+
+    #[test]
+    fn a_restricted_definition_with_no_tools_gets_no_tools() {
+        let mut d = AgentDefinition::new(AgentId::new("a").unwrap(), "A", "d", "i").unwrap();
+        d.tools_restricted = true;
+        d.disallowed_tools = vec![ToolId::new("shell_run").unwrap()];
+        d.max_turns = Some(3);
+        let p = AgentProfile::from(&d);
+        assert_eq!(p.tool_allow_list, Some(BTreeSet::new()));
+        assert!(
+            p.tool_deny_list
+                .contains(&ToolId::new("shell_run").unwrap())
+        );
+        assert_eq!(p.max_iterations, Some(3));
     }
 }

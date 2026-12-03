@@ -79,8 +79,43 @@ fn registry_counts_and_dispatch_for_the_new_methods() {
     // 87 base methods, the PRD 04 additions, the 7 session-control and
     // workspace-view methods (see golden_session_controls.rs), the approval
     // additions (`session.set_permission_mode`, `permission.list_policies`),
-    // the 3 checkpoint-and-rewind methods (ADR 0021) and `auth.token.list`.
-    assert_eq!(Method::ALL.len(), 87 + NEW_METHODS.len() + 7 + 2 + 3 + 1);
+    // the 3 checkpoint-and-rewind methods (ADR 0021), `auth.token.list`, the
+    // 6 agent-hub methods (see golden_hub.rs, ADR 0022),
+    // `agent.definitions.list`, the 3 background-work methods, the 3
+    // messaging methods (WP11, ADR 0023), `instructions.resolve` and the 11
+    // agentic memory methods (WP12).
+    let background = ["monitor.list", "monitor.stop", "tool.background"];
+    let messaging = [
+        "session.peers",
+        "session.message.send",
+        "session.notify_when_idle",
+    ];
+    for name in background
+        .iter()
+        .chain(&messaging)
+        .chain(&["instructions.resolve"])
+    {
+        assert!(name.parse::<Method>().is_ok(), "{name}");
+    }
+    let memory = Method::ALL
+        .iter()
+        .filter(|m| m.namespace() == "memory")
+        .count();
+    assert_eq!(memory, 11);
+    assert_eq!(
+        Method::ALL.len(),
+        87 + NEW_METHODS.len()
+            + 7
+            + 2
+            + 3
+            + 1
+            + 6
+            + 1
+            + background.len()
+            + messaging.len()
+            + 1
+            + memory
+    );
     for name in NEW_METHODS {
         let method: Method = name.parse().unwrap();
         assert_eq!(method.as_str(), *name);
@@ -282,12 +317,53 @@ fn fine_grained_events_are_withheld_from_clients_without_the_capability() {
 }
 
 #[test]
+fn background_work_events_reach_every_subscriber() {
+    // Durable state events of background work (WP5): no capability gates
+    // them. `monitor.output` is a durable, rate-limited batch, not a live
+    // stream chunk, so it does not need `streaming` (unlike `process.output`).
+    let plain = CapabilitySet::try_from_names([names::SESSION_SUBSCRIBE]).unwrap();
+    for ty in [
+        event_types::PROCESS_BACKGROUNDED,
+        event_types::MONITOR_STARTED,
+        event_types::MONITOR_OUTPUT,
+        event_types::MONITOR_ENDED,
+    ] {
+        assert!(event_types::is_known(ty), "{ty}");
+        assert_eq!(event_type_requirement(ty), None, "{ty}");
+        assert!(plain.accepts_event_type(ty), "{ty}");
+        assert!(!plain.excluded_event_types().contains(&ty), "{ty}");
+    }
+    assert_eq!(
+        event_type_requirement(event_types::PROCESS_OUTPUT),
+        Some(names::STREAMING)
+    );
+    assert_eq!(
+        event_types::category(event_types::PROCESS_BACKGROUNDED),
+        Some("process")
+    );
+    assert_eq!(
+        event_types::category(event_types::MONITOR_OUTPUT),
+        Some("monitor")
+    );
+    assert!(event_types::is_terminal(event_types::MONITOR_ENDED));
+    for ty in [
+        event_types::PROCESS_BACKGROUNDED,
+        event_types::MONITOR_STARTED,
+        event_types::MONITOR_OUTPUT,
+    ] {
+        assert!(!event_types::is_terminal(ty), "{ty}");
+    }
+}
+
+#[test]
 fn event_catalog_is_unique_well_formed_and_categorized() {
     let unique: BTreeSet<&&str> = event_types::ALL.iter().collect();
     assert_eq!(unique.len(), event_types::ALL.len());
     // PRD 01, PRD 04, then craft additions (`session.permission_mode.changed`,
-    // then `session.rewound`, `files.restored`, `snapshot.pruned`).
-    assert_eq!(event_types::ALL.len(), 50 + 35 + 1 + 3);
+    // then `session.rewound`, `files.restored`, `snapshot.pruned`, then the 4
+    // background-work types, the 4 messaging events of WP11 and the 7
+    // `memory.*` events of WP12).
+    assert_eq!(event_types::ALL.len(), 50 + 35 + 1 + 3 + 4 + 4 + 7);
     for ty in event_types::ALL {
         assert!(event_types::category(ty).is_some(), "{ty}");
         assert_eq!(*ty, ty.to_ascii_lowercase());
@@ -486,7 +562,12 @@ fn display_text_never_fails_for_any_modality() {
 
 #[test]
 fn message_lifecycle_states_and_entry_kinds_are_complete() {
-    assert_eq!(TranscriptEntryKind::KNOWN.len(), 15, "PRD 04 section 5.2");
+    // 15 from PRD 04 section 5.2, plus `session_message` (WP11).
+    assert_eq!(
+        TranscriptEntryKind::KNOWN.len(),
+        16,
+        "PRD 04 section 5.2 + WP11"
+    );
     for k in [
         "user_message",
         "assistant_message",

@@ -1,0 +1,20 @@
+# Observed (isolated hub, attached background session, 120 columns). Scrubbed.
+
+  Memory
+
+  ❯ Auto-memory  on
+
+  ❯ Project instructions              Checked in at ./CLAUDE.md
+    L docs/memprobe-style.md          @-imported
+    · L docs/memprobe-depth2.md       @-imported
+    · · L docs/memprobe-depth3.md     @-imported
+    · · · L docs/memprobe-depth4.md   @-imported
+    .claude/rules/always-memprobe.md
+    CLAUDE.local.md
+    User instructions
+    Saved in ~/.cache/craft-ux-research/claude-config/CLAUDE.md
+    Open auto-memory folder
+
+  Learn more: https://code.claude.com/docs/en/memory
+
+  ↑/↓ to navigate · Enter to select · Esc to close

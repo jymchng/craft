@@ -185,6 +185,8 @@ pub enum ServerNotification {
     Presence(PresenceNotifyParams),
     /// `$/cancelRequest`
     CancelRequest(CancelRequestParams),
+    /// `feed.notify`: daemon-wide feed batches (only after `feed.subscribe`).
+    Feed(super::FeedBatch),
 }
 
 impl ServerNotification {
@@ -196,6 +198,7 @@ impl ServerNotification {
             Self::Stream(_) => super::METHOD_STREAM_NOTIFY,
             Self::Presence(_) => METHOD_PRESENCE_NOTIFY,
             Self::CancelRequest(_) => METHOD_CANCEL_REQUEST,
+            Self::Feed(_) => super::METHOD_FEED_NOTIFY,
         }
     }
 
@@ -205,7 +208,7 @@ impl ServerNotification {
         match self {
             Self::Event(_) => Some(names::SESSION_SUBSCRIBE),
             Self::Stream(_) => Some(names::STREAMING),
-            Self::Presence(_) | Self::CancelRequest(_) => None,
+            Self::Presence(_) | Self::CancelRequest(_) | Self::Feed(_) => None,
         }
     }
 
@@ -233,6 +236,9 @@ impl ServerNotification {
             METHOD_CANCEL_REQUEST => {
                 Self::CancelRequest(serde_json::from_value(params).map_err(invalid)?)
             }
+            super::METHOD_FEED_NOTIFY => {
+                Self::Feed(serde_json::from_value(params).map_err(invalid)?)
+            }
             _ => return Ok(None),
         }))
     }
@@ -246,6 +252,7 @@ impl ServerNotification {
             Self::Stream(p) => serde_json::to_value(p).ok(),
             Self::Presence(p) => serde_json::to_value(p).ok(),
             Self::CancelRequest(p) => serde_json::to_value(p).ok(),
+            Self::Feed(p) => serde_json::to_value(p).ok(),
         };
         Notification::new(method, params)
     }

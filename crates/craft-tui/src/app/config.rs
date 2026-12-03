@@ -81,13 +81,11 @@ pub struct TuiConfig {
     pub extensions: BTreeMap<String, serde_json::Value>,
     /// `Left` twice on an empty composer opens the agent hub (default: on).
     pub left_opens_hub: Option<bool>,
-    /// Seconds between two polls of the agent hub while it is visible (1 to
-    /// 60, default 2; 10 while the terminal is unfocused).
+    /// Seconds between two refreshes of the agent hub while it is visible
+    /// and the server cannot push its feed (1 to 60, default 2; 10 while the
+    /// terminal is unfocused). Pins, order and folded groups are the
+    /// principal's hub preferences on the daemon, not configuration.
     pub hub_refresh_secs: Option<u32>,
-    /// Sessions pinned in the agent hub at start-up (session ids). Pins are
-    /// client-local until Craft stores per-user preferences; a host can read
-    /// the current pins back with `App::hub_pins` to keep them.
-    pub hub_pins: Vec<String>,
 }
 
 /// One problem found while applying a [`TuiConfig`].

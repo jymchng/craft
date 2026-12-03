@@ -48,8 +48,11 @@ use crate::ports::{
 
 pub mod api_token;
 pub mod approval;
+pub mod background;
 pub mod event_store;
+pub mod hub_state;
 pub mod idempotency;
+pub mod memory;
 pub mod session;
 pub mod turn;
 
@@ -214,6 +217,8 @@ pub fn ephemeral_events(session: SessionId, now: chrono::DateTime<chrono::Utc>) 
             delegation_id: DelegationId::new(),
             message: "working".to_owned(),
             percent: None,
+            tool_call_count: None,
+            last_tool: None,
         }),
     ]
     .into_iter()

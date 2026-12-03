@@ -147,7 +147,7 @@ request never undoes persisted effects; to stop agent work use `session.interrup
 | `workspace.delete` | `WorkspaceDeleteParams` | `DeleteResult` | owner | `natural` | Requires `confirm: true`; files are removed only with `remove_files: true`. |
 | `workspace.snapshot` | `WorkspaceSnapshotParams` | `WorkspaceSnapshotResult` | owner | `keyed` |  |
 | `workspace.restore` | `WorkspaceRestoreParams` | `WorkspaceRestoreResult` | owner | `keyed` | Requires `confirm: true` (overwrites uncommitted changes). |
-| `workspace.list_files` | `WorkspaceListFilesParams` | `WorkspaceListFilesResult` | session observer | `read_only` | Files of the session's workspace, through its executor and path policy (sensitive paths never listed). Git workspaces: tracked + untracked, `.gitignore`-aware (`source: "git"`); otherwise a bounded walk (`source: "walk"`). `prefix`, `glob` (`*`, `?`, `**`), `include_directories`; sorted by path, keyset cursor bound to the filter (`-32007` otherwise); at most 50 000 files scanned (`truncated`). |
+| `workspace.list_files` | `WorkspaceListFilesParams` | `WorkspaceListFilesResult` | session observer | `read_only` | Files of the session's workspace, through its executor and path policy (sensitive paths never listed). Git workspaces: tracked + untracked, `.gitignore`-aware (`source: "git"`); otherwise a bounded walk (`source: "walk"`). `prefix`, `glob` (`*`, `?`, `**`), `case_insensitive` (default `false`: matches `glob` ignoring ASCII and Unicode case; `prefix` stays case-sensitive), `include_directories`; sorted by path, keyset cursor bound to the filter (`-32007` otherwise); at most 50 000 files scanned (`truncated`). |
 | `workspace.status` | `WorkspaceStatusParams` | `WorkspaceStatusResult` | session observer | `read_only` | Branch, `HEAD`, upstream, ahead/behind and changed files. Not a git repository: `-32009 unsupported_capability` (`details.reason`). |
 | `workspace.diff` | `WorkspaceDiffParams` | `WorkspaceDiffResult` | session observer | `read_only` | Working tree + index against `HEAD` (or the empty tree on an unborn branch), untracked files as additions unless `include_untracked: false`. Per file: change, additions/deletions, redacted unified diff capped at `max_bytes_per_file` (default 64 KiB, max 256 KiB; 2 MiB per call). Sensitive paths are never diffed. Not a git repository: `-32009`. |
 
@@ -157,7 +157,7 @@ request never undoes persisted effects; to stop agent work use `session.interrup
 |---|---|---|---|---|---|
 | `session.create` | `SessionCreateParams` | `SessionResult` | authenticated | `keyed` | The session is persisted before its first turn can start. |
 | `session.get` | `SessionGetParams` | `SessionResult` | session observer | `read_only` |  |
-| `session.list` | `SessionListParams` | `SessionListResult` | authenticated | `read_only` | Filters per PRD 6.3 (project, workspace, status, mode, agent, parent, dates, owner, tags, archived); sort by `last_activity` (default), `created_at`, `name`, `status`. |
+| `session.list` | `SessionListParams` | `SessionListResult` | authenticated | `read_only` | Filters per PRD 6.3 (project, workspace, status, mode, agent, parent, dates, owner, tags, archived); sort by `last_activity` (default), `created_at`, `name`, `status`. With the agent-hub store (the daemon always has one) each item also carries the **calling principal's** `attention` and `seen_sequence`, the daemon-kept `activity` line and the `usage` aggregate (see [`feed.*` and `hub.*`](#feed-and-hub-agent-hub)); `title_source` is always present. |
 | `session.update` | `SessionUpdateParams` | `SessionResult` | session editor | `natural` | Patch semantics and `expected_revision`, as `project.update`. |
 | `session.archive` | `SessionIdParams` | `SessionResult` | session editor | `natural` | Removes from active listings; history is kept. |
 | `session.unarchive` | `SessionIdParams` | `SessionResult` | session editor | `natural` |  |
@@ -175,12 +175,98 @@ request never undoes persisted effects; to stop agent work use `session.interrup
 | `session.set_execution_mode` | `SessionSetExecutionModeParams` | `SessionResult` | session editor | `natural` | Foreground/background/scheduled is a policy, not a session type. |
 | `session.tree` | `SessionTreeParams` | `SessionTreeResult` | session observer | `read_only` | Parent/child hierarchy for tree rendering (PRD 14.5). |
 | `session.set_model` | `SessionSetModelParams` | `SessionSetModelResult` | session editor | `natural` | Provider / model / reasoning-effort override with patch semantics (`null` clears). Validated against the provider registry: `-32003` with `details.code` = `unknown_provider`, `unknown_model` or `reasoning_unsupported`. Persisted in `configuration`, emits `session.updated` (`changed_fields` include `config.model` ...), applies from the **next** turn (a running turn keeps its model). `expected_revision` guards it. |
-| `session.compact` | `SessionCompactParams` | `SessionCompactResult` | session editor | `keyed` | Queues a *compaction turn* that summarizes older history through the runtime (fenced, interruptible, resumable). Refused with `-32005` while a turn is active or queued. Outcome: `context.compacted` (`trigger: "manual"`, `tokens_before`, `tokens_after`) or `context.compaction_skipped`; history is never deleted. `instructions` (at most 4 KiB) steer the summary. |
-| `session.context` | `SessionIdParams` | `SessionContextResult` | session observer | `read_only` | Context-window usage: model (and where it comes from), context window, max output, last request's input tokens, compaction strategy and threshold, active summary. Unknown values are absent, never estimated. |
-| `session.usage` | `SessionIdParams` | `SessionUsageResult` | session observer | `read_only` | Token and cost totals from the durable usage records, overall and per provider/model. |
+| `session.compact` | `SessionCompactParams` | `SessionCompactResult` | session editor | `keyed` | Queues a *compaction turn* that summarizes older history through the runtime (fenced, interruptible, resumable). Refused with `-32005` while a turn is active or queued. The turn's input item is a `compaction_request` item. Outcome: a `compaction_summary` item plus `context.compacted` (`trigger: "manual"`, `tokens_before`, `tokens_after`), or a durable `status_update` item with `phase: "compaction_skipped"` plus `context.compaction_skipped`; history is never deleted. `instructions` (at most 4 KiB) steer the summary. See [compaction items](#compaction-items). |
+| `session.context` | `SessionIdParams` | `SessionContextResult` | session observer | `read_only` | Context-window usage: model (and where it comes from), context window, max output, last request's input tokens, compaction strategy and threshold, active summary, the automatic compaction point in tokens (`auto_compact_at_tokens`) and the per-category `breakdown` of the last request. Unknown values are absent. Measured values are never estimated; the runtime's own estimates are labelled `estimated: true`. See [`session.context` fields](#sessioncontext-fields). |
+| `session.usage` | `SessionUsageParams` | `SessionUsageResult` | session observer | `read_only` | Token and cost totals from the durable usage records, overall and per provider/model. `priced`, `price_source` and `unpriced_requests` say whether the cost is known. `include_children: true` (default `false`) adds `children {total_tokens, cost_micros, sessions, active_sessions}`, the roll-up of every descendant session; the session's own totals never include them. See [`session.usage` pricing](#sessionusage-pricing). |
 | `session.set_permission_mode` | `SessionSetPermissionModeParams` | `SessionResult` | session editor | `natural` | Durable, daemon-enforced permission mode (`default`, `accept_edits`, `plan`, `bypass`) for subsequent tool permission evaluations; pending approvals are unaffected. `accept_edits`/`bypass` also need approval rights (owner); `bypass` needs `permissions.allow_bypass_mode` (else `unsupported_capability`). Emits `session.permission_mode.changed`; repeating the current mode changes nothing. |
 | `session.rewind` | `SessionRewindParams` | `SessionRewindResult` | session editor | `keyed` | Restore files (`mode: code`), the conversation (`conversation`, a non-destructive fork) or both to a turn boundary (`boundary: after` keeps the target turn, `before` undoes it too). Refused with `session_conflict` while a turn runs unless `interrupt: true`. Files changed outside Craft since the snapshot are reported as conflicts and nothing is applied (`applied: false`) unless `force: true`; a symlink or directory at a path is never written. `dry_run: true` returns the plan only. Emits `session.rewound` and, for code, `files.restored`. See `docs/architecture/checkpoints-and-rewind.md`. |
 | `session.checkpoints.list` | `SessionCheckpointsListParams` | `SessionCheckpointsListResult` | session observer | `read_only` | User turns, oldest first, with prompt preview, per-turn file change counts, not-restorable counts and the shell caveat (the rewind picker). |
+| `session.mark_seen` | `SessionMarkSeenParams` | `SessionMarkSeenResult` | session observer | `natural` | Records that the caller has seen the session up to `sequence` (default: the head; ahead of the head is `-32003`). Per principal, monotonic (never moves back). Clears `failed` / `completed_unseen` attention for this principal in every client and appends an `attention` feed entry visible only to the caller. Needs the hub store, else `-32009`. |
+| `session.peers` | `SessionPeersParams` | `SessionPeersResult` | session observer | `read_only` | Discovery (WP11): `self` (the asking session's name, short id and `address`) and every other session the caller may see, archived excluded, most recently active first: `session_id`, `short_id` (last eight hex characters of the id), `name`, `address` (`name [short_id]`), `status`, `relation` (`parent`, `child`, `sibling`, `peer`), `parent_session_id`, `started_at`, `last_activity_at`. `truncated` when more than 500 exist. See `docs/architecture/messaging.md`. |
+| `session.message.send` | `SessionMessageSendParams` | `SessionMessageSendResult` | authenticated | `keyed` | A message (WP11) — the service checks `editor` on the sending and the receiving session — from `session_id` (absent: from the calling person, who cannot be answered) to `to` (session id, short id, `name [short_id]`, name, or `parent`) or, with `reply_to` (a message in the sender's transcript), to that message's sender. Stored as a `message` item in the recipient's transcript, never as user input. `outcome`: `queued` (the recipient works; it reads the message at its next tool round) or `resumed` (it was idle: a new turn starts with the message; an idle child written to by its parent gets a new delegation). Refusals are `session_conflict` (or `rate_limited`) with `details.reason`: `target_stopped` (interrupted by a person), `target_cancelled`, `target_archived`, `queue_full`, `loop_detected`, `duplicate`, `too_large`, `rate_limited`; an unknown target is `not_found` (`no_such_target`), an ambiguous one `validation` (`ambiguous_target`, `details.candidates`). `notify_when_idle: true` also subscribes the sender (see below). Result: `message_id`, `recipient`, `turn_id`, `outcome`, `queue_depth`, `idle_watch`. Emits `item.created` and `message.sent` (recipient) and `message.sent` (sender). A message cannot approve anything. |
+| `session.notify_when_idle` | `SessionNotifyWhenIdleParams` | `SessionNotifyWhenIdleResult` | session editor | `natural` | One notice (WP11; editor access to the subscriber) to `session_id` when `target` next finishes a turn with nothing queued, or is cancelled: a `message` of type `idle_notice` (`● <name> is idle — finished a turn at HH:MM UTC · «status»`) that starts a turn on the subscriber or joins its running one. Any session may be watched, children included. Subscribing again returns the existing watch (`created: false`); a watch lapses after `[messaging] idle_watch_ttl_secs`. Emits `message.idle_watch.subscribed`, later `message.idle_watch.fired`. |
+
+#### `session.context` fields
+
+The result reports the model the next request uses and how the most recent
+request filled its window. Fields added after the first revision:
+
+* `auto_compact_at_tokens`: the input tokens (system prompt, tools and
+  conversation) at which the context engine compacts automatically. It equals
+  the fixed overhead (system prompt and tool definitions) plus
+  `compaction_threshold` of the conversation budget, as the engine computed it
+  for the most recent request. It is absent before the first request, when that
+  request used a model other than `model_id`, and when the compaction strategy
+  is not `summarize`. "N% left until auto-compact" is
+  `1 - last_input_tokens / auto_compact_at_tokens`.
+* `breakdown`: how the most recent request filled the window (`/context`).
+  `{context_window, categories: [{category, tokens, estimated}], estimated,
+  model_id?, measured_at?}`. It is absent before the first request and for
+  requests recorded before the breakdown existed. `model_id` names the model of
+  that request; `measured_at` is when it started.
+
+The categories always come in this order:
+
+| Category | Contents |
+|---|---|
+| `system` | Agent instructions, headers and every system-prompt snippet that is not a skill or a project instruction file |
+| `tools` | Tool definitions |
+| `skills` | Skill instructions in the system prompt |
+| `memory` | Project instruction files (`AGENTS.md`, `CLAUDE.md`, `.craft/instructions.md`) |
+| `messages` | Conversation messages after pruning and truncation, including expanded file references |
+| `summary` | Compaction summaries that stand in for older conversation |
+| `reserved` | Output reservation plus the safety margin: the part of the window the input may never use |
+| `free` | The rest of the window |
+
+Every category is the runtime's estimate (its token counter), so each has
+`estimated: true`, as does the breakdown. The categories sum to
+`context_window`. When the estimate exceeds the window, `free` is `0` and the
+sum is larger than the window. The window is the model's window, capped by the
+session's `max_context_tokens`.
+
+#### `session.usage` pricing
+
+A cost of `0` used to mean either "free" or "no price known". Three fields
+remove the ambiguity, on the result and on each `by_model` row:
+
+* `priced`: every request has a known price, so `cost_micros` is the full
+  cost. It is `true` when there are no requests. `false` with
+  `cost_micros: 0` means "unknown", never "free".
+* `price_source`: what priced the requests. `cost_estimator` is the runtime's
+  price table. `legacy` marks records written before sources were recorded that
+  carry a non-zero cost. `mixed` means the priced records name different
+  sources. Absent when nothing is priced.
+* `unpriced_requests`: the requests without a known price. Their cost is not
+  in `cost_micros`. Omitted when `0`.
+
+The daemon does not configure a cost estimator today, so live usage is
+unpriced: `priced: false`, no `price_source`, `cost_micros: 0`.
+
+#### Compaction items
+
+Compaction uses two item kinds:
+
+* `compaction_request`: the input item of a compaction turn
+  (`session.compact`). Payload `{instructions?}`. It is never shown to the
+  model.
+* `compaction_summary`: the summary that replaces older conversation in the
+  model view. Payload `{summary, covers_from, covers_through, covered_items,
+  trigger?, tokens_before?, tokens_after?, model?}`. `covers_from` and
+  `covers_through` are the inclusive item `sequence` range; `trigger` is
+  `manual` or `automatic`; the token counts are the runtime's estimates of the
+  conversation before and after. The covered items stay in the transcript.
+
+When a compaction turn finds nothing to summarize, the runtime writes a
+completed `status_update` item with `phase: "compaction_skipped"` and the
+message "Compaction skipped: the conversation is too short to compact." in that
+turn. The record survives a reconnect and a daemon restart;
+`context.compaction_skipped` is its live announcement.
+
+Sessions written before the typed kinds exist hold `status_update` items whose
+message ends with a `<!--craft.context.compact_request/v1 …-->` or
+`<!--craft.context.summary/v1 …-->` marker. The server still reads them
+(`session.context` `last_compaction`, the runtime's model view) but never writes
+them. Clients that render compaction should accept both forms.
 
 ### `files.*`
 
@@ -192,12 +278,68 @@ request never undoes persisted effects; to stop agent work use `session.interrup
 
 | Method | Params | Result | Auth / access | Idempotency | Notes |
 |---|---|---|---|---|---|
-| `turn.start` | `TurnStartParams` | `TurnStartResult` | session editor | `keyed` | Fails with `session_conflict` when another turn is active unless `queue_if_busy`. Send an idempotency key. Optional `skills: [{name, arguments?}]` (at most 16, no duplicates) activates installed Agent Skills for this turn; stored on the turn; unknown names are logged and ignored (`docs/extensions/skills.md`). |
+| `turn.start` | `TurnStartParams` | `TurnStartResult` | session editor | `keyed` | Fails with `session_conflict` when another turn is active unless `queue_if_busy`. Send an idempotency key. Optional `skills: [{name, arguments?}]` (at most 16, no duplicates) activates installed Agent Skills for this turn; stored on the turn; unknown names are logged and ignored (`docs/extensions/skills.md`). Optional `input.references` (at most 16) attaches workspace files and directories; see [file references](#file-references-on-turnstart). |
 | `turn.get` | `TurnGetParams` | `TurnResult` | session observer | `read_only` |  |
 | `turn.list` | `TurnListParams` | `TurnListResult` | session observer | `read_only` |  |
 | `turn.interrupt` | `TurnInterruptParams` | `TurnResult` | session editor | `natural` |  |
 | `turn.cancel` | `TurnCancelParams` | `TurnResult` | session editor | `natural` |  |
-| `turn.steer` | `TurnSteerParams` | `TurnSteerResult` | session editor | `keyed` | Injects guidance into the active turn. |
+| `turn.steer` | `TurnSteerParams` | `TurnSteerResult` | session editor | `keyed` | Injects guidance into the active turn. **Reply to `waiting_for_input`:** a session waiting for input still has its turn active, so `turn.steer` is the defined answer from any editor client on any transport: the text is recorded as a durable `user_message` item of that turn (`item.created`) before it is delivered to the runtime (`delivered: false` when no runtime holds the turn; the item stays durable). Send an idempotency key; `turn.start` is not the reply. The item is read at the runner's next tool round or final-answer check. Sessions and agents use `session.message.send` instead, which is never recorded as user input. |
+
+#### File references on `turn.start`
+
+`input.references` attaches workspace files and directories to the message,
+like a Claude Code `@path` mention. Each entry is tagged by `kind`. The only
+kind is `file_reference`:
+
+```json
+{"kind": "file_reference", "path": "src/lib.rs", "range": {"start_line": 10, "end_line": 40}}
+```
+
+* `path` is `/`-separated and relative to the workspace root. A trailing `/`
+  is ignored, and duplicate entries count once.
+* `range` is 1-based and inclusive and applies to files only. Without
+  `end_line` it runs to the end of the file.
+* At most 16 references per message. An unknown `kind` fails the request with
+  `-32602 invalid_params`, so a reference is never dropped silently.
+
+The control plane reads each reference **once**, at submit time, through the
+workspace's executor and its path policy (root confinement, symlink checks, the
+sensitive-path denylist, secret redaction). The captured content is stored with
+the user message. Later turns and replays therefore show the model the same
+content, even after the file changes.
+
+* A file becomes its text: the requested range, else from line 1. It is cut at
+  2000 lines and 64 KiB, with a note that says which lines are shown.
+* A directory becomes a listing of its direct entries (directories end with
+  `/`), at most 500. `.git` and sensitive entries are left out.
+* A binary file is recorded with a note and no content. A file larger than
+  4 MiB is recorded as too large, with no content.
+* All references of one message share 256 KiB of content. A reference that
+  finds no room left gets a note instead of content.
+
+The request fails with `-32003 validation`, and nothing is written, when:
+
+| Cause | `details` |
+|---|---|
+| more than 16 references | `field: "input.references"` |
+| an empty path or path segment, an absolute path, `..`, control characters, a leading `-`, more than 4096 bytes | `field: "input.references[i].path"` |
+| the path does not exist | `field: "input.references[i].path"`, `reason: "not_found"` |
+| a sensitive path, `.git`, a path outside the workspace, one the executor denies, or one that is neither a regular file nor a directory | `field: "input.references[i].path"`, `reason: "refused"` |
+| `start_line` is `0`, `end_line` is before `start_line`, or a range on a directory | `field: "input.references[i].range"` |
+
+A server that cannot read workspace files answers `-32009
+unsupported_capability` with `details.reason`.
+
+The user-message item records each reference in its payload as
+`file_references: [{path, kind, range?, first_line?, last_line?, total?,
+size_bytes?, truncated?, note?}]`. `kind` is `file` or `directory`;
+`first_line` / `last_line` are the lines the model saw; `total` is the line
+count of the file or the entry count of the directory; `truncated` is `true`
+when the model saw less than was asked for; `note` says why content is missing
+or partial. The content itself is not on the wire.
+
+The idempotency fingerprint of `turn.start` includes the references only when
+there are any, so keys of text-only turns keep their earlier fingerprint.
 
 ### `item.*`
 
@@ -210,7 +352,7 @@ request never undoes persisted effects; to stop agent work use `session.interrup
 
 | Method | Params | Result | Auth / access | Idempotency | Notes |
 |---|---|---|---|---|---|
-| `permission.list` | `PermissionListParams` | `PermissionListResult` | session observer | `read_only` |  |
+| `permission.list` | `PermissionListParams` | `PermissionListResult` | session observer | `read_only` | Access is checked on the session when `session_id` is given; without it the call only needs authentication and filters per session. With `session_id`: that session's approvals. **Without `session_id`**: approvals of every session the caller can observe, `status` default `[pending]`, ordered by `(created_at, id)` ascending, keyset-paginated (`limit` at most 500, opaque `cursor`; a malformed cursor is `-32003`). Invisible sessions' approvals are never listed. Needs the hub store; without it the call is `-32003` as before. |
 | `permission.get` | `PermissionGetParams` | `PermissionResult` | session observer | `read_only` |  |
 | `permission.approve` | `PermissionApproveParams` | `PermissionDecisionResult` | session approver | `natural` | Atomic: exactly one decision is ever applied; identical repeat returns `applied: false`; conflicting or late decisions fail with `session_conflict`. `scope` other than `once` must be one of the approval's `offered_scopes` (else `validation_error`, nothing decided) and creates an "allow for ..." grant; `expires_at` bounds that grant. The result's `grant` says whether it was created or why it was refused; a refused grant never undoes the approval. |
 | `permission.reject` | `PermissionRejectParams` | `PermissionDecisionResult` | session approver | `natural` | Same atomicity rules as approve. |
@@ -231,12 +373,13 @@ request never undoes persisted effects; to stop agent work use `session.interrup
 
 | Method | Params | Result | Auth / access | Idempotency | Notes |
 |---|---|---|---|---|---|
-| `agent.list` | `AgentListParams` | `AgentListResult` | session observer | `read_only` |  |
+| `agent.list` | `AgentListParams` | `AgentListResult` | session observer | `read_only` | Each `AgentNode` carries `activity` (tokens, cost, tool-call count, last tool, last activity line, descendants' roll-up `tree_total_tokens` / `tree_cost_micro_usd`, `color`, `deadline`, ...) and `session.child_count` / `active_children`, all derived from durable state. |
 | `agent.get` | `AgentGetParams` | `AgentResult` | session observer | `read_only` |  |
-| `agent.spawn` | `AgentSpawnParams` | `AgentResult` | session editor | `keyed` | Creates a child session (a genuine durable session) and delegates a task; `new_worktree` (+ optional `branch`) gives it its own Git worktree. |
-| `agent.delegate` | `AgentDelegateParams` | `AgentResult` | session editor | `keyed` | Human-initiated delegation: a new task for an existing child (`child_session_id`, refused while it has an active delegation) or, without it, a new child that starts at once. `resume_parent: true` resumes the parent agent with the result (a new parent turn); otherwise the parent only gets `agent.completed` / `agent.failed`. |
+| `agent.spawn` | `AgentSpawnParams` | `AgentResult` | session editor | `keyed` | Creates a child session (a genuine durable session) and delegates a task; `new_worktree` (+ optional `branch`) gives it its own Git worktree. `agent_id` names a built-in or custom agent definition (`agent.definitions.list`), snapshotted onto the child. The child is an equivalent session: `configuration` wins, unset settings are inherited, nothing is clamped to the parent. `timeout_secs` sets a wall-clock limit (status `timed_out` on expiry). Depth, child and live-descendant limits refuse with `delegation_limit_exceeded`. |
+| `agent.delegate` | `AgentDelegateParams` | `AgentResult` | session editor | `keyed` | Human-initiated delegation: a new task for an existing child (`child_session_id`, refused while it has an active delegation) or, without it, a new child that starts at once. `resume_parent: true` resumes the parent agent with the result (a new parent turn); otherwise the parent only gets `agent.completed` / `agent.failed`. `timeout_secs` as for `agent.spawn`. |
 | `agent.cancel` | `AgentGetParams` | `AgentResult` | session editor | `natural` |  |
 | `agent.inspect` | `AgentGetParams` | `AgentInspectResult` | session observer | `read_only` | The child's last 20 items, last 20 events and its pending approvals. |
+| `agent.definitions.list` | `AgentDefinitionsListParams` | `AgentDefinitionsListResult` | authenticated | `read_only` | With `session_id`, the caller must also observe that session. Built-in, user and project agent definitions visible from the session's workspace (`agents`), hidden or refused ones (`shadowed`), loader `diagnostics` and `workspace_trusted`. The system prompt is not sent (`prompt_bytes`). See `docs/extensions/agents.md`. |
 
 ### `process.*`
 
@@ -248,7 +391,16 @@ request never undoes persisted effects; to stop agent work use `session.interrup
 | `process.stop` | `ProcessStopParams` | `ProcessResult` | session editor | `natural` |  |
 | `process.restart` | `ProcessGetParams` | `ProcessResult` | session editor | `keyed` |  |
 | `process.signal` | `ProcessSignalParams` | `ProcessResult` | session editor | `keyed` | Symbolic signal names; unsupported executors fail with `unsupported_capability`. |
-| `process.logs` | `ProcessLogsParams` | `ProcessLogsResult` | session observer | `read_only` | Offset-based; chunks are idempotent by byte offset. |
+| `process.logs` | `ProcessLogsParams` | `ProcessLogsResult` | session observer | `read_only` | Offset-based pages of the durable per-process log (`offset`, `limit_bytes` clamped to 256 KiB, optional `stream`); chunks are idempotent by byte offset; `has_more` and `next_offset` drive paging; `missed_bytes` (additive) counts bytes discarded by log retention. Works after the process ended and after a daemon restart. Another principal's process is `not_found`. |
+
+### `monitor.*` (background work, WP5)
+
+| Method | Params | Result | Auth / access | Idempotency | Notes |
+|---|---|---|---|---|---|
+| `monitor.list` | `MonitorListParams` | `MonitorListResult` | session observer | `read_only` | Monitors of the session (oldest first), optional `status` filter (`running`, `expired`, `exited`, `failed`, `stopped`, `lost`), cursor pagination. |
+| `monitor.stop` | `MonitorStopParams` | `MonitorResult` | session editor | `natural` | Stops the watched process; the monitor ends `stopped` (`monitor.ended`, no wake-up turn). Stopping an ended monitor returns it unchanged. |
+
+See `docs/architecture/background-work.md` for monitors, notices and wake-up turns.
 
 ### `provider.*`
 
@@ -267,12 +419,19 @@ request never undoes persisted effects; to stop agent work use `session.interrup
 | Method | Params | Result | Auth / access | Idempotency | Notes |
 |---|---|---|---|---|---|
 | `tool.list` | `ToolListParams` | `ToolListResult` | authenticated | `read_only` |  |
+| `tool.background` | `ToolBackgroundParams` | `ToolBackgroundResult` | session editor | `natural` | Moves a **running** foreground `shell_run` call to the background (the TUI's Ctrl+B): the call returns to the model as "moved to the background, process X" and the process continues as background work (`process.backgrounded`, wake-up on completion). Idempotent: a repeated call answers `already_backgrounded: true` with the same process. Refused for other tools (`unsupported_capability`, `reason: not_backgroundable`), calls that are not running or not waiting in this daemon (`session_conflict`), and calls of another session (`not_found`). |
 
 ### `skill.*`
 
 | Method | Params | Result | Auth / access | Idempotency | Notes |
 |---|---|---|---|---|---|
 | `skill.list` | `CatalogScopeParams` | `SkillListResult` | authenticated | `read_only` | Installed Agent Skills (`docs/extensions/skills.md`). `session_id` or `workspace_id` adds that workspace's project skills; rescans on every call. Returns `items` (with `scope`, `trusted`, `available`, `integrity`, `argument_hint`, ...), `shadowed`, `problems`, `workspace_trusted`. |
+
+### `instructions.*`
+
+| Method | Params | Result | Auth / access | Idempotency | Notes |
+|---|---|---|---|---|---|
+| `instructions.resolve` | `InstructionsResolveParams` | `InstructionsResolveResult` | session observer | `read_only` | The instruction files (`CLAUDE.md` family, `docs/architecture/memory.md`) the session's next model request carries, in injection order: `entries` with `path`, `relative_path`, `scope` (`managed`, `user`, `project`, `local`), `kind` (`file`, `import`, `rule`, `nested`, `path_rule`), `importer`, `depth`, `globs`, `trust` (`operator`, `trusted_repository`, `untrusted_repository`), the `label` the model sees, `bytes`, `file_bytes`, `sha256`, `truncated`, and for on-demand entries `activation` (`trigger`, `tool_name`, `activated_at_item`, `activated_at`). `diagnostics` (`code`, `path`, `message`) name every file that was skipped, cut or refused (`too_large`, `truncated`, `budget_exceeded`, `import_cycle`, `depth_exceeded`, `external_import_untrusted`, `import_not_found`, `denied`, `unreadable`, `excluded`, `invalid_frontmatter`, `invalid_glob`, `activation_missing`; accept unknown codes). `include_content: true` adds each entry's injected text. Resolved through the workspace's executor with the session's durable activations, exactly as the runtime does; `enabled: false` when `[instructions] enabled = false`. Without a resolver: `-32009 unsupported_capability`. |
 
 ### `workflow.*`
 
@@ -296,6 +455,20 @@ request never undoes persisted effects; to stop agent work use `session.interrup
 | `event.list` | `EventListParams` | `EventListResult` | session observer | `read_only` | Filtered, opaque-cursor query of the durable log. |
 | `event.ack` | `AckParams` | `AckResult` | session observer | `natural` | Monotonic; may be sent as a notification. |
 | `event.snapshot` | `EventSnapshotParams` | `EventSnapshotResult` | session observer | `read_only` | Bootstrap and recovery from `cursor_expired`: subscribe with `after_sequence = snapshot.last_event_sequence`. |
+
+### `feed.*` and `hub.*` (agent hub)
+
+The daemon-wide feed and the per-principal hub state (ADR 0022). All are authorized per caller:
+the feed shows only sessions the caller can observe and the caller's own principal entries;
+preferences are keyed by the authenticated user. Without the hub store they answer `-32009`.
+
+| Method | Params | Result | Auth / access | Idempotency | Notes |
+|---|---|---|---|---|---|
+| `feed.subscribe` | `FeedSubscribeParams` | `FeedSubscribeResult` | authenticated | `natural` | Replay-to-live subscription to the daemon-wide feed: `feed.notify` batches with `phase = replay` up to `replayed_through`, an empty `live` marker, then live batches with contiguous coverage. `after_feed_sequence` absent: live from the head; `0`: the whole retained feed. Filters: `workspace_path_prefix` (component-wise), `kinds`, `session_ids` (at most 256). `cursor_invalid` (`-32007`) when ahead of the head, `cursor_expired` (`-32008`) below the retained floor. Bidirectional transports only. |
+| `feed.unsubscribe` | `FeedUnsubscribeParams` | `FeedUnsubscribeResult` | authenticated | `natural` | Only feed subscriptions of this connection; `unsubscribed: false` otherwise. |
+| `feed.replay` | `FeedReplayParams` | `FeedReplayResult` | authenticated | `read_only` | Pull model for every transport: visible entries after the cursor (`limit` default 100, at most 500), the resume cursor `through_feed_sequence` (advances over entries the caller cannot see) and `has_more`. Same cursor errors as `feed.subscribe`. |
+| `hub.preferences.get` | `{}` | `HubPreferencesResult` | authenticated | `read_only` | The caller's pins, manual order, grouping and collapsed groups; defaults with `revision: 0` when never set. |
+| `hub.preferences.set` | `HubPreferencesSetParams` | `HubPreferencesResult` | authenticated | `natural` | Replaces the document. `expected_revision` is a compare-and-set (`0`: never set; stale: `-32005`). Bounds: `pinned` at most 100 and `order` at most 1000 unique session ids; `collapsed_groups` at most 32 unique keys of 1-64 `[a-z0-9_:.-]` (`-32003` otherwise). Appends a `preferences` feed entry for the caller's other clients. |
 
 ### `diagnostics.*`
 
@@ -406,6 +579,43 @@ Rules shared by these methods:
 | `retention.set` | `RetentionSetParams` | `RetentionResult` | owner | `natural` | Patch semantics. `confirm: true` required when a change shortens retention (data is purged). Raising capture above the effective level needs an administrator. |
 | `redaction.request` | `RedactionRequestParams` | `RedactionRequestResult` | owner | `natural` | Destructive: `confirm: true`, `reason` and 1..=500 targets. History envelopes and sequences are kept; the outcome lists caveats about copies the server cannot reach. |
 
+### `memory.*`
+
+Agentic memory (WP12, `docs/architecture/memory.md`): facts the model or a person saved, shared by every
+session of a project and revisioned. Every method takes a **context**, at most one of `session_id`,
+`workspace_id` and `project_id`, which decides the scopes the call may touch; access is checked on every
+call and an entry outside the context's scopes is `not_found` (never a hint that it exists).
+
+The access column names the requirement for a `session_id` context, which the dispatcher checks before
+the call; for the other contexts the service checks the equivalent project access:
+
+| Context | Read needs | Write needs | Scopes |
+|---|---|---|---|
+| none | authenticated | authenticated | `user` (the caller's own) |
+| `project_id` | any project access | project owner or editor | `user`, `project` |
+| `workspace_id` | access to its project | owner or editor of its project | `user`, `project`, `workspace` |
+| `session_id` | session observer | session editor | `user`, the session's `project` and `workspace`, the session and its ancestors |
+
+The `user` scope is always the **caller's**, never a session owner's. An entry is addressed by
+`memory_id`, or by `name` plus an optional `scope` kind (first match in the order `user`, `project`,
+`workspace`, `session`, `agent`). Entries carry a `revision`; writes accept `expected_revision`. Bodies and
+descriptions are untrusted, model-written text: clients render them as such. Writes made with a session
+context append a metadata-only `memory.*` event to that session (see `events.md`).
+
+| Method | Params | Result | Auth / access | Idempotency | Notes |
+|---|---|---|---|---|---|
+| `memory.list` | `MemoryListParams` | `MemoryListResult` | session observer | `read_only` | Entries without bodies (`MemorySummary`), creation order, paginated. Filters `scopes` (kinds), `types`, `status` (`active` default, `deleted`, `any`). |
+| `memory.get` | `MemoryGetParams` | `MemoryResult` | session observer | `read_only` | One entry with `body`, `links` and `claims` (with the latest check results). `revision` reads a past revision (tombstones are readable too). |
+| `memory.save` | `MemorySaveParams` | `MemorySaveResult` | session editor | `keyed` | Creates revision 1 (actor `user`). `scope` defaults to `user` for `type: user`, `project` otherwise. An active name in the scope is `session_conflict` with `details.reason = "already_exists"` and up to three `near_duplicates` (no bodies). Secret-shaped content, oversize bodies (16 KiB, 400 lines), and full scopes (2,000 entries, 2 MiB of bodies) are refused. `index_guidance` when the scope's index nears its caps. |
+| `memory.update` | `MemoryUpdateParams` | `MemoryResult` | session editor | `natural` | Patch: `new_name`, `description`, and at most one of `body` (whole), `str_replace {old, new}` (`old` must occur exactly once), `insert {line, text}`. A stale `expected_revision` is `session_conflict` with `details.reason = "revision_conflict"` and `current_revision`. Content equal to the current revision writes nothing. A tombstone must be restored first. |
+| `memory.delete` | `MemoryDeleteParams` | `MemoryResult` | session editor | `natural` | Tombstone revision; the entry leaves the index, history stays, the name is free. Deleting a tombstone returns it unchanged. Optional `reason` (one line, at most 200 characters, never secret-bearing). No `confirm`: it is reversible. |
+| `memory.restore` | `MemoryRestoreParams` | `MemoryResult` | session editor | `natural` | New revision copying `from_revision` (undo, or undelete). History is never rewritten. |
+| `memory.revisions` | `MemoryRevisionsParams` | `MemoryRevisionsResult` | session observer | `read_only` | Every revision, oldest first, with `change`, `status`, `content_sha256`, `origin` (actor, session, turn, tool execution, `tainted_by`) and `reason`; no bodies. |
+| `memory.link` | `MemoryLinkParams` | `MemoryResult` | session editor | `natural` | Adds (or with `remove: true` removes) an explicit edge `to` a name (`related`, `supersedes`, `contradicts`); the target may not exist yet. A new revision; repeating it changes nothing. |
+| `memory.changes` | `MemoryChangesParams` | `MemoryChangesResult` | session observer | `read_only` | The durable change feed of the context's scopes after `since` (global sequence), at most `limit` (1 to 500). Pass `next_since` next: it advances past changes of other scopes. A cursor below the retained floor is `cursor_expired`, one above the head `cursor_invalid`; both carry `details: {feed: "memory", requested_since, floor, head, resync_from}`. Re-list, then continue from `resync_from`, applying changes idempotently by `(memory_id, revision)`. |
+| `memory.export` | `MemoryExportParams` | `MemoryExportResult` | session observer | `read_only` | One `scope` (default `project`) in the Claude Code layout: `MEMORY.md` then one `<name>.md` per active entry (frontmatter `name`, `description`, `metadata.type`, `originSessionId`, `modified`). The files are in the result; the daemon writes nothing to disk. |
+| `memory.import` | `MemoryImportParams` | `MemoryImportResult` | session editor | `keyed` | Files of that layout (`MEMORY.md` is ignored). Each file is a single `.md` name (no directories). Target `scope` for all files, or each type's default. `on_conflict: skip` (default) or `update`. One result per file (`created`, `updated`, `unchanged`, `skipped`, `failed` with a `reason` that never quotes content). Imported text passes the same checks as `memory.save`; at most 2,001 files, 64 KiB each, 8 MiB in all. |
+
 ## Server-initiated requests and notifications
 
 Sent by the server; defined in `craft_protocol::events` (`ServerRequest`,
@@ -418,6 +628,7 @@ them. They are conveniences over durable state, never the source of truth
 | `event.notify` | notification | `EventBatch` | n/a | `session.subscribe` |
 | `stream.notify` | notification | `StreamNotifyParams` | n/a | `streaming` (and a subscription to the session). Live-only, best effort, never replayed ([events.md](events.md#ephemeral-stream-updates)). |
 | `presence.notify` | notification | `PresenceNotifyParams` | n/a | none |
+| `feed.notify` | notification | `FeedBatch` | n/a | none (only after `feed.subscribe`). Durable: replayable with `feed.replay` ([events.md](events.md#daemon-wide-feed)). |
 | `permission.request` | request | `PermissionRequestParams` | `PermissionRequestResult` | `interactive_approval` |
 | `input.request` | request | `InputRequestParams` | `InputRequestResult` | `message.input` |
 | `client.ping` | request | `{}` | `{}` | none |

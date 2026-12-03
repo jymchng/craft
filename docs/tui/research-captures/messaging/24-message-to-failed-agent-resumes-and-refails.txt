@@ -1,0 +1,17 @@
+# Isolated hub. Agent tool call with a model the gateway rejects (agent FAILS), then SendMessage to the failed agent.
+# Observed: result is 'Resuming agent <id>' (success true, resumedAgentId); the resumed run fails again with the same API
+# error. Panel then lists two failed rows for the same agent. Gateway model list and request ids removed.
+
+● Agent "failprobe" failed: Agent terminated early due to an API error: API Error: 400 Unknown model "<model>".
+  Supported: <gateway model list removed> (error type unknown, HTTP 400, request id <id>, model sent to the API: <model>)
+
+  ⎿  Resuming agent <short-id>
+  {"success":true,"message":"Resuming agent <short-id>","resumedAgentId":"<id>","pin":{"id":"<id>","name":"<id>","ref":"<ref>"}}
+
+● Agent "failprobe" failed: Agent terminated early due to an API error: API Error: 400 Unknown model "<model>". (same text)
+
+● The resumed agent also failed with the same unsupported model error, so it did not reply to the follow-up message.
+
+  ● main
+  ◯ general-purpose  failprobe                                                                            failed · 21s
+  ◯ general-purpose  failprobe                                                                             failed · 1s

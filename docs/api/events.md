@@ -106,7 +106,7 @@ Cost, for server operators: the mapper reads each distinct resource a batch
 refers to **once per batch**, by primary key (one `event.notify` or one replay
 page; ten events about one item are one read). Events whose payload is
 self-contained (status changes, worker leases, provider progress, retries,
-replay events) cause no read. Events a client cannot receive (capability or
+replay events, background-work events) cause no read. Events a client cannot receive (capability or
 filter) are dropped before mapping and cost nothing.
 
 ### Limits of the mapping
@@ -119,6 +119,7 @@ filter) are dropped before mapping and cost nothing.
 | `agent.spawned` / `agent.started` without a delegation record | `delegation.id` is derived from the agent execution id. |
 | `replay.*` | The server has no replay store yet: the manifest is built from the event alone. `replay.created` carries mode and source; `.started` / `.completed` / `.failed` carry the id, the status and their own fields, with `mode: "inspection"` and empty `source` / `config` as placeholders. |
 | `tool.execution.completed` | `summary` is the duration (and whether output was truncated); the stored event has no result summary. |
+| `monitor.ended` | The server reads no background-task record when mapping, so the monitor is built from the event alone: `status`, `exit_code`, `events_delivered`, `ended_at` and the notice are faithful; `description` and `command` are empty, `timeout_ms` is `0`, `wake` is `false`, and `filter`, `created_at` and `deadline_at` are absent. Merge it into the monitor known from `monitor.started` or `monitor.list` by `process_id`. |
 | Sequenced `item.delta` / `tool.execution.output` / `process.output` in logs written before `stream.notify` | Mapped to the offset-based payloads; offsets are computed by scanning the earlier chunks of the session (only for such logs). |
 
 ## Delivery, ordering and acknowledgement
@@ -317,7 +318,7 @@ Rust: `StreamNotifyParams { subscription_id?, session_id, updates: [StreamUpdate
 | `item.delta` | `ItemDeltaPayload` | `item_id` | Text (or tool-call-argument) fragment at a byte `offset`. |
 | `tool.execution.output` | `ToolOutputPayload` | `tool_execution_id` | Output chunk (`LogChunk`: `offset`, `stream`, `text`). |
 | `process.output` | `ProcessOutputPayload` | `process_id` | Output chunk of a managed process. |
-| `agent.progress` | `AgentProgressStreamPayload` | `delegation_id` | Progress message of a delegated agent (`message`, `percent?`). |
+| `agent.progress` | `AgentProgressStreamPayload` | `delegation_id` | Progress of a delegated agent, offered on the **parent** session when the child starts a tool (`message`, `percent?`, `tool_call_count?`, `last_tool?`). `stream_seq` equals the child's durable count of started tool calls: monotonic, stable across restarts, a redelivery repeats it. On a gap or reconnect re-read `agent.list` (`activity`). |
 
 ### Who receives them
 
@@ -415,6 +416,84 @@ sequenceDiagram
     S--)C: event.notify {after: 106, through: 107, [item.completed]} (final text)
 ```
 
+## Daemon-wide feed
+
+`feed.subscribe` / `feed.replay` (ADR 0022) give one stream of **hub-relevant facts across every
+session the caller can observe**, so an overview client (the TUI agent hub, a web or mobile
+dashboard) needs no per-session subscription and no polling. The feed is a durable projection of
+the session logs, not a copy: details stay in `session.subscribe` / `event.replay`.
+
+### Ordering and cursor
+
+- Every entry has a store-wide `feed_sequence`, strictly increasing in commit order and never
+  reused. It may have **holes** (retention, entries the caller cannot see, a rolled-back write):
+  never treat a jump as loss. Within one session entries follow the event order; across sessions they follow the order in which the projection committed them (close to, but not exactly, event commit order).
+- `feed.notify` batches carry `after_feed_sequence` / `through_feed_sequence` coverage, contiguous
+  from one batch to the next (`next.after == previous.through`), including over entries withheld
+  from the caller. Store the last `through_feed_sequence` you applied and resubscribe (or call
+  `feed.replay`) with it after a reconnect: nothing is missed, entries at or below the cursor are
+  duplicates to ignore.
+- Handshake: `feed.subscribe` answers `replayed_through` (the head when the receiver was
+  registered); replay batches cover `(after, replayed_through]`, an empty `phase = live` batch
+  marks the switch, live batches follow. The server registers the live receiver **before** reading
+  the head and re-reads the store whenever a live entry is not `cursor + 1`, so there is no gap and
+  no duplicate at the boundary.
+- `after_feed_sequence` absent: live only from the head; `0`: the whole retained feed.
+- `cursor_invalid` (`-32007`): the cursor is ahead of the head (another database, a forged
+  cursor). `cursor_expired` (`-32008`): entries after the cursor were removed by retention
+  (`details.earliest_available_feed_sequence`); reload state with `session.list` and subscribe
+  from the head.
+- A subscriber whose bounded queue (1024 entries) overflows gets a `system.notice`
+  `{kind: "resync_required", feed: true, after_feed_sequence, reason}` and the subscription ends;
+  resubscribe from that cursor. A connection whose outbound queue fills is closed as a slow
+  consumer.
+
+### Visibility and filters
+
+A session entry is delivered to the session owner, operators and holders of a session or project
+grant (any access level). `attention` and `preferences` entries are delivered **only** to the
+principal they belong to. Filters: `workspace_path_prefix` (component-wise: `/a/b` matches
+`/a/b/c`, not `/a/bc`; principal entries without a session always pass), `kinds`, `session_ids`.
+
+### Entry kinds
+
+| Kind | From | Fields set |
+|---|---|---|
+| `session_created` | `session.created` | `status` (`created`), `title` |
+| `session_status` | `session.status.changed` | `status`, `from_status`, `attention` (implied by the new status for a principal that has not seen it), `activity` |
+| `session_updated` | `session.updated` changing the title (also a daemon-suggested title) | `title` |
+| `session_archived` | `session.archived` | none |
+| `turn_started` | `turn.started` | `turn_id`, `activity` |
+| `turn_ended` | `turn.completed` / `failed` / `interrupted` / `cancelled` | `turn_id`, `outcome`, `activity`, `usage` (aggregate after the turn) |
+| `permission_requested` | `permission.requested` | `approval_id`, `turn_id`, `attention` (`needs_approval`), `activity` |
+| `permission_decided` | `permission.approved` / `rejected` / `expired` | `approval_id`, `outcome`, `activity` |
+| `agent_spawned` | `agent.spawned` | `child_session_id`, `turn_id` |
+| `agent_completed` | `agent.completed` / `agent.failed` | `child_session_id`, `outcome` |
+| `activity` | tool start / finish, `runtime.recovering` | `activity` |
+| `attention` | `session.mark_seen` (principal entry) | `attention`, `seen_sequence`, `status` |
+| `preferences` | `hub.preferences.set` (principal entry, no session) | `revision` (re-read `hub.preferences.get`) |
+
+Every entry carries `feed_sequence`, `kind`, `occurred_at` and, except `preferences`, `session_id`;
+projected entries also carry the `event_sequence` they summarise. Unknown kinds decode as
+`unknown` and must be skipped.
+
+### Attention, activity, usage
+
+- **Attention** (`Session.attention`, per principal): `needs_approval` / `needs_input` while the
+  session waits; `failed` / `completed_unseen` until the principal marks the session seen at or
+  after the event where it entered that status; otherwise `none`. Sessions that existed before the
+  hub store count as seen. An approval decided from any client moves the session on, and every
+  client sees the same value.
+- **Activity** (`Session.activity`): one literal, lower-case line of at most 120 characters kept by
+  the daemon from event payloads, no model call: `responding`, `running <tool>: <input summary>`,
+  `waiting for approval: <action>`, `waiting for input`, `recovering runtime`, `done`,
+  `failed: <message>`, `interrupted`, `cancelled`, `approval rejected`, `approval expired`. Tool
+  input summaries are untrusted: control characters are removed.
+- **Usage** (`Session.usage`): input, output, cached and reasoning tokens, cost and turn count of
+  the session's completed turns (`turn.completed`). `session.usage` stays the per-model report.
+- The projection follows commits by the relay latency (milliseconds), so a `session.list` right
+  after a transition may briefly show the previous activity or attention.
+
 ## Capability filtering (PRD 10.6, 19.3)
 
 The server must not send what a client cannot use. `CapabilitySet::accepts_event_type`
@@ -426,12 +505,15 @@ and `excluded_event_types` implement the rules:
 | `runtime.heartbeat` | `runtime.inspect` |
 | `message.created`, `message.updated`, `message.finalized`, `message.redacted` | `transcript.read` |
 | `provider.request.prepared`, `provider.request.sent`, `provider.first_token`, `provider.retry.scheduled`, `permission.evaluated`, `worker.*`, `checkpoint.*`, `replay.*` | `debug.inspect` |
-| everything else (including `execution.*`, `provider.invocation.*`, `tool.execution.cancelled`) | none |
+| everything else (including `execution.*`, `provider.invocation.*`, `tool.execution.cancelled`, `process.backgrounded` and `monitor.*`; `monitor.output` is a durable batch, not a stream chunk) | none |
 
 Items whose kind needs a missing capability are still delivered, but the client
 renders `item.raw` (a serialized fallback every item carries): `file_change`
 needs `rich_diff`, `image_input` needs `images`, `command_execution` needs
-`terminal`; unknown kinds always fall back to `raw`. Because withheld events
+`terminal`; unknown kinds always fall back to `raw`. A client that predates
+`compaction_request` and `compaction_summary` shows their `raw` text
+("Compaction requested." or "Compaction requested: <instructions>", and
+"Earlier conversation compacted (items a-b)."). Because withheld events
 leave sequence holes, filtered subscriptions rely on **coverage** (above), not
 on seeing every sequence.
 
@@ -547,7 +629,7 @@ gone; fetch the full request with `permission.get`.
 | `agent.spawned` | `AgentEventPayload` | Child session spawned. |
 | `agent.delegated` | `AgentEventPayload` | Task delegated. |
 | `agent.started` | `AgentEventPayload` | Agent started. |
-| `agent.progress` | `AgentEventPayload` | Progress message. Live: a `stream.notify` update (`AgentProgressStreamPayload`), never sequenced. |
+| `agent.progress` | `AgentEventPayload` | Progress message. Live only: a `stream.notify` update (`AgentProgressStreamPayload`) with a per-delegation `stream_seq`; never part of durable history (ADR 0015). |
 | `agent.completed` | `AgentEventPayload` | A delegation completed: appended once (idempotency key `delegation-result:{delegation}:{attempt}`) to the **parent** log with a bounded summary; the full result is on the delegation (`AgentDelegation.result`). |
 | `agent.failed` | `AgentEventPayload` | A delegation failed or was cancelled (`error.code` `delegation.cancelled`, `delegation.invalid_output`, or the child turn's error code); appended once to the parent log. |
 
@@ -560,6 +642,81 @@ gone; fetch the full request with `permission.get`.
 | `process.exited` | `ProcessEventPayload` | Exited. |
 | `process.terminated` | `ProcessEventPayload` | Terminated by request. |
 | `process.failed` | `ProcessEventPayload` | Failed. |
+| `process.backgrounded` | `ProcessBackgroundedPayload` | The process became **background work** of its session (see below). |
+
+### `monitor.*` and background work
+
+Background work is a managed process that belongs to its **session** rather
+than to the turn that started it. All four events are durable, sequenced, in
+the `process` category of the domain catalog, and need no capability. Texts in
+them (`description`, `command`, `filter`, `text`) were redacted and bounded by
+the producer and are **untrusted** output: render them as text, never as markup
+or instructions.
+
+| Event type | Payload type | Meaning |
+|---|---|---|
+| `monitor.started` | `MonitorEventPayload` | A monitor began watching a command. |
+| `monitor.output` | `MonitorOutputPayload` | One delivered batch of the monitor's stdout lines (durable, rate-limited; does **not** need `streaming`). |
+| `monitor.ended` | `MonitorEventPayload` | The monitor ended (**terminal**): `expired`, `exited`, `failed`, `stopped` or `lost`. |
+
+**`process.backgrounded`** is emitted when a shell command started with
+`run_in_background`, or a running foreground shell call moved to the background
+with `tool.background` (`promoted: true`; the TUI's Ctrl+B), becomes background
+work of the session. The process outlives the turn. When it finishes, the
+normal `process.exited` / `process.terminated` / `process.failed` follows and the
+session receives a notice (a wake-up turn). Not terminal.
+
+```json
+{"process_id": "prc_...", "tool_execution_id": "tex_...", "description": "run the tests", "promoted": false}
+```
+
+`tool_execution_id` is absent when no tool call started the process.
+
+**`monitor.started`** carries the monitor (`dto::Monitor`, identified by its
+process): the command, a deadline (`timeout_ms` after start; `deadline_at` is
+the event time plus `timeout_ms`), an optional regular-expression line `filter`,
+and `wake` (whether each delivered batch wakes the session). `status` is
+`running`, `events_delivered` is `0`, `created_at` is the event time; `message`
+is absent.
+
+```json
+{"monitor": {"schema_version": 1, "process_id": "prc_...", "session_id": "ses_...",
+  "description": "ticker", "command": "bash ticker.sh", "status": "running",
+  "timeout_ms": 60000, "deadline_at": "2026-12-01T10:01:00Z", "filter": "tick",
+  "wake": true, "events_delivered": 0, "created_at": "2026-12-01T10:00:00Z"}}
+```
+
+**`monitor.output`** is one delivered batch: a burst of **stdout** lines. Stderr
+is never delivered to the model; it stays in `process.logs`. A batch holds at
+most `monitor_max_lines_per_event` lines (default 200); `truncated_lines` counts
+the lines of the burst that were cut. Batches are rate-limited per session.
+`batch_index` is 1-based within the monitor. Not terminal.
+
+```json
+{"process_id": "prc_...", "batch_index": 1, "line_count": 2, "truncated_lines": 0, "text": "tick 1\ntick 2\n"}
+```
+
+**`monitor.ended`** carries the monitor with `status` equal to the end reason,
+`exit_code` (when the command exited), `events_delivered` and `ended_at` (the
+event time), plus `message`: the end notice exactly as delivered to the session
+(redacted and bounded to 512 characters). The monitor in this event is built
+from the event alone (see [limits of the mapping](#limits-of-the-mapping)):
+merge it into the monitor you know by `process_id`.
+
+| `status` | When | Notice |
+|---|---|---|
+| `expired` | The deadline passed; the command was stopped. | `Monitor expired after Ns with K events delivered. Re-arm it if you still need the watch.` |
+| `exited` | The command exited with status 0 (its stream ended). | `Monitor "<description>" stream ended` |
+| `failed` | The command exited non-zero, was killed by a signal or failed to run. | `Monitor "<description>" script failed (exit N)` |
+| `stopped` | Stopped by a client or the model (`monitor.stop`). | A stop notice. |
+| `lost` | The daemon restarted while the monitor ran. Craft never re-adopts OS processes, so its fate is unknown and it is not resumed. | A lost notice. |
+
+```json
+{"monitor": {"schema_version": 1, "process_id": "prc_...", "session_id": "ses_...",
+  "description": "", "command": "", "status": "failed", "timeout_ms": 0, "wake": false,
+  "events_delivered": 2, "exit_code": 3, "ended_at": "2026-12-01T10:00:30Z"},
+ "message": "Monitor \"ticker\" script failed (exit 3)"}
+```
 
 ### `execution.*`
 
@@ -636,6 +793,43 @@ Self-contained payloads (the domain payload as stored); none needs a capability.
 | `files.restored` | `FilesRestoredPayload` | On the source session after a code rewind: restored paths with their action (`rewritten`, `deleted`, `recreated`; at most 200 listed, `omitted` counts the rest), `not_restorable`, `forced_conflicts`, `shell_caveat`. |
 | `snapshot.pruned` | `SnapshotPrunedPayload` | Retention dropped the file snapshots of the oldest turns (`turn_ids`, `snapshots`, `bytes`, `reason`: `turn_limit` or `byte_limit`); those turns are no longer restorable. |
 
+### Agent and session messaging (WP11)
+
+Self-contained payloads; none needs a capability. Message bodies are not repeated in
+events: the body is on the `message` item (`item.created` in the recipient's log).
+See `docs/architecture/messaging.md`.
+
+| Event type | Payload type | Meaning |
+|---|---|---|
+| `message.sent` | `MessageSentPayload` | A message was committed to the recipient's transcript (`message_id`, `from` {`kind`, `session_id`, `name`}, `to_session_id`, `turn_id`, `outcome`: `queued` or `resumed`, `reply_to`). Appended to the recipient's log after its `item.created`, and to the sending session's log. |
+| `message.delivered` | `MessageDeliveredPayload` | The recipient's model had the message in its context for the first time (`message_id`, `from_session_id`, `delivered_at`). Appended by the recipient's runtime; at most once per message; the item's `delivered_at` is set too. |
+| `message.idle_watch.subscribed` | `IdleWatchSubscribedPayload` | A session asked for one notice when another is next idle (`watch_id`, `subscriber_session_id`, `target_session_id`, `expires_at`). In the watched session's log and the subscriber's. |
+| `message.idle_watch.fired` | `IdleWatchFiredPayload` | An idle watch ended (`reason`: `idle`, `exited`, `expired`, `subscriber_gone`; `notice_message_id` when a notice was sent). In the watched session's log. |
+
+
+### `memory.*` (agentic memory, WP12)
+
+Self-contained, **metadata-only** payloads (the domain payload as stored): ids, revisions, the scope
+(`{kind, id}`), the slug `name`, the `type` and change-feed sequences, **never a description or a body**.
+Fetch content with `memory.get` (`memory_id`, `revision`). They are appended to the session whose
+model or client made the change (a client write with a `session_id` context, or the model's `memory`
+tool); writes without a session are visible through `memory.changes` only. None needs a capability.
+
+Replay: the entry at `(memory_id, revision)` is immutable, and `change_seq` / `memory_watermark` are
+positions in the global memory change feed. The memory index a turn saw is the latest revision of every
+entry with `change_seq <= watermark` (`MemoryRepository::list_as_of`), so a replay rebuilds the prompt
+exactly.
+
+| Event type | Payload type | Meaning |
+|---|---|---|
+| `memory.saved` | `MemoryChangedPayload` | The session created a memory (`memory_id`, `revision` 1, `scope`, `name`, `type`, `change_seq`, `actor`, `tool_execution_id?`, `tainted_by`: untrusted-output tools the writing turn had used). |
+| `memory.updated` | `MemoryChangedPayload` | The session wrote a new content revision. |
+| `memory.deleted` | `MemoryChangedPayload` | The session tombstoned a memory (restorable). |
+| `memory.restored` | `MemoryChangedPayload` | The session restored an older revision (`from_revision`), possibly undeleting it. |
+| `memory.linked` | `MemoryLinkedPayload` | The session added (`added: true`) or removed an explicit edge `to` a name with a `relation`; also a new revision (`revision`, `change_seq`). |
+| `memory.recalled` | `MemoryRecalledPayload` | Memory bodies were placed into the session's model request (`trigger`: `tool` or `auto`; `hits`: `memory_id`, `revision`, `score`; `memory_watermark`: the feed head the recall read at). |
+| `memory.claim_failed` | `MemoryClaimFailedPayload` | A path or symbol a recalled or verified memory asserts was not found (`memory_id`, `revision`, `name`, `claim {kind, value}`, `result`: `missing` or `outside_workspace`). The entry is not changed. |
+
 ### `replay.*`
 
 All need `debug.inspect`. A replay never rewrites the original history; its events
@@ -680,7 +874,7 @@ conformance tests decode every row's payload from a real server.
 
 <!-- BEGIN EVENT PAYLOAD INVENTORY (generated by craft-server tests/event_conformance.rs) -->
 
-**89 event types: 83 did not conform before the fix, 6 did; all conform now.**
+**104 event types: 85 did not conform before the fix, 19 did; all conform now.**
 
 | Event type | Wire payload | Built from | Before the fix | Now |
 |---|---|---|---|---|
@@ -773,6 +967,21 @@ conformance tests decode every row's payload from a real server.
 | `session.rewound` | `SessionRewoundPayload` | the event | conformed | conforms |
 | `files.restored` | `FilesRestoredPayload` | the event | conformed | conforms |
 | `snapshot.pruned` | `SnapshotPrunedPayload` | the event | conformed | conforms |
+| `process.backgrounded` | `ProcessBackgroundedPayload` | the event | conformed | conforms |
+| `monitor.started` | `MonitorEventPayload` | the event | **did not conform** (stored payload sent verbatim) | conforms |
+| `monitor.output` | `MonitorOutputPayload` | the event | conformed | conforms |
+| `monitor.ended` | `MonitorEventPayload` | the event | **did not conform** (stored payload sent verbatim) | conforms |
+| `message.sent` | `MessageSentPayload` | the event | conformed | conforms |
+| `message.delivered` | `MessageDeliveredPayload` | the event | conformed | conforms |
+| `message.idle_watch.subscribed` | `IdleWatchSubscribedPayload` | the event | conformed | conforms |
+| `message.idle_watch.fired` | `IdleWatchFiredPayload` | the event | conformed | conforms |
+| `memory.saved` | `MemoryChangedPayload` | the event | conformed | conforms |
+| `memory.updated` | `MemoryChangedPayload` | the event | conformed | conforms |
+| `memory.deleted` | `MemoryChangedPayload` | the event | conformed | conforms |
+| `memory.restored` | `MemoryChangedPayload` | the event | conformed | conforms |
+| `memory.linked` | `MemoryLinkedPayload` | the event | conformed | conforms |
+| `memory.recalled` | `MemoryRecalledPayload` | the event | conformed | conforms |
+| `memory.claim_failed` | `MemoryClaimFailedPayload` | the event | conformed | conforms |
 
 <!-- END EVENT PAYLOAD INVENTORY -->
 
@@ -786,12 +995,14 @@ gain fields.
 
 | Event type | Payload (JSON object) | Meaning |
 |---|---|---|
-| `context.compacted` | `item_id`, `covers_from`, `covers_through`, `covered_items`, `model`, `trigger` (`automatic` or `manual`), `tokens_before`, `tokens_after` | Older conversation was summarized into the new item `item_id` (a completed `status_update`). The covered items stay in the transcript; only the model view uses the summary. Token counts are the runtime's estimates of the conversation part of the request (model view), before and after. `trigger: "manual"` comes from `session.compact`; records written before the field existed have no `trigger` / token fields. |
-| `context.compaction_skipped` | `trigger` (`manual`), `reason` (`nothing_to_compact`), `message`, `tokens` | A `session.compact` turn found nothing to summarize (the conversation is shorter than what is always kept verbatim). The turn still completes. |
+| `context.compacted` | `item_id`, `covers_from`, `covers_through`, `covered_items`, `model`, `trigger` (`automatic` or `manual`), `tokens_before`, `tokens_after` | Older conversation was summarized into the new item `item_id` (a completed `compaction_summary` item; a `status_update` with a marker in sessions written before that kind existed). The covered items stay in the transcript; only the model view uses the summary. Token counts are the runtime's estimates of the conversation part of the request (model view), before and after. `trigger: "manual"` comes from `session.compact`; records written before the field existed have no `trigger` / token fields. |
+| `context.compaction_skipped` | `trigger` (`manual`), `reason` (`nothing_to_compact`), `message`, `tokens`, `item_id` | A `session.compact` turn found nothing to summarize (the conversation is shorter than what is always kept verbatim). The turn still completes. `item_id` names the durable record: a completed `status_update` item with `phase: "compaction_skipped"` in the same turn. Events written before the record existed have no `item_id`, and their skip is known only from the event. |
+| `instructions.loaded` | `path`, `kind` (`nested` or `rule`), `trigger`, `tool_name`, `sha256`, `activated_at_item` | A nested instruction file (`docs/CLAUDE.md`) or a path-scoped rule became part of the session's instructions because a tool call touched `trigger` (`docs/architecture/memory.md`). Recorded together with the durable activation (migration 0022); every later request of the session carries the file, also after compaction and restart. Clients show it as `Loaded <path>`. Never carries file content. |
 
 A compaction requested with `session.compact` runs as a **compaction turn**: the
 usual `turn.created` / `turn.queued` / `turn.started` / `turn.completed` (or
 `turn.failed` with code `compaction_failed`, `turn.interrupted`) events frame
-it, and its input item is a completed `status_update` whose message starts with
-"Compaction requested" (it carries a machine-readable marker and is never shown
-to the model).
+it, and its input item is a completed `compaction_request` item (never shown to
+the model). In sessions written before that kind existed, the input item is a
+`status_update` whose message starts with "Compaction requested" and carries a
+machine-readable marker. See [requests.md](requests.md#compaction-items).

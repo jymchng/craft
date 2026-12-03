@@ -25,14 +25,19 @@ use crate::state::ServerShared;
 
 mod agent;
 mod auth;
+mod background;
 mod checkpoint;
 mod client;
 mod controls;
 mod diagnostics;
 mod event;
 mod execution;
+mod hub;
+mod instructions;
 mod invocation;
 mod item;
+mod memory;
+mod messaging;
 mod permission;
 mod process;
 mod project;
@@ -78,6 +83,19 @@ pub(crate) async fn route(call: &Call<'_>, request: Request) -> HandlerResult<Re
     if controls::handles(&request) {
         return controls::handle(call, request).await;
     }
+    // Agent-hub capabilities span the `feed`, `hub` and `session` namespaces.
+    if hub::handles(&request) {
+        return hub::handle(call, request).await;
+    }
+    if matches!(
+        request,
+        Request::MonitorList(_) | Request::MonitorStop(_) | Request::ToolBackground(_)
+    ) {
+        return background::handle(call, request).await;
+    }
+    if messaging::handles(&request) {
+        return messaging::handle(call, request).await;
+    }
     match request.method().namespace() {
         "system" => system::handle(call, request).await,
         "auth" => auth::handle(call, request).await,
@@ -107,8 +125,10 @@ pub(crate) async fn route(call: &Call<'_>, request: Request) -> HandlerResult<Re
         "provider_invocation" | "tool_invocation" => invocation::handle(call, request).await,
         "checkpoint" => checkpoint::handle(call, request).await,
         "skill" => skill::handle(call, request).await,
+        "instructions" => instructions::handle(call, request).await,
         "replay" => replay::handle(call, request).await,
         "trace" | "span" => trace::handle(call, request).await,
+        "memory" => memory::handle(call, request).await,
         _ => unsupported::handle(call, request).await,
     }
 }

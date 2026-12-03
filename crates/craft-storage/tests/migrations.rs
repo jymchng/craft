@@ -10,7 +10,8 @@ use std::sync::Arc;
 use craft_application::contract::api_token::token_record;
 use craft_application::contract::{created_event, queued_event, root_session};
 use craft_application::ports::{
-    ApiTokenRepo, ApiTokenSource, AppendOptions, EventFilter, PortErrorKind,
+    ApiTokenRepo, ApiTokenSource, AppendOptions, BackgroundNotice, BackgroundStore, EventFilter,
+    NoticeKind, PortErrorKind,
 };
 use craft_domain::clock::{Clock, ManualClock, test_epoch};
 use craft_domain::ids::UserId;
@@ -139,6 +140,8 @@ async fn fresh_database_has_every_prd_table() {
         "retention",
         "spans",
         "api_tokens",
+        "background_tasks",
+        "background_notices",
     ] {
         assert!(tables.iter().any(|n| n == t), "missing table {t}");
     }
@@ -286,7 +289,7 @@ async fn a_lower_numbered_migration_shipped_later_is_applied() {
         .await
         .unwrap();
     store.close().await;
-    assert!(dir.path().join("craft.db.pre-migration-v3.bak").exists());
+    assert!(dir.path().join("craft.db.pre-migration-v3-m2.bak").exists());
 
     // Now nothing is pending, read-only opens succeed.
     SqliteStore::open_with_migrator(ro, clock, all())
@@ -587,7 +590,7 @@ async fn a_lower_numbered_migration_that_landed_later_is_still_applied() {
     );
     upgraded.close().await;
     assert!(
-        dir.path().join("craft.db.pre-migration-v3.bak").exists(),
+        dir.path().join("craft.db.pre-migration-v3-m2.bak").exists(),
         "backup before applying the missing migration"
     );
     // Now complete: the read-only open succeeds.
@@ -596,4 +599,290 @@ async fn a_lower_numbered_migration_that_landed_later_is_still_applied() {
         .unwrap()
         .close()
         .await;
+}
+
+#[tokio::test]
+async fn fresh_database_has_the_hub_tables() {
+    let env = common::file_env().await;
+    let mut c = raw(&env.path).await;
+    for t in [
+        "hub_feed",
+        "hub_session_state",
+        "hub_seen",
+        "hub_preferences",
+    ] {
+        let found: Option<String> =
+            sqlx::query_scalar("SELECT name FROM sqlite_master WHERE type = 'table' AND name = ?")
+                .bind(t)
+                .fetch_optional(&mut c)
+                .await
+                .unwrap();
+        assert!(found.is_some(), "missing table {t}");
+    }
+    let versions: Vec<i64> = sqlx::query_scalar(
+        "SELECT version FROM _sqlx_migrations WHERE success = 1 ORDER BY version",
+    )
+    .fetch_all(&mut c)
+    .await
+    .unwrap();
+    assert!(
+        versions.contains(&1) && versions.contains(&11),
+        "{versions:?}"
+    );
+}
+
+/// Migration `0011_hub` on a database at the previous version (v1, with data): rows survive,
+/// usage is backfilled from `turn.completed`, the projection guard sits at the head (the relay
+/// never counts those turns again) and no old session is flagged for attention.
+#[tokio::test]
+async fn hub_migration_upgrades_a_v1_database_and_backfills_usage() {
+    use craft_application::ports::HubStateStore;
+    use craft_domain::entities::TokenUsage;
+    use craft_domain::events::payloads::TurnCompletedPayload;
+    use craft_domain::events::{EventPayload, NewEvent};
+    use craft_domain::ids::{CausationId, CorrelationId};
+
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("craft.db");
+    let clock = Arc::new(ManualClock::new(test_epoch()));
+    let v1 = open_with(&path, clock.clone(), migrator(&[(1, "initial", V1)]))
+        .await
+        .unwrap();
+    let now = clock.now();
+    let s = root_session("old", &[], now);
+    let idle = root_session("idle", &[], now);
+    let ports = common::ports(&v1);
+    ports
+        .sessions
+        .create(s.clone(), vec![created_event(&s, now)])
+        .await
+        .unwrap();
+    ports
+        .sessions
+        .create(idle.clone(), vec![created_event(&idle, now)])
+        .await
+        .unwrap();
+    let completed = |input: u64, cost: u64| {
+        NewEvent::new(
+            s.id,
+            EventPayload::TurnCompleted(TurnCompletedPayload {
+                token_usage: TokenUsage {
+                    input_tokens: input,
+                    output_tokens: 7,
+                    cached_input_tokens: 2,
+                    reasoning_tokens: 1,
+                },
+                cost_micro_usd: cost,
+            }),
+            CorrelationId::new(),
+            CausationId::new(),
+            now,
+        )
+        .unwrap()
+    };
+    ports
+        .events
+        .append(
+            &s.id,
+            vec![
+                completed(100, 300),
+                queued_event(s.id, now),
+                completed(50, 200),
+            ],
+            AppendOptions::default(),
+        )
+        .await
+        .unwrap();
+    v1.close().await;
+
+    let upgraded = open_with(&path, clock.clone(), embedded_migrator())
+        .await
+        .unwrap();
+    let st = upgraded
+        .session_state(&s.id)
+        .await
+        .unwrap()
+        .expect("backfilled");
+    assert_eq!(st.usage.input_tokens, 150);
+    assert_eq!(st.usage.output_tokens, 14);
+    assert_eq!(st.usage.cached_input_tokens, 4);
+    assert_eq!(st.usage.reasoning_tokens, 2);
+    assert_eq!(st.usage.cost_micros, 500);
+    assert_eq!(st.usage.turns, 2);
+    assert_eq!(st.projected_sequence.map(|x| x.get()), Some(4));
+    assert_eq!(st.status_sequence, None);
+    let idle_state = upgraded
+        .session_state(&idle.id)
+        .await
+        .unwrap()
+        .expect("row");
+    assert_eq!(idle_state.usage.turns, 0);
+    assert_eq!(upgraded.feed_bounds().await.unwrap().head, None);
+    // Existing rows are untouched.
+    let got = common::ports(&upgraded).sessions.get(&s.id).await.unwrap();
+    assert_eq!(got.value.title, "old");
+    assert_eq!(
+        got.value.title_source,
+        craft_domain::entities::TitleSource::User,
+        "records written before title_source existed are treated as user titles"
+    );
+    assert!(upgraded.integrity_check().await.unwrap().ok);
+}
+
+/// Branches may land a lower-numbered migration after a higher one (`0011_hub` before
+/// `0003_*`): the runner applies unapplied versions by version, the read-only check notices
+/// the missing one, and the pre-migration backup gets a distinct name.
+#[tokio::test]
+async fn a_lower_numbered_migration_is_applied_after_a_higher_one() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("craft.db");
+    let clock = Arc::new(ManualClock::new(test_epoch()));
+    let high = "CREATE TABLE late_high (x INTEGER) STRICT;";
+    let low = "CREATE TABLE late_low (x INTEGER) STRICT;";
+    open_with(
+        &path,
+        clock.clone(),
+        migrator(&[(1, "initial", V1), (11, "high", high)]),
+    )
+    .await
+    .unwrap()
+    .close()
+    .await;
+
+    let full = migrator(&[(1, "initial", V1), (3, "low", low), (11, "high", high)]);
+    // Read-only: the missing lower version is reported, nothing is applied.
+    let mut ro = StorageConfig::file(&path);
+    ro.read_only = true;
+    let err = SqliteStore::open_with_migrator(ro, clock.clone(), full)
+        .await
+        .unwrap_err();
+    assert!(
+        matches!(&err, StorageError::Migration(m) if m.contains("migration 3")),
+        "{err:?}"
+    );
+
+    let store = open_with(
+        &path,
+        clock.clone(),
+        migrator(&[(1, "initial", V1), (3, "low", low), (11, "high", high)]),
+    )
+    .await
+    .unwrap();
+    store.close().await;
+    let mut c = raw(&path).await;
+    let versions: Vec<i64> = sqlx::query_scalar(
+        "SELECT version FROM _sqlx_migrations WHERE success = 1 ORDER BY version",
+    )
+    .fetch_all(&mut c)
+    .await
+    .unwrap();
+    assert_eq!(versions, vec![1, 3, 11]);
+    let low_table: Option<String> =
+        sqlx::query_scalar("SELECT name FROM sqlite_master WHERE name = 'late_low'")
+            .fetch_optional(&mut c)
+            .await
+            .unwrap();
+    assert!(low_table.is_some());
+    let backup = dir.path().join("craft.db.pre-migration-v11-m3.bak");
+    assert!(backup.exists(), "a distinct pre-migration backup was taken");
+}
+
+/// Applied migration versions, ascending.
+async fn applied_versions(path: &std::path::Path) -> Vec<i64> {
+    let mut c = raw(path).await;
+    sqlx::query_scalar("SELECT version FROM _sqlx_migrations WHERE success = 1 ORDER BY version")
+        .fetch_all(&mut c)
+        .await
+        .unwrap()
+}
+
+#[test]
+fn background_work_is_version_10_and_the_newest_known() {
+    let versions: Vec<i64> = embedded_migrator().iter().map(|m| m.version).collect();
+    assert!(versions.contains(&10), "0010_background_work is embedded");
+    assert_eq!(
+        craft_storage::latest_schema_version(),
+        *versions.iter().max().unwrap(),
+        "latest is the maximum, not the last listed"
+    );
+}
+
+#[tokio::test]
+async fn upgrade_from_frozen_v1_with_rows_to_the_embedded_set_adds_background_work() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("craft.db");
+    let clock = Arc::new(ManualClock::new(test_epoch()));
+
+    // A released version-1 database with a session and its events.
+    let v1 = open_with(&path, clock.clone(), migrator(&[(1, "initial", V1)]))
+        .await
+        .unwrap();
+    let now = clock.now();
+    let s = root_session("kept", &["a"], now);
+    common::ports(&v1)
+        .sessions
+        .create(s.clone(), vec![created_event(&s, now)])
+        .await
+        .unwrap();
+    v1.close().await;
+    assert_eq!(applied_versions(&path).await, vec![1]);
+
+    // The production migration set.
+    let store = open_with(&path, clock.clone(), embedded_migrator())
+        .await
+        .unwrap();
+    let versions = applied_versions(&path).await;
+    assert!(
+        versions.contains(&1) && versions.contains(&10),
+        "{versions:?}"
+    );
+    assert_eq!(
+        store.health().await.unwrap().schema_version,
+        craft_storage::latest_schema_version()
+    );
+    // Old rows are intact ...
+    let ports = common::ports(&store);
+    assert_eq!(ports.sessions.get(&s.id).await.unwrap().value.title, "kept");
+    assert_eq!(
+        ports
+            .events
+            .last_sequence(&s.id)
+            .await
+            .unwrap()
+            .map(|x| x.get()),
+        Some(1)
+    );
+    // ... and the new tables work.
+    let bg: Arc<dyn BackgroundStore> = Arc::new(store.clone());
+    let task = craft_application::contract::background::task(s.id);
+    bg.create_task(task.clone()).await.unwrap();
+    assert_eq!(bg.get_task(&task.process_id).await.unwrap(), task);
+    let notice = BackgroundNotice::pending(
+        format!("exit:{}", task.process_id),
+        s.id,
+        task.process_id,
+        NoticeKind::Exit,
+        "done",
+        now,
+    );
+    assert!(bg.add_notice(notice.clone()).await.unwrap());
+    assert_eq!(bg.pending_notices(&s.id).await.unwrap(), vec![notice]);
+    let report = store.integrity_check().await.unwrap();
+    assert!(report.ok, "{:?}", report.problems);
+    store.close().await;
+
+    // The pre-migration copy holds the version-1 schema only.
+    let backup = dir.path().join("craft.db.pre-migration-v1.bak");
+    assert!(backup.exists(), "backup before migrating");
+    assert_eq!(applied_versions(&backup).await, vec![1]);
+
+    // Reopening read-only with the same build is accepted (nothing pending).
+    let mut cfg = StorageConfig::file(&path);
+    cfg.read_only = true;
+    let ro = SqliteStore::open_with_migrator(cfg, clock, embedded_migrator())
+        .await
+        .unwrap();
+    let ro_bg: Arc<dyn BackgroundStore> = Arc::new(ro.clone());
+    assert_eq!(ro_bg.list_tasks(&s.id).await.unwrap().len(), 1);
+    ro.close().await;
 }

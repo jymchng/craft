@@ -11,10 +11,10 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::time::Duration;
 
 use chrono::{DateTime, Utc};
-use craft_protocol::dto::{ApprovalRequest, Session, SessionStatus};
+use craft_protocol::dto::{ActivityKind, ApprovalRequest, Attention, Session, SessionStatus};
 use craft_protocol::ids::SessionId;
 
-use super::{HubGroup, HubKey, HubUi};
+use super::{HubGroup, HubKey, HubPrefs, HubUi};
 use crate::state::{AppState, ApplicationCache};
 
 /// Running rows animated at once (§10.10 cost bound); further running rows
@@ -56,18 +56,47 @@ impl HubRow<'_> {
     }
 
     /// When the session started waiting: the oldest pending approval, else
-    /// the last change of the session (a stable key while it waits).
+    /// when the daemon's activity line turned into a wait, else the last
+    /// change of the session (a stable key while it waits).
     #[must_use]
     pub fn wait_since(&self) -> DateTime<Utc> {
-        self.approvals
-            .first()
-            .map_or(self.session.updated_at, |approval| approval.created_at)
+        if let Some(approval) = self.approvals.first() {
+            return approval.created_at;
+        }
+        self.session
+            .activity
+            .as_ref()
+            .filter(|activity| {
+                matches!(
+                    activity.kind,
+                    ActivityKind::WaitingForApproval | ActivityKind::WaitingForInput
+                )
+            })
+            .map_or(self.session.updated_at, |activity| activity.at)
+    }
+
+    /// The principal's attention as the daemon reports it (`None` from a
+    /// server without the hub store).
+    #[must_use]
+    pub fn attention(&self) -> Option<Attention> {
+        self.session.attention
+    }
+
+    /// A completed session this principal has not looked at yet.
+    #[must_use]
+    pub fn unseen_completion(&self) -> bool {
+        self.session.attention == Some(Attention::CompletedUnseen)
     }
 }
 
 /// The group the state of `session` puts it in, or `None` when the hub does
 /// not list it (archived). Total over every status; pins are applied by
 /// [`rows`].
+///
+/// The daemon's per-principal attention decides whether a failure is still
+/// news (`failed`) and whether the session waits (`needs_*`); `seen` (this
+/// client's own marker) is consulted only when the server reports no
+/// attention.
 #[must_use]
 pub fn group_of(
     session: &Session,
@@ -75,10 +104,17 @@ pub fn group_of(
     seen: Option<u64>,
     starting: bool,
 ) -> Option<HubGroup> {
-    let unseen = seen.is_none_or(|sequence| sequence < session.last_event_sequence);
+    let unseen = match session.attention {
+        Some(attention) => attention == Attention::Failed,
+        None => seen.is_none_or(|sequence| sequence < session.last_event_sequence),
+    };
+    let waiting = matches!(
+        session.attention,
+        Some(Attention::NeedsApproval | Attention::NeedsInput)
+    );
     Some(match session.status {
         SessionStatus::Archived => return None,
-        _ if pending > 0 => HubGroup::NeedsYou,
+        _ if pending > 0 || waiting => HubGroup::NeedsYou,
         SessionStatus::WaitingForApproval | SessionStatus::WaitingForInput => HubGroup::NeedsYou,
         SessionStatus::Failed | SessionStatus::Interrupted if unseen => HubGroup::NeedsYou,
         SessionStatus::Running | SessionStatus::Queued | SessionStatus::Recovering => {
@@ -103,14 +139,27 @@ fn idle_at(session: &Session) -> DateTime<Utc> {
         .unwrap_or(session.created_at)
 }
 
-fn compare(a: &HubRow<'_>, b: &HubRow<'_>, pins: &[SessionId]) -> Ordering {
-    let pin = |row: &HubRow<'_>| pins.iter().position(|p| p == &row.session.id);
+fn compare(a: &HubRow<'_>, b: &HubRow<'_>, prefs: &HubPrefs) -> Ordering {
+    let pin = |row: &HubRow<'_>| prefs.pin_position(&row.session.id);
+    // A manual position (`Shift+Up/Down`) comes first; rows without one
+    // follow in the group's own order.
+    let manual = || match (
+        prefs.order_position(&a.session.id),
+        prefs.order_position(&b.session.id),
+    ) {
+        (Some(x), Some(y)) => x.cmp(&y),
+        (Some(_), None) => Ordering::Less,
+        (None, Some(_)) => Ordering::Greater,
+        (None, None) => Ordering::Equal,
+    };
     let within = match a.group {
         HubGroup::Pinned => pin(a).cmp(&pin(b)),
-        HubGroup::NeedsYou => a.wait_since().cmp(&b.wait_since()),
-        HubGroup::Running => a.session.created_at.cmp(&b.session.created_at),
-        HubGroup::Failed => finished_at(b.session).cmp(&finished_at(a.session)),
-        HubGroup::Idle => idle_at(b.session).cmp(&idle_at(a.session)),
+        HubGroup::NeedsYou => manual().then_with(|| a.wait_since().cmp(&b.wait_since())),
+        HubGroup::Running => manual().then_with(|| a.session.created_at.cmp(&b.session.created_at)),
+        HubGroup::Failed => {
+            manual().then_with(|| finished_at(b.session).cmp(&finished_at(a.session)))
+        }
+        HubGroup::Idle => manual().then_with(|| idle_at(b.session).cmp(&idle_at(a.session))),
     };
     a.group
         .cmp(&b.group)
@@ -177,6 +226,33 @@ fn make_row<'a>(
     })
 }
 
+/// Whether `path` is `prefix` or below it, component-wise (`/a/b` holds
+/// `/a/b/c`, not `/a/bc`), as the feed's `workspace_path_prefix` matches.
+#[must_use]
+pub fn under_path(path: &str, prefix: &str) -> bool {
+    let path = path.trim_end_matches('/');
+    let prefix = prefix.trim_end_matches('/');
+    path == prefix
+        || path
+            .strip_prefix(prefix)
+            .is_some_and(|rest| rest.starts_with('/'))
+        || prefix.is_empty()
+}
+
+/// Whether `session` is inside the hub's `--workspace` scope: its
+/// workspace's directory is under the prefix. Without a scope every session
+/// is; a session whose workspace is unknown (not loaded yet, or none) is not.
+fn in_scope(app: &ApplicationCache, hub: &HubUi, session: &Session) -> bool {
+    let Some(prefix) = hub.workspace_prefix.as_deref() else {
+        return true;
+    };
+    session
+        .workspace_id
+        .as_ref()
+        .and_then(|id| app.workspaces.iter().find(|w| &w.id == id))
+        .is_some_and(|workspace| under_path(&workspace.working_directory, prefix))
+}
+
 /// The rows of the hub, grouped and ordered, filter applied.
 ///
 /// Root sessions are rows; a session with sixteen child agents is one row
@@ -210,6 +286,7 @@ pub fn rows_of<'a>(app: &'a ApplicationCache, hub: &HubUi) -> Vec<HubRow<'a>> {
         .sessions
         .iter()
         .filter(|s| s.status != SessionStatus::Archived)
+        .filter(|s| in_scope(app, hub, s))
         .collect();
     let loaded: BTreeSet<&SessionId> = listed.iter().map(|s| &s.id).collect();
     let mut children: BTreeMap<&SessionId, Vec<&Session>> = BTreeMap::new();
@@ -236,7 +313,7 @@ pub fn rows_of<'a>(app: &'a ApplicationCache, hub: &HubUi) -> Vec<HubRow<'a>> {
             out.push(row);
         }
     }
-    out.sort_by(|a, b| compare(a, b, &hub.pins));
+    out.sort_by(|a, b| compare(a, b, &hub.prefs));
     // Expanded parents list their remaining children right below them.
     if !hub.expanded.is_empty() {
         let shown: BTreeSet<SessionId> = out.iter().map(|r| r.session.id.clone()).collect();
@@ -360,7 +437,7 @@ pub fn plan(rows: &[HubRow<'_>], hub: &HubUi, capacity: usize, small: bool) -> V
                 row.group,
                 vec![index],
                 usize::from(row.depth == 0),
-                !filtering && hub.collapsed.contains(&row.group),
+                !filtering && hub.is_collapsed(row.group),
             )),
         }
     }
@@ -576,6 +653,28 @@ impl HubCounts {
         }
         parts.join(separator)
     }
+}
+
+/// Sessions waiting on the user, `exclude` (the open session) left out: the
+/// number the conversation footer (`← N agents`) and the terminal title
+/// show. Every listed session counts, child sessions included (a child's
+/// approval is the user's to give too).
+#[must_use]
+pub fn attention_count(app: &ApplicationCache, hub: &HubUi, exclude: Option<&SessionId>) -> usize {
+    let mut pending: BTreeMap<&SessionId, usize> = BTreeMap::new();
+    for approval in app.pending_approvals() {
+        *pending.entry(&approval.session_id).or_default() += 1;
+    }
+    app.sessions
+        .iter()
+        .filter(|session| Some(&session.id) != exclude)
+        .filter(|session| in_scope(app, hub, session))
+        .filter(|session| {
+            let waiting = pending.get(&session.id).copied().unwrap_or_default();
+            group_of(session, waiting, hub.seen.get(&session.id).copied(), false)
+                == Some(HubGroup::NeedsYou)
+        })
+        .count()
 }
 
 /// Counts by the state of each row (pinned rows count under their state),

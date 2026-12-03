@@ -91,6 +91,14 @@ impl Tool for FsRead {
         path_permission(env, PermissionCategory::FilesystemRead, &a.path)
     }
 
+    fn touched_paths(&self, args: &Value, workspace_root: &Path) -> Vec<std::path::PathBuf> {
+        parse_args::<ReadArgs>(args)
+            .ok()
+            .and_then(|a| crate::tool::resolve_in_workspace(workspace_root, &a.path).ok())
+            .into_iter()
+            .collect()
+    }
+
     async fn execute(&self, args: Value, ctx: &ToolExecContext) -> Result<ToolOutput, ToolError> {
         let a: ReadArgs = parse_args(&args)?;
         let path = ctx.resolve_path(&a.path)?;

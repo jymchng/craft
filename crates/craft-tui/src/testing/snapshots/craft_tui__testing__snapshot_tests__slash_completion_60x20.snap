@@ -15,10 +15,10 @@ craft · api-server · Fix the flaky login test
   /resume [session id]
   /approvals
   /tasks
-  /agents
   /hub
   /new [title]
-  ↓ 31 more
+  /clear
+  ↓ 32 more
 ────────────────────────────────────────────────────────────
 ❯ /
 completed · craft-large                              F1 help

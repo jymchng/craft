@@ -29,6 +29,11 @@ pub struct Options {
     pub extensions: fn(&Harness) -> ServiceExtensions,
     /// Attached as the server's skill catalog (`skill.list`).
     pub skills: Option<Arc<dyn craft_application::ports::SkillCatalog>>,
+    /// Enable the agent-hub store (feed, attention, preferences) over the
+    /// harness's memory backend.
+    pub hub: bool,
+    /// Attach the agentic memory service over the harness store (`memory.*`).
+    pub memory: bool,
 }
 
 impl Default for Options {
@@ -39,6 +44,8 @@ impl Default for Options {
             tune: |_| {},
             extensions: |_| ServiceExtensions::default(),
             skills: None,
+            hub: false,
+            memory: false,
         }
     }
 }
@@ -70,8 +77,11 @@ impl TestServer {
         dir: TempDir,
         tokens: Arc<dyn TokenStore>,
     ) -> Self {
-        let services =
+        let mut services =
             Services::new(Arc::clone(&harness.ctx)).with_extensions((opts.extensions)(&harness));
+        if opts.hub {
+            services = services.with_hub_state(Arc::new(harness.store.clone()));
+        }
         let relay: RelayHandle = services.start_relay();
         let mut config = ServerConfig::loopback_ephemeral().with_auth(opts.auth);
         config.limits.auth_failure_delay = Duration::from_millis(20);
@@ -87,6 +97,14 @@ impl TestServer {
             .relay(relay);
         if let Some(skills) = opts.skills {
             builder = builder.skill_catalog(skills);
+        }
+        if opts.memory {
+            builder = builder.memory_service(Arc::new(
+                craft_application::services::AgenticMemoryService::new(
+                    Arc::clone(&harness.ctx),
+                    Arc::new(harness.store.clone()),
+                ),
+            ));
         }
         let server = builder.build().unwrap();
         let handle = server.serve().await.unwrap();

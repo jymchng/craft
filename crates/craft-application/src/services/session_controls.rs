@@ -19,7 +19,8 @@ use std::sync::Arc;
 use chrono::{DateTime, Utc};
 use craft_domain::authz::Operation;
 use craft_domain::entities::{
-    CompactionStrategy, ModelInfo, ProviderInvocation, ReasoningEffort, Session, Turn, UsageTotals,
+    CompactionStrategy, ContextAccounting, ModelInfo, ProviderInvocation, ReasoningEffort, Session,
+    Turn, UsageRecord, UsageTotals,
 };
 use craft_domain::events::EventPayload;
 use craft_domain::events::payloads::SessionUpdatedPayload;
@@ -90,8 +91,18 @@ pub struct CompactionInfo {
     pub facts: SummaryFacts,
 }
 
+/// How the most recent request filled the window (the runtime's estimate).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ContextBreakdownReport {
+    /// The engine's accounting of that request.
+    pub accounting: ContextAccounting,
+    /// When the request started.
+    pub measured_at: DateTime<Utc>,
+}
+
 /// Result of [`SessionControlService::context`]. Values that are not known are
-/// `None`; nothing is estimated here.
+/// `None`; nothing is estimated here (the breakdown and the auto-compaction
+/// threshold are the runtime's own estimates, recorded with the request).
 #[derive(Debug, Clone, PartialEq)]
 pub struct ContextReport {
     /// Session.
@@ -120,6 +131,14 @@ pub struct ContextReport {
     pub compaction_threshold: Option<f64>,
     /// The most recent compaction summary.
     pub last_compaction: Option<CompactionInfo>,
+    /// Input tokens at which the engine compacts automatically, from the
+    /// most recent request when it used `model` (see
+    /// [`ContextAccounting::auto_compact_at_tokens`]).
+    pub auto_compact_at_tokens: Option<u64>,
+    /// Per-category breakdown of the most recent request.
+    pub breakdown: Option<ContextBreakdownReport>,
+    /// Model of the most recent request.
+    pub last_request_model: Option<ModelId>,
 }
 
 /// Usage of one provider / model pair.
@@ -131,6 +150,9 @@ pub struct ModelUsageTotals {
     pub model: ModelId,
     /// Totals.
     pub totals: UsageTotals,
+    /// Price source of the priced records ([`PRICE_SOURCE_MIXED`] when they
+    /// differ); `None` when none is priced.
+    pub price_source: Option<String>,
 }
 
 /// Result of [`SessionControlService::usage`].
@@ -140,8 +162,39 @@ pub struct UsageReport {
     pub session_id: SessionId,
     /// Totals of the session.
     pub totals: UsageTotals,
+    /// Price source of the priced records (see [`ModelUsageTotals`]).
+    pub price_source: Option<String>,
     /// Totals per provider and model, sorted.
     pub by_model: Vec<ModelUsageTotals>,
+}
+
+/// Price source of a usage aggregate whose priced records name different
+/// sources.
+pub const PRICE_SOURCE_MIXED: &str = "mixed";
+
+/// Folds the price sources of usage records into one label.
+#[derive(Debug, Clone, Default)]
+struct PriceSources(Option<String>, bool);
+
+impl PriceSources {
+    fn add(&mut self, record: &UsageRecord) {
+        let Some(source) = record.effective_price_source() else {
+            return;
+        };
+        match &self.0 {
+            None => self.0 = Some(source.to_owned()),
+            Some(seen) if seen != source => self.1 = true,
+            Some(_) => {}
+        }
+    }
+
+    fn label(&self) -> Option<String> {
+        if self.1 {
+            Some(PRICE_SOURCE_MIXED.to_owned())
+        } else {
+            self.0.clone()
+        }
+    }
 }
 
 /// Static facts the daemon passes in.
@@ -389,6 +442,20 @@ impl SessionControlService {
                 .or(i.usage.estimated)
                 .map(|u| (u, i.started_at))
         });
+        let breakdown = last.as_ref().and_then(|i| {
+            i.context.map(|accounting| ContextBreakdownReport {
+                accounting,
+                measured_at: i.started_at,
+            })
+        });
+        // The threshold depends on the window: only a request of the same
+        // model tells what the next one will be held to.
+        let same_model = last
+            .as_ref()
+            .is_some_and(|i| model.as_ref() == Some(&i.model_id));
+        let auto_compact_at_tokens = breakdown
+            .filter(|_| same_model)
+            .and_then(|b| b.accounting.auto_compact_at_tokens);
         Ok(ContextReport {
             session_id: session.id,
             provider: info.as_ref().map(|i| i.provider_id.clone()).or(provider),
@@ -403,6 +470,9 @@ impl SessionControlService {
             strategy: session.config.context.compaction,
             compaction_threshold: self.config.compaction_threshold,
             last_compaction: self.last_compaction(&session.id).await?,
+            auto_compact_at_tokens,
+            breakdown,
+            last_request_model: last.map(|i| i.model_id),
         })
     }
 
@@ -435,8 +505,13 @@ impl SessionControlService {
 
     /// The newest compaction summary item of the session.
     async fn last_compaction(&self, session: &SessionId) -> ServiceResult<Option<CompactionInfo>> {
+        // Typed summaries, and the `status_update` markers of sessions
+        // written before the typed kind existed.
         let filter = TranscriptFilter {
-            kinds: vec![craft_domain::entities::ItemKind::StatusUpdate],
+            kinds: vec![
+                craft_domain::entities::ItemKind::CompactionSummary,
+                craft_domain::entities::ItemKind::StatusUpdate,
+            ],
             ..TranscriptFilter::default()
         };
         let mut anchor = TranscriptAnchor::Latest;
@@ -473,25 +548,34 @@ impl SessionControlService {
                 "usage records are not available on this server",
             ));
         };
-        let mut by_model: BTreeMap<(String, String), ModelUsageTotals> = BTreeMap::new();
+        let mut by_model: BTreeMap<(String, String), (ModelUsageTotals, PriceSources)> =
+            BTreeMap::new();
         let mut totals = UsageTotals::default();
+        let mut sources = PriceSources::default();
         let mut page = PageRequest::first(500);
         loop {
             let records = repo.list_by_session(id, &page).await?;
             for r in &records.items {
                 totals.add(r);
-                by_model
+                sources.add(r);
+                let (row, row_sources) = by_model
                     .entry((
                         r.provider_id.as_str().to_owned(),
                         r.model_id.as_str().to_owned(),
                     ))
-                    .or_insert_with(|| ModelUsageTotals {
-                        provider: r.provider_id.clone(),
-                        model: r.model_id.clone(),
-                        totals: UsageTotals::default(),
-                    })
-                    .totals
-                    .add(r);
+                    .or_insert_with(|| {
+                        (
+                            ModelUsageTotals {
+                                provider: r.provider_id.clone(),
+                                model: r.model_id.clone(),
+                                totals: UsageTotals::default(),
+                                price_source: None,
+                            },
+                            PriceSources::default(),
+                        )
+                    });
+                row.totals.add(r);
+                row_sources.add(r);
             }
             match records.next_cursor {
                 Some(c) => page = PageRequest::after(c, 500),
@@ -501,7 +585,14 @@ impl SessionControlService {
         Ok(UsageReport {
             session_id: *id,
             totals,
-            by_model: by_model.into_values().collect(),
+            price_source: sources.label(),
+            by_model: by_model
+                .into_values()
+                .map(|(mut row, sources)| {
+                    row.price_source = sources.label();
+                    row
+                })
+                .collect(),
         })
     }
 }

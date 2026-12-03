@@ -13,8 +13,11 @@
 //! | History | `EventStore`, `OutboxStore`, `UnitOfWork` |
 //! | Recovery and debugging | `CheckpointStore`, `SnapshotStore`, `ReplayStore`, `RedactionStore`, `SpanStore` |
 //! | Checkpoints and rewind | `FileSnapshotRepo` (migration 0004, ADR 0021) |
+//! | Instruction memory | `InstructionActivationRepo` (migration 0022, WP12) |
+//! | Agentic memory | `MemoryRepository` (migration 0020, WP12: entries, revisions, links, claims, change feed) |
 //! | Cross-cutting | `UsageRepo`, `ConfigStore`, `IdempotencyStore` |
 //! | Credentials | `ApiTokenRepo` (salted digests only; schema version 2) |
+//! | Background work | `BackgroundStore` (tasks and wake-up notices; not part of a `WriteBatch`) |
 //!
 //! Not implemented here, on purpose: `ArtifactStore` is a content-addressed **blob** port whose
 //! implementation is `craft-artifacts` (bytes never go into relational rows, PRD 04 9.3); this
@@ -54,6 +57,7 @@
 
 mod api_tokens;
 mod approvals;
+mod background;
 mod codec;
 mod config;
 mod entities;
@@ -61,6 +65,9 @@ mod error;
 mod events;
 mod execution;
 mod file_snapshots;
+mod hub;
+mod instructions;
+mod memory;
 mod misc;
 mod recovery;
 mod runtime;

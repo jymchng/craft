@@ -9,11 +9,12 @@ use craft_domain::entities::{FileChangeKind as DFileChange, Item, ItemPayload as
 use craft_domain::state::{DelegationStatus, ItemStatus};
 use craft_protocol::dto::{
     AgentDelegationPayload, AgentResultPayload, ApprovalRequestPayload, ApprovalResponsePayload,
-    AssistantMessagePayload, AttachmentPayload, CommandExecutionPayload, ErrorItemPayload,
-    FileChangeKind, FileChangePayload, FileReadPayload, ImageInputPayload, Item as WireItem,
-    ItemKind as WireKind, ItemStatus as WireStatus, RawRepresentation, ReasoningSummaryPayload,
-    SearchHit, SearchResultPayload, StatusUpdatePayload, ToolCallPayload, ToolResultPayload,
-    UserMessagePayload,
+    AssistantMessagePayload, AttachmentPayload, CommandExecutionPayload, CompactionRequestPayload,
+    CompactionSummaryPayload, ErrorItemPayload, FileChangeKind, FileChangePayload, FileReadPayload,
+    FileReferenceInfo, FileReferenceKind, ImageInputPayload, Item as WireItem,
+    ItemKind as WireKind, ItemStatus as WireStatus, LineRange, RawRepresentation,
+    ReasoningSummaryPayload, SearchHit, SearchResultPayload, StatusUpdatePayload, ToolCallPayload,
+    ToolResultPayload, UserMessagePayload,
 };
 use craft_protocol::events::{CursorInvalidDetails, cursor_invalid_error};
 use craft_protocol::ids::{
@@ -28,6 +29,38 @@ use super::turn::error_kind_from_code;
 fn to_value<T: serde::Serialize>(p: &T) -> HandlerResult<Value> {
     serde_json::to_value(p)
         .map_err(|e| HandlerError::Rpc(crate::error_map::internal_error(&e.to_string(), None)))
+}
+
+fn message_author(
+    a: &craft_domain::entities::MessageAuthor,
+) -> HandlerResult<craft_protocol::dto::MessageAuthor> {
+    use craft_domain::entities::MessageAuthor as A;
+    Ok(match a {
+        A::User { user_id } => craft_protocol::dto::MessageAuthor {
+            kind: "user".to_owned(),
+            user_id: Some(wire(user_id)?),
+            session_id: None,
+            delegation_id: None,
+        },
+        A::Agent {
+            session_id,
+            delegation_id,
+        } => craft_protocol::dto::MessageAuthor {
+            kind: "agent".to_owned(),
+            user_id: None,
+            session_id: Some(wire::<SessionId>(session_id)?),
+            delegation_id: delegation_id
+                .as_ref()
+                .map(wire::<DelegationId>)
+                .transpose()?,
+        },
+        A::System => craft_protocol::dto::MessageAuthor {
+            kind: "system".to_owned(),
+            user_id: None,
+            session_id: None,
+            delegation_id: None,
+        },
+    })
 }
 
 fn status_to_wire(s: ItemStatus) -> WireStatus {
@@ -50,7 +83,14 @@ pub fn payload(p: &DPayload) -> HandlerResult<Value> {
         DPayload::UserMessage(m) => to_value(&UserMessagePayload {
             text: m.text.clone(),
             artifact_ids: Vec::new(),
-            author_id: None,
+            author_id: match m.author {
+                Some(craft_domain::entities::MessageAuthor::User { user_id }) => {
+                    Some(wire(&user_id)?)
+                }
+                _ => None,
+            },
+            author: m.author.as_ref().map(message_author).transpose()?,
+            file_references: m.file_references.iter().map(file_reference).collect(),
         }),
         DPayload::AssistantMessage(m) => to_value(&AssistantMessagePayload {
             text: m.content.text().to_owned(),
@@ -161,8 +201,44 @@ pub fn payload(p: &DPayload) -> HandlerResult<Value> {
         }),
         DPayload::StatusUpdate(s) => to_value(&StatusUpdatePayload {
             message: s.message.clone(),
-            phase: None,
+            phase: s.phase.clone(),
         }),
+        // Same JSON shape as `craft_protocol::dto::MessagePayload`.
+        DPayload::Message(m) => to_value(m),
+        DPayload::CompactionRequest(r) => to_value(&CompactionRequestPayload {
+            instructions: r.instructions.clone(),
+        }),
+        DPayload::CompactionSummary(c) => to_value(&CompactionSummaryPayload {
+            summary: c.summary.clone(),
+            covers_from: c.covers_from.get(),
+            covers_through: c.covers_through.get(),
+            covered_items: c.covered_items,
+            trigger: c.trigger.clone(),
+            tokens_before: c.tokens_before,
+            tokens_after: c.tokens_after,
+            model: c.model.clone(),
+        }),
+    }
+}
+
+/// A file reference of a user message, without its content.
+fn file_reference(r: &craft_domain::entities::FileReference) -> FileReferenceInfo {
+    FileReferenceInfo {
+        path: r.path.clone(),
+        kind: match r.kind {
+            craft_domain::entities::FileReferenceKind::File => FileReferenceKind::File,
+            craft_domain::entities::FileReferenceKind::Directory => FileReferenceKind::Directory,
+        },
+        range: r.range.map(|x| LineRange {
+            start_line: x.start_line,
+            end_line: x.end_line,
+        }),
+        first_line: r.first_line,
+        last_line: r.last_line,
+        total: r.total,
+        size_bytes: r.size_bytes,
+        truncated: r.truncated,
+        note: r.note.clone(),
     }
 }
 

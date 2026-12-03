@@ -1,0 +1,28 @@
+---
+source: crates/craft-tui/src/testing/permissions_snapshots.rs
+expression: "h.screen(width, height)"
+---
+craft · Fix the bug › Skills
+
+╭ Skills ──────────────────────────────────────────────────────────────────────╮
+│ Installed (4)   Shadowed (1)   Missing (0)   Problems (1)    Tab switches, E…│
+│                                                                              │
+│Project skills: trusted workspace                                             │
+│▶ code-review  project  available   tracked   Review the current diff for bugs│
+│  pdf-tools    user     available   modified  Fill, merge and inspect PDF fil…│
+│  release      project  untrusted   untracked Cut a release                   │
+│  broken       project  unavailable pending   A skill with an invalid SKILL.md│
+│                                                                              │
+│                                                                              │
+│                                                                              │
+│                                                                              │
+│                                                                              │
+│                                                                              │
+│/code-review [target]  Review the current diff for bugs                       │
+│  project · trusted · available · integrity tracked                           │
+│  pre-approved tools: Bash(git diff:*), Read, Grep                            │
+│  path /work/app/.agents/skills/code-review                                   │
+│↑/↓ select · Enter writes /code-review into the composer · r reload · Esc clo…│
+╰──────────────────────────────────────────────────────────────────────────────╯
+❯ Message craft, / for commands, @ for paths
+idle · viewing (not attached) · connected                                F1 help

@@ -105,7 +105,9 @@ pub mod transport;
 mod util;
 
 pub use api::{ApiCall, WRAPPED_METHODS};
-pub use client::{Client, ClientStats, CloseReport, ConnectionState, PendingRequest};
+pub use client::{
+    Client, ClientStats, CloseReport, ConnectionState, FeedStreamItem, PendingRequest,
+};
 pub use engine::{CallResponse, ServerInfo};
 pub use error::{ClientError, SubscriptionError, TransportError};
 pub use options::{

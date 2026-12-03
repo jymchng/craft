@@ -37,6 +37,9 @@ const PAGE_SIZE: u64 = 4096;
 /// The migrations shipped with this build, in order. Each file in `migrations/` is embedded with
 /// `include_str!` (so the set is fixed at compile time, versioned and checksummed by sqlx). The
 /// `embedded_set_matches_directory` test fails if a file is added without being listed here.
+///
+/// Versions may have holes (numbers are reserved for parallel branches); the runner applies
+/// every listed version that is not yet recorded, in ascending order.
 const EMBEDDED: &[(i64, &str, &str)] = &[
     (1, "initial", include_str!("../migrations/0001_initial.sql")),
     (
@@ -49,6 +52,18 @@ const EMBEDDED: &[(i64, &str, &str)] = &[
         4,
         "file_snapshots",
         include_str!("../migrations/0004_file_snapshots.sql"),
+    ),
+    (
+        10,
+        "background_work",
+        include_str!("../migrations/0010_background_work.sql"),
+    ),
+    (11, "hub", include_str!("../migrations/0011_hub.sql")),
+    (20, "memory", include_str!("../migrations/0020_memory.sql")),
+    (
+        22,
+        "instruction_activations",
+        include_str!("../migrations/0022_instruction_activations.sql"),
     ),
 ];
 
@@ -74,7 +89,7 @@ pub fn embedded_migrator() -> Migrator {
 /// The newest schema version this build knows.
 #[must_use]
 pub fn latest_schema_version() -> i64 {
-    EMBEDDED.last().map_or(0, |(v, _, _)| *v)
+    EMBEDDED.iter().map(|(v, _, _)| *v).max().unwrap_or(0)
 }
 
 /// Size limits copied out of the configuration for the hot paths.
@@ -345,8 +360,9 @@ impl SqliteStore {
         if !pending.is_empty() {
             let at = applied.iter().next_back().copied().unwrap_or(0);
             return Err(StorageError::Migration(format!(
-                "database is at schema version {at} but this build still needs migration(s) \
-                 {pending:?}; open it read-write once to migrate"
+                "database is at schema version {at} but this build still needs migration {} \
+                 (pending: {pending:?}); open it read-write once to migrate",
+                pending[0]
             )));
         }
         Ok(())
@@ -359,12 +375,20 @@ impl SqliteStore {
     ) -> Result<(), StorageError> {
         if config.backup_before_migration
             && let Some(path) = config.path()
-            && let Some(versions) = Self::applied_versions(pool).await?
-            && let Some(applied) = versions.iter().next_back().copied()
-            && !Self::pending_versions(&versions, migrator).is_empty()
+            && let Some(applied_set) = Self::applied_versions(pool).await?
+            && let Some(first_pending) = Self::pending_versions(&applied_set, migrator)
+                .first()
+                .copied()
         {
+            let applied = applied_set.iter().next_back().copied().unwrap_or(0);
             let mut name = path.as_os_str().to_owned();
-            name.push(format!(".pre-migration-v{applied}.bak"));
+            if first_pending > applied {
+                name.push(format!(".pre-migration-v{applied}.bak"));
+            } else {
+                // A lower-numbered migration arrives after a higher one: name
+                // the backup after it so it never collides with an older one.
+                name.push(format!(".pre-migration-v{applied}-m{first_pending}.bak"));
+            }
             let backup = PathBuf::from(name);
             let exists = tokio::fs::try_exists(&backup).await.map_err(|e| {
                 StorageError::Io(format!("cannot inspect backup path: {}", e.kind()))

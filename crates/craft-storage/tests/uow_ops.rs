@@ -19,6 +19,7 @@ fn status_item(turn: &craft_domain::entities::Turn, now: chrono::DateTime<chrono
         Ordinal::FIRST,
         ItemPayload::StatusUpdate(StatusUpdatePayload {
             message: "recovering".into(),
+            phase: None,
         }),
         now,
     );

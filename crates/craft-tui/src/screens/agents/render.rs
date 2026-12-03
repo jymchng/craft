@@ -2,7 +2,9 @@
 //! state; no clock is read (ages use `state.now`, motion the animation
 //! clock).
 
-use craft_protocol::dto::{ExecutionMode, SessionStatus, TranscriptEntryKind};
+use craft_protocol::dto::{
+    Attention, ExecutionMode, SessionStatus, SessionUsageSummary, TitleSource, TranscriptEntryKind,
+};
 use ratatui::Frame;
 use ratatui::layout::{Position, Rect};
 use ratatui::style::{Modifier, Style};
@@ -14,6 +16,7 @@ use crate::animation;
 use crate::commands::CommandId;
 use crate::commands::keybindings::KeyScope;
 use crate::components::{rich, text, widgets};
+use crate::events::ConnectionStatus;
 use crate::navigation::routes;
 use crate::screens::RenderContext;
 use crate::screens::conversation::prompt;
@@ -25,6 +28,42 @@ const STEADY: (&str, &str) = ("◐", "~");
 const IDLE: (&str, &str) = ("○", "o");
 /// Width of the age column.
 const AGE_WIDTH: usize = 7;
+/// Width of the usage column (cost or tokens).
+const USAGE_WIDTH: usize = 7;
+/// Narrowest terminal that shows the usage column.
+const USAGE_MIN_COLUMNS: u16 = 100;
+
+/// A session's usage as the narrow column shows it: the cost when the
+/// provider reported one (`$0.42`), else the tokens (`12.3k tok`).
+#[must_use]
+pub fn usage_label(usage: &SessionUsageSummary) -> Option<String> {
+    if usage.cost_micros > 0 {
+        let cents = usage.cost_micros.div_ceil(10_000);
+        return Some(format!("${}.{:02}", cents / 100, cents % 100));
+    }
+    let tokens = usage.input_tokens + usage.output_tokens;
+    match tokens {
+        0 => None,
+        n if n < 1_000 => Some(format!("{n} tok")),
+        n if n < 1_000_000 => Some(format!("{}.{}k", n / 1_000, n % 1_000 / 100)),
+        n => Some(format!("{}.{}M", n / 1_000_000, n % 1_000_000 / 100_000)),
+    }
+}
+
+/// The connection state as the hub header says it (`None` while connected).
+fn connection_words(ctx: &RenderContext<'_>) -> Option<(String, Style)> {
+    match &ctx.state.client.connection {
+        ConnectionStatus::Connected => None,
+        ConnectionStatus::Reconnecting { attempt, .. } => Some((
+            format!("reconnecting (attempt {attempt}); the list may be stale"),
+            ctx.theme.warn,
+        )),
+        ConnectionStatus::Closed { .. } => Some((
+            "offline: restart craft to reconnect".to_owned(),
+            ctx.theme.error,
+        )),
+    }
+}
 
 fn pick(ctx: &RenderContext<'_>, pair: (&'static str, &'static str)) -> &'static str {
     if ctx.state.ui.terminal.capabilities.unicode {
@@ -113,14 +152,21 @@ fn render_header(ctx: &RenderContext<'_>, frame: &mut Frame<'_>, area: Rect, row
     let theme = ctx.theme;
     let glyphs = ctx.glyphs;
     let width = usize::from(area.width);
-    let counts_line = Line::from(rich::truncate(
-        vec![Span::styled(
-            hub::counts(rows).line(glyphs.middot),
-            theme.base.add_modifier(Modifier::BOLD),
-        )],
-        width,
-        glyphs.ellipsis,
+    // The connection state leads: a stale list must say so first.
+    let mut counts_spans = Vec::new();
+    if let Some((words, style)) = connection_words(ctx) {
+        counts_spans.push(Span::styled(words, style.add_modifier(Modifier::BOLD)));
+        counts_spans.push(Span::styled(glyphs.middot.to_owned(), theme.dim));
+    }
+    counts_spans.push(Span::styled(
+        hub::counts(rows).line(glyphs.middot),
+        theme.base.add_modifier(Modifier::BOLD),
     ));
+    let counts_line = Line::from(rich::truncate(counts_spans, width, glyphs.ellipsis));
+    let scope = ctx.state.ui.hub.workspace_prefix.as_ref().map_or_else(
+        || "every session of this daemon, attached or not".to_owned(),
+        |path| format!("sessions under {}", text::sanitize(path)),
+    );
     let defaults = Line::from(rich::truncate(
         vec![Span::styled(
             format!(
@@ -145,13 +191,7 @@ fn render_header(ctx: &RenderContext<'_>, frame: &mut Frame<'_>, area: Rect, row
             let title = Line::from(rich::truncate(
                 vec![
                     Span::styled("Agents", theme.accent.add_modifier(Modifier::BOLD)),
-                    Span::styled(
-                        format!(
-                            "{}every session of this daemon, attached or not",
-                            glyphs.middot
-                        ),
-                        theme.dim,
-                    ),
+                    Span::styled(format!("{}{scope}", glyphs.middot), theme.dim),
                 ],
                 width,
                 glyphs.ellipsis,
@@ -232,7 +272,9 @@ fn glyph(ctx: &RenderContext<'_>, row: &HubRow<'_>, animated: bool) -> (&'static
     }
 }
 
-/// The literal activity words of a row (§10.3 rule 4).
+/// The literal activity words of a row (§10.3 rule 4): the pending
+/// approval's subject, else the daemon-kept activity line
+/// (`Session::activity`), else words for the status.
 fn activity(row: &HubRow<'_>, ctx: &RenderContext<'_>) -> (String, Style) {
     let theme = ctx.theme;
     if let Some(approval) = row.approvals.first() {
@@ -245,6 +287,16 @@ fn activity(row: &HubRow<'_>, ctx: &RenderContext<'_>) -> (String, Style) {
         );
     }
     let session = row.session;
+    let waiting = row.state_group == HubGroup::NeedsYou;
+    if let Some(line) = session.activity.as_ref().filter(|_| !row.starting) {
+        let style = match session.status {
+            SessionStatus::Failed => theme.error,
+            _ if waiting => theme.warn,
+            SessionStatus::Running | SessionStatus::Recovering => theme.base,
+            _ => theme.dim,
+        };
+        return (text::sanitize(&line.text), style);
+    }
     match session.status {
         SessionStatus::WaitingForApproval => ("waiting for approval".to_owned(), theme.warn),
         SessionStatus::WaitingForInput => ("waiting for input".to_owned(), theme.warn),
@@ -273,12 +325,15 @@ fn chip(row: &HubRow<'_>, ctx: &RenderContext<'_>) -> Option<String> {
     if row.state_group != HubGroup::NeedsYou {
         // A child agent waits for the user: the parent row says so.
         return match row.children_need_you {
+            0 if row.unseen_completion() => Some("unseen".to_owned()),
             0 => None,
             1 => Some("agent needs you".to_owned()),
             n => Some(format!("agents {times}{n} need you")),
         };
     }
+    let attention = row.attention();
     Some(match (row.approvals.len(), row.session.status) {
+        (0, _) if attention == Some(Attention::NeedsInput) => "question".to_owned(),
         (0, SessionStatus::WaitingForInput) => "question".to_owned(),
         (0, SessionStatus::Failed) => "failed".to_owned(),
         (0, SessionStatus::Interrupted) => "interrupted".to_owned(),
@@ -294,6 +349,7 @@ fn row_line(
     width: usize,
     selected: bool,
     animated: bool,
+    usage_column: bool,
 ) -> Line<'static> {
     let theme = ctx.theme;
     let glyphs = ctx.glyphs;
@@ -323,8 +379,16 @@ fn row_line(
     } else {
         theme.base
     };
-    if row.came_from {
+    if row.came_from || row.unseen_completion() {
         title_style = title_style.add_modifier(Modifier::BOLD);
+    }
+    // A title the daemon suggested reads differently from one a person
+    // gave (Alt+r renames it).
+    if row.session.title_source == Some(TitleSource::Suggested) {
+        title_style = title_style.add_modifier(Modifier::ITALIC);
+        if !selected {
+            title_style = title_style.patch(theme.dim);
+        }
     }
     let title = text::truncate(&text::sanitize(&row.session.title), field, glyphs.ellipsis);
     let pad = field.saturating_sub(text::width(&title));
@@ -346,7 +410,12 @@ fn row_line(
     // Right part: reason chip, child count, mode, workspace, age.
     let mut right: Vec<Span<'static>> = Vec::new();
     if let Some(chip) = chip(row, ctx) {
-        right.push(Span::styled(format!(" {chip}"), theme.warn));
+        let style = if row.state_group == HubGroup::NeedsYou || row.children_need_you > 0 {
+            theme.warn
+        } else {
+            theme.accent
+        };
+        right.push(Span::styled(format!(" {chip}"), style));
     }
     if row.children > 0 && row.depth == 0 {
         let arrow = if state.ui.terminal.capabilities.unicode {
@@ -380,6 +449,15 @@ fn row_line(
             format!(" {}", text::truncate(&name, 16, glyphs.ellipsis)),
             theme.dim,
         ));
+    }
+    if usage_column {
+        let usage = row
+            .session
+            .usage
+            .as_ref()
+            .and_then(usage_label)
+            .unwrap_or_default();
+        right.push(Span::styled(format!(" {usage:>USAGE_WIDTH$}"), theme.dim));
     }
     let age = hub::age_label(row, state.now)
         .map(|label| label.text)
@@ -417,6 +495,12 @@ fn render_list(
     let theme = ctx.theme;
     let glyphs = ctx.glyphs;
     let width = usize::from(area.width);
+    // The usage column exists when the terminal has room and the server
+    // reports usage for at least one listed session.
+    let (columns, total_lines) = ctx.state.ui.terminal.size;
+    let usage_column = columns >= USAGE_MIN_COLUMNS
+        && SizeClass::of(columns, total_lines) != SizeClass::Small
+        && rows.iter().any(|row| row.session.usage.is_some());
     let mut out: Vec<Line<'static>> = Vec::new();
     for index in window.clone() {
         let Some(line) = lines.get(index) else {
@@ -459,7 +543,7 @@ fn render_list(
             HubLine::Row(row) => match rows.get(*row) {
                 Some(row) => {
                     let moving = animated.contains(&row.session.id);
-                    row_line(ctx, row, width, is_selected, moving)
+                    row_line(ctx, row, width, is_selected, moving, usage_column)
                 }
                 None => Line::default(),
             },
@@ -542,6 +626,17 @@ fn render_peek(ctx: &RenderContext<'_>, frame: &mut Frame<'_>, area: Rect, rows:
         } else {
             format!("ran {}", age.text)
         });
+    }
+    if let Some(usage) = session.usage.as_ref() {
+        let tokens = usage.input_tokens + usage.output_tokens;
+        let mut words = format!("{tokens} tokens");
+        if let Some(cost) = usage_label(usage).filter(|_| usage.cost_micros > 0) {
+            words.push_str(&format!(" ({cost})"));
+        }
+        facts.push(words);
+    }
+    if session.title_source == Some(TitleSource::Suggested) {
+        facts.push("title suggested by craft".to_owned());
     }
     facts.push(session.id.to_string());
     lines.push(Line::from(rich::truncate(

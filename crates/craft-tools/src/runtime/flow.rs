@@ -429,6 +429,8 @@ impl ToolRuntime {
             output: OutputSink::none(),
             process_manager,
             redactor: Arc::clone(&self.redactor),
+            background: self.background_host(),
+            promotions: self.promotions(),
         };
         // Checkpoints (ADR 0021): the single pre-image hook of the
         // file-mutation path. Fail-open by contract.
@@ -447,11 +449,21 @@ impl ToolRuntime {
         if let (Some(hook), Some(m)) = (&self.file_hook, &mutation) {
             hook.before_mutation(m).await;
         }
+        // Files the call names, reported on success for on-demand instruction
+        // activation (docs/architecture/memory.md).
+        let touched = touched_relative(
+            &reg.tool()
+                .touched_paths(&args, std::path::Path::new(&ctx.workspace.root)),
+            std::path::Path::new(&ctx.workspace.root),
+        );
         let body = self.run_body(ctx, reg, args, tctx, rec.id).await;
         if let (Some(hook), Some(m)) = (&self.file_hook, &mutation) {
             hook.after_mutation(m).await;
         }
-        let (outcome, exit_status) = self.outcome_from_body(body).await;
+        let (mut outcome, exit_status) = self.outcome_from_body(body).await;
+        if outcome.status == ToolOutcomeStatus::Succeeded {
+            outcome.touched_paths = touched;
+        }
         if let Some(code) = outcome.error_code.as_deref() {
             tracing::info!(tool = %reg.meta().name, code, status = ?outcome.status, "tool call ended without success");
         }
@@ -801,4 +813,22 @@ async fn wait_until(at: Option<tokio::time::Instant>) {
         Some(t) => tokio::time::sleep_until(t).await,
         None => std::future::pending::<()>().await,
     }
+}
+
+/// `paths` relative to `root`, `/`-separated; paths outside the root are
+/// dropped.
+fn touched_relative(paths: &[std::path::PathBuf], root: &std::path::Path) -> Vec<String> {
+    let mut out: Vec<String> = paths
+        .iter()
+        .filter_map(|p| p.strip_prefix(root).ok())
+        .map(|rel| {
+            rel.components()
+                .map(|c| c.as_os_str().to_string_lossy())
+                .collect::<Vec<_>>()
+                .join("/")
+        })
+        .filter(|rel| !rel.is_empty())
+        .collect();
+    out.dedup();
+    out
 }

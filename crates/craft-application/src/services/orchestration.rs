@@ -42,17 +42,21 @@
 //! How a child's outcome travels back to the parent (result events, waking
 //! the parent, exactly-once under restarts) is described in [`report`].
 
+pub mod activity;
 pub mod report;
+pub mod timeout;
 
+pub use activity::{ChildActivity, TreeUsage};
 pub use report::{ChildOutcome, InTurnResult};
+pub use timeout::{DelegationSweeper, DelegationSweeperHandle};
 
 use std::sync::Arc;
 
 use craft_domain::authz::Operation;
 use craft_domain::entities::{
-    AgentDelegation, DelegationContext, DelegationOrigin, EnvironmentConfiguration, ErrorInfo,
-    ExecutionMode, Item, ItemPayload, NewSession, OutputContract, ResultDelivery, Session,
-    SessionConfig, Turn, UserMessage,
+    AgentDefinition, AgentDelegation, DelegationContext, DelegationOrigin,
+    EnvironmentConfiguration, ErrorInfo, ExecutionMode, Item, ItemPayload, NewSession,
+    OutputContract, ResultDelivery, Session, SessionConfig, Turn, UserMessage,
 };
 use craft_domain::events::payloads::{
     AgentCompletedPayload, AgentDelegatedPayload, AgentFailedPayload, ItemCreatedPayload,
@@ -92,8 +96,8 @@ pub struct SpawnChild {
     pub output_contract: OutputContract,
     /// Child title (derived from the task when absent).
     pub title: Option<String>,
-    /// Config overrides, overlaid on the parent's; budgets are clamped to the
-    /// parent's.
+    /// Config overrides, overlaid on the parent's: what is set here wins,
+    /// what is unset is inherited (nothing is clamped or narrowed).
     pub config: SessionConfig,
     /// Workspace of the child (defaults to the parent's; must belong to the
     /// same project).
@@ -111,6 +115,10 @@ pub struct SpawnChild {
     /// Give the child its own Git worktree of the parent's repository
     /// (ignored when `workspace_id` is set).
     pub worktree: Option<ChildWorktree>,
+    /// Requested wall-clock limit of the delegation, in seconds (clamped by
+    /// [`DelegationTimeouts`](super::DelegationTimeouts); see
+    /// [`timeout`]).
+    pub timeout_secs: Option<u64>,
 }
 
 /// A Git worktree provisioned for a child (see [`SpawnChild::worktree`]).
@@ -132,6 +140,8 @@ pub struct DelegateTask {
     pub output_contract: OutputContract,
     /// How the result reaches the parent.
     pub delivery: ResultDelivery,
+    /// Requested wall-clock limit, in seconds.
+    pub timeout_secs: Option<u64>,
 }
 
 impl SpawnChild {
@@ -151,6 +161,7 @@ impl SpawnChild {
             delivery: ResultDelivery::Notify,
             origin: None,
             worktree: None,
+            timeout_secs: None,
         }
     }
 }
@@ -235,12 +246,25 @@ impl OrchestrationService {
                         && let Some(input) = req.start_turn_input
                     {
                         return self
-                            .start_delegation_inner(&cmd, parent_id, &existing.id, Some(input))
+                            .start_delegation_inner(
+                                &cmd,
+                                parent_id,
+                                &existing.id,
+                                Some(user_input(input)),
+                            )
                             .await;
                     }
                     return self.view(existing).await;
                 }
                 let mut req = req;
+                let definition = self.resolve_definition(parent_id, &req.agent_id).await?;
+                if let Some(d) = &definition {
+                    // Canonical spelling (`Explore` resolves to `explore`).
+                    req.agent_id = d.id.clone();
+                    if d.worktree_isolation && req.worktree.is_none() {
+                        req.worktree = Some(ChildWorktree::default());
+                    }
+                }
                 if req.workspace_id.is_none()
                     && let Some(wt) = req.worktree.clone()
                 {
@@ -251,7 +275,7 @@ impl OrchestrationService {
                 }
                 let (child, delegation) = self
                     .ctx
-                    .retry_races(|| self.spawn_attempt(&cmd, parent_id, &req))
+                    .retry_races(|| self.spawn_attempt(&cmd, parent_id, &req, definition.as_ref()))
                     .await?;
                 if let Err(e) = self.ctx.ports.delegations.create(delegation.clone()).await {
                     self.compensate_orphan(&cmd, &child).await;
@@ -263,7 +287,12 @@ impl OrchestrationService {
                 };
                 if let Some(input) = req.start_turn_input {
                     return self
-                        .start_delegation_inner(&cmd, parent_id, &view.delegation.id, Some(input))
+                        .start_delegation_inner(
+                            &cmd,
+                            parent_id,
+                            &view.delegation.id,
+                            Some(user_input(input)),
+                        )
                         .await;
                 }
                 Ok(view)
@@ -276,6 +305,7 @@ impl OrchestrationService {
         cmd: &CommandCtx,
         parent_id: &SessionId,
         req: &SpawnChild,
+        definition: Option<&AgentDefinition>,
     ) -> ServiceResult<(Session, AgentDelegation)> {
         let ctx = &self.ctx;
         let parent = ctx.ports.sessions.get(parent_id).await?;
@@ -297,8 +327,25 @@ impl OrchestrationService {
         }
         let ancestors = ctx.ports.sessions.ancestors(parent_id).await?;
         let active = ctx.ports.sessions.count_active_children(parent_id).await?;
-        let mut config = req.config.clone().overlay_on(&parent.value.config);
-        config.agent_profile = Some(req.agent_id.clone());
+        // Live descendants of the whole tree (Claude Code's concurrency cap).
+        let root_id = ancestors.last().copied().unwrap_or(*parent_id);
+        let live = ctx
+            .ports
+            .sessions
+            .descendants(&root_id, None)
+            .await?
+            .iter()
+            .filter(|s| activity::is_live(s.status))
+            .count();
+        ctx.limits
+            .delegation
+            .validate_live_descendants(u32::try_from(live).unwrap_or(u32::MAX))?;
+        let root = if root_id == *parent_id {
+            None
+        } else {
+            Some(ctx.ports.sessions.get(&root_id).await?)
+        };
+        let config = child_config(&parent.value.config, req, definition);
         let title = req.title.clone().unwrap_or_else(|| {
             let t: String = req
                 .task_description
@@ -334,6 +381,10 @@ impl OrchestrationService {
         )?;
         delegation.delivery = req.delivery;
         delegation.origin = req.origin;
+        delegation.timeout_secs = ctx
+            .limits
+            .delegation_timeouts
+            .effective(req.timeout_secs, req.config.budgets.max_duration_secs);
         let created = ctx.event(
             cmd,
             child.id,
@@ -358,8 +409,15 @@ impl OrchestrationService {
         )?;
         let mut touched = parent.value.clone();
         touched.updated_at = ctx.now();
-        let batch = WriteBatch::new()
-            .session(touched, Precondition::Revision(parent.revision))
+        let mut batch = WriteBatch::new().session(touched, Precondition::Revision(parent.revision));
+        if let Some(root) = root {
+            // Serializes spawns anywhere in the tree, so the live-descendant
+            // cap is race-free like the per-parent fan-out cap.
+            let mut r = root.value.clone();
+            r.updated_at = ctx.now();
+            batch = batch.session(r, Precondition::Revision(root.revision));
+        }
+        let batch = batch
             .session(child.clone(), Precondition::MustNotExist)
             .append_events(child.id, vec![created], AppendOptions::default())
             .append_events(parent.value.id, vec![delegated], AppendOptions::default());
@@ -416,7 +474,7 @@ impl OrchestrationService {
                 self.ctx
                     .authorize_session(principal, parent, Operation::SubmitInput)
                     .await?;
-                self.start_delegation_inner(&cmd, parent, delegation, input)
+                self.start_delegation_inner(&cmd, parent, delegation, input.map(user_input))
                     .await
             })
             .await
@@ -427,7 +485,7 @@ impl OrchestrationService {
         cmd: &CommandCtx,
         parent: &SessionId,
         delegation_id: &DelegationId,
-        input: Option<String>,
+        input: Option<ItemPayload>,
     ) -> ServiceResult<ChildView> {
         let mut d = self.load_delegation(parent, delegation_id).await?;
         match d.status {
@@ -439,9 +497,9 @@ impl OrchestrationService {
                 return Err(ServiceError::conflict(format!("delegation is {other}")));
             }
         }
-        let text = input.unwrap_or_else(|| d.task_description.clone());
+        let input = input.unwrap_or_else(|| user_input(d.task_description.clone()));
         let turn = self
-            .queue_turn(cmd, &d.child_session_id, &d.id, &text, d.attempt)
+            .queue_turn(cmd, &d.child_session_id, &d.id, input, d.attempt)
             .await?;
         d.transition(DelegationStatus::Running, self.ctx.now())?;
         self.ctx
@@ -467,21 +525,24 @@ impl OrchestrationService {
         self.view(d).await
     }
 
-    /// Create the child's turn + user item + events and queue the session in
+    /// Create the child's turn + input item + events and queue the session in
     /// one batch. Re-entrant: if this attempt already has a turn (crash
-    /// before the delegation update) it is reused.
+    /// before the delegation update) it is reused. The input is a user
+    /// message (a task) or a `message` item (a follow-up message from the
+    /// parent, WP11).
     async fn queue_turn(
         &self,
         cmd: &CommandCtx,
         child: &SessionId,
         delegation: &DelegationId,
-        text: &str,
+        input: ItemPayload,
         attempt: u32,
     ) -> ServiceResult<Turn> {
         let ctx = &self.ctx;
         let key = IdempotencyKey::new(report::delegation_turn_key(delegation, attempt))?;
         ctx.retry_races(|| {
             let key = key.clone();
+            let input = input.clone();
             async move {
                 if let Some(existing) = ctx.ports.turns.find_by_idempotency_key(child, &key).await?
                 {
@@ -492,15 +553,7 @@ impl OrchestrationService {
                 let item_ordinal = ctx.ports.items.next_ordinal(child).await?;
                 let now = ctx.now();
                 let mut turn = Turn::new(*child, ordinal, None, Some(key), now);
-                let mut item = Item::new(
-                    *child,
-                    turn.id,
-                    item_ordinal,
-                    ItemPayload::UserMessage(UserMessage {
-                        text: text.to_owned(),
-                    }),
-                    now,
-                );
+                let mut item = Item::new(*child, turn.id, item_ordinal, input, now);
                 item.complete(None, now)?;
                 turn.input_item_id = Some(item.id);
                 turn.queue(now)?;
@@ -899,7 +952,7 @@ impl OrchestrationService {
                     .delegations
                     .update(d.clone(), expected)
                     .await?;
-                self.start_delegation_inner(&cmd, parent, delegation, input)
+                self.start_delegation_inner(&cmd, parent, delegation, input.map(user_input))
                     .await
             })
             .await
@@ -1041,6 +1094,21 @@ impl OrchestrationService {
         child: &SessionId,
         task: DelegateTask,
     ) -> ServiceResult<ChildView> {
+        self.delegate_existing_with_input(principal, parent, child, task, None)
+            .await
+    }
+
+    /// [`delegate_existing`](Self::delegate_existing) whose child turn starts
+    /// with `input` instead of a user message carrying the task text (a
+    /// parent's follow-up `message` item, WP11).
+    pub async fn delegate_existing_with_input(
+        &self,
+        principal: &Principal,
+        parent: &SessionId,
+        child: &SessionId,
+        task: DelegateTask,
+        input: Option<ItemPayload>,
+    ) -> ServiceResult<ChildView> {
         let cmd = self
             .ctx
             .command(principal, "orchestration.delegate_existing");
@@ -1086,6 +1154,11 @@ impl OrchestrationService {
                     self.ctx.now(),
                 )?;
                 d.delivery = task.delivery;
+                d.timeout_secs = self
+                    .ctx
+                    .limits
+                    .delegation_timeouts
+                    .effective(task.timeout_secs, None);
                 let delegated = self.ctx.event(
                     &cmd,
                     *parent,
@@ -1102,9 +1175,26 @@ impl OrchestrationService {
                     .events
                     .append(parent, vec![delegated], AppendOptions::default())
                     .await?;
-                self.start_delegation_inner(&cmd, parent, &d.id, None).await
+                self.start_delegation_inner(&cmd, parent, &d.id, input)
+                    .await
             })
             .await
+    }
+
+    /// The definition `agent` names in the catalog of `parent`'s workspace
+    /// (`None` when the catalog has no such definition: the child then runs
+    /// the runner's profile of that id, e.g. `default`).
+    async fn resolve_definition(
+        &self,
+        parent: &SessionId,
+        agent: &AgentId,
+    ) -> ServiceResult<Option<AgentDefinition>> {
+        let session = self.ctx.ports.sessions.get(parent).await?.value;
+        let root = super::agent_catalog::workspace_root(&self.ctx, &session.workspace_id).await?;
+        let listing = self.ctx.agents.list(Some(&root)).await;
+        Ok(listing
+            .resolve(agent.as_str())
+            .map(|a| a.definition.clone()))
     }
 
     async fn load_delegation(
@@ -1128,6 +1218,41 @@ impl OrchestrationService {
             .await?;
         Ok(ChildView { delegation, child })
     }
+}
+
+/// The configuration of a new child: the request overlaid on the parent's
+/// configuration (a child is equivalent to its parent: it inherits what it
+/// does not set and is not narrowed against the parent). The child's agent
+/// definition is snapshotted onto it (never inherited from the parent); its
+/// own `tools` list is the definition's chosen tool set and is applied by
+/// the runtime from that snapshot. The definition's model and effort apply
+/// unless the request names its own.
+fn child_config(
+    parent: &SessionConfig,
+    req: &SpawnChild,
+    definition: Option<&AgentDefinition>,
+) -> SessionConfig {
+    let mut requested = req.config.clone();
+    if let Some(d) = definition {
+        if requested.model.is_none() {
+            requested.model.clone_from(&d.default_model);
+        }
+        if requested.reasoning_effort.is_none() {
+            requested.reasoning_effort = d.reasoning_effort;
+        }
+    }
+    let mut config = requested.overlay_on(parent);
+    config.agent_profile = Some(req.agent_id.clone());
+    config.agent_definition = definition.cloned().map(Box::new);
+    config
+}
+
+fn user_input(text: String) -> ItemPayload {
+    ItemPayload::UserMessage(UserMessage {
+        text,
+        author: None,
+        file_references: Vec::new(),
+    })
 }
 
 fn summarize(task: &str) -> String {

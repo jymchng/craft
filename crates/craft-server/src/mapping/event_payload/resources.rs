@@ -33,6 +33,16 @@
 //!   alone. `replay.diverged` carries the structured divergence recorded with
 //!   the event; events written before that field existed get index 0 and no
 //!   sides.
+//! * `monitor.ended`: the monitor is built from the event alone (the server
+//!   reads no background-task record), so the facts only `monitor.started`
+//!   carries take neutral values: empty `description` and `command`,
+//!   `timeout_ms` `0`, `wake` `false`, no `filter`, `created_at` or
+//!   `deadline_at`. Clients merge it into the monitor they know by
+//!   `process_id` (from `monitor.started` or `monitor.list`).
+//!
+//! The other background-work events (`process.backgrounded`,
+//! `monitor.started`, `monitor.output`) are self-contained: their payloads are
+//! built from the event alone and are faithful.
 
 use chrono::{DateTime, Utc};
 use craft_domain::entities as d;
@@ -363,6 +373,34 @@ impl Ctx<'_> {
             }
         };
         to_value(&we::ProcessEventPayload { process })
+    }
+
+    // ---- background work (WP5) -------------------------------------------
+
+    /// `monitor.started` / `monitor.ended`: the monitor rebuilt from the event
+    /// (`extra` holds what this event type knows) plus the end notice. The
+    /// notice is redacted and bounded like every other free-text message.
+    fn monitor(
+        &self,
+        id: &craft_domain::ids::ProcessId,
+        extra: Value,
+        message: Option<&str>,
+    ) -> HandlerResult<Value> {
+        let mut v = json!({
+            "process_id": id.to_string(),
+            "session_id": self.session_id(),
+            "description": "",
+            "command": "",
+            "timeout_ms": 0,
+            "wake": false,
+            "events_delivered": 0,
+        });
+        merge(&mut v, extra);
+        let monitor = from_json::<w::Monitor>(v)?;
+        to_value(&we::MonitorEventPayload {
+            monitor,
+            message: message.map(crate::error_map::sanitize_message),
+        })
     }
 
     // ---- execution -------------------------------------------------------
@@ -904,6 +942,58 @@ pub(super) fn payload(ev: &Event, l: &Loaded) -> HandlerResult<Value> {
             c.process(&p.process_id, "terminated", json!({ "ended_at": c.at() }))
         }
         P::ProcessFailed(p) => c.process(&p.process_id, "failed", json!({ "ended_at": c.at() })),
+        // ---- background work (WP5) ---------------------------------------
+        // Texts (description, command, filter, output) were redacted and
+        // bounded by the producer; like `process.output`, they are passed
+        // through as untrusted data.
+        P::ProcessBackgrounded(p) => {
+            let payload: we::ProcessBackgroundedPayload = from_json(json!({
+                "process_id": p.process_id.to_string(),
+                "tool_execution_id": opt_str(p.tool_execution_id.as_ref()),
+                "description": p.description,
+                "promoted": p.promoted,
+            }))?;
+            to_value(&payload)
+        }
+        P::MonitorStarted(p) => {
+            // An unrepresentable deadline (overflow) is left out rather than
+            // invented; `timeout_ms` still carries the fact.
+            let deadline = i64::try_from(p.timeout_ms)
+                .ok()
+                .and_then(chrono::TimeDelta::try_milliseconds)
+                .and_then(|d| c.at().checked_add_signed(d));
+            c.monitor(
+                &p.process_id,
+                json!({
+                    "description": p.description,
+                    "command": p.command,
+                    "status": "running",
+                    "timeout_ms": p.timeout_ms,
+                    "deadline_at": deadline,
+                    "filter": p.filter,
+                    "wake": p.wake,
+                    "created_at": c.at(),
+                }),
+                None,
+            )
+        }
+        P::MonitorOutput(p) => to_value(&we::MonitorOutputPayload {
+            process_id: super::super::common::wire(&p.process_id)?,
+            batch_index: p.batch_index,
+            line_count: p.line_count,
+            truncated_lines: p.truncated_lines,
+            text: p.text.clone(),
+        }),
+        P::MonitorEnded(p) => c.monitor(
+            &p.process_id,
+            json!({
+                "status": p.reason.as_str(),
+                "exit_code": p.exit_code,
+                "events_delivered": p.events_delivered,
+                "ended_at": c.at(),
+            }),
+            Some(&p.message),
+        ),
         // ---- execution ---------------------------------------------------
         P::ExecutionCreated(p) => c.execution(
             &p.execution_id,
@@ -1154,6 +1244,18 @@ pub(super) fn payload(ev: &Event, l: &Loaded) -> HandlerResult<Value> {
         P::SessionRewound(p) => to_value(p),
         P::FilesRestored(p) => to_value(p),
         P::SnapshotPruned(p) => to_value(p),
+        // ---- messaging (WP11): self-contained ------------------------------
+        P::MessageSent(p) => to_value(p),
+        P::MessageDelivered(p) => to_value(p),
+        P::MessageIdleWatchSubscribed(p) => to_value(p),
+        P::MessageIdleWatchFired(p) => to_value(p),
+        // ---- agentic memory (WP12): self-contained, metadata only ----------
+        P::MemorySaved(p) | P::MemoryUpdated(p) | P::MemoryDeleted(p) | P::MemoryRestored(p) => {
+            to_value(p)
+        }
+        P::MemoryLinked(p) => to_value(p),
+        P::MemoryRecalled(p) => to_value(p),
+        P::MemoryClaimFailed(p) => to_value(p),
         // ---- forward compatibility ---------------------------------------
         P::Unknown(raw) => Ok(raw.clone()),
     }

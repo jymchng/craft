@@ -35,7 +35,7 @@ flowchart LR
 |---|---|---|
 | `ProjectService`, `WorkspaceService` | `project.rs` | project / workspace records; workspace directory via `WorkspaceOps` |
 | `SessionService` | `session.rs`, `control.rs` | create / get / list / update / archive / delete / fork / clone / execution mode / tree queries; interrupt, cancel, terminate, resume |
-| `TurnService` | `turn.rs`, `control.rs` | idempotent `start`, queueing, `steer`, turn interrupt / cancel, runtime-facing `begin_execution` / `finish` |
+| `TurnService` | `turn.rs`, `control.rs`, `file_references.rs` | idempotent `start` (with file references expanded at submit time), queueing, `steer`, turn interrupt / cancel, runtime-facing `begin_execution` / `finish` |
 | `AttachmentService` | `attachment.rs` | client registry, capability negotiation, attach / detach / ack, presence |
 | `EventService`, `SubscriptionHub`, `OutboxRelay`, snapshot builder | `event.rs`, `hub.rs`, `relay.rs`, `snapshot.rs` | history reads, snapshots, replay-to-live subscriptions, durable fan-out ([section 8](#8-event-delivery)) |
 | `ApprovalService`, `ApprovalSweeper` | `approval.rs` | approve / reject, expiry ([section 9](#9-approvals-orchestration-recovery-diagnostics)) |
@@ -45,6 +45,7 @@ flowchart LR
 | `CatalogService` | `catalog.rs` | `provider.list` / `model.list` over the `ModelCatalog` port; validation of model selections (`unknown_provider`, `unknown_model`, `reasoning_unsupported`) |
 | `SessionControlService` | `session_controls.rs`, `compaction.rs` | `set_model` (validated, durable, from the next turn), `compact` (queues a compaction turn), `context` (window usage report), `usage` (totals from usage records) ([section 6a](#6a-session-controls)) |
 | `WorkspaceViewService` | `workspace_view.rs` | `list_files` / `status` / `diff` of a session's workspace over the `WorkspaceInspector` port; filtering, glob, sorting and keyset pagination |
+| `OverviewService`, `FeedHub`, `Projector` | `overview/` | agent-hub capabilities over the optional `HubStateStore` port: daemon-wide feed (`feed.*`), per-principal attention and `mark_seen`, hub preferences, activity line and usage aggregate, cross-session approvals ([section 6b](#6b-agent-hub-overview-service)) |
 | `ServiceContext`, `Principal`, `ServiceError` | `context.rs`, `principal.rs`, `error.rs` | shared environment, caller identity, error taxonomy |
 
 `Services` (in `services/mod.rs`) is a thin facade that builds every service over one
@@ -198,19 +199,69 @@ and model selections are refused.
   `session.update` with a configuration whose model selection changed runs the same validation
   (`check_config_change`).
 * **Manual compaction** (`compact`): a *compaction turn*. One `UnitOfWork::commit` writes the turn,
-  its input item (a completed `status_update` carrying a `CompactionRequest` marker, never model
-  visible), `turn.created` / `item.created` / `turn.queued` and the session's move to `queued`; the
+  its input item (a completed, typed `compaction_request` item, never model visible),
+  `turn.created` / `item.created` / `turn.queued` and the session's move to `queued`; the
   turn is then handed to the scheduler. It is refused (`session_conflict`, `active_turn_id`) while any
   turn is executing or queued, so it never races the agent loop. The worker runs the context
-  engine's summarization instead of the loop (see `agent-runtime.md`). Markers are defined once in
-  `compaction.rs` (`COMPACTION_SUMMARY_MARKER`, `COMPACTION_REQUEST_MARKER`).
+  engine's summarization instead of the loop (see `agent-runtime.md`). Sessions written before the
+  typed `compaction_request` / `compaction_summary` kinds hold `status_update` items with markers;
+  the markers are defined once in `compaction.rs` (`COMPACTION_SUMMARY_MARKER`,
+  `COMPACTION_REQUEST_MARKER`) and are read (`CompactionRequest::from_item`,
+  `SummaryFacts::from_item`), never written.
 * **Context report** (`context`): model from the session configuration, else the most recent
   provider request (current turn, then up to 20 earlier turns), else the catalog default; window
   facts from `ModelCatalog::lookup`; last request's input tokens from the provider invocation's
-  reported (else estimated) usage; the newest summary item (transcript pages of `status_update`
-  items, newest first, bounded) for `last_compaction`. Unknown values stay `None`.
+  reported (else estimated) usage; the newest summary item (transcript pages of
+  `compaction_summary` and legacy `status_update` items, newest first, bounded) for
+  `last_compaction`. The most recent request's `ProviderInvocation.context` (the runtime's
+  `ContextAccounting`) gives the `breakdown`, and its `auto_compact_at_tokens` only when that
+  request used the model the report names (the threshold depends on the window). Unknown values
+  stay `None`.
 * **Usage** (`usage`): pages the session's `UsageRecord`s and sums them overall and per provider /
-  model (`UsageTotals`).
+  model (`UsageTotals`, which counts `priced_requests`). A record is priced when it has a
+  `price_source`, or, for records written before the field, a non-zero cost (`legacy`). The
+  report's `price_source` is `mixed` when priced records name different sources.
+* **File references** (`file_references.rs`, used by `TurnService::start`): validates
+  `turn.start` references without I/O, then reads each through `WorkspaceInspector::read_reference`
+  (attached with `TurnService::with_inspector`; without one, and through the port's default
+  method, references are refused as `unsupported`; the daemon's `ExecutorWorkspaceInspector`
+  reads through the executor's file system with root confinement, symlink checks, the
+  sensitive-path denylist, `.git` refused and secret redaction). The captured content is stored on
+  `UserMessage::file_references` in the same commit as the turn. A refused reference fails the
+  whole request before anything is written. Caps: 16 references, 2000 lines and 64 KiB per file,
+  256 KiB per message, 500 directory entries, no content above 4 MiB or for binary files.
+
+## 6b. Agent hub (overview service)
+
+`OverviewService` (ADR 0022) serves multi-session views without polling. Its store,
+`HubStateStore`, is **not** part of `Ports`: it is a projection plus per-principal state, never a
+source of truth, and workers never touch it. `Services::with_hub_state(store)` enables it (the
+daemon passes its SQLite store); without it every method answers `unsupported` and
+`annotate` returns nothing, so embeddings and tests that do not opt in are unchanged.
+
+* **Projection.** `Services::start_relay` delivers each outbox batch to the `SubscriptionHub`, then
+  to the `Projector` (`FanoutSink`). The projector maps hub-relevant events to feed entries,
+  keeps the activity line (bounded, single line, untrusted text stripped of control characters),
+  the usage aggregate (`turn.completed`) and `status_sequence`, and commits them per session in one
+  `HubStateStore::project` call guarded by `projected_sequence` (idempotent under the
+  at-least-once relay). Transient store errors fail the relay pass; permanent ones are logged.
+* **Feed.** `FeedHub` is the live fan-out (bounded per subscriber, resync on overflow);
+  `FeedSubscription` runs register → head → cursor check → replay → `Live` → live, re-reading the
+  store on any hole. Visibility is checked per entry with the principal's ownership and grants;
+  principal entries (`attention`, `preferences`) go only to their principal.
+* **Attention** is derived per principal on read: waiting statuses need someone; `failed` /
+  `completed` need attention until the principal's `hub_seen` marker reaches `status_sequence`.
+  `mark_seen` authorizes `Operation::Get`, is monotonic and appends an `attention` entry.
+* **Preferences** are validated (`HubPreferences::validate`) and stored with a compare-and-set on
+  the revision; a `preferences` entry tells the principal's other clients to re-read them.
+* **Suggested titles.** After a `turn.completed` is projected, `SessionService::suggest_title`
+  derives a short title from the first turn's user message (deterministic, no model call) and
+  applies it only while `Session.title_source` is `placeholder`, as one compare-and-set on the
+  session revision with an ordinary `session.updated` event. A rename by a person sets
+  `title_source = user` and is never replaced.
+* **Cross-session approvals.** `list_approvals` pages `(created_at, id)` over every session
+  (`HubStateStore::list_approvals`) and keeps those the principal may observe
+  (`authorize_session(Get)`, cached per page).
 
 ## 7. Known port limitations (reported, worked around)
 
@@ -551,7 +602,8 @@ Order of writes (spawn), chosen so a crash leaves a detectable orphan, never a c
 2. delegation record (`pending`); failure compensates by cancelling the fresh child.
 
 Limits come from `ServiceLimits::delegation` through `Session::new_child` (depth, fan-out, cycle
-check); budgets are overlaid on the parent's config and clamped to its ceiling. Execution is
+check, plus the live-descendant cap of the root); the child's config is overlaid on the parent's
+(unset fields inherited, nothing clamped or narrowed). Execution is
 handed to the `TurnScheduler`: `start_delegation` queues the child's first turn (turn, user
 item, `turn.created`/`item.created`/`turn.queued`, session `-> queued` in one batch) and enqueues it.
 `collect_result` validates the `OutputContract` (non-empty summary; with a schema, a structured

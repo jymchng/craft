@@ -1,0 +1,18 @@
+# Hub top rows, 120x40, around a peek reply to a finished session (probe row; paths scrubbed)
+
+--- 2 s after Enter in the peek reply input ---
+ ▐▛███▛█   Claude Code v2.1.334
+▝▜██████▀  New sessions: gpt-6-luna · high effort · <sandbox>
+ ▝▝   ▝▝   1 working · 2 completed
+
+  Working
+❯ ✻ craft-ux-probe-alpha  [the reply text, echoed as the row activity]        15m
+
+  Completed
+  ...
+
+--- 22 s later ---
+ ▝▝   ▝▝   3 completed
+
+  Completed
+❯ ✻ craft-ux-probe-alpha  replied with grape                                   8s

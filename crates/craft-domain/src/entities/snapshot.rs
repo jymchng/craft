@@ -226,6 +226,7 @@ mod tests {
             Ordinal::FIRST,
             ItemPayload::StatusUpdate(StatusUpdatePayload {
                 message: "x".into(),
+                phase: None,
             }),
             test_epoch(),
         ));

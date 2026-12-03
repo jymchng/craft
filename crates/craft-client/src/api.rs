@@ -263,10 +263,14 @@ api_namespaces! {
         set_model => "session.set_model", SessionSetModel(m::SessionSetModelParams) -> m::SessionSetModelResult;
         compact => "session.compact", SessionCompact(m::SessionCompactParams) -> m::SessionCompactResult;
         context => "session.context", SessionContext(m::SessionIdParams) -> m::SessionContextResult;
-        usage => "session.usage", SessionUsage(m::SessionIdParams) -> m::SessionUsageResult;
+        usage => "session.usage", SessionUsage(m::SessionUsageParams) -> m::SessionUsageResult;
         set_permission_mode => "session.set_permission_mode", SessionSetPermissionMode(m::SessionSetPermissionModeParams) -> m::SessionResult;
         rewind => "session.rewind", SessionRewind(m::SessionRewindParams) -> m::SessionRewindResult;
         checkpoints_list => "session.checkpoints.list", SessionCheckpointsList(m::SessionCheckpointsListParams) -> m::SessionCheckpointsListResult;
+        mark_seen => "session.mark_seen", SessionMarkSeen(m::SessionMarkSeenParams) -> m::SessionMarkSeenResult;
+        peers => "session.peers", SessionPeers(m::SessionPeersParams) -> m::SessionPeersResult;
+        send_message => "session.message.send", SessionMessageSend(m::SessionMessageSendParams) -> m::SessionMessageSendResult;
+        notify_when_idle => "session.notify_when_idle", SessionNotifyWhenIdle(m::SessionNotifyWhenIdleParams) -> m::SessionNotifyWhenIdleResult;
     }
     files => FilesApi, "files" {
         changed => "files.changed", FilesChanged(m::FilesChangedParams) -> m::FilesChangedResult;
@@ -305,6 +309,7 @@ api_namespaces! {
         delegate => "agent.delegate", AgentDelegate(m::AgentDelegateParams) -> m::AgentResult;
         cancel => "agent.cancel", AgentCancel(m::AgentGetParams) -> m::AgentResult;
         inspect => "agent.inspect", AgentInspect(m::AgentGetParams) -> m::AgentInspectResult;
+        definitions => "agent.definitions.list", AgentDefinitionsList(m::AgentDefinitionsListParams) -> m::AgentDefinitionsListResult;
     }
     processes => ProcessesApi, "process" {
         list => "process.list", ProcessList(m::ProcessListParams) -> m::ProcessListResult;
@@ -315,6 +320,10 @@ api_namespaces! {
         signal => "process.signal", ProcessSignal(m::ProcessSignalParams) -> m::ProcessResult;
         logs => "process.logs", ProcessLogs(m::ProcessLogsParams) -> m::ProcessLogsResult;
     }
+    monitors => MonitorsApi, "monitor" {
+        list => "monitor.list", MonitorList(m::MonitorListParams) -> m::MonitorListResult;
+        stop => "monitor.stop", MonitorStop(m::MonitorStopParams) -> m::MonitorResult;
+    }
     providers => ProvidersApi, "provider" {
         list => "provider.list", ProviderList() -> m::ProviderListResult;
     }
@@ -323,9 +332,13 @@ api_namespaces! {
     }
     tools => ToolsApi, "tool" {
         list => "tool.list", ToolList(m::ToolListParams) -> m::ToolListResult;
+        background => "tool.background", ToolBackground(m::ToolBackgroundParams) -> m::ToolBackgroundResult;
     }
     skills => SkillsApi, "skill" {
         list => "skill.list", SkillList(m::CatalogScopeParams) -> m::SkillListResult;
+    }
+    instructions => InstructionsApi, "instructions" {
+        resolve => "instructions.resolve", InstructionsResolve(m::InstructionsResolveParams) -> m::InstructionsResolveResult;
     }
     workflows => WorkflowsApi, "workflow" {
         list => "workflow.list", WorkflowList(m::CatalogScopeParams) -> m::WorkflowListResult;
@@ -340,6 +353,15 @@ api_namespaces! {
         list => "event.list", EventList(m::EventListParams) -> m::EventListResult;
         ack => "event.ack", EventAck(AckParams) -> AckResult;
         snapshot => "event.snapshot", EventSnapshot(m::EventSnapshotParams) -> m::EventSnapshotResult;
+    }
+    feed => FeedApi, "feed" {
+        subscribe => "feed.subscribe", FeedSubscribe(m::FeedSubscribeParams) -> m::FeedSubscribeResult;
+        unsubscribe => "feed.unsubscribe", FeedUnsubscribe(m::FeedUnsubscribeParams) -> m::FeedUnsubscribeResult;
+        replay => "feed.replay", FeedReplay(m::FeedReplayParams) -> m::FeedReplayResult;
+    }
+    hub => HubApi, "hub" {
+        preferences_get => "hub.preferences.get", HubPreferencesGet() -> m::HubPreferencesResult;
+        preferences_set => "hub.preferences.set", HubPreferencesSet(m::HubPreferencesSetParams) -> m::HubPreferencesResult;
     }
     diagnostics => DiagnosticsApi, "diagnostics" {
         run => "diagnostics.run", DiagnosticsRun(m::DiagnosticsRunParams) -> m::DiagnosticsResult;
@@ -388,5 +410,18 @@ api_namespaces! {
     }
     redaction => RedactionApi, "redaction" {
         request => "redaction.request", RedactionRequest(m::RedactionRequestParams) -> m::RedactionRequestResult;
+    }
+    memory => MemoryApi, "memory" {
+        list => "memory.list", MemoryList(m::MemoryListParams) -> m::MemoryListResult;
+        get => "memory.get", MemoryGet(m::MemoryGetParams) -> m::MemoryResult;
+        save => "memory.save", MemorySave(m::MemorySaveParams) -> m::MemorySaveResult;
+        update => "memory.update", MemoryUpdate(m::MemoryUpdateParams) -> m::MemoryResult;
+        delete => "memory.delete", MemoryDelete(m::MemoryDeleteParams) -> m::MemoryResult;
+        restore => "memory.restore", MemoryRestore(m::MemoryRestoreParams) -> m::MemoryResult;
+        revisions => "memory.revisions", MemoryRevisions(m::MemoryRevisionsParams) -> m::MemoryRevisionsResult;
+        link => "memory.link", MemoryLink(m::MemoryLinkParams) -> m::MemoryResult;
+        changes => "memory.changes", MemoryChanges(m::MemoryChangesParams) -> m::MemoryChangesResult;
+        export => "memory.export", MemoryExport(m::MemoryExportParams) -> m::MemoryExportResult;
+        import => "memory.import", MemoryImport(m::MemoryImportParams) -> m::MemoryImportResult;
     }
 }

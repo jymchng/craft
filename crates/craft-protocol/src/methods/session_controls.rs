@@ -9,8 +9,8 @@
 //! |---|---|
 //! | `set_model` | Validated provider / model / reasoning-effort override, persisted in the session configuration and applied from the **next** turn (an in-flight turn keeps its model). |
 //! | `compact` | Queues a *compaction turn* that summarizes the older conversation through the normal runtime path. History is never deleted. |
-//! | `context` | What the next request will look like: model window, last request size, compaction threshold, active summary. Only measured numbers; `null` when unknown. |
-//! | `usage` | Token and cost totals of the session from the durable usage records. |
+//! | `context` | What the next request will look like: model window, last request size, compaction threshold (fraction and tokens), active summary, and the per-category breakdown of the last request. Measured numbers, or the runtime's estimates labelled `estimated: true`; absent when unknown. |
+//! | `usage` | Token and cost totals of the session from the durable usage records; `priced` / `price_source` say whether the cost is known. |
 
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
@@ -167,6 +167,75 @@ pub struct SessionContextResult {
     /// The most recent compaction, when one exists.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub last_compaction: Option<CompactionSummary>,
+    /// Input tokens (system prompt, tools and conversation) above which the
+    /// context engine compacts automatically: `compaction_threshold` of the
+    /// input budget plus the fixed overhead, as the engine computed it for
+    /// the most recent request. Absent before the first request, when that
+    /// request used another model than `model_id`, and when the strategy
+    /// never compacts automatically. "N% left until auto-compact" is
+    /// `1 - last_input_tokens / auto_compact_at_tokens`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub auto_compact_at_tokens: Option<u64>,
+    /// How the most recent request filled the window (`/context`). Absent
+    /// before the first request and for requests recorded before the
+    /// breakdown existed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub breakdown: Option<ContextBreakdown>,
+}
+
+wire_enum!(
+    /// A part of the context window in [`ContextBreakdown`].
+    ContextCategoryKind {
+        /// Agent instructions and the rest of the system prompt.
+        System => "system",
+        /// Tool definitions.
+        Tools => "tools",
+        /// Skill instructions.
+        Skills => "skills",
+        /// Project instruction files (`AGENTS.md`, `CLAUDE.md`, ...).
+        Memory => "memory",
+        /// Conversation messages, including expanded file references.
+        Messages => "messages",
+        /// Compaction summaries standing in for older conversation.
+        Summary => "summary",
+        /// Output reservation and safety margin (never used by input).
+        Reserved => "reserved",
+        /// What is left.
+        Free => "free",
+    }
+);
+
+/// One category of a [`ContextBreakdown`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ContextCategory {
+    /// Category.
+    pub category: ContextCategoryKind,
+    /// Tokens.
+    pub tokens: u64,
+    /// The number is the runtime's estimate (its token counter), not a
+    /// provider-reported count.
+    pub estimated: bool,
+}
+
+/// How one request filled the context window. The categories, in the
+/// order `system`, `tools`, `skills`, `memory`, `messages`, `summary`,
+/// `reserved`, `free`, sum to `context_window`: `free` absorbs the rest. When
+/// the estimated input plus the reservation exceed the window, `free` is `0`
+/// and the sum is larger than the window.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ContextBreakdown {
+    /// Effective window in tokens (model window capped by the session).
+    pub context_window: u64,
+    /// The categories.
+    pub categories: Vec<ContextCategory>,
+    /// At least one category is an estimate.
+    pub estimated: bool,
+    /// Model of the request the breakdown describes.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub model_id: Option<String>,
+    /// When that request started.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub measured_at: Option<DateTime<Utc>>,
 }
 
 /// Usage of one provider / model pair.
@@ -178,10 +247,52 @@ pub struct ModelUsage {
     pub model_id: String,
     /// Tokens.
     pub tokens: TokenUsage,
-    /// Cost in micro-USD.
+    /// Cost in micro-USD. Meaningful only when `priced`.
     pub cost_micros: u64,
     /// Provider requests.
     pub requests: u64,
+    /// Every request of this row has a known price. `false` with
+    /// `cost_micros: 0` means "unknown", never "free". Servers before this
+    /// field omit it (read as `false`: unknown).
+    #[serde(default)]
+    pub priced: bool,
+    /// What priced the requests (`cost_estimator`, `legacy` for records
+    /// written before sources were recorded, `mixed` when they differ).
+    /// Absent when nothing is priced.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub price_source: Option<String>,
+    /// Requests without a known price.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub unpriced_requests: u64,
+}
+
+#[allow(clippy::trivially_copy_pass_by_ref)]
+fn is_zero(n: &u64) -> bool {
+    *n == 0
+}
+
+/// Params of `session.usage`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SessionUsageParams {
+    /// Session.
+    pub session_id: SessionId,
+    /// Also return the roll-up of every descendant session (children,
+    /// grandchildren, ...) in `children`. Default `false`.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub include_children: bool,
+}
+
+/// Usage rolled up over the descendants of a session.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ChildrenUsage {
+    /// Tokens of every descendant's turns.
+    pub total_tokens: u64,
+    /// Cost of every descendant's turns, in micro-USD.
+    pub cost_micros: u64,
+    /// Descendant sessions counted.
+    pub sessions: u32,
+    /// Of those, the ones still working.
+    pub active_sessions: u32,
 }
 
 /// Result of `session.usage`.
@@ -191,11 +302,27 @@ pub struct SessionUsageResult {
     pub session_id: SessionId,
     /// Totals over every recorded provider request of the session.
     pub tokens: TokenUsage,
-    /// Total cost in micro-USD (1 USD = 1 000 000).
+    /// Total cost in micro-USD (1 USD = 1 000 000) of the priced requests.
     pub cost_micros: u64,
     /// Number of recorded provider requests.
     pub requests: u64,
+    /// Every request has a known price, so `cost_micros` is the full cost.
+    /// `false` with `cost_micros: 0` means the cost is unknown (no price
+    /// table for the model), not zero. Servers before this field omit it.
+    #[serde(default)]
+    pub priced: bool,
+    /// What priced the requests (`cost_estimator`, `legacy`, or `mixed`);
+    /// absent when nothing is priced.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub price_source: Option<String>,
+    /// Requests without a known price (their cost is not in `cost_micros`).
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub unpriced_requests: u64,
     /// The same totals per provider and model, sorted by provider then model.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub by_model: Vec<ModelUsage>,
+    /// Roll-up of the descendants (only with `include_children`). The
+    /// session's own totals above never include them.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub children: Option<ChildrenUsage>,
 }

@@ -38,6 +38,7 @@ use serde_json::Value;
 use tokio::sync::mpsc;
 use tokio_util::sync::CancellationToken;
 
+use crate::background::{BackgroundHost, PromotionRegistry};
 use crate::error::ToolError;
 
 /// How a tool runs.
@@ -431,6 +432,10 @@ pub struct ToolExecContext {
     pub process_manager: Option<Arc<ProcessManager>>,
     /// Redactor for anything the tool surfaces itself.
     pub redactor: Arc<Redactor>,
+    /// The control plane's background-work service, when configured.
+    pub background: Option<Arc<dyn BackgroundHost>>,
+    /// Where a waiting body registers to be movable to the background.
+    pub promotions: Option<Arc<PromotionRegistry>>,
 }
 
 impl fmt::Debug for ToolExecContext {
@@ -611,6 +616,21 @@ pub trait Tool: Send + Sync + fmt::Debug {
     fn file_effect(&self, args: &Value, workspace_root: &Path) -> Option<FileEffect> {
         let _ = (args, workspace_root);
         None
+    }
+
+    /// Workspace files this call reads or changes (absolute, resolved against
+    /// the workspace root), reported on a successful outcome so that the
+    /// runtime can activate nested instruction files and path-scoped rules
+    /// (docs/architecture/memory.md). Called with **validated** arguments.
+    ///
+    /// The default is the paths of [`file_effect`](Self::file_effect); a tool
+    /// that only reads a named file (such as `fs_read`) overrides it. Shell
+    /// commands report nothing: what they touch is not known.
+    fn touched_paths(&self, args: &Value, workspace_root: &Path) -> Vec<std::path::PathBuf> {
+        match self.file_effect(args, workspace_root) {
+            Some(FileEffect::Paths(paths)) => paths,
+            Some(FileEffect::Unrestorable { .. }) | None => Vec::new(),
+        }
     }
 }
 

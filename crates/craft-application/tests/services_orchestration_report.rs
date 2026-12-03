@@ -452,6 +452,7 @@ async fn delegating_to_an_existing_child_runs_a_new_delegation() {
         input_context: DelegationContext::default(),
         output_contract: OutputContract::default(),
         delivery: ResultDelivery::Notify,
+        timeout_secs: None,
     };
     // Busy: the first delegation is still active.
     let busy = svc
@@ -493,6 +494,7 @@ async fn delegating_to_an_existing_child_runs_a_new_delegation() {
                 input_context: DelegationContext::default(),
                 output_contract: OutputContract::default(),
                 delivery: ResultDelivery::Notify,
+                timeout_secs: None,
             },
         )
         .await

@@ -8,14 +8,17 @@
 //! dispatcher is tested without a server and the runner without a UI.
 
 use craft_protocol::dto::{
-    ApprovalRequest, ApprovalScope, Attachment, DecisionKind, ExecutionMode, ModelInfo, Process,
-    Session, SessionSnapshot, SessionTreeNode, TranscriptEntry, Turn, Workspace,
+    ApprovalRequest, ApprovalScope, Attachment, DecisionKind, ExecutionMode, HubPreferences,
+    ModelInfo, PermissionMode, PolicyScope, Process, Session, SessionSnapshot, SessionTreeNode,
+    SkillActivation, TranscriptEntry, Turn, Workspace,
 };
-use craft_protocol::ids::{ApprovalId, SessionId, TurnId, WorkspaceId};
+use craft_protocol::ids::{ApprovalId, PolicyId, SessionId, SubscriptionId, TurnId, WorkspaceId};
 use craft_protocol::methods::{
-    RewindMode, SessionCompactResult, SessionContextResult, SessionCreateParams,
-    SessionRewindResult, SessionSetModelResult, SessionUsageResult, TurnCheckpoint,
-    WorkspaceDiffResult, WorkspaceListFilesResult, WorkspaceStatusResult,
+    FeedReplayResult, HubPreferencesResult, InputReference, PermissionDecisionResult,
+    PermissionListPoliciesResult, RewindMode, SessionCompactResult, SessionContextResult,
+    SessionCreateParams, SessionMarkSeenResult, SessionRewindResult, SessionSetModelResult,
+    SessionUsageResult, SkillListResult, TurnCheckpoint, WorkspaceDiffResult,
+    WorkspaceListFilesResult, WorkspaceStatusResult,
 };
 
 use crate::events::TuiFailure;
@@ -105,6 +108,10 @@ pub enum ClientRequest {
         key: String,
         /// The message.
         text: String,
+        /// Skills the user activated for this turn (`/<skill-name>`).
+        skills: Vec<SkillActivation>,
+        /// The `@path` mentions the daemon expands into the model context.
+        references: Vec<InputReference>,
     },
     /// `turn.steer`.
     Steer {
@@ -266,6 +273,73 @@ pub enum ClientRequest {
         /// Restrict to these paths.
         paths: Vec<String>,
     },
+    /// `feed.subscribe`: the daemon-wide feed for the agent hub. Answered
+    /// once subscribed; the batches follow as `AppEvent::Feed` tagged with
+    /// this request's id until the feed is stopped (`Effect::StopFeed`) or
+    /// replaced by another `FeedSubscribe`.
+    FeedSubscribe {
+        /// Resume after this feed sequence (`None`: live from the head).
+        after: Option<u64>,
+        /// `workspace_path_prefix` filter.
+        workspace_prefix: Option<String>,
+    },
+    /// `feed.replay`: one page of the feed (transports that cannot push).
+    FeedReplay {
+        /// Read after this feed sequence (`None`: from the retained start).
+        after: Option<u64>,
+        /// Most entries.
+        limit: u32,
+        /// `workspace_path_prefix` filter.
+        workspace_prefix: Option<String>,
+    },
+    /// `session.mark_seen`: the user looked at the session up to `sequence`.
+    MarkSeen {
+        /// The session.
+        session_id: SessionId,
+        /// Seen up to here (`None`: the session's head).
+        sequence: Option<u64>,
+    },
+    /// `hub.preferences.get`.
+    GetHubPreferences,
+    /// `hub.preferences.set` with compare-and-set on `expected_revision`.
+    SetHubPreferences {
+        /// The complete new preferences.
+        preferences: HubPreferences,
+        /// The revision they were made against.
+        expected_revision: u64,
+        /// Local edits included (they are dropped once accepted).
+        edits: usize,
+    },
+    /// `session.set_permission_mode`.
+    SetPermissionMode {
+        /// The session.
+        session_id: SessionId,
+        /// The mode asked for.
+        mode: PermissionMode,
+    },
+    /// `permission.list_policies`, every page (bounded).
+    ListPolicies {
+        /// The session.
+        session_id: SessionId,
+    },
+    /// `permission.update_policy` removing one grant.
+    RevokePolicy {
+        /// The session the listing belongs to.
+        session_id: SessionId,
+        /// Where the grant applies.
+        scope: PolicyScope,
+        /// The scoped resource (session, workspace or project id).
+        scope_id: Option<String>,
+        /// The grant.
+        policy_id: PolicyId,
+    },
+    /// `skill.list` with the session's workspace.
+    ListSkills {
+        /// The session (`None`: user-level and built-in skills only).
+        session_id: Option<SessionId>,
+    },
+    /// A request of the child-agent surfaces (`agent.*`, messaging a child).
+    Subagent(super::subagents::SubagentRequest),
 }
 
 impl ClientRequest {
@@ -302,6 +376,14 @@ impl ClientRequest {
             Self::ListFiles { .. } => "files",
             Self::WorkspaceStatus { .. } => "workspace status",
             Self::WorkspaceDiff { .. } => "diff",
+            Self::FeedSubscribe { .. } | Self::FeedReplay { .. } => "agent feed",
+            Self::MarkSeen { .. } => "seen marker",
+            Self::GetHubPreferences | Self::SetHubPreferences { .. } => "hub preferences",
+            Self::SetPermissionMode { .. } => "permission mode",
+            Self::ListPolicies { .. } => "permission rules",
+            Self::RevokePolicy { .. } => "revoke",
+            Self::ListSkills { .. } => "skills",
+            Self::Subagent(request) => request.label(),
         }
     }
 
@@ -328,7 +410,12 @@ impl ClientRequest {
                 | Self::ListFiles { .. }
                 | Self::WorkspaceStatus { .. }
                 | Self::WorkspaceDiff { .. }
-        )
+                | Self::FeedSubscribe { .. }
+                | Self::FeedReplay { .. }
+                | Self::GetHubPreferences
+                | Self::ListPolicies { .. }
+                | Self::ListSkills { .. }
+        ) || matches!(self, Self::Subagent(request) if request.is_read())
     }
 
     /// True for periodic background refreshes, which are not shown as
@@ -349,7 +436,14 @@ impl ClientRequest {
                 | Self::SessionContext { .. }
                 | Self::SessionUsage { .. }
                 | Self::ListFiles { .. }
-        )
+                | Self::FeedSubscribe { .. }
+                | Self::FeedReplay { .. }
+                | Self::MarkSeen { .. }
+                | Self::GetHubPreferences
+                | Self::SetHubPreferences { .. }
+                | Self::ListPolicies { .. }
+                | Self::ListSkills { .. }
+        ) || matches!(self, Self::Subagent(request) if request.is_read())
     }
 }
 
@@ -431,6 +525,39 @@ pub enum ResponseData {
     GitStatus(Box<WorkspaceStatusResult>),
     /// `WorkspaceDiff`.
     Diff(Box<WorkspaceDiffResult>),
+    /// `FeedSubscribe`: the subscription is open.
+    FeedSubscribed {
+        /// The subscription.
+        subscription_id: SubscriptionId,
+        /// Coverage starts after this feed sequence.
+        after: u64,
+        /// Replay batches cover up to here.
+        replayed_through: u64,
+    },
+    /// `FeedReplay`.
+    FeedPage(Box<FeedReplayResult>),
+    /// `MarkSeen`.
+    Seen(Box<SessionMarkSeenResult>),
+    /// `GetHubPreferences`, `SetHubPreferences`.
+    HubPreferences(Box<HubPreferencesResult>),
+
+    /// `DecideApproval`, with what became of a requested grant.
+    Decided(Box<PermissionDecisionResult>),
+    /// `SetPermissionMode` (the session after the change).
+    PermissionModeSet(Box<Session>),
+    /// `ListPolicies`.
+    Policies {
+        /// The rules (pages concatenated).
+        result: Box<PermissionListPoliciesResult>,
+        /// More rules exist than were loaded.
+        truncated: bool,
+    },
+    /// `RevokePolicy`.
+    Revoked,
+    /// `ListSkills`.
+    Skills(Box<SkillListResult>),
+    /// `Subagent`.
+    Subagent(super::subagents::SubagentResponse),
 }
 
 /// The answer to a [`ClientRequest`].

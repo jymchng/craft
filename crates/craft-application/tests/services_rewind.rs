@@ -83,6 +83,7 @@ impl World {
                     idempotency_key: None,
                     queue_if_busy: true,
                     skills: Vec::new(),
+                    file_references: Vec::new(),
                 },
             )
             .await

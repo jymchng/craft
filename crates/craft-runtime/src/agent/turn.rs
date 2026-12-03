@@ -72,6 +72,9 @@ pub(crate) struct TurnRun<'a> {
     /// Tools declared by the turn's activated skills (`allowed-tools`). Only
     /// ever narrows [`Self::tool_specs`]; fixed for the whole turn.
     pub(crate) skill_tool_limit: Option<BTreeSet<ToolId>>,
+    /// Files the last tool batch touched, waiting for on-demand instruction
+    /// activation (see `instructions.rs`).
+    pub(crate) touched: Vec<super::instructions::Touched>,
 }
 
 pub(crate) async fn run_turn(
@@ -110,10 +113,16 @@ impl<'a> TurnRun<'a> {
                 e.is_transient(),
             )
         })?;
-        let profile = r
-            .agents
-            .resolve(session.config.agent_profile.as_ref())
-            .clone();
+        // A delegated child runs the definition snapshotted at spawn (custom
+        // `.claude/agents` definitions included); everything else resolves
+        // its profile from the runner's registry.
+        let profile = match session.config.agent_definition.as_deref() {
+            Some(definition) => AgentProfile::from(definition),
+            None => r
+                .agents
+                .resolve(session.config.agent_profile.as_ref())
+                .clone(),
+        };
         let model = session
             .config
             .model
@@ -245,6 +254,7 @@ impl<'a> TurnRun<'a> {
             batch_streak: 0,
             interrupted_attempt: None,
             skill_tool_limit,
+            touched: Vec::new(),
         })
     }
 
@@ -297,6 +307,7 @@ impl<'a> TurnRun<'a> {
             );
 
             let (built, specs) = self.build_context().await?;
+            self.acknowledge_messages().await?;
             let output = self
                 .call_model(&built, &specs)
                 .instrument(span.clone())
@@ -326,18 +337,22 @@ impl<'a> TurnRun<'a> {
             self.run_tool_batch(pending, &specs)
                 .instrument(span)
                 .await?;
+            self.activate_instructions().await?;
         }
     }
 
     /// Iteration, budget and duration guards.
     fn check_limits(&self) -> Flow<()> {
-        if self.iteration >= self.r.config.max_iterations {
+        let max_iterations = self
+            .profile
+            .max_iterations
+            .map_or(self.r.config.max_iterations, |m| {
+                m.min(self.r.config.max_iterations)
+            });
+        if self.iteration >= max_iterations {
             return Err(Stop::failed(
                 "iteration_limit_exceeded",
-                format!(
-                    "the turn reached the limit of {} model round trips",
-                    self.r.config.max_iterations
-                ),
+                format!("the turn reached the limit of {max_iterations} model round trips"),
                 false,
             ));
         }
@@ -386,8 +401,11 @@ impl<'a> TurnRun<'a> {
         };
         let perms = &self.session.config.tool_permissions;
         let allow: Option<&BTreeSet<_>> = self.profile.tool_allow_list.as_ref();
+        let deny = &self.profile.tool_deny_list;
         let mut specs = self.r.tools.definitions(&scope);
-        specs.retain(|s| perms.permits(&s.id) && allow.is_none_or(|a| a.contains(&s.id)));
+        specs.retain(|s| {
+            perms.permits(&s.id) && allow.is_none_or(|a| a.contains(&s.id)) && !deny.contains(&s.id)
+        });
         // Skills may only narrow: intersect with their declared tools, unless
         // the declaration names none of the allowed tools (a skill written
         // for another harness), in which case it is ignored.
@@ -398,6 +416,17 @@ impl<'a> TurnRun<'a> {
         }
         specs.sort_by(|a, b| a.name.cmp(&b.name));
         specs
+    }
+
+    /// What contributors and the instruction activator see for this turn.
+    pub(crate) fn contribution_context(&self) -> ContributionContext {
+        ContributionContext {
+            session_id: self.io.session_id,
+            workspace: self.assignment.workspace.clone(),
+            agent_id: self.profile.id.clone(),
+            latest_user_text: self.latest_user_text(),
+            requested_skills: self.assignment.activated_skills.clone(),
+        }
     }
 
     fn latest_user_text(&self) -> String {
@@ -417,16 +446,7 @@ impl<'a> TurnRun<'a> {
         let snippets = self
             .r
             .context
-            .gather_snippets(
-                &ContributionContext {
-                    session_id: self.io.session_id,
-                    workspace: self.assignment.workspace.clone(),
-                    agent_id: self.profile.id.clone(),
-                    latest_user_text: self.latest_user_text(),
-                    requested_skills: self.assignment.activated_skills.clone(),
-                },
-                &self.profile.skills,
-            )
+            .gather_snippets(&self.contribution_context(), &self.profile.skills)
             .await;
         let strategy = self.session.config.context.compaction;
         let summarizer = ProviderSummarizer::new(

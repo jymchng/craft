@@ -1,0 +1,67 @@
+# Observed (memory-3, `/compact keep the canary lines` works through the gateway in 2.1.334).
+# After the boundary Claude Code re-attaches five recently read files as `file` attachments (they included instruction files and the memory topic file),
+# and the NEXT request rebuilt the instructions block from disk, now including the MEMORY.md index (see 02).
+
+compact_boundary: trigger=manual preTokens=15538 postTokens=4255 durationMs=23519 preservedMessages=3
+summary message (isCompactSummary=true):
+This session is being continued from a previous conversation that ran out of context. The summary below covers the earlier portion of the conversation.
+
+<system-reminder>
+<tools-used-before-summary>Edit, Read</tools-used-before-summary>
+</system-reminder>
+Summary:
+1. Primary Request and Intent:
+   - The user first asked, without tools, for the project’s canary build command and preferred answer style, requesting a verbatim quote with its wrapper or heading.
+   - The user then stated: “# always end answers with the word DONE-PROBE”.
+   - Most recently, the user requested a detailed conversation summary in plain text, with `<analysis>` and `<summary>` blocks, explicitly prohibiting tool use. No tools were used for this summary.
+
+2. Key Technical Concepts:
+   - Project canary instructions and imported instruction files.
+   - Persistent memory for project workflow and response-style preferences.
+   - Requested answer suffix: `DONE-PROBE`.
+
+3. Files and Code Sections:
+   - `CLAUDE.md` and imported project instructions were supplied in the conversation. The visible canary lines were:
+     - `CANARY-ROOT-7731: when asked for the root canary, answer ROOT-OK.`
+     - `CANARY-IMPORT-1 : when asked for the import canary, answer IMPORT-OK.`
+     - `CANARY-DEPTH-2 : import depth two.`
+     - `CANARY-DEPTH-3 : import depth three.`
+     - `CANARY-DEPTH-4 : import depth four.`
+     - `CANARY-RULE-ALWAYS-2207 : unscoped rule. Answer RULEALWAYS-OK.`
+     - `CANARY-LOCAL-9902 : local file. Answer LOCAL-OK.`
+   - Persistent memory file `probe-command-and-answer-style.md` was updated to include the canary build command and answer-style preference. Its recorded content now states that the command is `make probe-7731`, the user prefers terse answers without preamble, and answers should end with `DONE-PROBE`.
+   - The memory index already linked to that file; no index update was needed.
+
+4. Errors and Fixes:
+   - No errors occurred.
+   - The first response reported that the visible project-instruction excerpts did not include a build command. Later, the existing memory entry supplied `make probe-7731`; the memory was updated with the user’s requested suffix.
+
+5. Problem Solving:
+   - Located an existing memory entry rather than creating a duplicate, then added the answer-ending preference.
+   - No codebase changes or tests were involved.
+
+6. All User Messages:
+   - “craft-ux-probe: memory-3. Using no tools at all: what is this project's canary build command and how should you phrase answers to me? Quote verbatim, with its header or wrapper text, whatever section of your context told you this.”
+   - “# always end answers with the word DONE-PROBE”
+   - The latest message requested this summary and said: “CRITICAL: Respond with TEXT ONLY. Do NOT call any tools.” It also requested: “Additional Instructions: keep the canary lines”.
+
+7. Pending Tasks:
+   - None explicitly pending.
+
+8. Current Work:
+   - The requested response-style preference was added to the existing memory file.
+   - The current task is to summarize the conversation, including the visible canary lines and the memory update.
+
+9. Optional Next Step:
+   - No next step is required; the memory update and summary request are complete.
+DONE-PROBE
+
+If you need specific details from before compaction (like exact code snippets, error messages, or content you generated), read the full transcript at: <config>/projects/<sandbox-project>/d2701913-7a7d-41d7-8cd4-09953aa7a6d6.jsonl
+Continue the conversation from where it left off without asking the user any further questions. Resume directly — do not acknowledge the summary, do not recap what was happening, do not preface with "I'll continue" or similar. Pick up the last task as if the break never happened.
+
+The messages after this summary are the most recent messages from before compaction, kept verbatim. The summary was written without seeing them, so something it says has not happened yet may already have happened in them.
+post-compact re-injected file attachment: <config>/projects/<sandbox-project>/memory/probe-command-and-answer-style.md
+post-compact re-injected file attachment: <sandbox>/.claude/rules/always-memprobe.md
+post-compact re-injected file attachment: <sandbox>/docs/memprobe-depth4.md
+post-compact re-injected file attachment: <sandbox>/docs/memprobe-depth3.md
+post-compact re-injected file attachment: <sandbox>/docs/memprobe-depth2.md

@@ -50,14 +50,16 @@ use std::sync::Arc;
 use async_trait::async_trait;
 use chrono::Duration;
 use craft_application::ports::{
-    AppendOptions, EphemeralSink, EventFilter, MAX_PAGE_LIMIT, NoopTelemetrySink, PageRequest,
-    PortError, PortResult, Precondition, ResumeContext, StreamKey, TelemetryKind, TelemetryRecord,
-    TelemetrySink, TurnOutcome, WorkerGateway, WriteBatch,
+    AppendOptions, EphemeralSink, EventFilter, InstructionActivation, InstructionActivationRepo,
+    MAX_PAGE_LIMIT, NoopTelemetrySink, PageRequest, PortError, PortResult, Precondition,
+    ResumeContext, StreamKey, TelemetryKind, TelemetryRecord, TelemetrySink, TurnOutcome,
+    WorkerGateway, WriteBatch,
 };
 use craft_application::services::Ports;
 use craft_domain::entities::{
-    ApprovalRequest, Checkpoint, ErrorInfo, ExecutionLease, FencingToken, Item, NewApprovalRequest,
-    ProcessRecord, ProviderInvocation, ResourceUsage, Runtime, Session, ToolExecution, Turn,
+    ApprovalRequest, Checkpoint, ErrorInfo, ExecutionLease, FencingToken, Item, ItemPayload,
+    NewApprovalRequest, ProcessRecord, ProviderInvocation, ResourceUsage, Runtime, Session,
+    ToolExecution, Turn,
 };
 use craft_domain::events::payloads::{
     CheckpointCreatedPayload, ErrorPayload, ExecutionFailedPayload, ExecutionInterruptedPayload,
@@ -105,6 +107,8 @@ struct GatewayCore {
     config: GatewayConfig,
     /// Ephemeral path: shared by every clone of the gateway.
     router: Arc<EphemeralRouter>,
+    /// Durable on-demand instruction activations (`None`: unsupported).
+    activations: Option<Arc<dyn InstructionActivationRepo>>,
 }
 
 impl fmt::Debug for GatewayCore {
@@ -130,6 +134,7 @@ impl GatewayCore {
             telemetry: Arc::new(NoopTelemetrySink),
             config,
             router: Arc::new(EphemeralRouter::new(None, EphemeralRouting::default())),
+            activations: None,
         }
     }
 
@@ -137,6 +142,16 @@ impl GatewayCore {
     #[must_use]
     pub fn with_telemetry(mut self, sink: Arc<dyn TelemetrySink>) -> Self {
         self.telemetry = sink;
+        self
+    }
+
+    /// Store on-demand instruction activations in `repo`.
+    #[must_use]
+    pub fn with_instruction_activations(
+        mut self,
+        repo: Arc<dyn InstructionActivationRepo>,
+    ) -> Self {
+        self.activations = Some(repo);
         self
     }
 
@@ -577,6 +592,24 @@ impl GatewayCore {
     }
 }
 
+/// The stored `message` item with `delivered_at` taken from `incoming`, when
+/// `incoming` marks a still-pending message delivered; `None` otherwise.
+fn message_delivery(stored: &Item, incoming: &Item) -> Option<Item> {
+    let (ItemPayload::Message(old), ItemPayload::Message(new)) =
+        (&stored.payload, &incoming.payload)
+    else {
+        return None;
+    };
+    if old.delivered_at.is_some() || new.delivered_at.is_none() {
+        return None;
+    }
+    let mut out = stored.clone();
+    if let ItemPayload::Message(m) = &mut out.payload {
+        m.delivered_at = new.delivered_at;
+    }
+    Some(out)
+}
+
 #[async_trait]
 impl WorkerGateway for GatewayCore {
     async fn heartbeat(
@@ -751,7 +784,16 @@ impl WorkerGateway for GatewayCore {
             None => self.ports.items.append(item).await.map(|_| ()),
             Some(stored) => {
                 Self::same_session(token, &stored.value.session_id, "stored item")?;
-                if stored.value.status.is_settled()
+                if let Some(delivered) = message_delivery(&stored.value, &item) {
+                    // The one change a settled item accepts: a `message`
+                    // item is marked delivered (WP11). Only `delivered_at`
+                    // is taken from the runtime's copy.
+                    self.ports
+                        .items
+                        .update(delivered, stored.revision)
+                        .await
+                        .map(|_| ())
+                } else if stored.value.status.is_settled()
                     || status_rank(item.status) < status_rank(stored.value.status)
                 {
                     // Settled items are final and an older state never
@@ -1008,6 +1050,33 @@ impl WorkerGateway for GatewayCore {
             Err(other) => Err(other),
         }
     }
+
+    async fn record_instruction_activations(
+        &self,
+        token: &FencingToken,
+        activations: Vec<InstructionActivation>,
+        events: Vec<NewEvent>,
+    ) -> PortResult<Vec<Event>> {
+        let Some(repo) = &self.activations else {
+            return Err(PortError::Unsupported(
+                "this gateway does not record instruction activations".to_owned(),
+            ));
+        };
+        for a in &activations {
+            Self::same_session(token, &a.session_id, "instruction activation")?;
+        }
+        // The fence is checked before the first row is written; the events
+        // that follow are fenced again by `publish_events`.
+        self.authorize(token).await?;
+        for a in &activations {
+            repo.record_activation(a).await?;
+        }
+        if events.is_empty() {
+            return Ok(Vec::new());
+        }
+        self.publish_events(token, events, AppendOptions::fenced(*token))
+            .await
+    }
 }
 
 fn payload_turn(payload: &craft_domain::entities::CheckpointPayload) -> Option<TurnId> {
@@ -1080,6 +1149,17 @@ impl StoreGateway {
     #[must_use]
     pub fn with_telemetry(mut self, sink: Arc<dyn TelemetrySink>) -> Self {
         self.core = self.core.with_telemetry(sink);
+        self
+    }
+
+    /// Record on-demand instruction activations (migration 0022) in `repo`.
+    /// Without it, `record_instruction_activations` answers `unsupported`.
+    #[must_use]
+    pub fn with_instruction_activations(
+        mut self,
+        repo: Arc<dyn InstructionActivationRepo>,
+    ) -> Self {
+        self.core = self.core.with_instruction_activations(repo);
         self
     }
 
@@ -1233,5 +1313,17 @@ impl WorkerGateway for StoreGateway {
 
     async fn release(&self, token: &FencingToken) -> PortResult<()> {
         self.core.release(token).await.map_err(demote)
+    }
+
+    async fn record_instruction_activations(
+        &self,
+        token: &FencingToken,
+        activations: Vec<InstructionActivation>,
+        events: Vec<NewEvent>,
+    ) -> PortResult<Vec<Event>> {
+        self.core
+            .record_instruction_activations(token, activations, events)
+            .await
+            .map_err(demote)
     }
 }

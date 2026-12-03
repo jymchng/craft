@@ -9,6 +9,7 @@
 //! | any session's turn ends | wake the parent for `await_in_turn` results the turn did not consume; cancel the children of a cancelled turn ([`OrchestrationService::parent_turn_ended`]) |
 //! | `turn.completed` | start a follow-up turn for steering input that arrived too late ([`TurnService::follow_up_steers`]) |
 //! | `session.status.changed` to `cancelled` | settle the child's delegation; cancel the session's own children (cascade) |
+//! | a turn ends with nothing queued, or the session is cancelled | fire its `notify_when_idle` subscriptions ([`MessagingService::session_settled`]) |
 //!
 //! # Delivery guarantee
 //!
@@ -35,15 +36,18 @@ use craft_domain::state::{SessionStatus, TurnStatus};
 
 use super::error::{ErrorKind, ServiceError, ServiceResult};
 use super::hub::SubscriptionHub;
+use super::messaging::MessagingService;
 use super::orchestration::OrchestrationService;
 use super::relay::{RelaySink, RelaySinkError};
 use super::turn::TurnService;
+use crate::ports::EphemeralSink;
 
 /// Applies the follow-ups of terminal turn / session events (module docs).
 #[derive(Debug, Clone)]
 pub struct SettlementReactor {
     orchestration: OrchestrationService,
     turns: TurnService,
+    messaging: Option<MessagingService>,
 }
 
 /// One follow-up derived from an event.
@@ -64,7 +68,15 @@ impl SettlementReactor {
         Self {
             orchestration,
             turns,
+            messaging: None,
         }
+    }
+
+    /// Also fire idle notices (`notify_when_idle`) when sessions settle.
+    #[must_use]
+    pub fn with_messaging(mut self, messaging: MessagingService) -> Self {
+        self.messaging = Some(messaging);
+        self
     }
 
     /// Apply the follow-ups of `events` (commit order). Transient failures
@@ -105,12 +117,20 @@ impl SettlementReactor {
                 if status == TurnStatus::Completed {
                     self.turns.follow_up_steers(&turn).await?;
                 }
+                if status != TurnStatus::Interrupted
+                    && let Some(m) = &self.messaging
+                {
+                    m.session_settled(&session).await?;
+                }
             }
             Trigger::SessionCancelled(session) => {
                 self.orchestration.report_child(&session).await?;
                 self.orchestration
                     .parent_session_cancelled(&session)
                     .await?;
+                if let Some(m) = &self.messaging {
+                    m.session_settled(&session).await?;
+                }
             }
         }
         Ok(())
@@ -159,10 +179,34 @@ impl ReactingSink {
     }
 }
 
+impl ReactingSink {
+    /// Offer `agent.progress` for the children's tool calls in `events` to
+    /// the parents' live watchers (best effort; see
+    /// [`OrchestrationService::progress_for`]).
+    async fn progress(&self, events: &[Event]) {
+        for event in events {
+            match self.reactor.orchestration.progress_for(event).await {
+                Ok(Some(update)) => {
+                    if let Err(e) = self.hub.offer(update) {
+                        tracing::debug!(component = "application", error = ?e, "agent.progress refused");
+                    }
+                }
+                Ok(None) => {}
+                Err(e) => tracing::debug!(
+                    component = "application",
+                    error = %e,
+                    "agent.progress skipped"
+                ),
+            }
+        }
+    }
+}
+
 #[async_trait]
 impl RelaySink for ReactingSink {
     async fn deliver(&self, events: &[Event]) -> Result<(), RelaySinkError> {
         self.hub.deliver(events).await?;
+        self.progress(events).await;
         self.reactor
             .react(events)
             .await

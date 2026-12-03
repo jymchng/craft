@@ -156,6 +156,26 @@ impl TurnIo {
         Ok(persisted)
     }
 
+    /// Record on-demand instruction activations and their
+    /// `instructions.loaded` events through the fenced gateway.
+    pub(crate) async fn record_instruction_activations(
+        &mut self,
+        activations: Vec<craft_application::ports::InstructionActivation>,
+        events: Vec<NewEvent>,
+    ) -> Flow<()> {
+        self.guard()?;
+        let token = self.token;
+        let r = self
+            .gateway
+            .record_instruction_activations(&token, activations, events)
+            .await;
+        let persisted = self.check(r, "record instruction activations")?;
+        if let Some(last) = persisted.iter().map(|e| e.sequence).max() {
+            self.last_sequence = Some(self.last_sequence.map_or(last, |s| s.max(last)));
+        }
+        Ok(())
+    }
+
     /// Insert a new item. The caller built it with `self.next_ordinal`; a
     /// collision with a concurrent appender bumps the ordinal and retries.
     pub(crate) async fn insert_item(&mut self, mut item: Item) -> Flow<Item> {

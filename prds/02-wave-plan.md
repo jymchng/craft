@@ -349,6 +349,17 @@ The TUI work for `/model`, `/compact`, `/context`, `/usage`, `@` and `/diff` is 
 6. Typed items for compaction requests and summaries, replacing the markers inside `status_update`.
 7. A durable record of a skipped compaction. Today `context.compaction_skipped` is event-only.
 
+**2026-12-02: gaps 1-7 closed** (protocol version 1, additive; no new event type, no storage migration):
+1. `turn.start` `input.references`: `file_reference` `{path, range?}`, at most 16. The control plane reads each once at submit time through the executor's path policy and stores the content on the user message; the wire item carries `file_references` without content. The TUI sends listed `@path` mentions.
+2. `session.context` `auto_compact_at_tokens`: the engine's own threshold for the last request of the same model.
+3. `session.context` `breakdown`: system, tools, skills, memory, messages, summary, reserved and free, from the runtime's `ContextAccounting` recorded on each provider invocation (estimates).
+4. `session.usage` `priced`, `price_source` and `unpriced_requests`, overall and per model. No price table is wired, so live usage is unpriced.
+5. `workspace.list_files` `case_insensitive` (glob only; `prefix` stays case-sensitive).
+6. Item kinds `compaction_request` and `compaction_summary`. Legacy `status_update` markers are still read, never written.
+7. A durable `status_update` with `phase: "compaction_skipped"`; `context.compaction_skipped` carries its `item_id`.
+
+Still open on the TUI side: show the `/context` breakdown and "left until auto-compact", read `priced`, and use `case_insensitive` (docs/tui/design.md §14).
+
 ### 2026-12-02: CHECKPOINT (account switch). Resume from here.
 
 `main` is at `8398e6a` and tagged `integration-wave-1` (local tag). It contains wave 1 and a committed `Cargo.lock`. The full gate passed: 3547 tests, 0 failed.

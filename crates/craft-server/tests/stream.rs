@@ -278,6 +278,8 @@ async fn stream_notify_carries_the_subscription_id_and_survives_a_typed_roundtri
                 delegation_id: delegation,
                 message: "searching".into(),
                 percent: Some(30),
+                tool_call_count: None,
+                last_tool: None,
             }),
         )
         .unwrap();

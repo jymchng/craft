@@ -54,7 +54,7 @@ pub async fn dispatch_launch(
 pub async fn dispatch(ctx: &mut Ctx, command: Option<Command>) -> Result<(), CliError> {
     match command {
         None => tui::run(ctx).await,
-        Some(Command::Agents) => tui::run_agents(ctx).await,
+        Some(Command::Agents(args)) => tui::run_agents(ctx, &args).await,
         Some(Command::Version) => version::run(ctx).await,
         Some(Command::Init(args)) => init::run(ctx, &args),
         Some(Command::Doctor(args)) => doctor::run(ctx, &args).await,

@@ -1,0 +1,30 @@
+› Message from @general-purpose (ctrl+o to expand)
+
+  Thought for 17s
+
+● So far, in order, I received:
+  1. probe-sub2parent-1 halfway there — delivered as an agent-message from the subagent.
+  2. probe-sub2parent-2 done reading — delivered the same way.
+
+  I’m still waiting for the subagent’s completion notification.
+
+✻ Churned for 20s · done 6:01 AM
+
+● Agent "Run ordered message and reads" finished · 25s
+
+  Thought for 5s
+
+● In order, the subagent sent:
+  1. probe-sub2parent-1 halfway there — delivered as an agent-message.
+  2. probe-sub2parent-2 done reading — delivered as an agent-message.
+  3. sub-finished — delivered in the task completion notification.
+
+✻ Brewed for 10s · done 6:02 AM
+▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔
+  Background
+
+  No tasks currently running
+
+  ❯ Earlier in this session (2)
+
+  Enter to show · Esc to close

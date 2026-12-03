@@ -286,7 +286,7 @@ async fn two_tuis_converge_and_share_approvals() {
             app.state().ui.overlays.dialog,
             Some(Dialog::Approval(_))
         ));
-        assert!(screen(app).contains("Approve for this session"));
+        assert!(screen(app).contains("Yes, and don't ask again"));
     }
     assert_eq!(
         one.state().view().unwrap().projection(),

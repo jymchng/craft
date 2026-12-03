@@ -93,6 +93,7 @@ const EXTRA_REQUIRED: &[&str] = &[
     "auth.token.revoke",
     "client.hello",
     "client.list",
+    "instructions.resolve",
     "event.replay",
     "event.list",
     "event.ack",
@@ -129,6 +130,10 @@ const PRD_NAMESPACES: &[&str] = &[
     "artifact",
     "event",
 ];
+
+/// Namespaces added for background work (WP5): `monitor.list`,
+/// `monitor.stop` (`tool.background` lives in the PRD `tool` namespace).
+const BACKGROUND_NAMESPACES: &[&str] = &["monitor"];
 
 /// Namespaces added by the PRD 04 debugging, replay and governance surface.
 const DEBUGGING_NAMESPACES: &[&str] = &[
@@ -190,21 +195,25 @@ fn registry_covers_every_prd_method() {
 
 #[test]
 fn every_prd_namespace_has_methods() {
-    for ns in PRD_NAMESPACES {
+    for ns in PRD_NAMESPACES.iter().chain(BACKGROUND_NAMESPACES) {
         assert!(
             Method::in_namespace(ns).next().is_some(),
             "namespace `{ns}` has no methods"
         );
     }
-    // Every registered method belongs to a documented namespace (plus diagnostics
-    // and the PRD 04 debugging namespaces).
+    // Every registered method belongs to a documented namespace (plus diagnostics,
+    // the PRD 04 debugging namespaces and the agent-hub namespaces, ADR 0022).
     for m in Method::ALL {
         let ns = m.namespace();
         assert!(
             PRD_NAMESPACES.contains(&ns)
                 || ns == "diagnostics"
                 || ns == "files"
-                || DEBUGGING_NAMESPACES.contains(&ns),
+                || ns == "instructions"
+                || ns == "memory"
+                || DEBUGGING_NAMESPACES.contains(&ns)
+                || BACKGROUND_NAMESPACES.contains(&ns)
+                || ["feed", "hub"].contains(&ns),
             "method {m} uses undocumented namespace {ns}"
         );
     }

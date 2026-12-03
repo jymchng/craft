@@ -52,7 +52,9 @@ pub struct StorageConfig {
     /// Open an existing database read-only: no migrations, every write fails with `Unavailable`.
     pub read_only: bool,
     /// Copy the database to `<file>.pre-migration-v<N>.bak` (via `VACUUM INTO`) before applying
-    /// migrations to an existing database (ADR 0006 point 5).
+    /// migrations to an existing database (ADR 0006 point 5). When the first pending migration
+    /// `M` is lower than the highest applied `N` (out-of-order landing), the copy is named
+    /// `<file>.pre-migration-v<N>-m<M>.bak` so it never collides with an earlier backup.
     pub backup_before_migration: bool,
     /// Upper bound on the database size (`PRAGMA max_page_count`); writes beyond it fail with
     /// `Unavailable` (disk-full behaviour) instead of filling the disk.

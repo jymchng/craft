@@ -2,7 +2,8 @@
 //! conformance tests.
 //!
 //! `sample` is an exhaustive `match` over the domain catalog (`sample` for the
-//! original types, `sample_prd04` for the PRD 04 additions): adding an
+//! original types, `sample_prd04` for the PRD 04 and background-work
+//! additions): adding an
 //! `EventType` without a sample here is a compile error, so a new event type
 //! cannot reach the wire untested. Kept in step with the same helper in
 //! `crates/craft-domain/tests/event_envelope.rs`, which is not public.
@@ -12,10 +13,11 @@
 use chrono::{DateTime, TimeZone, Utc};
 use craft_domain::authz::AccessLevel;
 use craft_domain::entities::{
-    ApprovalDecision, ApprovalRule, ArtifactRef, DecisionKind, DivergenceKind, ErrorInfo,
-    ExecutionKind, ExecutionMode, FinishReason, ItemKind, ItemPayload, PermissionCategory,
-    PermissionMode, PolicyEffect, ProviderUsage, ReplayMode, ResourceUsage, RetryReason, RiskLevel,
-    StatusUpdatePayload, TokenUsage, TranscriptEntryKind,
+    ApprovalDecision, ApprovalRule, ArtifactRef, ClaimCheckResult, ClaimKind, DecisionKind,
+    DivergenceKind, ErrorInfo, ExecutionKind, ExecutionMode, FinishReason, ItemKind, ItemPayload,
+    LinkRelation, MemoryActor, MemoryClaim, MemoryName, MemoryScope, MemoryType,
+    PermissionCategory, PermissionMode, PolicyEffect, ProviderUsage, ReplayMode, ResourceUsage,
+    RetryReason, RiskLevel, StatusUpdatePayload, TokenUsage, TranscriptEntryKind,
 };
 use craft_domain::events::payloads::*;
 use craft_domain::events::{EventPayload, EventType};
@@ -32,6 +34,7 @@ pub fn ts() -> DateTime<Utc> {
 fn status_update() -> ItemPayload {
     ItemPayload::StatusUpdate(StatusUpdatePayload {
         message: "working".into(),
+        phase: None,
     })
 }
 
@@ -226,6 +229,8 @@ pub fn sample(t: EventType) -> EventPayload {
             delegation_id: DelegationId::new(),
             message: "50%".into(),
             percent: Some(50),
+            tool_call_count: None,
+            last_tool: None,
         }),
         T::AgentCompleted => P::AgentCompleted(AgentCompletedPayload {
             delegation_id: DelegationId::new(),
@@ -486,11 +491,94 @@ pub fn sample_prd04(t: EventType) -> EventPayload {
             forced_conflicts: 0,
             shell_caveat: true,
         }),
+        T::MessageSent => P::MessageSent(MessageSentPayload {
+            message_id: ItemId::new(),
+            from: craft_domain::entities::MessageSender {
+                kind: craft_domain::entities::SenderKind::Agent,
+                session_id: Some(SessionId::new()),
+                name: "alpha".into(),
+            },
+            to_session_id: SessionId::new(),
+            turn_id: TurnId::new(),
+            outcome: craft_domain::entities::DeliveryOutcome::Queued,
+            reply_to: None,
+        }),
+        T::MessageDelivered => P::MessageDelivered(MessageDeliveredPayload {
+            message_id: ItemId::new(),
+            from_session_id: Some(SessionId::new()),
+            delivered_at: Utc.with_ymd_and_hms(2026, 12, 2, 7, 48, 0).unwrap(),
+        }),
+        T::MessageIdleWatchSubscribed => {
+            P::MessageIdleWatchSubscribed(IdleWatchSubscribedPayload {
+                watch_id: "w1".into(),
+                subscriber_session_id: SessionId::new(),
+                target_session_id: SessionId::new(),
+                expires_at: Utc.with_ymd_and_hms(2026, 12, 2, 19, 48, 0).unwrap(),
+            })
+        }
+        T::MessageIdleWatchFired => P::MessageIdleWatchFired(IdleWatchFiredPayload {
+            watch_id: "w1".into(),
+            subscriber_session_id: SessionId::new(),
+            target_session_id: SessionId::new(),
+            reason: IdleWatchEnd::Idle,
+            notice_message_id: Some(ItemId::new()),
+        }),
         T::SnapshotPruned => P::SnapshotPruned(SnapshotPrunedPayload {
             turn_ids: vec![TurnId::new()],
             snapshots: 3,
             bytes: 1024,
             reason: SnapshotPruneReason::TurnLimit,
+        }),
+        T::MemorySaved | T::MemoryUpdated | T::MemoryDeleted | T::MemoryRestored => {
+            let p = MemoryChangedPayload {
+                memory_id: MemoryId::new(),
+                revision: 2,
+                scope: MemoryScopeRef::from(&MemoryScope::Project {
+                    project_id: ProjectId::new(),
+                }),
+                name: MemoryName::new("build-command").unwrap(),
+                memory_type: MemoryType::Project,
+                change_seq: 11,
+                actor: MemoryActor::Model,
+                tool_execution_id: Some(ToolExecutionId::new()),
+                tainted_by: vec![ToolId::new("http.fetch").unwrap()],
+                from_revision: None,
+            };
+            match t {
+                T::MemorySaved => P::MemorySaved(p),
+                T::MemoryUpdated => P::MemoryUpdated(p),
+                T::MemoryDeleted => P::MemoryDeleted(p),
+                _ => P::MemoryRestored(p.restored_from(1)),
+            }
+        }
+        T::MemoryLinked => P::MemoryLinked(MemoryLinkedPayload {
+            memory_id: MemoryId::new(),
+            revision: 3,
+            scope: MemoryScopeRef::from(&MemoryScope::User {
+                user_id: UserId::new(),
+            }),
+            name: MemoryName::new("build-command").unwrap(),
+            to: MemoryName::new("deploy").unwrap(),
+            relation: LinkRelation::Contradicts,
+            added: false,
+            change_seq: 12,
+            actor: MemoryActor::User,
+        }),
+        T::MemoryRecalled => P::MemoryRecalled(MemoryRecalledPayload {
+            trigger: MemoryRecallTrigger::Tool,
+            hits: vec![MemoryRecallHit {
+                memory_id: MemoryId::new(),
+                revision: 2,
+                score: 0.75,
+            }],
+            memory_watermark: 40,
+        }),
+        T::MemoryClaimFailed => P::MemoryClaimFailed(MemoryClaimFailedPayload {
+            memory_id: MemoryId::new(),
+            revision: 2,
+            name: MemoryName::new("build-command").unwrap(),
+            claim: MemoryClaim::new(ClaimKind::Path, "scripts/build.sh").unwrap(),
+            result: ClaimCheckResult::OutsideWorkspace,
         }),
         T::ReplayDiverged => P::ReplayDiverged(ReplayDivergedPayload {
             replay_id: ReplayId::new(),
@@ -509,6 +597,36 @@ pub fn sample_prd04(t: EventType) -> EventPayload {
                 reason: Some("read-only review".into()),
             })
         }
+        // ---- background work (WP5) ----
+        T::ProcessBackgrounded => P::ProcessBackgrounded(ProcessBackgroundedPayload {
+            process_id: ProcessId::new(),
+            tool_execution_id: Some(ToolExecutionId::new()),
+            description: "run the tests".into(),
+            promoted: true,
+        }),
+        T::MonitorStarted => P::MonitorStarted(MonitorStartedPayload {
+            process_id: ProcessId::new(),
+            tool_execution_id: None,
+            description: "ticker".into(),
+            command: "bash ticker.sh".into(),
+            timeout_ms: 60_000,
+            filter: Some("tick".into()),
+            wake: true,
+        }),
+        T::MonitorOutput => P::MonitorOutput(MonitorOutputPayload {
+            process_id: ProcessId::new(),
+            batch_index: 1,
+            line_count: 2,
+            truncated_lines: 0,
+            text: "tick 1\ntick 2\n".into(),
+        }),
+        T::MonitorEnded => P::MonitorEnded(MonitorEndedPayload {
+            process_id: ProcessId::new(),
+            reason: MonitorEndReason::Failed,
+            exit_code: Some(3),
+            events_delivered: 2,
+            message: "Monitor \"ticker\" script failed (exit 3)".into(),
+        }),
         // The original 50 types are handled by `sample`.
         T::SessionCreated
         | T::SessionUpdated

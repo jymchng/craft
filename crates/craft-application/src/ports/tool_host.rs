@@ -290,6 +290,12 @@ pub struct ToolOutcome {
     /// Wall-clock duration of the body in milliseconds (0 if it never ran).
     #[serde(default)]
     pub duration_ms: u64,
+    /// Workspace files the call read or changed, `/`-separated and relative
+    /// to the workspace root (set by the host for successful file tools).
+    /// The runtime uses it to activate nested instruction files and
+    /// path-scoped rules on demand. Never trusted as authorization.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub touched_paths: Vec<String>,
 }
 
 impl ToolOutcome {
@@ -305,6 +311,7 @@ impl ToolOutcome {
             error_code: None,
             truncated: false,
             duration_ms: 0,
+            touched_paths: Vec::new(),
         }
     }
 

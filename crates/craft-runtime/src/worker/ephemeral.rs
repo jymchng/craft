@@ -836,6 +836,8 @@ mod tests {
                     delegation_id: d,
                     message: "working".into(),
                     percent: Some(10),
+                    tool_call_count: None,
+                    last_tool: None,
                 }),
             )
         };

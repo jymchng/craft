@@ -273,6 +273,8 @@ mod tests {
             delegation_id: DelegationId::new(),
             message: "working".into(),
             percent: None,
+            tool_call_count: None,
+            last_tool: None,
         });
         assert!(matches!(
             StreamKey::of(&progress),

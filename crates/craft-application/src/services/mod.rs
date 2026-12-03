@@ -9,8 +9,10 @@
 //! transaction boundaries, the replay-to-live subscription algorithm,
 //! backpressure and recovery rules.
 
+pub mod agent_catalog;
 pub mod approval;
 pub mod attachment;
+pub mod background;
 pub mod catalog;
 pub mod compaction;
 pub mod context;
@@ -21,8 +23,13 @@ pub mod error;
 pub mod event;
 pub mod external;
 pub mod facade;
+pub mod file_references;
 pub mod hub;
+pub mod instructions;
+pub mod memory;
+pub mod messaging;
 pub mod orchestration;
+pub mod overview;
 pub mod permission;
 pub mod principal;
 pub mod project;
@@ -38,18 +45,26 @@ pub mod transitions;
 pub mod turn;
 pub mod workspace_view;
 
+pub use agent_catalog::{
+    AgentCatalog, AgentCatalogListing, AgentCatalogService, AgentSource, CatalogAgent,
+    CatalogDiagnostic, NoAgentCatalog,
+};
 pub use approval::{ApprovalService, ApprovalSweeper, DecisionResult, SweepReport, SweeperHandle};
 pub use attachment::{
     AttachRequest, AttachResult, AttachmentService, ClientCapabilities, ClientHello, Negotiated,
     Presence, Registration, ServerCapabilities,
+};
+pub use background::{
+    BACKGROUND_NOTICES_CLOSE, BACKGROUND_NOTICES_OPEN, DispatchOutcome, NoticeConfig,
+    NoticeDispatcher,
 };
 pub use catalog::{CatalogService, ModelCatalog, ModelLookup, NoModelCatalog, ProviderEntry};
 pub use compaction::{
     COMPACTION_REQUEST_MARKER, COMPACTION_SUMMARY_MARKER, CompactionRequest, SummaryFacts,
 };
 pub use context::{
-    ApprovalConfig, Collaborators, CommandCtx, DiagnosticsConfig, Ports, QueuePolicy, RelayConfig,
-    ServiceContext, ServiceLimits, SubscriptionLimits,
+    ApprovalConfig, Collaborators, CommandCtx, DelegationTimeouts, DiagnosticsConfig, Ports,
+    QueuePolicy, RelayConfig, ServiceContext, ServiceLimits, SubscriptionLimits,
 };
 pub use control::StopOutcome;
 pub use debug::{
@@ -67,13 +82,29 @@ pub use external::{
     WorkspaceProvision, WorkspaceSource,
 };
 pub use facade::{ServiceExtensions, Services};
+pub use file_references::FileReferenceRequest;
 pub use hub::{
     CloseReason, EphemeralEvent, EphemeralStats, ResyncReason, SubscribeRequest, Subscription,
     SubscriptionFilter, SubscriptionFrame, SubscriptionHub,
 };
+pub use instructions::{InstructionService, InstructionsView, session_activations};
+pub use memory::{
+    AgenticMemoryService, ExportedFile, ImportConflict, ImportFile, ImportOutcome, ImportRequest,
+    ImportResult, MemoryAccess, MemoryContext, MemoryListFilter, MemoryServiceConfig,
+    TransferLimits,
+};
+pub use messaging::{
+    IdleWatchView, MessageOrigin, MessagingLimits, MessagingService, PeerDirectory, PeerEntry,
+    SendMessage, SentMessage,
+};
 pub use orchestration::{
-    ChildInspection, ChildOutcome, ChildStop, ChildView, ChildWorktree, CollectedResult,
-    DelegateTask, InTurnResult, OrchestrationService, SpawnChild,
+    ChildActivity, ChildInspection, ChildOutcome, ChildStop, ChildView, ChildWorktree,
+    CollectedResult, DelegateTask, DelegationSweeper, DelegationSweeperHandle, InTurnResult,
+    OrchestrationService, SpawnChild, TreeUsage,
+};
+pub use overview::{
+    ApprovalPage, FeedFilter, FeedFrame, FeedPage, FeedSubscription, GroupMode, HubPreferences,
+    OverviewService, PreferencesView, SeenResult, SessionOverview,
 };
 pub use permission::{MAX_MODE_REASON_CHARS, PermissionService, PolicyListing};
 pub use principal::{Grant, Principal, SessionAccess};
@@ -88,8 +119,9 @@ pub use rewind::{
 };
 pub use session::{CreateSession, ForkRequest, SessionPatch, SessionService};
 pub use session_controls::{
-    CompactionInfo, CompactionStarted, ContextReport, ControlsConfig, ModelChange, ModelSelection,
-    ModelSource, ModelUsageTotals, SessionControlService, UsageReport,
+    CompactionInfo, CompactionStarted, ContextBreakdownReport, ContextReport, ControlsConfig,
+    ModelChange, ModelSelection, ModelSource, ModelUsageTotals, PRICE_SOURCE_MIXED,
+    SessionControlService, UsageReport,
 };
 pub use settlement::{ReactingSink, SettlementReactor};
 pub use snapshot::SessionSnapshotView;
@@ -98,6 +130,6 @@ pub use turn::{
 };
 pub use workspace_view::{
     ChangeKind, DiffQuery, DiffView, EntryKind, FileDiff, FileEntry, FilePage, FileQuery, FileScan,
-    FileStatus, NoWorkspaceInspector, ScanRequest, ScanSource, StatusView, WorkspaceInspector,
-    WorkspaceViewService,
+    FileStatus, NoWorkspaceInspector, ReferenceQuery, ReferenceRead, ScanRequest, ScanSource,
+    StatusView, WorkspaceInspector, WorkspaceViewService,
 };

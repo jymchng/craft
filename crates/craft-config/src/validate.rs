@@ -392,7 +392,101 @@ impl CraftConfig {
         }
     }
 
+    fn validate_delegation(&self, out: &mut Vec<Diagnostic>) {
+        let d = &self.agent.delegation;
+        if d.max_depth == 0 || d.max_depth > 16 {
+            out.push(
+                Diagnostic::error("agent.delegation.max_depth", "must be within 1..=16")
+                    .with_hint("3 (the default) allows three layers of children below the root"),
+            );
+        }
+        if d.max_children == 0 {
+            out.push(Diagnostic::error(
+                "agent.delegation.max_children",
+                "must be at least 1",
+            ));
+        }
+        if d.max_live_descendants == 0 {
+            out.push(Diagnostic::error(
+                "agent.delegation.max_live_descendants",
+                "must be at least 1",
+            ));
+        }
+        if d.max_children > d.max_live_descendants {
+            out.push(Diagnostic::warning(
+                "agent.delegation.max_children",
+                "is larger than max_live_descendants, which caps it anyway",
+            ));
+        }
+        if d.sweep_interval_seconds == 0 {
+            out.push(Diagnostic::error(
+                "agent.delegation.sweep_interval_seconds",
+                "must be at least 1",
+            ));
+        }
+        if d.max_timeout_seconds > 0 && d.default_timeout_seconds > d.max_timeout_seconds {
+            out.push(Diagnostic::error(
+                "agent.delegation.default_timeout_seconds",
+                "must not exceed max_timeout_seconds",
+            ));
+        }
+        for (i, w) in self.agent.definitions.trusted_workspaces.iter().enumerate() {
+            if !w.is_absolute() {
+                out.push(Diagnostic::error(
+                    format!("agent.definitions.trusted_workspaces[{i}]"),
+                    "must be an absolute path",
+                ));
+            }
+        }
+    }
+
+    fn validate_background_work(&self, out: &mut Vec<Diagnostic>) {
+        let b = &self.execution.background;
+        for (name, v) in [
+            ("max_tasks_per_session", u64::from(b.max_tasks_per_session)),
+            ("max_tasks_global", u64::from(b.max_tasks_global)),
+            (
+                "max_notices_per_minute",
+                u64::from(b.max_notices_per_minute),
+            ),
+            ("max_wakes_per_minute", u64::from(b.max_wakes_per_minute)),
+            (
+                "monitor_max_lines_per_event",
+                u64::from(b.monitor_max_lines_per_event),
+            ),
+            ("monitor_batch_window_ms", b.monitor_batch_window_ms),
+            ("monitor_default_timeout_ms", b.monitor_default_timeout_ms),
+            ("monitor_max_timeout_ms", b.monitor_max_timeout_ms),
+        ] {
+            if v == 0 {
+                out.push(Diagnostic::error(
+                    format!("execution.background.{name}"),
+                    "must be at least 1",
+                ));
+            }
+        }
+        if b.max_tasks_per_session > b.max_tasks_global {
+            out.push(Diagnostic::error(
+                "execution.background.max_tasks_per_session",
+                "exceeds execution.background.max_tasks_global",
+            ));
+        }
+        if b.max_log_bytes < 4096 {
+            out.push(Diagnostic::error(
+                "execution.background.max_log_bytes",
+                "must be at least 4096",
+            ));
+        }
+        if b.monitor_default_timeout_ms > b.monitor_max_timeout_ms {
+            out.push(Diagnostic::error(
+                "execution.background.monitor_default_timeout_ms",
+                "exceeds execution.background.monitor_max_timeout_ms",
+            ));
+        }
+    }
+
     fn validate_session_agent_execution_events(&self, out: &mut Vec<Diagnostic>) {
+        self.validate_background_work(out);
         if self.session.max_concurrent_turns_per_session == 0 {
             out.push(Diagnostic::error(
                 "session.max_concurrent_turns_per_session",
@@ -428,6 +522,7 @@ impl CraftConfig {
                 .with_hint("add a [[providers]] entry with this name"),
             );
         }
+        self.validate_delegation(out);
         if self.execution.command_timeout_seconds == 0 {
             out.push(Diagnostic::error(
                 "execution.command_timeout_seconds",
@@ -801,6 +896,48 @@ impl CraftConfig {
                 ));
             }
         }
+        let m = &self.messaging;
+        if m.max_body_bytes == 0 || m.max_body_bytes > 256 * 1024 {
+            out.push(Diagnostic::error(
+                "messaging.max_body_bytes",
+                "must be between 1 and 262144",
+            ));
+        }
+        for (name, v) in [
+            ("rate_window_secs", m.rate_window_secs),
+            ("max_hops", u64::from(m.max_hops)),
+            ("queue_cap", u64::from(m.queue_cap)),
+            ("idle_watch_ttl_secs", m.idle_watch_ttl_secs),
+            ("max_idle_watches", u64::from(m.max_idle_watches)),
+        ] {
+            if v == 0 {
+                out.push(Diagnostic::error(
+                    format!("messaging.{name}"),
+                    "must be at least 1",
+                ));
+            }
+        }
+        let ins = &self.instructions;
+        for (name, v) in [
+            ("max_file_bytes", ins.max_file_bytes),
+            ("on_demand_max_chars", ins.on_demand_max_chars),
+            ("max_total_bytes", ins.max_total_bytes),
+        ] {
+            if v == 0 {
+                out.push(Diagnostic::error(
+                    format!("instructions.{name}"),
+                    "must be at least 1",
+                ));
+            }
+        }
+        for (i, f) in ins.managed_files.iter().enumerate() {
+            if !f.starts_with('/') {
+                out.push(Diagnostic::error(
+                    format!("instructions.managed_files[{i}]"),
+                    "must be an absolute path",
+                ));
+            }
+        }
     }
 }
 
@@ -814,6 +951,32 @@ mod tests {
             .into_iter()
             .filter(|d| d.severity == Severity::Error)
             .collect()
+    }
+
+    #[test]
+    fn background_work_limits_are_validated() {
+        let mut c = CraftConfig::default();
+        c.execution.background.max_tasks_per_session = 0;
+        c.execution.background.max_log_bytes = 10;
+        c.execution.background.monitor_default_timeout_ms = 10;
+        c.execution.background.monitor_max_timeout_ms = 5;
+        let paths: Vec<String> = errors(&c).into_iter().map(|d| d.path).collect();
+        for p in [
+            "execution.background.max_tasks_per_session",
+            "execution.background.max_log_bytes",
+            "execution.background.monitor_default_timeout_ms",
+        ] {
+            assert!(paths.iter().any(|x| x == p), "{p} in {paths:?}");
+        }
+        c.execution.background = BackgroundWorkConfig {
+            max_tasks_per_session: 40,
+            ..BackgroundWorkConfig::default()
+        };
+        assert!(
+            errors(&c)
+                .iter()
+                .any(|d| d.path == "execution.background.max_tasks_per_session")
+        );
     }
 
     #[test]
@@ -960,6 +1123,32 @@ mod tests {
                 .iter()
                 .any(|d| d.path == "providers[0].api_key.env")
         );
+    }
+
+    #[test]
+    fn delegation_limits_are_validated() {
+        let mut c = CraftConfig::default();
+        assert_eq!(c.agent.delegation.max_depth, 3);
+        assert_eq!(c.agent.delegation.max_live_descendants, 20);
+        assert!(
+            !c.validate()
+                .iter()
+                .any(|d| d.path.starts_with("agent.delegation"))
+        );
+        c.agent.delegation.max_depth = 0;
+        c.agent.delegation.max_live_descendants = 0;
+        c.agent.delegation.default_timeout_seconds = 100;
+        c.agent.delegation.max_timeout_seconds = 10;
+        c.agent.definitions.trusted_workspaces = vec!["relative".into()];
+        let paths: Vec<_> = c.validate().into_iter().map(|d| d.path).collect();
+        for p in [
+            "agent.delegation.max_depth",
+            "agent.delegation.max_live_descendants",
+            "agent.delegation.default_timeout_seconds",
+            "agent.definitions.trusted_workspaces[0]",
+        ] {
+            assert!(paths.iter().any(|x| x == p), "{p} missing in {paths:?}");
+        }
     }
 
     #[test]

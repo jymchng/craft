@@ -8,6 +8,7 @@
 //! the parent's authorization: the child is part of the parent's tree).
 
 use craft_application::ports::{EventFilter, TranscriptAnchor, TranscriptFilter};
+use craft_application::services::AgentCatalogService;
 use craft_domain::ids::{DelegationId, SessionId};
 use craft_domain::sequence::Sequence;
 use craft_protocol::methods::{
@@ -62,7 +63,7 @@ pub(crate) async fn handle(call: &Call<'_>, request: Request) -> HandlerResult<R
                 offset_page(views, p.page.cursor.as_deref(), p.page.effective_limit())?;
             let mut items = Vec::with_capacity(page.len());
             for v in &page {
-                items.push(map::node_with_activity(&call.svc.ctx.ports, v).await?);
+                items.push(map::node_with_activity(&call.svc.orchestration, v).await?);
             }
             Response::AgentList(AgentListResult {
                 items,
@@ -74,7 +75,7 @@ pub(crate) async fn handle(call: &Call<'_>, request: Request) -> HandlerResult<R
             let parent = parent_of(call, &id).await?;
             let view = orch.status(principal, &parent, &id).await?;
             Response::AgentGet(AgentResult {
-                agent: map::node_with_activity(&call.svc.ctx.ports, &view).await?,
+                agent: map::node_with_activity(&call.svc.orchestration, &view).await?,
             })
         }
         Request::AgentSpawn(p) => {
@@ -83,7 +84,7 @@ pub(crate) async fn handle(call: &Call<'_>, request: Request) -> HandlerResult<R
                 .spawn_child(principal, &parent, map::spawn_request(&p)?)
                 .await?;
             Response::AgentSpawn(AgentResult {
-                agent: map::node_with_activity(&call.svc.ctx.ports, &view).await?,
+                agent: map::node_with_activity(&call.svc.orchestration, &view).await?,
             })
         }
         Request::AgentCancel(p) => {
@@ -93,7 +94,7 @@ pub(crate) async fn handle(call: &Call<'_>, request: Request) -> HandlerResult<R
                 .cancel_child(principal, &parent, &id, Some("agent.cancel"))
                 .await?;
             Response::AgentCancel(AgentResult {
-                agent: map::node_with_activity(&call.svc.ctx.ports, &view).await?,
+                agent: map::node_with_activity(&call.svc.orchestration, &view).await?,
             })
         }
         Request::AgentInspect(p) => {
@@ -125,7 +126,7 @@ pub(crate) async fn handle(call: &Call<'_>, request: Request) -> HandlerResult<R
                 .await?;
             let approvals = ports.approvals.list_pending(&child).await?;
             Response::AgentInspect(AgentInspectResult {
-                agent: map::node_with_activity(&call.svc.ctx.ports, &inspection.view).await?,
+                agent: map::node_with_activity(&call.svc.orchestration, &inspection.view).await?,
                 recent_items: items
                     .items
                     .iter()
@@ -161,8 +162,19 @@ pub(crate) async fn handle(call: &Call<'_>, request: Request) -> HandlerResult<R
                 }
             };
             Response::AgentDelegate(AgentResult {
-                agent: map::node_with_activity(&call.svc.ctx.ports, &view).await?,
+                agent: map::node_with_activity(&call.svc.orchestration, &view).await?,
             })
+        }
+        Request::AgentDefinitionsList(p) => {
+            let session: Option<SessionId> = p
+                .session_id
+                .as_ref()
+                .map(|s| dom(s.as_str(), "session_id"))
+                .transpose()?;
+            let listing = AgentCatalogService::new(std::sync::Arc::clone(&call.svc.ctx))
+                .list(principal, session.as_ref())
+                .await?;
+            Response::AgentDefinitionsList(map::definitions(&listing))
         }
         other => {
             return Err(not_implemented(other.method().as_str(), "not an agent method").into());

@@ -52,6 +52,8 @@ pub enum EventCategory {
     Files,
     /// `snapshot.*`: file snapshot retention (ADR 0021).
     Snapshot,
+    /// `memory.*`: agentic memory writes and recalls (WP12).
+    Memory,
 }
 
 /// How an event type is persisted and delivered (PRD 04 §4.3).
@@ -378,6 +380,26 @@ define_events! {
     SessionRewound => ("session.rewound", SessionRewoundPayload, Session),
     FilesRestored => ("files.restored", FilesRestoredPayload, Files),
     SnapshotPruned => ("snapshot.pruned", SnapshotPrunedPayload, Snapshot),
+    // ---- background work (WP5, see background-work.md) ----
+    ProcessBackgrounded => ("process.backgrounded", ProcessBackgroundedPayload, Process),
+    MonitorStarted => ("monitor.started", MonitorStartedPayload, Process),
+    MonitorOutput => ("monitor.output", MonitorOutputPayload, Process),
+    MonitorEnded => ("monitor.ended", MonitorEndedPayload, Process),
+    // Agent and session messaging (WP11, docs/architecture/messaging.md)
+    MessageSent => ("message.sent", MessageSentPayload, Message),
+    MessageDelivered => ("message.delivered", MessageDeliveredPayload, Message),
+    MessageIdleWatchSubscribed => (
+        "message.idle_watch.subscribed", IdleWatchSubscribedPayload, Message
+    ),
+    MessageIdleWatchFired => ("message.idle_watch.fired", IdleWatchFiredPayload, Message),
+    // Agentic memory (WP12, docs/architecture/memory.md)
+    MemorySaved => ("memory.saved", MemoryChangedPayload, Memory),
+    MemoryUpdated => ("memory.updated", MemoryChangedPayload, Memory),
+    MemoryDeleted => ("memory.deleted", MemoryChangedPayload, Memory),
+    MemoryRestored => ("memory.restored", MemoryChangedPayload, Memory),
+    MemoryLinked => ("memory.linked", MemoryLinkedPayload, Memory),
+    MemoryRecalled => ("memory.recalled", MemoryRecalledPayload, Memory),
+    MemoryClaimFailed => ("memory.claim_failed", MemoryClaimFailedPayload, Memory),
 }
 
 impl EventType {
@@ -514,6 +536,32 @@ mod tests {
     const CRAFT_EVENT_NAMES: &[&str] = &["session.permission_mode.changed"];
     /// The checkpoint-and-rewind additions (ADR 0021), after the PRD 04 set.
     const REWIND_EVENT_NAMES: &[&str] = &["session.rewound", "files.restored", "snapshot.pruned"];
+    /// Background-work additions (WP5), after the rewind set.
+    const BACKGROUND_EVENT_NAMES: &[&str] = &[
+        "process.backgrounded",
+        "monitor.started",
+        "monitor.output",
+        "monitor.ended",
+    ];
+
+    /// The messaging additions (WP11), after the rewind set.
+    const MESSAGING_EVENT_NAMES: &[&str] = &[
+        "message.sent",
+        "message.delivered",
+        "message.idle_watch.subscribed",
+        "message.idle_watch.fired",
+    ];
+
+    /// The agentic-memory additions (WP12), after the rewind set.
+    const MEMORY_EVENT_NAMES: &[&str] = &[
+        "memory.saved",
+        "memory.updated",
+        "memory.deleted",
+        "memory.restored",
+        "memory.linked",
+        "memory.recalled",
+        "memory.claim_failed",
+    ];
 
     #[test]
     fn catalog_matches_prd_exactly() {
@@ -523,6 +571,9 @@ mod tests {
             .chain(PRD04_EVENT_NAMES)
             .chain(CRAFT_EVENT_NAMES)
             .chain(REWIND_EVENT_NAMES)
+            .chain(BACKGROUND_EVENT_NAMES)
+            .chain(MESSAGING_EVENT_NAMES)
+            .chain(MEMORY_EVENT_NAMES)
             .copied()
             .collect();
         assert_eq!(catalog, expected);
@@ -530,7 +581,11 @@ mod tests {
         assert_eq!(PRD04_EVENT_NAMES.len(), 35);
         assert_eq!(
             EventType::ALL.len(),
-            85 + CRAFT_EVENT_NAMES.len() + REWIND_EVENT_NAMES.len()
+            85 + CRAFT_EVENT_NAMES.len()
+                + REWIND_EVENT_NAMES.len()
+                + BACKGROUND_EVENT_NAMES.len()
+                + MESSAGING_EVENT_NAMES.len()
+                + MEMORY_EVENT_NAMES.len()
         );
     }
 
@@ -589,6 +644,12 @@ mod tests {
                     && seg.bytes().all(|b| b.is_ascii_lowercase() || b == b'_')),
                 "{t}"
             );
+            // Monitors are background processes: `monitor.*` is in the
+            // process category (WP5).
+            if t.as_str().starts_with("monitor.") {
+                assert_eq!(t.category(), EventCategory::Process, "{t}");
+                continue;
+            }
             assert!(t.as_str().starts_with(match t.category() {
                 EventCategory::Session => "session.",
                 EventCategory::Turn => "turn.",
@@ -606,6 +667,7 @@ mod tests {
                 EventCategory::Replay => "replay.",
                 EventCategory::Files => "files.",
                 EventCategory::Snapshot => "snapshot.",
+                EventCategory::Memory => "memory.",
             }));
         }
     }

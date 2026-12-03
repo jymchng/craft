@@ -37,8 +37,8 @@ pub use agent::{ReportForwarder, WorkerAgent};
 pub use client::{
     ProjectFileReader, RemoteApprovalSink, RemoteArtifacts, RemoteConversationSource,
     RemoteDelegationBackend, RemoteDirectory, RemoteEventPublisher, RemoteFileMutationHook,
-    RemoteGateway, RemotePolicyStore, RemoteReplayRecords, RemoteSpanStore, RemoteToolCommits,
-    RemoteToolExecutions, RemoteUsageSink, RemoteWorkspaces,
+    RemoteGateway, RemoteMessagingBackend, RemotePolicyStore, RemoteReplayRecords, RemoteSpanStore,
+    RemoteToolCommits, RemoteToolExecutions, RemoteUsageSink, RemoteWorkspaces,
 };
 pub use endpoint::{EndpointConfig, RemoteWorkerEndpoint, WORKER_LOST_MESSAGE};
 pub use error::{WireError, WireErrorCode};

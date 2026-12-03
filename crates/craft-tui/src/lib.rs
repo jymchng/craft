@@ -119,6 +119,9 @@ pub struct TuiOptions {
     pub shutdown_deadline: Option<Duration>,
     /// Keeps the prompt history between runs (in memory only when `None`).
     pub prompt_history: Option<Arc<dyn PromptHistoryStore>>,
+    /// Scope the agent hub to sessions whose workspace directory is this
+    /// absolute path or below it (`craft agents --workspace <path>`).
+    pub hub_workspace: Option<String>,
 }
 
 impl TuiOptions {
@@ -126,6 +129,14 @@ impl TuiOptions {
     #[must_use]
     pub fn with_entry(mut self, entry: Entry) -> Self {
         self.entry = entry;
+        self
+    }
+
+    /// Scopes the agent hub to one directory tree (the feed's
+    /// `workspace_path_prefix`; an absolute path).
+    #[must_use]
+    pub fn with_hub_workspace(mut self, path: impl Into<String>) -> Self {
+        self.hub_workspace = Some(path.into());
         self
     }
 

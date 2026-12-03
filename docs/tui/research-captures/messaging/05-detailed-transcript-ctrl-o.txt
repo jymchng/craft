@@ -1,0 +1,40 @@
+  ▎ moved nothing it is running to the background just now, so the message waits for that round unless something moves
+  ▎ sooner. If it finishes first, it is resumed with the message and notifies again, so wait for that notification
+  ▎ before resending.","pin":{"id":"a43e75e94d04e6be4","name":"a43e75e94d04e6be4","ref":"912cdd"}}
+
+✻ Baked for 45s · done 5:58 AM
+
+● Agent "Read six requested files" finished · 49s
+
+                                                                                                    05:59 AM gpt-6-luna
+● The agent completed with: first-run-done banana.
+
+✻ Churned for 1m 16s · done 5:59 AM
+
+❯ Now call SendMessage to the same agent id a43e75e94d04e6be4 with the text: probe-followup-2 what was the second word
+  of your previous final line? Reply with that word. Then wait for its notification and tell me its answer. Quote the
+  raw SendMessage result.
+
+∴ Awaiting response
+
+                                                                                                    05:59 AM gpt-6-luna
+● I’ll message the same agent and wait for its reply.
+  ⎿  Resuming agent a43e75e
+
+∴ Waiting for notification
+
+∴ Awaiting completion notification
+
+● Agent "Read six requested files" finished · 8s
+
+                                                                                                    05:59 AM gpt-6-luna
+● The agent’s answer was banana.
+
+  Raw SendMessage result:
+  {"success":true,"message":"Resuming agent a43e75e","resumedAgentId":"a43e75e94d04e6be4","pin":{"id":"a43e75e94d04e6be4
+  ","name":"a43e75e94d04e6be4","ref":"912cdd"}}
+
+✻ Crunched for 28s · done 5:59 AM
+
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  Showing detailed transcript · ctrl+o to toggle · ↑/↓ to scroll · v to open in vi · ? for shortcuts            verbose

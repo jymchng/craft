@@ -16,8 +16,10 @@ pub mod activity;
 pub mod client;
 pub mod controls;
 pub mod hub;
+pub mod permissions;
 pub mod ring;
 pub mod session;
+pub mod subagents;
 pub mod ui;
 
 use chrono::{DateTime, Utc};
@@ -26,8 +28,8 @@ use craft_protocol::ids::{ApprovalId, SessionId, WorkspaceId};
 
 pub use activity::{Activity, ActivityKind, ActivityState};
 pub use client::{
-    Caps, ClientState, ClientStats, ControlCaps, FailedRequest, PendingRequest, SubscriptionState,
-    recommended_capabilities,
+    Caps, ClientState, ClientStats, ControlCaps, FailedRequest, HubCaps, PendingRequest,
+    SubscriptionState, recommended_capabilities,
 };
 pub use controls::{ControlsCache, ControlsUi};
 pub use ring::RingBuffer;
@@ -88,6 +90,10 @@ pub struct ApplicationCache {
     pub hub_peek: hub::HubPeekData,
     /// Model catalog, context, usage and workspace views (session controls).
     pub controls: controls::ControlsCache,
+    /// Rules in effect and the skill catalog of the open session.
+    pub permissions: permissions::PermissionsCache,
+    /// The child agents of the panel session (`agent.list`, `agent.inspect`).
+    pub subagents: subagents::SubagentsCache,
 }
 
 impl ApplicationCache {

@@ -73,8 +73,13 @@ tokens = { accent = "fg=#268bd2 bold", user = "fg=#2aa198" }
 | `keyboard_enhancement` | bool | when the terminal supports it | ask for distinct modified keys (Shift+Enter as a new line) | |
 | `extensions` | map of id to value | none | initial state of registered extensions | unknown ids are reported |
 | `left_opens_hub` | bool | `true` | `Left` twice on an empty composer leaves to the agent hub (the session keeps running) | |
-| `hub_refresh_secs` | 1..=60 | 2 | poll interval of the agent hub while it is visible (10 s while the terminal is unfocused; doubling up to 30 s after failures) | out of range: default |
-| `hub_pins` | list of session ids | none | sessions pinned in the agent hub at start-up (pins are client-local; `App::hub_pins` returns the current ones for the host to keep) | invalid ids are reported and skipped |
+| `hub_refresh_secs` | 1..=60 | 2 | refresh interval of the agent hub while it is visible and the server cannot push its feed (`feed.replay` pulls, or phase 0 polling without a feed; 10 s while the terminal is unfocused; doubling up to 30 s after failures). With a pushed feed nothing is polled | out of range: default |
+
+`hub_pins` is no longer read (the key is still accepted in `config.toml`):
+pins, the manual order and folded groups are the principal's hub preferences
+on the daemon (`hub.preferences.*`), shared by every client. `craft agents
+--workspace <path>` scopes the hub to one directory tree
+(`TuiOptions::with_hub_workspace`).
 
 The start screen is chosen by the host with `TuiOptions::with_entry`:
 `Entry::Conversation` (`craft`) or `Entry::Agents` (`craft agents`, the agent
@@ -89,22 +94,23 @@ value is omitted. A connection problem is always shown first.
 <!-- generated:segments -->
 | Order | Segment id |
 |---|---|
-| 1 | `state` |
-| 2 | `elapsed` |
-| 3 | `approvals` |
-| 4 | `model` |
-| 5 | `context` |
-| 6 | `queue` |
-| 7 | `workspace` |
-| 8 | `processes` |
-| 9 | `agents` |
-| 10 | `tokens` |
-| 11 | `cost` |
-| 12 | `mode` |
-| 13 | `attachment` |
-| 14 | `clients` |
-| 15 | `loading` |
-| 16 | `connection` |
+| 1 | `permission` |
+| 2 | `state` |
+| 3 | `elapsed` |
+| 4 | `approvals` |
+| 5 | `model` |
+| 6 | `context` |
+| 7 | `queue` |
+| 8 | `workspace` |
+| 9 | `processes` |
+| 10 | `agents` |
+| 11 | `tokens` |
+| 12 | `cost` |
+| 13 | `mode` |
+| 14 | `attachment` |
+| 15 | `clients` |
+| 16 | `loading` |
+| 17 | `connection` |
 <!-- /generated:segments -->
 
 What each segment shows and where it comes from is in

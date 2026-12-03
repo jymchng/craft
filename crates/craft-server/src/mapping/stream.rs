@@ -130,6 +130,8 @@ pub fn stream_update(frame: &EphemeralEvent) -> HandlerResult<StreamUpdate> {
                 delegation_id: id.clone(),
                 message: p.message.clone(),
                 percent: p.percent,
+                tool_call_count: p.tool_call_count,
+                last_tool: p.last_tool.clone(),
             })?;
             update.delegation_id = Some(id);
         }
@@ -246,6 +248,8 @@ mod tests {
                 delegation_id: delegation,
                 message: "reading".into(),
                 percent: Some(25),
+                tool_call_count: None,
+                last_tool: None,
             })),
             4,
         );

@@ -1,0 +1,14 @@
+# Isolated hub, a session left in auto mode (the hub dispatches new sessions in auto, which fails through this gateway).
+# SendMessage is reviewed by the auto-mode classifier before delivery (documented: agent-teams#messages-between-agents); with no classifier
+# available the call is refused and the model stops retrying. Switching the footer to manual afterwards did not change the model's decision
+# (its context held the earlier error). The session's hub row went to "Needs input" with the activity "switch to another permission mode".
+# This probe session was created by mistake by typing into the hub dispatch input without the craft-ux-probe: prefix (hub name "ord message
+# sequence"); it was sandbox-only and has been removed. Observed.
+
+● [tool execution error] Auto mode is unavailable: its safety check does not run for this session, so SendMessage was
+  not run. Other actions that need the check will be denied too, and retrying won't help. Finish what you can without
+  them, then tell the user what is blocked and that they can switch to another permission mode.
+✻ Cooked for 27s · done 7:50 AM
+
+  Needs input
+  ✻ <session>  switch to another permission mode                                                           1m

@@ -217,6 +217,40 @@ event_types! {
     FILES_RESTORED = "files.restored",
     /// File snapshots of the oldest turns were pruned by retention.
     SNAPSHOT_PRUNED = "snapshot.pruned",
+    // --- background work (WP5) ---
+    /// A managed process became background work of its session (started with
+    /// `run_in_background` or promoted by `tool.background`).
+    PROCESS_BACKGROUNDED = "process.backgrounded",
+    /// A monitor started.
+    MONITOR_STARTED = "monitor.started",
+    /// A monitor delivered a batch of output lines (durable, rate-limited).
+    MONITOR_OUTPUT = "monitor.output",
+    /// A monitor ended (expired, exited, failed, stopped or lost).
+    MONITOR_ENDED = "monitor.ended",
+    // --- agent and session messaging (WP11) ---
+    /// A message was accepted into a recipient's transcript.
+    MESSAGE_SENT = "message.sent",
+    /// A message reached the recipient's model.
+    MESSAGE_DELIVERED = "message.delivered",
+    /// A session asked for one notice when another is next idle.
+    MESSAGE_IDLE_WATCH_SUBSCRIBED = "message.idle_watch.subscribed",
+    /// An idle watch fired, lapsed or was dropped.
+    MESSAGE_IDLE_WATCH_FIRED = "message.idle_watch.fired",
+    // --- agentic memory (WP12): metadata only, never a body ---
+    /// This session saved a memory.
+    MEMORY_SAVED = "memory.saved",
+    /// This session updated a memory.
+    MEMORY_UPDATED = "memory.updated",
+    /// This session deleted (tombstoned) a memory.
+    MEMORY_DELETED = "memory.deleted",
+    /// This session restored an older revision of a memory.
+    MEMORY_RESTORED = "memory.restored",
+    /// This session added or removed an explicit memory link.
+    MEMORY_LINKED = "memory.linked",
+    /// Memory bodies were placed into this session's model request.
+    MEMORY_RECALLED = "memory.recalled",
+    /// A path or symbol a recalled memory asserts was not found.
+    MEMORY_CLAIM_FAILED = "memory.claim_failed",
 }
 
 /// Whether `event_type` is defined by this protocol revision.
@@ -263,6 +297,7 @@ pub fn is_terminal(event_type: &str) -> bool {
             | PROCESS_EXITED
             | PROCESS_TERMINATED
             | PROCESS_FAILED
+            | MONITOR_ENDED
             | AGENT_COMPLETED
             | AGENT_FAILED
             | EXECUTION_COMPLETED

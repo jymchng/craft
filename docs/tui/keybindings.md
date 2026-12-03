@@ -36,6 +36,8 @@ when this file and the code disagree
 | Every session at a glance (agent hub) | Left twice on an empty composer, `/hub`, `craft agents` |
 | Choose the model | Alt+P or `/model` (Left/Right change the effort) |
 | Review uncommitted changes | `/diff` (Enter or Right opens a file, Left or Esc goes back) |
+| Change the permission mode | Shift+Tab (default, accept edits, plan; bypass only when enabled), `/plan` |
+| Permission rules, skills | `/permissions` (`d` revokes a grant), `/skills` (Enter writes `/name`) |
 | Any command | F2 (Ctrl+G outside the composer) |
 | Shortcuts, help | `?` on an empty composer, F1 |
 
@@ -75,6 +77,12 @@ A key that no binding claims is text for the focused input.
 | global | Ctrl+g | `nav.palette` | Command palette |
 | global | F2 | `nav.palette` | Command palette |
 | global | Ctrl+s | `nav.sessions` | Browse sessions |
+| component:agent-panel | Down | `subagents.down` | Agent footer: next row |
+| component:agent-panel | Esc | `subagents.escape` | Return the focus to the composer |
+| component:agent-panel | f | `subagents.foreground` | Move the selected agent to the foreground |
+| component:agent-panel | Enter | `subagents.open` | View the selected agent (on the pill: the tasks) |
+| component:agent-panel | x | `subagents.stop` | Stop the selected agent |
+| component:agent-panel | Up | `subagents.up` | Agent footer: previous row |
 | component:approval | a | `dialog.approve` | Approve once |
 | component:approval | s | `dialog.approve_session` | Approve for the session |
 | component:approval | r | `dialog.reject` | Reject |
@@ -110,6 +118,7 @@ A key that no binding claims is text for the focused input.
 | component:composer | Enter | `composer.submit` | Send / run |
 | component:composer | Up | `composer.up` | Up (popup, focus, text) |
 | component:composer | Left | `conversation.leave_to_hub` | Cursor left; twice on an empty composer: the agent hub |
+| component:composer | Shift+Tab | `session.cycle_permission_mode` | Cycle the permission mode |
 | component:composer | Alt+p | `session.model` | Select the model |
 | component:composer | Ctrl+o | `transcript.detail` | Toggle the detailed view |
 | component:composer | Alt+j | `transcript.focus_next` | Focus the next item |
@@ -163,12 +172,18 @@ A key that no binding claims is text for the focused input.
 | component:transcript | Enter | `transcript.toggle` | Expand / collapse the focused item |
 | component:transcript-search | Ctrl+f | `transcript.search_next` | Next (older) match |
 | component:transcript-search | Enter | `transcript.search_next` | Next (older) match |
+| screen:agent-detail | Left | `subagents.back` | Back to the tasks |
+| screen:agent-detail | f | `subagents.foreground` | Move the selected agent to the foreground |
+| screen:agent-detail | x | `subagents.stop` | Stop the selected agent |
+| screen:agent-detail | Space | `ui.activate` | Activate |
 | screen:agents | Tab | `agents.children` | List the child sessions under the row |
 | screen:agents | Enter | `agents.enter` | Open the row, fold the group, or start the typed task |
 | screen:agents | Ctrl+f | `agents.find` | Filter the sessions |
 | screen:agents | Alt+Down | `agents.group_next` | Next group |
 | screen:agents | Alt+Up | `agents.group_prev` | Previous group |
 | screen:agents | ? | `agents.help` | Help (input empty) |
+| screen:agents | Shift+Down | `agents.move_down` | Move the row down in its group (saved for every client) |
+| screen:agents | Shift+Up | `agents.move_up` | Move the row up in its group (saved for every client) |
 | screen:agents | Right | `agents.open` | Open the selected session |
 | screen:agents | Space | `agents.peek` | Peek at the selected session |
 | screen:agents | Alt+p | `agents.pin` | Pin or unpin the session |
@@ -183,11 +198,17 @@ A key that no binding claims is text for the focused input.
 | screen:agents | Up | `ui.up` | Up |
 | screen:diff | Right | `ui.next_tab` | Next tab or choice |
 | screen:diff | Left | `ui.prev_tab` | Previous tab or choice |
+| screen:executions | f | `subagents.foreground` | Move the selected agent to the foreground |
+| screen:executions | x | `subagents.stop` | Stop the selected agent |
 | screen:model | Right | `ui.next_tab` | Next tab or choice |
 | screen:model | Left | `ui.prev_tab` | Previous tab or choice |
+| screen:permissions | Delete | `permissions.revoke` | Revoke the selected grant |
+| screen:permissions | d | `permissions.revoke` | Revoke the selected grant |
+| screen:permissions | r | `ui.reload` | Reload the list |
 | screen:sessions | n | `nav.new-session` | New session form |
 | screen:sessions | x | `ui.archive` | Archive selected |
 | screen:sessions | / | `ui.search` | Search |
+| screen:skills | r | `ui.reload` | Reload the list |
 | screen:usage | Right | `ui.next_tab` | Next tab or choice |
 | screen:usage | Left | `ui.prev_tab` | Previous tab or choice |
 <!-- /generated:keybindings -->
@@ -217,6 +238,12 @@ Notes:
 * In the approval prompt a **digit** chooses an option at once, except for a
   high-risk request, where it moves the focus and Enter confirms. `a`, `s`
   and `r` approve once, approve for the session (when offered) and reject.
+  Rejecting from the conversation ("No, and tell craft what to do
+  differently") makes the next message the feedback: Enter steers the
+  running turn with it.
+* **Shift+Tab** in the composer asks the daemon for the next permission
+  mode; presses made while a change is on its way are coalesced, and the
+  footer shows the mode asked for until the server answers.
 * **Left** in the composer is a cursor movement. On an empty composer the
   first press shows `Press ← again for the agent list` for 3 s and a second
   press within that window detaches from the session (it keeps running) and

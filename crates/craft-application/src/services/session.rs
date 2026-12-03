@@ -316,7 +316,19 @@ impl SessionService {
                                 s.description = d;
                                 changed.push("description".to_owned());
                             }
-                            if let Some(c) = patch.config
+                            // The agent definition snapshot of a delegated
+                            // child is control-plane state, never part of a
+                            // client's configuration: keep it while the
+                            // agent profile stays the same.
+                            let patch_config = patch.config.map(|mut c| {
+                                if c.agent_definition.is_none()
+                                    && c.agent_profile == s.config.agent_profile
+                                {
+                                    c.agent_definition.clone_from(&s.config.agent_definition);
+                                }
+                                c
+                            });
+                            if let Some(c) = patch_config
                                 && c != s.config
                             {
                                 s.update_config(c, now)?;
@@ -351,6 +363,76 @@ impl SessionService {
                     .await
             })
             .await
+    }
+
+    /// Daemon-side title suggestion (agent hub §10.12 item 7): when the
+    /// session still carries its placeholder title and its first turn has a
+    /// user message, derive a short title from that message deterministically
+    /// ([`suggested_title`](super::overview::suggested_title)) and record it
+    /// with `title_source = suggested` in an ordinary `session.updated` event.
+    ///
+    /// A title set by a person is **never** replaced: the check and the write
+    /// are one compare-and-set on the session revision, and a concurrent
+    /// rename makes the attempt re-read and stop. Returns the updated session,
+    /// or `None` when nothing was changed. Runs as the daemon (no principal).
+    pub async fn suggest_title(&self, id: &SessionId) -> ServiceResult<Option<Versioned<Session>>> {
+        let cmd = self.ctx.system_command("session.suggest_title");
+        self.ctx
+            .traced(&cmd, Some(*id), async {
+                self.ctx
+                    .retry_races(|| async {
+                        let current = self.ctx.ports.sessions.get(id).await?;
+                        if current.value.title_source
+                            != craft_domain::entities::TitleSource::Placeholder
+                        {
+                            return Ok(None);
+                        }
+                        let Some(text) = self.first_user_message(id).await? else {
+                            return Ok(None);
+                        };
+                        let Some(title) = super::overview::suggested_title(&text) else {
+                            return Ok(None);
+                        };
+                        let mut s = current.value.clone();
+                        if !s.apply_suggested_title(title, self.ctx.now())? {
+                            return Ok(None);
+                        }
+                        let ev = self.ctx.event(
+                            &cmd,
+                            s.id,
+                            EventPayload::SessionUpdated(SessionUpdatedPayload {
+                                changed_fields: vec!["title".to_owned()],
+                            }),
+                        )?;
+                        let (stored, _) = self
+                            .ctx
+                            .ports
+                            .sessions
+                            .update(s, current.revision, vec![ev])
+                            .await?;
+                        Ok(Some(stored))
+                    })
+                    .await
+            })
+            .await
+    }
+
+    /// Text of the user message that started the session's first turn.
+    async fn first_user_message(&self, id: &SessionId) -> ServiceResult<Option<String>> {
+        let turns = self
+            .ctx
+            .ports
+            .turns
+            .list_by_session(id, &PageRequest::first(1))
+            .await?;
+        let Some(item_id) = turns.items.first().and_then(|t| t.value.input_item_id) else {
+            return Ok(None);
+        };
+        let item = self.ctx.ports.items.get(&item_id).await?;
+        Ok(match item.value.payload {
+            craft_domain::entities::ItemPayload::UserMessage(m) => Some(m.text),
+            _ => None,
+        })
     }
 
     /// Archive: remove from active listings, keep history. Idempotent;

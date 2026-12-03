@@ -209,6 +209,14 @@ pub struct AgentProgressStreamPayload {
     /// Completion percentage (0-100), when known.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub percent: Option<u8>,
+    /// Tool calls the child has started so far. Daemons that produce
+    /// progress set `stream_seq` to the same value, so a gap means missed
+    /// tool calls (re-read `agent.list`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tool_call_count: Option<u64>,
+    /// The tool the child just started.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last_tool: Option<String>,
 }
 
 /// What [`StreamSequencer::observe`] concluded about one update.

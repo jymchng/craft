@@ -17,7 +17,8 @@
 //!    runs `RecoveryService::recover`): fence what the previous incarnation
 //!    left, keep pending approvals pending, mark interrupted side effects for
 //!    intervention, resume what is safe;
-//! 8. start the outbox relay and the approval sweeper;
+//! 8. start the outbox relay, the approval sweeper and the delegation
+//!    timeout sweeper;
 //! 9. open the durable API token store, import the configured token, bind
 //!    and serve (unix socket, optional TCP);
 //! 10. write the pid file (only now: its presence means "serving").
@@ -65,7 +66,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use chrono::Utc;
-use craft_application::services::{RelayHandle, SweeperHandle};
+use craft_application::services::{DelegationSweeperHandle, RelayHandle, SweeperHandle};
 use craft_config::{CraftConfig, CraftPaths};
 use craft_observability::{MetricsRegistry, Redactor};
 use craft_runtime::supervisor::StartupReport;
@@ -154,6 +155,15 @@ impl DaemonBuilder {
     #[must_use]
     pub fn skills(mut self, config: craft_skills::SkillsConfig) -> Self {
         self.compose.skills = config;
+        self
+    }
+
+    /// Operator-owned instruction locations (managed and user `CLAUDE.md`,
+    /// user rules; default: none, see
+    /// [`ComposeOptions::instruction_sources`](crate::compose::ComposeOptions)).
+    #[must_use]
+    pub fn instruction_sources(mut self, sources: craft_instructions::OperatorSources) -> Self {
+        self.compose.instruction_sources = sources;
         self
     }
 
@@ -288,6 +298,7 @@ impl Daemon {
             relay: None,
             sweeper: None,
             replays: None,
+            delegation_sweeper: None,
             server: None,
             pid: None,
             lock: Some(lock),
@@ -362,7 +373,22 @@ impl Daemon {
             );
         }
 
-        // 6. recovery, before any client can start work.
+        // 6. recovery, before any client can start work. Background tasks
+        // first: the previous incarnation's are marked lost (never
+        // completed), so the supervisor's pass does not mistake their
+        // processes for in-flight work of a turn.
+        let lost = composition
+            .background
+            .recover()
+            .await
+            .map_err(|e| DaemonError::compose("background work recovery", e))?;
+        if lost > 0 {
+            tracing::info!(
+                component = "daemon",
+                background_tasks_lost = lost,
+                "background tasks of the previous run marked lost"
+            );
+        }
         let startup = composition
             .supervisor
             .recover_on_startup()
@@ -414,6 +440,17 @@ impl Daemon {
                 .replay
                 .start_reconciler(craft_application::services::debug::RECONCILE_INTERVAL),
         );
+        // Times out delegations past their wall-clock limit.
+        running.delegation_sweeper = Some(composition.services.start_delegation_sweeper());
+        composition.background.start();
+        let swept = composition.background.sweep_logs().await;
+        if swept > 0 {
+            tracing::info!(
+                component = "daemon",
+                process_logs_removed = swept,
+                "expired process logs removed"
+            );
+        }
 
         // 9. serve, with durable API tokens. The daemon runs the shutdown
         // sequence itself (the server's two phases around the supervisor).
@@ -429,6 +466,8 @@ impl Daemon {
             .process_control(Arc::clone(&composition.process_control))
             .skill_catalog(Arc::new(composition.skills.clone()))
             .rewind_service(Arc::clone(&composition.rewind))
+            .background_control(composition.background.control())
+            .memory_service(Arc::clone(&composition.memory))
             .metrics_registry(composition.metrics.clone())
             .build()
             .map_err(|e| DaemonError::Server(e.to_string()))?
@@ -496,7 +535,8 @@ pub struct ShutdownReport {
     pub workers: Option<crate::workers::PoolShutdownReport>,
     /// Whether the outbox relay stopped by itself.
     pub relay_graceful: bool,
-    /// Whether the approval sweeper stopped by itself.
+    /// Whether the approval and delegation timeout sweepers stopped by
+    /// themselves.
     pub sweeper_graceful: bool,
     /// Whether storage was checkpointed and closed in time.
     pub storage_closed: bool,
@@ -512,6 +552,7 @@ struct Running {
     relay: Option<RelayHandle>,
     sweeper: Option<SweeperHandle>,
     replays: Option<craft_application::services::debug::ReconcilerHandle>,
+    delegation_sweeper: Option<DelegationSweeperHandle>,
     server: Option<ServerHandle>,
     pid: Option<PidFile>,
     lock: Option<DaemonLock>,
@@ -595,8 +636,24 @@ impl Running {
                 executors,
                 process_recorder,
                 mcp,
+                background,
                 ..
             } = composition;
+
+            // 1b. background work: stop watchers before processes are
+            // terminated, so a shutdown is never reported as a task's end.
+            let budget = remaining(STORAGE_RESERVE);
+            if self
+                .bounded(
+                    "background work",
+                    budget + FAST_STEP_GRACE,
+                    background.shutdown(budget),
+                )
+                .await
+                != Some(true)
+            {
+                cut = true;
+            }
 
             // 2. supervisor: stop assigning, park running turns (persisted),
             // processes per policy.
@@ -703,6 +760,18 @@ impl Running {
                         replays.shutdown(budget),
                     )
                     .await;
+            }
+            if let Some(sweeper) = self.delegation_sweeper.take() {
+                let budget = remaining(STORAGE_RESERVE);
+                let graceful = self
+                    .bounded(
+                        "delegation timeout sweeper",
+                        budget + FAST_STEP_GRACE,
+                        sweeper.shutdown(budget),
+                    )
+                    .await
+                    .unwrap_or(false);
+                report.sweeper_graceful &= graceful;
             }
 
             // 7. executors.

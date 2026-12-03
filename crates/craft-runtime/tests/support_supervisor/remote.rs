@@ -237,6 +237,7 @@ pub fn services(
         usage: Arc::new(NoUsage),
         replay: None,
         delegation: None,
+        messaging: None,
         file_hook: None,
     })
 }
@@ -337,5 +338,6 @@ pub fn settings() -> craft_runtime::worker::remote::WorkerSettings {
         call_timeout_ms: 10_000,
         reconnect_window_ms: 1_000,
         skills: serde_json::Value::Null,
+        instructions: serde_json::Value::Null,
     }
 }

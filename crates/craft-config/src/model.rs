@@ -51,6 +51,12 @@ pub struct CraftConfig {
     pub tui: TuiSettings,
     /// File snapshots for checkpoints and rewind (`[checkpoints]`, ADR 0021).
     pub checkpoints: CheckpointsConfig,
+    /// Agent and session messaging guards (`[messaging]`, WP11).
+    pub messaging: MessagingConfig,
+    /// Instruction memory: `CLAUDE.md` / `AGENTS.md` loading
+    /// (`[instructions]`, docs/architecture/memory.md). Not settable from
+    /// project or workspace layers.
+    pub instructions: InstructionsConfig,
 }
 
 impl Default for CraftConfig {
@@ -72,6 +78,8 @@ impl Default for CraftConfig {
             shutdown: ShutdownConfig::default(),
             tui: TuiSettings::default(),
             checkpoints: CheckpointsConfig::default(),
+            messaging: MessagingConfig::default(),
+            instructions: InstructionsConfig::default(),
         }
     }
 }
@@ -251,6 +259,73 @@ pub struct AgentConfig {
     pub default_provider: Option<String>,
     /// Model identifier understood by the default provider.
     pub default_model: Option<String>,
+    /// Child-agent limits (`[agent.delegation]`).
+    pub delegation: DelegationConfig,
+    /// Custom agent definitions (`[agent.definitions]`).
+    pub definitions: AgentDefinitionsConfig,
+}
+
+/// Limits of delegation to child agents (`[agent.delegation]`). The
+/// defaults follow Claude Code: three layers of children below the root and
+/// 20 concurrently running delegated agents per session tree.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct DelegationConfig {
+    /// Deepest child below the root session (root = 0), 1..=16.
+    pub max_depth: u8,
+    /// Most non-terminal direct children of one session.
+    pub max_children: u32,
+    /// Most non-terminal descendants of one root session.
+    pub max_live_descendants: u32,
+    /// Wall-clock limit of a delegation that names none, in seconds
+    /// (0 = no limit).
+    pub default_timeout_seconds: u64,
+    /// Largest accepted per-delegation timeout, in seconds (0 = no cap).
+    pub max_timeout_seconds: u64,
+    /// How often overdue delegations are timed out, in seconds.
+    pub sweep_interval_seconds: u64,
+}
+
+impl Default for DelegationConfig {
+    fn default() -> Self {
+        Self {
+            max_depth: 3,
+            max_children: 20,
+            max_live_descendants: 20,
+            default_timeout_seconds: 0,
+            max_timeout_seconds: 0,
+            sweep_interval_seconds: 5,
+        }
+    }
+}
+
+/// Where custom agent definitions (`<name>.md` with YAML front matter) are
+/// loaded from (`[agent.definitions]`). Project directories are
+/// `.agents/agents/` and `.claude/agents/` of the session's workspace.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct AgentDefinitionsConfig {
+    /// Load custom definitions at all (built-in types are always present).
+    pub enabled: bool,
+    /// User directories, highest precedence first. Empty means
+    /// `~/.agents/agents` and `~/.claude/agents`.
+    pub user_dirs: Vec<PathBuf>,
+    /// Trust the project definitions of every workspace (they may then
+    /// shadow user and built-in agents and keep their full tool lists).
+    pub trust_projects: bool,
+    /// Trust the project definitions of exactly these workspace roots.
+    pub trusted_workspaces: Vec<PathBuf>,
+}
+
+impl Default for AgentDefinitionsConfig {
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            user_dirs: Vec::new(),
+            trust_projects: false,
+            trusted_workspaces: Vec::new(),
+        }
+    }
 }
 
 /// Executor kind.
@@ -279,6 +354,8 @@ pub struct ExecutionConfig {
     pub env_passthrough: Vec<String>,
     /// Where turns execute (`[execution.workers]`).
     pub workers: WorkersConfig,
+    /// Background shells and monitors (`[execution.background]`).
+    pub background: BackgroundWorkConfig,
 }
 
 impl Default for ExecutionConfig {
@@ -288,6 +365,7 @@ impl Default for ExecutionConfig {
             command_timeout_seconds: 3600,
             env_passthrough: Vec::new(),
             workers: WorkersConfig::default(),
+            background: BackgroundWorkConfig::default(),
         }
     }
 }
@@ -335,6 +413,64 @@ impl Default for WorkersConfig {
             restart_backoff_ms: 1000,
             reconnect_window_seconds: 10,
             binary: None,
+        }
+    }
+}
+
+/// Limits of background work: shells started with `run_in_background`,
+/// promoted tool calls and monitors (`[execution.background]`). See
+/// `docs/architecture/background-work.md`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct BackgroundWorkConfig {
+    /// Concurrently running background tasks (shells and monitors) per
+    /// session.
+    pub max_tasks_per_session: u32,
+    /// Concurrently running background tasks across all sessions.
+    pub max_tasks_global: u32,
+    /// Bytes of output kept on disk per managed process (a two-segment ring:
+    /// the oldest half is discarded when the log is full).
+    pub max_log_bytes: u64,
+    /// Hours a finished process's log file is kept. `0` keeps logs until the
+    /// next daemon start.
+    pub log_retention_hours: u64,
+    /// Background notices (exit notices, monitor batches) recorded per
+    /// session per minute; batches over the limit are merged into the next
+    /// allowed one.
+    pub max_notices_per_minute: u32,
+    /// Wake-up turns started per session per minute; notices beyond it wait
+    /// and are delivered together.
+    pub max_wakes_per_minute: u32,
+    /// Lines of output quoted in an exit notice.
+    pub notice_tail_lines: u32,
+    /// Most lines delivered in one monitor event (a burst); the rest is cut
+    /// with a truncation note.
+    pub monitor_max_lines_per_event: u32,
+    /// A burst ends after this much quiet time.
+    pub monitor_batch_window_ms: u64,
+    /// Default monitor deadline when the model gives none.
+    pub monitor_default_timeout_ms: u64,
+    /// Largest monitor deadline the model may request.
+    pub monitor_max_timeout_ms: u64,
+    /// Wake the session with a new turn when a background shell finishes.
+    pub wake_on_exit: bool,
+}
+
+impl Default for BackgroundWorkConfig {
+    fn default() -> Self {
+        Self {
+            max_tasks_per_session: 8,
+            max_tasks_global: 32,
+            max_log_bytes: 8 * 1024 * 1024,
+            log_retention_hours: 72,
+            max_notices_per_minute: 30,
+            max_wakes_per_minute: 6,
+            notice_tail_lines: 20,
+            monitor_max_lines_per_event: 200,
+            monitor_batch_window_ms: 200,
+            monitor_default_timeout_ms: 300_000,
+            monitor_max_timeout_ms: 1_800_000,
+            wake_on_exit: true,
         }
     }
 }
@@ -892,6 +1028,105 @@ impl Default for CheckpointsConfig {
             max_session_bytes: 256 * 1024 * 1024,
             skip_binary: false,
             ignored_dirs: vec![".git".to_owned()],
+        }
+    }
+}
+
+/// Agent and session messaging guards (`[messaging]`, WP11). Resource
+/// guards only: they apply equally to every session and never narrow what a
+/// session may do.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct MessagingConfig {
+    /// Largest message body in bytes (at most 262144).
+    pub max_body_bytes: u64,
+    /// Messages one sender may send per `rate_window_secs` (0 = no limit).
+    pub rate_limit: u32,
+    /// Window of the rate limit, in seconds.
+    pub rate_window_secs: u64,
+    /// The same body from one sender to one recipient within this many
+    /// seconds is refused as a duplicate (0 = off).
+    pub duplicate_window_secs: u64,
+    /// Longest agent-to-agent chain without user input.
+    pub max_hops: u32,
+    /// Most unread messages one recipient holds.
+    pub queue_cap: u32,
+    /// Lifetime of a `notify_when_idle` subscription, in seconds.
+    pub idle_watch_ttl_secs: u64,
+    /// Most pending idle subscriptions on one watched session.
+    pub max_idle_watches: u32,
+}
+
+impl Default for MessagingConfig {
+    fn default() -> Self {
+        Self {
+            max_body_bytes: 64 * 1024,
+            rate_limit: 30,
+            rate_window_secs: 60,
+            duplicate_window_secs: 10,
+            max_hops: 20,
+            queue_cap: 50,
+            idle_watch_ttl_secs: 12 * 60 * 60,
+            max_idle_watches: 32,
+        }
+    }
+}
+
+/// Which project instruction file names are read (`instructions.sources`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum InstructionSources {
+    /// `AGENTS.md`, `CLAUDE.md`, `.claude/CLAUDE.md` and
+    /// `.craft/instructions.md`, every one that exists. Default.
+    #[default]
+    All,
+    /// Claude Code's default: `AGENTS.md` only when no `CLAUDE.md`,
+    /// `.claude/CLAUDE.md` or `CLAUDE.local.md` exists.
+    ClaudeMdOrAgentsMd,
+    /// Never `AGENTS.md`.
+    ClaudeMd,
+    /// Managed files only.
+    ManagedOnly,
+}
+
+/// Instruction memory (`[instructions]`, docs/architecture/memory.md).
+///
+/// Operator settings only: the loader refuses this section in project and
+/// workspace layers, so a repository cannot widen what is loaded.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct InstructionsConfig {
+    /// Load instruction files into the model context at all.
+    pub enabled: bool,
+    /// Which project file names are read.
+    pub sources: InstructionSources,
+    /// Glob patterns over absolute paths of files never to load (managed
+    /// files cannot be excluded).
+    pub exclude: Vec<String>,
+    /// A file above this size is skipped (`too_large`).
+    pub max_file_bytes: u64,
+    /// On-demand files (nested instruction files, path rules) are cut to
+    /// this many characters.
+    pub on_demand_max_chars: u64,
+    /// Byte budget of all instruction text of one request.
+    pub max_total_bytes: u64,
+    /// Managed (administrator) instruction files, absolute. Empty: the
+    /// platform defaults (`/etc/craft/instructions.md`,
+    /// `/etc/claude-code/CLAUDE.md`; on macOS
+    /// `/Library/Application Support/ClaudeCode/CLAUDE.md`).
+    pub managed_files: Vec<String>,
+}
+
+impl Default for InstructionsConfig {
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            sources: InstructionSources::All,
+            exclude: Vec::new(),
+            max_file_bytes: 4 * 1024 * 1024,
+            on_demand_max_chars: 40_000,
+            max_total_bytes: 192 * 1024,
+            managed_files: Vec::new(),
         }
     }
 }

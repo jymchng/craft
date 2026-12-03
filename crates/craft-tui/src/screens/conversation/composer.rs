@@ -225,6 +225,23 @@ fn rule_hint(ctx: &RenderContext<'_>) -> Option<String> {
     if conversation.focus.is_some() {
         return Some("Enter expand/collapse, Up/Down move, Tab open child, Esc back".to_owned());
     }
+    // A child opened from the agent panel: the rule names it (Claude Code
+    // B13) and says where Enter sends the text.
+    if let Some(child) = crate::screens::subagents::viewed_child(&state.app, &state.ui) {
+        let busy = state.view().is_some_and(|v| v.active_turn().is_some());
+        let interrupt = key(ctx, "composer.escape", "composer").unwrap_or_default();
+        return Some(if busy {
+            format!(
+                "{}{dot}{interrupt} to interrupt{dot}enter messages @{} at its next tool round",
+                child.description, child.agent_type
+            )
+        } else {
+            format!(
+                "{}{dot}@{}{dot}/back returns to main",
+                child.description, child.agent_type
+            )
+        });
+    }
     if conversation.sending.is_some() {
         return Some("sending".to_owned());
     }
@@ -398,10 +415,16 @@ pub fn render(ctx: &RenderContext<'_>, frame: &mut Frame<'_>, area: Rect, focuse
         })
         .collect();
     if placeholder && let Some(line) = lines.first_mut() {
-        let hint = if state.view().is_some() {
-            "Message craft, / for commands, @ for paths"
-        } else {
-            "No session open: /sessions to pick one, /new to create one"
+        let child = crate::screens::subagents::viewed_child(&state.app, &state.ui);
+        let hint = match (child, state.view().is_some()) {
+            _ if state.ui.permissions.feedback.is_some() => {
+                "Tell craft what to do differently".to_owned()
+            }
+            (Some(child), _) => format!("Message @{}{}", child.agent_type, glyphs.ellipsis),
+            (None, true) => "Message craft, / for commands, @ for paths".to_owned(),
+            (None, false) => {
+                "No session open: /sessions to pick one, /new to create one".to_owned()
+            }
         };
         line.spans.extend(rich::truncate(
             vec![Span::styled(hint, theme.dim)],

@@ -2,7 +2,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::dto::{Item, SessionConfig, SkillActivation, Turn, TurnStatus};
+use crate::dto::{Item, LineRange, SessionConfig, SkillActivation, Turn, TurnStatus};
 use crate::ids::{ArtifactId, SessionId, TurnId};
 use crate::pagination::{PageInfo, PageRequest, SortDirection};
 
@@ -14,6 +14,45 @@ pub struct TurnInput {
     /// Previously uploaded artifacts (files, images) attached to the message.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub artifact_ids: Vec<ArtifactId>,
+    /// Typed references the daemon expands into the model context (the
+    /// `@path` mentions of a composer). At most 16. Unknown `kind`s are
+    /// rejected (`invalid_params`), so a client never silently loses one.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub references: Vec<InputReference>,
+}
+
+impl TurnInput {
+    /// Text-only input.
+    #[must_use]
+    pub fn text(text: impl Into<String>) -> Self {
+        Self {
+            text: text.into(),
+            artifact_ids: Vec::new(),
+            references: Vec::new(),
+        }
+    }
+}
+
+/// A typed reference of a [`TurnInput`], tagged by `kind`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum InputReference {
+    /// A workspace file or directory (`{"kind": "file_reference", "path":
+    /// "src/lib.rs", "range": {"start_line": 10, "end_line": 40}}`).
+    ///
+    /// `path` is `/`-separated and relative to the workspace root; `..`,
+    /// absolute paths and sensitive paths (`.env`, private keys, ...) are
+    /// refused with a `validation` error (-32003), as is a path that does not exist.
+    /// A file is expanded as its text (size-capped, with a truncation note),
+    /// a directory as a listing of its entries; the user-message item records
+    /// the reference (`file_references`).
+    FileReference {
+        /// Workspace-relative path.
+        path: String,
+        /// Lines to include (files only).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        range: Option<LineRange>,
+    },
 }
 
 /// Params of `turn.start`.

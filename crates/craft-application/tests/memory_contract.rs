@@ -38,6 +38,34 @@ async fn idempotency_store_contract() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn background_store_contract() {
+    contract::background::run(|| async {
+        Arc::new(craft_application::memory::MemoryBackgroundStore::new())
+            as Arc<dyn craft_application::ports::BackgroundStore>
+    })
+    .await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn agentic_memory_repo_contract() {
+    contract::memory::run(&|clock: Arc<ManualClock>| async move {
+        contract::memory::MemoryFixture {
+            repo: Arc::new(MemoryStore::with_clock(clock.clone())),
+            clock,
+        }
+    })
+    .await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn all_suites_via_run_all() {
     contract::run_all(memory).await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn hub_state_contract() {
+    contract::hub_state::run(&|clock: Arc<ManualClock>| async move {
+        Arc::new(MemoryStore::with_clock(clock)) as Arc<dyn craft_application::ports::HubStateStore>
+    })
+    .await;
 }

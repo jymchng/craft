@@ -28,6 +28,9 @@ pub enum Segment {
     /// Connection and event stream (only named when not healthy, unless it
     /// is the last segment and there is room).
     Connection,
+    /// Permission mode, when not the default: `⏵⏵ accept edits on`,
+    /// `⏸ plan mode on`, `⏵⏵ bypass permissions on`, with the cycle key.
+    Permission,
     /// Session status: idle, running, waiting for approval, ...
     State,
     /// How long the running turn has been running.
@@ -62,7 +65,8 @@ pub enum Segment {
 }
 
 /// The default segments, most important first.
-pub const DEFAULT_SEGMENTS: [Segment; 16] = [
+pub const DEFAULT_SEGMENTS: [Segment; 17] = [
+    Segment::Permission,
     Segment::State,
     Segment::Elapsed,
     Segment::Approvals,
@@ -87,6 +91,7 @@ impl Segment {
     pub const fn id(self) -> &'static str {
         match self {
             Self::Connection => "connection",
+            Self::Permission => "permission",
             Self::State => "state",
             Self::Elapsed => "elapsed",
             Self::Approvals => "approvals",
@@ -260,6 +265,7 @@ pub fn segment(ctx: &RenderContext<'_>, segment: Segment) -> Option<(String, Sty
             }
             Some((text, style))
         }
+        Segment::Permission => crate::screens::permissions::indicator(ctx),
         Segment::State => {
             let Some(view) = view else {
                 return Some(("no session".to_owned(), theme.status));
@@ -446,13 +452,38 @@ fn help_hint(ctx: &RenderContext<'_>) -> String {
             )
         })
         .flatten();
-    match shortcuts {
+    let help = match shortcuts {
         Some(chord) => format!("{} for shortcuts", chord.hint()),
         None => ctx
             .keys
             .chord_for(&CommandId::from("nav.help"), &[KeyScope::Global])
             .map_or_else(|| "/help".to_owned(), |chord| format!("{chord} help")),
+    };
+    // Other sessions waiting on the user (per-principal attention, kept
+    // current by the session list): `← 2 agents` leads, as in Claude Code.
+    // While the agent pill is shown under the composer it carries the hint.
+    let on_conversation =
+        state.ui.navigation.current().as_str() == crate::navigation::routes::CONVERSATION;
+    let waiting = if on_conversation && !crate::screens::subagents::pill_shown(state) {
+        crate::screens::subagents::needing_attention(state)
+    } else {
+        0
+    };
+    if waiting == 0 {
+        return help;
     }
+    let arrow = if state.ui.terminal.capabilities.unicode {
+        "\u{2190}"
+    } else {
+        "<-"
+    };
+    let count = if waiting > 99 {
+        "99+".to_owned()
+    } else {
+        waiting.to_string()
+    };
+    let noun = if waiting == 1 { "agent" } else { "agents" };
+    format!("{arrow} {count} {noun}  {help}")
 }
 
 /// The status row at `width` cells: as many segments as fit, dropped from
@@ -485,6 +516,13 @@ pub fn line(ctx: &RenderContext<'_>, width: usize) -> Line<'static> {
     } else {
         width
     };
+    // The mode keeps its place; its key hint goes first.
+    if total(&parts) > room
+        && let Some((_, text, _)) = parts.iter_mut().find(|(k, ..)| *k == Segment::Permission)
+        && let Some(at) = text.find(" (")
+    {
+        text.truncate(at);
+    }
     while parts.len() > 1 && total(&parts) > room {
         parts.pop();
     }

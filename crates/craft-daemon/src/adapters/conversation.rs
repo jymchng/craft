@@ -28,7 +28,8 @@ use std::sync::Arc;
 
 use async_trait::async_trait;
 use craft_application::ports::{
-    MAX_PAGE_LIMIT, PageRequest, PortError, PortResult, TranscriptAnchor, TranscriptFilter,
+    InstructionActivation, InstructionActivationRepo, MAX_PAGE_LIMIT, PageRequest, PortError,
+    PortResult, TranscriptAnchor, TranscriptFilter,
 };
 use craft_application::services::Ports;
 use craft_domain::entities::{ApprovalRule, CapturePolicy, Item, ProviderInvocation, Session};
@@ -52,6 +53,7 @@ pub struct RepoConversationSource {
     ports: Ports,
     executors: Arc<ExecutorRegistry>,
     approval_ttl_secs: i64,
+    activations: Option<Arc<dyn InstructionActivationRepo>>,
 }
 
 impl std::fmt::Debug for RepoConversationSource {
@@ -70,7 +72,19 @@ impl RepoConversationSource {
             ports,
             executors,
             approval_ttl_secs: DEFAULT_APPROVAL_TTL_SECS,
+            activations: None,
         }
+    }
+
+    /// Read durable on-demand instruction activations from `repo`
+    /// (migration 0022).
+    #[must_use]
+    pub fn with_instruction_activations(
+        mut self,
+        repo: Arc<dyn InstructionActivationRepo>,
+    ) -> Self {
+        self.activations = Some(repo);
+        self
     }
 
     /// Override how long approvals stay open.
@@ -138,6 +152,17 @@ impl ConversationSource for RepoConversationSource {
     ) -> PortResult<Option<String>> {
         self.read_project_file_impl(workspace, relative, max_bytes)
             .await
+    }
+
+    async fn instruction_activations(
+        &self,
+        session: &SessionId,
+    ) -> PortResult<Vec<InstructionActivation>> {
+        let Some(repo) = &self.activations else {
+            return Ok(Vec::new());
+        };
+        // A fork inherits the activations its source had, then its own.
+        craft_application::services::session_activations(&self.ports, repo.as_ref(), session).await
     }
 }
 

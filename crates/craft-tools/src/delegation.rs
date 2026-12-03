@@ -19,7 +19,7 @@
 //! |---|---|---|---|
 //! | `delegate` | `AgentDelegation` | `SideEffecting` (creates a child session) | with approval |
 //! | `delegation_status` | `AgentDelegation` | `PureReadOnly` | re-executed |
-//! | `delegation_message` | `AgentDelegation` | `SideEffecting` (steers or restarts a child) | with approval |
+//! | `delegation_message` | `AgentDelegation` | `SideEffecting` (messages or restarts a child) | with approval |
 //!
 //! `delegate` is idempotent per tool call: the backend keys the child by the
 //! call's `tool_execution_id`, so a re-executed call returns the existing
@@ -78,8 +78,8 @@ pub struct AgentType {
     pub description: String,
 }
 
-/// Budget requested for the child; the backend clamps it to the parent's
-/// remaining budget.
+/// The child's own budget, as requested (a child is an equivalent session;
+/// its budget is not derived from the parent's).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 pub struct DelegationBudget {
     /// Token budget.
@@ -113,6 +113,9 @@ pub struct DelegationRequest {
     pub expected_output: Option<String>,
     /// The call waits for the result in this turn (foreground).
     pub wait: bool,
+    /// Wall-clock limit of the child, in seconds; enforced by the control
+    /// plane (the child is stopped and the delegation reports `timed_out`).
+    pub timeout_secs: Option<u64>,
 }
 
 /// What `delegate` created.
@@ -311,6 +314,7 @@ struct DelegateArgs {
     expected_output: Option<String>,
     run_in_background: Option<bool>,
     wait_timeout_secs: Option<u64>,
+    timeout_secs: Option<u64>,
 }
 
 impl DelegateArgs {
@@ -382,6 +386,9 @@ impl DelegateArgs {
                 }
             }
         };
+        if self.timeout_secs == Some(0) {
+            return Err(ToolError::invalid("timeout_secs must be at least 1"));
+        }
         let wait_for = Duration::from_secs(
             self.wait_timeout_secs
                 .unwrap_or(DEFAULT_WAIT_SECS)
@@ -399,6 +406,7 @@ impl DelegateArgs {
                 output_schema: self.output_schema,
                 expected_output: self.expected_output,
                 wait: !self.run_in_background.unwrap_or(true),
+                timeout_secs: self.timeout_secs,
             },
             wait_for,
         ))
@@ -414,16 +422,14 @@ impl Delegate {
     /// Never for the built-in id.
     pub fn new(backend: Arc<dyn DelegationBackend>) -> Result<Self, ValidationError> {
         let types = backend.agent_types();
-        let names: Vec<String> = types.iter().map(|t| t.name.clone()).collect();
-        let mut subagent_type = json!({
+        // No `enum`: the workspace's own agent definitions
+        // (`.claude/agents/*.md`) vary per session; the backend validates the
+        // name and lists the valid ones in its error.
+        let subagent_type = json!({
             "type": "string", "maxLength": 64,
-            "description": "Agent type of the child (default agent when omitted)."
+            "description": "Agent type of the child: a built-in type or a custom agent defined in \
+                            .claude/agents/ or .agents/agents/ (default agent when omitted)."
         });
-        if !names.is_empty()
-            && let Some(m) = subagent_type.as_object_mut()
-        {
-            m.insert("enum".to_owned(), json!(names));
-        }
         let schema = json!({
             "type": "object",
             "properties": {
@@ -444,13 +450,15 @@ impl Delegate {
                         "max_duration_secs": {"type": "integer", "minimum": 1}
                     },
                     "additionalProperties": false,
-                    "description": "Child budget; clamped to what this session has left."
+                    "description": "The child's own budget (a dimension left out inherits this session's setting)."
                 },
                 "output_schema": {"type": "object", "description": "JSON Schema of a structured result; the child must end with a JSON object containing its `required` keys."},
                 "expected_output": {"type": "string", "maxLength": 2000, "description": "What the child should report back."},
                 "run_in_background": {"type": "boolean", "description": "Default true (Claude Code parity): return at once; the child's final report arrives later as a new message (an automated notice, not a user message). false: wait for the report in this call (bounded by wait_timeout_secs)."},
                 "wait_timeout_secs": {"type": "integer", "minimum": 1, "maximum": MAX_WAIT_SECS,
-                                      "description": "Longest foreground wait; afterwards the child keeps working and reports as a new message."}
+                                      "description": "Longest foreground wait; afterwards the child keeps working and reports as a new message."},
+                "timeout_secs": {"type": "integer", "minimum": 1,
+                                 "description": "Hard wall-clock limit of the child. When it expires the child is stopped and its result is a `timed_out` error."}
             },
             "required": ["prompt"]
         });

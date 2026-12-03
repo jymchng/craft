@@ -234,6 +234,8 @@ async fn tool_output_and_agent_progress_are_routed_too() {
             delegation_id: delegation,
             message: message.to_owned(),
             percent: None,
+            tool_call_count: None,
+            last_tool: None,
         }))
     };
     r.gw.publish_events(

@@ -16,11 +16,11 @@ use std::time::Duration;
 
 use chrono::{DateTime, Utc};
 use craft_protocol::dto::{Presence, SessionSnapshot};
-use craft_protocol::events::EventEnvelope;
+use craft_protocol::events::{EventEnvelope, FeedBatch};
 use craft_protocol::ids::{ItemId, SessionId};
 use crossterm::event::KeyEvent;
 
-use crate::client::ClientResponse;
+use crate::client::{ClientResponse, RequestId};
 
 /// The seven event categories of §5.1.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -116,6 +116,41 @@ pub enum AppEvent {
     },
     /// `presence.notify`.
     Presence(Box<Presence>),
+    /// The daemon-wide feed of the agent hub.
+    Feed(FeedEvent),
+}
+
+/// What the hub's feed subscription delivers. `generation` is the id of the
+/// `ClientRequest::FeedSubscribe` that opened it: events of an older
+/// subscription are ignored.
+#[derive(Debug, Clone, PartialEq)]
+pub enum FeedEvent {
+    /// A `feed.notify` batch (replay or live).
+    Batch {
+        /// The subscription request.
+        generation: RequestId,
+        /// The batch.
+        batch: Box<FeedBatch>,
+    },
+    /// The server ended the subscription because this client fell behind
+    /// (`resync_required`): resume after `after`.
+    Resync {
+        /// The subscription request.
+        generation: RequestId,
+        /// Resume after this feed sequence.
+        after: u64,
+    },
+    /// This TUI read the batches too slowly and lost some locally: resume
+    /// from the last applied cursor.
+    Lagged {
+        /// The subscription request.
+        generation: RequestId,
+    },
+    /// The stream ended (the client is closing).
+    Ended {
+        /// The subscription request.
+        generation: RequestId,
+    },
 }
 
 /// State of the connection to the server.

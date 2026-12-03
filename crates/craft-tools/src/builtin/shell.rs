@@ -10,6 +10,15 @@
 //! * The executor enforces the working directory, environment filtering,
 //!   timeout, output cap and process-tree kill.
 //! * The tool never echoes the environment; output is redacted by the runtime.
+//! * **Background work (WP5).** With `run_in_background: true` the command is
+//!   started as a managed process and handed to the control plane's
+//!   [`BackgroundHost`](crate::background::BackgroundHost): the call returns
+//!   the process id at once, the process outlives the turn, and the session is
+//!   notified (woken) when it ends. The permission is exactly the foreground
+//!   one. When a background host and a process manager are configured, a
+//!   *foreground* command also runs as a managed process so that a client can
+//!   move it to the background while it runs (`tool.background`, Ctrl+B); the
+//!   call then returns "moved to background, process id X".
 
 use async_trait::async_trait;
 use craft_application::ports::ToolOutcomeStatus;
@@ -17,13 +26,21 @@ use craft_domain::entities::{
     PermissionCategory, ReplayPolicy, RiskLevel, SideEffectClass, ToolCategory,
 };
 use craft_domain::errors::ValidationError;
-use craft_execution::{CommandSpec, Termination};
+use std::sync::Arc;
+
+use craft_domain::ids::ProcessId;
+use craft_execution::{
+    Actor, CommandSpec, ExecutionError, ProcessManager, ProcessSpec, StartRequest, StreamKind,
+    Termination,
+};
 use craft_permissions::Target;
 use craft_permissions::matcher::{Hazard, canonical_command, parse_command};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
+use super::background_work::{description, host};
 use super::support::object_schema;
+use crate::background::{AdoptShell, PromotionRegistry};
 use crate::error::ToolError;
 use crate::tool::{
     ExecutionMode, PermissionEnv, Tool, ToolExecContext, ToolMeta, ToolOutput, ToolPermission,
@@ -169,6 +186,8 @@ struct RunArgs {
     argv: Option<Vec<String>>,
     cwd: Option<String>,
     timeout_secs: Option<u64>,
+    run_in_background: Option<bool>,
+    description: Option<String>,
 }
 
 impl ShellRun {
@@ -185,7 +204,11 @@ impl ShellRun {
                 "command": {"type": "string", "minLength": 1, "maxLength": MAX_COMMAND_CHARS,
                             "description": "A shell command line. Subject to stricter approval."},
                 "cwd": {"type": "string", "maxLength": 4096, "description": "Working directory inside the workspace."},
-                "timeout_secs": {"type": "integer", "minimum": 1, "maximum": 900}
+                "timeout_secs": {"type": "integer", "minimum": 1, "maximum": 900},
+                "run_in_background": {"type": "boolean",
+                    "description": "Start the command and return its process id at once. It keeps running after this turn; you are notified (a new turn starts) when it finishes. Read output with process_output, stop it with process_stop."},
+                "description": {"type": "string", "maxLength": 200,
+                    "description": "Short label used in background notices."}
             }),
             &[],
         );
@@ -200,7 +223,8 @@ impl ShellRun {
             ToolCategory::Shell,
             "Run a command in the workspace and wait for it to finish. Prefer `argv` \
              (no shell). Output is captured and bounded; the exit code is reported. \
-             Commands that exceed the timeout are killed.",
+             Commands that exceed the timeout are killed. Use `run_in_background` for \
+             long-running commands you do not need to wait for.",
             schema,
         )?
         .permissions([PermissionCategory::ShellExecution])
@@ -302,6 +326,28 @@ impl Tool for ShellRun {
             None => std::path::PathBuf::from(&ctx.workspace_root),
         };
         let timeout = self.meta.timeout.resolve(a.timeout_secs);
+        let line = input.policy_line();
+        let label = description(a.description, &line)?;
+        if a.run_in_background.unwrap_or(false) {
+            return run_in_background(input, cwd, line, label, ctx).await;
+        }
+        if let (Some(_), Some(mgr), Some(promotions)) =
+            (&ctx.background, &ctx.process_manager, &ctx.promotions)
+        {
+            let managed = ManagedRun {
+                mgr: Arc::clone(mgr),
+                promotions: Arc::clone(promotions),
+                line,
+                label,
+                timeout,
+            };
+            match managed.run(input.clone(), cwd.clone(), ctx).await {
+                // The manager is at its live-process limit: run directly
+                // (such a call cannot be moved to the background).
+                Err(ToolError::Execution(ExecutionError::LimitExceeded { .. })) => {}
+                other => return other,
+            }
+        }
         let spec = match input {
             CommandInput::Argv(v) => CommandSpec::argv(v),
             CommandInput::Shell(s) => CommandSpec::shell(s),
@@ -331,6 +377,262 @@ impl Tool for ShellRun {
             result.is_error = true;
         }
         Ok(result)
+    }
+}
+
+fn process_spec(input: CommandInput, cwd: std::path::PathBuf) -> ProcessSpec {
+    match input {
+        CommandInput::Argv(v) => ProcessSpec::argv(v),
+        CommandInput::Shell(s) => ProcessSpec::shell(s),
+    }
+    .cwd(cwd)
+}
+
+/// `run_in_background: true`: start a managed process, hand it to the
+/// background host and return at once.
+async fn run_in_background(
+    input: CommandInput,
+    cwd: std::path::PathBuf,
+    line: String,
+    label: String,
+    ctx: &ToolExecContext,
+) -> Result<ToolOutput, ToolError> {
+    let host = host(ctx)?;
+    let mgr = ctx.process_manager.as_deref().ok_or_else(|| {
+        ToolError::failed(
+            "tool.unavailable",
+            "background processes are not configured for this workspace's executor",
+        )
+    })?;
+    host.admit(&ctx.session_id).await?;
+    let mut request = StartRequest::new(ctx.runtime_id, ctx.session_id, process_spec(input, cwd));
+    request.actor =
+        Actor::labelled("shell_run.background").in_session(ctx.session_id, ctx.runtime_id);
+    let rec = mgr.start(request).await?;
+    let task = match host
+        .adopt_shell(AdoptShell {
+            session_id: ctx.session_id,
+            runtime_id: ctx.runtime_id,
+            tool_execution_id: ctx.tool_execution_id,
+            process_id: rec.id,
+            description: label,
+            command: line,
+            promoted: false,
+        })
+        .await
+    {
+        Ok(task) => task,
+        Err(e) => {
+            // Never leave an untracked process behind.
+            let _ = mgr.stop(rec.id, None).await;
+            return Err(e);
+        }
+    };
+    Ok(ToolOutput::text(format!(
+        "Command running in the background with process id {}. You will be notified \
+         when it finishes; read its output with process_output and stop it with \
+         process_stop.",
+        task.process_id
+    ))
+    .with_data(json!({"process_id": task.process_id.to_string(), "background": true})))
+}
+
+/// A foreground command run as a managed process so that it can be moved to
+/// the background while it runs.
+struct ManagedRun {
+    mgr: Arc<ProcessManager>,
+    promotions: Arc<PromotionRegistry>,
+    line: String,
+    label: String,
+    timeout: std::time::Duration,
+}
+
+/// How a managed foreground run ended.
+enum Ended {
+    Finished,
+    TimedOut,
+    Cancelled,
+    Backgrounded(ProcessId),
+}
+
+impl ManagedRun {
+    async fn run(
+        self,
+        input: CommandInput,
+        cwd: std::path::PathBuf,
+        ctx: &ToolExecContext,
+    ) -> Result<ToolOutput, ToolError> {
+        let mut request =
+            StartRequest::new(ctx.runtime_id, ctx.session_id, process_spec(input, cwd));
+        request.actor = Actor::labelled("shell_run").in_session(ctx.session_id, ctx.runtime_id);
+        // Register before starting so a promotion request that races the
+        // start is queued, not refused.
+        let mut slot = self
+            .promotions
+            .register(ctx.tool_execution_id, ctx.session_id);
+        let started = std::time::Instant::now();
+        let rec = self.mgr.start(request).await?;
+        let id = rec.id;
+        let mut live = self.mgr.subscribe(id).ok();
+        let deadline = tokio::time::sleep(self.timeout);
+        tokio::pin!(deadline);
+        let wait = self.mgr.wait(id);
+        tokio::pin!(wait);
+        let ended = loop {
+            tokio::select! {
+                biased;
+                done = &mut wait => {
+                    done?;
+                    break Ended::Finished;
+                }
+                () = ctx.cancel.cancelled() => break Ended::Cancelled,
+                () = &mut deadline => break Ended::TimedOut,
+                ask = slot.next() => {
+                    let Some(ask) = ask else { continue };
+                    match self.background(id, ctx).await {
+                        Ok(()) => {
+                            ask.answer(Ok(id));
+                            break Ended::Backgrounded(id);
+                        }
+                        Err(e) => ask.answer(Err(e.to_string())),
+                    }
+                }
+                chunk = recv_live(&mut live) => {
+                    if let Some(chunk) = chunk {
+                        ctx.output.emit(chunk.stream, chunk.text);
+                    }
+                }
+            }
+        };
+        drop(slot);
+        let termination = match ended {
+            Ended::Backgrounded(pid) => {
+                return Ok(ToolOutput::text(format!(
+                    "The command was moved to the background by the user; it keeps running \
+                     as process {pid}. You will be notified when it finishes; read its output \
+                     with process_output and stop it with process_stop."
+                ))
+                .with_data(json!({"process_id": pid.to_string(), "background": true})));
+            }
+            Ended::Finished => Termination::Exited,
+            Ended::TimedOut => Termination::TimedOut,
+            Ended::Cancelled => Termination::Cancelled,
+        };
+        let record = if termination == Termination::Exited {
+            self.mgr.inspect(id)?
+        } else {
+            self.mgr.stop(id, None).await?
+        };
+        let out = self.collect(id, &record, termination, started.elapsed(), ctx)?;
+        // The finished entry is only needed for this read.
+        let _ = self.mgr.forget(id);
+        Ok(out)
+    }
+
+    /// Hand the running process to the background host.
+    async fn background(&self, id: ProcessId, ctx: &ToolExecContext) -> Result<(), ToolError> {
+        let host = host(ctx)?;
+        host.admit(&ctx.session_id).await?;
+        host.adopt_shell(AdoptShell {
+            session_id: ctx.session_id,
+            runtime_id: ctx.runtime_id,
+            tool_execution_id: ctx.tool_execution_id,
+            process_id: id,
+            description: self.label.clone(),
+            command: self.line.clone(),
+            promoted: true,
+        })
+        .await
+        .map(|_| ())
+    }
+
+    fn collect(
+        &self,
+        id: ProcessId,
+        record: &craft_domain::entities::ProcessRecord,
+        termination: Termination,
+        duration: std::time::Duration,
+        ctx: &ToolExecContext,
+    ) -> Result<ToolOutput, ToolError> {
+        let cap = ctx.limits.max_command_output_bytes;
+        let slice = self.mgr.logs_since(id, 0, cap.saturating_mul(2).max(1))?;
+        let total = self.mgr.logs_since(id, slice.next_offset, 1)?;
+        let mut stdout = String::new();
+        let mut stderr = String::new();
+        for chunk in &slice.chunks {
+            match chunk.stream {
+                StreamKind::Stderr => stderr.push_str(&chunk.text),
+                _ => stdout.push_str(&chunk.text),
+            }
+        }
+        let more = !total.chunks.is_empty();
+        let (stdout, stdout_cut) = bound(stdout, cap);
+        let (stderr, stderr_cut) = bound(stderr, cap);
+        let truncated = slice.missed_bytes > 0 || more || stdout_cut || stderr_cut;
+        let exit_code = match termination {
+            Termination::Exited if record.signal.is_none() => record.exit_code,
+            _ => None,
+        };
+        let out = craft_execution::CommandOutput {
+            exit_code,
+            signal: record.signal,
+            stdout_total_bytes: stdout.len() as u64,
+            stderr_total_bytes: stderr.len() as u64,
+            stdout,
+            stderr,
+            stdout_truncated: stdout_cut,
+            stderr_truncated: stderr_cut,
+            termination,
+            duration,
+        };
+        let mut result = ToolOutput::text(render(&out))
+            .with_exit_status(exit_code)
+            .truncated(truncated)
+            .with_data(json!({
+                "exit_code": exit_code,
+                "duration_ms": u64::try_from(duration.as_millis()).unwrap_or(u64::MAX),
+                "process_id": id.to_string(),
+            }));
+        match termination {
+            Termination::TimedOut => result = result.with_status(ToolOutcomeStatus::TimedOut),
+            Termination::Cancelled => result = result.with_status(ToolOutcomeStatus::Cancelled),
+            Termination::Exited => result.is_error = exit_code != Some(0),
+        }
+        if result.status.is_some() {
+            result.is_error = true;
+        }
+        Ok(result)
+    }
+}
+
+/// Cut `text` to at most `cap` bytes at a character boundary.
+fn bound(mut text: String, cap: usize) -> (String, bool) {
+    if text.len() <= cap {
+        return (text, false);
+    }
+    let mut cut = cap;
+    while cut > 0 && !text.is_char_boundary(cut) {
+        cut -= 1;
+    }
+    text.truncate(cut);
+    (text, true)
+}
+
+/// Next live chunk; pends forever once the stream is gone (the other select
+/// branches decide the outcome).
+async fn recv_live(
+    live: &mut Option<tokio::sync::broadcast::Receiver<craft_execution::LogChunk>>,
+) -> Option<craft_execution::LogChunk> {
+    let Some(rx) = live.as_mut() else {
+        return std::future::pending().await;
+    };
+    match rx.recv().await {
+        Ok(chunk) => Some(chunk),
+        Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => None,
+        Err(tokio::sync::broadcast::error::RecvError::Closed) => {
+            *live = None;
+            None
+        }
     }
 }
 

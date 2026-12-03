@@ -1,0 +1,44 @@
+---
+source: crates/craft-tui/src/testing/permissions_snapshots.rs
+expression: "h.screen(width, height)"
+---
+craft · Fix the bug
+
+
+
+
+
+
+
+
+
+
+
+
+
+                                          No messages yet. Type below to start.
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+── ▲ Shell command ─────────────────────────────────────────────────────────────────────────────────────────────────────
+ risk medium
+   Run a shell command in the workspace
+   command: cargo test --workspace
+ ▶ 1. Yes
+   2. Yes, and don't ask again for: cargo test --workspace (this session)
+   3. Yes, and don't ask again for: cargo test --workspace (in this workspace)
+   4. No, and tell craft what to do differently
+ Up/Down select, Enter confirm, 1-4 choose, c comment, Esc decide later
+ warning: Approval requested: Run a shell command in the workspace
+▲ waiting for approval · 1 approval(s) · viewing (not attached) · connected                                      F1 help

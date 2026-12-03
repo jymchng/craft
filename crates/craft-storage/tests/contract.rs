@@ -79,6 +79,32 @@ macro_rules! contract_tests {
     };
 }
 
+/// The hub store contract (migration `0011_hub`) on a temp file and in memory.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn hub_state_suite() {
+    use craft_application::ports::HubStateStore;
+    let dir = Arc::new(tempfile::tempdir().expect("tempdir"));
+    contract::hub_state::run(&|clock: Arc<ManualClock>| {
+        let dir = Arc::clone(&dir);
+        async move {
+            let n = COUNTER.fetch_add(1, Ordering::SeqCst);
+            let path = dir.path().join(format!("hub-{n}.db"));
+            let store = SqliteStore::open_with_clock(StorageConfig::file(path), clock)
+                .await
+                .expect("open file store");
+            Arc::new(store) as Arc<dyn HubStateStore>
+        }
+    })
+    .await;
+    contract::hub_state::run(&|clock: Arc<ManualClock>| async move {
+        let store = SqliteStore::in_memory(clock)
+            .await
+            .expect("open in-memory store");
+        Arc::new(store) as Arc<dyn HubStateStore>
+    })
+    .await;
+}
+
 contract_tests! {
     event_store_suite => event_store,
     session_suite => session,
@@ -86,4 +112,39 @@ contract_tests! {
     approval_suite => approval,
     idempotency_suite => idempotency,
     api_token_suite => api_token,
+}
+
+/// `BackgroundStore` has its own suite (it is not part of the `Fixture`: background records do
+/// not join a `WriteBatch`), with a plain store factory.
+mod background {
+    use super::*;
+    use craft_application::ports::BackgroundStore;
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+    async fn background_suite_file() {
+        let dir = Arc::new(tempfile::tempdir().expect("tempdir"));
+        contract::background::run(|| {
+            let dir = Arc::clone(&dir);
+            async move {
+                let n = COUNTER.fetch_add(1, Ordering::SeqCst);
+                let path = dir.path().join(format!("background-{n}.db"));
+                let store = SqliteStore::open(StorageConfig::file(path))
+                    .await
+                    .expect("open file store");
+                Arc::new(store) as Arc<dyn BackgroundStore>
+            }
+        })
+        .await;
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+    async fn background_suite_memory() {
+        contract::background::run(|| async {
+            let store = SqliteStore::open_in_memory()
+                .await
+                .expect("open in-memory store");
+            Arc::new(store) as Arc<dyn BackgroundStore>
+        })
+        .await;
+    }
 }

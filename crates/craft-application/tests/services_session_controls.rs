@@ -14,14 +14,16 @@ use craft_application::ports::{
 use craft_application::services::testing::Harness;
 use craft_application::services::{
     COMPACTION_SUMMARY_MARKER, ChangeKind, CompactionRequest, DiffQuery, DiffView, EntryKind,
-    ErrorKind, FileEntry, FileQuery, FileScan, ModelCatalog, ModelLookup, ModelSelection,
-    ModelSource, ProviderEntry, ScanRequest, ScanSource, ServiceExtensions, Services, StartTurn,
-    StatusView, WorkspaceInspector,
+    ErrorKind, FileEntry, FileQuery, FileReferenceRequest, FileScan, ModelCatalog, ModelLookup,
+    ModelSelection, ModelSource, PRICE_SOURCE_MIXED, ProviderEntry, ReferenceQuery, ReferenceRead,
+    ScanRequest, ScanSource, ServiceExtensions, Services, StartTurn, StatusView,
+    WorkspaceInspector,
 };
 use craft_domain::authz::AccessLevel;
 use craft_domain::entities::{
-    Item, ItemPayload, ModelCapabilities, ModelInfo, ProviderInvocation, ProviderUsage,
-    ReasoningEffort, Session, StatusUpdatePayload, TokenUsage, UsageRecord, Workspace,
+    ContextAccounting, FileReferenceKind, Item, ItemPayload, LineRange, ModelCapabilities,
+    ModelInfo, PRICE_SOURCE_COST_ESTIMATOR, ProviderInvocation, ProviderUsage, ReasoningEffort,
+    Session, StatusUpdatePayload, TokenUsage, UsageRecord, Workspace,
 };
 use craft_domain::events::EventType;
 use craft_domain::ids::ExecutionId;
@@ -149,6 +151,33 @@ impl WorkspaceInspector for FakeInspector {
         Err(PortError::Unsupported(
             "the workspace is not a git repository".into(),
         ))
+    }
+
+    async fn read_reference(&self, _: &Workspace, q: &ReferenceQuery) -> PortResult<ReferenceRead> {
+        match q.path.as_str() {
+            "src/lib.rs" => Ok(ReferenceRead::File {
+                text: (1..=50).map(|n| format!("lib line {n}\n")).collect(),
+                size: 600,
+                binary: false,
+            }),
+            "src" => Ok(ReferenceRead::Directory {
+                entries: vec![
+                    FileEntry {
+                        path: "lib.rs".into(),
+                        kind: EntryKind::File,
+                        size: Some(600),
+                    },
+                    FileEntry {
+                        path: "util".into(),
+                        kind: EntryKind::Directory,
+                        size: None,
+                    },
+                ],
+                truncated: false,
+            }),
+            ".env" => Err(PortError::Constraint("sensitive".into())),
+            _ => Err(PortError::not_found("workspace path", "")),
+        }
     }
 
     async fn diff(&self, _: &Workspace, q: &DiffQuery) -> PortResult<DiffView> {
@@ -469,6 +498,7 @@ async fn compact_is_refused_while_a_turn_is_active_or_queued() {
                 idempotency_key: None,
                 queue_if_busy: false,
                 skills: Vec::new(),
+                file_references: Vec::new(),
             },
         )
         .await
@@ -517,6 +547,7 @@ async fn context_reports_only_known_numbers() {
                 idempotency_key: None,
                 queue_if_busy: false,
                 skills: Vec::new(),
+                file_references: Vec::new(),
             },
         )
         .await
@@ -548,6 +579,7 @@ async fn context_reports_only_known_numbers() {
         ItemRepo::next_ordinal(&k.h.store, &s.id).await.unwrap(),
         ItemPayload::StatusUpdate(StatusUpdatePayload {
             message: format!("compacted\n<!--{COMPACTION_SUMMARY_MARKER} {json} -->"),
+            phase: None,
         }),
         now,
     );
@@ -598,6 +630,7 @@ async fn usage_aggregates_records_per_model() {
                 cost_micro_usd: cost,
                 duration_ms: 1,
                 recorded_at: now,
+                price_source: None,
             },
             None,
         )
@@ -628,6 +661,238 @@ async fn usage_without_records_port_is_unsupported() {
         .await
         .unwrap_err();
     assert_eq!(err.kind(), ErrorKind::Validation);
+}
+
+fn usage_record(s: &Session, model: &str, cost: u64, source: Option<&str>) -> UsageRecord {
+    UsageRecord {
+        session_id: s.id,
+        turn_id: None,
+        runtime_id: None,
+        provider_id: ProviderId::new("mock").unwrap(),
+        model_id: ModelId::new(model).unwrap(),
+        tokens: TokenUsage {
+            input_tokens: 10,
+            output_tokens: 1,
+            ..TokenUsage::default()
+        },
+        cost_micro_usd: cost,
+        duration_ms: 1,
+        recorded_at: chrono::Utc::now(),
+        price_source: source.map(str::to_owned),
+    }
+}
+
+#[tokio::test]
+async fn usage_says_whether_the_cost_is_known() {
+    let k = Kit::new().await;
+    let s = k.session().await;
+    // No records: nothing to price, the cost is a known zero.
+    let r = k.svc.controls.usage(&k.h.owner, &s.id).await.unwrap();
+    assert!(r.totals.fully_priced());
+    assert_eq!(r.price_source, None);
+
+    // An unpriced request: zero cost means "unknown".
+    UsageRepo::record(&k.h.store, usage_record(&s, "a", 0, None), None)
+        .await
+        .unwrap();
+    let r = k.svc.controls.usage(&k.h.owner, &s.id).await.unwrap();
+    assert!(!r.totals.fully_priced());
+    assert_eq!((r.totals.requests, r.totals.priced_requests), (1, 0));
+    assert_eq!(r.price_source, None);
+
+    // A priced request of another model (even at zero cost) is known.
+    UsageRepo::record(
+        &k.h.store,
+        usage_record(&s, "b", 0, Some(PRICE_SOURCE_COST_ESTIMATOR)),
+        None,
+    )
+    .await
+    .unwrap();
+    let r = k.svc.controls.usage(&k.h.owner, &s.id).await.unwrap();
+    assert_eq!(r.price_source.as_deref(), Some(PRICE_SOURCE_COST_ESTIMATOR));
+    assert!(!r.by_model[0].totals.fully_priced());
+    assert!(r.by_model[1].totals.fully_priced());
+    assert_eq!(
+        r.by_model[1].price_source.as_deref(),
+        Some(PRICE_SOURCE_COST_ESTIMATOR)
+    );
+    // A legacy priced record (cost, no source) makes the sources mixed.
+    UsageRepo::record(&k.h.store, usage_record(&s, "b", 9, None), None)
+        .await
+        .unwrap();
+    let r = k.svc.controls.usage(&k.h.owner, &s.id).await.unwrap();
+    assert_eq!(
+        r.by_model[1].price_source.as_deref(),
+        Some(PRICE_SOURCE_MIXED)
+    );
+    assert!(r.by_model[1].totals.fully_priced());
+}
+
+#[tokio::test]
+async fn context_reports_the_last_requests_breakdown_and_threshold() {
+    let k = Kit::new().await;
+    let s = k.session().await;
+    let started = k
+        .svc
+        .turns
+        .start(&k.h.owner, start_with(&s, Vec::new()))
+        .await
+        .unwrap();
+    let now = craft_domain::clock::Clock::now(k.h.clock.as_ref());
+    let accounting = ContextAccounting {
+        context_window: 200_000,
+        system_tokens: 1_000,
+        tools_tokens: 2_000,
+        skills_tokens: 300,
+        memory_tokens: 400,
+        messages_tokens: 5_000,
+        summary_tokens: 0,
+        reserved_tokens: 12_192,
+        auto_compact_at_tokens: Some(150_000),
+    };
+    let mut inv = ProviderInvocation::start(
+        s.id,
+        ExecutionId::new(),
+        ProviderId::new("mock").unwrap(),
+        ModelId::new("mock-small").unwrap(),
+        serde_json::json!({}),
+        now,
+    );
+    inv.turn_id = Some(started.turn.value.id);
+    inv.usage = ProviderUsage::estimated(TokenUsage {
+        input_tokens: accounting.input_tokens(),
+        ..TokenUsage::default()
+    });
+    inv.context = Some(accounting);
+    ProviderInvocationRepo::create(&k.h.store, inv)
+        .await
+        .unwrap();
+    let r = k.svc.controls.context(&k.h.owner, &s.id).await.unwrap();
+    assert_eq!(r.auto_compact_at_tokens, Some(150_000));
+    let b = r.breakdown.unwrap();
+    assert_eq!(b.accounting, accounting);
+    let a = b.accounting;
+    assert_eq!(
+        a.input_tokens() + a.reserved_tokens + a.free_tokens(),
+        a.context_window,
+        "the categories sum to the window"
+    );
+    assert_eq!(r.last_input_tokens, Some(a.input_tokens()));
+
+    // After switching models the old threshold does not describe the next
+    // request; the breakdown of the last request stays.
+    k.svc
+        .controls
+        .set_model(&k.h.owner, &s.id, select(Some("mock-large"), None))
+        .await
+        .unwrap();
+    let r = k.svc.controls.context(&k.h.owner, &s.id).await.unwrap();
+    assert_eq!(r.auto_compact_at_tokens, None);
+    assert!(r.breakdown.is_some());
+}
+
+// ---- file references -------------------------------------------------------------
+
+fn reference(path: &str, range: Option<(u32, Option<u32>)>) -> FileReferenceRequest {
+    FileReferenceRequest {
+        path: path.into(),
+        range: range.map(|(start_line, end_line)| LineRange {
+            start_line,
+            end_line,
+        }),
+    }
+}
+
+fn start_with(s: &Session, references: Vec<FileReferenceRequest>) -> StartTurn {
+    StartTurn {
+        session_id: s.id,
+        text: "look at these".into(),
+        idempotency_key: None,
+        queue_if_busy: true,
+        skills: Vec::new(),
+        file_references: references,
+    }
+}
+
+#[tokio::test]
+async fn file_references_are_expanded_onto_the_user_item() {
+    let k = Kit::new().await;
+    let s = k.session().await;
+    let started = k
+        .svc
+        .turns
+        .start(
+            &k.h.owner,
+            start_with(
+                &s,
+                vec![
+                    reference("./src/lib.rs", Some((3, Some(4)))),
+                    reference("src/", None),
+                ],
+            ),
+        )
+        .await
+        .unwrap();
+    let input = started.turn.value.input_item_id.unwrap();
+    let item = ItemRepo::get(&k.h.store, &input).await.unwrap().value;
+    let ItemPayload::UserMessage(m) = &item.payload else {
+        panic!("not a user message: {:?}", item.payload)
+    };
+    assert_eq!(m.text, "look at these");
+    assert_eq!(m.file_references.len(), 2);
+    let file = &m.file_references[0];
+    assert_eq!(file.path, "src/lib.rs");
+    assert_eq!(file.content, "lib line 3\nlib line 4\n");
+    assert_eq!((file.first_line, file.last_line), (Some(3), Some(4)));
+    assert_eq!(file.total, Some(50));
+    let dir = &m.file_references[1];
+    assert_eq!(dir.kind, FileReferenceKind::Directory);
+    assert_eq!(dir.path, "src");
+    assert_eq!(dir.content, "lib.rs\nutil/\n");
+}
+
+#[tokio::test]
+async fn refused_file_references_write_nothing() {
+    let k = Kit::new().await;
+    let s = k.session().await;
+    for (refs, reason) in [
+        (vec![reference(".env", None)], Some("refused")),
+        (vec![reference("nope.rs", None)], Some("not_found")),
+        (vec![reference("../etc/passwd", None)], None),
+        (vec![reference("/etc/passwd", None)], None),
+        (vec![reference("src", Some((1, None)))], None),
+        (vec![reference("src/lib.rs", Some((4, Some(2))))], None),
+    ] {
+        let err = k
+            .svc
+            .turns
+            .start(&k.h.owner, start_with(&s, refs.clone()))
+            .await
+            .unwrap_err();
+        assert_eq!(err.kind(), ErrorKind::Validation, "{refs:?}: {err:?}");
+        if let Some(reason) = reason {
+            assert_eq!(err.details()["reason"], reason, "{refs:?}");
+        }
+    }
+    let turns = TurnRepo::list_by_session(
+        &k.h.store,
+        &s.id,
+        &craft_application::ports::PageRequest::first(10),
+    )
+    .await
+    .unwrap();
+    assert!(turns.items.is_empty(), "nothing was written");
+
+    // Without an inspector references are unsupported.
+    let h = Harness::new().await;
+    let svc = Services::new(Arc::clone(&h.ctx));
+    let s = h.seed_session("x").await;
+    let err = svc
+        .turns
+        .start(&h.owner, start_with(&s, vec![reference("a.rs", None)]))
+        .await
+        .unwrap_err();
+    assert_eq!(err.kind(), ErrorKind::Unsupported);
 }
 
 // ---- catalog ---------------------------------------------------------------------

@@ -100,6 +100,32 @@ async fn a_live_subscription_keeps_the_connection_alive() {
 }
 
 #[tokio::test]
+async fn connection_state_changes_are_awaitable() {
+    let (server, endpoint) = FakeServer::memory();
+    let options = fast_options(endpoint).with_reconnect(ReconnectPolicy::disabled());
+    let client = within(5, Client::connect(options)).await.unwrap();
+    let mut states = client.connection_states();
+    // The current state first, without waiting for a change.
+    assert_eq!(
+        within(5, states.next()).await,
+        Some(ConnectionState::Connected)
+    );
+    server.drop_connections();
+    // Then every change, awaited (no polling tick).
+    let closed = within(5, async {
+        while let Some(s) = states.next().await {
+            if matches!(s, ConnectionState::Closed { .. }) {
+                return true;
+            }
+        }
+        false
+    })
+    .await;
+    assert!(closed);
+    assert_eq!(client.close().await.live_tasks, 0);
+}
+
+#[tokio::test]
 async fn without_reconnect_a_lost_connection_closes_the_client() {
     let (server, endpoint) = FakeServer::memory();
     let options = fast_options(endpoint).with_reconnect(ReconnectPolicy::disabled());

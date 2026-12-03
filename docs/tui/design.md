@@ -75,9 +75,12 @@ colour alone.
 | `ApprovalRequest` | `▲ Waiting for approval: …` while pending; hidden afterwards (detailed view shows it) |
 | `ApprovalResponse` | `⊘ Not run · rejected by <who>`; an approval only in the detailed view |
 | `AgentDelegation` + `AgentResult` (paired by `delegation_id`) | `<glyph> agent(task)`, the child session id, the child's answer |
+| `ToolCall` of `delegate` (+ its result) | the spawn block `● Agent(<description>) <model>`, then `⎿ Backgrounded agent (↓ to manage · ctrl+o to expand)`; a foreground call is a live block that ends with the report; expanded: the prompt (§16) |
+| `ToolCall` of `delegation_message` | `⎿ Message queued for delivery to <id> at its next tool round.` or `⎿ Resuming agent <id>` |
+| `AgentResult` (the report that wakes the parent) | the notice `● Agent "<description>" finished · <elapsed>` (`failed`, `stopped`, `timed out` with `✘`/`⊘`), collapsed to `⎿ Report: N lines (ctrl+o to expand)`; expanded: report, structured result, artifacts, all as untrusted plain text |
 | `Error`, a failed turn | `✘ Error · kind`, the message, `(retryable)` only when the flag is set |
-| `StatusUpdate` with a compaction request marker (the input of a `session.compact` turn) | `✻ Compaction requested: <instructions>`: a system line, never a user message; `⎿ Compaction skipped: <reason>` under it after `context.compaction_skipped` |
-| `StatusUpdate` with a compaction summary marker | `✻ Conversation compacted · 45.2k → 3.1k tokens · N items summarised` (tokens from `context.compacted`, else from the summary); `· automatic` for an automatic compaction |
+| `CompactionRequest` (the input of a `session.compact` turn), or a `StatusUpdate` with the legacy compaction request marker | `✻ Compaction requested: <instructions>`: a system line, never a user message; `⎿ Compaction skipped: <reason>` under it when the turn's durable skip record (`StatusUpdate` with `phase: "compaction_skipped"`) exists, else after a live `context.compaction_skipped` from a daemon that writes no record |
+| `CompactionSummary`, or a `StatusUpdate` with the legacy compaction summary marker | `✻ Conversation compacted · 45.2k → 3.1k tokens · N items summarised` (tokens from `context.compacted`, else from the summary); `· automatic` for an automatic compaction |
 | `StatusUpdate`, older transcript entries, unknown kinds | dim line with the raw kind and the fallback text (machine markers `<!-- … -->` are never shown) |
 | end of a turn | dim summary: duration, tokens and cost when the turn reports them; `turn interrupted` / `turn cancelled` |
 
@@ -234,10 +237,17 @@ scroll.
   where candidates come from (`workspace files (.gitignore applies)` for a
   git listing) and asks to type a directory when the daemon's scan was
   `truncated`. A directory is inserted as `@dir/` and keeps the popup open;
-  a file as `@path `. On submit the text is sent as it is: `turn.start` has
-  no file-reference input kind (§14). Without the method, or when the
-  workspace cannot be listed, the popup falls back to paths seen in the
-  session's file reads and changes and says so.
+  a file as `@path `. On submit the text is sent as it is, and each `@path`
+  mention the completion has listed (a listed file, or a directory some
+  listed entry lies under) also goes to `turn.start` as a `file_reference`
+  input, at most 16. `@path#L10-20` asks for lines 10 to 20 and `@path#L10`
+  for line 10; trailing punctuation (`@src/lib.rs,`) is ignored. The daemon
+  attaches the file's content (or the directory's listing) for the model.
+  Mentions the completion has not listed stay plain text, so a path the
+  daemon would refuse never blocks the message (`state/controls.rs`
+  `file_references`). Without the method, or when the workspace cannot be
+  listed, the popup falls back to paths seen in the session's file reads and
+  changes and says so.
 * **Queue**: input submitted while a turn runs is queued, shown above the
   composer, editable (Up on an empty composer, or Alt+Up, takes the newest
   back), removable (`/unqueue`) and sent one by one when the turn ends.
@@ -271,10 +281,20 @@ pending (or when one is opened from `/approvals`).
 * Title from `requested_permissions`; requester from `requesting_agent`;
   subject from `action_description` and `request_payload_summary`
   (`command`, `path`, `url`, `reason` first); countdown from `expires_at`.
-* Options come from the request: *Approve once* always, *Approve for this
-  session / workspace / project* only when the server lists the scope under
-  `request_payload_summary.offered_scopes`, *Reject*. An optional comment
-  (`c`) is sent with either decision.
+* Options come from the request, in Claude Code's words: `Yes` (scope
+  `once`) always; `Yes, and don't ask again for: <target> (this session)`,
+  `(in this workspace)` or `(in this project)` for each scope the server
+  lists in `ApprovalRequest.offered_scopes` (servers of the previous release:
+  `request_payload_summary.offered_scopes`; neither: only `once`), where
+  `<target>` is the command, path or URL of the summary (grants are exact);
+  and `No, and tell craft what to do differently`. An optional comment
+  (`c`) is sent with either decision. The previous release's summary object
+  `{"summary", "offered_scopes"}` shows its `summary` as the body.
+* **No, and tell craft what to do differently** rejects
+  (`permission.reject`) and makes the next composer message the feedback:
+  the composer says `Tell craft what to do differently`, and Enter steers the
+  running turn (`turn.steer`) or, when no turn runs any more, sends a new
+  message.
 * Default focus by `risk_level`: approve once for low and medium;
   **Reject** for high, critical and unknown, which also show a warning row.
   For such a request a digit only moves the focus; Enter confirms.
@@ -286,9 +306,15 @@ pending (or when one is opened from `/approvals`).
 * The title, the options and the key hints are always visible; the subject
   takes the rows that are left. Below 40x10 the "terminal too small" notice
   names the pending action and the keys still work.
-* After approving with a wider scope the TUI says the decision was applied
-  and that the server does not report whether the grant was created
-  (`PermissionDecisionResult` has no such field).
+* **Grant feedback** after a "don't ask again" choice comes from
+  `PermissionDecisionResult.grant`: `Approved: <action>; allowed for this
+  session from now on` when `created`, otherwise a warning `Approved once:
+  <action>. Not remembered for this session: <refused_reason>` (the approval
+  itself went through). A server without the field gets the old wording
+  ("the server does not report whether that grant was created"). A created
+  grant refreshes a loaded `/permissions` listing.
+* The approval is never sent for a subject the hub's prompt shows cut (open
+  the session to read it), and a high-risk request needs two steps.
 
 ## 6. Status line (research §14.4)
 
@@ -298,6 +324,7 @@ right when the row is narrow. A connection problem is always first.
 
 | Segment | Source | Shown when |
 |---|---|---|
+| `permission` | `Session.permission_mode`, updated by `session.permission_mode.changed`; while a Shift+Tab change is on its way, the mode asked for. Claude Code's words: `⏵⏵ accept edits on`, `⏸ plan mode on`, `⏵⏵ bypass permissions on` (error colour), then `(shift+tab to cycle)`, which is dropped first when the row is narrow (`>>`, `\|\|` in ASCII) | the mode is not `default` |
 | `state` | the activity derived from the projection (below), else `Session.status` | always |
 | `elapsed` | `Turn.started_at` of the running turn and the wall clock | a turn runs |
 | `approvals` | pending approvals of the open session (events) and of others (`permission.list`) | more than 0 |
@@ -321,15 +348,42 @@ Activity labels are literal: `waiting for model`, `responding`, `reasoning`,
 
 The context segment is refreshed after `turn.completed`, `turn.failed`,
 `session.updated` and `context.compacted` (live events only) and when a
-session opens. Claude Code says "left until auto-compact"; Craft cannot,
-because the auto-compact point is a fraction of the runtime's input budget
-(window minus output reservation, safety margin and fixed overhead), which
-`session.context` does not report in tokens (§14). The segment therefore
-measures against the window and never estimates.
+session opens. Claude Code says "left until auto-compact". The daemon now
+reports that point in tokens (`session.context` `auto_compact_at_tokens`),
+but the segment does not read it yet: it still measures against the window
+and never estimates (§14).
 
-Not shown, because Craft has no source: a per-category context breakdown,
-rate limits, an approval-mode indicator, lines added or removed in the
-session.
+Not shown: rate limits and lines added or removed in the session (no
+source), and the per-category context breakdown (the daemon reports it in
+`session.context` `breakdown`; the TUI does not show it yet, §14).
+
+### 6.1 Permission modes
+
+The mode is durable session state the daemon enforces
+(`session.set_permission_mode`); the TUI asks for changes and shows what the
+server reports.
+
+* **Shift+Tab** in the composer moves to the next mode of Claude Code's
+  cycle: default, accept edits, plan, then **bypass only when
+  `permission.list_policies` reports `bypass_mode_enabled`**, and back to
+  default. Presses made while a change is on its way are coalesced: the
+  indicator shows the mode asked for and it is sent when the pending change
+  answers, so rapid presses never race on the wire.
+* **`/plan`** toggles plan and default; `/plan <description>` enters plan
+  mode and sends the description as a message once the server confirms.
+* While the session is in plan mode a banner above the transcript says
+  `Plan mode: craft reads and plans; file edits, shell commands and git
+  changes are refused until you leave plan mode` (a connection problem takes
+  the row first).
+* Refusals are notices, matched on the JSON-RPC code: `-32002` (accept edits
+  and bypass need approval rights, plan and default need editor access)
+  becomes `Cannot switch to …: not allowed for this client; …`; bypass
+  refused with `-32009` says the operator has not enabled
+  `permissions.allow_bypass_mode`; a server without the method says the
+  modes are not available. The indicator falls back to the server's mode
+  and a `/plan` description returns to the composer.
+* The rules and the skills of a session are read when it opens (for the
+  bypass switch and `/<skill-name>` completion).
 
 ## 7. Commands
 
@@ -344,8 +398,7 @@ synopsis, completer, availability condition and handler.
 | `/sessions` | recent, active, waiting and background sessions | available |
 | `/resume [session id], /open` | open a previous session (no argument: pick from the list) | available |
 | `/approvals` | approvals waiting in any session | available |
-| `/tasks` | processes of this session and its child agents | available |
-| `/agents` | child agents of this session; Enter opens one | available |
+| `/tasks, /bashes` | shells and child agents of this session: view, stop, foreground | available |
 | `/hub` | every session at a glance (Left twice on an empty composer); the open session keeps running | available |
 | `/new [title]` | create a session (no argument: a form with workspace, mode, first message) | available |
 | `/clear` | start a new session in the same workspace (history is durable: this one stays in /sessions) | available |
@@ -372,16 +425,32 @@ synopsis, completer, availability condition and handler.
 | `/stop` | cancel the newest request that is still waiting for the server | available |
 | `/retry` | Retry the last failed request | available |
 | `/exit, /quit, /q` | leave the TUI; sessions keep running | available |
-| `/permissions` | list and edit permission rules | **not available**: Craft needs a read-only way to list policy rules: the only method returning them is the mutating `permission.update_policy` (pending requests are under /approvals) |
-| `/plan` | plan first, execute after approval | **not available**: Craft needs a plan mode enforced by the application: a session mode that denies write, shell and git permissions and gates execution on approval |
 | `/model [model [effort]]` | choose the model of this session (applies from the next turn) | available |
 | `/compact [instructions]` | summarise older conversation to free context (history is kept) | available |
 | `/context` | context window, last request size and compaction of this session | available |
 | `/usage, /cost` | tokens, requests and cost of this session, per model | available |
 | `/diff` | the workspace's uncommitted changes against HEAD, file by file | available |
+| `/plan [description]` | toggle plan mode (read and plan only); with a description, plan it | available |
+| `/permissions` | permission mode and the rules in effect, by source; revoke grants | available |
+| `/skills` | installed skills: state, integrity, pre-approved tools; /<name> uses one | available |
+| `/agents` | the agent types a child can be delegated to (running children: /tasks) | available |
 <!-- /generated:commands -->
 
 Unknown commands produce `unknown command … (did you mean /x?)`.
+
+### 7.1 Skills as slash commands
+
+A slash line that names no command but an installed skill
+(`skill.list`) activates the skill: `/<skill-name> [arguments]` is sent as a
+turn whose text is the line and whose `turn.start` `skills` is
+`[{name, arguments}]` (queued with the activation while a turn runs; the
+daemon caps 16 skills and 4 KiB of arguments per skill). Commands win over a
+skill of the same name. The slash completion lists skills after the commands
+with `skill: <description>`; an unavailable skill stays listed, dimmed, with
+its problem, and is refused locally with the line kept. A skill whose hint
+names a required argument (`<…>`) is written into the composer instead of
+being sent by Enter. Skill text is context, never authority: what it
+pre-approves is decided by the daemon.
 
 The **palette** (F2 or Ctrl+G) searches every command with the registry's
 fuzzy scorer, shows the slash name and the key, lists recently used commands
@@ -402,7 +471,9 @@ a new session in the same project and workspace and says so.
 | Status and configuration | `/status`, `/config` | connection, session, notification log; the configuration in effect |
 | Select model | `/model`, Alt+P | rows from `model.list`: `provider/id`, name, context window, capability tags, `✔` on the current model; ←/→ choose the effort for a `reasoning` model (`default` clears it); Enter sends `session.set_model` with only what changed and says "applies from the next turn"; Esc says "Kept model as …". `/model [provider/]model [effort]` and `/model default` skip the picker |
 | Uncommitted changes | `/diff` | `workspace.status` (branch, ↑ahead ↓behind, one row per file: `M`/`A`/`D`/`R`/`?` code, `untracked` badge, `+a -d` or `binary` from `workspace.diff`); Enter or → opens a file's numbered, coloured diff; ← or Esc goes back, Esc again closes. A file cut at the size cap says `diff truncated at the daemon's size cap`; one the whole-tree budget left out is fetched alone. `-32009` shows the daemon's reason (`No diff: …`) |
-| Context and usage | `/context`, `/usage`, `/cost` | tab **Context** (`session.context`: model and where it comes from, window, max output, last request size and share of the window, cache, compaction strategy and threshold, last summary) and tab **Usage** (`session.usage`: cost, requests, tokens with cache share, per provider and model). Unknown values read `unknown`; a zero cost with requests says no price was reported |
+| Context and usage | `/context`, `/usage`, `/cost` | tab **Context** (`session.context`: model and where it comes from, window, max output, last request size and share of the window, cache, compaction strategy and threshold, last summary) and tab **Usage** (`session.usage`: cost, requests, tokens with cache share, per provider and model). Unknown values read `unknown`; a zero cost with requests says no price was reported (the tab does not read `priced` yet). The Context tab ends with "A breakdown by category … is not reported by the daemon", which is out of date: the daemon reports `breakdown` (§14) |
+| Permissions | `/permissions` | the mode and whether bypass is available on top, then `permission.list_policies` grouped by source (*Configured rules*, *Grants (workspace and project)*, *Session grants*, *Other sources* for a value this version does not know); each row: effect, target (command, pattern or tool, with the category), scope and scope id, expiry, reason; the selected rule's source, category, tool, pattern, command and id below. `d` (or Delete) revokes a grant after a confirmation through `permission.update_policy` when the server lists that method; configured rules are not revocable; `r` reloads |
+| Skills | `/skills` | `skill.list` with the session's workspace, tabs *Installed*, *Shadowed*, *Missing*, *Problems* (Tab). Installed: one row per skill with scope, `available` / `untrusted` / `unavailable`, integrity (`tracked`, `modified`, `untracked`, `unverifiable`, `pending`, or a newer value as sent); below, the selected skill's `/name <argument hint>`, description, trust, pre-approved tools (`allowed-tools`), problem, path and lock source. Enter writes `/name ` into the composer; `r` reloads |
 | Help | F1, `/help` | keys and commands, generated from the registries |
 
 The **agent hub** is not an overlay: it is a second primary screen that
@@ -573,16 +644,16 @@ Reading the numbers:
 
 | Missing | Effect in the TUI |
 |---|---|
-| Read-only listing of permission rules | `/permissions` is listed as unavailable |
-| Plan mode enforced by the application | `/plan` is listed as unavailable; no cosmetic toggle |
-| A file-reference input kind on `turn.start` | `@path` mentions are sent as text; the agent resolves them with its file tools |
-| The auto-compact point in tokens (`session.context`) | the context segment measures against the window instead of "left until auto-compact" |
-| A per-category context breakdown | `/context` lists totals only and says so |
-| An "unpriced" marker for `cost_micros` | a zero cost with requests is shown with "no price reported" |
-| Case-insensitive server-side path matching (`glob` is case-sensitive) | `@` lists by directory prefix and filters on the client |
-| A typed item for compaction requests and summaries | the TUI reads the `<!--craft.context.compact_request/v1 …-->` and `<!--craft.context.summary/v1 …-->` markers of `status_update` items |
-| Offered approval scopes as a field of `ApprovalRequest` | read from `request_payload_summary.offered_scopes` |
-| Grant outcome in `PermissionDecisionResult` | the TUI does not claim a wider grant exists |
+| ~~A file-reference input kind on `turn.start`~~ | closed: listed `@path` mentions are sent as `file_reference` inputs (§4) |
+| ~~The auto-compact point in tokens (`session.context`)~~ | closed in the daemon (`auto_compact_at_tokens`); the TUI does not read it yet, so the context segment still measures against the window |
+| ~~A per-category context breakdown~~ | closed in the daemon (`breakdown`); the TUI does not show it yet, so `/context` lists totals only and says so |
+| ~~An "unpriced" marker for `cost_micros`~~ | closed in the daemon (`priced`, `price_source`, `unpriced_requests`); the TUI does not read it yet, so a zero cost with requests is shown with "no price reported" |
+| ~~Case-insensitive server-side path matching~~ | closed in the daemon (`case_insensitive` on `workspace.list_files`); the TUI still lists by directory prefix and filters on the client |
+| ~~A typed item for compaction requests and summaries~~ | closed: the TUI renders `compaction_request` and `compaction_summary` items and still reads the legacy markers of older sessions |
+| ~~A durable record of a skipped compaction~~ | closed: the TUI renders the `status_update` with `phase: "compaction_skipped"` and drops the event-based note when the record exists |
+| A `skill` value of `PolicySource` (rules pre-approved by a skill's `allowed-tools`) | such rules would arrive as `unknown` and are grouped under *Other sources*; the skill's pre-approved tools are shown in `/skills` |
+| `permission.update_policy` on the daemon (it answers "not yet" and is not listed) | `/permissions` cannot revoke grants on today's daemon and says so; the fake server exercises the path |
+| "Approve and switch mode" options in the prompt | Shift+Tab switches the mode separately |
 | `ToolExecutionId` to `ToolInvocationId` lookup (or the full output on the item) | no "fetch full output" |
 | Unsequenced stream updates (`SessionEvent::Stream`) | deltas arrive as durable `item.delta` events; the intake adapter (`client::intake`) and `StreamEvent::Delta` are ready for the live channel |
 | Awaitable connection state, server-wide notification stream | a 250 ms housekeeping tick and a periodic refresh |
@@ -601,22 +672,34 @@ segment) and §8 (model picker, diff, context and usage overlays).
 | TUI feature | Method(s) | Wiring notes |
 |---|---|---|
 | `/model` | `model.list`, `session.set_model` | Picker from `model.list` (context window, capability tags). Send only what changed (`model`, `provider`, `reasoning_effort`; `null` resets to the default). Errors carry `details.code` (`unknown_model`, `unknown_provider`, `reasoning_unsupported`). Say "from the next turn": a running turn keeps its model. React to `session.updated` with `changed_fields` containing `config.model`. |
-| `/compact [instructions]` | `session.compact` | `keyed`: send an idempotency key. Refused with `-32005` while a turn is active or queued (show "after the current turn"). Progress is an ordinary turn (`turn.started` / `turn.completed`); the outcome is the `context.compacted` event (`tokens_before` → `tokens_after`) or `context.compaction_skipped`. Render the compaction turn's `status_update` input as a system line, not as a user message. |
-| Context-usage segment | `session.context` | Show `last_input_tokens / context_window` and the auto-compact point (`compaction_threshold` is a fraction of the input budget). Absent values mean unknown: hide the segment, never estimate. Refresh after `turn.completed`, `session.updated` and `context.compacted`. |
-| `@` file completion | `workspace.list_files` | Pass the typed fragment as `prefix` (or a `glob`), `include_directories: true`, a small `limit`; follow `next_cursor` only on demand. `source` tells whether `.gitignore` applied; `truncated` means narrow the prefix. |
+| `/compact [instructions]` | `session.compact` | `keyed`: send an idempotency key. Refused with `-32005` while a turn is active or queued (show "after the current turn"). Progress is an ordinary turn (`turn.started` / `turn.completed`); the outcome is the `context.compacted` event (`tokens_before` → `tokens_after`) or `context.compaction_skipped`. Render the compaction turn's `compaction_request` input (a marked `status_update` in older sessions) as a system line, not as a user message. A nothing-to-compact turn also writes a `status_update` with `phase: "compaction_skipped"`. |
+| Context-usage segment | `session.context` | Show `last_input_tokens / context_window` and the auto-compact point (`auto_compact_at_tokens`; `compaction_threshold` is a fraction of the input budget). `breakdown` gives the per-category grid of `/context` (estimates). Absent values mean unknown: hide the segment, never estimate. Refresh after `turn.completed`, `session.updated` and `context.compacted`. |
+| `@` file completion | `workspace.list_files`, `turn.start` | Pass the typed fragment as `prefix` (or a `glob`, with `case_insensitive` for case-blind matching), `include_directories: true`, a small `limit`; follow `next_cursor` only on demand. `source` tells whether `.gitignore` applied; `truncated` means narrow the prefix. Send mentioned paths as `input.references` (`file_reference`). |
 | `/diff` | `workspace.status`, `workspace.diff` | Summary from `files[].additions/deletions`, per-file unified text from `diff` (already redacted; may be `truncated`). `-32009` with `details.reason` for a non-git workspace. |
-| Agent hub usage column, `/cost` | `session.usage` | Totals and per-model rows from durable usage records (`cost_micros` in micro-USD). |
+| Agent hub usage column, `/cost` | `session.usage` | Totals and per-model rows from durable usage records (`cost_micros` in micro-USD). `priced: false` means the cost is unknown, not zero. |
 | Session rename | `session.update` (`title`) | Already available; no new method. |
+| Mode indicator, Shift+Tab, `/plan` | `session.set_permission_mode`, `session.permission_mode.changed`, `Session.permission_mode` | §6.1. |
+| `/permissions` | `permission.list_policies` (+ `permission.update_policy` to revoke) | §8. Every page is followed up to 1 000 rules. |
+| Grant scopes and feedback | `ApprovalRequest.offered_scopes`, `PermissionApproveParams.scope`, `PermissionDecisionResult.grant` | §5. |
+| `/skills`, `/<skill-name> [arguments]` | `skill.list`, `turn.start` `skills` | §7.1. |
 
 The agent hub has its own list in §15.8.
 
-## 15. Agent hub (phase 0)
+## 15. Agent hub
 
 The design is [`agent-hub-research.md`](agent-hub-research.md) §10; this
-section describes what is implemented (phase 0 of §10.13: today's protocol,
-polling while visible). Code: `screens::agents` (screen, `layout`,
-`render`), `state::hub` (UI state and the pure derivation of rows),
-`dispatch::hub` (the `←` flow, polling, actions).
+section describes what is implemented: phase 0 of §10.13 plus the daemon's
+hub capabilities (ADR 0022): the daemon-wide feed instead of polling,
+per-principal attention and seen markers, per-principal hub preferences, the
+activity line, usage and suggested titles. Code: `screens::agents` (screen,
+`layout`, `render`), `state::hub` (UI state, the pure derivation of rows,
+`feed`: feed cursor, preferences and the pure reduction of feed entries),
+`dispatch::hub` (the `←` flow, legacy polling, actions), `dispatch::hub_feed`
+(feed lifecycle, pull fallback, `session.mark_seen`, preferences).
+
+`craft agents --workspace <path>` scopes the hub to sessions whose workspace
+directory is that path or below it (component-wise; the feed's
+`workspace_path_prefix`); the header then reads `sessions under <path>`.
 
 ### 15.1 Flow
 
@@ -640,19 +723,26 @@ implemented (key events carry no timestamps).
 Groups, in order: `Pinned` (only when something is pinned), `Needs you`,
 `Running`, `Failed` (only when not empty), `Idle`. The group of a session is
 derived by `state::hub::group_of` from `Session.status`, its pending
-approvals (`permission.list` per waiting session) and this client's "seen"
-marker; pins override the group. Archived sessions are not listed (the
-sessions browser, Ctrl+S, finds them).
+approvals (the cross-session `permission.list {}`) and the principal's
+attention (`Session.attention`, computed by the daemon and identical in every
+client of the principal); pins override the group. Against a server without
+the hub store (no `attention`), this client's own "seen" markers decide
+instead, as in phase 0. Archived sessions are not listed (the sessions
+browser, Ctrl+S, finds them).
 
 | Group | Sessions | Order (stable) |
 |---|---|---|
-| Needs you | `waiting_for_approval`, `waiting_for_input`, any session with a pending approval, `failed`/`interrupted` not yet seen | oldest wait first (approval `created_at`, else `updated_at`) |
-| Running | `running`, `queued`, `recovering`, a `created` session with a turn or dispatched from this hub | creation time, then id |
-| Failed | `failed`, seen | newest first |
-| Idle | `completed`, `created` without a turn, `interrupted` seen | last activity, newest first |
+| Needs you | attention `needs_approval` / `needs_input` / `failed`; without attention: `waiting_for_approval`, `waiting_for_input`, any session with a pending approval, `failed`/`interrupted` not yet seen | manual order, then oldest wait first (approval `created_at`, else when the activity line turned into a wait, else `updated_at`) |
+| Running | `running`, `queued`, `recovering`, a `created` session with a turn or dispatched from this hub | manual order, then creation time, then id |
+| Failed | `failed`, seen | manual order, then newest first |
+| Idle | `completed` (attention `completed_unseen` adds the chip `unseen` and a bold title), `created` without a turn, `interrupted` seen | manual order, then last activity, newest first |
 
-"Seen" is client-local: the first session list after start is the baseline
-(old failures are not news), and opening or peeking a session marks it seen.
+"Seen" belongs to the principal: opening (or attaching to) a session and
+leaving it with `←` call `session.mark_seen` with the session's sequence,
+which clears `failed` / `completed_unseen` here at once (optimistically) and
+in every other client through an `attention` feed entry. Without the hub
+store, "seen" stays client-local: the first session list after start is the
+baseline and opening or peeking a session marks it seen.
 Rows never move because a session printed output. A session with child
 agents is **one row** with a `↳N` marker (as the reference interface keeps a
 session with sixteen agents as one row): child sessions are listed under
@@ -664,13 +754,23 @@ Row columns: selection pointer, state glyph, title (`min(28, 40 %)`, 24 on
 small terminals; the `came from` row in bold), attachment badge `● n`
 (ASCII `n open`; 80 columns and wider), the literal activity words
 (`waiting for approval: <action>`, `running`, `starting`, `done`,
-`failed`, ...; hidden below 12 columns), the reason chip of `Needs you`
-rows (`approval`, `approval ×2`, `question`, `failed`, `interrupted`), the
-child count `↳n` (from the loaded list), the mode `bg`/`sched` (120 columns
-and wider), the workspace name (160x50 and wider) and the age, right aligned:
-waiting since the oldest approval, running since creation, the frozen run
-time of finished rows, nothing for a session that never ran. The counts line
-reads `2 need you · 3 running · 1 failed · 12 idle`, or `nothing running`.
+`failed`, ...; the daemon-kept activity line `Session.activity` when the
+server reports one, e.g. `running fs.read: src/lib.rs`; hidden below 12
+columns), the reason chip of `Needs you` rows (`approval`, `approval ×2`,
+`question`, `failed`, `interrupted`; `unseen` on idle rows that completed
+unseen), the child count `↳n` (from the loaded list), the mode `bg`/`sched`
+(120 columns and wider), the workspace name (160x50 and wider), the usage
+column (100 columns and wider, when the server reports `Session.usage` for a
+listed session: the cost `$0.42` when known, else tokens `15.4k`) and the
+age, right aligned: waiting since the start of the wait (oldest approval, else
+the activity line's wait), running since creation, the frozen run time of
+finished rows, nothing for a session that never ran. A title the daemon
+suggested (`title_source: suggested`) is italic and dim, and the peek says
+`title suggested by craft`; `Alt+r` renames it (`session.update`, which makes
+it a user title). The counts line reads `2 need you · 3 running · 1 failed ·
+12 idle`, or `nothing running`; while the connection is down it starts with
+`reconnecting (attempt N); the list may be stale` (warning colour) or
+`offline: restart craft to reconnect`.
 
 ### 15.3 Keys (scope `screen:agents`)
 
@@ -682,11 +782,12 @@ list only while the input is empty.
 |---|---|---|
 | Up / Down, PageUp / PageDown, Home / End | `ui.*` | move over rows and group headers |
 | Alt+Up / Alt+Down | `agents.group_prev` / `agents.group_next` | previous / next group header |
-| Enter | `agents.enter` | text in the input: start it as a session; else open the row, fold or unfold a group, or unfold `… N more` |
+| Enter | `agents.enter` | text in the input: start it as a session; else open the row, fold or unfold a group (saved in the preferences), or unfold `… N more` |
 | Right | `agents.open` | open the row |
 | Space | `agents.peek` | open or close the peek panel (on a waiting row it opens the approval prompt) |
 | Tab | `agents.children` | list the child sessions under the row |
-| Alt+p | `agents.pin` | pin or unpin (client-local) |
+| Alt+p | `agents.pin` | pin or unpin (the principal's hub preferences: every client sees it) |
+| Shift+Up / Shift+Down | `agents.move_up` / `agents.move_down` | move the row one place in its group (the pin order in `Pinned`); saved as the manual order |
 | Alt+r | `agents.rename` | edit the title; Enter saves (`session.update` with `expected_revision`), Esc cancels |
 | Alt+x | `agents.stop` | a working row: `session.interrupt`, and a second press within 2 s asks to archive; an idle row: asks to archive (`session.archive`, reversible) |
 | Ctrl+f | `agents.find` | filter the loaded rows by title, id or state words; Enter keeps the filter, Esc clears it |
@@ -706,13 +807,16 @@ them under 24 rows); moving the selection moves the peek.
 
 On a row with a pending approval the peek opens **the approval prompt of the
 conversation** (`screens::conversation::prompt`) in the panel: the same
-options, the same `a`/`s`/`r`/`c`/digit keys, the same rule that a digit
-only focuses a high-risk option and Enter confirms. In the hub the prompt
+options and the same `a`/`s`/`r`/`c` keys; in the hub every digit only picks
+the option and `Enter` decides (number-then-Enter, research §10.15 item 1:
+the row under the cursor may have changed since it was read). In the hub the prompt
 gets every row but three; **approving is refused when the whole request does
 not fit** (`dispatch::hub::hub_prompt_fits`): the notice says to open the
 session or enlarge the terminal, and rejecting still works. A decision is
-followed by an immediate poll, so the row leaves `Needs you` at once; a
-decision made by another client shows on the next poll.
+removes the approval from the cache; with the feed, the
+`permission_decided` and `session_status` entries move the row in the same
+frame in every client (a decision made by another client arrives the same
+way); with legacy polling, an immediate poll follows.
 
 Dispatch: `Enter` with text sends `session.create` (title from the first
 line, `execution_mode: background`, the workspace and project of the session
@@ -722,16 +826,54 @@ the hub stays. Under three characters nothing is sent and the text stays. A
 failed `session.create` or first turn puts the text back in the input. A
 line starting with `/` runs that command instead.
 
-### 15.5 Polling
+### 15.5 Live data: the feed, its fallbacks, preferences
 
-Only while the hub is visible (current screen, or under an overlay) and the
-terminal is at least 40x10: `session.list` (up to three pages of 200, cached
-up to 500 rows) every `hub_refresh_secs` (2 s; 10 s unfocused; doubling up to
-30 s after failures), then one `permission.list { session_id }` per
-`waiting_for_approval` session (at most 32), then the peeked transcript when
-it moved. Every action of the hub is followed by an immediate poll. A poll
-that brings nothing new does not repaint. When the hub is hidden it sends
-nothing (the general background refresh of `refresh_secs` is unchanged).
+Only while the hub is visible (current screen, or under an overlay), the
+terminal is at least 40x10 and the client is not closed (`settle` compares
+this with what runs after every event):
+
+| Server | What the hub does |
+|---|---|
+| lists `feed.subscribe` (push) | one `feed.subscribe { after_feed_sequence: cursor, filter }`: replay batches, then live. Without a cursor it subscribes live at the head and then reads `session.list` and the cross-session `permission.list {}` once. Entries are applied in order (`state::hub::feed::apply_entries`): status, attention, activity, usage, title, decided approvals; an entry at or below the session's `last_event_sequence` is already reflected. An unknown session or a changed title reads the list once, an unknown approval reads the approvals once (both coalesced). **Nothing is polled**: the general `refresh_secs` refresh skips both lists while the feed is live. Hiding the hub sends `feed.unsubscribe` and keeps the cursor; showing it again resumes after it. |
+| `feed.subscribe` answers `unsupported` (an HTTP-only transport) and lists `feed.replay` | pull: `feed.replay { after_feed_sequence: cursor, limit: 500 }` every `hub_refresh_secs` (2 s; 10 s unfocused; doubling up to 30 s after failures); the first page only learns the head (the lists are read once); `has_more` reads the next page at once |
+| no feed | phase 0 polling: `session.list` (up to three pages of 200) on the same cadence, then one `permission.list { session_id }` per `waiting_for_approval` session (at most 32), then the peeked transcript when it moved; every action is followed by an immediate poll |
+
+Recovery is explicit: a hole in coverage (`after_feed_sequence` beyond the
+cursor) or a local lag resubscribes from the cursor; the server's
+`resync_required` notice (`system.notice` with `feed: true`, surfaced by the
+SDK as `FeedStreamItem::ResyncRequired`) resubscribes from the cursor it
+names; `cursor_expired` / `cursor_invalid` forget the cursor, subscribe live
+at the head and reload both lists; a reconnect resubscribes from the cursor
+(the server forgot the connection's subscription). A failed subscribe is
+retried on the hub cadence with back-off. The peeked transcript is fetched
+again when a feed entry moved the peeked session's sequence. A batch that
+changes nothing does not repaint.
+
+The connection state comes from `Client::connection_states()`: the app owns
+one task that forwards every change as a `TuiEvent::Connection` when it
+happens (nothing samples it on a timer).
+
+**Preferences** (`hub.preferences.get/set`, per principal): pins, the manual
+order and folded groups (keys `pinned`, `needs_you`, `running`, `failed`,
+`idle`) are read when the hub is first shown. A change applies locally at
+once and is kept as an edit (`state::hub::PrefEdit`) until `hub.preferences.set`
+with `expected_revision` accepts it; on `session_conflict` (another client
+saved first) the hub reads the newer revision and replays its edits on top
+(up to three times, then it says so and keeps the server's version). A
+`preferences` feed entry with a newer revision (another client of the
+principal) reads them again. `group_mode` is kept as the server has it (the
+directory view, `Alt+g`, is not implemented). Against a server without the
+store, changes last for the TUI process. The configuration key
+`tui.hub_pins` and `App::hub_pins` are gone.
+
+**Terminal title and footer.** Once the hub was shown, the TUI sets the
+terminal title to `N awaiting input · craft agents` on the hub (`N` of the
+counts line) and `N awaiting input · craft` elsewhere (without the number
+when nothing waits); `App::terminal_title` returns it. In a conversation the
+status line starts with `← N agents` (other sessions whose attention needs
+the user; `99+` above 99), fed by the session list's attention. While the
+agent pill of §16.1 is shown under the composer, the pill carries this hint
+and the status line does not repeat it.
 
 ### 15.6 Motion
 
@@ -762,22 +904,128 @@ unfolds it and the list scrolls). The empty state lists `Needs you`,
 `Running` and `Idle` with a description each and a short explanation; at 20
 rows only the `Needs you` and `Running` headers remain.
 
-### 15.8 Missing capabilities (agent-hub-research §10.12)
+### 15.8 Capabilities (agent-hub-research §10.12)
 
-| Hub feature | Phase 0 behaviour | Needs (§10.12) |
+| Hub feature | Behaviour now | §10.12 item | Status |
+|---|---|---|---|
+| Push freshness without polling | one `feed.subscribe` while visible: replay, then live; resync on `cursor_expired` / `resync_required`; pulls `feed.replay` over transports that cannot push; nothing while hidden (§15.5) | 1 daemon-wide durable feed | **delivered** |
+| Approvals of every session in one call | `permission.list {}` once, then the feed (`permission_requested` / `permission_decided`) | 2 cross-session `permission.list` | **delivered** |
+| `Needs you` for failures not yet seen, counts identical in every client | `Session.attention` drives the groups, chips, counts, title and footer; `session.mark_seen` on open and on `←` | 3 per-principal attention and seen state | **delivered** |
+| Pins shared between clients, manual order (`Shift+Up/Down`), folded groups | `hub.preferences.*` with compare-and-set and replay of local edits; remote changes through the feed; client-local pins removed | 4 per-principal preferences | **delivered** (directory view `Alt+g` / `group_mode: workspace` not implemented; the value is kept) |
+| Readable titles from a dispatch line | daemon-suggested titles shown italic and dim, `Alt+r` renames | 7 daemon-side titles | **delivered** |
+| Activity column for every row | `Session.activity` from the list and the feed's `activity` entries | 8 daemon-kept activity line | **delivered** |
+| Cost and token columns | usage column at 100 columns and wider; tokens and cost in the peek | 9 per-session usage | **delivered** |
+| `craft agents --workspace <path>` | the feed's `workspace_path_prefix`, and the rows: only sessions whose workspace directory (`workspace.list`) is under the path | 14 workspace path filter | **delivered** |
+| Terminal title, footer `← N agents` | §15.5 | 1, 3 | **delivered** |
+| Connection state without sampling | `Client::connection_states()` forwarded as events; `reconnecting` / `offline` in the hub header | 15 | **delivered** |
+| Notification dedupe across clients, flash on entering `Needs you`, terminal notifications | not implemented | 1 | open |
+| Dispatch into a fresh git worktree (`/isolate`) | sessions are created in the workspace the hub was reached from | 5 atomic worktree isolation | open |
+| Shell-job rows (`!`) | not available | 6 session-less managed processes | open |
+| Replying to a running or waiting session from the peek | not offered: open the session | 10 answering `waiting_for_input` (and a reply input in the peek) | open |
+| Approve for the session/workspace from the peek | only the scopes the request lists in `request_payload_summary.offered_scopes`, as in the conversation | 11 offered scopes and grant outcome | open |
+| Child count without loading children | counted from the loaded session list; `session.tree` only for the peeked row | 12 `Session.child_count` | open |
+| Archive every row of a group, terminate (`Alt+Shift+x`), dispatch-and-attach, `Alt+1..9` | not implemented | (client work, later phase) | open |
+
+## 16. Child agents in the conversation
+
+Claude Code's subagent display (`docs/research/tui/claude-code-subagents.md`
+§2, §3.3, §3.4), built on Craft's durable child sessions. Code:
+`screens::subagents` (pill, panel, detail view, `/agents`), `screens::tasks`
+(the dialog), `screens::conversation::blocks::agents` (transcript),
+`dispatch::subagents` (data, refresh policy, commands), `state::subagents`.
+
+### 16.1 Footer pill and agent panel
+
+Under the composer, while the session has background work:
+
+```text
+  ← 1 agent · 3 background tasks · ↓ to manage
+  ● main
+  ◯ general-purpose Research the parser            1h 0m 0s · ↓ 496.6k tokens
+  ◯ explore         Find flaky login tests          55m 0s · ↓ 248.3k tokens
+  ▲ plan            needs input · Plan the session API
+    ↓ 2 more
+```
+
+* `← N agents`: other sessions that need the user (the hub hint, the same
+  count as the status line of §15.5, which leaves it to the pill while the
+  pill is shown);
+  `M background tasks`: running processes plus working children
+  (descendants included).
+* Rows: the panel session's direct children in start order (never by
+  activity), five rows, then `↓ N more` (`↑ N more` beside `main` when
+  scrolled). Type column padded to the widest type plus `(+N)` = live
+  descendants. Activity cell: the child's title (`AgentNode.activity` has
+  no progress line yet); `needs input · …` (`▲`) and `waiting on N agents ·
+  …` show no counters. Counters: elapsed from the server's `started_at`
+  (`14s`, `58m 25s`, `3h 31m 17s`) and `↓ <tokens> tokens` from
+  `activity.total_tokens`.
+* Retention: a successful child leaves at once; a failed or stopped one
+  stays 30 s (`✘`, `⊘`); the viewed child always stays (bold, green `●`).
+* Keys: Down on an empty composer focuses the pill (`enter to view tasks`),
+  Down again the rows; on a row Enter views the child, `x` stops it (asks
+  first), `f` foregrounds it, Esc or Up past the pill returns to the
+  composer; typing returns the focus and types. Scope
+  `component:agent-panel`, active only while the footer has the focus.
+* Hidden while an approval prompt takes the composer's place; the panel
+  shrinks on short terminals so the transcript keeps at least six rows.
+
+### 16.2 Tasks dialog, detail view, `/agents`
+
+* `/tasks` (Ctrl+T, Enter on the pill): `N background tasks`, `Shells`
+  (`process.list`; read-only until `process.logs`/`process.stop` exist),
+  `Background agents` (spawn order, `running · <model>`), collapsed
+  `Earlier in this session (N)` (`<title> <type> · started 15h ago`). Enter
+  on an agent opens the detail view, `x` stops, `f` foregrounds.
+* Detail view: title, `<type> · <elapsed> · <tokens> tokens · <tools> tools ·
+  <model>` (and the worktree branch), pending approvals, `Progress` (the
+  last five tool calls of `agent.inspect`, `›` on the newest), `Prompt` (two
+  lines), the result once finished. Enter (or Space) views the child, `←`
+  goes back, Esc closes.
+* `/agents` lists agent types: the daemon's documented built-ins and the
+  types the server reports for this session's children; it says that no
+  method lists agent definitions (`agent.definitions.list` is missing).
+
+### 16.3 Viewing and messaging a child
+
+Viewing a child opens its session in the main view (the session stack
+remembers the parent; `main` in the panel or `/back` returns). The panel
+keeps listing the parent's children. The rule names the child, the
+composer says `Message @<type>…`, and Enter delivers by the child's state:
+
+| Child | Request | Outcome shown |
 |---|---|---|
-| Push freshness without polling, notification dedupe across clients | polling while visible; no terminal notifications, no flash on entering `Needs you` | 1 daemon-wide durable feed |
-| Approvals of every session in one call | one `permission.list` per waiting session (bounded at 32) | 2 cross-session `permission.list` |
-| `Needs you` for failures not yet seen, counts identical in every client | client-local "seen" markers, lost on another machine or restart | 3 per-principal attention and seen state |
-| Pins shared between clients, manual order (`Shift+Up/Down`), persisted group mode | pins in memory (`TuiConfig::hub_pins` in, `App::hub_pins` out); no reordering; no directory view (`Alt+g`) | 4 per-principal preferences |
-| Dispatch into a fresh git worktree (`/isolate`) | sessions are created in the workspace the hub was reached from | 5 atomic worktree isolation |
-| Shell-job rows (`!`) | not available | 6 session-less managed processes |
-| Readable titles from a dispatch line | the first line of the text | 7 daemon-side titles |
-| Activity column for every row | literal words from `Session.status`; the transcript only in the peek | 8 daemon-kept activity line |
-| Cost and token columns | omitted | 9 per-session usage |
-| Replying to a running or waiting session from the peek | not offered: open the session | 10 answering `waiting_for_input` (and a reply input in the peek) |
-| Approve for the session/workspace from the peek | only the scopes the request lists in `request_payload_summary.offered_scopes`, as in the conversation | 11 offered scopes and grant outcome |
-| Child count without loading children | counted from the loaded session list; `session.tree` only for the peeked row | 12 `Session.child_count` |
-| `craft agents --workspace <path>` | the hub lists every session | 14 workspace path filter |
-| Terminal title `N need you · craft agents`, footer hint `← N need you` in a conversation | not implemented (the conversation does not poll other sessions) | 1, 3 |
-| Archive every row of a group, terminate (`Alt+Shift+x`), dispatch-and-attach, `Alt+1..9` | not implemented | (client work, later phase) |
+| working, running turn | `turn.steer` on the child's turn | `Message queued for delivery to @<type> at its next tool round` |
+| working, no running turn | `turn.start { queue_if_busy }` on the child | same |
+| completed, failed, timed out | `agent.delegate { parent, child_session_id, resume_parent: true }` | `Resuming agent @<type>` |
+| stopped (cancelled, or stopped from this client) | none | refused; the text stays in the composer |
+
+`f` sets a background child's session to `foreground`
+(`session.set_execution_mode`) and views it; switching a running
+delegation between awaited and detached has no protocol method yet.
+
+### 16.4 Data and motion
+
+* `agent.list { recursive }` of the panel session: on open, after every
+  `agent.*` event (one in flight; events meanwhile ask once more), and every
+  `refresh_secs` while the panel shows a working child. The answer replaces
+  the set. Without `agent.list` the panel falls back to the delegations of
+  the event stream; the dialog also merges `session.tree`.
+* `agent.inspect` when the detail view opens and every 2 s while it is open
+  on a working child. Nothing polls while hidden.
+* Glyphs are static. While a working child's counters are on screen the
+  wall-clock tick asks for one redraw per second, and only the digits change
+  (test `only_the_digits_repaint_from_one_second_to_the_next`); an idle panel
+  causes no redraw and schedules no animation frame.
+
+### 16.5 Protocol gaps found by this wiring
+
+| Gap | Effect |
+|---|---|
+| No `agent.definitions.list` | `/agents` shows the documented built-ins and the types seen in children |
+| No last tool, progress line or tool-call count in `AgentNode.activity` | the panel shows the child's title; the detail view counts tool calls of `agent.inspect`'s last 20 items (`N+` when it was full) |
+| No single `agent.message` with `queued`/`resumed` | the client routes over `turn.steer`, `turn.start` and `agent.delegate` |
+| Tool result items carry no structured data | the spawn block reads `dlg_`/`ses_` ids from the `delegate` tool's text output |
+| No child processes in `AgentNode` | no `waiting on N shells`; only `waiting on N agents` |
+| No awaited↔detached switch of a running delegation | `f` foregrounds the child's session and views it |
+

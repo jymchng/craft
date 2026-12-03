@@ -27,7 +27,12 @@ mod controls;
 #[cfg(test)]
 mod ergonomics_tests;
 mod hub;
+mod hub_feed;
+#[cfg(test)]
+mod hub_feed_tests;
+mod permissions;
 mod responses;
+mod subagents;
 
 pub use hub::{LEFT_HINT, dispatch_title};
 
@@ -57,6 +62,7 @@ use crate::screens::conversation::completion::{self, Completion, CompletionKind}
 use crate::screens::conversation::prompt::{self, Decision};
 use crate::screens::rewind::{PickerOutcome, RewindPicker};
 use crate::screens::{Screen, UpdateContext};
+use crate::state::controls::file_references;
 use crate::state::ui::StashedDraft;
 use crate::state::ui::{MAX_FIELD_CHARS, MAX_QUEUED_INPUTS, MAX_SESSION_STACK};
 use crate::state::{
@@ -414,6 +420,10 @@ impl<'a> Cx<'a> {
     }
 
     fn run_slash(&mut self, line: &str) {
+        if let Some(activation) = self.skill_line(line) {
+            self.push(activation);
+            return;
+        }
         let name = line
             .trim()
             .trim_start_matches('/')
@@ -499,7 +509,9 @@ impl<'a> Cx<'a> {
         }
         // The hub's age column: one redraw when a visible label changes.
         let ages = self.hub_ages_changed(before, now);
-        if expired || disarmed || stop_expired || ages || (second_changed && timed) {
+        // The agent panel's elapsed digits and the detail view.
+        let agents = self.subagents_tick(before, now);
+        if expired || disarmed || stop_expired || ages || agents || (second_changed && timed) {
             self.state.ui.redraw = true;
         }
         self.hub_tick(now);
@@ -529,6 +541,10 @@ impl<'a> Cx<'a> {
             (ConnectionStatus::Reconnecting { .. }, ConnectionStatus::Connected) => {
                 self.notify(NoticeLevel::Success, "Reconnected");
                 self.push(ClientAction::Refresh);
+                // The server forgot this connection's feed subscription.
+                self.state.client.connection = status;
+                self.hub_feed_reconnected();
+                return;
             }
             (_, ConnectionStatus::Closed { reason }) => {
                 let text = format!("Connection closed: {reason}. Restart the TUI to reconnect");
@@ -746,7 +762,11 @@ impl<'a> Cx<'a> {
                 self.state.ui.conversation.prompt.selected = number - 1;
                 // A digit decides at once, except for a dangerous request:
                 // there it only moves the focus and Enter has to confirm.
-                if !prompt::is_dangerous(approval.risk_level) {
+                // In the agent hub's peek every answer is number-then-Enter
+                // (agent-hub-research §10.15 item 1): the row under the
+                // cursor may have changed since the user last read it.
+                let in_hub = self.state.ui.navigation.current().as_str() == routes::AGENTS;
+                if !prompt::is_dangerous(approval.risk_level) && !in_hub {
                     self.prompt(PromptAction::Confirm);
                 }
             }
@@ -1188,6 +1208,10 @@ impl<'a> Cx<'a> {
             self.push(UiAction::Composer(ComposerAction::EditQueued));
             return;
         }
+        // Down on an empty composer: the footer pill (Claude Code B9).
+        if !up && self.focus_footer() {
+            return;
+        }
         let code = if up { KeyCode::Up } else { KeyCode::Down };
         self.push(UiAction::Input(KeyChord::plain(code)));
     }
@@ -1357,7 +1381,9 @@ impl<'a> Cx<'a> {
             let conversation = &mut self.state.ui.conversation;
             let text = conversation.expand_pastes(&text);
             conversation.pastes.clear();
-            self.push(AppCommand::SendMessage(text));
+            if !self.send_feedback(&text) {
+                self.push(AppCommand::SendMessage(text));
+            }
         }
         // Blank input: nothing to send, nothing to report.
     }
@@ -1368,14 +1394,19 @@ impl<'a> Cx<'a> {
         match action {
             ClientAction::Refresh => {
                 self.state.ui.last_refresh = Some(self.state.now);
-                self.request(ClientRequest::ListSessions);
-                self.request(ClientRequest::ListApprovals);
+                // While the hub's feed is live it keeps both lists current.
+                let fed = self.hub_visible() && self.state.ui.hub.feed.keeps_current();
+                if !fed {
+                    self.request(ClientRequest::ListSessions);
+                    self.request(ClientRequest::ListApprovals);
+                }
                 if self.hub_visible() {
                     self.state.ui.hub.last_poll = Some(self.state.now);
                     self.refresh_peek(false);
                 }
             }
             ClientAction::HubPoll => self.hub_poll(),
+            ClientAction::SaveHubPreferences => self.hub_prefs_save(),
             ClientAction::LeaveToHub => self.leave_to_hub(),
             ClientAction::PeekSession(session) => self.peek_session(session),
             ClientAction::OpenSession(session) => self.open_session(session),
@@ -1443,6 +1474,10 @@ impl<'a> Cx<'a> {
             | ClientAction::LoadUsage
             | ClientAction::LoadWorkspaceDiff
             | ClientAction::LoadFileDiff(_)) => self.control_read(action),
+            action @ (ClientAction::LoadPolicies | ClientAction::LoadSkills) => {
+                self.permission_read(&action);
+            }
+            ClientAction::Subagents(read) => self.subagent_read(read),
             ClientAction::RetryLast => match self.state.client.last_failure.take() {
                 Some(failed) => {
                     let label = failed.request.label();
@@ -1490,6 +1525,7 @@ impl<'a> Cx<'a> {
         };
         let session_id = view.session.id;
         controls::session_changed(self, None);
+        permissions::session_changed(self, None);
         let lost = self.state.ui.conversation.unsent();
         self.state.ui.conversation.park(&session_id);
         self.state.client.subscription = None;
@@ -1559,6 +1595,16 @@ impl<'a> Cx<'a> {
             self.decide(&command);
             return;
         }
+        if let AppCommand::Subagent(command) = command {
+            return self.subagent_command(command);
+        }
+        // While a child opened from the agent panel is shown, the composer
+        // messages that child (queued or resumed, never a plain turn).
+        if let AppCommand::SendMessage(text) = &command
+            && self.viewing_child()
+        {
+            return self.subagent_command(crate::actions::SubagentCommand::Message(text.clone()));
+        }
         match command {
             AppCommand::Dispatch(text) => return self.hub_dispatch(text),
             AppCommand::RenameSession { session_id, title } => {
@@ -1568,9 +1614,12 @@ impl<'a> Cx<'a> {
             _ => {}
         }
         let Some(session_id) = self.open_id() else {
-            if let AppCommand::SendMessage(text) = &command {
+            match &command {
                 // Do not lose what the user typed.
-                self.state.ui.conversation.composer.set_text(text);
+                AppCommand::SendMessage(text) | AppCommand::ActivateSkill { line: text, .. } => {
+                    self.state.ui.conversation.composer.set_text(text);
+                }
+                _ => {}
             }
             self.notify(
                 NoticeLevel::Warn,
@@ -1617,13 +1666,21 @@ impl<'a> Cx<'a> {
             AppCommand::Rename(title) => SessionOp::Rename { title },
             AppCommand::SetModel(change) => return self.set_model(session_id, change),
             AppCommand::Compact(instructions) => return self.compact(session_id, instructions),
+            command @ (AppCommand::CyclePermissionMode
+            | AppCommand::SetPermissionMode(_)
+            | AppCommand::Plan(_)
+            | AppCommand::RevokeGrant(_)
+            | AppCommand::ActivateSkill { .. }) => {
+                return self.permission_command(session_id, command);
+            }
             AppCommand::CreateSession(_)
             | AppCommand::Archive(_)
             | AppCommand::Approve { .. }
             | AppCommand::Reject { .. }
             | AppCommand::Dispatch(_)
             | AppCommand::RenameSession { .. }
-            | AppCommand::Stop(_) => return,
+            | AppCommand::Stop(_)
+            | AppCommand::Subagent(_) => return,
         };
         self.request(ClientRequest::SessionOp { session_id, op });
     }
@@ -1711,12 +1768,25 @@ impl<'a> Cx<'a> {
                 scope,
                 comment,
             });
+            if decision == DecisionKind::Reject {
+                self.expect_feedback(&approval);
+            }
         }
     }
 
     /// Sends `text` as a new turn, or queues it locally while a turn is
     /// active or another input is still on its way.
     fn send_message(&mut self, session_id: SessionId, text: String) {
+        self.send_turn(session_id, text, Vec::new());
+    }
+
+    /// [`Self::send_message`] with skills activated for the turn.
+    fn send_turn(
+        &mut self,
+        session_id: SessionId,
+        text: String,
+        skills: Vec<craft_protocol::dto::SkillActivation>,
+    ) {
         let key = self.state.client.mint_key();
         let busy = self.state.view().is_some_and(|v| v.active_turn().is_some());
         self.state.ui.notifications.dismiss_errors();
@@ -1727,11 +1797,15 @@ impl<'a> Cx<'a> {
             conversation.sending = Some(QueuedInput {
                 key: key.clone(),
                 text: text.clone(),
+                skills: skills.clone(),
             });
+            let references = file_references(&self.state.app.controls, &text);
             let sent = self.request(ClientRequest::StartTurn {
                 session_id,
                 key,
                 text: text.clone(),
+                skills,
+                references,
             });
             if sent.is_none() {
                 self.state.ui.conversation.sending = None;
@@ -1751,7 +1825,9 @@ impl<'a> Cx<'a> {
             );
             return;
         }
-        conversation.queue.push_back(QueuedInput { key, text });
+        conversation
+            .queue
+            .push_back(QueuedInput { key, text, skills });
         let position = conversation.queue.len();
         self.notify(
             NoticeLevel::Info,
@@ -1876,11 +1952,13 @@ impl<'a> Cx<'a> {
 
     /// Re-establishes the cross-cutting invariants after an event.
     fn settle(&mut self) {
+        self.hub_feed_follow();
         self.sync_approval_dialog();
         self.sync_prompt();
         self.flush_queue();
         self.sync_history();
         self.settle_listing();
+        self.settle_subagents();
     }
 
     /// Tags the composer history with the open session and its workspace,
@@ -1986,6 +2064,8 @@ impl<'a> Cx<'a> {
             session_id,
             key: next.key.clone(),
             text: next.text.clone(),
+            skills: next.skills.clone(),
+            references: file_references(&self.state.app.controls, &next.text),
         };
         if self.request(request).is_some() {
             self.state.ui.conversation.sending = Some(next);

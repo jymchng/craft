@@ -1,5 +1,5 @@
 //! [`OrchestrationBackend`]: the delegation tools over the application's
-//! `OrchestrationService` and `TurnService`.
+//! `OrchestrationService` and `MessagingService`.
 //!
 //! The tools run in the execution plane; this adapter is the only way they
 //! reach delegation state, and it goes through the same services (and the
@@ -7,33 +7,36 @@
 //! `turn.steer` protocol methods. The calling agent acts with the authority
 //! of the parent session's owner.
 //!
-//! * Agent types: only the configured types (`subagent_type`) are accepted;
-//!   an unknown name is a model-visible error listing the valid ones.
-//! * Budget: a requested child budget is clamped to what the parent has
-//!   **left** (its configured budget minus its recorded usage); an unlimited
-//!   request inherits that remainder. `OrchestrationService` then clamps to
-//!   the parent's configured budgets once more.
-//! * Follow-up messages steer a working child (`turn.steer` semantics) or
-//!   start a new delegation on an idle one (`agent.delegate` semantics).
+//! * Agent types: `default` plus every definition the agent catalog lists
+//!   for the parent's workspace (built-in, user, project `.claude/agents`)
+//!   is accepted; an unknown name is a model-visible error listing the
+//!   valid ones. The application snapshots the definition onto the child.
+//! * Budget: the `budget` parameter is the child's own budget, as given (a
+//!   child is an equivalent session, not a fraction of its parent); a
+//!   dimension left unset inherits the parent's configured value.
+//! * Follow-up messages are `message` items from the parent's agent (WP11,
+//!   `MessagingService`): queued for a working child, a new delegation on an
+//!   idle one (`agent.delegate` semantics, the report reaches the parent
+//!   again), refused for a child a person stopped.
 
 use std::sync::Arc;
 
 use async_trait::async_trait;
 use craft_application::ports::UsageRepo;
 use craft_application::services::{
-    ChildOutcome, ChildView, ChildWorktree, DelegateTask, ErrorKind, InTurnResult,
-    OrchestrationService, Principal, ServiceContext, ServiceError, ServiceResult, SpawnChild,
-    TurnService,
+    ChildOutcome, ChildView, ChildWorktree, ErrorKind, InTurnResult, MessageOrigin,
+    MessagingService, OrchestrationService, Principal, SendMessage, ServiceContext, ServiceError,
+    ServiceResult, SpawnChild,
 };
-use craft_domain::entities::{
-    Budgets, DelegationContext, DelegationOrigin, OutputContract, ResultDelivery, Session,
-};
+use craft_domain::entities::DeliveryOutcome;
+use craft_domain::entities::{Budgets, DelegationOrigin, OutputContract, ResultDelivery, Session};
+use craft_domain::idempotency::IdempotencyKey;
 use craft_domain::ids::DelegationId;
 use craft_domain::names::{AgentId, ModelId};
 use craft_tools::ToolError;
 use craft_tools::delegation::{
-    AgentType, DelegationBackend, DelegationBudget, DelegationCaller, DelegationPoll,
-    DelegationReport, DelegationRequest, DelegationTicket, MessageOutcome,
+    AgentType, DelegationBackend, DelegationCaller, DelegationPoll, DelegationReport,
+    DelegationRequest, DelegationTicket, MessageOutcome,
 };
 
 /// Agent profile of a child when the model names none.
@@ -44,7 +47,7 @@ const DEFAULT_AGENT: &str = "default";
 pub struct OrchestrationBackend {
     ctx: Arc<ServiceContext>,
     orchestration: OrchestrationService,
-    turns: TurnService,
+    messaging: MessagingService,
     usage: Arc<dyn UsageRepo>,
     agent_types: Vec<AgentType>,
 }
@@ -59,7 +62,7 @@ impl std::fmt::Debug for OrchestrationBackend {
 
 impl OrchestrationBackend {
     /// A backend over the services of `ctx`; `usage` gives the sessions'
-    /// consumption (budget clamping, per-child accounting); `agent_types` are
+    /// consumption (per-child accounting); `agent_types` are
     /// the names a delegation may use (empty = any name).
     #[must_use]
     pub fn new(
@@ -69,11 +72,19 @@ impl OrchestrationBackend {
     ) -> Self {
         Self {
             orchestration: OrchestrationService::new(Arc::clone(&ctx)),
-            turns: TurnService::new(Arc::clone(&ctx)),
+            messaging: MessagingService::new(Arc::clone(&ctx)),
             ctx,
             usage,
             agent_types,
         }
+    }
+
+    /// Route follow-up messages through `messaging` (shares its guard
+    /// windows with the messaging tools).
+    #[must_use]
+    pub fn with_messaging(mut self, messaging: MessagingService) -> Self {
+        self.messaging = messaging;
+        self
     }
 
     async fn parent(&self, caller: &DelegationCaller) -> Result<(Session, Principal), ToolError> {
@@ -89,45 +100,50 @@ impl OrchestrationBackend {
         Ok((session, principal))
     }
 
-    /// The parent's remaining budget (`None` per dimension = unlimited).
-    async fn remaining(&self, parent: &Session) -> Budgets {
-        let limits = parent.config.budgets;
-        let used = self
-            .usage
-            .totals_for_session(&parent.id)
+    /// The agent id for `requested`: `default`, or a definition the catalog
+    /// lists for the parent's workspace (exact name, else a unique
+    /// case-insensitive match).
+    async fn agent(&self, parent: &Session, requested: Option<&str>) -> Result<AgentId, ToolError> {
+        let Some(name) = requested else {
+            return AgentId::new(DEFAULT_AGENT).map_err(|e| ToolError::invalid(e.message));
+        };
+        if name == DEFAULT_AGENT {
+            return AgentId::new(name).map_err(|e| ToolError::invalid(e.message));
+        }
+        let root = self
+            .ctx
+            .ports
+            .workspaces
+            .get(&parent.workspace_id)
             .await
-            .unwrap_or_default();
-        Budgets {
-            max_tokens: limits
-                .max_tokens
-                .map(|m| m.saturating_sub(used.tokens.total())),
-            max_cost_micro_usd: limits
-                .max_cost_micro_usd
-                .map(|m| m.saturating_sub(used.cost_micro_usd)),
-            max_duration_secs: limits.max_duration_secs,
+            .ok()
+            .map(|w| std::path::PathBuf::from(w.repository_root.unwrap_or(w.working_directory)));
+        let listing = self.ctx.agents.list(root.as_deref()).await;
+        if let Some(found) = listing.resolve(name) {
+            return Ok(found.definition.id.clone());
         }
-    }
-
-    fn agent(&self, requested: Option<&str>) -> Result<AgentId, ToolError> {
-        let name = requested.unwrap_or(DEFAULT_AGENT);
-        if requested.is_some()
-            && !self.agent_types.is_empty()
-            && !self.agent_types.iter().any(|t| t.name == name)
-        {
-            let valid: Vec<&str> = self.agent_types.iter().map(|t| t.name.as_str()).collect();
-            return Err(ToolError::invalid(format!(
-                "unknown subagent_type `{name}`; available: {}",
-                valid.join(", ")
-            )));
+        // Without a catalog (embedders, tests) the static list decides.
+        if listing.agents.is_empty() && self.agent_types.iter().any(|t| t.name == name) {
+            return AgentId::new(name).map_err(|e| ToolError::invalid(e.message));
         }
-        AgentId::new(name).map_err(|e| ToolError::invalid(e.message))
+        let mut valid = vec![DEFAULT_AGENT.to_owned()];
+        if listing.agents.is_empty() {
+            valid.extend(self.agent_types.iter().map(|t| t.name.clone()));
+        } else {
+            valid.extend(listing.names());
+        }
+        valid.dedup();
+        let shown: String = name.chars().filter(|c| !c.is_control()).take(64).collect();
+        Err(ToolError::invalid(format!(
+            "unknown subagent_type `{shown}`; available: {}",
+            valid.join(", ")
+        )))
     }
 
     async fn spawn(
         &self,
         caller: &DelegationCaller,
         principal: &Principal,
-        parent: &Session,
         agent: AgentId,
         request: DelegationRequest,
     ) -> ServiceResult<ChildView> {
@@ -143,7 +159,11 @@ impl OrchestrationBackend {
                     .map_err(|e| ServiceError::validation("model", e.message))?,
             );
         }
-        spawn.config.budgets = clamp(request.budget, self.remaining(parent).await);
+        spawn.config.budgets = Budgets {
+            max_tokens: request.budget.max_tokens,
+            max_cost_micro_usd: request.budget.max_cost_micro_usd,
+            max_duration_secs: request.budget.max_duration_secs,
+        };
         spawn.delivery = if request.wait {
             ResultDelivery::AwaitInTurn
         } else {
@@ -156,6 +176,7 @@ impl OrchestrationBackend {
         spawn.worktree = request.worktree.then(|| ChildWorktree {
             branch: request.branch.clone(),
         });
+        spawn.timeout_secs = request.timeout_secs;
         spawn.start_turn_input = Some(request.prompt);
         self.orchestration
             .spawn_child(principal, &caller.session_id, spawn)
@@ -172,22 +193,6 @@ impl OrchestrationBackend {
         r.tokens = usage.as_ref().map(|u| u.tokens.total());
         r.cost_micro_usd = usage.map(|u| u.cost_micro_usd);
         r
-    }
-}
-
-fn min_opt(a: Option<u64>, b: Option<u64>) -> Option<u64> {
-    match (a, b) {
-        (Some(x), Some(y)) => Some(x.min(y)),
-        (x, None) => x,
-        (None, y) => y,
-    }
-}
-
-fn clamp(requested: DelegationBudget, remaining: Budgets) -> Budgets {
-    Budgets {
-        max_tokens: min_opt(requested.max_tokens, remaining.max_tokens),
-        max_cost_micro_usd: min_opt(requested.max_cost_micro_usd, remaining.max_cost_micro_usd),
-        max_duration_secs: min_opt(requested.max_duration_secs, remaining.max_duration_secs),
     }
 }
 
@@ -214,7 +219,7 @@ fn report(view: &ChildView, outcome: Option<&ChildOutcome>) -> DelegationReport 
             r.artifact_ids.iter().map(ToString::to_string).collect(),
             None,
         ),
-        Some(ChildOutcome::Failed(e) | ChildOutcome::Cancelled(e)) => (
+        Some(ChildOutcome::Failed(e) | ChildOutcome::Cancelled(e) | ChildOutcome::TimedOut(e)) => (
             Some(e.message.clone()),
             None,
             Vec::new(),
@@ -249,10 +254,10 @@ impl DelegationBackend for OrchestrationBackend {
         request: DelegationRequest,
     ) -> Result<DelegationTicket, ToolError> {
         let (parent, principal) = self.parent(caller).await?;
-        let agent = self.agent(request.agent.as_deref())?;
+        let agent = self.agent(&parent, request.agent.as_deref()).await?;
         let worktree = request.worktree;
         let view = self
-            .spawn(caller, &principal, &parent, agent, request)
+            .spawn(caller, &principal, agent, request)
             .await
             .map_err(|e| tool_error(&e))?;
         let worktree = if worktree {
@@ -344,73 +349,50 @@ impl DelegationBackend for OrchestrationBackend {
             .await
             .map_err(|e| tool_error(&e))?;
         let child = view.delegation.child_session_id;
-        if view.delegation.is_active() {
-            let steered = self
-                .turns
-                .steer(&principal, &child, message)
-                .await
-                .map_err(|e| {
-                    if e.kind() == ErrorKind::SessionConflict {
-                        ToolError::failed(
-                            "delegation.not_running",
-                            "the child has not started working yet; try again shortly",
-                        )
-                    } else {
-                        tool_error(&e)
-                    }
-                })?;
-            return Ok(MessageOutcome::Queued {
-                delivered: steered.delivered,
-            });
-        }
-        let next = self
-            .orchestration
-            .delegate_existing(
+        // A follow-up is a `message` from the parent's agent (never a user
+        // message of the child, WP11): queued for a working child, a new
+        // delegation on an idle one (its report reaches the parent again).
+        let key = IdempotencyKey::new(format!("tool:{}", caller.tool_execution_id))
+            .map_err(|e| ToolError::invalid(e.to_string()))?;
+        let sent = self
+            .messaging
+            .send(
                 &principal,
-                parent,
-                &child,
-                DelegateTask {
-                    task_description: message,
-                    input_context: DelegationContext::default(),
-                    output_contract: view.delegation.output_contract.clone(),
-                    delivery: ResultDelivery::WakeParent,
+                SendMessage {
+                    origin: MessageOrigin::Agent {
+                        session_id: caller.session_id,
+                        turn_id: caller.turn_id,
+                    },
+                    to: Some(child.to_string()),
+                    body: message,
+                    reply_to: None,
+                    idempotency_key: Some(key),
+                    notify_when_idle: false,
                 },
             )
             .await
-            .map_err(|e| tool_error(&e))?;
-        Ok(MessageOutcome::Resumed(DelegationTicket {
-            delegation_id: next.delegation.id,
-            child_session_id: child,
-            worktree: None,
-        }))
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn budgets_clamp_to_the_remainder() {
-        let remaining = Budgets {
-            max_tokens: Some(1000),
-            max_cost_micro_usd: None,
-            max_duration_secs: Some(60),
-        };
-        let b = clamp(
-            DelegationBudget {
-                max_tokens: Some(5000),
-                max_cost_micro_usd: Some(10),
-                max_duration_secs: None,
-            },
-            remaining,
-        );
-        assert_eq!(b.max_tokens, Some(1000));
-        assert_eq!(b.max_cost_micro_usd, Some(10));
-        assert_eq!(b.max_duration_secs, Some(60));
-        assert_eq!(
-            clamp(DelegationBudget::default(), Budgets::default()),
-            Budgets::default()
-        );
+            .map_err(|e| super::messaging::tool_error(&e))?;
+        match sent.outcome {
+            // Delivery is acknowledged later (`message.delivered`), not by
+            // the send.
+            DeliveryOutcome::Queued => Ok(MessageOutcome::Queued { delivered: false }),
+            DeliveryOutcome::Resumed => {
+                let next = self
+                    .ctx
+                    .ports
+                    .delegations
+                    .list_active_by_parent(parent)
+                    .await
+                    .map_err(|e| tool_error(&e.into()))?
+                    .into_iter()
+                    .filter(|d| d.child_session_id == child)
+                    .max_by_key(|d| d.created_at);
+                Ok(MessageOutcome::Resumed(DelegationTicket {
+                    delegation_id: next.map_or(*delegation, |d| d.id),
+                    child_session_id: child,
+                    worktree: None,
+                }))
+            }
+        }
     }
 }

@@ -12,7 +12,11 @@ mod controls_snapshots;
 #[cfg(test)]
 pub(crate) mod fixtures;
 #[cfg(test)]
+mod permissions_snapshots;
+#[cfg(test)]
 mod snapshot_tests;
+#[cfg(test)]
+pub(crate) mod subagent_snapshots;
 
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use ratatui::Terminal;
@@ -84,6 +88,12 @@ pub fn ctrl(code: KeyCode) -> TuiEvent {
 #[must_use]
 pub fn alt(code: KeyCode) -> TuiEvent {
     TuiEvent::Input(InputEvent::Key(KeyEvent::new(code, KeyModifiers::ALT)))
+}
+
+/// A key press with Shift.
+#[must_use]
+pub fn shift(code: KeyCode) -> TuiEvent {
+    TuiEvent::Input(InputEvent::Key(KeyEvent::new(code, KeyModifiers::SHIFT)))
 }
 
 /// One key event per character of `text` (`\n` becomes Enter).

@@ -1,0 +1,28 @@
+# gamma and beta both have an inbox. gamma: ListAgents, SendMessage to beta with notify_when_idle, beta replies with SendMessage, gamma gets the reply and the one-shot idle notice. Observed. Ids shortened.
+
+  Thought for 12s
+  ⎿  “Send gamma probe” → sent to craft-ux-probe beta — another Claude session on this machine
+     You will be told here when craft-ux-probe beta is next idle.
+● This session is gamma ready response [a08927] — the name other sessions use to message it (it is not listed below; a
+  message to it would be a message to yourself).
+  Peer sessions (1):
+    craft-ux-probe beta [25bdbf]  ·  says it was 29486ab1 until 7m ago  ·  bg  ·  idle  ·  started 8m ago
+  {"success":true,"message":"“Send gamma probe” → craft-ux-probe beta (another Claude session on this machine; in that
+  session's inbox, not yet read by its Claude — a [Cross-session delivery notice] follows if that session holds it
+  (usually a different permission mode) or refuses it)\nSubscribed — you will get one notice here when \"craft-ux-probe
+  beta\" is next idle (or exits), provided that session runs in the same permission class as this one (or is one this
+  session spawned) or asserts none; otherwise it is shown to your user in the transcript. Do not poll or wait for it;
+  carry on.","msg_id":"<msg-id>"}
+✻ Cooked for 38s · done 7:48 AM
+› Message from @craft-ux-probe-beta: pong2 (ctrl+o to expand)
+● craft-ux-probe beta is idle — finished a turn at 07:48 · «Sent `pong2` to `uds:/tmp/cc-socks/895442.sock`.»
+  Thought for 1s
+● The peer replied pong2, but didn’t include the wrapper text or reply address.
+✻ Sautéed for 15s · done 7:48 AM
+  Thought for 8s
+● The idle notice confirms beta sent pong2 to this session. It still didn’t provide the requested wrapper text.
+✻ Worked for 11s · done 7:48 AM
+───────────────────────────────────────────────────────────────────────────────────────────────── gamma ready response ─
+❯ 
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  ⏸ manual mode on · ? for shortcuts

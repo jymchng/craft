@@ -88,6 +88,7 @@ pub const fn method_status(method: Method) -> Status {
         | SessionContext
         | SessionUsage
         | SessionSetPermissionMode => Implemented,
+        SessionPeers | SessionMessageSend | SessionNotifyWhenIdle => Implemented,
         SessionRewind | SessionCheckpointsList | FilesChanged => {
             Partial("needs a file snapshot store attached (the daemon attaches one)")
         }
@@ -110,12 +111,18 @@ pub const fn method_status(method: Method) -> Status {
             Partial("stop followed by resume; generation fencing is the runtime wave's job")
         }
         // agent
-        AgentList | AgentGet | AgentSpawn | AgentCancel | AgentInspect | AgentDelegate => {
-            Implemented
-        }
+        AgentList | AgentGet | AgentSpawn | AgentCancel | AgentInspect | AgentDelegate
+        | AgentDefinitionsList => Implemented,
         // process
         ProcessList | ProcessGet => Implemented,
-        ProcessLogs => NotYet("no process log store yet"),
+        ProcessLogs => Partial(
+            "reads the durable per-process log through the ProcessControl backend; \
+             unsupported_capability until one is attached",
+        ),
+        MonitorList | MonitorStop | ToolBackground => Partial(
+            "needs a BackgroundControl backend (the daemon attaches one); \
+             unsupported_capability until attached",
+        ),
         ProcessStart | ProcessStop | ProcessRestart | ProcessSignal => {
             Partial("needs a ProcessControl backend; answers unsupported_capability until attached")
         }
@@ -125,12 +132,20 @@ pub const fn method_status(method: Method) -> Status {
         SkillList => Partial(
             "needs a SkillCatalog (the daemon attaches one); reads skills from the daemon host's file system",
         ),
+        InstructionsResolve => Partial(
+            "needs an InstructionResolver (the daemon attaches one); reads through the workspace's executor",
+        ),
         // artifacts
         ArtifactGet | ArtifactList | ArtifactRead => {
             NotYet("no artifact service in the application layer yet")
         }
         // events
         EventReplay | EventList | EventAck | EventSnapshot => Implemented,
+        // agent hub (feed, attention, preferences): needs the daemon's hub store
+        SessionMarkSeen | FeedReplay | HubPreferencesGet | HubPreferencesSet => Implemented,
+        FeedSubscribe | FeedUnsubscribe => Partial(
+            "bidirectional transports only (WebSocket, unix socket); poll feed.replay over HTTP",
+        ),
         // diagnostics
         DiagnosticsRun | DiagnosticsSession => Implemented,
         DiagnosticsExport => Partial(
@@ -161,6 +176,10 @@ pub const fn method_status(method: Method) -> Status {
         ReplayStart => Partial(
             "executing modes need the replay-aware runtime (the daemon installs it); inspection and comparative always work",
         ),
+        MemoryList | MemoryGet | MemorySave | MemoryUpdate | MemoryDelete | MemoryRestore
+        | MemoryRevisions | MemoryLink | MemoryChanges | MemoryExport | MemoryImport => {
+            Partial("needs a memory store attached (the daemon attaches one)")
+        }
         RetentionGet | RetentionSet | RedactionRequest => {
             NotYet("no retention/redaction service yet")
         }

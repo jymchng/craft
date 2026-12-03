@@ -23,6 +23,7 @@
 //! | `replay` | [`ReplayManifest`], [`ReplayMode`] |
 //! | `capture` / `retention` / `redaction` | [`CapturePolicy`], [`RetentionPolicy`], [`RedactionRecord`] |
 //! | `recovery` | [`IncompleteOperation`], [`RecoveryClass`], [`classify_incomplete`] |
+//! | `memory` | [`MemoryEntry`], [`MemoryRevision`], [`MemoryChange`], [`MemoryScope`] (agentic memory, WP12) |
 //! | `transcript` | [`TranscriptEntryKind`], [`MessageLifecycle`] (views over [`Item`]) |
 
 mod agent;
@@ -35,6 +36,8 @@ mod common;
 mod execution;
 mod item;
 mod lease;
+mod memory;
+mod message;
 mod permission;
 mod process;
 mod provider;
@@ -73,13 +76,27 @@ pub use common::{ErrorInfo, Metadata, ResourceUsage, TokenUsage};
 pub use execution::{Execution, ExecutionKind};
 pub use item::{
     AgentDelegationPayload, AgentResultPayload, ApprovalRequestPayload, ApprovalResponsePayload,
-    AssistantMessage, AttachmentPayload, CommandExecutionPayload, ContentState, DeltaOutcome,
-    ErrorItemPayload, FileChangeKind, FileChangePayload, FileReadPayload, ImageInputPayload, Item,
-    ItemKind, ItemPayload, MAX_ITEM_TEXT_BYTES, ReasoningSummary, SearchHit, SearchResultPayload,
-    StatusUpdatePayload, StreamingText, TextSnapshot, ToolCallPayload, ToolResultPayload,
-    UserMessage,
+    AssistantMessage, AttachmentPayload, CommandExecutionPayload, CompactionPinnedFacts,
+    CompactionRequestPayload, CompactionSummaryPayload, ContentState, DeltaOutcome,
+    ErrorItemPayload, FileChangeKind, FileChangePayload, FileReadPayload, FileReference,
+    FileReferenceKind, ImageInputPayload, Item, ItemKind, ItemPayload, LineRange,
+    MAX_ITEM_TEXT_BYTES, MessageAuthor, ReasoningSummary, STATUS_PHASE_COMPACTION_SKIPPED,
+    SearchHit, SearchResultPayload, StatusUpdatePayload, StreamingText, TextSnapshot,
+    ToolCallPayload, ToolResultPayload, UserMessage,
 };
 pub use lease::{ExecutionLease, FencingToken};
+pub use memory::{
+    AgentMemoryOwner, ApplicableScopes, ClaimCheckResult, ClaimKind, LinkRelation, LinkSource,
+    MAX_CLAIM_VALUE_LEN, MAX_MEMORY_DESCRIPTION_CHARS, MAX_MEMORY_NAME_LEN, MemoryActor,
+    MemoryChange, MemoryChangeKind, MemoryClaim, MemoryClaimCheck, MemoryContent, MemoryEntry,
+    MemoryLink, MemoryName, MemoryOrigin, MemoryRevision, MemoryScope, MemoryScopeKind,
+    MemoryStatus, MemoryType,
+};
+pub use message::{
+    DeliveryOutcome, IdleWatch, MAX_MESSAGE_BODY_BYTES, MAX_SENDER_NAME_CHARS, MessagePayload,
+    MessageRelation, MessageSender, MessageType, SHORT_ID_LEN, SenderKind, clean_sender_name,
+    short_session_id,
+};
 pub use permission::{
     CategoryFilter, GrantScope, PermissionCategory, PermissionContext, PermissionMode,
     PermissionPolicy, PolicyEffect, PolicyResolution, PolicyScope, RiskLevel, TargetFilter,
@@ -91,7 +108,7 @@ pub use provider::{
     ProviderKind, ReasoningEffort,
 };
 pub use provider_invocation::{
-    FinishReason, ProviderInvocation, ProviderUsage, RetryInfo, RetryReason,
+    ContextAccounting, FinishReason, ProviderInvocation, ProviderUsage, RetryInfo, RetryReason,
 };
 pub use recovery::{
     IncompleteOperation, OperationKind, OperationRef, RecoveryClass, classify_incomplete,
@@ -107,7 +124,7 @@ pub use retention::{
 pub use runtime::Runtime;
 pub use session::{
     AttachmentState, Budgets, CompactionStrategy, ContextSettings, ExecutionMode, NewSession,
-    Session, SessionConfig, SessionStatusView, ToolPermissions,
+    Session, SessionConfig, SessionStatusView, TitleSource, ToolPermissions,
 };
 pub use snapshot::{SESSION_SNAPSHOT_SCHEMA_VERSION, SessionSnapshot, Snapshot, SnapshotKind};
 pub use span::{SpanKind, SpanRecord, SpanStatus, span_id_for};
@@ -121,5 +138,5 @@ pub use tool::{
 };
 pub use transcript::{MessageLifecycle, TranscriptEntryKind};
 pub use turn::{MAX_ACTIVATED_SKILLS, MAX_SKILL_ARGUMENTS_BYTES, SkillActivation, Turn};
-pub use usage::{UsageRecord, UsageTotals};
+pub use usage::{PRICE_SOURCE_COST_ESTIMATOR, PRICE_SOURCE_LEGACY, UsageRecord, UsageTotals};
 pub use worker::{HeartbeatThresholds, Worker, WorkerCapacity, WorkerHealth};

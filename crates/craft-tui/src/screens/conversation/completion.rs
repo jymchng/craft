@@ -119,6 +119,11 @@ fn commands(state: &AppState, registry: &CommandRegistry, typed: &str) -> Vec<Ca
             fuzzy.push((score, candidate));
         }
     }
+    // Installed skills follow the commands (`/<skill-name> [arguments]`).
+    let (skill_prefix, skill_fuzzy) =
+        crate::screens::skills::slash_candidates(state, registry, &typed);
+    prefix.extend(skill_prefix);
+    fuzzy.extend(skill_fuzzy);
     fuzzy.sort_by(|a, b| b.0.cmp(&a.0).then_with(|| a.1.label.cmp(&b.1.label)));
     prefix.extend(fuzzy.into_iter().map(|(_, candidate)| candidate));
     prefix.truncate(MAX_CANDIDATES);

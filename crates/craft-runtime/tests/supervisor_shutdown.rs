@@ -125,6 +125,7 @@ async fn shutdown_is_idempotent_and_rejects_new_work() {
                 idempotency_key: None,
                 queue_if_busy: false,
                 skills: Vec::new(),
+                file_references: Vec::new(),
             },
         )
         .await

@@ -27,6 +27,7 @@ pub(super) fn on_app_event(cx: &mut Cx<'_>, event: AppEvent) {
         AppEvent::Session { session_id, event } => on_stream(cx, &session_id, event),
         // Presence is informational; the foundation does not present it yet.
         AppEvent::Presence(_) => {}
+        AppEvent::Feed(event) => cx.on_feed_event(event),
     }
 }
 
@@ -74,6 +75,8 @@ fn on_stream(cx: &mut Cx<'_>, session_id: &SessionId, event: StreamEvent) {
                 }
             }
             super::controls::after_event(cx, &envelope.event_type, live);
+            super::permissions::after_event(cx, &envelope.event_type, live);
+            super::subagents::after_event(cx, &envelope.event_type, live);
         }
         StreamEvent::Delta(delta) => {
             view.apply_live_delta(&delta.item_id, &delta.field, delta.offset, &delta.delta);
@@ -211,6 +214,11 @@ pub(super) fn on_response(cx: &mut Cx<'_>, response: ClientResponse) {
     let Some(pending) = cx.state.client.finish(response.id) else {
         return;
     };
+    // The feed subscription answers by generation (its request id).
+    if matches!(pending.request, ClientRequest::FeedSubscribe { .. }) {
+        cx.hub_feed_answered(response.id, &pending.request, response.result);
+        return;
+    }
     match response.result {
         Ok(data) => on_success(cx, pending.request, data),
         Err(failure) => on_failure(cx, pending.request, failure),
@@ -228,6 +236,20 @@ fn on_failure(cx: &mut Cx<'_>, request: ClientRequest, failure: TuiFailure) {
     };
     let mut retryable = true;
     match &request {
+        ClientRequest::FeedReplay { .. } => {
+            retryable = false;
+            cx.hub_feed_page_failed(&failure);
+        }
+        ClientRequest::GetHubPreferences | ClientRequest::SetHubPreferences { .. } => {
+            retryable = false;
+            cx.hub_prefs_failed(&request, &failure);
+        }
+        ClientRequest::MarkSeen { .. } => {
+            // The marker is a convenience: the next open sets it again.
+            retryable = false;
+            let now = cx.state.now;
+            cx.state.ui.notifications.log_only(level, message, now);
+        }
         ClientRequest::ListSessionApprovals { .. } => {
             retryable = false;
             let now = cx.state.now;
@@ -288,7 +310,9 @@ fn on_failure(cx: &mut Cx<'_>, request: ClientRequest, failure: TuiFailure) {
                 cx.state.ui.notifications.log_only(level, message, now);
             }
         }
-        ClientRequest::StartTurn { key, text, .. } => {
+        ClientRequest::StartTurn {
+            key, text, skills, ..
+        } => {
             // The text goes back to the user: nothing typed is ever lost, and
             // submitting it again reuses nothing but the text (a new key).
             retryable = false;
@@ -302,6 +326,7 @@ fn on_failure(cx: &mut Cx<'_>, request: ClientRequest, failure: TuiFailure) {
                 conversation.queue.push_front(crate::state::QueuedInput {
                     key: key.clone(),
                     text: text.clone(),
+                    skills: skills.clone(),
                 });
                 conversation.queue_paused = true;
             }
@@ -348,6 +373,12 @@ fn on_failure(cx: &mut Cx<'_>, request: ClientRequest, failure: TuiFailure) {
         }
         request if super::controls::is_control(request) => {
             retryable = super::controls::on_failure(cx, request, &failure, level, message);
+        }
+        request if super::permissions::is_permission(request) => {
+            retryable = super::permissions::on_failure(cx, request, &failure, level, message);
+        }
+        ClientRequest::Subagent(inner) => {
+            retryable = super::subagents::on_failure(cx, inner, &failure, level, message);
         }
         ClientRequest::CreateSession(_) => {
             // The first message typed into the form is not lost.
@@ -436,10 +467,7 @@ fn opened(cx: &mut Cx<'_>, session_id: &SessionId, opened: Opened) {
         live,
     } = opened;
     let session = snapshot.session.clone();
-    cx.state
-        .ui
-        .hub
-        .mark_seen(session_id, snapshot.last_event_sequence);
+    let seen = snapshot.last_event_sequence;
     let reload = cx.state.session_id() == Some(session_id);
     if reload {
         if let Some(view) = cx.state.app.open.as_mut() {
@@ -449,6 +477,8 @@ fn opened(cx: &mut Cx<'_>, session_id: &SessionId, opened: Opened) {
         cx.state.app.open = Some(SessionView::from_snapshot(snapshot));
         cx.state.app.tree = None;
         super::controls::session_changed(cx, Some(session_id.clone()));
+        super::permissions::session_changed(cx, Some(session_id.clone()));
+        super::subagents::session_changed(cx, session_id);
         cx.state.ui.conversation.unpark(session_id);
         if let Some(text) = cx.state.ui.conversation.pending_initial.take() {
             cx.push(AppCommand::SendMessage(text));
@@ -479,6 +509,8 @@ fn opened(cx: &mut Cx<'_>, session_id: &SessionId, opened: Opened) {
             .or_else(|| previous.and_then(|p| p.attachment)),
     });
     cx.state.app.upsert_session(session);
+    // Opening (or attaching to) a session is looking at it.
+    cx.hub_mark_seen(session_id, seen);
 }
 
 fn close_if_open(cx: &mut Cx<'_>, session_id: &SessionId) {
@@ -492,7 +524,35 @@ fn on_success(cx: &mut Cx<'_>, request: ClientRequest, data: ResponseData) {
     let Some((request, data)) = super::controls::on_success(cx, request, data) else {
         return;
     };
+    let Some((request, data)) = super::permissions::on_success(cx, request, data) else {
+        return;
+    };
+    let Some((request, data)) = super::subagents::on_success(cx, request, data) else {
+        return;
+    };
+    if matches!(
+        request,
+        ClientRequest::ListSessions | ClientRequest::ListApprovals
+    ) {
+        let again = request.clone();
+        on_hub_success(cx, request, data);
+        cx.hub_lists_answered(&again);
+        return;
+    }
+    on_hub_success(cx, request, data);
+}
+
+#[allow(clippy::too_many_lines)]
+fn on_hub_success(cx: &mut Cx<'_>, request: ClientRequest, data: ResponseData) {
     match (request, data) {
+        (request @ ClientRequest::FeedReplay { .. }, ResponseData::FeedPage(page)) => {
+            cx.hub_feed_page(&request, *page);
+        }
+        (ClientRequest::MarkSeen { .. }, ResponseData::Seen(result)) => cx.hub_seen(&result),
+        (
+            request @ (ClientRequest::GetHubPreferences | ClientRequest::SetHubPreferences { .. }),
+            ResponseData::HubPreferences(result),
+        ) => cx.hub_prefs_answered(&request, *result),
         (ClientRequest::ListSessions, ResponseData::Sessions(mut sessions)) => {
             sessions.truncate(MAX_SESSIONS);
             // A list asked for before a hub dispatch returned does not know
@@ -687,40 +747,11 @@ fn on_success(cx: &mut Cx<'_>, request: ClientRequest, data: ResponseData) {
             }
         }
         (ClientRequest::DecideApproval { scope, .. }, ResponseData::Approval(approval)) => {
-            if approval.status != ApprovalStatus::Pending {
-                cx.state.app.approvals.retain(|a| a.id != approval.id);
-                if let Some(view) = cx.state.app.open.as_mut() {
-                    view.pending_approvals.retain(|a| a.id != approval.id);
-                    view.touch();
-                }
-            }
-            // `PermissionDecisionResult` does not say whether a wider grant
-            // was created, so the TUI does not claim it was.
-            let wider = scope
-                .filter(|scope| *scope != ApprovalScope::Once)
-                .filter(|_| approval.status == ApprovalStatus::Approved)
-                .map(|scope| {
-                    format!(
-                        " (approval for the {scope} was requested; the server does not report \
-                         whether that grant was created)"
-                    )
-                })
-                .unwrap_or_default();
-            let level = if approval.status == ApprovalStatus::Approved {
-                NoticeLevel::Success
-            } else {
-                NoticeLevel::Info
-            };
-            cx.notify(
-                level,
-                format!(
-                    "{}: {}{wider}",
-                    capitalize(approval.status.as_str()),
-                    approval.action_description
-                ),
-            );
-            // The hub polls: refresh the row now rather than in 2 s.
-            cx.hub_after_action();
+            decided(cx, scope, *approval, None);
+        }
+        (ClientRequest::DecideApproval { scope, .. }, ResponseData::Decided(result)) => {
+            let result = *result;
+            decided(cx, scope, result.approval, result.grant);
         }
         (request, _) => {
             // The runner answered with data of another shape: a programming
@@ -817,4 +848,31 @@ fn capitalize(text: &str) -> String {
         .next()
         .map(|first| first.to_uppercase().chain(chars).collect())
         .unwrap_or_default()
+}
+
+/// This client's decision was applied: the approval leaves the pending
+/// lists and a notice says what was decided and, for a "don't ask again"
+/// scope, whether the grant was created or why it was refused.
+fn decided(
+    cx: &mut Cx<'_>,
+    scope: Option<ApprovalScope>,
+    approval: ApprovalRequest,
+    grant: Option<craft_protocol::dto::GrantResult>,
+) {
+    if approval.status != ApprovalStatus::Pending {
+        cx.state.app.approvals.retain(|a| a.id != approval.id);
+        if let Some(view) = cx.state.app.open.as_mut() {
+            view.pending_approvals.retain(|a| a.id != approval.id);
+            view.touch();
+        }
+    }
+    let feedback = cx.state.ui.permissions.feedback.as_ref() == Some(&approval.id);
+    let (level, text) =
+        super::permissions::decision_notice(&approval, scope, grant.as_ref(), feedback);
+    cx.notify(level, text);
+    if grant.as_ref().is_some_and(|g| g.created) {
+        super::permissions::after_grant(cx);
+    }
+    // The hub polls: refresh the row now rather than in 2 s.
+    cx.hub_after_action();
 }

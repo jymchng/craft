@@ -116,9 +116,9 @@ session, not a message in the parent conversation.
 | `Project` | `entities::tenancy` | repository URL must not embed credentials |
 | `Workspace` (+`WorkspaceKind`) | `entities::tenancy` | not assumed local; `GitWorktree` requires `repository_root`; paths validated (no NUL) |
 | `Session` | `entities::session` | status via table; archival is `archived_at`; one active turn; contiguous `last_event_sequence`; depth/parent for children |
-| `SessionConfig` | `entities::session` | temperature `0.0..=2.0`; budgets > 0; allow/deny disjoint; child budgets clamped to parent's |
+| `SessionConfig` | `entities::session` | temperature `0.0..=2.0`; budgets > 0; allow/deny disjoint; a child's config is overlaid on the parent's (unset fields inherited, nothing clamped) |
 | `Turn` | `entities::turn` | `fail` requires an error; `started_at` set once |
-| `Item` + `ItemPayload` | `entities::item` | kind derived from payload; streaming via snapshot + delta |
+| `Item` + `ItemPayload` | `entities::item` | kind derived from payload; streaming via snapshot + delta; `ItemKind` is append-only (`compaction_request` and `compaction_summary` follow `status_update`); `UserMessage::file_references` holds the content captured for `@path` references; `StatusUpdatePayload::phase` (`compaction_skipped`) |
 | `Runtime` | `entities::runtime` | generation bump on restart; stale generation rejected; failed transitions do not mutate |
 | `ExecutionLease`, `FencingToken` | `entities::lease` | exclusive expiry; ordered mismatch checks; no renewal after expiry |
 | `Worker` | `entities::worker` | capacity enforced; only `ready` accepts slots; configurable heartbeat thresholds |
@@ -132,9 +132,9 @@ session, not a message in the parent conversation.
 | `CredentialReference` | `entities::provider` | **reference only**; no field can hold a secret value |
 | `PermissionPolicy`, `PermissionCategory`, `RiskLevel` | `entities::permission` | deterministic `resolve_policies` (deny wins, then most specific, `Ask` wins ties, default `Ask`); expired policies never match |
 | `ApprovalRequest`, `ApprovalDecision`, `ApprovalRule` | `entities::approval` | see [session-lifecycle.md](session-lifecycle.md) §7 |
-| `UsageRecord`, `UsageTotals` | `entities::usage` | integer micro-USD, saturating sums |
+| `UsageRecord`, `UsageTotals` | `entities::usage` | integer micro-USD, saturating sums; `price_source` (`None` = unpriced unless an older record carries a non-zero cost, read as `legacy`); `UsageTotals::priced_requests`, `fully_priced` |
 | `Execution` (+`ExecutionKind`) | `entities::execution` | logical attempt (initial/continuation/retry/replay/branch); derived ones need a parent; retry only from a failed parent; failed stays inspectable |
-| `ProviderInvocation` (+`ProviderUsage`, `FinishReason`, `RetryInfo`) | `entities::provider_invocation` | one record per attempt; retry = new record with `original_invocation_id`; usage `{reported, estimated}`; raw payload refs only under `Diagnostic` capture |
+| `ProviderInvocation` (+`ProviderUsage`, `FinishReason`, `RetryInfo`) | `entities::provider_invocation` | one record per attempt; retry = new record with `original_invocation_id`; usage `{reported, estimated}`; raw payload refs only under `Diagnostic` capture; `context` (`ContextAccounting`: the context engine's per-category estimate and automatic compaction point of the request, absent outside the agent loop and in older records) |
 | `ToolExecution` (extended) | `entities::tool` | `SideEffectClass`, `ReplayPolicy` (unknown -> replay recorded result; unsafe re-execution policies rejected), permission decision + approval refs, artifact refs |
 | `ReplayManifest` (+`ReplayMode`, `ReplayConfiguration`) | `entities::replay` | `may_cause_external_side_effects()`; side-effecting modes need explicit acknowledgement; never targets its source execution |
 | `CapturePolicy`, `PartialStreamPolicy` | `entities::capture` | `Minimal`/`Standard`/`Diagnostic` with predicate helpers; partial-stream persistence policy |
@@ -177,10 +177,12 @@ matrix by `ApprovalRequest::decide`.
 `DelegationLimits::validate_spawn` (used by `Session::new_child`) prevents
 uncontrolled recursion and fan-out (AGENTS.md §9):
 
-- maximum depth `MAX_DELEGATION_DEPTH = 4` (root = 0);
-- maximum `MAX_CHILDREN_PER_SESSION = 16` non-terminal children per parent;
+- maximum depth `MAX_DELEGATION_DEPTH = 3` (root = 0; three layers of children, as in Claude Code);
+- maximum `MAX_CHILDREN_PER_SESSION = 20` non-terminal children per parent;
+- maximum `MAX_LIVE_DESCENDANTS = 20` live descendants per root session
+  (`validate_live_descendants`);
 - cycles rejected (a child equal to the parent or any ancestor);
-- child budgets are `clamp_to` the parent's.
+- a child's budgets are its own (never clamped to the parent's).
 
 ## 6. Errors
 

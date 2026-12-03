@@ -380,10 +380,8 @@ pub fn apply_entry(app: &mut ApplicationCache, entry: &FeedEntry) -> FeedFollowU
             session.current_turn_id.clone_from(&entry.turn_id);
             session.last_activity_at = Some(entry.occurred_at);
         }
-        FeedEntryKind::TurnEnded => {
-            if session.current_turn_id == entry.turn_id {
-                session.current_turn_id = None;
-            }
+        FeedEntryKind::TurnEnded if session.current_turn_id == entry.turn_id => {
+            session.current_turn_id = None;
         }
         FeedEntryKind::SessionArchived => session.status = SessionStatus::Archived,
         FeedEntryKind::SessionUpdated => {

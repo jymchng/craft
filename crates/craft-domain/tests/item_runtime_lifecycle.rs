@@ -136,6 +136,20 @@ fn every_payload() -> Vec<ItemPayload> {
             message: secret.into(),
             phase: None,
         }),
+        ItemPayload::Message(craft_domain::entities::MessagePayload {
+            from: craft_domain::entities::MessageSender {
+                kind: craft_domain::entities::SenderKind::Agent,
+                session_id: Some(SessionId::new()),
+                name: "beta".into(),
+            },
+            to: SessionId::new(),
+            body: secret.into(),
+            reply_to: None,
+            delivered_at: None,
+            relation: None,
+            hops: 1,
+            message_type: craft_domain::entities::MessageType::Message,
+        }),
         ItemPayload::CompactionRequest(craft_domain::entities::CompactionRequestPayload {
             instructions: Some(secret.into()),
         }),
@@ -152,20 +166,6 @@ fn every_payload() -> Vec<ItemPayload> {
             trigger: Some("manual".into()),
             tokens_before: Some(10),
             tokens_after: Some(2),
-        }),
-        ItemPayload::Message(craft_domain::entities::MessagePayload {
-            from: craft_domain::entities::MessageSender {
-                kind: craft_domain::entities::SenderKind::Agent,
-                session_id: Some(SessionId::new()),
-                name: "beta".into(),
-            },
-            to: SessionId::new(),
-            body: secret.into(),
-            reply_to: None,
-            delivered_at: None,
-            relation: None,
-            hops: 1,
-            message_type: craft_domain::entities::MessageType::Message,
         }),
     ]
 }

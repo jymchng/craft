@@ -2,7 +2,7 @@
 
 - Branch: `worktree-agent-a0fdbcacbddc610af`
 - Worktree: `/root/rust_projects/craft/.claude/worktrees/agent-a0fdbcacbddc610af`
-- Code head before this file: `c6fa5f8` (`wip(skills): allowed-tools as turn-scoped pre-approval; drop narrowing`)
+- Status: **Finished; ready for integration wave 3** (2026-12-03). Gate results are at the end.
 - Delete this file before the branch is merged.
 
 ## Merge state
@@ -88,7 +88,7 @@ import, fixed before the commit):
   - `dto::PolicySource::Skill` (`"skill"`) and `EffectivePolicyRule.skill`;
   - server mapping.
 
-Tests written (not yet run to completion when this file was written):
+Tests written (all pass, see the gate results):
 
 - `crates/craft-permissions/tests/preapproval.rs`:
   - a `Bash` prefix pattern matches only the listed commands;
@@ -118,48 +118,56 @@ Tests written (not yet run to completion when this file was written):
   - the next turn asks again.
 - `crates/craft-protocol/tests/permissions.rs`: `a_skill_pre_approval_is_listed_with_its_skill`.
 
-## Exact next steps
+## Finished; ready for integration wave 3
 
-1. Run the targeted tests and fix any failures:
-   ```
-   cargo test -p craft-permissions -p craft-skills
-   cargo test -p craft-protocol --test permissions
-   cargo test -p craft-runtime --test agent_skills --test worker_remote
-   cargo test -p craft-daemon --lib --test e2e_skills --test adapters_approval --test e2e_permission_modes
-   cargo test -p craft-application --test services_permissions
-   ```
-   Likely spots:
-   - the e2e test's assumption that exactly two `permission.evaluated` events precede
-     `permission.requested`;
-   - the policy id string comparison;
-   - `support::capabilities` delivering `permission.evaluated`.
-2. Run the gates:
-   - `cargo fmt --all -- --check`;
-   - `cargo clippy -p craft-permissions -p craft-skills -p craft-runtime -p craft-daemon -p craft-protocol -p craft-server -p craft-application -p craft-tools --all-targets -- -D warnings`.
-3. Squash or reword the `wip:` commit into conventional commits, for example
-   `feat(permissions): skills allowed-tools as turn-scoped pre-approval` and
-   `docs(skills): allowed-tools pre-approves`. Remove `HANDOFF.md`. Do not commit `Cargo.lock`.
-4. Report the head SHA to the coordinator (wave 2 or 3).
+Commits after `c6fa5f8`: `fecfe75` (the `e2e_skills` expectation: one `permission.evaluated`
+before the prompt, because the asking call's evaluation is committed with its approval) and
+the hazard test `hazards_still_ask_under_a_blanket_bash_pre_approval`.
 
-## Resume status (2026-12-03, after the account switch)
+### Test matrix
 
-- The unstaged `crates/craft-daemon/tests/e2e_skills.rs` change is part of this work and is
-  committed: the call that asks emits no separate `permission.evaluated` before
-  `permission.requested` in the awaited window, so the test expects one evaluation (the
-  pre-approved call) and checks that turn 2 completes no tool before it asks. Not yet run.
-- Passed: `cargo test -p craft-permissions -p craft-skills` (permissions: lib 44, broker 38,
-  engine 24, modes 12, preapproval 13, properties 11; skills: lib 17, cli_vectors 4,
-  disclosure 8, discovery 8, fixtures 6, sample_dir 1; all ok, 0 failed).
-- Running (log in `target/tmp/gates.log`): `cargo fmt --all --check`, then `cargo test` for
-  `craft-protocol`, `craft-application`, `craft-tools`, `craft-runtime`,
-  `craft-daemon --lib --test e2e_skills --test e2e_permission_modes --test adapters_approval`,
-  `craft-server`, `craft-worker`.
-- Still to do: clippy on the touched crates; a hazard-specific and a worker-path check of the
-  test list in the brief (hazards are covered in `bash_prefix_pre_approves_matching_commands_only`,
-  the worker path in `worker_remote.rs`); regenerate generated docs if the server tests report
-  drift; the final handoff wording.
-- Docs re-grep (`narrow|attenuat|intersect|clamp`) done: no remaining text describes
-  parent-to-child narrowing or skill tool restriction as current behaviour.
-- Code clamps still present on this branch (left for the merge, as instructed):
-  `Budgets::clamp_to` in `crates/craft-domain/src/entities/session.rs` (lines 70, 210, 375) and
-  the `budgets_clamp_to_the_remainder` test in `crates/craft-daemon/src/adapters/delegation.rs`.
+| Behaviour | Test |
+|---|---|
+| Listed tool allowed while the skill is active; asks again after the turn | `e2e_skills::allowed_tools_pre_approve_for_the_turn_that_activates_the_skill`; `preapproval::the_pre_approval_ends_with_the_turn`; `a_pre_approved_tool_runs_with_no_approval_created` |
+| A deny rule still denies | `preapproval::deny_rules_win`; `a_default_deny_is_not_overridden`; `explicit_ask_rules_still_ask` |
+| Plan mode wins | `preapproval::plan_mode_wins`; `plan_mode_wins_in_the_broker` |
+| A path outside the workspace asks | `preapproval::a_pre_approval_never_allows_a_path_outside_the_workspace` |
+| Hazards ask | `preapproval::hazards_still_ask_under_a_blanket_bash_pre_approval`; `bash_prefix_pre_approves_matching_commands_only` |
+| The listing shows source `skill` | `e2e_skills` (same test, with the deciding policy id); `craft-protocol` `permissions::a_skill_pre_approval_is_listed_with_its_skill` |
+| Worker path (`WorkerRequest::PolicyPreApprovals`) | `craft-runtime` `worker_remote::skill_pre_approvals_reach_the_worker_for_assigned_sessions_only` |
+| The turn's tools are not narrowed | `craft-runtime` `agent_skills` (2 tests); `e2e_skills` checks the offered tools |
+
+### Gate results (2026-12-03, load 35-70, `CARGO_INCREMENTAL=0`)
+
+- `cargo fmt --all --check`: exit 0.
+- `cargo clippy --no-deps -p craft-permissions -p craft-skills -p craft-runtime -p craft-tools
+  -p craft-daemon -p craft-application -p craft-protocol -p craft-server -p craft-worker
+  --all-targets --all-features -- -D warnings`: exit 0.
+- The same command without `--no-deps` fails in `crates/craft-provider/src/sse.rs:170`
+  (`clippy::collapsible_match`, clippy 0.1.95). This branch does not touch `craft-provider`;
+  it was left for its owner or the integration branch.
+- `cargo test -p craft-permissions -p craft-skills`: all ok (`preapproval` now 14 passed).
+- `cargo test -p craft-protocol`, `-p craft-application`, `-p craft-tools`, `-p craft-runtime`,
+  `-p craft-server`, `-p craft-worker`: exit 0, 0 failed.
+- `cargo test -p craft-daemon --lib --test e2e_skills --test e2e_permission_modes
+  --test adapters_approval`: exit 0, 0 failed (lib 65 passed).
+- Generated docs: `craft-server` `status_doc` and `event_conformance` pass without
+  `CRAFT_BLESS`, so nothing was regenerated.
+- No flaky test was seen; nothing was rerun.
+
+### Docs re-grep
+
+`grep -rn -i -E "narrow|attenuat|intersect|clamp" docs prds crates --include=*.md`: no text
+describes parent-to-child narrowing or skill tool restriction as current behaviour. The
+remaining hits are negations of the rule, capability/version negotiation, UI layout, and
+facts about other products under `docs/research/`.
+
+### For the integrator
+
+- Code clamps remain on this branch and reconcile at merge:
+  `Budgets::clamp_to` in `crates/craft-domain/src/entities/session.rs` (definition at line 70,
+  `overlay_on` at 210, `Session::new_child` at 375) and the delegation adapter
+  (`crates/craft-daemon/src/adapters/delegation.rs`, test `budgets_clamp_to_the_remainder`).
+- The `wip:` commits `c6fa5f8` and `0161fe2` were not squashed (no history rewrite on a pushed
+  branch).
+- `Cargo.lock` is not committed here. Delete this file before the merge.
